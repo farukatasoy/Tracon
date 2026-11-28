@@ -97,8 +97,11 @@ internal sealed record CompleteRunStep(int Ambient, int Run, RunCompleteSpec Spe
 /// <summary>A read of one run.</summary>
 internal sealed record GetRunStep(int Ambient, int Run) : RunStep(Ambient);
 
-/// <summary>A run listing.</summary>
-internal sealed record QueryRunsStep(int Ambient, int? Agent, RunStatus? Status, int? QueryTenant, int? User, int? Session, int? LabelSet, bool LabelValueToo, DateTimeOffset? After, int Skip, int Take) : RunStep(Ambient);
+/// <summary>
+/// A run listing. The label filter asks for every pair of the label set (all of them must match); with <c>LabelValueToo</c>
+/// each filter also lists the value, and the first value of <c>AltLabelSet</c> is a second alternative of it.
+/// </summary>
+internal sealed record QueryRunsStep(int Ambient, int? Agent, RunStatus[] Statuses, int? QueryTenant, int? User, int? Session, int? LabelSet, bool LabelValueToo, int? AltLabelSet, DateTimeOffset? After, int Skip, int Take) : RunStep(Ambient);
 
 /// <summary>
 /// The run store state machine: start (the upsert and its attribution rule), event append and read, completion, read and
@@ -215,7 +218,7 @@ internal sealed class RunStateMachine : StateMachine<RunPlan, RunStep>
         ReadEventsStep s => $"ReadEvents ambient={s.Ambient} run={s.Run} from={s.From}",
         CompleteRunStep s => $"Complete ambient={s.Ambient} run={s.Run} {s.Spec.Status} at={BoundaryValues.Show(s.Spec.CompletedAt)} events={s.Spec.EventCount} usage={(s.Spec.Usage is { } u ? string.Join("/", u.Select(static v => v?.ToString(CultureInfo.InvariantCulture) ?? "-")) : "-")} error={(s.Spec.Error is { } e ? BoundaryValues.Show(e[0]) + ":" + BoundaryValues.Show(e[1]) : "-")} model={s.Spec.Model?.ToString(CultureInfo.InvariantCulture) ?? "-"} expectedTenant={s.Spec.ExpectedTenant}",
         GetRunStep s => $"Get ambient={s.Ambient} run={s.Run}",
-        QueryRunsStep s => $"Query ambient={s.Ambient} agent={s.Agent?.ToString(CultureInfo.InvariantCulture) ?? "-"} status={s.Status?.ToString() ?? "-"} tenant={s.QueryTenant?.ToString(CultureInfo.InvariantCulture) ?? "-"} user={s.User?.ToString(CultureInfo.InvariantCulture) ?? "-"} session={s.Session?.ToString(CultureInfo.InvariantCulture) ?? "-"} labelSet={s.LabelSet?.ToString(CultureInfo.InvariantCulture) ?? "-"}(value={s.LabelValueToo}) after={(s.After is { } at ? BoundaryValues.Show(at) : "-")} skip={s.Skip} take={s.Take}",
+        QueryRunsStep s => $"Query ambient={s.Ambient} agent={s.Agent?.ToString(CultureInfo.InvariantCulture) ?? "-"} statuses={(s.Statuses.Length == 0 ? "-" : string.Join("|", s.Statuses))} tenant={s.QueryTenant?.ToString(CultureInfo.InvariantCulture) ?? "-"} user={s.User?.ToString(CultureInfo.InvariantCulture) ?? "-"} session={s.Session?.ToString(CultureInfo.InvariantCulture) ?? "-"} labelSet={s.LabelSet?.ToString(CultureInfo.InvariantCulture) ?? "-"}(value={s.LabelValueToo} alt={s.AltLabelSet?.ToString(CultureInfo.InvariantCulture) ?? "-"}) after={(s.After is { } at ? BoundaryValues.Show(at) : "-")} skip={s.Skip} take={s.Take}",
         _ => step.ToString() ?? string.Empty,
     };
 
@@ -299,16 +302,17 @@ internal sealed class RunStateMachine : StateMachine<RunPlan, RunStep>
         var query =
             from ambient in tenant
             from agent in optional(u.Agents.Length)
-            from status in Gen.Frequency((3, Gen.Const((RunStatus?)null)), (2, Gen.OneOf(RunStatus.Running, RunStatus.Queued, RunStatus.Completed, RunStatus.Failed).Select(static value => (RunStatus?)value)))
+            from statuses in Gen.Frequency((3, Gen.Const(Array.Empty<RunStatus>())), (2, Gen.OneOf(RunStatus.Running, RunStatus.Queued, RunStatus.Completed, RunStatus.Failed).Array[1, 2]))
             from queryTenant in Gen.Frequency((8, Gen.Const((int?)null)), (2, tenant.Select(static value => (int?)value)))
             from user in optional(u.Users.Length)
             from session in optional(u.Sessions.Length)
             from labelSet in optional(u.LabelSets.Length)
             from valueToo in Gen.Bool
+            from altLabelSet in optional(u.LabelSets.Length)
             from after in Gen.Frequency((6, Gen.Const((DateTimeOffset?)null)), (2, Gen.Int[0, 3_000].Select(static ms => (DateTimeOffset?)Origin.AddMilliseconds(ms + 0.5))))
             from skip in limit
             from take in limit
-            select (RunStep)new QueryRunsStep(ambient, agent, status, queryTenant, user, session, labelSet, valueToo, after, skip, take);
+            select (RunStep)new QueryRunsStep(ambient, agent, statuses, queryTenant, user, session, labelSet, valueToo, altLabelSet, after, skip, take);
 
         return Gen.Frequency(
             (22, start),
@@ -571,7 +575,7 @@ internal sealed class RunModel(RunUniverse universe, ProviderTraits traits) : IS
         var sorted = _runs
             .Where(pair => string.Equals(pair.Value.Tenant, tenant, StringComparison.Ordinal))
             .Where(pair => agent is null || string.Equals(pair.Value.Agent, agent, StringComparison.Ordinal))
-            .Where(pair => s.Status is null || pair.Value.Status == s.Status)
+            .Where(pair => s.Statuses.Length == 0 || s.Statuses.Contains(pair.Value.Status))
             .Where(pair => user is null || string.Equals(pair.Value.User, user, StringComparison.Ordinal))
             .Where(pair => session is null || string.Equals(pair.Value.Session, session, StringComparison.Ordinal))
             .Where(pair => after is null || pair.Value.Started > after)
@@ -590,16 +594,26 @@ internal sealed class RunModel(RunUniverse universe, ProviderTraits traits) : IS
             return true;
         }
 
-        // The filter asks for the first pair of the set: its key, and its value too when asked.
-        var pair = universe.LabelSets[set][0];
-        var key = traits.Text(pair.Key);
+        // The filter asks for every pair of the set (they are combined with AND): its key, and its value too when asked.
+        // The first value of the alternative set is a second value the same key may have.
+        var alternative = s.AltLabelSet is { } alt && universe.LabelSets[alt].Length > 0 ? universe.LabelSets[alt][0].Value : null;
 
-        if (labels is null || !labels.TryGetValue(key, out var value))
+        foreach (var pair in universe.LabelSets[set])
         {
-            return false;
+            if (labels is null || !labels.TryGetValue(traits.Text(pair.Key), out var value))
+            {
+                return false;
+            }
+
+            if (s.LabelValueToo
+                && !string.Equals(value, traits.Text(pair.Value), StringComparison.Ordinal)
+                && (alternative is null || !string.Equals(value, traits.Text(alternative), StringComparison.Ordinal)))
+            {
+                return false;
+            }
         }
 
-        return !s.LabelValueToo || string.Equals(value, traits.Text(pair.Value), StringComparison.Ordinal);
+        return true;
     }
 
     private sealed class Run
@@ -710,16 +724,24 @@ internal sealed class RunDriver(IRunStore store, Action<string> setAmbientTenant
             case GetRunStep s:
                 return Observation.Of(await store.GetRunAsync(_runIds[s.Run]) is { } found ? Render(found) : "null");
             case QueryRunsStep s:
-                var wanted = s.LabelSet is { } set && universe.LabelSets[set].Length > 0 ? universe.LabelSets[set][0] : (KeyValuePair<string, string>?)null;
+                var alternative = s.AltLabelSet is { } alt && universe.LabelSets[alt].Length > 0 ? universe.LabelSets[alt][0].Value : null;
+                var filters = s.LabelSet is { } set && universe.LabelSets[set].Length > 0
+                    ? universe.LabelSets[set]
+                        .Select(pair => new RunLabelFilter
+                        {
+                            Key = pair.Key,
+                            Values = s.LabelValueToo ? (alternative is null ? [pair.Value] : [pair.Value, alternative]) : null,
+                        })
+                        .ToArray()
+                    : null;
                 var list = await store.QueryRunsAsync(new RunQuery
                 {
                     AgentName = s.Agent is { } a ? universe.Agents[a] : null,
-                    Status = s.Status,
+                    Statuses = s.Statuses,
                     TenantId = s.QueryTenant is { } q ? scope.Wrap(universe.Tenants[q]) : null,
                     UserId = s.User is { } us ? universe.Users[us] : null,
                     SessionId = s.Session is { } ss ? universe.Sessions[ss] : null,
-                    LabelKey = wanted?.Key,
-                    LabelValue = wanted is not null && s.LabelValueToo ? wanted.Value.Value : null,
+                    Labels = filters,
                     StartedAfter = s.After,
                     Skip = s.Skip,
                     Take = s.Take,

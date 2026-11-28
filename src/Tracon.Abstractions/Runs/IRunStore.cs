@@ -38,7 +38,7 @@ namespace Tracon;
 /// <item>
 /// <term>Ambient tenant</term>
 /// <description>
-/// <see cref="GetRunAsync"/>, <see cref="QueryRunsAsync"/>,
+/// <see cref="GetRunAsync"/>, <see cref="QueryRunsAsync"/>, <see cref="ListLatestByLabelAsync"/>,
 /// <see cref="ReadEventsAsync"/>, <see cref="GetStatisticsAsync"/>,
 /// <see cref="GetToolUsageAsync"/>, <see cref="GetExperimentResultsAsync"/>,
 /// <see cref="GetTimeSeriesAsync"/>, <see cref="ListToolInvocationsAsync"/>,
@@ -311,6 +311,40 @@ public interface IRunStore
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The matching records.</returns>
     ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>Returns the newest run of every value of one label key.</summary>
+    /// <param name="query">The label key, the narrowing filters and the status the newest run must have.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// One run for each value of <see cref="LatestRunQuery.LabelKey"/> that has a run left after the filters, newest first.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The store narrows the runs by the filters, keeps the run with the newest <see cref="RunRecord.StartedAt"/> for each
+    /// value of the key (the larger <see cref="RunRecord.Id"/> wins a tie), and only then applies
+    /// <see cref="LatestRunQuery.LatestStatuses"/> to the run it kept. See <see cref="LatestRunQuery"/> for the order and
+    /// the reason for it. The tenant behavior is the one of <see cref="QueryRunsAsync"/>: the ambient tenant unless the
+    /// query names one.
+    /// </para>
+    /// <para>
+    /// <strong>This member has no default implementation, on purpose.</strong> The only correct default pages the whole
+    /// history through <see cref="QueryRunsAsync"/> and groups it in memory, which is the cost this member exists to
+    /// remove and fails silently as the history grows. A store implements it where the data lives: a SQL window function,
+    /// a keyed index, an in-memory scan. A store written before this member existed fails to compile, which is the
+    /// point.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// The latest run of every content item whose latest run did not finish well:
+    /// <code>
+    /// var latest = await store.ListLatestByLabelAsync(new LatestRunQuery
+    /// {
+    ///     LabelKey = "contentId",
+    ///     LatestStatuses = [RunStatus.Failed, RunStatus.Canceled],
+    /// });
+    /// </code>
+    /// </example>
+    ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>Summarizes runs.</summary>
     /// <param name="query">The filter.</param>

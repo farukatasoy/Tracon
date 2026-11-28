@@ -1839,7 +1839,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
                         {
                             TenantId = _services.TenantContext.TenantId,
                             SessionId = execution.SessionId,
-                            Status = open,
+                            Statuses = [open],
                             Take = 2,
                         },
                         CancellationToken.None)

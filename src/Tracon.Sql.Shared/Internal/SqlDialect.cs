@@ -684,6 +684,37 @@ internal abstract class SqlDialect
     public abstract string ArrayContains(string column, string paramName);
 
     /// <summary>
+    /// Builds the condition that holds when the JSON label map in <paramref name="column"/> satisfies one label filter
+    /// (<see cref="RunLabelFilter"/>).
+    /// </summary>
+    /// <param name="column">The labels column, already qualified with its table alias.</param>
+    /// <param name="index">The position of the filter in its query. It names the parameters, so two filters never share one.</param>
+    /// <param name="valueCount">How many values the filter lists; <c>0</c> asks only for the key.</param>
+    /// <returns>A boolean SQL fragment, safe to combine with <c>AND</c>.</returns>
+    /// <remarks>
+    /// <para>
+    /// The condition reads the parameters <see cref="AddLabelFilter"/> binds for the same <paramref name="index"/>. The key
+    /// and the values always travel as parameters and never become part of the text, so a key with a quote, a dot or a
+    /// dollar sign in it needs no escaping and cannot change the statement.
+    /// </para>
+    /// <para>
+    /// The text depends only on <paramref name="valueCount"/>, so one statement text exists for each number of values.
+    /// </para>
+    /// <para>
+    /// PostgreSQL writes the condition so that the GIN index on the labels column answers it; SQL Server and SQLite have
+    /// no index on the labels and read the map with <c>OPENJSON</c>/<c>json_each</c>.
+    /// </para>
+    /// </remarks>
+    public abstract string LabelFilterCondition(string column, int index, int valueCount);
+
+    /// <summary>Binds the parameters <see cref="LabelFilterCondition"/> reads.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="index">The position of the filter in its query; the same number given to <see cref="LabelFilterCondition"/>.</param>
+    /// <param name="key">The label key.</param>
+    /// <param name="values">The values the key may have, or <see langword="null"/> or empty to ask only for the key.</param>
+    public abstract void AddLabelFilter(DbCommand command, int index, string key, IReadOnlyList<string>? values);
+
+    /// <summary>
     /// Builds the SQL text that reads the given columns of the rows matching
     /// <paramref name="wherePredicate"/>
     /// .

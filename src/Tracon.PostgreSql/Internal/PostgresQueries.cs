@@ -505,6 +505,13 @@ internal sealed class PostgresQueries : SqlQueriesBase
             """;
 
         var runListAttributionFilter = AttributionFilter("r.");
+
+        // The run list takes any number of statuses and label filters, so those conditions are written per call at the
+        // two markers (SqlDialect.LabelFilterCondition). The statistics queries keep the one-label shape above.
+        var runListFilters = $"""
+                      AND (@user_id IS NULL OR r.user_id = @user_id)
+                      {RunLabelFiltersMarker}
+            """;
         var statisticsAttributionFilter = AttributionFilter(string.Empty);
 
         // 🚨 New columns are ALWAYS appended at the end, never inserted in
@@ -550,7 +557,7 @@ internal sealed class PostgresQueries : SqlQueriesBase
             {treeJoin}
             WHERE r.tenant_id = @tenant_id
               AND (@agent_name IS NULL OR r.agent_name = @agent_name)
-              AND (@status     IS NULL OR r.status     = @status)
+              {RunStatusFilterMarker}
               AND (@kind       IS NULL OR r.kind       = @kind)
               AND (@error_type IS NULL OR r.error_type = @error_type)
               AND (
@@ -569,7 +576,7 @@ internal sealed class PostgresQueries : SqlQueriesBase
                     )
               )
               AND (@started_after IS NULL OR r.started_at > @started_after)
-            {runListAttributionFilter}
+            {runListFilters}
               AND (@root_run_id IS NULL OR r.root_run_id = @root_run_id OR r.id = @root_run_id)
               AND (@continued_from_run_id IS NULL OR r.continued_from_run_id = @continued_from_run_id)
               AND (
@@ -582,6 +589,34 @@ internal sealed class PostgresQueries : SqlQueriesBase
               )
             ORDER BY r.started_at DESC, r.id DESC
             OFFSET @skip LIMIT @take;
+            """;
+
+        // The newest run of every value of one label key. The inner DISTINCT ON keeps the run with the newest start
+        // for each value (the larger id wins a tie); the status condition looks at that run and only then is the page cut.
+        // The label condition is the index-served operator form (see SqlDialect.LabelFilterCondition) and narrows the rows
+        // before the sort; the grouping expression is a plain extraction on its own parameter.
+        SelectLatestRunsByLabel = $"""
+            SELECT {runColumns}
+            FROM (
+                SELECT latest.*
+                FROM (
+                    SELECT DISTINCT ON (r.labels ->> @group_key) r.*
+                    FROM {Schema}.runs AS r
+                    WHERE r.tenant_id = @tenant_id
+                      AND {LatestRunLabelFilterMarker}
+                      AND (@agent_name IS NULL OR r.agent_name = @agent_name)
+                      AND (@kind       IS NULL OR r.kind       = @kind)
+                      AND (@user_id    IS NULL OR r.user_id    = @user_id)
+                      AND (NOT @only_root_runs OR r.parent_run_id IS NULL)
+                    ORDER BY r.labels ->> @group_key, r.started_at DESC, r.id DESC
+                ) AS latest
+                WHERE TRUE
+                  {LatestRunStatusFilterMarker}
+                ORDER BY latest.started_at DESC, latest.id DESC
+                OFFSET @skip LIMIT @take
+            ) AS r
+            {treeJoin}
+            ORDER BY r.started_at DESC, r.id DESC;
             """;
 
         // Two result sets come back in a single round trip: first the overall

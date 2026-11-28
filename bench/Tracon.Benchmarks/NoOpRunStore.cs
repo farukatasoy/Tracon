@@ -47,6 +47,9 @@ internal sealed class NoOpRunStore : IRunStore
     public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken cancellationToken = default)
         => new(EmptyRuns);
 
+    public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken cancellationToken = default)
+        => new(EmptyRuns);
+
     public ValueTask<RunStatistics> GetStatisticsAsync(RunStatisticsQuery query, CancellationToken cancellationToken = default)
         => new(EmptyStatistics);
 

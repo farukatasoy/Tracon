@@ -132,6 +132,9 @@ public sealed class MetaEndpointTests
         public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
+        public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public ValueTask<RunStatistics> GetStatisticsAsync(RunStatisticsQuery query, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
