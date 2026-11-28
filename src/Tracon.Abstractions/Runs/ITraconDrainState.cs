@@ -44,3 +44,17 @@ internal interface ITraconDrainState
     /// </summary>
     bool IsDraining { get; }
 }
+
+/// <summary>
+/// The words of a refusal made while the process drains, so every surface that refuses a new run says the same
+/// thing: the HTTP gate, and the queue that takes a workflow run from host code.
+/// </summary>
+internal static class TraconDrainRefusal
+{
+    /// <summary>The refusal's title.</summary>
+    public const string Title = "Service is shutting down";
+
+    /// <summary>The refusal's detail.</summary>
+    public const string Detail =
+        "The process is draining in-flight runs before it stops; new runs are not accepted. Retry shortly.";
+}

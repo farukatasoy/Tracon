@@ -65,11 +65,11 @@ public sealed class AuditContentPolicyTests
         // Reviewed: approval.decision names the tool and the yes/no, and the reason the approver
         // typed - the same record the approval inbox has always written. Two surfaces call this one file: the run
         // request body (ToolApprovalResolver) and the answer to a workflow's tool approval (WorkflowResponseGate).
-        "src/Tracon.AspNetCore/Internal/ToolApprovalDecisionRecorder.cs",
+        "src/Tracon.Core/Approvals/ToolApprovalDecisionRecorder.cs",
         // Reviewed: workflow.respond names the source run, the request id, the
         // run the answer starts, the mode and a SHA-256 of the answer - never the answer,
         // which can hold whatever the person typed (the trail is not protected at rest).
-        "src/Tracon.AspNetCore/Internal/WorkflowResponseGate.cs",
+        "src/Tracon.Core/Workflows/WorkflowResponseGate.cs",
         // Reviewed: tool_input.answer names the request, the server, the tool, the action and the
         // NAMES of the fields the user filled in - never a value, which can hold whatever the user typed
         // for a third-party server (the trail is not protected at rest).

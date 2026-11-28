@@ -237,6 +237,14 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // Refused here, in the iterator's own body, like the session id below: a label set over its limits is never
+        // trimmed, and the refusal reaches the consumer's first MoveNextAsync with no run opened.
+        if (RunLabels.ValidateLabels(request.Labels) is { } labelProblem)
+        {
+            throw new TraconException(
+                $"The labels of the workflow run were not accepted: {labelProblem} The run was not started; labels are never trimmed to fit.");
+        }
+
         var execution = new WorkflowExecution
         {
             WorkflowName = request.WorkflowName,
@@ -245,6 +253,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
             Message = request.Message,
             ResumeFrom = null,
             Parameters = request.Parameters,
+            Labels = request.Labels is { Count: > 0 } ? RunLabels.Freeze(request.Labels) : null,
             DefinitionVersion = request.DefinitionVersion,
 
             // A queued run, or a recovery's continuation that starts the work again, arrives under an id whose row
@@ -392,13 +401,17 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
         // user and labels the run record carries (AgentRunScope.UserId/Labels),
         // and every node and tool of the root reads them from it; built first,
         // it carried neither. The read writes no AsyncLocal.
-        var attribution = RunAttributionReader.Read(
+        var ambientAttribution = RunAttributionReader.Read(
             _services.AttributionContext,
             (message, exception) => _logger.LogWarning(
                 exception,
                 "{Message} Workflow run {RunId} continues and is recorded with no user and no labels.",
                 message,
                 execution.RunId));
+
+        // The labels the caller named for this run win over the ambient ones (WorkflowRunRequest.Labels); the user is
+        // always the ambient one.
+        var attribution = (ambientAttribution.UserId, Labels: execution.Labels ?? ambientAttribution.Labels);
 
         // The definition is read ONCE, here, BEFORE the row opens. The row stamps the
         // version it was compiled from (runs.agent_version), and the graph, the parameter schema
