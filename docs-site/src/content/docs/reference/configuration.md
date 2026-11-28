@@ -544,6 +544,8 @@ in code and this key in configuration for the same provider.
 | `Scheduling:PollInterval` | 10 seconds |
 | `Scheduling:LeaseDuration` | 5 minutes |
 | `Scheduling:MaxAttempts` | `3` |
+| `Scheduling:RetryDelay` | `null`; no wait. Otherwise the wait after a failed attempt that asked for none, doubling with each failure up to `Scheduling:MaxRetryDelay`; a delay a handler asks for with `JobRetryException.RetryAfter` wins. Greater than zero when set |
+| `Scheduling:MaxRetryDelay` | 5 minutes; the longest wait `Scheduling:RetryDelay` grows to. At least `RetryDelay` when both are set, so a `RetryDelay` above 5 minutes needs its own value here |
 | `Scheduling:MaxDurationByHandlerKey` | empty; each attempt's time limit per handler key, 1 ms to about 49.7 days. A job's own `maxDuration` wins; a key not listed has no limit. A value out of range fails at startup |
 | `Scheduling:MaxItemsPerJob` | `1000` |
 | `Scheduling:Lanes` | `null`; leases from every lane |

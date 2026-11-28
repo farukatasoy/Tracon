@@ -43,7 +43,7 @@ stateDiagram-v2
     Leased --> Running: handler resolved
     Running --> Completed: every item finished
     Running --> Failed: attempt limit reached, or no handler
-    Running --> Queued: retryable failure, JobRetryException.RetryAfter
+    Running --> Queued: retryable failure, after RetryAfter or RetryDelay
     Leased --> Queued: lease expires after the worker dies
     note right of Running
         A store error while the outcome is written
@@ -509,6 +509,42 @@ day-of-week are restricted, either field can match. An expression whose days nev
 in its months, such as `0 0 30 2 *`, is refused as invalid. Time-zone identifiers are
 validated by `TimeZoneInfo` on the host.
 
+### Write a schedule from code
+
+A host with no HTTP surface, such as a migrator or a seed step, saves its schedules to
+`IJobScheduleStore`. The worker picks a due schedule by `NextRunAt` and computes every later
+time itself, so a schedule saved without a first `NextRunAt` never runs. Take that time from
+`CronExpression`, the parser the worker and `PUT /api/schedules/{name}` use, and the time is the
+one the worker would compute:
+
+```csharp
+var schedules = provider.GetRequiredService<IJobScheduleStore>();
+var now = TimeProvider.System.GetUtcNow();
+var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
+var cron = CronExpression.Parse("30 0,6,12,18 * * *");
+
+await schedules.SaveAsync(
+    new JobSchedule
+    {
+        TenantId = "default",
+        Name = "nightly-report",
+        HandlerKey = "contoso.nightly-report",
+        TargetName = "reports",
+        Cron = "30 0,6,12,18 * * *",
+        TimeZone = zone.Id,
+        Enabled = true,
+        NextRunAt = cron.GetNextOccurrence(now, zone),
+        CreatedAt = now,
+        UpdatedAt = now,
+    });
+```
+
+`CronExpression.Parse` throws `FormatException` for an expression outside the subset above, and
+`CronExpression.TryParse` answers `false` instead. `GetNextOccurrence` takes the instant to search
+after and the time zone the expression is read in, and answers a UTC time. The checks of
+`PUT /api/schedules/{name}`, such as the handler-key allow-list, do not apply to a schedule you
+write yourself.
+
 Useful operations are:
 
 | Operation | Endpoint |
@@ -713,7 +749,9 @@ too. A store having lease semantics is not a cluster-support guarantee.
 | `Scheduling.MaxConcurrentJobs` | `2` | Must be at least `1`; applies per process |
 | `Scheduling.PollInterval` | 10 seconds | 1 ms to about 49.7 days; checked at startup |
 | `Scheduling.LeaseDuration` | 5 minutes | Must be positive and at most about 149 days; renewal runs at a third of the lease |
-| `Scheduling.MaxAttempts` | `3` | Must be at least `1`; jobs can override it |
+| `Scheduling.MaxAttempts` | `3` | Must be at least `1`; jobs can override it. A handler reads the limit that applies to its job from `JobContext.MaxAttempts` |
+| `Scheduling.RetryDelay` | `null` | The wait after a failed attempt that asked for none, doubling with each failure. `null` adds no wait. Must be greater than zero when set; see [Wait between attempts](#wait-between-attempts) |
+| `Scheduling.MaxRetryDelay` | 5 minutes | The longest wait `RetryDelay` grows to. Must be at least `RetryDelay` when both are set |
 | `Scheduling.MaxDurationByHandlerKey` | empty | Each attempt's time limit per handler key, 1 ms to about 49.7 days; a job's own `maxDuration` wins, and a key not listed has no limit |
 | `Scheduling.MaxItemsPerJob` | `1,000` | Must be at least `1` |
 | `Scheduling.Lanes` | `null` | `null` leases from every lane; a list scopes the worker to only those lanes |
@@ -810,8 +848,9 @@ whose status is no longer `Pending`; see
   way; a write the store committed but reported as failed is not written twice. If
   it still fails, the job fails with `tracon.job.approval-save-failed`, the run
   closes `Failed`, and the model and the tools are not run again.
-- `JobRetryException.RetryAfter` asks the queue to delay the next attempt. Other
-  failures can be retried immediately.
+- `JobRetryException.RetryAfter` asks the queue to delay the next attempt. Any other
+  failure is leased again at the worker's next poll (`PollInterval`) unless you set
+  `Scheduling.RetryDelay`; see [Wait between attempts](#wait-between-attempts).
 - A missing handler marks the job as failed.
 - Lease-renewal, polling, and dispatch errors are logged; later ticks continue. A
   failed renewal is retried on the next tick, a third of the lease later.
@@ -848,6 +887,37 @@ normal operation between cancellation checks, and make all external side effects
 idempotent.
 :::
 
+### Wait between attempts
+
+A failed attempt that asks for no delay lets its job be leased again at the worker's next
+poll, ten seconds by default. A failure that lasts a minute, such as a database restart, can
+spend all three attempts of a job before it ends. There are two ways to make the job wait:
+
+- The handler throws `JobRetryException` with `RetryAfter` when it knows how long to wait.
+  That value is used as given, whatever the setting below says.
+- `Scheduling.RetryDelay` makes every attempt that names no delay wait. The wait after failed
+  attempt `n` is `RetryDelay` times `2^(n-1)`, at most `Scheduling.MaxRetryDelay` (5 minutes by
+  default). With `RetryDelay` set to 2 seconds the waits are 2, 4, 8 and 16 seconds. There is no
+  jitter, so the wait is the same on every worker.
+
+```json
+{
+  "Tracon": {
+    "Scheduling": {
+      "RetryDelay": "00:00:05",
+      "MaxRetryDelay": "00:05:00"
+    }
+  }
+}
+```
+
+`RetryDelay` is off by default: a job that fails is leased again at the next poll, and the
+behavior of an existing host does not change. It must be greater than zero, and `MaxRetryDelay`
+must be at least `RetryDelay`: a `RetryDelay` above 5 minutes needs a `MaxRetryDelay` of its own,
+or the host stops at startup and names both settings. A job whose lease ran out (its worker
+died) does not wait: it is leased again as soon as the lease has lapsed, and the lease counts as
+an attempt. A job on its last attempt fails and is not released.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -859,6 +929,7 @@ idempotent.
 | A job is `Completed` but work is missing | Inspect `failedItems` and the individual item records; mixed-result batches still complete |
 | A schedule never fires | Validate the five-field cron, host time-zone identifier, enabled flag, and next occurrence; remember that daylight-saving gaps are skipped |
 | More jobs run than expected | Multiply `MaxConcurrentJobs` by the number of worker processes |
+| A failing job burns all its attempts within seconds | The failure is leased again at the next poll. Set `Scheduling.RetryDelay`, or throw `JobRetryException` with `RetryAfter` ([Wait between attempts](#wait-between-attempts)) |
 | Cancellation takes time | It is a request, not a forced thread abort. The handler's token falls at the worker's next status read, within one `PollInterval`; a handler that does not pass its token on runs until it calls `JobContext.IsCancelledAsync` |
 | A job fails with `tracon.job.max-duration-exceeded` | An attempt ran past the job's `maxDuration` or the limit `Scheduling.MaxDurationByHandlerKey` maps its key to; raise the limit or shorten the work |
 | `POST /api/runs/{id}/cancel` returns `409` for a `Running` run | The run executes on another instance and `RunReconciliation` is off on the instance that took the request. Enable it on the instances; the run then stops within one `HeartbeatInterval` |
