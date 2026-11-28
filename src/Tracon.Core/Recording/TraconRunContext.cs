@@ -369,6 +369,16 @@ public sealed record AgentRunScope
     internal ToolAuthorizationAccumulator? ToolAuthorization { get; init; }
 
     /// <summary>
+    /// Gets the tools the model of this run was last offered, so the approval pre-check can find the tool a call names.
+    /// </summary>
+    /// <remarks>
+    /// The write surface is <see cref="ToolOfferChatClient"/>, right above the tool-call loop; the read side is
+    /// <see cref="ToolApprovalPreCheck"/>. Same ambient-write/scoped-read pattern as <see cref="ToolAuthorization"/>.
+    /// <see langword="null"/> where no model call is made under the scope: a scope a workflow opens for itself.
+    /// </remarks>
+    internal ToolOfferLedger? ToolOffer { get; init; }
+
+    /// <summary>
     /// Gets the failures <see cref="ExplainedFailureAIFunction"/> turned into
     /// results, keyed by call identity.
     /// </summary>
