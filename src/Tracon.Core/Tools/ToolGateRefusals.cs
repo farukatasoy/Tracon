@@ -12,7 +12,7 @@ internal enum ToolGate
     Validation = 1,
 }
 
-/// <summary>A refusal held in the session for one call.</summary>
+/// <summary>A refusal held for one call.</summary>
 internal sealed class HeldToolRefusal
 {
     /// <summary>Gets the name of the <see cref="ToolGate"/> that refused the call.</summary>
@@ -35,16 +35,18 @@ internal sealed class HeldToolRefusal
 /// The gate therefore reads the refusal that was made and does not ask again.
 /// </para>
 /// <para>
-/// <strong>Where it is kept.</strong> In the session's state bag, one key for each call, beside the approval agent's own
-/// state: the "let it through" answer of a call of a batch that still has a request waiting is injected in the NEXT run,
-/// and the refusal has to be there with it. The two are written in the same session and saved with it.
+/// <strong>Where it is kept.</strong> Twice. In the run's <see cref="ToolCallGateLedger"/>, which the gate reads without
+/// depending on which session object the tool-call loop sees; and in the session's state bag, one key for each call, beside
+/// the approval agent's own state. The second is for the run that comes after: the "let it through" answer of a call of a
+/// batch that still has a request waiting is injected in the NEXT run, and the refusal has to be there with it. The two
+/// are written in the same session and saved with it.
 /// </para>
 /// </remarks>
 internal static class ToolGateRefusals
 {
     private const string KeyPrefix = "Tracon.ToolGate.Refusal:";
 
-    /// <summary>Keeps the refusal of one call in the session.</summary>
+    /// <summary>Keeps the refusal of one call.</summary>
     /// <param name="session">The session the approval agent runs in.</param>
     /// <param name="callId">The identity of the call, as the model made it.</param>
     /// <param name="gate">The gate that refused.</param>
@@ -55,10 +57,10 @@ internal static class ToolGateRefusals
         ArgumentException.ThrowIfNullOrEmpty(callId);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
-        session.StateBag.SetValue(
-            KeyOf(callId),
-            new HeldToolRefusal { Gate = gate.ToString(), Reason = reason },
-            TraconCoreJsonContext.Default.Options);
+        var held = new HeldToolRefusal { Gate = gate.ToString(), Reason = reason };
+
+        TraconRunContext.Current?.ToolCallGates?.Hold(callId, held);
+        session.StateBag.SetValue(KeyOf(callId), held, TraconCoreJsonContext.Default.Options);
     }
 
     /// <summary>Takes the refusal held for a call, when the given gate is the one that made it.</summary>
@@ -70,26 +72,33 @@ internal static class ToolGateRefusals
     /// </returns>
     public static string? Take(string callId, ToolGate gate)
     {
-        var session = AIAgent.CurrentRunContext?.Session;
-
-        if (session is null || string.IsNullOrEmpty(callId))
+        if (string.IsNullOrEmpty(callId))
         {
             return null;
         }
 
+        var ledger = TraconRunContext.Current?.ToolCallGates;
+        var session = AIAgent.CurrentRunContext?.Session;
         var key = KeyOf(callId);
 
-        if (!session.StateBag.TryGetValue<HeldToolRefusal>(key, out var held, TraconCoreJsonContext.Default.Options) ||
-            held is null ||
-            !string.Equals(held.Gate, gate.ToString(), StringComparison.Ordinal))
+        var held = ledger?.Peek(callId) ?? ReadFromSession(session, key);
+
+        if (held is null || !string.Equals(held.Gate, gate.ToString(), StringComparison.Ordinal))
         {
             return null;
         }
 
-        session.StateBag.TryRemoveValue(key);
+        ledger?.Take(callId);
+        session?.StateBag.TryRemoveValue(key);
 
         return held.Reason;
     }
+
+    private static HeldToolRefusal? ReadFromSession(AgentSession? session, string key)
+        => session is not null &&
+           session.StateBag.TryGetValue<HeldToolRefusal>(key, out var held, TraconCoreJsonContext.Default.Options)
+            ? held
+            : null;
 
     private static string KeyOf(string callId) => KeyPrefix + callId;
 }

@@ -172,8 +172,10 @@ public sealed class ApprovalPreCheckTests
         ToolResultsSeenBy(model).ShouldBe(["The authorization check failed. This call was denied and can be retried."]);
     }
 
-    [Fact]
-    public async Task A_refusal_holds_even_when_the_handler_would_allow_the_same_call_a_moment_later()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_refusal_holds_even_when_the_handler_would_allow_the_same_call_a_moment_later(bool harness)
     {
         // The call is let through the approval step only so that the chain can refuse it with its own words. If the
         // chain asked the handler again and got a yes, the body would run with no person ever having approved it.
@@ -181,7 +183,7 @@ public sealed class ApprovalPreCheckTests
         var handler = new ScriptedHandler(static (_, calls) => calls == 1 ? ToolAuthorizationResult.Deny(Denied) : ToolAuthorizationResult.Allow());
         var model = Model(Cancel);
 
-        await using var host = await StartAsync(model, bodies, services => services.AddSingleton<IToolAuthorizationHandler>(handler));
+        await using var host = await StartAsync(model, bodies, services => services.AddSingleton<IToolAuthorizationHandler>(handler), harness: harness);
 
         await StreamAsync(host, new AgentRunRequest { Message = "cancel it", SessionId = "s-flip" });
 

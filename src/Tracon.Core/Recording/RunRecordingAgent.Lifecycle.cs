@@ -239,7 +239,7 @@ public sealed partial class RunRecordingAgent
             // reaches the tree's budget the moment it does.
             NonTokenCost = new NonTokenCostAccumulator(_services.PricingCurrency, budget),
             ToolAuthorization = new ToolAuthorizationAccumulator(),
-            ToolOffer = new ToolOfferLedger(),
+            ToolCallGates = new ToolCallGateLedger(),
             ToolExplainedFailures = new ToolExplainedFailureAccumulator(),
 
             // Made here with the rest of the scope, never by the tool chain: a layer that opened a scope in an

@@ -9,7 +9,7 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// It changes nothing: the request, the options and the answer pass through as they are. It only writes the request's
-/// tool list to the run's <see cref="ToolOfferLedger"/>. Above the loop, because the loop is what turns a call into an
+/// tool list to the run's <see cref="ToolCallGateLedger"/>. Above the loop, because the loop is what turns a call into an
 /// approval request, and the list it receives is the whole list, whichever provider of the agent added a tool to it.
 /// </para>
 /// <para>
@@ -25,7 +25,7 @@ internal sealed class ToolOfferChatClient(IChatClient innerClient) : DelegatingC
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        TraconRunContext.Current?.ToolOffer?.Record(options?.Tools, cancellationToken);
+        TraconRunContext.Current?.ToolCallGates?.Record(options?.Tools, cancellationToken);
 
         return base.GetResponseAsync(messages, options, cancellationToken);
     }
@@ -36,7 +36,7 @@ internal sealed class ToolOfferChatClient(IChatClient innerClient) : DelegatingC
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        TraconRunContext.Current?.ToolOffer?.Record(options?.Tools, cancellationToken);
+        TraconRunContext.Current?.ToolCallGates?.Record(options?.Tools, cancellationToken);
 
         return base.GetStreamingResponseAsync(messages, options, cancellationToken);
     }

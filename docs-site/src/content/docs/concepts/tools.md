@@ -72,7 +72,8 @@ instance state handles both cases for free.
 Three more wrappers apply next to approval, in a fixed order: **authorization**
 (outermost), **validation**, **timeout**, then **approval** (innermost), then the real
 method. The same order applies whether the tool is code-defined or MCP-sourced — one
-composition point builds both.
+composition point builds both. For a call that waits for approval, authorization and
+validation also run [before the request is opened](#a-tool-that-waits-for-approval-is-checked-before-anyone-is-asked).
 
 Authorization asks a different question than approval. Approval asks "is this call okay
 this time" and stops to wait for a person. Authorization asks "can this caller call this
@@ -122,6 +123,33 @@ enforce one reads `tool.JsonSchema`.
 Unlike a denial, a **rejected** call is recorded as `ToolFailed`, not as an ordinary
 result — see [argument validation](/guides/write-your-own-tool/#argument-validation)
 for the full mechanism, including the fail-closed behavior on a throwing validator.
+
+#### A tool that waits for approval is checked before anyone is asked
+
+A call to a tool that waits for approval goes through the tenant's tool policy, your
+`IToolAuthorizationHandler` and your `IToolArgumentsValidator` **before** the approval request
+is opened, not after a person has answered it. A call one of them refuses opens no request: no
+approval card, no AG-UI interrupt, no row in the approval inbox of a queued run, no request in a
+workflow. The model reads the same text it reads for a tool with no approval (the reason of your
+handler, the sentence of the tenant policy, or the reason of your validator), and the run goes
+on in the same turn.
+
+A call that passes opens the request as it always did. The same checks run **again** after the
+approval, right before the body, because a permission can be taken away while a request waits;
+the body does not run for a call that is refused then. Two things follow for your code:
+
+- **A handler and a validator see an approved call twice**, once before the request and once
+  before the body. Make the decision idempotent: a handler that writes an audit row on every call
+  writes two rows for a call that was approved.
+- **A refusal is final for its call.** When the check before the request refuses a call, the
+  chain does not ask your handler again for that call, whatever it would answer a moment later.
+  A refused call is asked once.
+
+A call that is refused still goes through the approval step on the server, because the
+framework's approval agent has one way to let a tool call go on without a person: it approves.
+The tool chain then refuses the call with its own text, so the run record shows a denied call
+(or a rejected one) and never an approval. The session's message history carries the
+framework's own "auto-approved" entry for such a call, next to the refusal the model read.
 
 `[TraconTool]` also carries an effect class and a per-tool timeout:
 

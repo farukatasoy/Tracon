@@ -27,10 +27,16 @@ namespace Tracon;
 /// (fail-closed). A gate that fails open on an exception is not a gate.
 /// </para>
 /// <para>
+/// <strong>When it is asked.</strong> Inline, before the tool's body runs, and never queued or retried by Tracon
+/// itself. For a tool that waits for approval it is asked <strong>before the approval request is opened</strong>, so
+/// that a call whose arguments are rejected asks no one to approve it (the model reads the reason as the tool's
+/// result and the run goes on), and asked <strong>again</strong> after the approval, right before the body. A call
+/// that is approved therefore reaches the validator twice: the decision should depend on the arguments only, not
+/// on how often it was asked. A call this validator rejected before the request is not validated a second time.
+/// </para>
+/// <para>
 /// <strong>Tenant mode:</strong> <see cref="ValidateAsync"/> carries no
-/// tenant parameter — no delivery guarantee applies to the call it makes
-/// (it runs synchronously, inline, exactly once per tool call attempt; the
-/// validator is never queued or retried by Tracon itself). A
+/// tenant parameter — no delivery guarantee applies to the call it makes. A
 /// multi-tenant implementation reads the ambient tenant itself, the same
 /// way the tool authorization wrapper reads it for
 /// <see cref="IToolAuthorizationHandler"/>.

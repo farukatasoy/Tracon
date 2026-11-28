@@ -65,7 +65,7 @@ internal static class ToolApprovalPreCheck
         // it, and a call let through with nothing held could run: the request is left as it was.
         if (call.CallId is not { Length: > 0 } callId ||
             context.Session is not { } session ||
-            TraconRunContext.Current?.ToolOffer is not { } offer ||
+            TraconRunContext.Current?.ToolCallGates is not { } offer ||
             offer.Find(call.Name) is not { } tool)
         {
             return false;
