@@ -44,27 +44,33 @@ internal static class RunEndpoints
         TraconRolePolicies roles,
         string prefix)
     {
+        // 🚨 Every query parameter of this list has a default value, and the injected parameters come first so that it can.
+        // Measured on this endpoint: written as `string[]? label` and `RunStatus[]? status` without a default, ASP.NET
+        // Core reports both array parameters as REQUIRED, the OpenAPI document says `required: true`, and the generated
+        // clients turn them into mandatory arguments, although the endpoint answers a request that has neither. The same
+        // `?` on a string or a nullable value type is read as optional. A default value is the one signal that both
+        // readers honor.
         builder.MapGet("/api/runs", async Task<Results<Ok<IReadOnlyList<RunRecord>>, ProblemHttpResult>> (
                 IRunStore runs,
                 [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
                 [FromServices] IRunAttributionContext? attributionContext,
                 ITenantContext tenants,
-                [FromQuery] string? agentName,
-                [FromQuery] RunStatus[]? status,
-                [FromQuery] RunKind? kind,
-                [FromQuery] string? sessionId,
-                [FromQuery] string? errorType,
-                [FromQuery] string? userId,
-                [FromQuery] string[]? label,
-                [FromQuery] DateTimeOffset? startedAfter,
-                [FromQuery] bool? includeChildren,
-                [FromQuery] Guid? parentRunId,
-                [FromQuery] Guid? rootRunId,
-                [FromQuery] Guid? continuedFromRunId,
-                [FromQuery] int? skip,
-                [FromQuery] int? take,
                 HttpContext httpContext,
-                CancellationToken cancellationToken) =>
+                CancellationToken cancellationToken,
+                [FromQuery] string? agentName = null,
+                [FromQuery] RunStatus[]? status = null,
+                [FromQuery] RunKind? kind = null,
+                [FromQuery] string? sessionId = null,
+                [FromQuery] string? errorType = null,
+                [FromQuery] string? userId = null,
+                [FromQuery] string[]? label = null,
+                [FromQuery] DateTimeOffset? startedAfter = null,
+                [FromQuery] bool? includeChildren = null,
+                [FromQuery] Guid? parentRunId = null,
+                [FromQuery] Guid? rootRunId = null,
+                [FromQuery] Guid? continuedFromRunId = null,
+                [FromQuery] int? skip = null,
+                [FromQuery] int? take = null) =>
             {
                 // 🚨 A denied list is REJECTED (403), never silently filtered:
                 // there is no single run identity to hide, and filtering rows
