@@ -27,6 +27,15 @@ internal static class WorkerHarnessContract
     public const string WorkflowVariable = "TRACON_HARNESS_WORKFLOW";
 
     /// <summary>
+    /// The name of a workflow the harness queues one run of, from its own code, once its host is running: what a domain
+    /// event handler of an API node does. Unset, the harness queues nothing.
+    /// </summary>
+    public const string QueueRunVariable = "TRACON_HARNESS_QUEUE_RUN";
+
+    /// <summary>The line the harness prints once it queued the run; the run's identifier follows it.</summary>
+    public const string QueuedLine = "HARNESS-QUEUED";
+
+    /// <summary>
     /// The storage provider the harness connects with: <see cref="PostgreSqlProvider"/> (the default when the
     /// variable is not set) or <see cref="SqlServerProvider"/>.
     /// </summary>
