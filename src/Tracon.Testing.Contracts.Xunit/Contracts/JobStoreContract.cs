@@ -1428,6 +1428,32 @@ public abstract class JobStoreContract : TenantIsolationContract<IJobStore>
     }
 
     /// <summary>
+    /// A release with a delay holds the job back: it returns to <see cref="JobStatus.Pending"/>, is scheduled for about the
+    /// delay from now, and a lease request finds nothing until then.
+    /// </summary>
+    /// <remarks>
+    /// The worker writes this delay on every failed attempt when <c>TraconSchedulingOptions.RetryDelay</c> is set, so a
+    /// store that accepted the delay and ignored it would give the job its next attempt at the next poll. The tolerance
+    /// covers a database clock that is not this process's.
+    /// </remarks>
+    [Fact]
+    public async Task ReleaseForRetryAsync_with_a_delay_holds_the_job_back_until_the_delay_has_passed()
+    {
+        var job = await Store.EnqueueAsync(TestData.Job(), ["a"]);
+        var lease = await LeaseOfAsync(Owner(), TimeSpan.FromMinutes(5));
+        var before = DateTimeOffset.UtcNow;
+
+        (await Store.ReleaseForRetryAsync(lease, "retry", TimeSpan.FromHours(1))).ShouldBeTrue();
+
+        var read = (await Store.GetAsync(job.TenantId, job.Id)).ShouldNotBeNull();
+
+        read.Status.ShouldBe(JobStatus.Pending);
+        read.ScheduledFor.ShouldBeGreaterThan(before + TimeSpan.FromMinutes(55));
+        read.ScheduledFor.ShouldBeLessThan(DateTimeOffset.UtcNow + TimeSpan.FromMinutes(65));
+        (await LeaseAsync(Owner(), TimeSpan.FromMinutes(5))).ShouldBeNull("the job is not due for an hour");
+    }
+
+    /// <summary>
     /// The job a call returns carries the canonical tenant, as the record a later read returns does.
     /// </summary>
     /// <remarks>

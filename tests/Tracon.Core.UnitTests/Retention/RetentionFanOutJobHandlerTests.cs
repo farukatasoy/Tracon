@@ -350,6 +350,7 @@ public sealed class RetentionFanOutJobHandlerTests
 
         return new JobContext
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = jobId,

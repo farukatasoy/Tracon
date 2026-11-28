@@ -76,6 +76,8 @@ internal sealed class TraconSchedulingOptionsValidator(JobHandlerRegistry? regis
                 $"must be at least 1. Actual value: {options.MaxAttempts}.");
         }
 
+        ValidateRetryDelay(options, ref failures);
+
         if (options.MaxItemsPerJob < 1)
         {
             (failures ??= []).Add(
@@ -166,6 +168,38 @@ internal sealed class TraconSchedulingOptionsValidator(JobHandlerRegistry? regis
         return failures is null
             ? ValidateOptionsResult.Success
             : ValidateOptionsResult.Fail(failures);
+    }
+
+    /// <summary>
+    /// Checks the wait between attempts: both values are positive, and the ceiling is not below the wait it caps.
+    /// </summary>
+    /// <remarks>
+    /// The ceiling has a default (five minutes), so a wait set above it without a ceiling of its own would be cut to the
+    /// default without a word. That is refused here, and the message names the default.
+    /// </remarks>
+    private static void ValidateRetryDelay(TraconSchedulingOptions options, ref List<string>? failures)
+    {
+        const string DelayName = $"{nameof(TraconSchedulingOptions)}.{nameof(TraconSchedulingOptions.RetryDelay)}";
+        const string CeilingName = $"{nameof(TraconSchedulingOptions)}.{nameof(TraconSchedulingOptions.MaxRetryDelay)}";
+
+        if (options.RetryDelay is { } delay && delay <= TimeSpan.Zero)
+        {
+            (failures ??= []).Add($"{DelayName} must be greater than zero when it is set. Actual value: {delay}.");
+        }
+
+        if (options.MaxRetryDelay is { } ceiling && ceiling <= TimeSpan.Zero)
+        {
+            (failures ??= []).Add($"{CeilingName} must be greater than zero when it is set. Actual value: {ceiling}.");
+        }
+
+        if (options.RetryDelay is { } wait && wait > TimeSpan.Zero
+            && options.MaxRetryDelay is { } limit && limit > TimeSpan.Zero && limit < wait)
+        {
+            (failures ??= []).Add(
+                $"{CeilingName} must be at least {nameof(TraconSchedulingOptions.RetryDelay)}, which the ceiling caps. " +
+                $"Actual values: {nameof(TraconSchedulingOptions.MaxRetryDelay)} {limit}, {nameof(TraconSchedulingOptions.RetryDelay)} {wait}. " +
+                $"{nameof(TraconSchedulingOptions.MaxRetryDelay)} is {new TraconSchedulingOptions().MaxRetryDelay} unless you set it.");
+        }
     }
 
     /// <summary>

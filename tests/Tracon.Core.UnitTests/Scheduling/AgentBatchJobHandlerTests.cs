@@ -204,6 +204,7 @@ public sealed class AgentBatchJobHandlerTests
 
         return new JobContext
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = Guid.NewGuid(),

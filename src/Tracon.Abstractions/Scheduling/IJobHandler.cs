@@ -116,6 +116,14 @@ public interface IJobHandler
     /// with a stable code: the job fails on this attempt, with that code as its error message.
     /// </para>
     /// <para>
+    /// <strong>Waiting before the next attempt.</strong> A failed attempt that asks for no delay lets the job be leased at
+    /// the worker's next poll (<c>TraconSchedulingOptions.PollInterval</c>). A short failure that lasts a minute, such as a
+    /// database restart, can therefore spend every attempt within seconds. Throw <see cref="JobRetryException"/> with
+    /// <see cref="JobRetryException.RetryAfter"/> when you know how long to wait, or set
+    /// <c>TraconSchedulingOptions.RetryDelay</c> to make every attempt that names no delay wait a time that doubles with
+    /// each failure. The handler's own delay always wins.
+    /// </para>
+    /// <para>
     /// <strong>A running handler is never interrupted by its own lease running
     /// out.</strong>
     /// The worker renews the lease on a timer for as long as
@@ -155,6 +163,27 @@ public sealed class JobContext
 {
     /// <summary>The record of the job being executed.</summary>
     public required JobRecord Job { get; init; }
+
+    /// <summary>
+    /// The most attempts the job may make, as the worker applies the limit: <see cref="JobRecord.MaxAttempts"/> when the job
+    /// carries one, otherwise <c>TraconSchedulingOptions.MaxAttempts</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="JobRecord.MaxAttempts"/> is <see langword="null"/> for a job nobody gave a limit: one a schedule
+    /// queues, one queued over HTTP without <c>maxAttempts</c>, one written straight to <see cref="IJobStore"/>. Read the
+    /// limit here, not from the record, and do not copy the default into your own code: it changes with the setting.
+    /// </para>
+    /// <para>
+    /// The attempt that reaches the limit is the last one the job gets: <c>context.Job.Attempt &gt;= context.MaxAttempts</c>
+    /// is true on it. A handler that publishes a failure outcome only when no attempt is left tests that.
+    /// </para>
+    /// <para>
+    /// Required, so a <see cref="JobContext"/> you build for a unit test says which limit its job runs under. The worker
+    /// always sets it.
+    /// </para>
+    /// </remarks>
+    public required int MaxAttempts { get; init; }
 
     /// <summary>
     /// The job's items, by sequence number. Carries EVERY item, regardless of

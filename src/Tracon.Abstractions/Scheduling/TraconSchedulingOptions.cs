@@ -49,6 +49,48 @@ public sealed class TraconSchedulingOptions
     /// </summary>
     public int MaxAttempts { get; set; } = 3;
 
+    /// <summary>
+    /// How long a job waits before its next attempt after an attempt fails without asking for a delay. The wait doubles
+    /// with each failed attempt. <see langword="null"/> — the default — adds no wait: the job can be leased again at the
+    /// worker's next poll.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With the setting off, an exception a handler did not classify runs again at the next poll
+    /// (<see cref="PollInterval"/>), and the attempts of a job can be spent within seconds on a failure that lasts a minute,
+    /// such as a database restart. With it on, the wait after failed attempt <c>n</c> is
+    /// <c>RetryDelay * 2^(n-1)</c>, at most <see cref="MaxRetryDelay"/>: 2 seconds, 4, 8, 16 for a value of 2 seconds.
+    /// There is no jitter, so the wait is the same on every worker.
+    /// </para>
+    /// <para>
+    /// A delay the handler asks for wins: <see cref="JobRetryException.RetryAfter"/> is used as given, whatever this
+    /// setting says. The setting does not apply to a job whose lease ran out (a worker that crashed): that job is leased
+    /// again once the lease has lapsed, and the lease counts as an attempt. Must be greater than zero when set.
+    /// </para>
+    /// <example>
+    /// <code language="json">
+    /// "Tracon": {
+    ///   "Scheduling": {
+    ///     "RetryDelay": "00:00:05",
+    ///     "MaxRetryDelay": "00:05:00"
+    ///   }
+    /// }
+    /// </code>
+    /// </example>
+    /// </remarks>
+    public TimeSpan? RetryDelay { get; set; }
+
+    /// <summary>
+    /// The longest wait <see cref="RetryDelay"/> grows to. Defaults to 5 minutes. <see langword="null"/> sets no ceiling of
+    /// its own: only the longest delay a store accepts (a little over 68 years) applies.
+    /// </summary>
+    /// <remarks>
+    /// Has no effect while <see cref="RetryDelay"/> is <see langword="null"/>. Must be at least <see cref="RetryDelay"/>
+    /// when both are set: a <see cref="RetryDelay"/> above the default of 5 minutes needs a <see cref="MaxRetryDelay"/> of
+    /// its own.
+    /// </remarks>
+    public TimeSpan? MaxRetryDelay { get; set; } = TimeSpan.FromMinutes(5);
+
     /// <summary>The maximum number of items allowed in a single job. Defaults to 1000.</summary>
     public int MaxItemsPerJob { get; set; } = 1000;
 

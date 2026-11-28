@@ -330,6 +330,7 @@ public sealed class RetentionExecutorTests
 
         var context = new JobContext
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = jobId,

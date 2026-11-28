@@ -65,6 +65,7 @@ public sealed class EvalJobHandlerFinalWriteTests
 
         var retry = new JobContext
         {
+            MaxAttempts = context.MaxAttempts,
             Job = context.Job with { Attempt = context.Job.Attempt + 1 },
             Items = [.. context.Items.Select(item => item with { Status = reported.Single(result => result.Seq == item.Seq).Status })],
             ReportItemAsync = (_, _) => default,
@@ -167,6 +168,7 @@ public sealed class EvalJobHandlerFinalWriteTests
 
         var context = new JobContext
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = jobId,

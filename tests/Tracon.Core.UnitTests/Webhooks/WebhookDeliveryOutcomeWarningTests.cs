@@ -120,6 +120,7 @@ public sealed class WebhookDeliveryOutcomeWarningTests
     private static JobContext BuildContext(WebhookDelivery delivery, int attempt)
         => new()
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = TraconId.NewId(),

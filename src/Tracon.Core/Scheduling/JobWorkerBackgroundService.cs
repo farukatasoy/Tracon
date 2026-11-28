@@ -498,7 +498,7 @@ internal sealed class JobWorkerBackgroundService(
         // The check sits here, in the worker, not in each store's lease query:
         // the global default is not in the database, and a third-party store
         // gets the same guarantee.
-        var maxAttempts = job.MaxAttempts ?? options.MaxAttempts;
+        var maxAttempts = EffectiveMaxAttempts(job, options);
 
         if (job.Attempt > maxAttempts)
         {
@@ -783,9 +783,13 @@ internal sealed class JobWorkerBackgroundService(
             leaseRenewal.LostToken);
         var signals = new JobAttemptSignals(maxDuration, stoppingToken, cancelled.Token, deadline.Token, leaseRenewal.LostToken);
 
+        // The limit the failure path below applies too, so a handler's view of "the last attempt" is the worker's.
+        var maxAttempts = EffectiveMaxAttempts(job, options);
+
         var context = new JobContext
         {
             Job = job,
+            MaxAttempts = maxAttempts,
             Items = items,
 
             // The handler's own store calls are bounded the same way: the renewal keeps the lease alive for as long as the
@@ -887,20 +891,30 @@ internal sealed class JobWorkerBackgroundService(
         }
         else
         {
-            // The job may carry its own attempt limit (webhook delivery uses a
-            // different ladder than the global setting); if not, the global setting.
-            var maxAttempts = job.MaxAttempts ?? options.MaxAttempts;
-
             await FinalizeFailedAsync(
                 job,
                 failure,
                 maxAttempts,
+                options,
                 window,
                 startedAt,
                 reason == JobStopReason.MaxDurationExceeded ? maxDuration : null,
                 stoppingToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Resolves the attempt limit a job runs under: the job's own, else the setting's.
+    /// </summary>
+    /// <param name="job">The leased job.</param>
+    /// <param name="options">The worker's settings.</param>
+    /// <returns>The limit.</returns>
+    /// <remarks>
+    /// A job may carry its own limit (webhook delivery uses a different ladder than the global setting). The lease check,
+    /// the failure path and the <see cref="JobContext.MaxAttempts"/> a handler reads all come from here, so they cannot
+    /// disagree.
+    /// </remarks>
+    private static int EffectiveMaxAttempts(JobRecord job, TraconSchedulingOptions options) => job.MaxAttempts ?? options.MaxAttempts;
 
     /// <summary>
     /// Resolves an attempt's time limit: the job's own, else the one its key is mapped
@@ -1221,6 +1235,7 @@ internal sealed class JobWorkerBackgroundService(
     /// <param name="job">The leased job.</param>
     /// <param name="exception">What the handler threw.</param>
     /// <param name="maxAttempts">The job's attempt limit.</param>
+    /// <param name="options">The worker's settings, read for the wait before the next attempt.</param>
     /// <param name="window">How long a store error may be retried.</param>
     /// <param name="startedAt">The monotonic timestamp taken when the attempt started.</param>
     /// <param name="maxDurationExceeded">
@@ -1261,6 +1276,7 @@ internal sealed class JobWorkerBackgroundService(
         JobRecord job,
         Exception exception,
         int maxAttempts,
+        TraconSchedulingOptions options,
         FinalizationWindow window,
         long startedAt,
         TimeSpan? maxDurationExceeded,
@@ -1401,12 +1417,17 @@ internal sealed class JobWorkerBackgroundService(
             return;
         }
 
-        // The handler may request a delay; if not, the old behavior
-        // (immediately re-leasable) is preserved. What a handler asks for is a request, and a store refuses a call whose
-        // delay is outside its range: the worker brings the request into range and says so, instead of handing the store a
-        // value it throws on, which would leave the job Running until its lease ran out.
+        // The handler may request a delay; if not, the setting's growing wait applies, and with that off the job is
+        // immediately re-leasable. The handler's value always wins. What a handler asks for is a request, and a store
+        // refuses a call whose delay is outside its range: the worker brings the request into range and says so, instead
+        // of handing the store a value it throws on, which would leave the job Running until its lease ran out.
         var requestedRetryAfter = (exception as JobRetryException)?.RetryAfter;
         var retryAfter = LeaseTimeRange.ClampRetryDelay(requestedRetryAfter, out var retryAfterChanged);
+
+        if (requestedRetryAfter is null)
+        {
+            retryAfter = JobRetryBackoff.DelayAfter(job.Attempt, options);
+        }
 
         if (retryAfterChanged && logger is not null && logger.IsEnabled(LogLevel.Warning))
         {

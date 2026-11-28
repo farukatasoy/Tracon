@@ -6,10 +6,11 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// An ordinary exception makes the job re-leasable immediately. A handler
-/// that wants backoff throws this instead; the background worker passes the
+/// An ordinary exception makes the job re-leasable at the worker's next poll, unless
+/// <see cref="TraconSchedulingOptions.RetryDelay"/> is set: then the job waits a time that doubles with each failed
+/// attempt. A handler that knows how long to wait throws this instead; the background worker passes the
 /// <see cref="RetryAfter"/> value into the
-/// <see cref="IJobStore.ReleaseForRetryAsync"/> call.
+/// <see cref="IJobStore.ReleaseForRetryAsync"/> call, and it wins over <see cref="TraconSchedulingOptions.RetryDelay"/>.
 /// </para>
 /// <para>
 /// The attempt count is still capped by <see cref="JobRecord.Attempt"/>: this
@@ -45,7 +46,7 @@ public sealed class JobRetryException : TraconException
 
     /// <summary>
     /// The time to wait before the next attempt. If <see langword="null"/>,
-    /// the job may be re-leased immediately.
+    /// the job waits as <see cref="TraconSchedulingOptions.RetryDelay"/> says: not at all while that is not set.
     /// </summary>
     /// <remarks>
     /// A store accepts a delay of zero up to <c>2147483647000</c> milliseconds (a little over 68 years). What a handler

@@ -127,6 +127,7 @@ public sealed class QueuedAttributionTests
     private static JobContext Context(JsonElement payload, List<JobItemResult> reported)
         => new()
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = Guid.NewGuid(),

@@ -255,6 +255,7 @@ public sealed class RetentionFanOutTests
         await handler.ExecuteAsync(
             new JobContext
             {
+                MaxAttempts = 3,
                 Job = new JobRecord
                 {
                     Id = jobId,

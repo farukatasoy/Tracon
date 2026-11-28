@@ -168,6 +168,7 @@ public sealed class WebhookDeliveryHeaderTests
     private static JobContext BuildContext(WebhookDelivery delivery)
         => new()
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = TraconId.NewId(),
@@ -247,6 +248,7 @@ public sealed class WebhookDeliveryHeaderTests
 
         await handler.ExecuteAsync(new JobContext
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = TraconId.NewId(),

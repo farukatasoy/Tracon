@@ -81,6 +81,7 @@ public sealed class WebhookDeliveryRedactionTests
         // retry ladder); the delivery record is still written before that happens.
         await Should.ThrowAsync<JobRetryException>(async () => await handler.ExecuteAsync(new JobContext
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = TraconId.NewId(),

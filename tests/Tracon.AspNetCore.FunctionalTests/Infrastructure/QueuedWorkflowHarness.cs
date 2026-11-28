@@ -398,6 +398,7 @@ internal static class QueuedWorkflowHarness
         await handler.ExecuteAsync(
             new JobContext
             {
+                MaxAttempts = 3,
                 Job = job,
                 Items = items,
                 ReportItemAsync = report ?? ((result, ct) => store.ReportItemAsync(result, ct)),

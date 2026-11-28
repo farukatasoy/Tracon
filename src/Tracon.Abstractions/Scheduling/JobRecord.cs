@@ -76,9 +76,15 @@ public sealed record JobRecord
     /// <see langword="null"/>, <c>TraconSchedulingOptions.MaxAttempts</c> applies.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Webhook delivery uses a ladder different from the global
     /// setting; this field prevents a single global number from being forced
     /// onto every kind of job.
+    /// </para>
+    /// <para>
+    /// A handler reads the limit that applies from <see cref="JobContext.MaxAttempts"/>, which is this value or the
+    /// setting's, whichever the worker used.
+    /// </para>
     /// </remarks>
     public int? MaxAttempts { get; init; }
 

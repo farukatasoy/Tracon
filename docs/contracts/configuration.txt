@@ -292,7 +292,9 @@ Tracon:Scheduling:MaxConcurrentJobsPerLane:*
 Tracon:Scheduling:MaxDurationByHandlerKey:*
 Tracon:Scheduling:MaxItemsPerJob
 Tracon:Scheduling:MaxLeasedPerTenant
+Tracon:Scheduling:MaxRetryDelay
 Tracon:Scheduling:PollInterval
+Tracon:Scheduling:RetryDelay
 Tracon:Scheduling:RunWorker
 Tracon:Scheduling:TenantCapHandlerKeys:*
 Tracon:SessionOwnership:Enabled

@@ -33,6 +33,7 @@ public sealed class EvalJobHandlerTests
         // Executed directly without creating a run record.
         var context = new JobContext
         {
+            MaxAttempts = 3,
             Job = Job(suite, Guid.NewGuid(), []),
             Items = [],
             ReportItemAsync = (_, _) => default,
@@ -225,6 +226,7 @@ public sealed class EvalJobHandlerTests
 
         var context = new JobContext
         {
+            MaxAttempts = 3,
             Job = Job(suite, jobId, items),
             Items = items,
             ReportItemAsync = (_, _) => default,
@@ -704,6 +706,7 @@ public sealed class EvalJobHandlerTests
         Guid jobId)
         => new()
         {
+            MaxAttempts = 3,
             Job = Job(suite, jobId, items),
             Items = items,
             ReportItemAsync = (_, _) => default,
@@ -721,6 +724,7 @@ public sealed class EvalJobHandlerTests
 
         return new JobContext
         {
+            MaxAttempts = 3,
             Job = Job(suite, jobId, items) with { Payload = payloadOverride ?? Payload(suite.Name) },
             Items = items,
             ReportItemAsync = (result, _) =>
@@ -736,6 +740,7 @@ public sealed class EvalJobHandlerTests
     private static JobContext BuildContextForItems(EvalSuite suite, IReadOnlyList<JobItemRecord> items, Guid jobId, List<JobItemResult> reported)
         => new()
         {
+            MaxAttempts = 3,
             Job = Job(suite, jobId, items) with { Payload = Payload(suite.Name) },
             Items = items,
             ReportItemAsync = (result, _) =>

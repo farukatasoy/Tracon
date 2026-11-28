@@ -44,6 +44,16 @@ public static partial class TraconServiceCollectionExtensions
             static o => o.MaxAttempts,
             static (o, v) => o.MaxAttempts = v);
 
+        read.TimeSpan(
+            nameof(TraconSchedulingOptions.RetryDelay),
+            static o => o.RetryDelay,
+            static (o, v) => o.RetryDelay = v);
+
+        read.TimeSpan(
+            nameof(TraconSchedulingOptions.MaxRetryDelay),
+            static o => o.MaxRetryDelay,
+            static (o, v) => o.MaxRetryDelay = v);
+
         read.Int32(
             nameof(TraconSchedulingOptions.MaxItemsPerJob),
             static o => o.MaxItemsPerJob,

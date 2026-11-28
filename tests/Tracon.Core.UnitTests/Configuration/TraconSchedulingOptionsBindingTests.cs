@@ -48,6 +48,8 @@ public sealed class TraconSchedulingOptionsBindingTests
             ["Tracon:Scheduling:PollInterval"] = "00:00:03",
             ["Tracon:Scheduling:LeaseDuration"] = "00:02:00",
             ["Tracon:Scheduling:MaxAttempts"] = "5",
+            ["Tracon:Scheduling:RetryDelay"] = "00:00:02",
+            ["Tracon:Scheduling:MaxRetryDelay"] = "00:01:00",
             ["Tracon:Scheduling:MaxItemsPerJob"] = "250",
 
             // A ceiling comes with the keys it covers, or startup refuses it; a built-in key is always registered.
@@ -63,6 +65,8 @@ public sealed class TraconSchedulingOptionsBindingTests
         options.PollInterval.ShouldBe(TimeSpan.FromSeconds(3));
         options.LeaseDuration.ShouldBe(TimeSpan.FromMinutes(2));
         options.MaxAttempts.ShouldBe(5);
+        options.RetryDelay.ShouldBe(TimeSpan.FromSeconds(2));
+        options.MaxRetryDelay.ShouldBe(TimeSpan.FromMinutes(1));
         options.MaxItemsPerJob.ShouldBe(250);
         options.MaxLeasedPerTenant.ShouldBe(4);
         options.TenantCapHandlerKeys.ShouldBe([JobHandlerKeys.AgentBatch]);
@@ -72,6 +76,30 @@ public sealed class TraconSchedulingOptionsBindingTests
         OptionsKeyCoverage.ShouldCoverEveryMember(
             values, "Tracon:Scheduling", options,
             "Lanes", "MaxConcurrentJobsPerLane", "LaneByHandlerKey", "HttpSchedulableHandlerKeys", "MaxDurationByHandlerKey");
+    }
+
+    [Fact]
+    public void The_retry_wait_is_off_until_a_retry_delay_is_written_and_its_ceiling_defaults_to_five_minutes()
+    {
+        var options = Bind(new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["Tracon:Scheduling:MaxAttempts"] = "4",
+        });
+
+        options.RetryDelay.ShouldBeNull();
+        options.MaxRetryDelay.ShouldBe(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public void A_retry_delay_above_the_default_ceiling_fails_at_startup_and_names_the_ceiling()
+    {
+        var values = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["Tracon:Scheduling:RetryDelay"] = "00:10:00",
+        };
+
+        Should.Throw<OptionsValidationException>(() => Bind(values))
+            .Message.ShouldContain(nameof(TraconSchedulingOptions.MaxRetryDelay));
     }
 
     [Fact]
