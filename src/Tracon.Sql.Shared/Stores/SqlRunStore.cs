@@ -650,10 +650,25 @@ internal sealed class SqlRunStore : IRunStore
     {
         ArgumentNullException.ThrowIfNull(query);
 
+        var (sql, bind) = PrepareRunList(query);
+
+        return await _context.ExecuteStatementAsync(
+            sql,
+            bind,
+            (command, token) => DbHelpers.ReadListAsync(command, ReadRun, token),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The statement and the parameters a run list sends, as <see cref="QueryRunsAsync"/> sends them.</summary>
+    /// <param name="query">The query.</param>
+    /// <returns>The finished statement text and the action that binds its parameters.</returns>
+    /// <remarks>Separate from the call so a test can read the plan of the statement the store really sends.</remarks>
+    internal (string Sql, Action<DbCommand> Bind) PrepareRunList(RunQuery query)
+    {
         var statuses = DistinctStatuses(query.Statuses);
         var labels = query.Labels is { Count: > 0 } ? query.Labels : null;
 
-        return await _context.ExecuteStatementAsync(
+        return (
             BuildSelectRuns(statuses, labels),
             command =>
             {
@@ -682,9 +697,8 @@ internal sealed class SqlRunStore : IRunStore
                 DbHelpers.Add(command, "only_root_runs", query.OnlyRootRuns);
                 DbHelpers.Add(command, "skip", Math.Max(query.Skip, 0));
                 DbHelpers.Add(command, "take", Math.Max(query.Take, 0));
-            },
-            (command, token) => DbHelpers.ReadListAsync(command, ReadRun, token),
-            cancellationToken).ConfigureAwait(false);
+            }
+        );
     }
 
     /// <inheritdoc />
@@ -694,10 +708,24 @@ internal sealed class SqlRunStore : IRunStore
     {
         ArgumentNullException.ThrowIfNull(query);
 
+        var (sql, bind) = PrepareLatestRuns(query);
+
+        return await _context.ExecuteStatementAsync(
+            sql,
+            bind,
+            (command, token) => DbHelpers.ReadListAsync(command, ReadRun, token),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The statement and the parameters a latest-run query sends, as <see cref="ListLatestByLabelAsync"/> sends them.</summary>
+    /// <param name="query">The query.</param>
+    /// <returns>The finished statement text and the action that binds its parameters.</returns>
+    internal (string Sql, Action<DbCommand> Bind) PrepareLatestRuns(LatestRunQuery query)
+    {
         var statuses = DistinctStatuses(query.LatestStatuses);
         var values = query.LabelValues is { Count: > 0 } ? query.LabelValues : null;
 
-        return await _context.ExecuteStatementAsync(
+        return (
             BuildSelectLatestRuns(statuses, values?.Count ?? 0),
             command =>
             {
@@ -720,9 +748,8 @@ internal sealed class SqlRunStore : IRunStore
                 DbHelpers.Add(command, "only_root_runs", query.OnlyRootRuns);
                 DbHelpers.Add(command, "skip", Math.Max(query.Skip, 0));
                 DbHelpers.Add(command, "take", Math.Max(query.Take, 0));
-            },
-            (command, token) => DbHelpers.ReadListAsync(command, ReadRun, token),
-            cancellationToken).ConfigureAwait(false);
+            }
+        );
     }
 
     /// <summary>The statuses of a filter as the numbers the column holds, each once; empty when the filter asks for none.</summary>
@@ -748,7 +775,7 @@ internal sealed class SqlRunStore : IRunStore
         return [.. distinct];
     }
 
-    /// <summary>The numbered parameter names of a status condition: <c>@status_0</c>, <c>@status_1</c>, and so on.</summary>
+    /// <summary>The status condition: one <c>=</c> for a single status, <c>IN</c> over <c>@status_0</c>, <c>@status_1</c>, and so on for several.</summary>
     private static string StatusCondition(string column, int count)
     {
         if (count == 0)
