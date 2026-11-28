@@ -83,9 +83,13 @@ const MIN_HEADROOM = 2 * CI_BUILD_GAP;
 // parameter; the three that take a catalog or a factory carry a summary and a pointer to the first). About 4.3%
 // headroom, which also covers the roughly 60 B by which a CI build differs from a local one. A static class
 // cannot be split across pages.
+// Raised to 70 500 B for the contract page on 2026-11-29: 67 543 B gzip, 43 B over the ceiling above, after the contract took
+// seventeen scenarios for the status and label conditions of the run list and for the newest run of each label value
+// (each a public method, each a name and a signature). About 4.4% headroom, which also covers the roughly 60 B by which a CI
+// build differs from a local one. The class cannot be split: a store inherits one class.
 const PAGE_CEILINGS = new Map([
   ['api/tracon.traconbuilderextensions/index.html', 67_500],
-  ['api/tracon.testing.contracts.storage.runstorecontract/index.html', 67_500],
+  ['api/tracon.testing.contracts.storage.runstorecontract/index.html', 70_500],
 ]);
 
 if (!existsSync(dist)) {

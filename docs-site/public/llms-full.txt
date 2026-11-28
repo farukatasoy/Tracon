@@ -3729,6 +3729,71 @@ A failed run carries an error class, a fingerprint and a message that is safe to
 grouped and counted. The classes, the fingerprint, the message, and the two cases where an answer ends early
 (truncated and filtered output) are on [Run errors](/concepts/run-errors/).
 
+## Find runs
+
+`GET /api/runs` lists runs newest first. Every filter is optional, and the filters combine with AND.
+
+| Filter | What it asks for |
+|---|---|
+| `status` | A run with **any** of the statuses. Repeat it: `status=Failed&status=Running`. |
+| `label` | `key:value` asks for that value of the key; a bare `key` asks for any value of it. |
+| `userId`, `agentName`, `kind`, `sessionId`, `errorType`, `startedAfter` | The run's own fields. |
+
+The same label key again adds an **alternative value**; a different key is an **extra condition** the run must also meet.
+`label=team:payments&label=team:billing&label=env:prod` is `team IN (payments, billing) AND env = prod`. A bare key among
+the values of one key matches any value of it, because "carries the key" already contains every value. A value is split on
+the first colon only and never on a comma, so a value may contain either.
+
+```bash
+# The queued, running or failed runs of four content items, in one call
+curl -G "http://localhost:5081/tracon/api/runs" \
+  --data-urlencode "status=Queued" --data-urlencode "status=Running" --data-urlencode "status=Failed" \
+  --data-urlencode "label=contentId:c-1" --data-urlencode "label=contentId:c-2" \
+  --data-urlencode "label=contentId:c-3" --data-urlencode "label=contentId:c-4"
+```
+
+A request is refused with `400` when it names more than **8** different label keys, more than **100** values for one key,
+a key longer than **64** characters or a value longer than **256**. These are the limits a run's own labels have, and the
+refusal names the one that was broken. Matching is exact on every store: letter case and trailing spaces count, and a key
+with a dot, a quote or a dollar sign in it means exactly that text.
+
+From .NET the same question is one `RunQuery`:
+
+```csharp
+var runs = await store.QueryRunsAsync(new RunQuery
+{
+    Statuses = [RunStatus.Queued, RunStatus.Running, RunStatus.Failed],
+    Labels = [new RunLabelFilter { Key = "contentId", Values = ["c-1", "c-2", "c-3", "c-4"] }],
+});
+```
+
+On PostgreSQL the label conditions read the GIN index on `runs.labels`. SQL Server and SQLite keep no index on labels: the
+store narrows by tenant first and reads that tenant's rows, so a label filter on a very large tenant is a scan there.
+
+### The newest run of each label value
+
+An application that keeps its own records and stores the record's id as a label wants "the latest run of each record"
+and "the records whose latest run failed". Paging the whole history and grouping it in memory is the cost to avoid, so
+the store answers it:
+
+```csharp
+var failed = await store.ListLatestByLabelAsync(new LatestRunQuery
+{
+    LabelKey = "contentId",
+    LabelValues = ["c-1", "c-2", "c-3", "c-4"],   // leave out for every value
+    LatestStatuses = [RunStatus.Failed],
+});
+```
+
+The store narrows the runs by the filters of the query, keeps the run with the newest start for each value (the larger
+run id wins a tie), and **then** applies `LatestStatuses` to the run it kept. A record whose failure was followed by a run
+that completed is therefore not in the answer; a status filter applied before the grouping would list it. The result is
+ordered by the start of the kept run, newest first, and `Skip` and `Take` page it. Only root runs count unless
+`OnlyRootRuns` is `false`: a child call carries its root's labels and starts after it.
+
+This is a method of `IRunStore` and has no HTTP endpoint. A store of your own implements it
+([write your own store](/guides/write-your-own-store/)).
+
 ## Replay and comparison
 
 - `GET /api/runs/{runId}/input` — the recorded input, when input recording is on
@@ -4336,8 +4401,11 @@ Both are filters on the run list and breakdowns in the summary:
 ```bash
 curl "http://localhost:5081/tracon/api/runs?userId=user-42"
 curl "http://localhost:5081/tracon/api/runs?label=team:payments"
+curl "http://localhost:5081/tracon/api/runs?label=team:payments&label=team:billing&status=Failed&status=Running"
 curl "http://localhost:5081/tracon/api/stats" | jq '.byUser, .byLabel'
 ```
+
+Repeat `label` and `status` to ask for several values; [Find runs](/concepts/runs/#find-runs) has the rules.
 
 `byLabel` rows do **not** sum to `totalRuns`: a run carrying three labels appears
 in three of them. A label set is not a partition of the runs.
@@ -24703,6 +24771,7 @@ public sealed class MyRunStore : IRunStore
     public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken ct = default) { /* ... */ }
     public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken ct = default) { /* ... */ }
     public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken ct = default) { /* ... */ }
+    public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken ct = default) { /* ... */ }
     public ValueTask<RunStatistics> GetStatisticsAsync(RunStatisticsQuery query, CancellationToken ct = default) { /* ... */ }
     public IAsyncEnumerable<RunEvent> ReadEventsAsync(Guid runId, long fromSequence = 0, CancellationToken ct = default) { /* ... */ }
     public ValueTask RecordToolInvocationAsync(ToolInvocationRecord invocation, CancellationToken ct = default) { /* ... */ }
@@ -24720,7 +24789,7 @@ public sealed class MyRunStore : IRunStore
 }
 ```
 
-Twenty methods, and nine behavior axes the contract suite checks that a compiler
+Twenty-one methods, and nine behavior axes the contract suite checks that a compiler
 cannot:
 
 | Axis | Rule |
@@ -24927,6 +24996,18 @@ both contracts check them:
   again after a crash finds the run its item was processing.
 - **`RunQuery.ContinuedFromRunId` filters by the continued run**, within the query's
   tenant. Recovery walks a continuation chain forward with it.
+- **`RunQuery.Statuses` and `RunQuery.Labels` are lists the store honors whole.** A run matches `Statuses` when its
+  status is any one of them, and an empty list or `null` is no filter. Each `RunLabelFilter` is a key, with the values it
+  may have (`key IN (values)`; no values asks only for the key), and the filters are combined with AND. A key and a value
+  are compared as exact text: letter case counts, trailing spaces count, and a key with a quote, a dot or a dollar sign in
+  it is that text and not a path or a pattern. The limits (8 filters, 100 values, the label key and value lengths) are
+  checked when the query object is built, so the store never sees a list it cannot answer.
+- **`ListLatestByLabelAsync` has no default implementation, and the order of its steps is the contract.** Narrow the runs
+  by the query's filters (tenant, agent, kind, user, root runs, the listed values of the key), keep the run with the newest
+  `StartedAt` for each value of `LabelKey` (the larger `Id` wins a tie), **then** apply `LatestStatuses` to the run you
+  kept, and order the result by that run's `StartedAt`, newest first, for `Skip` and `Take`. The only default that is
+  correct pages the whole history through `QueryRunsAsync` and groups it in memory, which is the cost the method exists to
+  remove, so a store that does not implement it does not compile.
 
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):
@@ -26435,6 +26516,7 @@ On SQL Server the names of definitions (agents, workflows, skills, schedules and
 every store, and a request that spells a name differently from the definition answers `404`. A query of your own that joins one of these
 columns to a column of another collation fails with "Cannot resolve the collation conflict"; write `COLLATE Latin1_General_BIN2` on your side.
 SQL Server ignores trailing spaces in any collation, so `Support` and `Support ` are one name there.
+Label keys and values are the exception: the run list and `ListLatestByLabelAsync` compare them as exact text on every store, so `Payments`, `payments` and `payments ` are three values.
 
 On SQL Server the list of runs (`GET /api/runs`, `IRunStore.QueryRunsAsync`) reads at `READ COMMITTED` and holds no
 snapshot. When a queued run starts, its row moves to the front of the list, and a list that is being read in that same
