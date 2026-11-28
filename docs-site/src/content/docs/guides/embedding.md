@@ -525,6 +525,42 @@ counter resets.
 `CheckAsync` runs no model, opens no session and spends no quota; you start the run. The quota is read at
 the door and counts runs that already ended, so simultaneous callers can pass it together.
 
+### Queue a workflow run from your own code
+
+A workflow run that a restart must not lose is a queued run: the row and the job the HTTP endpoint writes
+for `Prefer: respond-async`. `IWorkflowRunQueue` writes both from host code, so a domain event handler or a
+background service starts, resumes and answers a recoverable workflow without a loopback request and without
+a job handler of its own (a hand-written job around `IJobStore.EnqueueAsync` has no queued row, no
+recovery chain and no checkpoint to resume from).
+
+```csharp
+// In the handler's own body: the ambient scopes belong to the method that opens them.
+using (AmbientTenantScope.Begin(tenantId))
+using (AmbientRunAttributionScope.Begin(userId, labels: null))
+{
+    var decision = await admission.CheckAsync("render-episode", sessionId);
+
+    if (decision.IsAllowed)
+    {
+        var queued = await queue.EnqueueRunAsync(
+            new WorkflowEnqueueRunRequest
+            {
+                WorkflowName = "render-episode",
+                RunId = assetId,
+                SessionId = sessionId,
+                Labels = new Dictionary<string, string> { ["asset"] = assetId.ToString() },
+                RejectIfSessionActive = true,
+            },
+            cancellationToken);
+    }
+}
+```
+
+The tenant is the ambient one, the gates are [yours to ask first](#check-the-run-gates-before-you-run-an-agent),
+and the call is idempotent when you name the `RunId`. The queue is scoped: a singleton background service
+creates a scope for each call. What it decides and what it refuses is in
+[Queue a run from your own code](/concepts/workflows/#queue-a-run-from-your-own-code).
+
 ### Check a definition before you save it
 
 A host that writes definitions from its own code (a seed, a migration, an import tool) calls

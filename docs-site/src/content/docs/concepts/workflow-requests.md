@@ -156,6 +156,15 @@ The request and the run are two writes, so an answer can arrive between them.
 
 The window is the time between two writes, usually milliseconds.
 
+## Answering from a background service
+
+A service that answers a request when its own work finishes (a render that ends, a review a
+reviewer system closes) needs no HTTP call and no open connection: `IWorkflowRunQueue.EnqueueRespondAsync`
+queues the answer and returns the run that carries it out. The call is refused before anything
+is written when the run is not waiting, the request is not pending, the answer does not fit what the
+request expects, or the time limit above already closed the run. See
+[an answer from your own code](/concepts/workflow-answers/#an-answer-from-your-own-code).
+
 ## Read next
 
 - [Asking a human](/concepts/workflows/#asking-a-human) — how a workflow asks and how an answer resumes it.
