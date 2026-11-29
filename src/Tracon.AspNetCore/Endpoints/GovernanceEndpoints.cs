@@ -158,7 +158,7 @@ internal static partial class GovernanceEndpoints
                 {
                     entries = await directory.ListAsync(cancellationToken).ConfigureAwait(false);
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
                 {
                     // The directory is the host's code and its message can name anything (a connection string, a
                     // server address): it goes to the log under a reference, never into the answer.

@@ -48,7 +48,7 @@ public sealed class TenantSwitcherE2ETests(BrowserFixture browsers)
         var page = session.Page;
 
         await page.GotoAsync($"{host.UiAddress}/agents");
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "New agent" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "New agent", Exact = true })).ToBeVisibleAsync();
         await Expect(page.GetByTestId("tenant-banner")).ToHaveCountAsync(0);
 
         // Switch from the top bar.
@@ -61,12 +61,12 @@ public sealed class TenantSwitcherE2ETests(BrowserFixture browsers)
         await Expect(page.GetByTestId("tenant-banner-mode")).ToContainTextAsync("Read-only");
 
         // Read-only: the write action of the screen is gone; the server would refuse it anyway.
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Agents" })).ToBeVisibleAsync();
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "New agent" })).ToHaveCountAsync(0);
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Agents", Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "New agent", Exact = true })).ToHaveCountAsync(0);
 
         // The playground talks through routes that always run in the caller's own tenant: not offered here.
         await page.GotoAsync($"{host.UiAddress}/playground/support");
-        await Expect(page.GetByText("The playground runs in your own tenant")).ToBeVisibleAsync();
+        await Expect(page.GetByText("The playground runs in your own tenant").First).ToBeVisibleAsync();
         await Expect(page.GetByTestId("playground-input")).ToHaveCountAsync(0);
 
         // The visited tenant's run, and its event stream through the same header.
@@ -93,7 +93,7 @@ public sealed class TenantSwitcherE2ETests(BrowserFixture browsers)
         await Expect(page).ToHaveURLAsync(new Regex(ownRun, RegexOptions.None, TimeSpan.FromSeconds(1)));
 
         await page.GotoAsync($"{host.UiAddress}/agents");
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "New agent" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "New agent", Exact = true })).ToBeVisibleAsync();
     }
 
     /// <summary>Runs the support agent once in a tenant (the default one for <see langword="null"/>) and returns the run's id.</summary>

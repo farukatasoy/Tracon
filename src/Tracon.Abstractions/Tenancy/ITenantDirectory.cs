@@ -19,6 +19,7 @@ namespace Tracon;
 /// <para>
 /// <strong>Lifetime and threading:</strong> resolved as a singleton and may be called by two requests at once.
 /// <strong>Tenant:</strong> tenant-independent; the call lists tenants and runs for none of them.
+/// <strong>Delivery:</strong> no delivery guarantee applies: it is a read, called once per request, never retried.
 /// <strong>Failure:</strong> an exception becomes a <c>500</c> whose body does not carry its message; the console
 /// then still accepts a typed identifier.
 /// </para>
