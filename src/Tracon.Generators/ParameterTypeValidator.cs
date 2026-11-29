@@ -790,7 +790,7 @@ internal static class ParameterTypeValidator
     /// <summary>
     /// Converts a C# parameter default value to a source-text literal that generated code can use.
     /// </summary>
-    private static string RenderDefaultValueLiteral(object? value, ITypeSymbol type)
+    internal static string RenderDefaultValueLiteral(object? value, ITypeSymbol type)
     {
         if (value is null)
         {

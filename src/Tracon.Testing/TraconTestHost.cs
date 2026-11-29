@@ -21,7 +21,9 @@ namespace Tracon.Testing;
 /// <c>AIFunctionArguments.Services</c> is empty in the MAF pipeline: a
 /// dependency your own tool needs is <strong>not resolved from DI</strong>. Take
 /// the dependency in the tool's CONSTRUCTOR and register it through a factory
-/// with <c>tracon.AddTool(provider =&gt; new MyTool(provider))</c>.
+/// with <c>tracon.AddTool(provider =&gt; new MyTool(provider))</c>. A dependency that must be
+/// fresh for every call goes through <c>AddScopedTool</c>, or through an instance method marked
+/// <c>[TraconTool]</c>: both open a scope of their own for each call.
 /// </para>
 /// </remarks>
 public sealed class TraconTestHost : IAsyncDisposable

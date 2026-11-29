@@ -307,8 +307,9 @@ internal static class ExamplePrelude
     /// <remarks>
     /// Not <c>static</c>: a static class cannot be a generic type argument, and
     /// <c>AddToolsFrom&lt;OrderTools&gt;()</c> (a different block) names this same
-    /// type that way. The tool method itself stays <c>static</c> - TRC0007
-    /// requires that regardless of the container.
+    /// type that way. The tool method itself stays <c>static</c>, as in the other shipped
+    /// examples: an instance method is a tool too, but only a class with one public
+    /// constructor can hold it, and this stub has none to inject into.
     /// </remarks>
     private const string OrderToolsStub = """
         internal class OrderTools

@@ -103,6 +103,18 @@ internal sealed class EchoModelProvider : IModelProvider
             SupportsTools = true,
         },
 
+        // Asks for two lookup_order_ledger calls in one turn, then answers with what they returned. The tool is an
+        // instance method, so each call builds its own OrderLedgerTools inside a scope of its own: the two answers
+        // name two different ledgers, and neither is the ledger of any other run.
+        new ModelDescriptor
+        {
+            Name = EchoLedgerModel,
+            DisplayName = "Echo ledger caller (local, no network)",
+            ContextWindowTokens = 8_192,
+            MaxOutputTokens = 1_024,
+            SupportsTools = true,
+        },
+
         // Answers as the writer of the review-and-revise workflow: a JSON script, a revised one when the message asks
         // for a revision, and a script over the length limit when the brief says "#long".
         new ModelDescriptor
@@ -135,6 +147,9 @@ internal sealed class EchoModelProvider : IModelProvider
 
     /// <summary>The model that asks for a server tool and a client-side tool in one answer.</summary>
     public const string EchoMixedModel = "echo-mixed-1";
+
+    /// <summary>The model that asks for two <c>lookup_order_ledger</c> calls in one turn, then answers.</summary>
+    public const string EchoLedgerModel = "echo-ledger-1";
 
     public IChatClient CreateChatClient(ModelBinding binding)
     {
@@ -182,6 +197,15 @@ internal sealed class EchoModelProvider : IModelProvider
                 });
             }
 
+            if (string.Equals(_modelId, EchoLedgerModel, StringComparison.Ordinal))
+            {
+                return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, LedgerTurn(messages)))
+                {
+                    ModelId = _modelId,
+                    Usage = NarratorUsage,
+                });
+            }
+
             var reply = BuildReply(messages, options);
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, reply))
             {
@@ -219,6 +243,14 @@ internal sealed class EchoModelProvider : IModelProvider
             if (string.Equals(_modelId, EchoMixedModel, StringComparison.Ordinal))
             {
                 yield return new ChatResponseUpdate(ChatRole.Assistant, MixedTurn(messages, options)) { ModelId = _modelId };
+                yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(NarratorUsage)]) { ModelId = _modelId };
+
+                yield break;
+            }
+
+            if (string.Equals(_modelId, EchoLedgerModel, StringComparison.Ordinal))
+            {
+                yield return new ChatResponseUpdate(ChatRole.Assistant, LedgerTurn(messages)) { ModelId = _modelId };
                 yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(NarratorUsage)]) { ModelId = _modelId };
 
                 yield break;
@@ -312,6 +344,23 @@ internal sealed class EchoModelProvider : IModelProvider
             [
                 new FunctionCallContent("mixed-server", server.Name, new Dictionary<string, object?>(StringComparer.Ordinal) { ["orderId"] = "ORD-7" }),
                 new FunctionCallContent("mixed-client", client.Name, new Dictionary<string, object?>(StringComparer.Ordinal)),
+            ];
+        }
+
+        // Two lookup_order_ledger calls in the first turn; the answer once their results are in the conversation.
+        private static List<AIContent> LedgerTurn(IEnumerable<ChatMessage> messages)
+        {
+            var results = messages.SelectMany(static message => message.Contents).OfType<FunctionResultContent>().ToList();
+
+            if (results.Count > 0)
+            {
+                return [new TextContent($"Echo ledger: {string.Join(' ', results.Select(static result => result.Result))}")];
+            }
+
+            return
+            [
+                new FunctionCallContent("ledger-1", OrderLedgerTools.ToolName, new Dictionary<string, object?>(StringComparer.Ordinal) { ["orderId"] = "ORD-1001" }),
+                new FunctionCallContent("ledger-2", OrderLedgerTools.ToolName, new Dictionary<string, object?>(StringComparer.Ordinal) { ["orderId"] = "ORD-1002" }),
             ];
         }
 
