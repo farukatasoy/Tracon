@@ -825,7 +825,9 @@ public sealed class WorkflowResponseOwnershipTests
         var run = await host.WaitForTerminalRunAsync(head);
 
         run.Status.ShouldBe(RunStatus.Canceled);
-        (await StoredEventsAsync(host, head)).ShouldBeEmpty();
+
+        // The run never started, so the one event it holds is the closing one; the follower does not take it for a run that ran.
+        (await StoredEventsAsync(host, head)).ShouldHaveSingleItem().Type.ShouldBe(RunEventType.RunFailed);
         RunIdOf(frames).ShouldBe(head);
         frames.ShouldNotContain(static frame => frame.Event == "done");
         frames[^1].Event.ShouldBe("error");

@@ -1718,7 +1718,9 @@ internal static class WorkflowEndpoints
                                            cancellationToken)
                                        .ConfigureAwait(false))
                     {
-                        readAny = true;
+                        // A run that was closed before any process started it holds one event, the closing one the closer
+                        // wrote; that is not a run that started, and it still ends the stream with an error, not "done".
+                        readAny |= !RunClosure.IsClosingEvent(stored.Type);
                         nextStored = stored.Sequence + 1;
 
                         var runEvent = stored.Type == RunEventType.RunStarted && run is not null

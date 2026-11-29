@@ -188,9 +188,10 @@ public sealed class WorkflowResponseRecordTests
         opened.Status.ShouldBe(RunStatus.Failed);
         opened.Error.ShouldNotBeNull().Type.ShouldBe("answer_not_recorded");
 
+        // The run never started, so the one event it holds is the closing one: the registered sinks are told that it ended.
         var events = await host.Services.GetRequiredService<IRunStore>().ReadEventsAsync(opened.Id, 0).ToListAsync();
 
-        events.ShouldBeEmpty();
+        events.ShouldHaveSingleItem().Type.ShouldBe(RunEventType.RunFailed);
     }
 
     [Fact]

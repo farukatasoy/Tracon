@@ -226,15 +226,26 @@ public sealed class RunEventWriter
     public long EventCount => Interlocked.Read(ref _sequence);
 
     /// <summary>
-    /// Gets whether the closing write asks the store a second time, after a pause, when the first try is refused.
+    /// Gets whether the writer closes a run that something other than its runner ends, which changes the order of the three
+    /// things a close does and drops the writer's second try.
     /// </summary>
     /// <remarks>
-    /// <see langword="true"/> for the runner: nobody else will close its row, so one blip must not cost it its end. The closer
-    /// of a run that something other than its runner ends sets it <see langword="false"/>: each of its callers already answers
-    /// a store that refuses (a scan that tries again on the next pass, a call that answers 503, a log line), and a second try
-    /// of the writer's would only add a pause to that answer.
+    /// <para>
+    /// The runner writes the closing event first and the row last: a reader that follows the run reads its status before its
+    /// events, so a row that closes before its event is appended can be read as over by a reader that then misses the event.
+    /// A run closed from outside is closed <strong>row first</strong>: the event is appended and handed to the sinks only
+    /// once the row is closed. A close the store refuses then leaves nothing behind, no event in the run's history and no
+    /// word to the sinks about an end that did not happen, and a caller that tries again (the next scan of an expiry service)
+    /// does not leave a second closing event for each try. The price is a window of a store call between the row and the
+    /// event, in which a reader that polls the status can finish without the closing event.
+    /// </para>
+    /// <para>
+    /// The writer's own second try after a pause is dropped as well: each caller already answers a store that refuses (a
+    /// scan that tries again on the next pass, a call that answers 503, a log line), and a pause on the writer's clock would
+    /// only delay that answer.
+    /// </para>
     /// </remarks>
-    internal bool RetriesClosing { get; init; } = true;
+    internal bool ClosesFromOutside { get; init; }
 
     /// <summary>
     /// Gets the failure the closing write of <see cref="CompleteAsync"/> gave up on; <see langword="null"/> when the row
@@ -1167,6 +1178,14 @@ public sealed class RunEventWriter
         // sent keeps both writes, whatever happened to the call: see _rowSent.
         var rowSent = _rowSent;
 
+        if (ClosesFromOutside)
+        {
+            await CloseFromOutsideAsync(closingEvent, status, usage, error, cost, nonTokenCost, modelId, modelProvider, cancellationToken)
+                .ConfigureAwait(false);
+
+            return;
+        }
+
         await AppendCoreAsync(closingEvent, allowReserved: false, toStore: rowSent, cancellationToken).ConfigureAwait(false);
 
         if (!rowSent)
@@ -1200,6 +1219,53 @@ public sealed class RunEventWriter
     }
 
     /// <summary>
+    /// Closes a run from outside its runner: the row first, then the closing event, then the sinks (see
+    /// <see cref="ClosesFromOutside"/>).
+    /// </summary>
+    /// <remarks>
+    /// A row the store refused to close is left as it was and nothing is appended or announced: the failure is in
+    /// <see cref="ClosingFailure"/>. Once the row is closed the event is written on <see cref="CancellationToken.None"/>: the
+    /// run is over, and the sinks are still owed the end even when the caller that closed it is stopping.
+    /// </remarks>
+    private async ValueTask CloseFromOutsideAsync(
+        RunEventDraft closingEvent,
+        RunStatus status,
+        RunUsage? usage,
+        RunError? error,
+        RunCost? cost,
+        RunNonTokenCost? nonTokenCost,
+        string? modelId,
+        string? modelProvider,
+        CancellationToken cancellationToken)
+    {
+        var completion = new RunCompletion
+        {
+            RunId = RunId,
+            Status = status,
+            CompletedAt = _timeProvider.GetUtcNow(),
+
+            // The closing event is the next one, and it is counted: it is appended after the row is written.
+            EventCount = EventCount + 1,
+            Usage = usage,
+            Error = error,
+            Cost = cost,
+            NonTokenCost = nonTokenCost,
+            ModelId = modelId,
+            ModelProvider = modelProvider,
+            TenantId = TenantId,
+        };
+
+        await WriteClosingAsync(completion, cancellationToken).ConfigureAwait(false);
+
+        if (ClosingFailure is not null)
+        {
+            return;
+        }
+
+        await AppendCoreAsync(closingEvent, allowReserved: false, toStore: true, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Writes the closing state of the run: once, and once more after a short pause when the store refused it. Whatever
     /// the store does, the caller is held for a bounded time beyond its own first try (<see cref="CompletionBudget"/>).
     /// </summary>
@@ -1212,7 +1278,7 @@ public sealed class RunEventWriter
     /// </remarks>
     private async ValueTask WriteClosingAsync(RunCompletion completion, CancellationToken cancellationToken)
     {
-        var bounded = IsDisabled && RetriesClosing;
+        var bounded = IsDisabled && !ClosesFromOutside;
         var budget = bounded ? new CancellationTokenSource(CompletionBudget, _timeProvider) : null;
         CancellationTokenSource? linked = null;
 
@@ -1254,7 +1320,7 @@ public sealed class RunEventWriter
                 {
                     // A TraconException is the store's own verdict (no such run, another tenant's run): asking
                     // again gets the same answer. The budget running out is a failure like any other.
-                    if (attempt == CompletionAttempts || ex is TraconException || !RetriesClosing)
+                    if (attempt == CompletionAttempts || ex is TraconException || ClosesFromOutside)
                     {
                         Volatile.Write(ref _closingFailure, ex);
                         Disable(ex, RunRecordingStages.Completion);

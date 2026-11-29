@@ -19,8 +19,10 @@ namespace Tracon;
 /// <para>
 /// This type closes such a run with the runner's own writer. The event type, its text, its truncation, the sink
 /// timeout, the rule that a failing sink never stops the others and the numbering are therefore the runner's, by
-/// construction and not by a copy that would drift from them. The closing write is tried once: each caller answers a store
-/// that refuses in its own way, and a pause of the writer's would only delay that answer.
+/// construction and not by a copy that would drift from them. The order is not: the runner writes the event first, and this
+/// closes the row first (see <see cref="RunEventWriter.ClosesFromOutside"/>), so that a close the store refuses leaves no
+/// event in the run's history and tells no sink about an end that did not happen. The closing write is tried once: each
+/// caller answers a store that refuses in its own way.
 /// </para>
 /// <para>
 /// <strong>The row is read, not assumed.</strong> A caller that closes a run whose row it has read passes the row, and its
@@ -33,8 +35,8 @@ namespace Tracon;
 /// run without colliding with its events.
 /// </para>
 /// <para>
-/// <strong>A failed closing write is thrown</strong> after the event reached the sinks, so a caller keeps the handling it
-/// had for a store that refuses (log and go on, try again on the next scan, answer <c>503</c>).
+/// <strong>A failed closing write is thrown</strong> and nothing else happened, so a caller keeps the handling it had for a
+/// store that refuses (log and go on, try again on the next scan, answer <c>503</c>) and a try that follows starts clean.
 /// </para>
 /// </remarks>
 internal sealed class RunClosure
@@ -108,6 +110,11 @@ internal sealed class RunClosure
 
     private const string LoggerCategory = "Tracon.RunClosure";
 
+    /// <summary>Tells whether an event is the one a closed run ends with, as the closer and the runner write it.</summary>
+    /// <param name="type">The event type.</param>
+    /// <returns><see langword="true"/> for <see cref="RunEventType.RunCompleted"/> and <see cref="RunEventType.RunFailed"/>.</returns>
+    public static bool IsClosingEvent(RunEventType type) => type is RunEventType.RunCompleted or RunEventType.RunFailed;
+
     /// <summary>Gets the store the closer writes to.</summary>
     public IRunStore Store { get; }
 
@@ -118,7 +125,7 @@ internal sealed class RunClosure
     /// <param name="cancellationToken">The cancellation token of the caller's writes.</param>
     /// <returns>The completion task.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The status is not one a run ends with.</exception>
-    /// <exception cref="Exception">The store refused the closing write; the event has reached the sinks by then.</exception>
+    /// <exception cref="Exception">The store refused the closing write; nothing was appended and no sink was told.</exception>
     /// <remarks>
     /// The caller decides whether a run should be closed at all: this does not read the row to find out, because each
     /// caller closes a different state (a queued row, a waiting run, an orphan) and its own read is the one that matters.
@@ -135,7 +142,7 @@ internal sealed class RunClosure
                 "A run is closed as Completed, Failed or Canceled.");
         }
 
-        var writer = new RunEventWriter(Store, _options, _logger, request.RunId, _metrics, _sinks, _clock) { RetriesClosing = false };
+        var writer = new RunEventWriter(Store, _options, _logger, request.RunId, _metrics, _sinks, _clock) { ClosesFromOutside = true };
 
         await writer.AdoptAsync(request.TenantId, cancellationToken).ConfigureAwait(false);
 

@@ -183,6 +183,43 @@ public sealed class RunClosureSinkTests
     }
 
     [Fact]
+    public async Task A_close_the_store_refuses_leaves_no_event_and_tells_no_sink_and_a_second_try_starts_clean()
+    {
+        // The row is closed first and the event follows: a store that refuses the row must not leave a closing event in the
+        // history of a run that is still open (it may yet run, or be closed by the next scan), nor tell a sink that it ended.
+        var world = new World();
+        var runId = await world.OpenQueuedAsync();
+        var refusing = true;
+        var plan = new FaultPlan
+        {
+            Fail = call => refusing && string.Equals(call.Method, nameof(IRunStore.CompleteRunAsync), StringComparison.Ordinal)
+                ? new InvalidOperationException("the store is down")
+                : null,
+        };
+        var closure = new RunClosure(
+            FaultProxy<IRunStore>.Create(world.Runs, plan),
+            [world.Sink],
+            new TraconRunRecordingOptions(),
+            world.Clock,
+            NullLogger.Instance,
+            metrics: null);
+        var request = new RunClosureRequest { RunId = runId, TenantId = "default", Status = RunStatus.Canceled };
+
+        await Should.ThrowAsync<InvalidOperationException>(() => closure.CloseAsync(request, CancellationToken.None).AsTask());
+
+        (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Queued);
+        (await world.EventsAsync(runId)).ShouldBeEmpty();
+        world.Sink.Events.ShouldBeEmpty();
+
+        refusing = false;
+
+        await closure.CloseAsync(request, CancellationToken.None);
+
+        (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Canceled);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 0);
+    }
+
+    [Fact]
     public async Task A_sink_that_throws_does_not_stop_the_close_or_the_sinks_after_it()
     {
         var failing = new ThrowingSink();
