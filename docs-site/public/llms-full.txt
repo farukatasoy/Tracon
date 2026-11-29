@@ -3749,9 +3749,8 @@ tool of an agent run — places it by naming the run it is in as the parent:
 
 ```csharp
 var response = await agent.RunAsync(
-    messages,
-    options: new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId },
-    cancellationToken: cancellationToken);
+    "Summarize the article.",
+    options: new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId });
 ```
 
 When the parent is the run your code runs in, and that run belongs to the same tenant, the
@@ -8656,7 +8655,7 @@ tenant switcher in its top bar for it. The feature is **off by default** and is 
 in `MapTracon`:
 
 ```csharp
-app.MapTracon(options =>
+app.MapTracon("/tracon", options =>
 {
     options.RequireAuthorization("TraconOperators");
     options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly;
@@ -13643,15 +13642,19 @@ registered in `ITenantStore` and the tenants the retention source names; a host 
 tenants elsewhere registers its own, before `AddTracon()`:
 
 ```csharp
-public sealed class HostTenantDirectory(IHostTenantCatalog catalog) : ITenantDirectory
+// appsettings.json: "Tenants": { "acme": "Acme Corp", "globex": "Globex" }
+public sealed class HostTenantDirectory(IConfiguration configuration) : ITenantDirectory
 {
-    public async ValueTask<IReadOnlyList<TenantDirectoryEntry>> ListAsync(CancellationToken cancellationToken = default)
+    public ValueTask<IReadOnlyList<TenantDirectoryEntry>> ListAsync(CancellationToken cancellationToken = default)
     {
-        var tenants = await catalog.ListAsync(cancellationToken);
+        var tenants = new List<TenantDirectoryEntry>();
 
-        return tenants
-            .Select(tenant => new TenantDirectoryEntry { TenantId = tenant.Key, DisplayName = tenant.Name })
-            .ToList();
+        foreach (var tenant in configuration.GetSection("Tenants").GetChildren())
+        {
+            tenants.Add(new TenantDirectoryEntry { TenantId = tenant.Key, DisplayName = tenant.Value });
+        }
+
+        return ValueTask.FromResult<IReadOnlyList<TenantDirectoryEntry>>(tenants);
     }
 }
 
