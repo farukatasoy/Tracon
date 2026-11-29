@@ -113,11 +113,14 @@ would match the provider's words too: a sentence that quotes "timeout" or "429" 
 at the text:
 
 ```csharp
-const string ProviderSaid = " Provider said: \"";
+static string SentenceOf(RunError runError)
+{
+    const string ProviderSaid = " Provider said: \"";
 
-var message = runError.Message;
-var cut = message.IndexOf(ProviderSaid, StringComparison.Ordinal);
-var sentence = cut < 0 ? message : message[..cut];
+    var cut = runError.Message.IndexOf(ProviderSaid, StringComparison.Ordinal);
+
+    return cut < 0 ? runError.Message : runError.Message[..cut];
+}
 ```
 
 If your classifier throws, the run still reaches its terminal state: the
