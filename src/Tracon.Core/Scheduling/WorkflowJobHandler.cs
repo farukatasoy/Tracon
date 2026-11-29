@@ -447,7 +447,10 @@ internal sealed class WorkflowJobHandler(
             if (runEvent.Type == RunEventType.RunFailed)
             {
                 run.Failed = true;
-                run.Error = runEvent.Text;
+
+                // 🚨 The item is a record of the JOB, as the job's own error message is, and the run's event carries the
+                // provider's words when the host asked for them in the run record. The item keeps the sentence only.
+                run.Error = runEvent.Text is { } text ? ProviderErrorTexts.Without(text) : null;
             }
             else if (runEvent.Type is RunEventType.RunCompleted or RunEventType.RunAwaitingInput)
             {

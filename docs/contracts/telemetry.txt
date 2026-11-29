@@ -11,8 +11,11 @@ attribute tracon.audit.outcome
 attribute tracon.compaction.input_tokens
 attribute tracon.compaction.output_tokens
 attribute tracon.cost.currency
+attribute tracon.job.attempt
 attribute tracon.job.handler_key
+attribute tracon.job.id
 attribute tracon.job.lane
+attribute tracon.job.outcome
 attribute tracon.job.status
 attribute tracon.judge.name
 attribute tracon.model.cache.result
@@ -59,5 +62,6 @@ meter Tracon
 source Tracon
 span compact_history
 span execute_skill_script
+span tracon.job
 span tracon.run
 tool skill_script

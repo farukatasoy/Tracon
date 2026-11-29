@@ -45,10 +45,10 @@ internal static class ProviderFailureMasking
             return inner;
         }
 
-        return new MaskingImageGenerator(inner, canonicalName, mask);
+        return new MaskingImageGenerator(inner, canonicalName, mask, registry.RecordsProviderErrorText);
     }
 
-    private sealed class MaskingImageGenerator(IImageGenerator inner, string provider, ProviderSecretMask mask) : DelegatingImageGenerator(inner)
+    private sealed class MaskingImageGenerator(IImageGenerator inner, string provider, ProviderSecretMask mask, Func<bool> recordText) : DelegatingImageGenerator(inner)
     {
         public override async Task<ImageGenerationResponse> GenerateAsync(
             ImageGenerationRequest request,
@@ -63,7 +63,7 @@ internal static class ProviderFailureMasking
                 && exception is not TraconException
                 && ProviderFailureNormalizer.ShouldNormalize(exception))
             {
-                throw ProviderInvocationException.UpstreamFailure(exception, provider, mask);
+                throw ProviderInvocationException.UpstreamFailure(exception, provider, mask, recordText());
             }
         }
     }

@@ -47,7 +47,8 @@ future and should not be locked to the model family's name.
 
 Every `IChatClient` produced goes through the same pipeline as `Tracon.OpenAI`:
 `UseFunctionInvocation()` leaves the tool-call loop to the Microsoft Agent Framework,
-`UseOpenTelemetry()` produces spans under the `Tracon` source. Circuit breaker
+and a shared telemetry ring writes one `chat` span for each model call under the
+`Tracon` source (the `invoke_agent` span above the calls comes from the agent). Circuit breaker
 and content filter detection live at the `ModelProviderRegistry` level.
 
 ## Speech and dialogue

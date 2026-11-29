@@ -82,9 +82,11 @@ Model = new ModelBinding
 }
 ```
 
-Every produced `IChatClient` goes through the same pipeline: `UseFunctionInvocation()`
-leaves the tool call loop to the Microsoft Agent Framework, and `UseOpenTelemetry()`
-produces spans under the `Tracon` source.
+Every produced `IChatClient` goes through the same pipeline, which `ModelProviderRegistry`
+builds and this package does not: `UseFunctionInvocation()` leaves the tool call loop to
+the Microsoft Agent Framework, and a telemetry ring shared by every pipeline of one
+provider endpoint writes one `chat` span for each model call under the `Tracon` source.
+The `invoke_agent` span above those calls comes from the agent, not from this package.
 
 ## Provider-specific settings
 

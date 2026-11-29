@@ -327,7 +327,7 @@ internal sealed class TraconStepRunner : ITraconStepRunner
             error = new RunError
             {
                 Type = SafeErrorText.TypeOf(exception),
-                Message = SafeErrorText.ForPersistence(exception, correlationId),
+                Message = ProviderErrorTexts.Append(SafeErrorText.ForPersistence(exception, correlationId), exception),
             };
 
             throw;

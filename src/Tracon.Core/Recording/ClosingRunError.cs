@@ -28,7 +28,7 @@ internal static class ClosingRunError
         var error = new RunError
         {
             Type = SafeErrorText.TypeOf(exception),
-            Message = SafeErrorText.ForPersistence(exception, correlationId),
+            Message = ProviderErrorTexts.Append(SafeErrorText.ForPersistence(exception, correlationId), exception),
         };
 
         var classification = new DefaultRunErrorClassifier().Classify(error);

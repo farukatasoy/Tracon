@@ -815,6 +815,48 @@ public sealed class TraconObservabilityOptions
     public bool RecordSensitiveData { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the words a model provider gave for rejecting a call are written to the failed run's error message
+    /// and to <see cref="ProviderInvocationException.ProviderErrorText"/>. <strong>Disabled by default</strong>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Off, a failed provider call is recorded as a sentence Tracon chose plus the provider, the fault type and the status
+    /// (<c>HTTP 400</c>); the provider's own message stays in the log, where the call's key is replaced. Nothing changes for a
+    /// host that leaves this off. On, the message of a rejected call (<c>thinking level minimal is not supported for this
+    /// model</c>) is appended to the run's error message as <c>Provider said: "..."</c>, so the reason is readable where the run
+    /// is read, without the log.
+    /// </para>
+    /// <para>
+    /// <strong>The text goes everywhere the run record goes</strong>: the run row and so the runs API and the run page, the run
+    /// events (the <c>RunFailed</c> event carries the same message), the workflow event stream, the MCP task status that is built from a run record,
+    /// the <c>run.failed</c> webhook, an export, the run's span status, and the retention and deletion rules of a run record. It
+    /// is cut to 200 characters, line breaks and other control characters become spaces, and the key of the call is replaced.
+    /// That is all the filtering there is: a provider that quotes more than the key (an internal address, part of the prompt, a
+    /// customer's text, a credential that is not the call's own) puts it in the record. Turn this on only for a provider whose
+    /// messages you have read, and only where the people and systems that read run records may read them.
+    /// </para>
+    /// <para>
+    /// <strong>What it never carries</strong>: the error message of a job (<c>jobs.error_message</c>) and of a batch item
+    /// (<c>job_items.error</c>), a webhook delivery's error, the error frame of an agent stream, an HTTP problem response and
+    /// an MCP tool error. The text is read only from a <c>4xx</c> answer of the provider: a refused connection, a name that did
+    /// not resolve and a timeout carry the HTTP client's own words, which name the address of the call, and a <c>5xx</c> is
+    /// written by a gateway or a proxy whose body names what it could not reach, so none of them adds text. A refusal of the
+    /// caller's identity (<c>401</c>, <c>403</c>, <c>407</c>) adds none either: the sentence can quote part of the key, and the
+    /// mask replaces only the whole key.
+    /// </para>
+    /// <para>
+    /// The run's error class and fingerprint of the built-in classifier are computed without the text, so repeats of one fault
+    /// still cluster. A classifier you register reads the whole message: the text starts at <c>Provider said: "</c> and ends at the
+    /// closing quote, and a rule that matches on words should read the message before it.
+    /// </para>
+    /// <para>
+    /// Independent of <see cref="RecordSensitiveData"/>, which governs prompts and answers in spans. Like every option, it is
+    /// read when the host starts.
+    /// </para>
+    /// </remarks>
+    public bool RecordProviderErrorText { get; set; }
+
+    /// <summary>
     /// Gets or sets whether the <c>tracon.agent.version</c> tag is added to
     /// spans and the <c>tracon.runs</c> and <c>tracon.run.duration</c> metrics.
     /// </summary>
