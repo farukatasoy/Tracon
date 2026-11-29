@@ -179,6 +179,53 @@ is written when the run is not waiting, the request is not pending, the answer d
 request expects, or the time limit above already closed the run. See
 [an answer from your own code](/concepts/workflow-answers/#an-answer-from-your-own-code).
 
+## Answering from a sink
+
+An `IRunEventSink` hears a waiting workflow run's `RunAwaitingInput` event after the run is
+`AwaitingInput` in the store and after its requests are pending and in this list. A host that
+answers on that event does not have to poll: it can list the requests and queue an answer from the
+sink, or from a task the sink starts (the sink is on the run's hot path, so keep the sink call short).
+
+The event's `payload` names the requests the run waits on, one entry each, and never what they ask:
+
+```json
+[{ "requestId": "3f2b9c…", "portId": "approve-plan" }]
+```
+
+```csharp
+public sealed class AnswerOnRequest(IServiceScopeFactory scopes) : IRunEventSink
+{
+    public ValueTask OnEventAsync(RunEvent runEvent, CancellationToken cancellationToken = default)
+    {
+        if (runEvent.Type == RunEventType.RunAwaitingInput && runEvent.TenantId is { } tenantId)
+        {
+            // Off the hot path: the answer is queued from a task of the host's own.
+            _ = Task.Run(() => AnswerAsync(runEvent.RunId, tenantId), CancellationToken.None);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task AnswerAsync(Guid runId, string tenantId)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        using var tenant = AmbientTenantScope.Begin(tenantId);
+
+        var pending = await scope.ServiceProvider.GetRequiredService<IWorkflowRunner>().ListPendingRequestsAsync(runId);
+
+        if (pending is [var request, ..])
+        {
+            await scope.ServiceProvider.GetRequiredService<IWorkflowRunQueue>().EnqueueRespondAsync(
+                new WorkflowEnqueueRespondRequest { RunId = runId, RequestId = request.RequestId, Approved = true });
+        }
+    }
+}
+```
+
+The payload is `null` when the requests could not be read and when
+`Tracon:RunRecording:RecordToolPayloads` is off; the pending list still has them. Read the requests
+under the event's own tenant: a run of another tenant is not found.
+
 ## Read next
 
 - [Asking a human](/concepts/workflows/#asking-a-human) — how a workflow asks and how an answer resumes it.

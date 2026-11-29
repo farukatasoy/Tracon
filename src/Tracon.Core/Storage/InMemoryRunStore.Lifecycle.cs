@@ -258,7 +258,7 @@ internal sealed partial class InMemoryRunStore
         // not be overwritten by a stale copy of the record.
         while (_runs.TryGetValue(runId, out var existing))
         {
-            if (existing.Status is not (RunStatus.Running or RunStatus.Queued)
+            if (existing.Status is not (RunStatus.Running or RunStatus.Queued or RunStatus.AwaitingInput or RunStatus.AwaitingApproval)
                 || !string.Equals(existing.TenantId, tenantId, StringComparison.Ordinal))
             {
                 return new ValueTask<bool>(false);

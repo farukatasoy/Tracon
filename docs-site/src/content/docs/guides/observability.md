@@ -680,6 +680,13 @@ becoming an agent outage. A registered [`IRunEventSink`](/concepts/runs/#observi
 is held to the same rule: a sink failure never stops the store write, and a store
 failure never stops a sink from seeing the rest of the run.
 
+A sink that reads the run back when it hears the end finds the end in the store. The closing
+event (`RunCompleted`, `RunFailed`, `RunAwaitingInput`) is written, then the run's final state, and
+only then is the event handed to the sinks, so `IRunStore.GetRunAsync` returns the final `status`,
+`error` and `cancelRequestedAt`, and a waiting workflow's requests are already pending. The sinks
+are told even when the store failed; the row then says what the store kept. To tell a cancel from a
+host stop or a timeout, read the row: [why a cancelled run stopped](/concepts/runs/#why-a-cancelled-run-stopped).
+
 Two events answer what an answer rested on. `tracon.citation` is written for each citation the model attached
 to its answer, and `tracon.context` once for each run: it counts the messages of the first model request by the
 source that added them (`External`, `ChatHistory`, `AIContextProvider`), so you can see that memory or a retrieval

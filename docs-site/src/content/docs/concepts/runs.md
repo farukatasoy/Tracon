@@ -523,6 +523,27 @@ one, and a run of another tenant is `NotFound`, never forbidden.
 run. A run that waits for a person is different. Nothing holds it, so the call closes it, and the answer
 to the HTTP call already shows `Canceled`.
 
+Every call that reaches a run writes `cancelRequestedAt` on its row, in each state of the table, before the
+run can close: the row of a run somebody cancelled says so. A `NotReachable` or `NotFound` call writes
+nothing.
+
+### Why a cancelled run stopped
+
+A run can end `Canceled` for four reasons. The row tells them apart, so a sink or a reconciliation job that
+reads it later does not need to have seen the stop happen:
+
+| The run stopped because | `status` | `error.type` | `cancelRequestedAt` | Closing event text |
+|---|---|---|---|---|
+| Somebody cancelled it (the endpoint, `IRunCancellationService`) | `Canceled` | none | set | `The run was canceled.` |
+| Its host stopped, or its job's lease went to another worker (a queued workflow run) | `Canceled` | `interrupted` | none | names the stop |
+| It ran out of time (its run timeout, its job's `maxDuration`) | `Canceled` | the limit's type, such as `job_max_duration_exceeded` | none | names the limit |
+| Its process died and recovery or reconciliation closed it | `Failed` | `interrupted` or `orphaned` | set only when somebody had asked | the recovery's sentence |
+
+An interrupted queued workflow run is not over: with `Tracon:Workflows:ResumeInterruptedRuns` on, its job
+continues it from the latest checkpoint as a new run (see
+[continuing an interrupted run](#continuing-an-interrupted-run)). The `interrupted` type is classified
+`Infrastructure`. A run whose job was cancelled carries no error: somebody asked.
+
 ```csharp
 public sealed class StopWorkWhenTheRecordIsDeleted(IRunCancellationService cancellation)
 {
@@ -613,7 +634,8 @@ closed it: a workflow request that expired while the run waited, a tool approval
 while it waited in the queue or for a person, a queued run whose job the queue refused, an answer that lost the
 claim of its request to another one, a run a restart interrupted, and a run whose process stopped answering and
 that reconciliation closed. The event is `RunCompleted` or `RunFailed`; a cancelled run is `RunFailed` with the
-text `The run was canceled.`, as the runner writes it, and the run's own `status` says `Canceled`. A run that was
+text `The run was canceled.`, as the runner writes it, unless its error names the stop (see
+[why a cancelled run stopped](#why-a-cancelled-run-stopped)), and the run's own `status` says `Canceled`. A run that was
 closed in the queue never started, so its closing event is the first event a sink sees of it. A domain record
 kept in step with a run needs no other signal for the end of a run. A run an answered workflow request left
 `AwaitingInput` ends `Completed` when the request's time comes, and the sink hears that too: it is the first
@@ -633,6 +655,13 @@ One event is not stored at that step: a [streamed text chunk](#streamed-text-is-
 numbered and handed to the sinks at once and its store write is queued. A sink can therefore see a chunk before the
 store holds it, so a sink that reads the run back from the store must not expect to find the chunk it was just
 given. Every other event is in the store when its sink call is made.
+
+**When a sink hears the end, the row says it ended.** The closing event (`RunCompleted`, `RunFailed`,
+`RunAwaitingInput`) reaches the sinks after the run's final state is written: `IRunStore.GetRunAsync` inside the
+sink returns the final `status`, `error` and `cancelRequestedAt`. For a workflow run that waits, its requests are
+pending and in the inbox by then, so a sink can answer one at once (see
+[answering from a sink](/concepts/workflow-requests/#answering-from-a-sink)). Only a store that failed breaks
+this: the sinks are told the end anyway, and the row says what the store kept.
 
 ## Errors are classified
 

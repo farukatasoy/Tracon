@@ -561,6 +561,8 @@ internal sealed class SqlRunStore : IRunStore
                 Dialect.AddTimestamp(command, "at", at);
                 DbHelpers.Add(command, "status_running", (short)RunStatus.Running);
                 DbHelpers.Add(command, "status_queued", (short)RunStatus.Queued);
+                DbHelpers.Add(command, "status_awaiting_input", (short)RunStatus.AwaitingInput);
+                DbHelpers.Add(command, "status_awaiting_approval", (short)RunStatus.AwaitingApproval);
             },
             DbHelpers.ExecuteAsync,
             cancellationToken).ConfigureAwait(false) > 0;

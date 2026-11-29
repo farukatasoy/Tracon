@@ -50,6 +50,10 @@ namespace Tracon;
 // with RunStatus.AwaitingInput because a tool asked for user input.
 [JsonSerializable(typeof(IReadOnlyList<PendingToolInputEventItem>))]
 
+// The RunAwaitingInput run-event payload for a workflow run closing
+// with RunStatus.AwaitingInput: the requests it waits on.
+[JsonSerializable(typeof(IReadOnlyList<PendingWorkflowRequestEventItem>))]
+
 // The identities of the calls a suspended run left without a result, kept in the session.
 [JsonSerializable(typeof(List<string>))]
 

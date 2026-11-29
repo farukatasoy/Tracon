@@ -311,7 +311,7 @@ internal sealed class WorkflowRequestExpirationService(
             if (error is not null)
             {
                 await WorkflowWaitingSteps
-                    .CloseAsync(_runStore, _closure, tenantId, runId, rows, status, error, cancellationToken)
+                    .CloseAsync(_runStore, _closure, tenantId, runId, rows, status, error, cancelRequestedAt: null, cancellationToken)
                     .ConfigureAwait(false);
             }
 

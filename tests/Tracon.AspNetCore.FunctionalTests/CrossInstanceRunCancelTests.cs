@@ -223,8 +223,9 @@ public sealed class CrossInstanceRunCancelTests
         job.Attempt.ShouldBe(1);
         hanging.Calls.ShouldBe(1);
 
-        // Not a request on the row: the queue path never needs one.
-        (await GetRunAsync(pair.B, runId)).GetProperty("cancelRequestedAt").ValueKind.ShouldBe(JsonValueKind.Null);
+        // The queue stopped the run, not a heartbeat (reconciliation is off). The request is on the row all the same: it is
+        // the record that somebody asked, which a reader of the closed run tells from a stop nobody asked for.
+        (await GetRunAsync(pair.B, runId)).GetProperty("cancelRequestedAt").ValueKind.ShouldBe(JsonValueKind.String);
     }
 
     private static async Task<TwoHostFixture> StartAsync(

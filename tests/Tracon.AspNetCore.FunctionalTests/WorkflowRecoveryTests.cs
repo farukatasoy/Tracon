@@ -321,6 +321,18 @@ public sealed class WorkflowRecoveryTests
         var stopped = await second.Services.GetRequiredService<IRunStore>().GetRunAsync(headId);
         stopped.ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled, "a graceful shutdown closes the run it stops");
 
+        // The real worker's stop, not a cancel somebody asked for: the row and its closing event say so, and nothing
+        // stamped a cancellation request on it.
+        stopped.Error.ShouldNotBeNull().Type.ShouldBe(TraconErrorTypes.Interrupted);
+        stopped.Error.Class.ShouldBe(RunErrorClass.Infrastructure);
+        stopped.CancelRequestedAt.ShouldBeNull();
+
+        var closingEvent = (await second.Services.GetRequiredService<IRunStore>().ReadEventsAsync(headId).ToListAsync())
+            .Last(static runEvent => runEvent.Type == RunEventType.RunFailed);
+
+        closingEvent.Text.ShouldBe(stopped.Error.Message);
+        closingEvent.Text.ShouldNotBe("The run was canceled.", StringComparer.Ordinal);
+
         var job = await WaitForJobAsync(second, jobId);
         job.Status.ShouldBe(JobStatus.Completed, job.ErrorMessage);
         job.Attempt.ShouldBe(2);

@@ -79,7 +79,14 @@ public sealed record RunRecord
     /// <summary>Gets the token usage, or <see langword="null"/> when the provider reported none.</summary>
     public RunUsage? Usage { get; init; }
 
-    /// <summary>Gets the error information. Populated only for <see cref="RunStatus.Failed"/>.</summary>
+    /// <summary>Gets the error information, or <see langword="null"/> when the run ended without one.</summary>
+    /// <remarks>
+    /// Always set for <see cref="RunStatus.Failed"/>. A <see cref="RunStatus.Canceled"/> run carries one when the stop
+    /// was not asked for: the run's own timeout, the time limit of the job that ran it
+    /// (<see cref="TraconErrorTypes.JobMaxDurationExceeded"/>), or, for a queued workflow run, its host stopping or its
+    /// job's lease going to another worker (<see cref="TraconErrorTypes.Interrupted"/>; the job may continue the work). A
+    /// run somebody cancelled carries none and has <see cref="CancelRequestedAt"/> set instead.
+    /// </remarks>
     public RunError? Error { get; init; }
 
     /// <summary>Gets the number of events written for this run.</summary>
@@ -222,9 +229,11 @@ public sealed record RunRecord
     /// run that is still <c>Running</c> after the cancel call returned <c>202</c>.
     /// </para>
     /// <para>
-    /// A request that reached a run through the local registry or the job queue is not
-    /// written here. The value stays on the row after the run ends. Rows written before
-    /// the column existed hold <see langword="null"/>.
+    /// Every cancellation through <see cref="IRunCancellationService"/> that reaches the run writes it too, whatever holds it: its
+    /// queued job, this process, or nothing because the run waits for a person. It is written before the cancel reaches
+    /// the run, so a sink or a reader of the closed run finds it (a store that could not write it is logged). It tells a
+    /// cancellation somebody asked for from a stop nobody asked for, which carries <see cref="Error"/> instead. The value
+    /// stays on the row after the run ends. Rows written before the column existed hold <see langword="null"/>.
     /// </para>
     /// </remarks>
     public DateTimeOffset? CancelRequestedAt { get; init; }
