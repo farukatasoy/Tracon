@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -17,7 +18,15 @@ namespace Tracon;
 /// <para>
 /// Neither step may change how a conversation ends. A store that throws is logged and reported as not saved; an observer that
 /// throws or is late is logged, and the observers after it are called all the same. They are called together and not one
-/// after the other, so the time an observer can cost is the budget once and not the budget for each of them.
+/// after the other, so the time an observer can cost is the budget once and not the budget for each of them. Each call
+/// starts on the thread pool and not on the caller's thread: an observer that blocks before it returns a task is as late as
+/// one that returns a task that never completes, and is cut at the same budget.
+/// </para>
+/// <para>
+/// A conversation Tracon runs awaits the notice (<see cref="NotifyEndedAsync"/>), after its socket is closed. A provider-hosted
+/// live session starts it in the background (<see cref="QueueEnded"/>), so that a close never waits for an observer and a host
+/// that closes many sessions at once pays the budget once and not once for each session; <see cref="DrainQueuedAsync"/> is
+/// what a stopping host waits for.
 /// </para>
 /// </remarks>
 internal sealed class VoiceSessionRecorder
@@ -29,6 +38,9 @@ internal sealed class VoiceSessionRecorder
     private readonly IVoiceSessionObserver[] _observers;
     private readonly ILogger<VoiceSessionRecorder> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly ConcurrentDictionary<long, Task> _queued = new();
+
+    private long _queuedCount;
 
     /// <summary>Initializes a new instance of the <see cref="VoiceSessionRecorder"/> class.</summary>
     /// <param name="store">The store the record is written to.</param>
@@ -118,6 +130,47 @@ internal sealed class VoiceSessionRecorder
         await Task.WhenAll(calls).ConfigureAwait(false);
     }
 
+    /// <summary>Starts the notice in the background, for a close that must not wait for the observers.</summary>
+    /// <param name="record">The closing record.</param>
+    /// <param name="recordSaved">Whether the store took the record.</param>
+    /// <remarks>
+    /// The notice is the same as <see cref="NotifyEndedAsync"/>'s and is tracked until it ends, so that
+    /// <see cref="DrainQueuedAsync"/> can wait for it. It starts from the caller's execution context, which carries the
+    /// tenant of a live session.
+    /// </remarks>
+    public void QueueEnded(VoiceSessionRecord record, bool recordSaved)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        if (_observers.Length == 0)
+        {
+            return;
+        }
+
+        var id = Interlocked.Increment(ref _queuedCount);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Tracked before it starts: a notice that ended first would otherwise be added after it was removed.
+        _queued[id] = done.Task;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await NotifyEndedAsync(record, recordSaved).ConfigureAwait(false);
+            }
+            finally
+            {
+                _queued.TryRemove(id, out _);
+                done.TrySetResult();
+            }
+        });
+    }
+
+    /// <summary>Waits for every notice <see cref="QueueEnded"/> started and has not yet ended.</summary>
+    /// <returns>A task that completes when they have; it never fails, and none of them runs longer than the budget.</returns>
+    public Task DrainQueuedAsync() => Task.WhenAll(_queued.Values);
+
     /// <summary>Calls one observer and waits for it no longer than the budget; nothing it does escapes.</summary>
     private async Task CallAsync(IVoiceSessionObserver observer, VoiceSessionEnded ended, CancellationToken budget)
     {
@@ -125,17 +178,9 @@ internal sealed class VoiceSessionRecorder
 
         try
         {
-            // A call that is already done costs no task; the rest is waited for until the budget token falls.
-            var call = observer.OnEndedAsync(ended, budget);
-
-            if (call.IsCompleted)
-            {
-                await call.ConfigureAwait(false);
-
-                return;
-            }
-
-            pending = call.AsTask();
+            // 🚨 On the thread pool, not inline: the wait below can only start once the call has returned, so an observer that
+            // blocks before it returns a task would hold this loop, its own budget and every observer after it.
+            pending = Task.Run(() => observer.OnEndedAsync(ended, budget).AsTask(), CancellationToken.None);
 
             await pending.WaitAsync(budget).ConfigureAwait(false);
         }

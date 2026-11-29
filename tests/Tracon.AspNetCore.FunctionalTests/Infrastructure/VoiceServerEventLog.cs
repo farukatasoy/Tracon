@@ -145,11 +145,26 @@ internal sealed class VoiceServerEventLog
 }
 
 /// <summary>A voice session store that keeps what it is given and writes into a <see cref="VoiceServerEventLog"/>.</summary>
-/// <remarks>It writes <c>store:&lt;end reason&gt;</c> for the record a conversation closes with and nothing for any other.</remarks>
+/// <remarks>
+/// It writes <c>store:&lt;end reason&gt;</c> for the record a conversation closes with and nothing for any other, and it
+/// writes it when the write has FINISHED: a write that is held (<see cref="HoldClosingWrite"/>) has not happened yet, so the
+/// log tells a frame sent while the record was still being written from one sent after.
+/// </remarks>
 internal sealed class LoggingVoiceSessionStore(VoiceServerEventLog log, bool failing = false) : IVoiceSessionStore
 {
     private readonly Lock _gate = new();
     private readonly List<VoiceSessionRecord> _records = [];
+    private readonly TaskCompletionSource _closingWriteEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource? _hold;
+
+    /// <summary>Gets a task that completes when the write of a closing record has begun.</summary>
+    public Task ClosingWriteEntered => _closingWriteEntered.Task;
+
+    /// <summary>Makes the write of the closing record wait until <see cref="ReleaseClosingWrite"/>; call before the conversation ends.</summary>
+    public void HoldClosingWrite() => _hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Lets a held write finish.</summary>
+    public void ReleaseClosingWrite() => _hold?.TrySetResult();
 
     /// <summary>Gets the records the store took, in order.</summary>
     public IReadOnlyList<VoiceSessionRecord> Records
@@ -164,10 +179,17 @@ internal sealed class LoggingVoiceSessionStore(VoiceServerEventLog log, bool fai
     }
 
     /// <inheritdoc />
-    public ValueTask SaveAsync(VoiceSessionRecord record, CancellationToken cancellationToken = default)
+    public async ValueTask SaveAsync(VoiceSessionRecord record, CancellationToken cancellationToken = default)
     {
         if (record.EndedAt is not null)
         {
+            _closingWriteEntered.TrySetResult();
+
+            if (_hold is { } hold)
+            {
+                await hold.Task;
+            }
+
             log.Add(failing ? $"store-failed:{record.EndReason}" : $"store:{record.EndReason}");
         }
 
@@ -180,8 +202,6 @@ internal sealed class LoggingVoiceSessionStore(VoiceServerEventLog log, bool fai
         {
             _records.Add(record);
         }
-
-        return ValueTask.CompletedTask;
     }
 
     /// <inheritdoc />

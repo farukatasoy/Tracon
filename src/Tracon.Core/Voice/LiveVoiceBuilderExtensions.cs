@@ -103,6 +103,7 @@ public static class LiveVoiceBuilderExtensions
             var registry = new LiveVoiceSessionRegistry(
                 provider.GetRequiredService<IOptionsMonitor<VoiceLiveOptions>>(),
                 provider.GetRequiredService<ILogger<LiveVoiceSessionRegistry>>(),
+                provider.GetRequiredService<VoiceSessionRecorder>(),
                 provider.GetService<TimeProvider>());
 
             registry.Start();

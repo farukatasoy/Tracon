@@ -285,6 +285,12 @@ ahead of the record either. The promise holds when the write succeeded: a store 
 logged, and `ended` and the close still go out, because a conversation that is over stays over
 whatever the store says.
 
+The write has no time limit of its own, so a store that is slow delays `ended` and the close by
+its own time, and one that never answers holds them for good. A client that closes the socket
+while the write is still running never receives `ended`: it reads its own close, and the record
+is written all the same. Treat the close as the end of a conversation and `ended` as the
+server's reason for it, not the other way round.
+
 The end reason is decided once, by the first thing that ended the conversation, and a client
 that drops the connection the moment it reads `ended` does not change it. `ServerShutdown` is
 written only when the host is stopping: a client that goes away while the host runs is
@@ -328,7 +334,8 @@ builder.Services.AddSingleton<IVoiceSessionObserver>(provider => provider.GetReq
 The call carries a `VoiceSessionEnded`. Its `Record` is the closing record (end reason, turns,
 cost, and the tenant it belongs to) and `RecordSaved` says whether the store took it. A store
 that threw does not hide the end: the observer is called all the same, with `RecordSaved` set to
-`false`, and `Record` holds what the store would have kept.
+`false`, and `Record` holds what the store would have kept. A conversation whose record could
+not even be built (a speech provider whose name throws) is the one case that is not announced.
 
 These rules apply:
 
@@ -337,7 +344,9 @@ These rules apply:
   there.
 - **Every observer is given ten seconds, together.** A call that is still running when they pass
   is no longer awaited and its `CancellationToken` is cancelled. Tracon logs it and goes on. The
-  token is the observer's own: a client that dropped its connection does not cancel it.
+  token is the observer's own: a client that dropped its connection does not cancel it. An
+  observer that blocks its thread before it returns anything is cut at the same budget, and the
+  observers after it still run.
 - **An observer changes nothing for the conversation.** One that throws or is late is logged by
   name, and the other observers are called all the same. The client's close and the record are
   never affected.
@@ -348,7 +357,12 @@ These rules apply:
   copy.
 
 When the host stops, its open conversations end with `ServerShutdown` and their observers are
-called before the stop finishes, within the same ten seconds.
+called before the stop finishes, within the same ten seconds. The host's own `ShutdownTimeout`
+(30 seconds by default) bounds all of it: a conversation waits up to five seconds for the client
+to answer the server's close, and then up to ten seconds for its observers. A `ShutdownTimeout`
+shorter than the sum cuts the handler off wherever it is, and an observer that was not yet
+called is not called. The records are written before either wait. Set `ShutdownTimeout` to at
+least fifteen seconds when you use observers.
 
 ## Read next
 

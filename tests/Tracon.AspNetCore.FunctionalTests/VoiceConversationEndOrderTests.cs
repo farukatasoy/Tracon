@@ -52,6 +52,44 @@ public sealed class VoiceConversationEndOrderTests
     }
 
     [Fact]
+    public async Task The_ended_frame_waits_until_the_record_write_has_finished()
+    {
+        // A store that only STARTED the write is not a record in the store: the frame must wait for the write to finish, which
+        // is not the same as waiting for it to begin, and a log that notes the start cannot tell them apart.
+        var log = new VoiceServerEventLog();
+        var store = new LoggingVoiceSessionStore(log);
+        var observer = new RecordingVoiceSessionObserver("observer", log);
+
+        store.HoldClosingWrite();
+
+        await using var host = await StartAsync(log, store, [observer], agentEnds: true);
+        var (socket, client) = await host.ConnectAsync();
+
+        await using var _ = client;
+
+        try
+        {
+            await KestrelVoiceHost.SpeakAsync(client);
+            await store.ClosingWriteEntered.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+
+            // The write has begun and not finished: the client has been told nothing of the end.
+            log.Snapshot().ShouldNotContain(static entry => entry.StartsWith("frame:ended", StringComparison.Ordinal));
+        }
+        finally
+        {
+            store.ReleaseClosingWrite();
+        }
+
+        (await client.WaitForAsync("ended")).Text("reason").ShouldBe("agent");
+        (await client.ReceiveAsync()).ShouldBeNull();
+
+        await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "bye", TestContext.Current.CancellationToken);
+        await observer.EnteredAsync();
+
+        log.Milestones().ShouldBe(["frame:done", "store:Agent", "frame:ended:agent", "close", "observer:observer:Agent"]);
+    }
+
+    [Fact]
     public async Task When_the_limit_the_host_set_cuts_a_turn_the_record_is_written_between_done_and_ended()
     {
         var limit = TimeSpan.FromSeconds(307);

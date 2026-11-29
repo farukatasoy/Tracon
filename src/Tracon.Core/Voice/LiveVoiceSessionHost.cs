@@ -285,8 +285,11 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
             var (record, recordSaved) = await SaveRecordAsync(reason).ConfigureAwait(false);
 
             // The host's observers hear of the end once, and after the record: the gate above lets one close through, and
-            // this is the only place a session ends.
-            await _recorder.NotifyEndedAsync(record, recordSaved).ConfigureAwait(false);
+            // this is the only place a session ends. They are told in the background and not here. A close that waited would
+            // hold the gate, the caller (a DELETE, the sweeper, a stopping host that closes its sessions one at a time) and
+            // the record of every session behind it for as long as an observer takes: with a hung observer and four open
+            // sessions, the fourth session's record was written after thirty seconds, if the host was still alive.
+            _recorder.QueueEnded(record, recordSaved);
         }
         finally
         {

@@ -15,13 +15,18 @@ namespace Tracon;
 /// runs itself (<c>UseVoiceConversation</c>) and a provider-hosted live session (<c>UseLiveVoice</c>). Only the closing
 /// record is announced: the record a live session writes when it opens does not call the observer. A conversation whose
 /// record could not be written is announced as well, with <see cref="VoiceSessionEnded.RecordSaved"/> set to
-/// <see langword="false"/>: that the conversation is over does not depend on the store.
+/// <see langword="false"/>: that the conversation is over does not depend on the store. A conversation whose record could
+/// not even be built (a speech provider whose name throws) is not announced, and a live session that fails to open is: it
+/// ends with the end reason <see cref="VoiceSessionEndReason.Error"/> although its opening record was never written.
 /// </para>
 /// <para>
-/// <strong>Queue the work and return.</strong> The call is awaited, so that a host that stops does not lose it, and the
-/// slot that the conversation holds for its tenant stays taken until the call returns. Hand the work to a queue or a
-/// background service and return; do not run the work itself inside the call. Every observer is given ten seconds. A call
-/// that is still running when they pass is no longer awaited and its cancellation token is cancelled; Tracon logs it and goes on.
+/// <strong>Queue the work and return.</strong> Hand the work to a queue or a background service and return; do not run the
+/// work itself inside the call. Every observer is given ten seconds, together, and a call that blocks before it returns a
+/// task counts against them like one that never completes. A call that is still running when they pass is no longer awaited
+/// and its cancellation token is cancelled; Tracon logs it and goes on. The conversation Tracon runs awaits the calls before
+/// its connection handler returns, so the slot it holds for its tenant stays taken until they return. A live session starts
+/// them in the background: its close (including <c>DELETE</c>) answers once the record is written, and a host that stops
+/// waits for the calls that are still running, ten seconds in all, however many sessions it closes.
 /// </para>
 /// <para>
 /// <strong>An observer never changes how a conversation ends.</strong> An observer that throws or that does not return in time

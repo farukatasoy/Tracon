@@ -104,12 +104,70 @@ public sealed class VoiceSessionRecorderTests
 
         clock.Advance(VoiceSessionRecorder.ObserverBudget);
 
-        // The notice is over although the observer is not: it is not waited for any longer, and what it ends with is observed.
+        // The notice is over although the observer is not: it is not waited for any longer.
         await notice;
         stubborn.TokenWasCancelled.ShouldBeTrue();
         logger.Warnings.ShouldHaveSingleItem().ShouldContain("did not return within");
 
         stubborn.Fail(new InvalidOperationException("it failed after it was left behind"));
+    }
+
+    [Fact]
+    public async Task An_observer_that_blocks_before_it_returns_does_not_stop_the_others_and_is_left_behind_at_the_budget()
+    {
+        var clock = new ManualClock();
+        var logger = new CollectingLogger();
+        using var blocking = new BlockingObserver();
+        var healthy = new Gate();
+        var recorder = Create(clock, new StubStore(), logger, blocking, healthy);
+
+        healthy.Release();
+
+        try
+        {
+            // The notice is started on a pool thread of the test's own: a call that blocks the thread it is made on must not
+            // take the test with it, whichever way the recorder starts its observers.
+            var notice = Task.Run(() => recorder.NotifyEndedAsync(Record, recordSaved: true).AsTask(), TestContext.Current.CancellationToken);
+
+            // The bound only turns an observer that holds the others back into a failure instead of a hang.
+            await blocking.Entered.WaitAsync(Bound, TestContext.Current.CancellationToken);
+            await healthy.Entered.WaitAsync(Bound, TestContext.Current.CancellationToken);
+            clock.Pending.ShouldContain(VoiceSessionRecorder.ObserverBudget);
+
+            clock.Advance(VoiceSessionRecorder.ObserverBudget);
+
+            await notice.WaitAsync(Bound, TestContext.Current.CancellationToken);
+
+            healthy.Told.ShouldHaveSingleItem();
+            logger.Warnings.ShouldHaveSingleItem().ShouldContain("did not return within");
+        }
+        finally
+        {
+            blocking.Release();
+        }
+    }
+
+    [Fact]
+    public async Task A_notice_queued_in_the_background_is_waited_for_by_the_drain_and_costs_the_budget_once()
+    {
+        var clock = new ManualClock();
+        var hung = new Gate();
+        var recorder = Create(clock, new StubStore(), hung);
+
+        // Two sessions end together: two notices, each with the same observer hung.
+        recorder.QueueEnded(Record, recordSaved: true);
+        recorder.QueueEnded(Record, recordSaved: true);
+
+        var drained = recorder.DrainQueuedAsync();
+
+        await WaitUntil.TrueAsync(() => hung.Told.Count == 2, "both notices to reach the observer");
+        drained.IsCompleted.ShouldBeFalse();
+
+        // One budget ends both: the notices ran together.
+        clock.Pending.Count(static due => due == VoiceSessionRecorder.ObserverBudget).ShouldBe(2);
+        clock.Advance(VoiceSessionRecorder.ObserverBudget);
+
+        await drained.WaitAsync(Bound, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -167,6 +225,9 @@ public sealed class VoiceSessionRecorderTests
         logger.Warnings.ShouldHaveSingleItem().ShouldContain("could not be written");
     }
 
+    /// <summary>The failure bound of a wait the test makes on a real thread; it turns a hang into a failure, it is not a budget.</summary>
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
+
     private static VoiceSessionRecorder Create(ManualClock clock, IVoiceSessionStore store, params IVoiceSessionObserver[] observers)
         => Create(clock, store, new CollectingLogger(), observers);
 
@@ -191,6 +252,27 @@ public sealed class VoiceSessionRecorderTests
             => ValueTask.FromResult<IReadOnlyList<VoiceSessionRecord>>([]);
     }
 
+    /// <summary>An observer that holds the thread it is called on until the test lets it go, before it returns anything.</summary>
+    private sealed class BlockingObserver : IVoiceSessionObserver, IDisposable
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim _released = new();
+
+        public Task Entered => _entered.Task;
+
+        public void Release() => _released.Set();
+
+        public ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
+        {
+            _entered.TrySetResult();
+            _released.Wait(CancellationToken.None);
+
+            return ValueTask.CompletedTask;
+        }
+
+        public void Dispose() => _released.Dispose();
+    }
+
     private sealed class ThrowingObserver : IVoiceSessionObserver
     {
         public ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
@@ -202,15 +284,13 @@ public sealed class VoiceSessionRecorderTests
     {
         private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly ConcurrentQueue<VoiceSessionEnded> _told = new();
-
         public bool IgnoresToken { get; init; }
 
         public bool TokenWasCancelled { get; private set; }
 
         public Task Entered => _entered.Task;
 
-        public IReadOnlyCollection<VoiceSessionEnded> Told => _told;
+        public ConcurrentQueue<VoiceSessionEnded> Told { get; } = new();
 
         public void Release() => _released.TrySetResult();
 
@@ -218,7 +298,7 @@ public sealed class VoiceSessionRecorderTests
 
         public async ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
         {
-            _told.Enqueue(ended);
+            Told.Enqueue(ended);
             _entered.TrySetResult();
 
             using var registration = cancellationToken.Register(() => TokenWasCancelled = true);
