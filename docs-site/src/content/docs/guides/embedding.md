@@ -567,6 +567,11 @@ and the call is idempotent when you name the `RunId`. The queue is scoped: a sin
 creates a scope for each call. What it decides and what it refuses is in
 [Queue a run from your own code](/concepts/workflows/#queue-a-run-from-your-own-code).
 
+To resume or answer a run, ask `admission.CheckContinuationAsync(sourceRunId)` instead of `CheckAsync`: it
+puts the run you continue in the question your `IRunAuthorizationHandler` is asked, as the resume and
+respond endpoints do. `CheckAsync` carries no run id, so a rule such as "a user continues only their own
+runs" would let the call through.
+
 ### Check a definition before you save it
 
 A host that writes definitions from its own code (a seed, a migration, an import tool) calls

@@ -522,7 +522,11 @@ What the service decides, and what stays yours:
 - **The gates are yours.** The service asks no `IRunAuthorizationHandler`, no session
   ownership rule and no quota, because the work has no caller of its own to check; the
   HTTP endpoints ask them before they call it. A host that queues a run for a user calls
-  `RunAdmission.CheckAsync` first, as above.
+  `RunAdmission.CheckAsync` first, as above. For a resume or an answer it calls
+  `RunAdmission.CheckContinuationAsync(sourceRunId)`: that puts the source run's identifier
+  in the question your `IRunAuthorizationHandler` is asked, as the endpoints do, so a rule
+  such as "a user continues only their own runs" applies. `CheckAsync` carries no run id, and
+  a handler that judges by it would let the call through.
 - **What the service refuses** comes before the first write, so a refused call leaves no
   row and no job: a workflow that does not exist, parameters that do not fit the schema
   (`TraconParameterException`, which names the parameters and never a value), a malformed
@@ -537,7 +541,9 @@ What the service decides, and what stays yours:
   write and a recovery's continuation keep them.
 - **`RejectIfSessionActive` is soft.** The call is refused with
   `TraconWorkflowSessionBusyException` (it names the open run) when the session already has
-  a `Queued`, `Running` or `AwaitingInput` workflow run of the same tenant. The check reads,
+  a `Queued`, `Running` or `AwaitingInput` workflow run of the same tenant. A run that waits
+  counts only while a request of it is unanswered: the engine leaves an answered run
+  `AwaitingInput` for ever, and the work continues on the answer's own run. The check reads,
   then writes: two calls at the same moment can both pass. It stops the ordinary double
   event, not a race. A host that needs a hard guarantee serializes its own calls.
 - **`MaxDuration`** is the job's own time limit, `Tracon:Scheduling:MaxDurationByHandlerKey`
