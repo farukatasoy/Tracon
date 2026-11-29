@@ -95,6 +95,7 @@ public static class LiveVoiceBuilderExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<VoiceLiveOptions>, VoiceLiveOptionsValidator>());
 
         services.TryAddTraconDefault<IVoiceSessionStore, InMemoryVoiceSessionStore>();
+        VoiceSessionRecorder.AddTo(services);
         services.TryAddSingleton<VoiceDurationPricing>();
 
         services.TryAddSingleton(static provider =>
@@ -102,6 +103,7 @@ public static class LiveVoiceBuilderExtensions
             var registry = new LiveVoiceSessionRegistry(
                 provider.GetRequiredService<IOptionsMonitor<VoiceLiveOptions>>(),
                 provider.GetRequiredService<ILogger<LiveVoiceSessionRegistry>>(),
+                provider.GetRequiredService<VoiceSessionRecorder>(),
                 provider.GetService<TimeProvider>());
 
             registry.Start();
@@ -117,7 +119,7 @@ public static class LiveVoiceBuilderExtensions
             provider.GetRequiredService<IAgentCatalog>(),
             provider.GetRequiredService<AgentSessionManager>(),
             provider.GetRequiredService<ChatHistoryProvider>(),
-            provider.GetRequiredService<IVoiceSessionStore>(),
+            provider.GetRequiredService<VoiceSessionRecorder>(),
             provider.GetRequiredService<IOptionsMonitor<VoiceLiveOptions>>(),
             provider.GetRequiredService<VoiceDurationPricing>(),
             provider.GetRequiredService<LiveVoiceSessionRegistry>(),

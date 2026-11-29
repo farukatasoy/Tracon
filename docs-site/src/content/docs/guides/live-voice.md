@@ -157,6 +157,46 @@ A caller that may not reach a session is told the session does not exist, in exa
 the words a genuinely missing session produces. That is deliberate: a distinguishable
 `403` would tell an attacker which session ids are real in someone else's tenant.
 
+## Know when a session has ended
+
+A session writes its record twice: once when the provider session opens, and once when the
+session ends (the client closes it, the provider closes it, the session times out or the host
+stops). Register an `IVoiceSessionObserver` to be told about the second one. It is called once
+for each session, after the closing record was written, with that record and whether the store
+took it; the record that opens the session never calls it.
+
+```csharp
+using Microsoft.Extensions.Logging;
+
+public sealed class LogEndedSessions(ILogger<LogEndedSessions> logger) : IVoiceSessionObserver
+{
+    public ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
+    {
+        logger.LogInformation("Voice session {SessionId} ended: {Reason}", ended.Record.SessionId, ended.Record.EndReason);
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+builder.Services.AddSingleton<IVoiceSessionObserver, LogEndedSessions>();
+```
+
+The rules every observer follows are in
+[the conversation lifecycle guide](/guides/voice-conversation-lifecycle/#know-when-a-conversation-has-ended):
+queue the work and return, ten seconds for all observers together, and a failing observer
+changes nothing for the others. The same observers serve the conversation Tracon runs itself
+and this path, so tell them apart by `Record.Provider` and `Record.EndReason`. A session that
+fails to open (the provider refuses it) ends with `Error` and is announced too, although its
+opening record was never written.
+
+The observers are told **in the background**. A session closed with `DELETE` answers once its
+record is written, so an observer that hangs never holds an operator's request, and the sweeper
+that closes expired sessions is not slowed by it. A host that stops writes the closing record of
+every open session first, one session at a time, and only then waits for the observers that are
+still running: they run together, so the wait is ten seconds at most however many sessions were
+open. A `ShutdownTimeout` shorter than that ends the wait early and the observers still running
+are cut off; the records are already written.
+
 ## What the provider-hosted path gives up
 
 This is a real trade, and the honest list is short but sharp:

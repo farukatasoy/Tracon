@@ -79,7 +79,7 @@ internal sealed class VoiceConversationDriver
     private readonly ISpeechSynthesizer? _synthesizer;
     private readonly ISpeechProviderResolver _speechProviders;
     private readonly ChatHistoryProvider _chatHistory;
-    private readonly IVoiceSessionStore _store;
+    private readonly VoiceSessionRecorder _recorder;
     private readonly VoiceAudioArchive _audioArchive;
     private readonly VoiceConversationOptions _options;
     private readonly ILogger<VoiceConversationDriver> _logger;
@@ -93,7 +93,7 @@ internal sealed class VoiceConversationDriver
     /// <param name="catalog">The agent catalog.</param>
     /// <param name="sessions">The session manager.</param>
     /// <param name="chatHistory">The chat history provider.</param>
-    /// <param name="store">The conversation record store.</param>
+    /// <param name="recorder">Writes the conversation's record and tells the host's observers that it ended.</param>
     /// <param name="audioArchive">Stores the spoken audio when the host keeps it.</param>
     /// <param name="options">The conversation options.</param>
     /// <param name="logger">The logger.</param>
@@ -114,7 +114,7 @@ internal sealed class VoiceConversationDriver
         IAgentCatalog catalog,
         AgentSessionManager sessions,
         ChatHistoryProvider chatHistory,
-        IVoiceSessionStore store,
+        VoiceSessionRecorder recorder,
         VoiceAudioArchive audioArchive,
         IOptions<VoiceConversationOptions> options,
         ILogger<VoiceConversationDriver> logger,
@@ -129,7 +129,7 @@ internal sealed class VoiceConversationDriver
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(chatHistory);
-        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(recorder);
         ArgumentNullException.ThrowIfNull(audioArchive);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
@@ -140,7 +140,7 @@ internal sealed class VoiceConversationDriver
         _catalog = catalog;
         _sessions = sessions;
         _chatHistory = chatHistory;
-        _store = store;
+        _recorder = recorder;
         _audioArchive = audioArchive;
         _options = options.Value;
         _logger = logger;
@@ -1116,7 +1116,8 @@ internal sealed class VoiceConversationDriver
                     : VoiceSpeechSegmenter.DefaultMaxSegmentLength);
 
         /// <summary>
-        /// Ends the conversation when the answer just spoken asked for it: the server says so and closes the connection.
+        /// Ends the conversation when the answer just spoken asked for it: it decides the end and wakes the receive loop, and
+        /// the shutdown writes the record, tells the client and closes the connection.
         /// </summary>
         /// <remarks>
         /// An answer the user cut off (barge-in) or that failed does not end the conversation: the agent asked to end it
@@ -1132,9 +1133,10 @@ internal sealed class VoiceConversationDriver
 
             _endRequested = false;
 
-            // 🚨 Decided BEFORE the frame goes out: a client may drop the connection the moment it reads `ended`, and the
-            // failed read that follows must find the reason already written. When something else decided first (a limit, the
-            // host stopping), the frame is not sent: it would say "agent" over a record and a close that say otherwise.
+            // 🚨 This only DECIDES: the `ended` frame is not sent from here. The record is written before the client is told,
+            // so that a client that reads `ended` and looks for the record finds it, and the record is written by the shutdown
+            // that the wake below starts. When something else decided first (a limit, the host stopping), no frame is owed: it
+            // would say "agent" over a record and a close that say otherwise.
             if (!TrySetEndReason(VoiceSessionEndReason.Agent))
             {
                 return;
@@ -1144,12 +1146,6 @@ internal sealed class VoiceConversationDriver
             {
                 _state.Stop();
             }
-
-            await SendAsync(new VoiceServerMessage
-            {
-                Type = VoiceConversationProtocol.ServerEnded,
-                Reason = VoiceConversationProtocol.EndedByAgent,
-            }).ConfigureAwait(false);
 
             // The receive loop is waiting for the next frame; waking it is what lets the connection close.
             _wake.TrySetResult();
@@ -1356,7 +1352,12 @@ internal sealed class VoiceConversationDriver
         private static VoiceServerMessage Idle()
             => new() { Type = VoiceConversationProtocol.ServerIdle };
 
-        /// <summary>Closes the connection: it ends the pending turn and writes the record.</summary>
+        /// <summary>Closes the connection: it ends the pending turn, writes the record, says why it ended and closes.</summary>
+        /// <remarks>
+        /// The order is the promise to the client: the turn in progress is over (<c>done</c> went out), then the record is written,
+        /// then <c>ended</c> goes out, then the close. A client that has read <c>ended</c> finds the record in the store. The host's
+        /// observers are told last, after the socket is closed, so that none of them can keep the client waiting.
+        /// </remarks>
         private async Task ShutdownAsync(Guid recordId, DateTimeOffset started, VoiceSessionEndReason reason)
         {
             _turnCancellation?.Cancel();
@@ -1371,27 +1372,57 @@ internal sealed class VoiceConversationDriver
                 driver._logger.LogDebug(exception, "The pending voice turn ended during shutdown.");
             }
 
-            // The host's own limit is told to the client after the turn it cut off has said so: the client reads `done`, then
-            // `ended`, and does not reconnect.
-            if (_hostLimitReached)
-            {
-                await SendAsync(new VoiceServerMessage
-                {
-                    Type = VoiceConversationProtocol.ServerEnded,
-                    Reason = VoiceConversationProtocol.EndedByDuration,
-                }).ConfigureAwait(false);
-            }
+            VoiceSessionRecord? record = null;
+            var recordSaved = false;
 
             // The record is observability, and the close is what the client reads: a record that cannot be written must not
-            // take the close with it.
+            // take `ended` or the close with it.
             try
             {
-                await WriteRecordAsync(recordId, started, reason).ConfigureAwait(false);
+                (record, recordSaved) = await WriteRecordAsync(recordId, started, reason).ConfigureAwait(false);
+
+                await SendEndedAsync(reason).ConfigureAwait(false);
             }
             finally
             {
                 await CloseSocketAsync(reason).ConfigureAwait(false);
             }
+
+            if (record is not null)
+            {
+                await driver._recorder.NotifyEndedAsync(record, recordSaved).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
+        /// Tells the client that the server ended the conversation, for the two ends that say so: the agent's, and the limit
+        /// the host set for the connection.
+        /// </summary>
+        /// <remarks>
+        /// Every other end closes without the frame: a client that is told nothing but the close reconnects, and the global
+        /// limit, the idle limit, the host stopping and a failed start have always meant exactly that.
+        /// </remarks>
+        private async Task SendEndedAsync(VoiceSessionEndReason reason)
+        {
+            // The limit the host set tells the client not to come back, after the turn it cut off has said so: the client reads
+            // `done`, then `ended`.
+            var endedBy = reason switch
+            {
+                VoiceSessionEndReason.Agent => VoiceConversationProtocol.EndedByAgent,
+                VoiceSessionEndReason.DurationLimit when _hostLimitReached => VoiceConversationProtocol.EndedByDuration,
+                _ => null,
+            };
+
+            if (endedBy is null)
+            {
+                return;
+            }
+
+            await SendAsync(new VoiceServerMessage
+            {
+                Type = VoiceConversationProtocol.ServerEnded,
+                Reason = endedBy,
+            }).ConfigureAwait(false);
         }
 
         /// <summary>Starts the read that waits for the client's next message.</summary>
@@ -1422,7 +1453,14 @@ internal sealed class VoiceConversationDriver
             _sendGate.Dispose();
         }
 
-        private async Task WriteRecordAsync(Guid recordId, DateTimeOffset started, VoiceSessionEndReason reason)
+        /// <summary>Builds the closing record and writes it.</summary>
+        /// <returns>
+        /// The record and whether the store took it; the record is <see langword="null"/> only when it could not be built.
+        /// </returns>
+        private async Task<(VoiceSessionRecord? Record, bool Saved)> WriteRecordAsync(
+            Guid recordId,
+            DateTimeOffset started,
+            VoiceSessionEndReason reason)
         {
             int turns;
 
@@ -1431,36 +1469,39 @@ internal sealed class VoiceConversationDriver
                 turns = _state.Turns;
             }
 
+            VoiceSessionRecord record;
+
             try
             {
                 var cost = PriceConversation();
 
-                await driver._store.SaveAsync(
-                    new VoiceSessionRecord
-                    {
-                        Provider = ProviderLabel(),
-                        Model = _transcriptionModel,
-                        Cost = cost,
-                        Id = recordId,
-                        TenantId = request.TenantId,
-                        SessionId = request.SessionId,
-                        AgentName = _agentName.Length > 0 ? _agentName : "-",
-                        StartedAt = started,
-                        EndedAt = driver._timeProvider.GetUtcNow(),
-                        Turns = turns,
-                        InputSeconds = _inputSeconds > 0 ? _inputSeconds : null,
-                        OutputChars = _outputChars > 0 ? _outputChars : null,
-                        EndReason = reason,
-                        CreatedBy = request.CreatedBy,
-                    },
-                    CancellationToken.None).ConfigureAwait(false);
+                record = new VoiceSessionRecord
+                {
+                    Provider = ProviderLabel(),
+                    Model = _transcriptionModel,
+                    Cost = cost,
+                    Id = recordId,
+                    TenantId = request.TenantId,
+                    SessionId = request.SessionId,
+                    AgentName = _agentName.Length > 0 ? _agentName : "-",
+                    StartedAt = started,
+                    EndedAt = driver._timeProvider.GetUtcNow(),
+                    Turns = turns,
+                    InputSeconds = _inputSeconds > 0 ? _inputSeconds : null,
+                    OutputChars = _outputChars > 0 ? _outputChars : null,
+                    EndReason = reason,
+                    CreatedBy = request.CreatedBy,
+                };
             }
             catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
             {
-                // Observability does not break functionality, whatever the store throws (a database that is down throws its own
-                // exception type, not Tracon's).
-                driver._logger.LogWarning(exception, "The voice record could not be written.");
+                // A provider's name is the host's code and may throw anything; observability does not break functionality.
+                driver._logger.LogWarning(exception, "The voice record could not be built.");
+
+                return (null, false);
             }
+
+            return (record, await driver._recorder.TrySaveAsync(record).ConfigureAwait(false));
         }
 
         /// <summary>The speech provider the connection ran on: one name, or both when the two directions differ.</summary>

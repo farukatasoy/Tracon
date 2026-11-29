@@ -528,6 +528,8 @@ Tracon.VoiceHealth.CheckedAt
 Tracon.VoiceHealth.IsHealthy
 Tracon.VoiceHealth.Latency
 Tracon.VoiceHealth.ProviderName
+Tracon.VoiceSessionEnded.Record
+Tracon.VoiceSessionEnded.RecordSaved
 Tracon.VoiceSessionRecord.AgentName
 Tracon.VoiceSessionRecord.Id
 Tracon.VoiceSessionRecord.SessionId

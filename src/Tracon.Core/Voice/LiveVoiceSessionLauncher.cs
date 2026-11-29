@@ -62,7 +62,7 @@ internal sealed class LiveVoiceSessionLauncher
     private readonly IAgentCatalog _catalog;
     private readonly AgentSessionManager _sessions;
     private readonly ChatHistoryProvider _chatHistory;
-    private readonly IVoiceSessionStore _store;
+    private readonly VoiceSessionRecorder _recorder;
     private readonly IOptionsMonitor<VoiceLiveOptions> _options;
     private readonly VoiceDurationPricing _pricing;
     private readonly ContentGuardPipeline? _guard;
@@ -79,7 +79,7 @@ internal sealed class LiveVoiceSessionLauncher
         IAgentCatalog catalog,
         AgentSessionManager sessions,
         ChatHistoryProvider chatHistory,
-        IVoiceSessionStore store,
+        VoiceSessionRecorder recorder,
         IOptionsMonitor<VoiceLiveOptions> options,
         VoiceDurationPricing pricing,
         LiveVoiceSessionRegistry registry,
@@ -95,7 +95,7 @@ internal sealed class LiveVoiceSessionLauncher
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(chatHistory);
-        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(recorder);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(pricing);
         ArgumentNullException.ThrowIfNull(registry);
@@ -104,7 +104,7 @@ internal sealed class LiveVoiceSessionLauncher
         _catalog = catalog;
         _sessions = sessions;
         _chatHistory = chatHistory;
-        _store = store;
+        _recorder = recorder;
         _options = options;
         _pricing = pricing;
         Registry = registry;
@@ -206,7 +206,7 @@ internal sealed class LiveVoiceSessionLauncher
             cancellationToken => catalog.ResolveAsync(agentName, cancellationToken: cancellationToken),
             agent.Session,
             options,
-            _store,
+            _recorder,
             new VoiceHistoryWriter(_chatHistory, _sessions, _loggerFactory.CreateLogger<VoiceHistoryWriter>()),
             _pricing,
             _guard,
