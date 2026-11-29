@@ -33,7 +33,7 @@ namespace Tracon;
 /// var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
 ///
 /// // The first run of a schedule written straight to IJobScheduleStore.
-/// DateTimeOffset firstRun = cron.GetNextOccurrence(timeProvider.GetUtcNow(), zone);
+/// DateTimeOffset firstRun = cron.GetNextOccurrence(TimeProvider.System.GetUtcNow(), zone);
 /// </code>
 /// </example>
 /// </remarks>

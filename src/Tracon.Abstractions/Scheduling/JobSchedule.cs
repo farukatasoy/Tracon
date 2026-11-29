@@ -39,8 +39,10 @@ public sealed record JobSchedule
     /// <summary>
     /// The five-field cron expression (<c>minute hour day-of-month month
     /// day-of-week</c>). If <see langword="null"/>, the schedule is triggered only manually.
-    /// See <see cref="CronExpression"/> for the syntax and to compute a run time.
     /// </summary>
+    /// <remarks>
+    /// <see cref="CronExpression"/> says which syntax is supported and computes the times the expression matches.
+    /// </remarks>
     public string? Cron { get; init; }
 
     /// <summary>The time zone the <c>Cron</c> expression is interpreted in.</summary>
@@ -74,22 +76,23 @@ public sealed record JobSchedule
     /// <example>
     /// <code>
     /// var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
+    /// var now = TimeProvider.System.GetUtcNow();
+    /// var cron = "30 0,6,12,18 * * *";
     ///
+    /// // Pass this record to IJobScheduleStore.SaveAsync.
     /// var schedule = new JobSchedule
     /// {
-    ///     TenantId = tenantId,
+    ///     TenantId = "default",
     ///     Name = "nightly-report",
     ///     HandlerKey = "contoso.nightly-report",
     ///     TargetName = "reports",
-    ///     Cron = "30 0,6,12,18 * * *",
+    ///     Cron = cron,
     ///     TimeZone = zone.Id,
     ///     Enabled = true,
-    ///     NextRunAt = CronExpression.Parse("30 0,6,12,18 * * *").GetNextOccurrence(timeProvider.GetUtcNow(), zone),
-    ///     CreatedAt = timeProvider.GetUtcNow(),
-    ///     UpdatedAt = timeProvider.GetUtcNow(),
+    ///     NextRunAt = CronExpression.Parse(cron).GetNextOccurrence(now, zone),
+    ///     CreatedAt = now,
+    ///     UpdatedAt = now,
     /// };
-    ///
-    /// await scheduleStore.SaveAsync(schedule, cancellationToken);
     /// </code>
     /// </example>
     public DateTimeOffset? NextRunAt { get; init; }
