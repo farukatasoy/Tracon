@@ -61,6 +61,45 @@ public sealed class RunCancellationServiceTests
     }
 
     [Fact]
+    public async Task A_caller_that_goes_away_after_the_run_is_closed_does_not_leave_the_audit_entry_unwritten()
+    {
+        using var caller = new CancellationTokenSource();
+        var armed = false;
+
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: builder =>
+            {
+                builder.AddAgent(TestData.Definition());
+                builder.UseScheduling(static options => options.RunWorker = false);
+                builder.Services.RunBefore<IAuditLog>(
+                    nameof(IAuditLog.WriteAsync),
+                    () =>
+                    {
+                        if (armed)
+                        {
+                            // The run is closed by now: the caller's token goes at the instant the entry is about to be written.
+                            caller.Cancel();
+                        }
+
+                        return Task.CompletedTask;
+                    },
+                    times: int.MaxValue);
+            });
+
+        var runId = await QueueAsync(host);
+
+        armed = true;
+
+        await using var scope = host.Services.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<IRunCancellationService>().CancelAsync(runId, "the user went away", caller.Token);
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        caller.IsCancellationRequested.ShouldBeTrue("the hook ran before the audit entry was written");
+        (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+        (await AuditAsync(host, runId)).ShouldHaveSingleItem().After.ShouldNotBeNull().ShouldContain("the user went away");
+    }
+
+    [Fact]
     public async Task A_run_this_process_holds_is_requested_and_its_own_recorder_closes_it_once()
     {
         var sink = new RecordingRunEventSink();

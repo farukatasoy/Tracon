@@ -116,6 +116,7 @@ SelectApiKeyByHash	SELECT id, tenant_id, name, key_hash, key_prefix, scopes, exp
 SelectApiKeyById	SELECT id, tenant_id, name, key_hash, key_prefix, scopes, expires_at, revoked_at,\nlast_used_at, created_at\nFROM tracon.api_keys\nWHERE tenant_id = @tenant_id AND id = @id;
 SelectApiKeys	SELECT id, tenant_id, name, key_hash, key_prefix, scopes, expires_at, revoked_at,\nlast_used_at, created_at\nFROM tracon.api_keys\nWHERE tenant_id = @tenant_id\nORDER BY created_at;
 SelectAppliedMigrations	SELECT set_name, id, name, checksum FROM tracon.__migrations ORDER BY set_name, id;
+SelectApprovalsByRun	SELECT id, tenant_id, run_id, session_id, request_id, tool_name, arguments, status,\n       decided_by, decided_at, expires_at, created_at, presentation\n  FROM tracon.pending_approvals\n WHERE tenant_id = @tenant_id AND run_id = @run_id\n ORDER BY created_at ASC, id ASC;
 SelectAttachment	SELECT id, tenant_id, session_id, run_id, file_name, media_type, byte_size, sha256, created_by, created_at\nFROM tracon.attachments\nWHERE tenant_id = @tenant_id AND id = @id;
 SelectAttachmentContent	SELECT content, external_uri, media_type\nFROM tracon.attachments\nWHERE tenant_id = @tenant_id AND id = @id;
 SelectAttachmentExternalUri	SELECT external_uri\nFROM tracon.attachments\nWHERE tenant_id = @tenant_id AND id = @id;

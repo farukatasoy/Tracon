@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 using static Tracon.AspNetCore.FunctionalTests.Infrastructure.WorkflowResponseHarness;
 using FakeModelProvider = Tracon.Testing.FakeModelProvider;
@@ -157,63 +158,111 @@ public sealed class RunCancellationServiceAwaitingTests
     [Fact]
     public async Task A_cancel_and_an_answer_that_cross_leave_the_run_cancelled_and_no_run_going_on()
     {
-        const int Rounds = 15;
+        const int Rounds = 12;
 
+        // The last step of the answer's run waits on a gate that opens when every round is over. An answer that the cancel
+        // accepted is therefore still in flight when the cancel sweeps for it, whichever of the two read second, and the run it
+        // started can only end cancelled: a run that completes is a run the cancel did not stop.
         var harness = new WorkflowResponseHarness();
-        await using var host = await harness.StartAsync();
+        var logs = new RecordingLoggerProvider();
+        await using var host = await harness.StartAsync(
+            configureServices: services =>
+            {
+                services.AddLogging(logging => logging.AddProvider(logs));
+                services.Configure<TraconWorkflowOptions>(static options => options.MaxConcurrentRuns = 64);
+            });
+        var kept = new List<HttpResponseMessage>();
+        var readers = new List<Task>();
+        var sources = new List<Guid>();
         var accepted = 0;
 
-        for (var round = 0; round < Rounds; round++)
+        try
         {
-            var (runId, requestId) = await RunToAwaitAsync(host, SingleFlow);
-            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            // Both start together and nothing waits between them: whichever reads second sees the other.
-            var answering = Task.Run(async () =>
+            for (var round = 0; round < Rounds; round++)
             {
-                await start.Task;
+                var (runId, requestId) = await RunToAwaitAsync(host, SlowFlow);
+                var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-                using var response = await RespondAsync(host, runId, new { requestId, approved = true });
+                sources.Add(runId);
 
-                return response.StatusCode == HttpStatusCode.OK ? RunIdOf(await FramesAsync(response)) : (Guid?)null;
-            });
+                // Both start together and nothing waits between them: whichever reads second sees the other.
+                var answering = Task.Run(async () =>
+                {
+                    await start.Task;
 
-            var cancelling = Task.Run(async () =>
-            {
-                await start.Task;
+                    var response = await RespondAsync(host, runId, new { requestId, approved = true });
 
-                return await RunCancellationServiceTests.CancelAsync(host, runId);
-            });
+                    if (response.StatusCode != HttpStatusCode.OK)
+                    {
+                        response.Dispose();
 
-            start.SetResult();
+                        return false;
+                    }
 
-            var answerRun = await answering;
-            var cancelled = await cancelling;
+                    lock (kept)
+                    {
+                        kept.Add(response);
+                        readers.Add(FramesAsync(response));
+                    }
 
-            cancelled.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
-            (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+                    return true;
+                });
 
-            if (answerRun is { } started)
-            {
-                accepted++;
+                var cancelling = Task.Run(async () =>
+                {
+                    await start.Task;
 
-                // The answer that was accepted either finished before the cancel read it or was stopped by it; it is not left going.
-                // A stop that reaches the engine before its first event ends the streamed run as the engine's own cancellation.
-                var ended = await host.WaitForTerminalRunAsync(started);
+                    return await RunCancellationServiceTests.CancelAsync(host, runId);
+                });
 
-                (ended.Status == RunStatus.Completed
-                    || ended.Status == RunStatus.Canceled
-                    || (ended.Status == RunStatus.Failed && string.Equals(ended.Error?.Type, nameof(OperationCanceledException), StringComparison.Ordinal)))
-                    .ShouldBeTrue($"the answer's run ended {ended.Status} ({ended.Error?.Type})");
+                start.SetResult();
+
+                var took = await answering;
+                var cancelled = await cancelling;
+
+                cancelled.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+                (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+
+                if (took)
+                {
+                    accepted++;
+                }
             }
         }
+        finally
+        {
+            harness.Gate.TrySetResult();
+        }
 
-        // Nothing is left going: every workflow run of the host is over, and the answers it took are the ones that started a run.
-        var runs = await WorkflowRunsAsync(host);
+        await Task.WhenAll(readers).WaitAsync(TimeSpan.FromSeconds(60));
 
-        // An answer the cancel refused after it was recorded has opened a run and closed it cancelled; it is over like the rest.
-        runs.ShouldAllBe(static run => run.Status == RunStatus.Completed || run.Status == RunStatus.Canceled || run.Status == RunStatus.Failed);
-        runs.Count.ShouldBeGreaterThanOrEqualTo(Rounds + accepted);
+        foreach (var response in kept)
+        {
+            response.Dispose();
+        }
+
+        // Nothing is left going, and nothing the cancel was meant to stop was let finish: the runs the answers started end
+        // cancelled, a stop that reaches the engine before its first event ends the streamed run as the engine's own cancellation,
+        // and a run an answer opened and the cancel refused was closed cancelled before it started.
+        var answerRuns = (await WorkflowRunsAsync(host)).Where(run => !sources.Contains(run.Id)).ToList();
+
+        answerRuns.Count.ShouldBeGreaterThanOrEqualTo(accepted);
+
+        foreach (var run in answerRuns)
+        {
+            var ended = await host.WaitForTerminalRunAsync(run.Id);
+
+            var stopped = ended.Status == RunStatus.Canceled
+                || (ended.Status == RunStatus.Failed && string.Equals(ended.Error?.Type, nameof(OperationCanceledException), StringComparison.Ordinal));
+
+            // The one way a run the cancel meant to stop may finish is the limit the call documents: the run's row said it
+            // was running before the process that runs it had registered it, and the call said so in its log.
+            var admitted = logs.Entries.Any(entry =>
+                entry.Contains(run.Id.ToString(), StringComparison.Ordinal)
+                && entry.Contains("held by no process that this one can reach", StringComparison.Ordinal));
+
+            (stopped || admitted).ShouldBeTrue($"the answer's run {run.Id} ended {ended.Status} ({ended.Error?.Type}), and the cancel did not say it could not reach it");
+        }
     }
 
     // --- An agent run that waits on a tool approval ---
@@ -260,10 +309,10 @@ public sealed class RunCancellationServiceAwaitingTests
     }
 
     [Fact]
-    public async Task A_decision_made_before_the_cancel_does_not_resume_a_cancelled_run()
+    public async Task A_decision_made_before_the_cancel_moves_the_cancel_to_the_run_that_carries_it_out()
     {
-        // The host's clock stands still, so the worker does not poll until the test moves it: the decision is made, its resume
-        // is queued, and the cancel comes before any worker looks at the job.
+        // The host's clock stands still, so the worker does not poll until the test moves it: the decision is made, its run
+        // is queued with its job, and the cancel comes before any worker looks at the job.
         var clock = new ManualClock(TimeProvider.System.GetUtcNow());
         var sink = new RecordingRunEventSink();
         var calls = new ToolCalls();
@@ -281,14 +330,130 @@ public sealed class RunCancellationServiceAwaitingTests
 
         var result = await RunCancellationServiceTests.CancelAsync(host, runId);
 
+        // The run that asked is not the run to cancel: the one that carries the approved call out is, and it is still in the
+        // queue, so it is closed before a worker takes it and the approved call does not run.
         result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(resumeRun);
 
-        // The worker takes the job now. The person asked for the work to stop, so the approved call does not run.
-        await clock.AdvanceUntilAsync(host.WaitForRunStatusAsync(resumeRun, nameof(RunStatus.Canceled)));
+        var runs = host.Services.GetRequiredService<IRunStore>();
+
+        (await runs.GetRunAsync(resumeRun)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+        (await runs.GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.AwaitingApproval, "the run that asked is not rewritten");
+
+        // The job was cancelled with the run, so no worker can take it: nothing starts, whenever the worker polls.
+        (await host.Services.GetRequiredService<IJobStore>().GetAsync("default", resumeRun)).ShouldNotBeNull().Status.ShouldBe(JobStatus.Cancelled);
+        calls.Count.ShouldBe(0);
+        sink.ClosingOf(resumeRun).ShouldHaveSingleItem().Text.ShouldBe("The run was canceled.");
+        (await RunCancellationServiceTests.AuditAsync(host, resumeRun)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task A_decision_whose_run_is_not_queued_yet_is_refused_by_the_resume_that_follows()
+    {
+        // The decision was written and its run never was: the process stopped between the two writes. Nothing carries the
+        // decision out yet, so the run that asked is closed, and repeating the decision re-drives its hand-off.
+        var sink = new RecordingRunEventSink();
+        var calls = new ToolCalls();
+        await using var host = await StartApprovalHostAsync(sink, calls);
+
+        var (runId, approvalId) = await SeedWaitingRunAsync(host, "session-gap");
+
+        (await host.Services.GetRequiredService<IPendingApprovalStore>().DecideAsync(approvalId, approved: true, "operator@example", DateTimeOffset.UtcNow))
+            .ShouldBeTrue();
+
+        var result = await RunCancellationServiceTests.CancelAsync(host, runId);
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(runId);
+        (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+
+        using var repeated = await host.Client.PostAsJsonAsync(
+            new Uri($"/tracon/api/approvals/{approvalId}/decide", UriKind.Relative),
+            new ApprovalDecisionRequest { Approved = true });
+
+        repeated.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var resumeRun = (await RunsOfSessionAsync(host, "session-gap")).Single(id => id != runId);
+
+        await host.WaitForRunStatusAsync(resumeRun, nameof(RunStatus.Canceled));
 
         calls.Count.ShouldBe(0);
         sink.ClosingOf(resumeRun).ShouldHaveSingleItem().Text.ShouldBe("The run was canceled.");
-        (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+    }
+
+    [Fact]
+    public async Task A_cancel_reaches_the_run_a_worker_runs_for_a_decision_and_stops_a_tool_that_waits_on_its_token()
+    {
+        var sink = new RecordingRunEventSink();
+        var calls = new ToolCalls { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        await using var host = await StartApprovalHostAsync(sink, calls);
+
+        var runId = await QueueApprovalRunAsync(host, "session-running");
+
+        await host.WaitForRunStatusAsync(runId, "AwaitingApproval");
+
+        var approval = (await PendingAsync(host)).ShouldHaveSingleItem();
+
+        using var decided = await host.Client.PostAsJsonAsync(
+            new Uri($"/tracon/api/approvals/{approval}/decide", UriKind.Relative),
+            new ApprovalDecisionRequest { Approved = true });
+
+        decided.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // A worker took the job: the approved tool body is running and holds on its token.
+        await calls.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var resumeRun = (await RunsOfSessionAsync(host, "session-running")).Single(id => id != runId);
+        var result = await RunCancellationServiceTests.CancelAsync(host, runId);
+
+        // The request reaches the run, not the tool that began: the tool is asked to stop through its token, and the call
+        // does not say the run is over.
+        result.Outcome.ShouldBe(RunCancellationOutcome.Requested);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(resumeRun);
+
+        (await host.WaitForRunStatusAsync(resumeRun, nameof(RunStatus.Canceled))).ShouldBe(nameof(RunStatus.Canceled));
+
+        calls.Count.ShouldBe(1, "the tool body had begun; only its token reached it");
+        (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.AwaitingApproval);
+        sink.ClosingOf(resumeRun).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task A_cancel_of_a_run_whose_decision_was_carried_out_already_says_it_ended_and_names_the_run_that_ended()
+    {
+        var calls = new ToolCalls();
+        await using var host = await StartApprovalHostAsync(new RecordingRunEventSink(), calls);
+
+        var runId = await QueueApprovalRunAsync(host, "session-done");
+
+        await host.WaitForRunStatusAsync(runId, "AwaitingApproval");
+
+        var approval = (await PendingAsync(host)).ShouldHaveSingleItem();
+
+        using var decided = await host.Client.PostAsJsonAsync(
+            new Uri($"/tracon/api/approvals/{approval}/decide", UriKind.Relative),
+            new ApprovalDecisionRequest { Approved = true });
+
+        decided.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await WaitUntil.TrueAsync(async () => (await RunsOfSessionAsync(host, "session-done")).Count == 2, "the decision to queue its run");
+
+        var resumeRun = (await RunsOfSessionAsync(host, "session-done")).Single(id => id != runId);
+
+        (await host.WaitForTerminalRunAsync(resumeRun)).Status.ShouldBe(RunStatus.Completed);
+
+        var result = await RunCancellationServiceTests.CancelAsync(host, runId);
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.AlreadyEnded);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(resumeRun);
+        result.Run.Status.ShouldBe(RunStatus.Completed);
+
+        // Over HTTP the answer is 409, and it says which run ended.
+        using var response = await host.Client.PostAsync(new Uri($"/tracon/api/runs/{runId}/cancel", UriKind.Relative), content: null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await TraconTestHost.ReadJsonAsync(response)).GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain(resumeRun.ToString());
+        calls.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -297,21 +462,20 @@ public sealed class RunCancellationServiceAwaitingTests
         const int Rounds = 15;
 
         await using var host = await StartApprovalHostAsync(new RecordingRunEventSink(), new ToolCalls(), runWorker: false);
+        var approvals = host.Services.GetRequiredService<IPendingApprovalStore>();
 
         for (var round = 0; round < Rounds; round++)
         {
             var (runId, approvalId) = await SeedWaitingRunAsync(host, $"session-{round}");
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
+            // The decision is written to the store alone: what is raced is the claim on the approval, and a hand-off that
+            // follows it is the case of its own above.
             var deciding = Task.Run(async () =>
             {
                 await start.Task;
 
-                using var response = await host.Client.PostAsJsonAsync(
-                    new Uri($"/tracon/api/approvals/{approvalId}/decide", UriKind.Relative),
-                    new ApprovalDecisionRequest { Approved = true });
-
-                return response.StatusCode;
+                return await approvals.DecideAsync(approvalId, approved: true, "operator@example", DateTimeOffset.UtcNow);
             });
 
             var cancelling = Task.Run(async () =>
@@ -333,15 +497,7 @@ public sealed class RunCancellationServiceAwaitingTests
             using var stored = await host.Client.GetAsync(new Uri($"/tracon/api/approvals/{approvalId}", UriKind.Relative));
             var status = (await TraconTestHost.ReadJsonAsync(stored)).GetProperty("status").GetString();
 
-            if (decision == HttpStatusCode.OK)
-            {
-                status.ShouldBe("Approved");
-            }
-            else
-            {
-                decision.ShouldBe(HttpStatusCode.Conflict);
-                status.ShouldBe("Expired");
-            }
+            status.ShouldBe(decision ? "Approved" : "Expired");
         }
     }
 
@@ -360,9 +516,15 @@ public sealed class RunCancellationServiceAwaitingTests
                         .CallsTool("cancel_order", new { orderId = "ORD-7" })
                         .EchoesLastToolResult())
                     .AddTool(
-                        (Func<string, string>)(orderId =>
+                        (Func<string, CancellationToken, Task<string>>)(async (orderId, token) =>
                         {
                             calls.Increment();
+                            calls.Entered.TrySetResult();
+
+                            if (calls.Hold is { } hold)
+                            {
+                                await hold.Task.WaitAsync(token).ConfigureAwait(false);
+                            }
 
                             return $"{orderId} canceled.";
                         }),
@@ -461,6 +623,12 @@ public sealed class RunCancellationServiceAwaitingTests
     private sealed class ToolCalls
     {
         private int _count;
+
+        /// <summary>Gets what the tool body waits on, on its token; <see langword="null"/> for a tool that returns at once.</summary>
+        public TaskCompletionSource? Hold { get; init; }
+
+        /// <summary>Gets the signal that the tool body began.</summary>
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int Count => Volatile.Read(ref _count);
 

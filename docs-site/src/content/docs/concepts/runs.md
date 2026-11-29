@@ -499,11 +499,22 @@ public sealed class StopWorkWhenTheRecordIsDeleted(IRunCancellationService cance
 **A cancelled run waiting for a person refuses what comes later.** The open requests of a workflow leave
 the [request list](/concepts/workflow-requests/), so an answer to the cancelled run is refused with `400`
 like an answer to any run that is not `AwaitingInput`. A pending tool approval is closed without a decision
-(it reads `Expired`), and a decision on it is refused with `409`. When an answer or a decision lands in the
-same instant as the cancel, the cancel wins: an answer that was accepted a moment before has opened a run,
-and that run is cancelled with the one it answered; a decision made first queued a resume, and the resume
-refuses a run that was cancelled and closes itself `Canceled` without calling the tool. The call is audited
-as `run.cancel`, once for each run it cancels.
+(it reads `Expired`), and a decision on it is refused with `409`. When an answer lands in the same instant
+as the cancel, the cancel wins: an answer that was accepted a moment before has opened a run, and that run is
+cancelled with the one it answered. The call is audited as `run.cancel`, once for each run it cancels.
+
+**A decision that was made first moves the cancel to the run that carries it out.** Deciding a tool approval
+queues a run of its own; the run that asked stays `AwaitingApproval`. Cancelling the run that asked cancels
+that run instead, and the result names it. A run still in the queue is cancelled before a worker takes it,
+so the approved tool does not run. A run a worker has taken already is only asked to stop: the tool body
+that began runs until it looks at its cancellation token, and what it did before then stays done. A run that
+has finished answers `409`. When the decision has not queued its run yet, the run that asked is closed
+`Canceled`, and the resume that follows refuses it and closes itself `Canceled` without calling the tool.
+
+**What follows the close does not depend on the caller.** The audit entry and the cancel of the runs an
+answer started are written on a budget of their own (30 seconds), so a caller that disconnects after the
+run was closed does not leave them undone. When one of those runs runs on an instance this process cannot
+reach, the call logs a warning and the run goes on until it ends by itself.
 
 **Cancelling a run you answered is cancelling its answer too.** An answered workflow run stays
 `AwaitingInput` until its request's time comes, and the run that carried out the answer is a run of its own.

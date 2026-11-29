@@ -68,6 +68,18 @@ public interface IPendingApprovalStore
     ValueTask<int> CloseByRunAsync(Guid runId, DateTimeOffset closedAt, CancellationToken cancellationToken = default)
         => ValueTask.FromResult(0);
 
+    /// <summary>Lists the requests of one run in any status, from oldest to newest.</summary>
+    /// <param name="runId">The run that produced the requests.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The requests of the caller's tenant; empty when the run has none.</returns>
+    /// <remarks>
+    /// <see cref="ListPendingAsync"/> shows only what still waits. A cancellation needs the rest too: a request that was
+    /// decided has put a run on the queue to carry the decision out, and that run is what the cancellation has to stop.
+    /// The default returns nothing, so a store written before this member cancels a run as one that waits on no decision.
+    /// </remarks>
+    ValueTask<IReadOnlyList<PendingApproval>> ListByRunAsync(Guid runId, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult<IReadOnlyList<PendingApproval>>([]);
+
     /// <summary>
     /// Closes the requests that expired before <paramref name="olderThan"/> and are still
     /// in the <see cref="ApprovalStatus.Pending"/> state, marking them

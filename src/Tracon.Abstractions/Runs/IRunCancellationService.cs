@@ -49,6 +49,17 @@ namespace Tracon;
 /// </description>
 /// </item>
 /// <item>
+/// <term><see cref="RunStatus.AwaitingApproval"/>, and a decision was made on the approval</term>
+/// <description>
+/// The decision queued a run of its own to carry it out, and the run that asked is not changed: it stays
+/// <see cref="RunStatus.AwaitingApproval"/>. The call cancels the run that carries the decision out, the way it cancels any
+/// run of the rows above: a run still in the queue is cancelled before a worker takes it, and the approved tool does not run.
+/// A run a worker has taken already is only asked to stop: the tool body that began runs until it looks at the run's token,
+/// and what it did before then is done. The result names that run (<see cref="RunCancellationResult.Run"/>), and a run that
+/// has finished answers <see cref="RunCancellationOutcome.AlreadyEnded"/>.
+/// </description>
+/// </item>
+/// <item>
 /// <term>Already <see cref="RunStatus.Completed"/>, <see cref="RunStatus.Failed"/> or <see cref="RunStatus.Canceled"/></term>
 /// <description>Nothing changes. <see cref="RunCancellationOutcome.AlreadyEnded"/>.</description>
 /// </item>
@@ -120,7 +131,8 @@ public sealed record RunCancellationResult
 
     /// <summary>
     /// Gets the run as the call left it: closed <see cref="RunStatus.Canceled"/> for <see cref="RunCancellationOutcome.Canceled"/>,
-    /// as read for the others. <see langword="null"/> for <see cref="RunCancellationOutcome.NotFound"/>.
+    /// as read for the others. <see langword="null"/> for <see cref="RunCancellationOutcome.NotFound"/>. For a run whose tool
+    /// approval was decided it is the run that carries the decision out, not the run the call was made for.
     /// </summary>
     public RunRecord? Run { get; init; }
 }

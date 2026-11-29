@@ -306,7 +306,7 @@ internal static class ApprovalEndpoints
                 "foreign key should have made this impossible.");
 
         // Both inputs are stored values, so every attempt derives the same id.
-        var newRunId = TraconId.DeriveId(approval.CreatedAt, $"approval-resume:{approval.Id}");
+        var newRunId = ApprovalResumeRun.IdFor(approval);
         var at = approval.DecidedAt ?? (timeProvider ?? TimeProvider.System).GetUtcNow();
 
         if (await runStore.GetRunAsync(newRunId, cancellationToken).ConfigureAwait(false) is null)

@@ -125,9 +125,9 @@ public sealed class TenantCoverageTests
         // ExpireAsync is NOT listed: it is [TenantAgnostic] maintenance work. It
         // used to be listed here instead, which meant the gate passed on an
         // assertion no contract actually made.
-        // CloseByRunAsync closes the pending requests of one run in the caller's tenant: PendingApprovalStoreContract asserts that
-        // another tenant's call closes nothing and leaves the request pending.
-        ["SqlPendingApprovalStore"] = ["CreateAsync", "ListPendingAsync", "GetAsync", "DecideAsync", "CloseByRunAsync"],
+        // CloseByRunAsync closes the pending requests of one run in the caller's tenant, and ListByRunAsync lists them:
+        // PendingApprovalStoreContract asserts that another tenant's call closes nothing, lists nothing, and leaves the request pending.
+        ["SqlPendingApprovalStore"] = ["CreateAsync", "ListPendingAsync", "GetAsync", "DecideAsync", "ListByRunAsync", "CloseByRunAsync"],
         // WorkflowResponseStoreContract writes both tenants' claims (AddAsync), reads
         // them back per tenant (FindClaimAsync, GetAsync, ListBySourceRunAsync) and proves another
         // tenant can neither abandon (ReplaceAsync) nor deliver (MarkDeliveredAsync) a record.

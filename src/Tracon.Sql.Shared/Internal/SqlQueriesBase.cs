@@ -1179,6 +1179,9 @@ internal abstract class SqlQueriesBase
     /// <summary>Gets the query that reads a single pending approval request, restricted to the tenant.</summary>
     public string SelectPendingApproval { get; protected set; } = string.Empty;
 
+    /// <summary>Gets the query that lists the approval requests of one run in any status, restricted to the tenant.</summary>
+    public string SelectApprovalsByRun { get; protected set; } = string.Empty;
+
     /// <summary>
     /// Gets the query that writes a decision on a pending request. The <c>WHERE</c>
     /// targets only the row that is still <c>Pending</c>; a second decision affects 0
@@ -2455,6 +2458,14 @@ internal abstract class SqlQueriesBase
                    decided_by, decided_at, expires_at, created_at, presentation
               FROM {Table("pending_approvals")}
              WHERE id = @id AND tenant_id = @tenant_id;
+            """;
+
+        SelectApprovalsByRun = $"""
+            SELECT id, tenant_id, run_id, session_id, request_id, tool_name, arguments, status,
+                   decided_by, decided_at, expires_at, created_at, presentation
+              FROM {Table("pending_approvals")}
+             WHERE tenant_id = @tenant_id AND run_id = @run_id
+             ORDER BY created_at ASC, id ASC;
             """;
 
         // Standard SQL on all three providers: the claim is the partial unique

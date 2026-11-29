@@ -280,6 +280,33 @@ public abstract class PendingApprovalStoreContract : TenantIsolationContract<IPe
         (await Store.GetAsync(approval.Id))!.Status.ShouldBe(ApprovalStatus.Pending);
     }
 
+    [Fact]
+    public async Task The_requests_of_a_run_are_listed_in_any_status_and_only_in_the_callers_tenant()
+    {
+        AmbientTenant.TenantId = "tenant-a";
+
+        var runId = Guid.NewGuid();
+        var decided = await ApprovalOfRunAsync("tenant-a", "decided", runId);
+        var waiting = await ApprovalOfRunAsync("tenant-a", "waiting", runId);
+        var other = await ApprovalAsync("tenant-a", "other-run");
+
+        await Store.CreateAsync(decided);
+        await Store.CreateAsync(waiting);
+        await Store.CreateAsync(other);
+        (await Store.DecideAsync(decided.Id, approved: false, "operator@example", Now)).ShouldBeTrue();
+
+        var listed = await Store.ListByRunAsync(runId);
+
+        listed.Select(static approval => approval.Id).ShouldBe([decided.Id, waiting.Id], ignoreOrder: true);
+        listed.Single(approval => approval.Id == decided.Id).Status.ShouldBe(ApprovalStatus.Rejected);
+        listed.Single(approval => approval.Id == waiting.Id).Status.ShouldBe(ApprovalStatus.Pending);
+        (await Store.ListByRunAsync(Guid.NewGuid())).ShouldBeEmpty();
+
+        AmbientTenant.TenantId = "tenant-b";
+
+        (await Store.ListByRunAsync(runId)).ShouldBeEmpty();
+    }
+
     private static DateTimeOffset Now => new(2026, 8, 9, 12, 0, 0, TimeSpan.Zero);
 
     private async ValueTask<PendingApproval> ApprovalAsync(string tenantId, string name)

@@ -1125,6 +1125,7 @@ Tracon.IPendingApprovalStore.CreateAsync(Tracon.PendingApproval! approval, Syste
 Tracon.IPendingApprovalStore.DecideAsync(System.Guid id, bool approved, string! decidedBy, System.DateTimeOffset decidedAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Tracon.IPendingApprovalStore.ExpireAsync(System.DateTimeOffset olderThan, int max, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.PendingApproval!>!>
 Tracon.IPendingApprovalStore.GetAsync(System.Guid id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.PendingApproval?>
+Tracon.IPendingApprovalStore.ListByRunAsync(System.Guid runId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.PendingApproval!>!>
 Tracon.IPendingApprovalStore.ListPendingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.PendingApproval!>!>
 Tracon.IProductionProfileCheck
 Tracon.IProductionProfileCheck.Evaluate(System.IServiceProvider! services) -> Tracon.ProductionProfileResult!

@@ -122,6 +122,20 @@ internal sealed class SqlPendingApprovalStore : IPendingApprovalStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<PendingApproval>> ListByRunAsync(Guid runId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ExecuteStatementAsync(
+            _sql.SelectApprovalsByRun,
+            command =>
+            {
+                DbHelpers.Add(command, "run_id", runId);
+                DbHelpers.AddTenant(command, _tenantContext.TenantId);
+            },
+            (command, token) => DbHelpers.ReadListAsync(command, ReadApproval, token),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async ValueTask<int> CloseByRunAsync(
         Guid runId,
         DateTimeOffset closedAt,

@@ -96,6 +96,22 @@ internal sealed class InMemoryPendingApprovalStore : IPendingApprovalStore
     }
 
     /// <inheritdoc />
+    public ValueTask<IReadOnlyList<PendingApproval>> ListByRunAsync(Guid runId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var tenantId = _tenantContext.TenantId;
+
+        IReadOnlyList<PendingApproval> result = _approvals.Values
+            .Where(approval => approval.RunId == runId &&
+                                string.Equals(approval.TenantId, tenantId, StringComparison.Ordinal))
+            .OrderBy(static approval => approval.CreatedAt)
+            .ToList();
+
+        return ValueTask.FromResult(result);
+    }
+
+    /// <inheritdoc />
     public ValueTask<int> CloseByRunAsync(Guid runId, DateTimeOffset closedAt, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

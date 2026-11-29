@@ -23,11 +23,24 @@ namespace Tracon;
 /// <strong>A run that waits for a person is closed by this call.</strong> No process holds it, so nothing else would close it.
 /// What it waits on is closed first: the open requests of a workflow, the pending tool approvals of an agent. A request or an
 /// approval that is closed refuses a later answer; of an approval decided and the same approval closed, the store lets exactly
-/// one change the row. A decision that was made in the instant before has already queued a resume, and the resume refuses a
-/// run that was cancelled (<see cref="ApprovalResumeJobHandler"/>). An answer to a workflow request is recorded before its
-/// run starts, and it looks at the run it answers once more after it was recorded (<see cref="WorkflowResponseGate"/>); this
-/// call reads the answers the run was given after it closed the run, and cancels the ones that are still in flight. Whichever
-/// of the two reads second sees the other, so a cancel and an answer that cross leave no run behind that goes on.
+/// one change the row. An answer to a workflow request is recorded before its run starts, and it looks at the run it answers
+/// once more after it was recorded (<see cref="WorkflowResponseGate"/>); this call reads the answers the run was given after
+/// it closed the run, and cancels the ones that are still in flight. Whichever of the two reads second sees the other, so a
+/// cancel and an answer that cross leave no run behind that goes on.
+/// </para>
+/// <para>
+/// <strong>An agent run whose approval was decided is not the run to cancel.</strong> The run that asked stays
+/// <see cref="RunStatus.AwaitingApproval"/> for good, and the decision queued a run of its own to carry it out. That run is
+/// what a cancellation has to stop, so this call looks for it by the approvals of the run and cancels it as it cancels any run:
+/// its queued job is cancelled before a worker takes it; if a worker runs it already, the cancel reaches the run's token, and
+/// a tool body that began runs until it looks at that token. The run that asked is not rewritten, and the result names the run
+/// that was cancelled. A decision whose run is not queued yet is the one case left for the resume itself: it refuses a run
+/// that was cancelled (<see cref="ApprovalResumeJobHandler"/>).
+/// </para>
+/// <para>
+/// What follows the close of a run (the sweep of the answers it started, the audit entry) runs on a budget of its own and not
+/// on the caller's token: a caller that goes away after the run was closed must not leave the audit entry unwritten or a run
+/// its answer started going.
 /// </para>
 /// <para>
 /// A run is closed through <see cref="RunClosure"/>: it gets its terminal event, and every registered
@@ -49,6 +62,9 @@ internal sealed class RunCancellationService(
 
     /// <summary>The audit action of every cancellation that reached a run.</summary>
     public const string AuditAction = "run.cancel";
+
+    /// <summary>How long what follows the close of a run (the sweep, the audit entry) may take.</summary>
+    public static readonly TimeSpan AfterCloseBudget = TimeSpan.FromSeconds(30);
 
     private readonly ILogger _logger = loggers.CreateLogger("Tracon.RunEndpoints");
 
@@ -83,7 +99,16 @@ internal sealed class RunCancellationService(
             return new RunCancellationResult { Outcome = RunCancellationOutcome.NotFound };
         }
 
-        return run.Status switch
+        return await CancelByStatusAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Cancels a run the way its status asks: one that executes, one that waits for a person, or one that has ended.</summary>
+    private async ValueTask<RunCancellationResult> CancelByStatusAsync(
+        RunRecord run,
+        string tenantId,
+        string? reason,
+        CancellationToken cancellationToken)
+        => run.Status switch
         {
             RunStatus.Queued or RunStatus.Running
                 => await CancelActiveAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false),
@@ -91,7 +116,6 @@ internal sealed class RunCancellationService(
                 => await CancelWaitingAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false),
             _ => new RunCancellationResult { Outcome = RunCancellationOutcome.AlreadyEnded, Run = run },
         };
-    }
 
     /// <summary>Cancels a run that is queued or running: its job, its source here, or its row for the instance that owns it.</summary>
     private async ValueTask<RunCancellationResult> CancelActiveAsync(
@@ -144,7 +168,7 @@ internal sealed class RunCancellationService(
                 },
                 CancellationToken.None).ConfigureAwait(false);
 
-            await WriteAuditAsync(tenantId, runId, reason, cancellationToken).ConfigureAwait(false);
+            await WriteAuditAsync(tenantId, runId, reason).ConfigureAwait(false);
 
             return new RunCancellationResult
             {
@@ -155,7 +179,7 @@ internal sealed class RunCancellationService(
 
         if (jobCanceled || registered)
         {
-            await WriteAuditAsync(tenantId, runId, reason, cancellationToken).ConfigureAwait(false);
+            await WriteAuditAsync(tenantId, runId, reason).ConfigureAwait(false);
 
             // Cancellation was only REQUESTED: the source's cancel is not a guarantee, and the run sees the token at its
             // next check point. The final status is read from the store.
@@ -176,7 +200,7 @@ internal sealed class RunCancellationService(
             return new RunCancellationResult { Outcome = RunCancellationOutcome.AlreadyEnded, Run = run };
         }
 
-        await WriteAuditAsync(tenantId, runId, reason, cancellationToken).ConfigureAwait(false);
+        await WriteAuditAsync(tenantId, runId, reason).ConfigureAwait(false);
 
         return new RunCancellationResult
         {
@@ -201,9 +225,18 @@ internal sealed class RunCancellationService(
         }
         else
         {
-            // The agent's pending tool approvals. A decision that is made first wins its approval; the one that is not
-            // changed is refused when its resume starts (ApprovalResumeJobHandler).
+            // The agent's pending tool approvals. A decision that is made first wins its approval.
             await approvals.CloseByRunAsync(run.Id, now, cancellationToken).ConfigureAwait(false);
+
+            // A decision that was made first queued a run to carry it out, and the run that asked stays AwaitingApproval
+            // for good: the run to cancel is the one that carries the decision out. A decision whose run is not there yet is
+            // left to the resume, which refuses a run that was cancelled (ApprovalResumeJobHandler).
+            var carrying = await FindDecisionRunsAsync(run.Id, tenantId, cancellationToken).ConfigureAwait(false);
+
+            if (carrying.Count > 0)
+            {
+                return await CancelDecisionRunsAsync(carrying, tenantId, reason, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         // Read again, after what the run waits on is closed: something else may have ended the run meanwhile (the expiry of
@@ -228,10 +261,10 @@ internal sealed class RunCancellationService(
 
         if (waitsOnWorkflowRequests)
         {
-            await CancelStartedAnswersAsync(current.Id, tenantId, cancellationToken).ConfigureAwait(false);
+            await CancelStartedAnswersAsync(current.Id, tenantId).ConfigureAwait(false);
         }
 
-        await WriteAuditAsync(tenantId, current.Id, reason, cancellationToken).ConfigureAwait(false);
+        await WriteAuditAsync(tenantId, current.Id, reason).ConfigureAwait(false);
 
         return new RunCancellationResult
         {
@@ -239,6 +272,63 @@ internal sealed class RunCancellationService(
             Run = current with { Status = RunStatus.Canceled, CompletedAt = now },
         };
     }
+
+    /// <summary>Finds the runs that carry out the decisions made on the approvals of a run that asked for them.</summary>
+    private async ValueTask<List<RunRecord>> FindDecisionRunsAsync(Guid askingRunId, string tenantId, CancellationToken cancellationToken)
+    {
+        var found = new List<RunRecord>();
+
+        foreach (var approval in await approvals.ListByRunAsync(askingRunId, cancellationToken).ConfigureAwait(false))
+        {
+            if (approval.Status is not (ApprovalStatus.Approved or ApprovalStatus.Rejected))
+            {
+                continue;
+            }
+
+            var carrying = await runs.GetRunAsync(ApprovalResumeRun.IdFor(approval), cancellationToken).ConfigureAwait(false);
+
+            if (carrying is not null && string.Equals(carrying.TenantId, tenantId, StringComparison.Ordinal))
+            {
+                found.Add(carrying);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Cancels the runs that carry out decisions, each the way its status asks. A run that carries a decision can ask for
+    /// an approval itself, so the chain is followed to the run that is at its end.
+    /// </summary>
+    /// <returns>The result that tells the caller the most: a run that could not be reached, then a request, then a cancel.</returns>
+    private async ValueTask<RunCancellationResult> CancelDecisionRunsAsync(
+        List<RunRecord> carrying,
+        string tenantId,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        RunCancellationResult? chosen = null;
+
+        foreach (var run in carrying)
+        {
+            var result = await CancelByStatusAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false);
+
+            if (chosen is null || Rank(result.Outcome) > Rank(chosen.Outcome))
+            {
+                chosen = result;
+            }
+        }
+
+        return chosen ?? throw new InvalidOperationException("No run carries a decision.");
+    }
+
+    private static int Rank(RunCancellationOutcome outcome) => outcome switch
+    {
+        RunCancellationOutcome.NotReachable => 3,
+        RunCancellationOutcome.Requested => 2,
+        RunCancellationOutcome.Canceled => 1,
+        _ => 0,
+    };
 
     /// <summary>Closes the open requests of a waiting workflow, and the steps that wait for a tool approval nobody answered.</summary>
     private async ValueTask CloseWorkflowRequestsAsync(
@@ -268,8 +358,12 @@ internal sealed class RunCancellationService(
     /// Cancels the runs that answers to the cancelled run started and that are still in flight: an answer that was recorded a
     /// moment before the run was closed has opened its run, and that run would continue work nobody wants any more.
     /// </summary>
-    private async ValueTask CancelStartedAnswersAsync(Guid sourceRunId, string tenantId, CancellationToken cancellationToken)
+    private async ValueTask CancelStartedAnswersAsync(Guid sourceRunId, string tenantId)
     {
+        // The run is closed already: the sweep is not the caller's to abandon. It has a budget of its own.
+        using var budget = new CancellationTokenSource(AfterCloseBudget, Clock);
+        var cancellationToken = budget.Token;
+
         try
         {
             var answers = await responses.ListBySourceRunAsync(sourceRunId, cancellationToken).ConfigureAwait(false);
@@ -285,11 +379,19 @@ internal sealed class RunCancellationService(
 
                 if (started is { Status: RunStatus.Queued or RunStatus.Running })
                 {
-                    await CancelActiveAsync(started, tenantId, reason: null, cancellationToken).ConfigureAwait(false);
+                    var result = await CancelActiveAsync(started, tenantId, reason: null, cancellationToken).ConfigureAwait(false);
+
+                    if (result.Outcome == RunCancellationOutcome.NotReachable)
+                    {
+                        _logger.LogWarning(
+                            "Run {RunId} was cancelled, but the run {StartedRunId} its answer started is held by no process that this one can reach.",
+                            sourceRunId,
+                            started.Id);
+                    }
                 }
             }
         }
-        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken) || budget.IsCancellationRequested)
         {
             // The run is closed already. A failure here leaves an answer's run to its own end; it is not the caller's to retry.
             _logger.LogWarning(
@@ -299,16 +401,21 @@ internal sealed class RunCancellationService(
         }
     }
 
-    private DateTimeOffset Now() => (timeProvider ?? TimeProvider.System).GetUtcNow();
+    private TimeProvider Clock => timeProvider ?? TimeProvider.System;
 
-    private ValueTask WriteAuditAsync(string tenantId, Guid runId, string? reason, CancellationToken cancellationToken)
+    private DateTimeOffset Now() => Clock.GetUtcNow();
+
+    /// <summary>Writes the audit entry on the budget of what follows a close, not on the caller's token: the run is cancelled already.</summary>
+    private async ValueTask WriteAuditAsync(string tenantId, Guid runId, string? reason)
     {
         if (reason is not null && _logger.IsEnabled(LogLevel.Information))
         {
             _logger.LogInformation("Run {RunId} cancellation requested. Reason: {Reason}", runId, reason);
         }
 
-        return AuditRecorder.WriteAsync(
+        using var budget = new CancellationTokenSource(AfterCloseBudget, Clock);
+
+        await AuditRecorder.WriteAsync(
             audit.Log,
             audit.Actors,
             _logger,
@@ -318,7 +425,7 @@ internal sealed class RunCancellationService(
             entity: $"run:{runId}",
             before: null,
             after: reason is null ? null : ReasonJson(reason),
-            cancellationToken);
+            budget.Token).ConfigureAwait(false);
     }
 
     /// <summary>Writes <c>{"reason":"..."}</c> by hand: this assembly serializes without reflection.</summary>

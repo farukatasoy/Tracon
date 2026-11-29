@@ -313,7 +313,8 @@ internal static class RunEndpoints
                 "the run is not executing on the receiving instance. A run that waits for a person (AwaitingInput, " +
                 "AwaitingApproval) is closed as Canceled by this call and the 202 carries it that way: the open " +
                 "requests of a workflow and the pending tool approvals of an agent are closed first, so an answer " +
-                "that comes later is refused. Returns 409 when the run has already ended. Canceling a root run also " +
+                "that comes later is refused. An agent run whose tool approval was decided is not changed: the run that " +
+                "carries the decision out is canceled, and the 202 is that run's. Returns 409 when the run has already ended. Canceling a root run also " +
                 "stops every child run in the tree; canceling a child run on its own does not affect the root.");
 
         builder.MapPost("/api/runs/{runId:guid}/feedback", SaveFeedbackAsync)
@@ -1064,6 +1065,11 @@ internal static class RunEndpoints
     /// already <see cref="RunStatus.Canceled"/>. The earlier behavior was <c>409</c>.
     /// </item>
     /// <item>
+    /// An agent run whose tool approval was decided stays <see cref="RunStatus.AwaitingApproval"/>, and the decision queued
+    /// a run of its own. The call cancels that run: the <c>202</c> body and its <c>Location</c> are that run's, and a run
+    /// that has finished answers <c>409</c>.
+    /// </item>
+    /// <item>
     /// Otherwise the request tries two paths, in this order, and returns <c>202</c> when either
     /// reached the run. <strong>1.</strong> The run's job (a queued run and its job share one
     /// id) is canceled in the queue. <strong>2.</strong> The run is registered in this process's
@@ -1129,14 +1135,14 @@ internal static class RunEndpoints
                 // 202: cancellation was only REQUESTED for a run that is still stopping. cts.Cancel() is not a
                 // guarantee; the agent sees the token at its next check point. The final status is read from
                 // 'GET /api/runs/{id}'.
-                return TypedResults.Accepted($"/api/runs/{runId}", result.Run ?? run);
+                return TypedResults.Accepted($"/api/runs/{(result.Run ?? run).Id}", result.Run ?? run);
 
             case RunCancellationOutcome.NotReachable:
                 // Neither this process nor a queued job holds the run: it may be running on a different instance, or the
                 // process may have restarted mid-run, and nothing would read a request left on its row.
                 return TypedResults.Problem(
                     title: "Run is not executing on this instance",
-                    detail: $"Run '{runId}' shows as '{(result.Run ?? run).Status}' but neither a queued job nor this process holds it. " +
+                    detail: $"Run '{(result.Run ?? run).Id}' shows as '{(result.Run ?? run).Status}' but neither a queued job nor this process holds it. " +
                             "It may be running on a different instance, or the process may have restarted mid-run. " +
                             "Enable Tracon:RunReconciliation so the owning instance reads the cancellation on its heartbeat.",
                     statusCode: StatusCodes.Status409Conflict);
@@ -1147,7 +1153,9 @@ internal static class RunEndpoints
             default:
                 return TypedResults.Problem(
                     title: "Run already ended",
-                    detail: $"Run '{runId}' is already in status '{(result.Run ?? run).Status}'.",
+                    detail: (result.Run ?? run).Id == runId
+                        ? $"Run '{runId}' is already in status '{(result.Run ?? run).Status}'."
+                        : $"Run '{runId}' waits for a tool approval that was decided; the run that carries the decision out, '{(result.Run ?? run).Id}', is already in status '{(result.Run ?? run).Status}'.",
                     statusCode: StatusCodes.Status409Conflict);
         }
     }

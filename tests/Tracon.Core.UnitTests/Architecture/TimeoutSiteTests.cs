@@ -64,6 +64,7 @@ public sealed partial class TimeoutSiteTests
         ["src/Tracon.Core/Retention/RetentionExecutor.cs"] = "TraconRetentionOptions.BatchDelay — TraconRetentionOptionsValidator (zero up to TimerPeriod.MaxMilliseconds); the pause between two batches runs on the executor's clock",
         ["src/Tracon.AspNetCore/Streaming/SseWriter.cs"] = "TraconEndpointOptions.StreamKeepAliveInterval — the property setter (TimerPeriod.IsValid); the delay is the part of it still to wait",
         ["src/Tracon.Core/Recording/RunEventWriter.cs"] = "TraconRunRecordingOptions.SinkTimeout — TraconOptionsValidator (zero and Timeout.InfiniteTimeSpan wait for ever, anything else TimerPeriod.IsValid); the closing write's pause and budget are the constants 250 ms CompletionRetryPause and 5 s CompletionBudget",
+        ["src/Tracon.Core/Runs/RunCancellationService.cs"] = "constant 30 s (AfterCloseBudget) that no operator sets, bounding the sweep of the answers a cancelled run started and the audit entry that follow its close; a timeout is a logged warning, not a failure (RunCancellationServiceTests)",
         ["src/Tracon.Core/Scheduling/JobOutcomeWriteRetry.cs"] = "constant 5 s ceiling (MaxDelay), cut to the lease window left",
         ["src/Tracon.Core/Scheduling/QueuedTurn.cs"] = "constant 5 s ceiling (RetryMaxDelay), cut to the lease window left",
         ["src/Tracon.Core/Tools/TimeoutAIFunction.cs"] = "per-tool timeout — constructor guard (TimerPeriod.IsValid)",
