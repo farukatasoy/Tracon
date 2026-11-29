@@ -508,13 +508,18 @@ queues a run of its own; the run that asked stays `AwaitingApproval`. Cancelling
 that run instead, and the result names it. A run still in the queue is cancelled before a worker takes it,
 so the approved tool does not run. A run a worker has taken already is only asked to stop: the tool body
 that began runs until it looks at its cancellation token, and what it did before then stays done. A run that
-has finished answers `409`. When the decision has not queued its run yet, the run that asked is closed
-`Canceled`, and the resume that follows refuses it and closes itself `Canceled` without calling the tool.
+has finished answers `409`. A decision whose hand-off stopped halfway is closed for you: when its run was
+written but its job was not, both that run and the run that asked are closed `Canceled`, so repeating the
+decision (which writes the missing job) finds both closed and the tool does not run; when its run is not
+written yet, the run that asked is closed `Canceled`, and the run the repeat opens is refused and closes itself
+`Canceled` without calling the tool. A run a worker has leased and not yet started is stopped through its job
+alone.
 
 **What follows the close does not depend on the caller.** The audit entry and the cancel of the runs an
 answer started are written on a budget of their own (30 seconds), so a caller that disconnects after the
 run was closed does not leave them undone. When one of those runs runs on an instance this process cannot
-reach, the call logs a warning and the run goes on until it ends by itself.
+reach, the call logs a warning and the run goes on until it ends by itself. An audit entry that is not written in
+the budget is a warning in the log and not an error: the run is cancelled, and asking again would find it over.
 
 **Cancelling a run you answered is cancelling its answer too.** An answered workflow run stays
 `AwaitingInput` until its request's time comes, and the run that carried out the answer is a run of its own.

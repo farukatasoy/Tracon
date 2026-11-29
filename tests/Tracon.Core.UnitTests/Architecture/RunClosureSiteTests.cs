@@ -15,8 +15,9 @@ namespace Tracon.Core.UnitTests.Architecture;
 /// </para>
 /// <para>
 /// The gate does not read the code; it makes a NEW direct close fail until it goes through the closer. It matches EVERY
-/// <c>.CompleteRunAsync(</c> whatever its argument is called: a close written as <c>store.CompleteRunAsync(done, token)</c>
-/// is a close like the rest. The receivers that are not the run store (an eval run's store, a retention run's store, the trace
+/// <c>.CompleteRunAsync(</c> whatever its argument or its receiver is: a close written as <c>store.CompleteRunAsync(done, token)</c>,
+/// <c>services.GetRequiredService&lt;IRunStore&gt;().CompleteRunAsync(…)</c> or <c>store?.CompleteRunAsync(…)</c> is a close
+/// like the rest, and only a call that is directly on one of the listed receivers is left out. The receivers that are not the run store (an eval run's store, a retention run's store, the trace
 /// collector) are on a list of their own, each with its reason; a new receiver is a decision, not a gap.
 /// </para>
 /// </remarks>
@@ -62,6 +63,12 @@ public sealed class RunClosureSiteTests
     [InlineData("await _store.CompleteRunAsync(completion, token).ConfigureAwait(false);", true)]
     [InlineData("await _store.CompleteRunAsync(done, token).ConfigureAwait(false);", true)]
     [InlineData("await store\n    .CompleteRunAsync(Build(run), token);", true)]
+    [InlineData("await services.GetRequiredService<IRunStore>().CompleteRunAsync(done, ct);", true)]
+    [InlineData("await store?.CompleteRunAsync(done, ct);", true)]
+    [InlineData("await store!\n    .CompleteRunAsync(done, ct);", true)]
+    [InlineData("await Resolve().CompleteRunAsync(done, ct);", true)]
+    [InlineData("await evalStore?.CompleteRunAsync(new EvalRunCompletion { Id = id }, ct);", false)]
+    [InlineData("await evalStore!.CompleteRunAsync(new EvalRunCompletion { Id = id }, ct);", false)]
     [InlineData("await evalStore.CompleteRunAsync(new EvalRunCompletion { Id = id }, ct);", false)]
     [InlineData("await policyStore.CompleteRunAsync(run.Id, now, null, ct);", false)]
     [InlineData("await policyStore\n    .CompleteRunAsync(run.Id, now, error, ct);", false)]
@@ -73,7 +80,7 @@ public sealed class RunClosureSiteTests
         => Regex
             .Matches(
                 source,
-                @"(?<receiver>[A-Za-z_][A-Za-z0-9_]*)\s*\.CompleteRunAsync\(",
+                @"(?:(?<receiver>[A-Za-z_][A-Za-z0-9_]*)\s*[!?]?\s*)?\.CompleteRunAsync\(",
                 RegexOptions.CultureInvariant,
                 TimeSpan.FromSeconds(5))
             .Any(static match => !OtherReceivers.Any(other => string.Equals(other.Receiver, match.Groups["receiver"].Value, StringComparison.Ordinal)));

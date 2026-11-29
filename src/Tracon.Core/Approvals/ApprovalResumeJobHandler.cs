@@ -361,8 +361,17 @@ internal sealed class ApprovalResumeJobHandler(
 
         try
         {
+            // A cancel that found the decision's run without its job closed that run already, and a second close would write a
+            // second closing event and tell the sinks twice.
+            var current = await runStore.GetRunAsync(runId, CancellationToken.None).ConfigureAwait(false);
+
+            if (current is { Status: not (RunStatus.Queued or RunStatus.Running) })
+            {
+                return;
+            }
+
             await _closure.CloseAsync(
-                new RunClosureRequest { RunId = runId, TenantId = tenantId, Status = RunStatus.Canceled },
+                new RunClosureRequest { RunId = runId, TenantId = tenantId, Status = RunStatus.Canceled, Row = current },
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception storeException) when (OperationCancellation.IsFailure(storeException, CancellationToken.None))

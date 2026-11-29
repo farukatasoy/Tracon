@@ -1,0 +1,353 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Tracon.Core.UnitTests.Fakes;
+using Tracon.Tests.Common;
+
+namespace Tracon.Core.UnitTests.Runs;
+
+/// <summary>
+/// Cancelling a run that waits for a tool approval that was decided: the run to stop is the one that carries the decision out,
+/// not the run that asked.
+/// </summary>
+/// <remarks>
+/// Each case builds the real service over the in-memory stores and puts the runs, the approvals and the jobs in the state the
+/// case is about, so that states a live host reaches only by a race (a hand-off that stopped halfway, a decision whose run asks
+/// for a second approval, a decision whose run no process can be reached for) are set up by hand.
+/// </remarks>
+public sealed class RunCancellationServiceDecisionTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task A_decision_whose_run_was_written_without_its_job_closes_both_runs_and_each_ends_once()
+    {
+        var harness = new Harness();
+        var asking = await harness.OpenAskingRunAsync();
+        var approval = await harness.ApprovalAsync(asking, approved: true);
+        var carrying = await harness.OpenCarryingRunAsync(approval, RunStatus.Queued, withJob: false);
+
+        var result = await harness.Service.CancelAsync(asking, "the order was withdrawn");
+
+        // The run that asked closes first, so a resume that takes the job later finds it cancelled and refuses it; the run that
+        // carries the decision closes second, so that the same resume finds nothing left to close.
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(carrying);
+        (await harness.StatusAsync(asking)).ShouldBe(RunStatus.Canceled);
+        (await harness.StatusAsync(carrying)).ShouldBe(RunStatus.Canceled);
+        (await harness.ClosingEventsAsync(asking)).ShouldBe(1);
+        (await harness.ClosingEventsAsync(carrying)).ShouldBe(1);
+        (await harness.AuditedRunsAsync()).ShouldBe([asking, carrying], ignoreOrder: true);
+
+        (await harness.Service.CancelAsync(asking)).Outcome.ShouldBe(RunCancellationOutcome.AlreadyEnded);
+    }
+
+    [Fact]
+    public async Task A_rejected_decision_is_cancelled_like_an_approved_one_and_the_run_that_asked_is_not_rewritten()
+    {
+        var harness = new Harness();
+        var asking = await harness.OpenAskingRunAsync();
+        var approval = await harness.ApprovalAsync(asking, approved: false);
+        var carrying = await harness.OpenCarryingRunAsync(approval, RunStatus.Queued, withJob: true);
+
+        var result = await harness.Service.CancelAsync(asking);
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(carrying);
+        (await harness.StatusAsync(carrying)).ShouldBe(RunStatus.Canceled);
+        (await harness.Jobs.GetAsync("default", carrying)).ShouldNotBeNull().Status.ShouldBe(JobStatus.Cancelled);
+        (await harness.StatusAsync(asking)).ShouldBe(RunStatus.AwaitingApproval);
+    }
+
+    [Fact]
+    public async Task A_decision_whose_run_asks_for_a_second_approval_is_followed_to_the_run_that_ends_the_chain()
+    {
+        var harness = new Harness();
+        var asking = await harness.OpenAskingRunAsync();
+        var first = await harness.ApprovalAsync(asking, approved: true);
+        var middle = await harness.OpenCarryingRunAsync(first, RunStatus.AwaitingApproval, withJob: false);
+        var second = await harness.ApprovalAsync(middle, approved: true);
+        var last = await harness.OpenCarryingRunAsync(second, RunStatus.Queued, withJob: true);
+
+        var result = await harness.Service.CancelAsync(asking);
+
+        // The run at the end of the chain is the one that was going; the two that wait for good are left as they are.
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(last);
+        (await harness.StatusAsync(last)).ShouldBe(RunStatus.Canceled);
+        (await harness.StatusAsync(middle)).ShouldBe(RunStatus.AwaitingApproval);
+        (await harness.StatusAsync(asking)).ShouldBe(RunStatus.AwaitingApproval);
+    }
+
+    [Fact]
+    public async Task A_decision_whose_run_waits_for_an_approval_nobody_decided_closes_that_approval_and_that_run()
+    {
+        var harness = new Harness();
+        var asking = await harness.OpenAskingRunAsync();
+        var first = await harness.ApprovalAsync(asking, approved: true);
+        var middle = await harness.OpenCarryingRunAsync(first, RunStatus.AwaitingApproval, withJob: false);
+        var second = await harness.ApprovalAsync(middle, approved: null);
+
+        var result = await harness.Service.CancelAsync(asking);
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(middle);
+        (await harness.StatusAsync(middle)).ShouldBe(RunStatus.Canceled);
+        (await harness.Approvals.GetAsync(second.Id)).ShouldNotBeNull().Status.ShouldBe(ApprovalStatus.Expired);
+        (await harness.StatusAsync(asking)).ShouldBe(RunStatus.AwaitingApproval);
+    }
+
+    [Fact]
+    public async Task Several_decided_approvals_cancel_every_run_that_is_still_going_and_the_result_names_the_one_that_could_not_be_reached()
+    {
+        var harness = new Harness();
+        var asking = await harness.OpenAskingRunAsync();
+        var unreachable = await harness.OpenCarryingRunAsync(await harness.ApprovalAsync(asking, approved: true), RunStatus.Running, withJob: false);
+        var queued = await harness.OpenCarryingRunAsync(await harness.ApprovalAsync(asking, approved: true), RunStatus.Queued, withJob: true);
+        var finished = await harness.OpenCarryingRunAsync(await harness.ApprovalAsync(asking, approved: false), RunStatus.Completed, withJob: false);
+
+        var result = await harness.Service.CancelAsync(asking);
+
+        // A run that runs where nothing here can reach it is what the caller must know; the queued one was cancelled anyway.
+        result.Outcome.ShouldBe(RunCancellationOutcome.NotReachable);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(unreachable);
+        (await harness.StatusAsync(queued)).ShouldBe(RunStatus.Canceled);
+        (await harness.StatusAsync(unreachable)).ShouldBe(RunStatus.Running);
+        (await harness.StatusAsync(finished)).ShouldBe(RunStatus.Completed);
+        (await harness.StatusAsync(asking)).ShouldBe(RunStatus.AwaitingApproval);
+    }
+
+    [Fact]
+    public async Task An_audit_entry_that_does_not_finish_in_its_budget_is_a_warning_and_the_call_still_returns_its_result()
+    {
+        var harness = new Harness(new HangingAuditLog());
+        var runId = await harness.OpenQueuedRunWithJobAsync();
+
+        var call = harness.Service.CancelAsync(runId, "the record was deleted").AsTask();
+
+        await harness.Clock.AdvanceUntilAsync(call);
+
+        var result = await call;
+
+        // The run is cancelled and a caller that read an exception here would retry into "already ended" with no entry written.
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        (await harness.StatusAsync(runId)).ShouldBe(RunStatus.Canceled);
+        harness.Loggers.Warnings.ShouldContain(static warning => warning.Contains("audit entry was not written", StringComparison.Ordinal));
+    }
+
+    private sealed class Harness
+    {
+        public Harness(IAuditLog? audit = null)
+        {
+            Clock = new ManualClock(Now);
+            Runs = new InMemoryRunStore(timeProvider: Clock);
+            Jobs = new InMemoryJobStore(Clock);
+            Approvals = new InMemoryPendingApprovalStore();
+            Audit = audit ?? new InMemoryAuditLog();
+            Loggers = new CapturingLoggers();
+
+            Service = new RunCancellationService(
+                new RunCancellationStores(Runs, Jobs, Approvals, new InMemoryWorkflowResponseStore(), Requests: null),
+                new RunCancellationRegistry(),
+                new StaticOptionsMonitor<RunReconciliationOptions>(new RunReconciliationOptions()),
+                FixedTenantContext.Default,
+                new RunClosure(Runs, [], new TraconRunRecordingOptions(), Clock, NullLogger.Instance, metrics: null),
+                new RunCancellationAudit(Audit, new FixedActor(), new TraconMetrics()),
+                Loggers,
+                Clock);
+        }
+
+        public ManualClock Clock { get; }
+
+        public InMemoryRunStore Runs { get; }
+
+        public InMemoryJobStore Jobs { get; }
+
+        public InMemoryPendingApprovalStore Approvals { get; }
+
+        public IAuditLog Audit { get; }
+
+        public CapturingLoggers Loggers { get; }
+
+        public RunCancellationService Service { get; }
+
+        /// <summary>A run that wrote its start and its pause and closed as waiting for a tool approval.</summary>
+        public async Task<Guid> OpenAskingRunAsync()
+        {
+            var runId = Guid.NewGuid();
+
+            await Runs.StartRunAsync(new RunStartInfo { RunId = runId, AgentName = "support", StartedAt = Now, TenantId = "default", SessionId = "session" });
+            await Runs.AppendEventAsync(new RunEvent { RunId = runId, Sequence = 0, Type = RunEventType.RunStarted, Timestamp = Now, TenantId = "default" });
+            await Runs.AppendEventAsync(new RunEvent { RunId = runId, Sequence = 1, Type = RunEventType.RunAwaitingInput, Timestamp = Now, TenantId = "default" });
+            await Runs.CompleteRunAsync(new RunCompletion
+            {
+                RunId = runId,
+                Status = RunStatus.AwaitingApproval,
+                CompletedAt = Now,
+                EventCount = 2,
+                TenantId = "default",
+            });
+
+            return runId;
+        }
+
+        /// <summary>An approval of a run; decided as approved or rejected, or left pending when <paramref name="approved"/> is null.</summary>
+        public async Task<PendingApproval> ApprovalAsync(Guid runId, bool? approved)
+        {
+            var approval = new PendingApproval
+            {
+                Id = Guid.NewGuid(),
+                TenantId = "default",
+                RunId = runId,
+                SessionId = "session",
+                RequestId = $"request-{Guid.NewGuid():N}",
+                ToolName = "cancel_order",
+                Status = ApprovalStatus.Pending,
+                ExpiresAt = Now.AddHours(1),
+                CreatedAt = Now,
+            };
+
+            await Approvals.CreateAsync(approval);
+
+            if (approved is { } decision)
+            {
+                (await Approvals.DecideAsync(approval.Id, decision, "operator@example", Now)).ShouldBeTrue();
+            }
+
+            return approval;
+        }
+
+        /// <summary>The run a decision queued, in the state the case needs, with the job the hand-off writes after it or without it.</summary>
+        public async Task<Guid> OpenCarryingRunAsync(PendingApproval approval, RunStatus status, bool withJob)
+        {
+            var runId = ApprovalResumeRun.IdFor(approval);
+
+            await Runs.StartRunAsync(new RunStartInfo
+            {
+                RunId = runId,
+                AgentName = "support",
+                Status = status == RunStatus.Queued ? RunStatus.Queued : RunStatus.Running,
+                StartedAt = Now,
+                TenantId = "default",
+                SessionId = "session",
+            });
+
+            if (status is RunStatus.Completed or RunStatus.AwaitingApproval)
+            {
+                await Runs.CompleteRunAsync(new RunCompletion { RunId = runId, Status = status, CompletedAt = Now, EventCount = 0, TenantId = "default" });
+            }
+
+            if (withJob)
+            {
+                await EnqueueAsync(runId);
+            }
+
+            return runId;
+        }
+
+        public async Task<Guid> OpenQueuedRunWithJobAsync()
+        {
+            var runId = Guid.NewGuid();
+
+            await Runs.StartRunAsync(new RunStartInfo { RunId = runId, AgentName = "support", Status = RunStatus.Queued, StartedAt = Now, TenantId = "default" });
+            await EnqueueAsync(runId);
+
+            return runId;
+        }
+
+        public async Task<RunStatus> StatusAsync(Guid runId)
+            => (await Runs.GetRunAsync(runId)).ShouldNotBeNull().Status;
+
+        public async Task<int> ClosingEventsAsync(Guid runId)
+            => (await Runs.ReadEventsAsync(runId, 0).ToListAsync()).Count(static runEvent => runEvent.Type is RunEventType.RunFailed or RunEventType.RunCompleted);
+
+        public async Task<IReadOnlyList<Guid>> AuditedRunsAsync()
+            => [.. (await Audit.QueryAsync(new AuditQuery { Action = RunCancellationService.AuditAction }))
+                .Select(static entry => Guid.Parse(entry.Entity!.Replace("run:", string.Empty, StringComparison.Ordinal)))];
+
+        private async Task EnqueueAsync(Guid runId)
+            => await Jobs.EnqueueAsync(
+                new JobRecord
+                {
+                    Id = runId,
+                    TenantId = "default",
+                    HandlerKey = JobHandlerKeys.ApprovalResume,
+                    TargetName = "support",
+                    Status = JobStatus.Pending,
+                    Payload = JsonSerializer.SerializeToElement(new { runId }),
+                    MaxAttempts = 1,
+                    ScheduledFor = Now,
+                    CreatedAt = Now,
+                },
+                [],
+                CancellationToken.None);
+    }
+
+    private sealed class FixedActor : IAuditActorResolver
+    {
+        public string? Resolve() => "operator@example";
+    }
+
+    /// <summary>An audit log that never answers: the write ends only when its token is cancelled.</summary>
+    private sealed class HangingAuditLog : IAuditLog
+    {
+        public ValueTask WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
+            => new(Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)); // delay: simulated
+
+        public ValueTask<IReadOnlyList<AuditEntry>> QueryAsync(AuditQuery query, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<IReadOnlyList<AuditEntry>>([]);
+
+        public ValueTask<AuditChainVerification> VerifyChainAsync(AuditChainQuery query, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+    }
+
+    private sealed class CapturingLoggers : ILoggerFactory
+    {
+        private readonly List<string> _warnings = [];
+
+        public IReadOnlyList<string> Warnings
+        {
+            get
+            {
+                lock (_warnings)
+                {
+                    return [.. _warnings];
+                }
+            }
+        }
+
+        public void AddProvider(ILoggerProvider provider)
+        {
+            // The captured warnings are the only provider.
+        }
+
+        public ILogger CreateLogger(string categoryName) => new Capture(_warnings);
+
+        public void Dispose()
+        {
+            // Nothing is held.
+        }
+
+        private sealed class Capture(List<string> warnings) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull
+                => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (logLevel < LogLevel.Warning)
+                {
+                    return;
+                }
+
+                lock (warnings)
+                {
+                    warnings.Add(formatter(state, exception));
+                }
+            }
+        }
+    }
+}

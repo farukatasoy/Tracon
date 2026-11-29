@@ -56,7 +56,11 @@ namespace Tracon;
 /// run of the rows above: a run still in the queue is cancelled before a worker takes it, and the approved tool does not run.
 /// A run a worker has taken already is only asked to stop: the tool body that began runs until it looks at the run's token,
 /// and what it did before then is done. The result names that run (<see cref="RunCancellationResult.Run"/>), and a run that
-/// has finished answers <see cref="RunCancellationOutcome.AlreadyEnded"/>.
+/// has finished answers <see cref="RunCancellationOutcome.AlreadyEnded"/>. Two states of a hand-off that stopped halfway are
+/// closed because nothing else would close them. A decision whose run was written but whose job was not (the process stopped
+/// between the two writes): the call closes that run and the run that asked, so that the repeat of the decision, which writes
+/// the missing job, finds both closed and its tool does not run. A decision whose run is not written yet: the run that asked
+/// is closed, and the run the repeat opens is refused when its job is taken.
 /// </description>
 /// </item>
 /// <item>
@@ -67,7 +71,8 @@ namespace Tracon;
 /// <para>
 /// <strong>Cancellation is cooperative.</strong> <see cref="RunCancellationOutcome.Requested"/> means that the request
 /// reached the run, not that the run has stopped: a run reads its token at its next check point, and the final status is
-/// read from <see cref="IRunStore.GetRunAsync"/>. A cancelled run writes its closing event to the stream and to every
+/// read from <see cref="IRunStore.GetRunAsync"/>. A run a worker has leased and not yet started is stopped through its job
+/// alone, and a tool call that began runs until it reads its token. A cancelled run writes its closing event to the stream and to every
 /// <see cref="IRunEventSink"/>, as every run that ends does.
 /// </para>
 /// <para>

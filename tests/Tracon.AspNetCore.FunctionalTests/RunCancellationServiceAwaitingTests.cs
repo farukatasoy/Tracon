@@ -382,6 +382,77 @@ public sealed class RunCancellationServiceAwaitingTests
     }
 
     [Fact]
+    public async Task A_decision_whose_hand_off_stopped_before_its_job_is_cancelled_and_the_repeat_of_the_decision_runs_nothing()
+    {
+        // The decision is written and its run is written; the process stops before the job is. The run that asked stays
+        // AwaitingApproval and the decision's run stays Queued with no job: nothing would ever close either.
+        var armed = false;
+        var sink = new RecordingRunEventSink();
+        var calls = new ToolCalls();
+        await using var host = await StartApprovalHostAsync(
+            sink,
+            calls,
+            configure: builder => builder.Services.RunBefore<IJobStore>(
+                nameof(IJobStore.EnqueueAsync),
+                () =>
+                {
+                    if (!armed)
+                    {
+                        return Task.CompletedTask;
+                    }
+
+                    armed = false;
+
+                    throw new InvalidOperationException("the process stopped between the run and its job");
+                },
+                times: int.MaxValue));
+
+        var runId = await QueueApprovalRunAsync(host, "session-handoff");
+
+        await host.WaitForRunStatusAsync(runId, "AwaitingApproval");
+
+        var approval = (await PendingAsync(host)).ShouldHaveSingleItem();
+        var decide = new Uri($"/tracon/api/approvals/{approval}/decide", UriKind.Relative);
+
+        armed = true;
+
+        // The test server hands the exception of the request to the caller, as a process that stops hands nothing to anyone.
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => host.Client.PostAsJsonAsync(decide, new ApprovalDecisionRequest { Approved = true }));
+
+        var resumeRun = (await RunsOfSessionAsync(host, "session-handoff")).Single(id => id != runId);
+
+        (await host.Services.GetRequiredService<IJobStore>().GetAsync("default", resumeRun)).ShouldBeNull();
+
+        var result = await RunCancellationServiceTests.CancelAsync(host, runId);
+
+        // Both runs are closed: the one that carries the decision, and the one that asked, because the repeat of the decision
+        // is what writes the missing job and the resume has to find the run that asked cancelled.
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(resumeRun);
+
+        var runs = host.Services.GetRequiredService<IRunStore>();
+
+        (await runs.GetRunAsync(resumeRun)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+        (await runs.GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+
+        // The client repeats the decision, as it was told to; the job is written and a worker takes it.
+        using (var repeated = await host.Client.PostAsJsonAsync(decide, new ApprovalDecisionRequest { Approved = true }))
+        {
+            repeated.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        await WaitUntil.TrueAsync(
+            async () => (await host.Services.GetRequiredService<IJobStore>().GetAsync("default", resumeRun))?.Status is JobStatus.Completed or JobStatus.Failed,
+            "the worker to take the job the repeat wrote");
+
+        calls.Count.ShouldBe(0, "the approved tool must not run after the cancel");
+        (await runs.GetRunAsync(resumeRun)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+        sink.ClosingOf(resumeRun).ShouldHaveSingleItem();
+        sink.ClosingOf(runId).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task A_cancel_reaches_the_run_a_worker_runs_for_a_decision_and_stops_a_tool_that_waits_on_its_token()
     {
         var sink = new RecordingRunEventSink();
@@ -507,10 +578,13 @@ public sealed class RunCancellationServiceAwaitingTests
         RecordingRunEventSink sink,
         ToolCalls calls,
         ManualClock? clock = null,
-        bool runWorker = true)
+        bool runWorker = true,
+        Action<ITraconBuilder>? configure = null)
         => TraconTestHost.StartAsync(
             configureTracon: builder =>
             {
+                configure?.Invoke(builder);
+
                 builder
                     .AddModelProvider(new FakeModelProvider("approval-model")
                         .CallsTool("cancel_order", new { orderId = "ORD-7" })

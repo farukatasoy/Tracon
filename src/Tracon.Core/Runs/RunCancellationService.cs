@@ -34,8 +34,11 @@ namespace Tracon;
 /// what a cancellation has to stop, so this call looks for it by the approvals of the run and cancels it as it cancels any run:
 /// its queued job is cancelled before a worker takes it; if a worker runs it already, the cancel reaches the run's token, and
 /// a tool body that began runs until it looks at that token. The run that asked is not rewritten, and the result names the run
-/// that was cancelled. A decision whose run is not queued yet is the one case left for the resume itself: it refuses a run
-/// that was cancelled (<see cref="ApprovalResumeJobHandler"/>).
+/// that was cancelled. Two states of a hand-off that stopped halfway are the exception, because nothing else would ever stop
+/// them: a decision whose run was written but whose job was not (the process stopped between the two) closes BOTH the run
+/// that asked and the run that carries the decision, so the repeat of the decision that writes the job finds both closed and
+/// is refused; a decision whose run is not written yet leaves only the run that asked to close, and the run the repeat opens
+/// is refused by the resume (<see cref="ApprovalResumeJobHandler"/>).
 /// </para>
 /// <para>
 /// What follows the close of a run (the sweep of the answers it started, the audit entry) runs on a budget of its own and not
@@ -235,7 +238,7 @@ internal sealed class RunCancellationService(
 
             if (carrying.Count > 0)
             {
-                return await CancelDecisionRunsAsync(carrying, tenantId, reason, cancellationToken).ConfigureAwait(false);
+                return await CancelDecisionRunsAsync(run, carrying, tenantId, reason, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -302,6 +305,7 @@ internal sealed class RunCancellationService(
     /// </summary>
     /// <returns>The result that tells the caller the most: a run that could not be reached, then a request, then a cancel.</returns>
     private async ValueTask<RunCancellationResult> CancelDecisionRunsAsync(
+        RunRecord askingRun,
         List<RunRecord> carrying,
         string tenantId,
         string? reason,
@@ -311,7 +315,11 @@ internal sealed class RunCancellationService(
 
         foreach (var run in carrying)
         {
-            var result = await CancelByStatusAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false);
+            // A queued run with no job is a hand-off that stopped between its two writes: no worker will ever take it.
+            var result = run.Status == RunStatus.Queued
+                && await jobs.GetAsync(tenantId, run.Id, cancellationToken).ConfigureAwait(false) is null
+                    ? await CancelHandoffAsync(askingRun, run, tenantId, reason, cancellationToken).ConfigureAwait(false)
+                    : await CancelByStatusAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false);
 
             if (chosen is null || Rank(result.Outcome) > Rank(chosen.Outcome))
             {
@@ -320,6 +328,61 @@ internal sealed class RunCancellationService(
         }
 
         return chosen ?? throw new InvalidOperationException("No run carries a decision.");
+    }
+
+    /// <summary>
+    /// Cancels a decision whose hand-off stopped between the write of its run and the write of its job: closes the run that
+    /// asked and the run that carries the decision, in that order.
+    /// </summary>
+    /// <remarks>
+    /// The run that asked closes first, so that a resume that takes the job from here on finds it cancelled and refuses it
+    /// (<see cref="ApprovalResumeJobHandler"/>), and the run that carries the decision is closed second, so that the same
+    /// resume finds nothing left to close. Without the first, the repeat of the decision writes the job, the resume sees a run
+    /// that is still waiting, and the approved tool runs after the person asked for the work to stop.
+    /// </remarks>
+    private async ValueTask<RunCancellationResult> CancelHandoffAsync(
+        RunRecord askingRun,
+        RunRecord carrying,
+        string tenantId,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        var asking = await runs.GetRunAsync(askingRun.Id, cancellationToken).ConfigureAwait(false);
+
+        if (asking is { Status: RunStatus.AwaitingInput or RunStatus.AwaitingApproval })
+        {
+            await closure.CloseAsync(
+                new RunClosureRequest { RunId = asking.Id, TenantId = asking.TenantId, Status = RunStatus.Canceled, Row = asking },
+                CancellationToken.None).ConfigureAwait(false);
+
+            await WriteAuditAsync(tenantId, asking.Id, reason).ConfigureAwait(false);
+        }
+
+        // The hand-off may have written the job in the meantime: the queue holds the run now, and it is cancelled the way a
+        // queued run is.
+        if (await jobs.GetAsync(tenantId, carrying.Id, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            return await CancelActiveAsync(carrying, tenantId, reason, cancellationToken).ConfigureAwait(false);
+        }
+
+        var current = await runs.GetRunAsync(carrying.Id, cancellationToken).ConfigureAwait(false);
+
+        if (current is not { Status: RunStatus.Queued })
+        {
+            return new RunCancellationResult { Outcome = RunCancellationOutcome.AlreadyEnded, Run = current ?? carrying };
+        }
+
+        await closure.CloseAsync(
+            new RunClosureRequest { RunId = current.Id, TenantId = current.TenantId, Status = RunStatus.Canceled, Row = current },
+            CancellationToken.None).ConfigureAwait(false);
+
+        await WriteAuditAsync(tenantId, current.Id, reason).ConfigureAwait(false);
+
+        return new RunCancellationResult
+        {
+            Outcome = RunCancellationOutcome.Canceled,
+            Run = current with { Status = RunStatus.Canceled, CompletedAt = Now() },
+        };
     }
 
     private static int Rank(RunCancellationOutcome outcome) => outcome switch
@@ -415,17 +478,30 @@ internal sealed class RunCancellationService(
 
         using var budget = new CancellationTokenSource(AfterCloseBudget, Clock);
 
-        await AuditRecorder.WriteAsync(
-            audit.Log,
-            audit.Actors,
-            _logger,
-            audit.Metrics,
-            tenantId,
-            action: AuditAction,
-            entity: $"run:{runId}",
-            before: null,
-            after: reason is null ? null : ReasonJson(reason),
-            budget.Token).ConfigureAwait(false);
+        try
+        {
+            await AuditRecorder.WriteAsync(
+                audit.Log,
+                audit.Actors,
+                _logger,
+                audit.Metrics,
+                tenantId,
+                action: AuditAction,
+                entity: $"run:{runId}",
+                before: null,
+                after: reason is null ? null : ReasonJson(reason),
+                budget.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, budget.Token) || budget.IsCancellationRequested)
+        {
+            // The run is cancelled and cannot be asked again: a call that throws here would tell the caller it failed, and the
+            // retry would find the run over and write nothing. The entry is lost, and the log says so.
+            _logger.LogWarning(
+                exception,
+                "Run {RunId} was cancelled, but its audit entry was not written within {Budget}.",
+                runId,
+                AfterCloseBudget);
+        }
     }
 
     /// <summary>Writes <c>{"reason":"..."}</c> by hand: this assembly serializes without reflection.</summary>

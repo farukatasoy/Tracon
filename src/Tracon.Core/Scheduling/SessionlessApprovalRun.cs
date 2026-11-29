@@ -72,12 +72,25 @@ internal static class SessionlessApprovalRun
             return;
         }
 
+        // The run stopped at an approval it spent tokens for: the closing write replaces usage and cost, so the closer is
+        // given the row to write them back. A row that cannot be read is closed without them, as it always was: the read is a
+        // step of its own, and a store that fails it must not leave the run open.
+        RunRecord? row = null;
+
         try
         {
-            // The run stopped at an approval it spent tokens for: the closing write replaces usage and cost, so the closer is
-            // given the row to write them back. A row that cannot be read is closed without them, as it always was.
-            var row = await closure.Store.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
+            row = await closure.Store.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(exception, "Could not read run {RunId}, which waits for an approval it cannot get; it is closed without the usage it recorded.", runId);
+            }
+        }
 
+        try
+        {
             await closure.CloseAsync(
                 new RunClosureRequest
                 {

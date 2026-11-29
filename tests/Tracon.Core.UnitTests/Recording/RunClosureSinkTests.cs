@@ -258,6 +258,33 @@ public sealed class RunClosureSinkTests
     }
 
     [Fact]
+    public async Task A_run_that_stopped_at_an_approval_is_closed_even_when_its_row_cannot_be_read()
+    {
+        // The row is read to write the usage back; a store that fails that read must not leave the run open.
+        var world = new World();
+        var runId = await world.OpenPausedAsync();
+        var plan = new FaultPlan
+        {
+            Fail = static call => string.Equals(call.Method, nameof(IRunStore.GetRunAsync), StringComparison.Ordinal)
+                ? new InvalidOperationException("the store is down")
+                : null,
+        };
+        var closure = new RunClosure(
+            FaultProxy<IRunStore>.Create(world.Runs, plan),
+            [world.Sink],
+            new TraconRunRecordingOptions(),
+            world.Clock,
+            NullLogger.Instance,
+            metrics: null);
+
+        await SessionlessApprovalRun.CloseAsFailedAsync(closure, runId, "default", NullLogger.Instance, CancellationToken.None);
+
+        plan.CountOf(nameof(IRunStore.GetRunAsync)).ShouldBe(1, "the read was tried");
+        (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Failed);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 2);
+    }
+
+    [Fact]
     public async Task A_sink_that_throws_does_not_stop_the_close_or_the_sinks_after_it()
     {
         var failing = new ThrowingSink();
