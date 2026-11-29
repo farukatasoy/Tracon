@@ -166,8 +166,8 @@ mistake of the resolver, and the limit is never cut or stretched to fit. The tim
 from the moment the connection opened.
 
 When the limit is reached the turn in progress is cut off (its `done` carries
-`"cancelled": true`), the server sends `ended` with `"reason": "duration"` and closes the
-socket normally, and the record's end reason is `DurationLimit`. **The client does not
+`"cancelled": true`), the server writes the record, sends `ended` with `"reason": "duration"`
+and closes the socket normally, and the record's end reason is `DurationLimit`. **The client does not
 reconnect:** the conversation is over. That is what tells this limit from the global one,
 whose close carries no `ended` frame.
 
@@ -217,8 +217,9 @@ tracon.AddAgent(new AgentDefinition
 });
 ```
 
-The server lets the answer finish, speaks it, sends `done`, then `ended` with
-`"reason": "agent"`, and closes the socket normally. The record's end reason is `Agent`.
+The server lets the answer finish, speaks it, sends `done`, writes the conversation's record,
+then sends `ended` with `"reason": "agent"` and closes the socket normally. The record's end
+reason is `Agent`.
 If the user interrupts the goodbye (`cancel`), or the turn fails, the request is dropped and
 the conversation goes on. An agent that does not list the tool can never end a conversation,
 and the tool ends nothing when an agent runs outside a voice conversation. Every close has
@@ -276,6 +277,14 @@ the end reason. What came before the close tells the client whether to come back
 | Any other failed `start` (no such agent, an unknown audio format, a second `start`) | `error` | `The conversation closed.` | `Client` |
 | A turn failed | `error`, then `done` | none: the conversation goes on | none |
 
+The record is written **before** the client is told. For the two ends that send `ended`, the
+order is `done`, the record, `ended`, the close: a client that has read `ended` and then reads
+the conversation's record from `IVoiceSessionStore` finds it, with no wait or retry in
+between. Every other end writes the record before the close frame, so the close is never read
+ahead of the record either. The promise holds when the write succeeded: a store that throws is
+logged, and `ended` and the close still go out, because a conversation that is over stays over
+whatever the store says.
+
 The end reason is decided once, by the first thing that ended the conversation, and a client
 that drops the connection the moment it reads `ended` does not change it. `ServerShutdown` is
 written only when the host is stopping: a client that goes away while the host runs is
@@ -285,6 +294,61 @@ A close is a handshake: the server sends its close frame and waits for the clien
 browser answers by itself; another client must keep reading until the close arrives. The
 server waits five seconds, and then drops the connection, so a client that reads nothing
 cannot hold a tenant's connection slot.
+
+## Know when a conversation has ended
+
+Register an `IVoiceSessionObserver` to start work when a conversation is over: an evaluation of
+the transcript, a summary, a cost check. The server calls it once for each conversation, after
+the socket is closed and after the closing record is written, so the work starts from that call
+and not from a wait that follows the client's `ended` frame. The conversation Tracon runs and a
+[provider-hosted live session](/guides/live-voice/#know-when-a-session-has-ended) call the same
+observers; register as many as you need:
+
+```csharp
+using System.Threading.Channels;
+
+public sealed class EndedConversations : IVoiceSessionObserver
+{
+    private readonly Channel<VoiceSessionEnded> _queue = Channel.CreateUnbounded<VoiceSessionEnded>();
+
+    public ChannelReader<VoiceSessionEnded> Reader => _queue.Reader;
+
+    public ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
+    {
+        _queue.Writer.TryWrite(ended);
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+builder.Services.AddSingleton<EndedConversations>();
+builder.Services.AddSingleton<IVoiceSessionObserver>(provider => provider.GetRequiredService<EndedConversations>());
+```
+
+The call carries a `VoiceSessionEnded`. Its `Record` is the closing record (end reason, turns,
+cost, and the tenant it belongs to) and `RecordSaved` says whether the store took it. A store
+that threw does not hide the end: the observer is called all the same, with `RecordSaved` set to
+`false`, and `Record` holds what the store would have kept.
+
+These rules apply:
+
+- **Queue the work and return.** The call is awaited, and the tenant's connection slot stays
+  taken until it returns. Read the queue from a background service, as above, and do the work
+  there.
+- **Every observer is given ten seconds, together.** A call that is still running when they pass
+  is no longer awaited and its `CancellationToken` is cancelled. Tracon logs it and goes on. The
+  token is the observer's own: a client that dropped its connection does not cancel it.
+- **An observer changes nothing for the conversation.** One that throws or is late is logged by
+  name, and the other observers are called all the same. The client's close and the record are
+  never affected.
+- **One instance serves every conversation of every tenant at once.** Register it as a singleton
+  and keep it thread-safe. Read the tenant from `Record.TenantId`, not from an ambient value.
+- **Delivery is best-effort.** An observer is not called for a conversation that a killed process
+  never ended, and it is not called again after a failure. The record in the store is the durable
+  copy.
+
+When the host stops, its open conversations end with `ServerShutdown` and their observers are
+called before the stop finishes, within the same ten seconds.
 
 ## Read next
 

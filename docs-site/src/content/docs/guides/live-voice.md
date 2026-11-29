@@ -157,6 +157,37 @@ A caller that may not reach a session is told the session does not exist, in exa
 the words a genuinely missing session produces. That is deliberate: a distinguishable
 `403` would tell an attacker which session ids are real in someone else's tenant.
 
+## Know when a session has ended
+
+A session writes its record twice: once when the provider session opens, and once when the
+session ends (the client closes it, the provider closes it, the session times out or the host
+stops). Register an `IVoiceSessionObserver` to be told about the second one. It is called once
+for each session, after the closing record was written, with that record and whether the store
+took it; the record that opens the session never calls it.
+
+```csharp
+using Microsoft.Extensions.Logging;
+
+public sealed class LogEndedSessions(ILogger<LogEndedSessions> logger) : IVoiceSessionObserver
+{
+    public ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
+    {
+        logger.LogInformation("Voice session {SessionId} ended: {Reason}", ended.Record.SessionId, ended.Record.EndReason);
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+builder.Services.AddSingleton<IVoiceSessionObserver, LogEndedSessions>();
+```
+
+The rules every observer follows are in
+[the conversation lifecycle guide](/guides/voice-conversation-lifecycle/#know-when-a-conversation-has-ended):
+queue the work and return, ten seconds for all observers together, and a failing observer
+changes nothing for the others. The same observers serve the conversation Tracon runs itself
+and this path, so tell them apart by `Record.Provider` and `Record.EndReason`. A session closed
+with `DELETE` answers after the observers were told or ran out of their ten seconds.
+
 ## What the provider-hosted path gives up
 
 This is a real trade, and the honest list is short but sharp:
