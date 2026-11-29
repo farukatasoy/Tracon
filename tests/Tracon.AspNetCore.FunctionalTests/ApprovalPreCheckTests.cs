@@ -172,6 +172,28 @@ public sealed class ApprovalPreCheckTests
         ToolResultsSeenBy(model).ShouldBe(["The authorization check failed. This call was denied and can be retried."]);
     }
 
+    [Fact]
+    public async Task A_denial_that_carries_no_text_does_not_end_the_run_and_the_model_reads_the_default_sentence()
+    {
+        // `new ToolAuthorizationResult { IsAllowed = false }` is a legal value. The framework's approval agent does not
+        // catch what a rule throws, so a rule that choked on it would fail the whole run.
+        var bodies = new ToolBodies();
+        var model = Model(Cancel);
+
+        await using var host = await StartAsync(
+            model,
+            bodies,
+            services => services.AddSingleton<IToolAuthorizationHandler>(
+                new ScriptedHandler(static (_, _) => new ToolAuthorizationResult { IsAllowed = false, Reason = "  " })));
+
+        var frames = await StreamAsync(host, new AgentRunRequest { Message = "cancel it", SessionId = "s-no-text" });
+
+        frames.ShouldNotContain(static frame => string.Equals(frame.Event, "approvals", StringComparison.Ordinal));
+        frames.ShouldNotContain(static frame => string.Equals(frame.Event, "error", StringComparison.Ordinal));
+        bodies.Count(Cancel).ShouldBe(0);
+        ToolResultsSeenBy(model).ShouldBe(["This tool call was not authorized."]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -192,8 +214,10 @@ public sealed class ApprovalPreCheckTests
         handler.Calls.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task A_refusal_survives_into_the_next_run_when_another_call_of_the_same_batch_still_waits()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_refusal_survives_into_the_next_run_when_another_call_of_the_same_batch_still_waits(bool harness)
     {
         // Two calls in one answer: cancel_order is refused, refund_order passes and waits. Only the second is shown. The
         // first is answered in the session until the person answers the second, and it runs in THAT run: the refusal
@@ -207,7 +231,7 @@ public sealed class ApprovalPreCheckTests
             .CallsTools((Cancel, new { orderId = "ORD-7" }), (Refund, new { orderId = "ORD-7" }))
             .EchoesLastToolResult();
 
-        await using var host = await StartAsync(model, bodies, services => services.AddSingleton<IToolAuthorizationHandler>(handler));
+        await using var host = await StartAsync(model, bodies, services => services.AddSingleton<IToolAuthorizationHandler>(handler), harness: harness);
 
         var first = await StreamAsync(host, new AgentRunRequest { Message = "cancel and refund it", SessionId = "s-batch" });
         var requestId = ApprovalRequestId(first);
@@ -219,6 +243,86 @@ public sealed class ApprovalPreCheckTests
         bodies.Count(Cancel).ShouldBe(0, "the refused call never ran");
         bodies.Count(Refund).ShouldBe(1);
         ToolResultsSeenBy(model).ShouldContain(Denied, StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_rejection_holds_even_when_the_validator_would_accept_the_same_arguments_a_moment_later()
+    {
+        // The handler allows the call, so only the validator's rejection is held; the chain asks the handler again (the call
+        // goes through the authorization layer on its way to the validation layer) and must still not run the body.
+        var bodies = new ToolBodies();
+        var handler = new ScriptedHandler(static (_, _) => ToolAuthorizationResult.Allow());
+        var validator = new FlippingValidator(static calls => calls == 1
+            ? ToolArgumentsValidationResult.Invalid("The order id is not recognized.")
+            : ToolArgumentsValidationResult.Valid);
+        var model = Model(Cancel);
+
+        await using var host = await StartAsync(
+            model,
+            bodies,
+            services =>
+            {
+                services.AddSingleton<IToolAuthorizationHandler>(handler);
+                services.AddSingleton<IToolArgumentsValidator>(validator);
+            });
+
+        var frames = await StreamAsync(host, new AgentRunRequest { Message = "cancel it", SessionId = "s-validator-flip" });
+
+        frames.ShouldNotContain(static frame => string.Equals(frame.Event, "approvals", StringComparison.Ordinal));
+        bodies.Count(Cancel).ShouldBe(0);
+        ToolResultsSeenBy(model).ShouldBe(["The order id is not recognized."]);
+        validator.Calls.ShouldBe(1, "the chain does not validate a call the pre-check rejected");
+        handler.Calls.ShouldBe(2, "a call the validator rejected still goes through the handler twice: before the request, and in the chain");
+    }
+
+    [Fact]
+    public async Task A_policy_store_that_was_unreadable_before_the_request_and_is_readable_after_it_does_not_let_the_body_run()
+    {
+        // The store fails on the first read and answers on every later one, with no policy for the tenant: a tenant with no
+        // policy passes the gate. The refusal the failure made is the call's answer.
+        var bodies = new ToolBodies();
+        var store = new FlippingPolicyStore();
+        var model = Model(Cancel);
+
+        await using var host = await StartAsync(model, bodies, services => services.AddSingleton<ITenantToolPolicyStore>(store));
+
+        var frames = await StreamAsync(host, new AgentRunRequest { Message = "cancel it", SessionId = "s-store-flip" });
+
+        frames.ShouldNotContain(static frame => string.Equals(frame.Event, "approvals", StringComparison.Ordinal));
+        bodies.Count(Cancel).ShouldBe(0);
+        ToolResultsSeenBy(model).ShouldBe(["The authorization check failed. This call was denied and can be retried."]);
+        store.Reads.ShouldBe(1, "the chain did not read the store again for a call the pre-check refused");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_batch_of_two_refused_calls_is_refused_call_by_call_and_neither_body_runs(bool concurrent)
+    {
+        // Both calls are refused before any request; the handler would allow both afterwards. Every call is decided once,
+        // with its own refusal, whether the loop runs the calls one after another or at the same time.
+        var bodies = new ToolBodies();
+        var handler = new ScriptedHandler(static (request, calls) => calls <= 2
+            ? ToolAuthorizationResult.Deny($"No {request.ToolName} for you.")
+            : ToolAuthorizationResult.Allow());
+        var model = new FakeModelProvider("precheck-model")
+            .CallsTools((Cancel, new { orderId = "ORD-7" }), (Refund, new { orderId = "ORD-7" }))
+            .EchoesLastToolResult();
+
+        await using var host = await StartAsync(
+            model,
+            bodies,
+            services => services.AddSingleton<IToolAuthorizationHandler>(handler),
+            concurrent: concurrent);
+
+        var frames = await StreamAsync(host, new AgentRunRequest { Message = "cancel and refund it", SessionId = "s-two-refused" });
+
+        frames.ShouldNotContain(static frame => string.Equals(frame.Event, "approvals", StringComparison.Ordinal));
+        frames.ShouldContain(static frame => string.Equals(frame.Event, "done", StringComparison.Ordinal));
+        bodies.Count(Cancel).ShouldBe(0);
+        bodies.Count(Refund).ShouldBe(0);
+        ToolResultsSeenBy(model).Order(StringComparer.Ordinal).ShouldBe([$"No {Cancel} for you.", $"No {Refund} for you."]);
+        handler.Calls.ShouldBe(2, "each refused call is asked once");
     }
 
     [Fact]
@@ -305,7 +409,8 @@ public sealed class ApprovalPreCheckTests
         ToolBodies bodies,
         Action<IServiceCollection>? configureServices = null,
         Action<ITraconBuilder>? configureBuilder = null,
-        bool harness = false)
+        bool harness = false,
+        bool concurrent = false)
         => TraconTestHost.StartAsync(
             builder =>
             {
@@ -316,7 +421,12 @@ public sealed class ApprovalPreCheckTests
                 {
                     Name = AgentName,
                     Instructions = "Work on orders.",
-                    Model = new ModelBinding { Provider = "precheck-model", Model = "precheck-1" },
+                    Model = new ModelBinding
+                    {
+                        Provider = "precheck-model",
+                        Model = "precheck-1",
+                        ToolLoop = new ToolLoopSettings { AllowConcurrentToolCalls = concurrent },
+                    },
                     ToolNames = [Cancel, Refund],
                     Origin = AgentDefinitionOrigin.Code,
                     Harness = harness ? new HarnessSettings() : null,
@@ -439,6 +549,37 @@ public sealed class ApprovalPreCheckTests
 
         public ValueTask<ToolAuthorizationResult> AuthorizeAsync(ToolAuthorizationRequest request, CancellationToken cancellationToken = default)
             => ValueTask.FromResult(decide(request, Interlocked.Increment(ref _calls)));
+    }
+
+    private sealed class FlippingValidator(Func<int, ToolArgumentsValidationResult> decide) : IToolArgumentsValidator
+    {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public ValueTask<ToolArgumentsValidationResult> ValidateAsync(
+            ToolDescriptor tool, AIFunctionArguments arguments, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(decide(Interlocked.Increment(ref _calls)));
+    }
+
+    /// <summary>A policy store that throws on its first read and reports no policy on every later one.</summary>
+    private sealed class FlippingPolicyStore : ITenantToolPolicyStore
+    {
+        private int _reads;
+
+        public int Reads => Volatile.Read(ref _reads);
+
+        public ValueTask<TenantToolPolicy?> GetAsync(string tenantId, CancellationToken cancellationToken = default)
+            => Interlocked.Increment(ref _reads) == 1
+                ? throw new InvalidOperationException("the policy store is down")
+                : ValueTask.FromResult<TenantToolPolicy?>(null);
+
+        public ValueTask<TenantToolPolicy> UpsertAsync(
+            string tenantId, IReadOnlyList<string> allowedTools, IReadOnlyList<string> grantedPermissions, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public ValueTask<bool> DeleteAsync(string tenantId, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     private sealed class RejectingValidator(string reason) : IToolArgumentsValidator

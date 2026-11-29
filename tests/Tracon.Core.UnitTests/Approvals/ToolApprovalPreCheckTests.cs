@@ -29,6 +29,26 @@ public sealed class ToolApprovalPreCheckTests
         handler.Calls.ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task A_denial_with_no_text_is_held_with_the_default_text_and_the_rule_does_not_throw(string? reason)
+    {
+        // A result can be built with no text (the type does not forbid it). Holding it as it came would throw out of the
+        // framework's rule, which does not catch, and end the run: the chain gives the model the default sentence for the
+        // same result, so the rule hands it the same.
+        var handler = new Handler(new ToolAuthorizationResult { IsAllowed = false, Reason = reason });
+        var (rule, ledger, _) = await RuleAsync(handler: handler);
+
+        (await rule.RefusesAsync()).ShouldBeTrue();
+
+        var held = ledger.Peek(rule.CallId).ShouldNotBeNull();
+
+        held.Gate.ShouldBe(nameof(ToolGate.Authorization));
+        held.Reason.ShouldBe("This tool call was not authorized.");
+    }
+
     [Fact]
     public async Task A_call_every_gate_allows_is_left_to_the_caller_and_holds_nothing()
     {

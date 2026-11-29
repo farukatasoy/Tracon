@@ -79,7 +79,7 @@ internal static class ToolApprovalPreCheck
 
             if (!verdict.IsAllowed)
             {
-                ToolGateRefusals.Hold(session, callId, ToolGate.Authorization, verdict.Reason ?? AuthorizingAIFunction.DefaultReason);
+                ToolGateRefusals.Hold(session, callId, ToolGate.Authorization, TextOrDefault(verdict.Reason, AuthorizingAIFunction.DefaultReason));
 
                 return true;
             }
@@ -91,7 +91,7 @@ internal static class ToolApprovalPreCheck
 
             if (!verdict.IsValid)
             {
-                ToolGateRefusals.Hold(session, callId, ToolGate.Validation, verdict.Reason ?? ValidatingAIFunction.DefaultReason);
+                ToolGateRefusals.Hold(session, callId, ToolGate.Validation, TextOrDefault(verdict.Reason, ValidatingAIFunction.DefaultReason));
 
                 return true;
             }
@@ -99,4 +99,10 @@ internal static class ToolApprovalPreCheck
 
         return false;
     }
+
+    // A result can be built with no text. The framework's approval agent does not catch what a rule throws, so a refusal
+    // with an empty or blank reason must not reach the holder as it is: it gets the default sentence the chain uses when a
+    // reason is missing.
+    private static string TextOrDefault(string? reason, string fallback)
+        => string.IsNullOrWhiteSpace(reason) ? fallback : reason;
 }
