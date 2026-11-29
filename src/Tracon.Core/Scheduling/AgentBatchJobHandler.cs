@@ -36,9 +36,14 @@ internal sealed class AgentBatchJobHandler(
     ILogger<AgentBatchJobHandler>? logger = null,
     ParameterizedAgentFactory? parameterFactory = null,
     IRunStore? runStore = null,
-    TimeProvider? timeProvider = null) : IJobHandler
+    TimeProvider? timeProvider = null,
+    RunClosure? closure = null) : IJobHandler
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+
+    // The container hands the closer that reaches the sinks; a handler built by hand with only a store gets one that writes
+    // the store alone.
+    private readonly RunClosure? _closure = closure ?? (runStore is null ? null : RunClosure.For(runStore, timeProvider, logger));
 
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
@@ -170,7 +175,7 @@ internal sealed class AgentBatchJobHandler(
                 if (SessionlessApprovalRun.StoppedAtApproval(response.Messages))
                 {
                     await SessionlessApprovalRun
-                        .CloseAsFailedAsync(runStore, runId, context.Job.TenantId, _clock.GetUtcNow(), logger, cancellationToken)
+                        .CloseAsFailedAsync(_closure, runId, context.Job.TenantId, logger, cancellationToken)
                         .ConfigureAwait(false);
 
                     error = SessionlessApprovalRun.Message;

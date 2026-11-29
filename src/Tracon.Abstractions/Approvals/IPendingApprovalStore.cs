@@ -47,6 +47,28 @@ public interface IPendingApprovalStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Closes the pending requests of one run without a decision, because the run no longer waits for them: it was cancelled.
+    /// </summary>
+    /// <param name="runId">The run.</param>
+    /// <param name="closedAt">When the requests are closed (UTC).</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many requests were closed.</returns>
+    /// <remarks>
+    /// <para>
+    /// The requests of the caller's tenant only. A request closed this way reads <see cref="ApprovalStatus.Expired"/>: it
+    /// ended without a decision, and a later decision on it is refused like a decision on any other request that is no longer
+    /// <see cref="ApprovalStatus.Pending"/>. One that somebody decided first is not touched: of a decision and this call,
+    /// exactly one changes a request, so the store, and not the caller, decides which of them won.
+    /// </para>
+    /// <para>
+    /// The default closes nothing. A store written before this member leaves the requests pending until they expire; the
+    /// resume of a decision made in that gap refuses a run that was cancelled.
+    /// </para>
+    /// </remarks>
+    ValueTask<int> CloseByRunAsync(Guid runId, DateTimeOffset closedAt, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0);
+
+    /// <summary>
     /// Closes the requests that expired before <paramref name="olderThan"/> and are still
     /// in the <see cref="ApprovalStatus.Pending"/> state, marking them
     /// <see cref="ApprovalStatus.Expired"/>.

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -30,10 +29,12 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// <strong>The row of the run is read before it is closed, and written back whole.</strong>
-/// <c>IRunStore.CompleteRunAsync</c> replaces the event count, the usage and the cost with what the
+/// <c>IRunStore.CompleteRunAsync</c> replaces the usage and the cost with what the
 /// completion carries; a completion built from nothing would erase what the run recorded. The
 /// service carries them over, and closes only a run that is still
-/// <see cref="RunStatus.AwaitingInput"/>.
+/// <see cref="RunStatus.AwaitingInput"/>. The run is closed through <see cref="RunClosure"/>: it gets a terminal event,
+/// and every registered run event sink is told that it ended, whether it closed <see cref="RunStatus.Failed"/> or
+/// <see cref="RunStatus.Completed"/>.
 /// </para>
 /// <para>
 /// <strong>A run this service fails publishes <c>run.failed</c>, the event the runner publishes</strong>, from the same
@@ -66,8 +67,13 @@ internal sealed class WorkflowRequestExpirationService(
     TimeProvider? timeProvider = null,
     ILogger<WorkflowRequestExpirationService>? logger = null,
     IRunErrorClassifier? errorClassifier = null,
-    IWebhookPublisher? webhookPublisher = null) : BackgroundService, ISwitchedLoop
+    IWebhookPublisher? webhookPublisher = null,
+    RunClosure? closure = null) : BackgroundService, ISwitchedLoop
 {
+    // The container hands the closer that reaches the run event sinks; a service built by hand gets one that writes the
+    // store alone.
+    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, timeProvider, logger);
+
     /// <summary>How many scans try to close a run before the service gives up on it.</summary>
     private const int MaxCloseAttempts = 10;
 
@@ -304,21 +310,19 @@ internal sealed class WorkflowRequestExpirationService(
             // scan would find nothing to try again.
             if (error is not null)
             {
-                await CloseWaitingStepsAsync(tenantId, runId, rows, now, error, cancellationToken).ConfigureAwait(false);
+                await WorkflowWaitingSteps
+                    .CloseAsync(runStore, _closure, tenantId, runId, rows, status, error, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
-            await runStore.CompleteRunAsync(
-                new RunCompletion
+            await _closure.CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = runId,
-                    Status = status,
-                    CompletedAt = now,
-                    EventCount = run.EventCount,
-                    Usage = run.Usage,
-                    Cost = run.Cost,
-                    NonTokenCost = run.NonTokenCost,
-                    Error = error,
                     TenantId = tenantId,
+                    Status = status,
+                    Error = error,
+                    Row = run,
                 },
                 cancellationToken).ConfigureAwait(false);
 
@@ -340,98 +344,6 @@ internal sealed class WorkflowRequestExpirationService(
             return false;
         }
     }
-
-    /// <summary>
-    /// Closes the steps of an expired run whose tool approval nobody answered, with the error the run closes with.
-    /// </summary>
-    /// <remarks>
-    /// A step whose approval nobody answered would stay <see cref="RunStatus.AwaitingApproval"/> for good, though
-    /// the workflow that waited for it has failed. A step whose approval WAS answered is left as it is: the answer
-    /// continued on a new run, and an answered run stays in the state it closed with. A run can hold both - two
-    /// agents of a concurrent workflow ask at once and one of them is answered - so each step is matched to its
-    /// own request: the step's closing event names the tool call's request id, and the workflow's request id ends
-    /// with it. A step that cannot be matched is left alone, as it was before steps could wait.
-    /// <see cref="IRunStore.CompleteRunAsync"/> replaces the event count, the usage and the cost, so the row's own
-    /// values are written back.
-    /// </remarks>
-    private async ValueTask CloseWaitingStepsAsync(
-        string tenantId,
-        Guid runId,
-        IReadOnlyList<WorkflowRequestRecord> rows,
-        DateTimeOffset now,
-        RunError error,
-        CancellationToken cancellationToken)
-    {
-        var steps = await runStore
-            .QueryRunsAsync(
-                new RunQuery { ParentRunId = runId, Status = RunStatus.AwaitingApproval, Take = StepLimit },
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        var unanswered = rows.Where(static row => row.AnsweredAt is null).Select(static row => row.RequestId).ToList();
-
-        foreach (var step in steps)
-        {
-            if (!await WaitsOnAsync(step.Id, unanswered, cancellationToken).ConfigureAwait(false))
-            {
-                continue;
-            }
-
-            await runStore.CompleteRunAsync(
-                new RunCompletion
-                {
-                    RunId = step.Id,
-                    Status = RunStatus.Failed,
-                    CompletedAt = now,
-                    EventCount = step.EventCount,
-                    Usage = step.Usage,
-                    Cost = step.Cost,
-                    NonTokenCost = step.NonTokenCost,
-                    Error = error,
-                    TenantId = tenantId,
-                },
-                cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// Reports whether the step waits on one of the workflow requests nobody answered: the request id its closing
-    /// event names ends the workflow request's id.
-    /// </summary>
-    private async ValueTask<bool> WaitsOnAsync(Guid stepId, List<string> unansweredRequestIds, CancellationToken cancellationToken)
-    {
-        await foreach (var runEvent in runStore.ReadEventsAsync(stepId, 0, cancellationToken).ConfigureAwait(false))
-        {
-            if (runEvent.Type != RunEventType.RunAwaitingInput || runEvent.Payload is not { Length: > 0 } payload)
-            {
-                continue;
-            }
-
-            try
-            {
-                using var document = JsonDocument.Parse(payload);
-
-                foreach (var item in document.RootElement.EnumerateArray())
-                {
-                    if (item.TryGetProperty("requestId", out var id) &&
-                        id.GetString() is { Length: > 0 } toolRequestId &&
-                        unansweredRequestIds.Exists(unanswered => unanswered.EndsWith(":" + toolRequestId, StringComparison.Ordinal)))
-                    {
-                        return true;
-                    }
-                }
-            }
-            catch (Exception exception) when (exception is JsonException or InvalidOperationException)
-            {
-                // A closing event this service cannot read names no request: the step is left as it is.
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>The most steps of one run that are closed in a scan; a run holds a step for each agent of a pattern.</summary>
-    private const int StepLimit = 100;
 
     /// <summary>Publishes the event a run closed by this service owes its receiver.</summary>
     /// <remarks>

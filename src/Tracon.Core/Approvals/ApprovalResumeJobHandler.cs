@@ -58,9 +58,13 @@ internal sealed class ApprovalResumeJobHandler(
     IRunInputStore? inputStore = null,
     ParameterizedAgentFactory? parameterFactory = null,
     IOptionsMonitor<TraconApprovalOptions>? approvalOptionsMonitor = null,
-    IWebhookPublisher? webhookPublisher = null) : IJobHandler
+    IWebhookPublisher? webhookPublisher = null,
+    RunClosure? closure = null) : IJobHandler
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+
+    // The container hands the closer that reaches the sinks; a handler built by hand gets one that writes the store alone.
+    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, timeProvider, logger);
 
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
@@ -98,6 +102,17 @@ internal sealed class ApprovalResumeJobHandler(
                 .ConfigureAwait(false);
 
             throw;
+        }
+
+        // 🚨 A run that was cancelled while it waited for this approval is not resumed. The cancel closes the
+        // approval, so a decision that was made first (and queued this job) is the only one that gets here: the person
+        // asked for the work to stop, and an approved tool call must not run after that. The run this job opened is closed
+        // as cancelled, and the job is done.
+        if (source.Status == RunStatus.Canceled)
+        {
+            await CloseCancelledResumeAsync(newRunId, context.Job.TenantId, source.Id).ConfigureAwait(false);
+
+            return;
         }
 
         // Opened in THIS method's own body, before the session is read
@@ -333,6 +348,34 @@ internal sealed class ApprovalResumeJobHandler(
             : (found, answered);
     }
 
+    private async ValueTask CloseCancelledResumeAsync(Guid runId, string tenantId, Guid sourceRunId)
+    {
+        if (logger is not null && logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Run {RunId} resumes run {SourceRunId}, which was cancelled; the decision is not applied and the run is closed as cancelled.",
+                runId,
+                sourceRunId);
+        }
+
+        try
+        {
+            await _closure.CloseAsync(
+                new RunClosureRequest { RunId = runId, TenantId = tenantId, Status = RunStatus.Canceled },
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception storeException) when (OperationCancellation.IsFailure(storeException, CancellationToken.None))
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(
+                    storeException,
+                    "Could not change the resumed run to Canceled: {RunId}.",
+                    runId);
+            }
+        }
+    }
+
     private async ValueTask FailQueuedRunAsync(
         Guid runId,
         string tenantId,
@@ -348,14 +391,13 @@ internal sealed class ApprovalResumeJobHandler(
 
         try
         {
-            await runStore.CompleteRunAsync(
-                new RunCompletion
+            await _closure.CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = runId,
-                    Status = RunStatus.Failed,
-                    CompletedAt = _clock.GetUtcNow(),
-                    Error = ClosingRunError.From(exception, correlationId),
                     TenantId = tenantId,
+                    Status = RunStatus.Failed,
+                    Error = ClosingRunError.From(exception, correlationId),
                 },
                 cancellationToken).ConfigureAwait(false);
         }

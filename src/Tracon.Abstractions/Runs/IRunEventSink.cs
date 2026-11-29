@@ -45,6 +45,19 @@ namespace Tracon;
 /// from the store therefore must not expect to find the chunk it was just given.
 /// </para>
 /// <para>
+/// <strong>Every run that ends is told to the sink, however it ends.</strong> The runner writes the closing event of a run
+/// that finishes, fails or is cancelled in its own process. A run that something else closes gets the same closing event, to
+/// the sinks of the process that closed it: a workflow request that expired while the run waited, a tool approval that
+/// expired, a run cancelled while it waited in the queue or for a person (see <see cref="IRunCancellationService"/>), a
+/// queued run whose job the queue refused, an answer that lost the claim of a request to another one, a run that a restart
+/// interrupted, and a run whose process stopped answering and that run reconciliation closed. The closing event is
+/// <see cref="RunEventType.RunCompleted"/> or <see cref="RunEventType.RunFailed"/>: a cancelled run is
+/// <see cref="RunEventType.RunFailed"/> with the text <c>The run was canceled.</c>, as the runner writes it, and the run's
+/// own <see cref="RunStatus"/> says <see cref="RunStatus.Canceled"/>. A run that was never started (it was closed in the
+/// queue) has no <see cref="RunEventType.RunStarted"/> event: its closing event is the first event the sink sees for it.
+/// A sink that keeps a domain record in step with a run therefore needs no other signal for the end of a run.
+/// </para>
+/// <para>
 /// A sink must not append to the run whose event it is
 /// handling — directly through <c>TraconRunContext.Current</c> or by starting work
 /// inline that writes into that run, such as running an agent: the append would
@@ -55,7 +68,7 @@ namespace Tracon;
 /// </remarks>
 public interface IRunEventSink
 {
-    /// <summary>Called for every event a run writes, in sequence order.</summary>
+    /// <summary>Called for every event a run writes, in sequence order, and for the closing event of a run that something other than its runner closes.</summary>
     /// <param name="runEvent">The event, with its sequence number and timestamp already assigned.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The completion task.</returns>

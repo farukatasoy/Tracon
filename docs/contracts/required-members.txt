@@ -294,6 +294,7 @@ Tracon.RunAuthorizationResult.IsAllowed
 Tracon.RunCancellationRequest.RequestedAt
 Tracon.RunCancellationRequest.RunId
 Tracon.RunCancellationRequest.TenantId
+Tracon.RunCancellationResult.Outcome
 Tracon.RunCompletion.CompletedAt
 Tracon.RunCompletion.RunId
 Tracon.RunCompletion.Status

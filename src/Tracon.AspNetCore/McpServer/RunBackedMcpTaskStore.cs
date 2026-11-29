@@ -216,16 +216,13 @@ internal sealed class RunBackedMcpTaskStore : IMcpTaskStore
             // Never actually started: the SDK schedules the background
             // execution on the thread pool, and this can race ahead of it.
             // Nothing else will ever close this row, so this ties the same
-            // knot RunEndpoints.CancelRunAsync ties for a queued HTTP run.
-            var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
-
-            await runStore.CompleteRunAsync(
-                new RunCompletion
+            // knot the run cancellation service ties for a queued run.
+            await services.GetRequiredService<RunClosure>().CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = runId,
-                    Status = RunStatus.Canceled,
-                    CompletedAt = clock.GetUtcNow(),
                     TenantId = run.TenantId,
+                    Status = RunStatus.Canceled,
                 },
                 cancellationToken).ConfigureAwait(false);
 
@@ -269,15 +266,12 @@ internal sealed class RunBackedMcpTaskStore : IMcpTaskStore
             return;
         }
 
-        var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
-
-        await runStore.CompleteRunAsync(
-            new RunCompletion
+        await services.GetRequiredService<RunClosure>().CloseAsync(
+            new RunClosureRequest
             {
                 RunId = runId,
-                Status = terminalStatus,
-                CompletedAt = clock.GetUtcNow(),
                 TenantId = run.TenantId,
+                Status = terminalStatus,
             },
             cancellationToken).ConfigureAwait(false);
     }

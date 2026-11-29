@@ -1300,7 +1300,7 @@ internal static class WorkflowEndpoints
         return new WorkflowEventStream(
             runner.RespondStreamingAsync(decision.Request, cancellationToken),
             decision.RunId,
-            preOpened: runs,
+            preOpened: httpContext.RequestServices.GetRequiredService<RunClosure>(),
             tenants.TenantId);
     }
 
@@ -1482,12 +1482,12 @@ internal static class WorkflowEndpoints
     /// </remarks>
     /// <param name="events">The engine's events.</param>
     /// <param name="runId">The run the stream announces.</param>
-    /// <param name="preOpened">The run store the endpoint opened the row in; <see langword="null"/> when the engine opens it.</param>
+    /// <param name="preOpened">Closes the row the endpoint opened and tells the sinks; <see langword="null"/> when the engine opens it.</param>
     /// <param name="tenantId">The tenant of a pre-opened row.</param>
     private sealed class WorkflowEventStream(
         IAsyncEnumerable<RunEvent> events,
         Guid runId,
-        IRunStore? preOpened = null,
+        RunClosure? preOpened = null,
         string? tenantId = null) : IResult
     {
         public async Task ExecuteAsync(HttpContext httpContext)
@@ -1513,18 +1513,17 @@ internal static class WorkflowEndpoints
                     // answer comes again (WorkflowResponseGate).
                     try
                     {
-                        await preOpened.CompleteRunAsync(
-                            new RunCompletion
+                        await preOpened.CloseAsync(
+                            new RunClosureRequest
                             {
                                 RunId = runId,
+                                TenantId = tenantId,
                                 Status = unstarted is null ? RunStatus.Canceled : RunStatus.Failed,
-                                CompletedAt = DateTimeOffset.UtcNow,
                                 Error = unstarted ?? new RunError
                                 {
                                     Type = nameof(OperationCanceledException),
                                     Message = "The connection closed before the run started.",
                                 },
-                                TenantId = tenantId,
                             },
                             CancellationToken.None).ConfigureAwait(false);
                     }

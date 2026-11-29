@@ -1187,6 +1187,12 @@ internal abstract class SqlQueriesBase
     public string DecidePendingApproval { get; protected set; } = string.Empty;
 
     /// <summary>
+    /// Gets the query that closes the pending requests of one run without a decision, restricted to the tenant. The
+    /// <c>WHERE</c> targets only the rows that are still <c>Pending</c>: of this and a decision, exactly one changes a row.
+    /// </summary>
+    public string ClosePendingApprovalsByRun { get; protected set; } = string.Empty;
+
+    /// <summary>
     /// Gets the query that closes the expired requests that are still <c>Pending</c>
     /// as <c>Expired</c> and returns the closed rows (THE SAME pattern as
     /// <c>ClaimOrphanedRuns</c>). It carries NO tenant filter — it is a maintenance
@@ -1238,6 +1244,12 @@ internal abstract class SqlQueriesBase
     /// targets only open rows, so an expired (closed) row is not touched.
     /// </summary>
     public string MarkWorkflowRequestsAnswered { get; protected set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the query that closes every open row of one run, answered or not, restricted to the tenant. The <c>WHERE</c>
+    /// targets only open rows, so a closed row is not touched and a second call changes nothing.
+    /// </summary>
+    public string CloseWorkflowRequestsByRun { get; protected set; } = string.Empty;
 
     /// <summary>
     /// Gets the query that closes the open rows whose time limit has passed and returns the closed
@@ -2510,6 +2522,19 @@ internal abstract class SqlQueriesBase
                    last_response_run_id = @last_response_run_id
              WHERE tenant_id = @tenant_id AND session_id = @session_id AND request_id = @request_id
                AND status = @status_open;
+            """;
+
+        CloseWorkflowRequestsByRun = $"""
+            UPDATE {Table("workflow_requests")}
+               SET status = @status_closed, closed_at = @closed_at
+             WHERE tenant_id = @tenant_id AND run_id = @run_id AND status = @status_open;
+            """;
+
+        // The same guard as DecidePendingApproval: a request somebody decided first affects 0 rows here.
+        ClosePendingApprovalsByRun = $"""
+            UPDATE {Table("pending_approvals")}
+               SET status = @status_expired
+             WHERE run_id = @run_id AND tenant_id = @tenant_id AND status = @status_pending;
             """;
 
         // WHERE status = @status_pending: a second decision affects 0 rows,

@@ -117,6 +117,7 @@ internal sealed class InboundTriggerDispatcher
     private readonly IIdempotencyStore _idempotencyStore;
     private readonly IJobStore _jobStore;
     private readonly IRunStore _runStore;
+    private readonly RunClosure _closure;
     private readonly IOptionsMonitor<TraconInboundTriggerOptions> _options;
     private readonly TimeProvider _clock;
     private readonly IRunAttributionContext? _attributionContext;
@@ -129,6 +130,7 @@ internal sealed class InboundTriggerDispatcher
     /// <param name="idempotencyStore">The replay protection store.</param>
     /// <param name="jobStore">The queue the run is written to.</param>
     /// <param name="runStore">The store of the agent run's placeholder row.</param>
+    /// <param name="closure">Closes the placeholder row when the queue refuses the run's job.</param>
     /// <param name="options">The inbound trigger options.</param>
     /// <param name="timeProvider">The clock; the system clock when <see langword="null"/>.</param>
     /// <param name="attributionContext">
@@ -143,6 +145,7 @@ internal sealed class InboundTriggerDispatcher
         IIdempotencyStore idempotencyStore,
         IJobStore jobStore,
         IRunStore runStore,
+        RunClosure closure,
         IOptionsMonitor<TraconInboundTriggerOptions> options,
         TimeProvider? timeProvider = null,
         IRunAttributionContext? attributionContext = null,
@@ -154,6 +157,7 @@ internal sealed class InboundTriggerDispatcher
         ArgumentNullException.ThrowIfNull(idempotencyStore);
         ArgumentNullException.ThrowIfNull(jobStore);
         ArgumentNullException.ThrowIfNull(runStore);
+        ArgumentNullException.ThrowIfNull(closure);
         ArgumentNullException.ThrowIfNull(options);
 
         _triggerStore = triggerStore;
@@ -162,6 +166,7 @@ internal sealed class InboundTriggerDispatcher
         _idempotencyStore = idempotencyStore;
         _jobStore = jobStore;
         _runStore = runStore;
+        _closure = closure;
         _options = options;
         _clock = timeProvider ?? TimeProvider.System;
         _attributionContext = attributionContext;
@@ -331,7 +336,7 @@ internal sealed class InboundTriggerDispatcher
             // Queued would never be leased; the helper closes it.
             var job = await QueuedRunPlaceholder.EnqueueAsync(
                 _jobStore,
-                _runStore,
+                _closure,
                 new JobRecord
                 {
                     Id = runId,
@@ -345,7 +350,6 @@ internal sealed class InboundTriggerDispatcher
                 },
                 [],
                 _logger,
-                _clock,
                 cancellationToken).ConfigureAwait(false);
 
             return new InboundTriggerDispatchResult { RunId = runId, JobId = job.Id };

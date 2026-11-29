@@ -363,6 +363,8 @@ public sealed class ServiceRegistrationSnapshotTests
         "Tracon.ITraconStartupCheck | Singleton | Factory",
         "Tracon.ITraconStartupCheck | Singleton | Factory",
         "Tracon.RunRecordingServices | Singleton | Factory",
+        "Tracon.RunClosure | Singleton | Factory",
+        "Tracon.IRunCancellationService | Scoped | Factory",
         "Tracon.IAgentDecorator | Singleton | Factory",
         "Tracon.IAgentDecorator | Singleton | Tracon.OpenTelemetryAgentDecorator",
         "Tracon.IAgentDecorator | Singleton | Tracon.ToolApprovalAgentDecorator",

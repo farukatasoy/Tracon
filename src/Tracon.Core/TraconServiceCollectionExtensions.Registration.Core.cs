@@ -689,6 +689,30 @@ public static partial class TraconServiceCollectionExtensions
         // left null here switches its feature off while the build and the tests stay green.
         services.TryAddSingleton(static provider => RunRecordingServices.Create(provider));
 
+        // Closes a run from outside the runner that opened it (an expired request, a refused job, a cancel of a queued
+        // run, an orphan) and hands the closing event to every sink. Every such close goes through it.
+        services.TryAddSingleton(static provider => RunClosure.Create(provider));
+
+        // Cancels a run from host code and from POST /api/runs/{id}/cancel: queued, running here or elsewhere, or waiting
+        // for a person. Scoped: it reads the tenant of the call.
+        services.TryAddScoped<IRunCancellationService>(static provider => new RunCancellationService(
+            new RunCancellationStores(
+                provider.GetRequiredService<IRunStore>(),
+                provider.GetRequiredService<IJobStore>(),
+                provider.GetRequiredService<IPendingApprovalStore>(),
+                provider.GetRequiredService<IWorkflowResponseStore>(),
+                provider.GetService<IWorkflowRequestStore>()),
+            provider.GetRequiredService<IRunCancellationRegistry>(),
+            provider.GetRequiredService<IOptionsMonitor<RunReconciliationOptions>>(),
+            provider.GetRequiredService<ITenantContext>(),
+            provider.GetRequiredService<RunClosure>(),
+            new RunCancellationAudit(
+                provider.GetRequiredService<IAuditLog>(),
+                provider.GetRequiredService<IAuditActorResolver>(),
+                provider.GetRequiredService<TraconMetrics>()),
+            provider.GetRequiredService<ILoggerFactory>(),
+            provider.GetService<TimeProvider>()));
+
         // Wrappers. Application order is determined by Order:
         // run recording (0) → telemetry (10) → tool approval (20) → agent.
         //

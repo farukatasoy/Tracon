@@ -150,10 +150,9 @@ internal static class CatalogToolCallHandler
             // closed as Failed so it does not wait forever. A task poller on another
             // instance still sees the refusal below (McpTaskStatusMapping).
             await SessionlessApprovalRun.CloseAsFailedAsync(
-                services.GetService<IRunStore>(),
+                services.GetService<RunClosure>(),
                 runOptions.RunId!.Value,
                 services.GetRequiredService<ITenantContext>().TenantId,
-                DateTimeOffset.UtcNow,
                 services.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.McpServer"),
                 CancellationToken.None,
                 SessionlessApprovalRun.ExternalMessage).ConfigureAwait(false);

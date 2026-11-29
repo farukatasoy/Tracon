@@ -13,6 +13,8 @@ namespace Tracon.Testing.Contracts.Storage;
 /// </remarks>
 public abstract class PendingApprovalStoreContract : TenantIsolationContract<IPendingApprovalStore>
 {
+    private readonly HashSet<Guid> _preparedRuns = [];
+
     /// <summary>
     /// Opens a run row at the given id before an approval request is written.
     /// </summary>
@@ -210,13 +212,87 @@ public abstract class PendingApprovalStoreContract : TenantIsolationContract<IPe
         (await Store.ExpireAsync(Now, max: 2)).Count.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task Closing_a_run_closes_its_pending_requests_without_a_decision()
+    {
+        AmbientTenant.TenantId = "tenant-a";
+
+        var runId = Guid.NewGuid();
+        var first = await ApprovalOfRunAsync("tenant-a", "first", runId);
+        var second = await ApprovalOfRunAsync("tenant-a", "second", runId);
+        var other = await ApprovalAsync("tenant-a", "other-run");
+
+        await Store.CreateAsync(first);
+        await Store.CreateAsync(second);
+        await Store.CreateAsync(other);
+
+        (await Store.CloseByRunAsync(runId, Now)).ShouldBe(2);
+
+        foreach (var id in new[] { first.Id, second.Id })
+        {
+            var closed = (await Store.GetAsync(id)).ShouldNotBeNull();
+
+            closed.Status.ShouldBe(ApprovalStatus.Expired);
+            closed.DecidedBy.ShouldBeNull();
+            closed.DecidedAt.ShouldBeNull();
+        }
+
+        (await Store.ListPendingAsync()).ShouldHaveSingleItem().Id.ShouldBe(other.Id);
+
+        // A second call changes nothing, and a decision on a closed request is refused like one on any request that is not pending.
+        (await Store.CloseByRunAsync(runId, Now)).ShouldBe(0);
+        (await Store.DecideAsync(first.Id, approved: true, "operator@example", Now)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_request_decided_first_is_not_closed_with_its_run()
+    {
+        AmbientTenant.TenantId = "tenant-a";
+
+        var runId = Guid.NewGuid();
+        var decided = await ApprovalOfRunAsync("tenant-a", "decided", runId);
+        var waiting = await ApprovalOfRunAsync("tenant-a", "waiting", runId);
+
+        await Store.CreateAsync(decided);
+        await Store.CreateAsync(waiting);
+        (await Store.DecideAsync(decided.Id, approved: true, "operator@example", Now)).ShouldBeTrue();
+
+        (await Store.CloseByRunAsync(runId, Now)).ShouldBe(1);
+
+        (await Store.GetAsync(decided.Id))!.Status.ShouldBe(ApprovalStatus.Approved);
+        (await Store.GetAsync(waiting.Id))!.Status.ShouldBe(ApprovalStatus.Expired);
+    }
+
+    [Fact]
+    public async Task Closing_a_run_does_not_reach_the_requests_of_another_tenant()
+    {
+        var runId = Guid.NewGuid();
+        var approval = await ApprovalOfRunAsync("tenant-a", "tenant-a-request", runId);
+
+        await Store.CreateAsync(approval);
+
+        AmbientTenant.TenantId = "tenant-b";
+
+        (await Store.CloseByRunAsync(runId, Now)).ShouldBe(0);
+
+        AmbientTenant.TenantId = "tenant-a";
+
+        (await Store.GetAsync(approval.Id))!.Status.ShouldBe(ApprovalStatus.Pending);
+    }
+
     private static DateTimeOffset Now => new(2026, 8, 9, 12, 0, 0, TimeSpan.Zero);
 
     private async ValueTask<PendingApproval> ApprovalAsync(string tenantId, string name)
-    {
-        var runId = Guid.NewGuid();
+        => await ApprovalOfRunAsync(tenantId, name, Guid.NewGuid());
 
-        await PrepareRunAsync(runId, tenantId);
+    private async ValueTask<PendingApproval> ApprovalOfRunAsync(string tenantId, string name, Guid runId)
+    {
+        // A run row is opened once however many requests name it.
+        if (!_preparedRuns.Contains(runId))
+        {
+            await PrepareRunAsync(runId, tenantId);
+            _preparedRuns.Add(runId);
+        }
 
         return new PendingApproval
         {

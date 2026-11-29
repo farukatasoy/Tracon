@@ -708,11 +708,15 @@ internal sealed class JobWorkerBackgroundService(
 
             await using (scope.ConfigureAwait(false))
             {
-                // A host without a run store (a unit test of the worker) has no row to close.
-                if (scope.ServiceProvider.GetService<IRunStore>() is { } runStore)
+                // A host without a run store (a unit test of the worker) has no row to close. The container registers the
+                // closer that reaches the sinks; a host that registered only a run store gets one that writes the store alone.
+                var closure = scope.ServiceProvider.GetService<RunClosure>()
+                    ?? (scope.ServiceProvider.GetService<IRunStore>() is { } runStore ? RunClosure.For(runStore, _clock, logger) : null);
+
+                if (closure is not null)
                 {
                     await QueuedRunPlaceholder
-                        .CloseWhenJobFailsWithoutRunningAsync(runStore, job, code, correlationId, logger, _clock)
+                        .CloseWhenJobFailsWithoutRunningAsync(closure, job, code, correlationId, logger)
                         .ConfigureAwait(false);
                 }
             }

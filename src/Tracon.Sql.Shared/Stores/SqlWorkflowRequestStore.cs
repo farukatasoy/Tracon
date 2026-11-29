@@ -142,6 +142,26 @@ internal sealed class SqlWorkflowRequestStore : IWorkflowRequestStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<int> CloseByRunAsync(
+        Guid runId,
+        DateTimeOffset closedAt,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ExecuteStatementAsync(
+            _sql.CloseWorkflowRequestsByRun,
+            command =>
+            {
+                DbHelpers.AddTenant(command, _tenantContext.TenantId);
+                DbHelpers.Add(command, "run_id", runId);
+                Dialect.AddTimestamp(command, "closed_at", closedAt);
+                DbHelpers.Add(command, "status_open", (short)WorkflowRequestStatus.Open);
+                DbHelpers.Add(command, "status_closed", (short)WorkflowRequestStatus.Closed);
+            },
+            DbHelpers.ExecuteAsync,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     [TenantAgnostic(
         "Maintenance work: the expiry closes the overdue requests of EVERY tenant in one pass, so the statement carries no tenant_id by design. The interface documents the same thing (the same rationale as IPendingApprovalStore.ExpireAsync).")]
     public async ValueTask<IReadOnlyList<WorkflowRequestRecord>> ExpireAsync(

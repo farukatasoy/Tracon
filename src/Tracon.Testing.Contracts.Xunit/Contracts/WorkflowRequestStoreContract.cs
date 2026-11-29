@@ -491,6 +491,68 @@ public abstract class WorkflowRequestStoreContract : TenantIsolationContract<IWo
     }
 
     [Fact]
+    public async Task Closing_a_run_closes_every_open_row_of_it_answered_or_not_and_no_other_run()
+    {
+        var closing = await RunAsync(TenantA, "session-1");
+        var other = await RunAsync(TenantA, "session-2");
+
+        await Store.AddAsync(
+        [
+            Row(TenantA, closing, "session-1", "answered", Now),
+            Row(TenantA, closing, "session-1", "unanswered", Now),
+            Row(TenantA, other, "session-2", "other", Now),
+        ]);
+
+        AmbientTenant.TenantId = TenantA;
+
+        await Store.MarkAnsweredAsync("session-1", "answered", Guid.NewGuid(), Now);
+
+        (await Store.CloseByRunAsync(closing, Now.AddMinutes(5))).ShouldBe(2);
+
+        var rows = await Store.ListByRunAsync(closing);
+
+        rows.ShouldAllBe(static row => row.Status == WorkflowRequestStatus.Closed);
+        rows.ShouldAllBe(row => row.ClosedAt == Now.AddMinutes(5));
+        rows.Single(static row => string.Equals(row.RequestId, "answered", StringComparison.Ordinal)).AnsweredAt.ShouldNotBeNull();
+        rows.Single(static row => string.Equals(row.RequestId, "unanswered", StringComparison.Ordinal)).AnsweredAt.ShouldBeNull();
+
+        // The run that was not closed still waits, and the closed run's requests leave the list.
+        (await Store.ListByRunAsync(other)).ShouldHaveSingleItem().Status.ShouldBe(WorkflowRequestStatus.Open);
+        (await Store.ListAsync(new WorkflowRequestQuery { State = WorkflowRequestState.All })).ShouldHaveSingleItem().RunId.ShouldBe(other);
+    }
+
+    [Fact]
+    public async Task Closing_a_run_twice_changes_nothing_the_second_time_and_expiry_does_not_find_the_rows_again()
+    {
+        var runId = await RunAsync(TenantA, "session-1");
+
+        await Store.AddAsync([Row(TenantA, runId, "session-1", "request-1", Now) with { ExpiresAt = Now.AddHours(1) }]);
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.CloseByRunAsync(runId, Now)).ShouldBe(1);
+        (await Store.CloseByRunAsync(runId, Now.AddMinutes(1))).ShouldBe(0);
+        (await Store.ListByRunAsync(runId)).ShouldHaveSingleItem().ClosedAt.ShouldBe(Now);
+        (await Store.ExpireAsync(Now.AddHours(2), max: 100)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Another_tenant_cannot_close_the_rows_of_a_run()
+    {
+        var runId = await RunAsync(TenantA, "session-1");
+
+        await Store.AddAsync([Row(TenantA, runId, "session-1", "request-1", Now)]);
+
+        AmbientTenant.TenantId = TenantB;
+
+        (await Store.CloseByRunAsync(runId, Now)).ShouldBe(0);
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.ListByRunAsync(runId)).ShouldHaveSingleItem().Status.ShouldBe(WorkflowRequestStatus.Open);
+    }
+
+    [Fact]
     public async Task A_logical_request_stays_listed_while_an_older_run_of_it_closes()
     {
         var older = await RunAsync(TenantA, "session-1");

@@ -96,6 +96,33 @@ internal sealed class InMemoryPendingApprovalStore : IPendingApprovalStore
     }
 
     /// <inheritdoc />
+    public ValueTask<int> CloseByRunAsync(Guid runId, DateTimeOffset closedAt, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var tenantId = _tenantContext.TenantId;
+        var closed = 0;
+
+        foreach (var approval in _approvals.Values)
+        {
+            if (approval.RunId != runId ||
+                approval.Status != ApprovalStatus.Pending ||
+                !string.Equals(approval.TenantId, tenantId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            // The replace is conditional on the row as read: a decision that landed in between wins, and the row is skipped.
+            if (_approvals.TryUpdate(approval.Id, approval with { Status = ApprovalStatus.Expired }, approval))
+            {
+                closed++;
+            }
+        }
+
+        return ValueTask.FromResult(closed);
+    }
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyList<PendingApproval>> ExpireAsync(
         DateTimeOffset olderThan,
         int max,

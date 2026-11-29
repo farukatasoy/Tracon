@@ -138,6 +138,10 @@ public sealed class RunEventWriter
     // made counts as not sent, and only then can the closing write be left out: there is no row to close.
     private volatile bool _rowSent;
 
+    // The failure the closing write ended with, kept so that a caller that must tell a closed row from an open one
+    // (a run closed from outside the runner) can read it: the writer swallows the failure like every other store error.
+    private Exception? _closingFailure;
+
     // Backs IsDisabled. An int rather than a bool so that the transition can be
     // claimed exactly once: two writes racing into the same failure must log
     // twice (they are two different diagnostics) but count once, because the
@@ -221,6 +225,12 @@ public sealed class RunEventWriter
     /// <summary>Gets the number of events written.</summary>
     public long EventCount => Interlocked.Read(ref _sequence);
 
+    /// <summary>
+    /// Gets the failure the closing write of <see cref="CompleteAsync"/> gave up on; <see langword="null"/> when the row
+    /// was closed or the write was not tried.
+    /// </summary>
+    internal Exception? ClosingFailure => Volatile.Read(ref _closingFailure);
+
     /// <summary>Opens the run record and writes the first event.</summary>
     /// <param name="info">The start information.</param>
     /// <param name="query">
@@ -289,6 +299,54 @@ public sealed class RunEventWriter
         }
 
         await AppendAsync(new RunEventDraft(RunEventType.RunStarted) { Text = query }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Takes over the numbering of a run whose row some other party opened, so that the writer can close it with
+    /// <see cref="CompleteAsync"/> like the runner does.
+    /// </summary>
+    /// <param name="tenantId">The tenant of the run.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The completion task.</returns>
+    /// <remarks>
+    /// The row was sent, so the closing write is made. The next sequence number is read from the store by the run id alone:
+    /// the question names no tenant, so a background service that has no ambient tenant reads another tenant's run right.
+    /// A store that cannot answer fails the call, and the run is left as it was.
+    /// </remarks>
+    internal async ValueTask AdoptAsync(string? tenantId, CancellationToken cancellationToken = default)
+    {
+        TenantId = tenantId;
+        _rowSent = true;
+
+        var last = await _store.GetLastEventSequenceAsync(RunId, cancellationToken).ConfigureAwait(false);
+
+        _sequence = last is { } written ? written + 1 : 0;
+    }
+
+    /// <summary>
+    /// Hands an event the store wrote itself to the sinks.
+    /// </summary>
+    /// <param name="runEvent">The event, as the store holds it.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The completion task.</returns>
+    /// <remarks>
+    /// For the closing event of an orphaned run: the store writes it in the statement that closes the row, and no writer
+    /// numbered it. Taken under the same gate as every other event of the run, so the sinks see it in order.
+    /// </remarks>
+    internal async ValueTask AnnounceAsync(RunEvent runEvent, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(runEvent);
+
+        await _appendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            await DispatchToSinksAsync(runEvent, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _appendGate.Release();
+        }
     }
 
     /// <summary>
@@ -1187,6 +1245,7 @@ public sealed class RunEventWriter
                     // again gets the same answer. The budget running out is a failure like any other.
                     if (attempt == CompletionAttempts || ex is TraconException)
                     {
+                        Volatile.Write(ref _closingFailure, ex);
                         Disable(ex, RunRecordingStages.Completion);
 
                         return;

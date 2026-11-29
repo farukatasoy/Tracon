@@ -112,6 +112,32 @@ public interface IWorkflowRequestStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Closes every open row of one run, answered or not, because the run no longer waits for them: it was cancelled.
+    /// </summary>
+    /// <param name="runId">The run.</param>
+    /// <param name="closedAt">When the rows are closed (UTC).</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many rows were closed.</returns>
+    /// <remarks>
+    /// <para>
+    /// The rows of the caller's tenant only, as <see cref="ListByRunAsync"/> reads them. A row that is already closed is
+    /// not touched, so calling this twice is harmless and the second call returns <c>0</c>. The run itself is not changed:
+    /// the caller closes it.
+    /// </para>
+    /// <para>
+    /// A closed row leaves the tenant-wide list and is never found by <see cref="ExpireAsync"/> again, which is the point:
+    /// a run that was cancelled does not wait on its requests any more, and a list that kept them open would offer the
+    /// answer to a run that is over.
+    /// </para>
+    /// <para>
+    /// The default closes nothing. A store written before this member leaves the rows open until they expire, which closes
+    /// nothing either: the run's own status already says that it no longer waits.
+    /// </para>
+    /// </remarks>
+    ValueTask<int> CloseByRunAsync(Guid runId, DateTimeOffset closedAt, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0);
+
+    /// <summary>
     /// Closes the open rows whose <see cref="WorkflowRequestRecord.ExpiresAt"/> has passed and
     /// returns them.
     /// </summary>

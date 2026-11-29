@@ -20,8 +20,9 @@ namespace Tracon;
 /// <see cref="RunStatus.Failed"/>. Otherwise, a client could see
 /// <see cref="RunStatus.AwaitingApproval"/> forever through <c>GET /api/runs/{id}</c>.
 /// <c>IRunStore.CompleteRunAsync</c> does not check the previous status and replaces the
-/// usage, cost and event count the row holds, so the service reads the run first, closes it only
-/// while it is still <see cref="RunStatus.AwaitingApproval"/>, and writes those values back.
+/// usage and cost the row holds, so the service reads the run first, closes it only
+/// while it is still <see cref="RunStatus.AwaitingApproval"/>, and writes those values back. The run is closed
+/// through <see cref="RunClosure"/>, so it gets a terminal event and every registered run event sink is told that it ended.
 /// </para>
 /// </remarks>
 internal sealed class ApprovalExpirationService(
@@ -32,9 +33,13 @@ internal sealed class ApprovalExpirationService(
     IOptionsMonitor<SingletonExecutionOptions> singletonOptionsMonitor,
     SchemaReadyGate schemaReadyGate,
     TimeProvider? timeProvider = null,
-    ILogger<ApprovalExpirationService>? logger = null) : BackgroundService, ISwitchedLoop
+    ILogger<ApprovalExpirationService>? logger = null,
+    RunClosure? closure = null) : BackgroundService, ISwitchedLoop
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+
+    // The container hands the closer that reaches the sinks; a service built by hand gets one that writes the store alone.
+    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, timeProvider, logger);
     private readonly TickOptions<TraconApprovalOptions> _tickOptions = new(optionsMonitor, logger, "approval expiration scan");
 
     /// <summary>Reads, from the application services, whether this loop runs.</summary>
@@ -104,7 +109,7 @@ internal sealed class ApprovalExpirationService(
 
             foreach (var approval in expired)
             {
-                await FailRunAsync(approval, now, stoppingToken).ConfigureAwait(false);
+                await FailRunAsync(approval, stoppingToken).ConfigureAwait(false);
             }
 
             if (expired.Count > 0 && logger is not null && logger.IsEnabled(LogLevel.Warning))
@@ -122,7 +127,7 @@ internal sealed class ApprovalExpirationService(
         }
     }
 
-    private async ValueTask FailRunAsync(PendingApproval approval, DateTimeOffset now, CancellationToken cancellationToken)
+    private async ValueTask FailRunAsync(PendingApproval approval, CancellationToken cancellationToken)
     {
         try
         {
@@ -138,26 +143,22 @@ internal sealed class ApprovalExpirationService(
                 return;
             }
 
-            // 🚨 CompleteRunAsync REPLACES the event count, the usage and the cost with what the
-            // completion carries. Built from nothing, the completion erased what the run spent
-            // before it paused for this approval; the values go back as the row holds them.
-            await runStore.CompleteRunAsync(
-                new RunCompletion
+            // 🚨 CompleteRunAsync REPLACES the usage and the cost with what the completion carries.
+            // Built from nothing, the completion erased what the run spent before it paused for this
+            // approval; the closer writes them back from the row it is given.
+            await _closure.CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = approval.RunId,
+                    TenantId = approval.TenantId,
                     Status = RunStatus.Failed,
-                    CompletedAt = now,
-                    EventCount = run.EventCount,
-                    Usage = run.Usage,
-                    Cost = run.Cost,
-                    NonTokenCost = run.NonTokenCost,
+                    Row = run,
                     Error = new RunError
                     {
                         Type = TraconErrorTypes.ApprovalExpired,
                         Message = $"The approval request for tool '{approval.ToolName}' expired at " +
                                   $"{approval.ExpiresAt:O}.",
                     },
-                    TenantId = approval.TenantId,
                 },
                 cancellationToken).ConfigureAwait(false);
         }

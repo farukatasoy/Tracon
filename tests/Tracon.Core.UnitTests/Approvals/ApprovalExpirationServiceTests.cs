@@ -34,8 +34,10 @@ public sealed class ApprovalExpirationServiceTests
         run.Error.ShouldNotBeNull().Type.ShouldBe("ApprovalExpired");
         run.CompletedAt.ShouldBe(Now);
 
-        // What the run spent before it paused is still its own.
-        run.EventCount.ShouldBe(42);
+        // What the run spent before it paused is still its own, and the close is the run's last event: its two events
+        // (the start, the pause) and the closing one.
+        run.EventCount.ShouldBe(3);
+        (await world.Runs.GetLastEventSequenceAsync(runId)).ShouldBe(2);
         run.Usage.ShouldNotBeNull().TotalTokens.ShouldBe(300);
         run.Cost.ShouldNotBeNull().InputCost.ShouldBe(0.5m);
     }
@@ -95,12 +97,13 @@ public sealed class ApprovalExpirationServiceTests
                 StartedAt = Now.AddMinutes(-30),
                 TenantId = "acme",
             });
+            await world.WriteEventsAsync(runId, "acme");
             await world.Runs.CompleteRunAsync(new RunCompletion
             {
                 RunId = runId,
                 Status = RunStatus.AwaitingApproval,
                 CompletedAt = Now.AddMinutes(-29),
-                EventCount = 42,
+                EventCount = 2,
                 Usage = new RunUsage { InputTokens = 200, OutputTokens = 100, TotalTokens = 300 },
                 TenantId = "acme",
             });
@@ -131,9 +134,11 @@ public sealed class ApprovalExpirationServiceTests
 
             run.Status.ShouldBe(RunStatus.Failed);
             run.Error.ShouldNotBeNull().Type.ShouldBe("ApprovalExpired");
-            run.EventCount.ShouldBe(42);
+            run.EventCount.ShouldBe(3);
             run.Usage.ShouldNotBeNull().TotalTokens.ShouldBe(300);
         }
+
+        (await world.Runs.GetLastEventSequenceAsync(runId)).ShouldBe(2);
     }
 
     private sealed class World
@@ -181,18 +186,40 @@ public sealed class ApprovalExpirationServiceTests
                 StartedAt = Now.AddMinutes(-30),
                 TenantId = "default",
             });
+            await WriteEventsAsync(runId, "default");
             await Runs.CompleteRunAsync(new RunCompletion
             {
                 RunId = runId,
                 Status = RunStatus.AwaitingApproval,
                 CompletedAt = Now.AddMinutes(-29),
-                EventCount = 42,
+                EventCount = 2,
                 Usage = new RunUsage { InputTokens = 200, OutputTokens = 100, TotalTokens = 300 },
                 Cost = new RunCost { InputCost = 0.5m, OutputCost = 0.25m, Currency = "USD", Source = PricingSource.Catalog },
                 TenantId = "default",
             });
 
             return runId;
+        }
+
+        /// <summary>The two events a run that paused for an approval wrote: its start and its pause.</summary>
+        public async Task WriteEventsAsync(Guid runId, string tenantId)
+        {
+            await Runs.AppendEventAsync(new RunEvent
+            {
+                RunId = runId,
+                Sequence = 0,
+                Type = RunEventType.RunStarted,
+                Timestamp = Now.AddMinutes(-30),
+                TenantId = tenantId,
+            });
+            await Runs.AppendEventAsync(new RunEvent
+            {
+                RunId = runId,
+                Sequence = 1,
+                Type = RunEventType.RunAwaitingInput,
+                Timestamp = Now.AddMinutes(-29),
+                TenantId = tenantId,
+            });
         }
 
         public async Task AskAsync(Guid runId, DateTimeOffset expiresAt)

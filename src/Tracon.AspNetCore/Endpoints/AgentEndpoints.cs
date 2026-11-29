@@ -931,7 +931,7 @@ internal static class AgentEndpoints
         // A queue that refuses the job closes the placeholder row above.
         var job = await QueuedRunPlaceholder.EnqueueAsync(
             jobStore,
-            runStore,
+            httpContext.RequestServices.GetRequiredService<RunClosure>(),
             new JobRecord
             {
                 Id = runId,
@@ -956,7 +956,6 @@ internal static class AgentEndpoints
             },
             [],
             httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.AgentEndpoints"),
-            httpContext.RequestServices.GetService<TimeProvider>(),
             cancellationToken).ConfigureAwait(false);
 
         // 🚨 RFC 7240 treats the preference as *advisory*; the server may ignore
@@ -1238,10 +1237,9 @@ internal static class AgentEndpoints
         /// <remarks>Not the request's token: a caller that went away must not leave the run waiting forever.</remarks>
         private ValueTask CloseUnanswerableRunAsync(HttpContext httpContext)
             => SessionlessApprovalRun.CloseAsFailedAsync(
-                httpContext.RequestServices.GetService<IRunStore>(),
+                httpContext.RequestServices.GetService<RunClosure>(),
                 turn.RunId,
                 httpContext.RequestServices.GetRequiredService<ITenantContext>().TenantId,
-                (httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow(),
                 httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.AgentEndpoints"),
                 CancellationToken.None);
 

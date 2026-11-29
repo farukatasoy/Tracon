@@ -215,6 +215,7 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<IIdempotencyStore>(),
             provider.GetRequiredService<IJobStore>(),
             provider.GetRequiredService<IRunStore>(),
+            provider.GetRequiredService<RunClosure>(),
             provider.GetRequiredService<IOptionsMonitor<TraconInboundTriggerOptions>>(),
             provider.GetService<TimeProvider>(),
             provider.GetService<IRunAttributionContext>(),
@@ -276,6 +277,7 @@ public static partial class TraconServiceCollectionExtensions
         services.TryAddScoped<WorkflowRunJobWriter>(static provider => new WorkflowRunJobWriter(
             provider.GetRequiredService<IJobStore>(),
             provider.GetRequiredService<IRunStore>(),
+            provider.GetRequiredService<RunClosure>(),
             provider.GetRequiredService<IOptionsMonitor<TraconAsyncRunOptions>>(),
             provider.GetService<IWorkflowRecoveryPolicy>(),
             provider.GetRequiredService<ITraconDrainState>(),
@@ -305,6 +307,7 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<ITenantContext>(),
             provider.GetRequiredService<WorkflowContinuationChecks>(),
             provider.GetRequiredService<WorkflowRunJobWriter>(),
+            provider.GetRequiredService<RunClosure>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
             provider.GetService<TimeProvider>()));
         services.TryAddScoped<IWorkflowRunQueue>(static provider => new WorkflowRunQueue(
@@ -614,5 +617,6 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetService<IOptionsMonitor<TraconSchedulingOptions>>(),
             provider.GetService<TimeProvider>(),
             provider.GetService<Microsoft.Extensions.Logging.ILogger<WorkflowRecovery>>(),
-            provider.GetService<InterruptedRunQuotaWriter>());
+            provider.GetService<InterruptedRunQuotaWriter>(),
+            provider.GetRequiredService<RunClosure>());
 }

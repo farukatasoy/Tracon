@@ -43,8 +43,9 @@ namespace Tracon;
 /// <see cref="IWorkflowResponseStore"/> decides which of two concurrent answers starts the run.
 /// An answer that loses the claim closes the run it opened as <see cref="RunStatus.Canceled"/>
 /// with the error type <see cref="AlreadyAnsweredErrorType"/>; its audit entry names that run.
-/// The close is a plain row update: no webhook, metric or run event sink fires for it, because
-/// those fire from the engine's run writer, which never started. In
+/// The close goes through <see cref="RunClosure"/>: the run gets its terminal event and every
+/// registered run event sink is told, though no webhook or metric fires for it, because those fire from the engine's run
+/// writer, which never started. In
 /// <see cref="WorkflowResponseMode.Branch"/> the record is the link from the source run to its
 /// answers. A record that cannot be written refuses the answer in both modes, and the run opened
 /// for it is closed as <see cref="RunStatus.Failed"/>.
@@ -64,6 +65,7 @@ internal sealed class WorkflowResponseGate(
     ITenantContext tenants,
     WorkflowContinuationChecks checks,
     WorkflowRunJobWriter jobWriter,
+    RunClosure closure,
     ILoggerFactory loggers,
     TimeProvider? timeProvider = null)
 {
@@ -257,6 +259,9 @@ internal sealed class WorkflowResponseGate(
             return new WorkflowAnswerDecision(Follows: true, decision.RunId, decision.FollowRunId, source, respondRequest with { NewRunId = decision.RunId });
         }
 
+        // The run this answer answers may have been cancelled while the answer was recorded.
+        await RefuseWhenCancelledAsync(input, answer, decision.RunId, queuedJob: false).ConfigureAwait(false);
+
         // The answer was accepted and its audit row written: only now is the approval saved as a rule. A
         // repeat that follows, and a conflicting answer, returned above and save nothing.
         if (toolApproval is { Approved: true, Remember: true } remembered)
@@ -288,9 +293,63 @@ internal sealed class WorkflowResponseGate(
                 (input.UserId, input.Labels ?? source.Labels),
                 input.MaxDuration,
                 CancellationToken.None).ConfigureAwait(false);
+
+            // The job exists now, so a cancel that came between the check above and the job reaches it.
+            await RefuseWhenCancelledAsync(input, answer, decision.RunId, queuedJob: true).ConfigureAwait(false);
         }
 
         return new WorkflowAnswerDecision(Follows: false, decision.RunId, decision.RunId, source, respondRequest with { NewRunId = decision.RunId });
+    }
+
+    /// <summary>
+    /// Refuses an answer whose run was cancelled after the answer was recorded, and closes the run the answer opened.
+    /// </summary>
+    /// <param name="input">The answer.</param>
+    /// <param name="answer">The answer as the gate judged it.</param>
+    /// <param name="runId">The run the answer started.</param>
+    /// <param name="queuedJob">Whether the answer's job is written, so it is cancelled with the run.</param>
+    /// <exception cref="TraconWorkflowQueueException">The run is no longer waiting; the answer started nothing.</exception>
+    /// <remarks>
+    /// <para>
+    /// The check at the top of <see cref="DecideAsync"/> reads the run before the answer is recorded, so a cancel that
+    /// closes the run afterwards is not seen by it. The cancel of a waiting run reads the answers it was given AFTER it
+    /// closed the run (<see cref="RunCancellationService"/>), and this reads the run AFTER the answer was recorded: of
+    /// the two, whichever comes second sees the other. A cancel that sees the answer cancels the run the answer started; an
+    /// answer that sees the cancel closes its own run. Both can see each other, and the run is then closed once by the one
+    /// that is first and left alone by the other, which finds it ended.
+    /// </para>
+    /// <para>
+    /// Read on <see cref="CancellationToken.None"/>, like every write after the run row is open: an answer whose caller went
+    /// away must not leave a run behind that nobody asked for.
+    /// </para>
+    /// </remarks>
+    private async ValueTask RefuseWhenCancelledAsync(WorkflowAnswerInput input, Answer answer, Guid runId, bool queuedJob)
+    {
+        var source = await _runs.GetRunAsync(input.RunId, CancellationToken.None).ConfigureAwait(false);
+
+        if (source is null or { Status: RunStatus.AwaitingInput })
+        {
+            return;
+        }
+
+        if (queuedJob)
+        {
+            await _jobs.CancelAsync(answer.TenantId, runId, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        await CloseAsync(
+            answer,
+            runId,
+            RunStatus.Canceled,
+            new RunError
+            {
+                Type = nameof(OperationCanceledException),
+                Message = $"Run '{input.RunId}' was cancelled while the answer to request '{input.RequestId}' was recorded, so this run never started.",
+            }).ConfigureAwait(false);
+
+        throw Invalid(
+            $"Run '{input.RunId}' is not awaiting human input (status: {source.Status}). Only a run in " +
+            "'AwaitingInput' status can be responded to.");
     }
 
     /// <summary>Describes a queued answer as the job's payload carries it.</summary>
@@ -670,18 +729,17 @@ internal sealed class WorkflowResponseGate(
     {
         try
         {
-            await _runs.CompleteRunAsync(
-                new RunCompletion
+            await closure.CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = run.Id,
+                    TenantId = tenantId,
                     Status = RunStatus.Failed,
-                    CompletedAt = Now(),
                     Error = new RunError
                     {
                         Type = nameof(InvalidOperationException),
                         Message = "The job of this answer ended, but the run it was queued for was never closed.",
                     },
-                    TenantId = tenantId,
                 },
                 CancellationToken.None).ConfigureAwait(false);
         }
@@ -809,14 +867,13 @@ internal sealed class WorkflowResponseGate(
     {
         try
         {
-            await _runs.CompleteRunAsync(
-                new RunCompletion
+            await closure.CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = runId,
-                    Status = status,
-                    CompletedAt = Now(),
-                    Error = error,
                     TenantId = answer.TenantId,
+                    Status = status,
+                    Error = error,
                 },
                 CancellationToken.None).ConfigureAwait(false);
         }

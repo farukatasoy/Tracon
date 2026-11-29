@@ -79,9 +79,13 @@ internal sealed class AgentRunJobHandler(
     IWebhookPublisher? webhookPublisher = null,
     TimeProvider? timeProvider = null,
     ILogger<AgentRunJobHandler>? logger = null,
-    ParameterizedAgentFactory? parameterFactory = null) : IJobHandler
+    ParameterizedAgentFactory? parameterFactory = null,
+    RunClosure? closure = null) : IJobHandler
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+
+    // The container hands the closer that reaches the sinks; a handler built by hand gets one that writes the store alone.
+    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, timeProvider, logger);
 
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
@@ -240,16 +244,15 @@ internal sealed class AgentRunJobHandler(
 
         try
         {
-            await runStore.CompleteRunAsync(
-                new RunCompletion
+            await _closure.CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = runId,
-                    Status = RunStatus.Failed,
-                    CompletedAt = _clock.GetUtcNow(),
-                    Error = ClosingRunError.From(exception, correlationId),
 
                     // The job's own tenant; the party that enqueued it wrote it.
                     TenantId = tenantId,
+                    Status = RunStatus.Failed,
+                    Error = ClosingRunError.From(exception, correlationId),
                 },
                 cancellationToken).ConfigureAwait(false);
         }

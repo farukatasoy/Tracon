@@ -46,9 +46,13 @@ internal sealed class RunReconciliationService(
     IAgentDefinitionStore? definitions = null,
     IRunInputStore? inputs = null,
     ParameterizedAgentFactory? parameterFactory = null,
-    InterruptedRunQuotaWriter? quotaShare = null) : BackgroundService, ISwitchedLoop
+    InterruptedRunQuotaWriter? quotaShare = null,
+    RunClosure? closure = null) : BackgroundService, ISwitchedLoop
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+
+    // The container hands the closer that reaches the sinks; a service built by hand gets one that writes the store alone.
+    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, timeProvider, logger);
     private readonly TickOptions<RunReconciliationOptions> _tickOptions = new(optionsMonitor, logger, "run reconciliation scan");
     private readonly TickOptions<TraconRunContinuationOptions> _continuationOptions = new(continuationOptionsMonitor, logger, "run reconciliation scan (continuation)");
 
@@ -141,6 +145,10 @@ internal sealed class RunReconciliationService(
             // from one run's continuation must not decide the fate of the runs claimed after it.
             foreach (var record in claimed)
             {
+                // The store wrote the closing event in the statement that closed the row, so no writer handed it to the
+                // sinks: a sink that saw this run start hears that it ended.
+                await AnnounceClosedAsync(record, stoppingToken).ConfigureAwait(false);
+
                 // A root run the claim closed never wrote its share to the quota counter: its process stopped before it ended.
                 // Written here, after the row is closed and before the decision about its continuation, which may return early.
                 await RecordQuotaShareAsync(record, stoppingToken).ConfigureAwait(false);
@@ -165,6 +173,24 @@ internal sealed class RunReconciliationService(
             if (logger is not null && logger.IsEnabled(LogLevel.Warning))
             {
                 logger.LogWarning(exception, "Orphaned run reconciliation pass failed.");
+            }
+        }
+    }
+
+    /// <summary>Tells the sinks that a claimed run ended; a failure is logged and the pass goes on.</summary>
+    /// <param name="record">The run the claim closed.</param>
+    /// <param name="stoppingToken">The token of the pass.</param>
+    private async ValueTask AnnounceClosedAsync(RunRecord record, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await _closure.AnnounceClosedAsync(record, stoppingToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(exception, "Could not tell the run event sinks that orphaned run {RunId} ended.", record.Id);
             }
         }
     }
@@ -487,14 +513,13 @@ internal sealed class RunReconciliationService(
 
             try
             {
-                await runStore.CompleteRunAsync(
-                    new RunCompletion
+                await _closure.CloseAsync(
+                    new RunClosureRequest
                     {
                         RunId = continuationRunId,
-                        Status = RunStatus.Failed,
-                        CompletedAt = _clock.GetUtcNow(),
-                        Error = ClosingRunError.From(exception, correlationId),
                         TenantId = tenantId,
+                        Status = RunStatus.Failed,
+                        Error = ClosingRunError.From(exception, correlationId),
                     },
                     cancellationToken).ConfigureAwait(false);
             }

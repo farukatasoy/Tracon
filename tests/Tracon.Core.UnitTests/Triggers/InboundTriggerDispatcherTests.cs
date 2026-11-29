@@ -452,6 +452,8 @@ public sealed class InboundTriggerDispatcherTests
             .AddInMemoryCollection([new KeyValuePair<string, string?>(SecretConfigurationKey, Secret)])
             .Build();
 
+        var runs = runStore ?? new InMemoryRunStore();
+
         var dispatcher = new InboundTriggerDispatcher(
             triggerStore ?? new InMemoryInboundTriggerStore(),
             new InboundTriggerSecretResolver(
@@ -463,7 +465,8 @@ public sealed class InboundTriggerDispatcherTests
                 clock),
             new InMemoryIdempotencyStore(),
             jobStore ?? new InMemoryJobStore(clock),
-            runStore ?? new InMemoryRunStore(),
+            runs,
+            RunClosure.For(runs, clock),
             new StaticOptionsMonitor<TraconInboundTriggerOptions>(options ?? new TraconInboundTriggerOptions()),
             clock);
 

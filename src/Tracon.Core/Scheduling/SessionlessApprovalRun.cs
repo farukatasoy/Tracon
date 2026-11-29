@@ -48,10 +48,9 @@ internal static class SessionlessApprovalRun
         => ChildRunApproval.CollectRequests(messages).Count > 0;
 
     /// <summary>Corrects the run's status to <see cref="RunStatus.Failed"/>.</summary>
-    /// <param name="runStore">The run store; <see langword="null"/> leaves the row as it is.</param>
+    /// <param name="closure">Closes the row and tells the sinks; <see langword="null"/> leaves the row as it is.</param>
     /// <param name="runId">The run.</param>
     /// <param name="tenantId">The tenant the run belongs to.</param>
-    /// <param name="completedAt">When the run is closed.</param>
     /// <param name="logger">Logs a store that cannot close the row.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="message">The reason the run carries; <see cref="Message"/> when <see langword="null"/>.</param>
@@ -61,29 +60,27 @@ internal static class SessionlessApprovalRun
     /// told the run failed, and observability does not break the work.
     /// </remarks>
     public static async ValueTask CloseAsFailedAsync(
-        IRunStore? runStore,
+        RunClosure? closure,
         Guid runId,
         string tenantId,
-        DateTimeOffset completedAt,
         ILogger? logger,
         CancellationToken cancellationToken,
         string? message = null)
     {
-        if (runStore is null)
+        if (closure is null)
         {
             return;
         }
 
         try
         {
-            await runStore.CompleteRunAsync(
-                new RunCompletion
+            await closure.CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = runId,
-                    Status = RunStatus.Failed,
-                    CompletedAt = completedAt,
-                    Error = new RunError { Type = ErrorType, Message = message ?? Message },
                     TenantId = tenantId,
+                    Status = RunStatus.Failed,
+                    Error = new RunError { Type = ErrorType, Message = message ?? Message },
                 },
                 cancellationToken).ConfigureAwait(false);
         }

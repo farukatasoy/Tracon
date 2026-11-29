@@ -79,6 +79,9 @@ namespace Tracon;
 /// <param name="quotaShare">
 /// Writes the share of a run this closes as interrupted to the quota counter; <see langword="null"/> when none is registered.
 /// </param>
+/// <param name="closure">
+/// Closes a run and tells the run event sinks; the container supplies it, and <see langword="null"/> writes the store alone.
+/// </param>
 internal sealed class WorkflowRecovery(
     IRunStore runStore,
     IWorkflowCheckpointStore checkpointStore,
@@ -86,12 +89,15 @@ internal sealed class WorkflowRecovery(
     IOptionsMonitor<TraconSchedulingOptions>? schedulingOptions = null,
     TimeProvider? clock = null,
     ILogger? logger = null,
-    InterruptedRunQuotaWriter? quotaShare = null)
+    InterruptedRunQuotaWriter? quotaShare = null,
+    RunClosure? closure = null)
 {
     /// <summary>The error type an interrupted run is closed with.</summary>
     public const string InterruptedErrorType = TraconErrorTypes.Interrupted;
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, clock, logger);
 
     /// <summary>Gets whether recovery is on.</summary>
     public bool IsOn => WorkflowRecoveryPolicy.IsOn(policy);
@@ -315,14 +321,13 @@ internal sealed class WorkflowRecovery(
                 return true;
             }
 
-            await runStore.CompleteRunAsync(
-                new RunCompletion
+            await _closure.CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = runId,
-                    Status = status,
-                    CompletedAt = _clock.GetUtcNow(),
-                    Error = error,
                     TenantId = queued.TenantId,
+                    Status = status,
+                    Error = error,
                 },
                 CancellationToken.None).ConfigureAwait(false);
 
@@ -346,48 +351,23 @@ internal sealed class WorkflowRecovery(
 
     private async ValueTask CloseInterruptedAsync(RunRecord run, string message, CancellationToken cancellationToken)
     {
-        var now = _clock.GetUtcNow();
-        var last = await runStore.GetLastEventSequenceAsync(run.Id, cancellationToken).ConfigureAwait(false);
-        var sequence = (last ?? -1) + 1;
-
         // 🚨 Whether this close is the one that owes the run's share to the counter: asked of the row just before it is
         // closed, not of the plan, which was read earlier. A row that is no longer running was closed by someone else in
         // between (the reconciliation, which wrote the share itself), and a row that wrote no event never started. The
         // question and the write are two steps, so the window is narrow and not shut: the share is then written twice, and
         // that is the lesser error of the two a counter can make.
         var ran = quotaShare is not null
-            && last is not null
+            && await runStore.GetLastEventSequenceAsync(run.Id, cancellationToken).ConfigureAwait(false) is not null
             && await runStore.GetRunAsync(run.Id, cancellationToken).ConfigureAwait(false) is { Status: RunStatus.Running };
 
-        try
-        {
-            await runStore.AppendEventAsync(
-                new RunEvent
-                {
-                    RunId = run.Id,
-                    Sequence = sequence,
-                    Type = RunEventType.RunFailed,
-                    Timestamp = now,
-                    Text = message,
-                    TenantId = run.TenantId,
-                },
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
-        {
-            // The closing event is the record's last line, not its status. A
-            // lost write (the old owner still alive and writing) must
-            // not stop the row from closing.
-            logger?.LogWarning(exception, "Could not write the closing event of interrupted workflow run {RunId}.", run.Id);
-        }
-
-        await runStore.CompleteRunAsync(
-            new RunCompletion
+        // The closing event is the record's last line, not its status: a lost write (the old owner still alive and
+        // writing) does not stop the row from closing, and the closer tells the sinks either way.
+        await _closure.CloseAsync(
+            new RunClosureRequest
             {
                 RunId = run.Id,
+                TenantId = run.TenantId,
                 Status = RunStatus.Failed,
-                CompletedAt = now,
-                EventCount = sequence + 1,
                 Error = new RunError
                 {
                     Type = InterruptedErrorType,
@@ -398,7 +378,6 @@ internal sealed class WorkflowRecovery(
                     // interruption is the same failure, whatever its message names.
                     Fingerprint = InterruptedErrorType,
                 },
-                TenantId = run.TenantId,
             },
             cancellationToken).ConfigureAwait(false);
 

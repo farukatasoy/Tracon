@@ -165,6 +165,33 @@ internal sealed class InMemoryWorkflowRequestStore : IWorkflowRequestStore
     }
 
     /// <inheritdoc />
+    public ValueTask<int> CloseByRunAsync(Guid runId, DateTimeOffset closedAt, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var tenantId = _tenantContext.TenantId;
+        var closed = 0;
+
+        lock (_records)
+        {
+            foreach (var (key, record) in _records.ToList())
+            {
+                if (record.RunId != runId ||
+                    record.Status != WorkflowRequestStatus.Open ||
+                    !string.Equals(record.TenantId, tenantId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                _records[key] = record with { Status = WorkflowRequestStatus.Closed, ClosedAt = closedAt };
+                closed++;
+            }
+        }
+
+        return ValueTask.FromResult(closed);
+    }
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyList<WorkflowRequestRecord>> ExpireAsync(
         DateTimeOffset now,
         int max,

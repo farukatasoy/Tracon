@@ -1120,6 +1120,7 @@ Tracon.IModelProviderRegistry.CreateSetupChatClientAsync(Tracon.ModelBinding! bi
 Tracon.IModelProviderRegistry.HasTenantProviderOverrideAsync(Tracon.ModelBinding! binding, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Tracon.IModelProviderRegistry.List() -> System.Collections.Generic.IReadOnlyList<Tracon.ModelProviderDescriptor!>!
 Tracon.IPendingApprovalStore
+Tracon.IPendingApprovalStore.CloseByRunAsync(System.Guid runId, System.DateTimeOffset closedAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 Tracon.IPendingApprovalStore.CreateAsync(Tracon.PendingApproval! approval, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Tracon.IPendingApprovalStore.DecideAsync(System.Guid id, bool approved, string! decidedBy, System.DateTimeOffset decidedAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Tracon.IPendingApprovalStore.ExpireAsync(System.DateTimeOffset olderThan, int max, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.PendingApproval!>!>
@@ -5976,6 +5977,7 @@ static Tracon.WorkflowResponseRecord.operator !=(Tracon.WorkflowResponseRecord? 
 static Tracon.WorkflowResponseRecord.operator ==(Tracon.WorkflowResponseRecord? left, Tracon.WorkflowResponseRecord? right) -> bool
 Tracon.IWorkflowRequestStore
 Tracon.IWorkflowRequestStore.AddAsync(System.Collections.Generic.IReadOnlyList<Tracon.WorkflowRequestRecord!>! records, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Tracon.IWorkflowRequestStore.CloseByRunAsync(System.Guid runId, System.DateTimeOffset closedAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 Tracon.IWorkflowRequestStore.ExpireAsync(System.DateTimeOffset now, int max, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.WorkflowRequestRecord!>!>
 Tracon.IWorkflowRequestStore.ListAsync(Tracon.WorkflowRequestQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.WorkflowRequestRecord!>!>
 Tracon.IWorkflowRequestStore.ListByRunAsync(System.Guid runId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.WorkflowRequestRecord!>!>
@@ -6337,3 +6339,24 @@ static Tracon.WorkflowEnqueueRunRequest.operator !=(Tracon.WorkflowEnqueueRunReq
 static Tracon.WorkflowEnqueueRunRequest.operator ==(Tracon.WorkflowEnqueueRunRequest? left, Tracon.WorkflowEnqueueRunRequest? right) -> bool
 static Tracon.WorkflowQueuedRun.operator !=(Tracon.WorkflowQueuedRun? left, Tracon.WorkflowQueuedRun? right) -> bool
 static Tracon.WorkflowQueuedRun.operator ==(Tracon.WorkflowQueuedRun? left, Tracon.WorkflowQueuedRun? right) -> bool
+Tracon.IRunCancellationService
+Tracon.IRunCancellationService.CancelAsync(System.Guid runId, string? reason = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.RunCancellationResult!>
+Tracon.RunCancellationOutcome
+Tracon.RunCancellationOutcome.AlreadyEnded = 2 -> Tracon.RunCancellationOutcome
+Tracon.RunCancellationOutcome.Canceled = 0 -> Tracon.RunCancellationOutcome
+Tracon.RunCancellationOutcome.NotFound = 3 -> Tracon.RunCancellationOutcome
+Tracon.RunCancellationOutcome.NotReachable = 4 -> Tracon.RunCancellationOutcome
+Tracon.RunCancellationOutcome.Requested = 1 -> Tracon.RunCancellationOutcome
+Tracon.RunCancellationResult
+Tracon.RunCancellationResult.<Clone>$() -> Tracon.RunCancellationResult!
+Tracon.RunCancellationResult.Equals(Tracon.RunCancellationResult? other) -> bool
+Tracon.RunCancellationResult.Outcome.get -> Tracon.RunCancellationOutcome
+Tracon.RunCancellationResult.Outcome.init -> void
+Tracon.RunCancellationResult.Run.get -> Tracon.RunRecord?
+Tracon.RunCancellationResult.Run.init -> void
+Tracon.RunCancellationResult.RunCancellationResult() -> void
+override Tracon.RunCancellationResult.Equals(object? obj) -> bool
+override Tracon.RunCancellationResult.GetHashCode() -> int
+override Tracon.RunCancellationResult.ToString() -> string!
+static Tracon.RunCancellationResult.operator !=(Tracon.RunCancellationResult? left, Tracon.RunCancellationResult? right) -> bool
+static Tracon.RunCancellationResult.operator ==(Tracon.RunCancellationResult? left, Tracon.RunCancellationResult? right) -> bool

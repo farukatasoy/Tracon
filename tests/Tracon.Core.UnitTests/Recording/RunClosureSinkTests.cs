@@ -1,0 +1,481 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Tracon.Tests.Common;
+
+namespace Tracon.Core.UnitTests.Recording;
+
+/// <summary>
+/// A run that something other than its runner closes tells the registered <see cref="IRunEventSink"/> that it ended, once,
+/// whichever path closed it.
+/// </summary>
+/// <remarks>
+/// Each case drives the real component of one path over the real in-memory run store and a closer that holds a recording
+/// sink, and asks the three questions the contract makes: the store holds ONE closing event for the run, the sink was given
+/// that very event, and the row says how the run ended. The paths are the ones that closed a row with no event before: a
+/// refused job, a job the worker failed without running, a run that stopped at an approval nobody can answer, an expired
+/// approval, an orphan the store closed, and an interrupted workflow run.
+/// </remarks>
+public sealed class RunClosureSinkTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task A_queue_that_refuses_the_job_closes_the_placeholder_row_and_the_sink_hears_it()
+    {
+        var world = new World();
+        var runId = await world.OpenQueuedAsync();
+        var plan = new FaultPlan { Fail = static call => string.Equals(call.Method, nameof(IJobStore.EnqueueAsync), StringComparison.Ordinal) ? new InvalidOperationException("the queue is down") : null };
+        var jobs = FaultProxy<IJobStore>.Create(new InMemoryJobStore(world.Clock), plan);
+
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => QueuedRunPlaceholder.EnqueueAsync(jobs, world.Closure, World.AgentRunJob(runId), [], NullLogger.Instance, CancellationToken.None).AsTask());
+
+        var run = (await world.Runs.GetRunAsync(runId)).ShouldNotBeNull();
+
+        run.Status.ShouldBe(RunStatus.Failed);
+        run.EventCount.ShouldBe(1);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 0);
+    }
+
+    [Fact]
+    public async Task A_job_the_worker_fails_without_running_closes_its_queued_row_and_the_sink_hears_it()
+    {
+        var world = new World();
+        var runId = await world.OpenQueuedAsync();
+
+        await QueuedRunPlaceholder.CloseWhenJobFailsWithoutRunningAsync(
+            world.Closure,
+            World.AgentRunJob(runId),
+            JobErrorCodes.AttemptsExhausted,
+            "ref-1",
+            NullLogger.Instance);
+
+        (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Failed);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 0);
+    }
+
+    [Fact]
+    public async Task A_run_that_waits_for_an_approval_nobody_can_answer_is_closed_after_its_own_events_and_the_sink_hears_only_the_close()
+    {
+        var world = new World();
+        var runId = await world.OpenPausedAsync();
+
+        await SessionlessApprovalRun.CloseAsFailedAsync(world.Closure, runId, "default", NullLogger.Instance, CancellationToken.None);
+
+        var run = (await world.Runs.GetRunAsync(runId)).ShouldNotBeNull();
+
+        run.Status.ShouldBe(RunStatus.Failed);
+        run.EventCount.ShouldBe(3);
+        run.Usage.ShouldBeNull("the closing write here carries what the caller passes, as it always did");
+
+        // The two events the run wrote itself are the runner's to tell; the close is the one the sink has not heard.
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 2);
+    }
+
+    [Fact]
+    public async Task An_expired_approval_closes_its_run_and_the_sink_hears_it_with_what_the_run_recorded_kept()
+    {
+        var world = new World();
+        var runId = await world.OpenPausedAsync();
+        var approvals = new InMemoryPendingApprovalStore();
+
+        await approvals.CreateAsync(new PendingApproval
+        {
+            Id = Guid.NewGuid(),
+            TenantId = "default",
+            RunId = runId,
+            SessionId = "session",
+            RequestId = "request",
+            ToolName = "cancel_order",
+            Status = ApprovalStatus.Pending,
+            ExpiresAt = Now.AddMinutes(-1),
+            CreatedAt = Now.AddMinutes(-20),
+        });
+
+        using var provider = new ServiceCollection()
+            .AddOptions<TraconApprovalOptions>().Services
+            .AddOptions<SingletonExecutionOptions>().Services
+            .BuildServiceProvider();
+
+        var service = new ApprovalExpirationService(
+            approvals,
+            world.Runs,
+            new InMemorySingletonLeaseStore(world.Clock),
+            provider.GetRequiredService<IOptionsMonitor<TraconApprovalOptions>>(),
+            provider.GetRequiredService<IOptionsMonitor<SingletonExecutionOptions>>(),
+            new SchemaReadyGate([]),
+            world.Clock,
+            closure: world.Closure);
+
+        await service.TickAsync(CancellationToken.None);
+
+        var run = (await world.Runs.GetRunAsync(runId)).ShouldNotBeNull();
+
+        run.Status.ShouldBe(RunStatus.Failed);
+        run.Error.ShouldNotBeNull().Type.ShouldBe(TraconErrorTypes.ApprovalExpired);
+        run.Usage.ShouldNotBeNull().TotalTokens.ShouldBe(300);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 2);
+    }
+
+    [Fact]
+    public async Task An_interrupted_workflow_run_gets_one_closing_event_and_the_sink_hears_it_once()
+    {
+        var world = new World();
+        var runId = await world.OpenRunningWorkflowAsync();
+        var record = (await world.Runs.GetRunAsync(runId))!;
+        var recovery = new WorkflowRecovery(
+            world.Runs,
+            new InMemoryWorkflowCheckpointStore(),
+            policy: null,
+            clock: world.Clock,
+            closure: world.Closure);
+
+        await recovery.CloseChainAsync(
+            new WorkflowRecoveryPlan { Step = WorkflowRecoveryStep.Exhausted, Chain = [record], Last = record, NotContinuedReason = "recovery is off" },
+            CancellationToken.None);
+
+        (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Failed);
+
+        // The path wrote this event by hand before; through the closer it is written once, not twice.
+        (await world.EventsAsync(runId)).Count(static e => e.Type == RunEventType.RunFailed).ShouldBe(1);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 1);
+    }
+
+    [Fact]
+    public async Task An_orphan_the_store_closed_is_told_to_the_sink_by_the_scan_with_the_number_the_store_gave_it()
+    {
+        var world = new World(timeProvider: new ManualClock(Now));
+        var runId = await world.OpenRunningWorkflowAsync();
+
+        world.Clock.Advance(TimeSpan.FromMinutes(10));
+
+        var service = new RunReconciliationService(
+            world.Runs,
+            new InMemorySingletonLeaseStore(world.Clock),
+            new InMemoryJobStore(world.Clock),
+            new NoTools(),
+            Monitor(new RunReconciliationOptions { Enabled = true, OrphanThreshold = TimeSpan.FromMinutes(5), ScanInterval = TimeSpan.FromSeconds(1) }),
+            Monitor(new SingletonExecutionOptions()),
+            Monitor(new TraconRunContinuationOptions()),
+            new SchemaReadyGate([]),
+            world.Clock,
+            closure: world.Closure);
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+
+        try
+        {
+            await world.Clock.AdvanceUntilAsync(
+                WaitUntil.TrueAsync(() => world.Sink.Events.Count > 0, "the scan to close the orphan and tell the sink"));
+        }
+        finally
+        {
+            await service.StopAsync(TestContext.Current.CancellationToken);
+        }
+
+        (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Failed);
+
+        // The store wrote the event inside the statement that closed the row; the sink was handed that same one, once.
+        (await world.EventsAsync(runId)).Count(static e => e.Type == RunEventType.RunFailed).ShouldBe(1);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 1);
+        world.Sink.Events.ShouldHaveSingleItem().Text.ShouldNotBeNull().ShouldContain("not responding");
+    }
+
+    [Fact]
+    public async Task A_sink_that_throws_does_not_stop_the_close_or_the_sinks_after_it()
+    {
+        var failing = new ThrowingSink();
+        var world = new World(extraSinks: failing);
+        var runId = await world.OpenQueuedAsync();
+
+        await world.Closure.CloseAsync(
+            new RunClosureRequest { RunId = runId, TenantId = "default", Status = RunStatus.Canceled },
+            CancellationToken.None);
+
+        failing.Calls.ShouldBe(1);
+        (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Canceled);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 0, text: "The run was canceled.");
+    }
+
+    [Fact]
+    public async Task A_sink_that_never_returns_is_dropped_when_its_time_is_up_and_the_run_is_closed_anyway()
+    {
+        var hanging = new HangingSink();
+        var world = new World(extraSinks: hanging, sinkTimeout: TimeSpan.FromSeconds(10));
+        var runId = await world.OpenQueuedAsync();
+
+        var closing = world.Closure.CloseAsync(
+            new RunClosureRequest { RunId = runId, TenantId = "default", Status = RunStatus.Canceled },
+            CancellationToken.None).AsTask();
+
+        await WaitUntil.TrueAsync(() => hanging.Calls == 1, "the closer to hand the event to the sink");
+        closing.IsCompleted.ShouldBeFalse("the sink holds the closer until its time is up");
+
+        world.Clock.Advance(TimeSpan.FromSeconds(10));
+        await closing.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Canceled);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 0);
+    }
+
+    [Fact]
+    public async Task The_closing_event_of_another_tenants_run_is_numbered_after_its_events_with_no_tenant_of_the_caller()
+    {
+        // The closer is called by a background service that has no ambient tenant of its own. The number is read by the run
+        // id, so another tenant's run continues its own numbering and never collides with the events it holds.
+        var world = new World(tenanted: true);
+        var runId = Guid.NewGuid();
+
+        using (AmbientTenantScope.Begin("acme"))
+        {
+            await world.Runs.StartRunAsync(new RunStartInfo { RunId = runId, AgentName = "support", StartedAt = Now, TenantId = "acme" });
+            await world.Runs.AppendEventAsync(new RunEvent { RunId = runId, Sequence = 0, Type = RunEventType.RunStarted, Timestamp = Now, TenantId = "acme" });
+            await world.Runs.AppendEventAsync(new RunEvent { RunId = runId, Sequence = 1, Type = RunEventType.RunAwaitingInput, Timestamp = Now, TenantId = "acme" });
+        }
+
+        AmbientTenantScope.Current.ShouldBeNull();
+
+        await world.Closure.CloseAsync(
+            new RunClosureRequest { RunId = runId, TenantId = "acme", Status = RunStatus.Failed, Error = new RunError { Type = "x", Message = "stopped" } },
+            CancellationToken.None);
+
+        using (AmbientTenantScope.Begin("acme"))
+        {
+            var run = (await world.Runs.GetRunAsync(runId)).ShouldNotBeNull();
+
+            run.Status.ShouldBe(RunStatus.Failed);
+            run.EventCount.ShouldBe(3);
+            (await world.EventsAsync(runId)).Select(static e => e.Sequence).ShouldBe([0L, 1L, 2L]);
+        }
+
+        world.Sink.Events.ShouldHaveSingleItem().TenantId.ShouldBe("acme");
+    }
+
+    [Fact]
+    public async Task A_status_a_run_does_not_end_with_is_refused()
+    {
+        var world = new World();
+
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(
+            () => world.Closure.CloseAsync(
+                new RunClosureRequest { RunId = Guid.NewGuid(), TenantId = "default", Status = RunStatus.AwaitingInput },
+                CancellationToken.None).AsTask());
+    }
+
+    private static FixedMonitor<T> Monitor<T>(T value)
+        where T : class
+        => new(value);
+
+    private sealed class FixedMonitor<T>(T value) : IOptionsMonitor<T>
+        where T : class
+    {
+        public T CurrentValue => value;
+
+        public T Get(string? name) => value;
+
+        public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+
+    private sealed class NoTools : IToolRegistry
+    {
+        public IReadOnlyList<ToolDescriptor> List() => [];
+
+        public bool TryGet(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Microsoft.Extensions.AI.AIFunctionDeclaration? tool)
+        {
+            tool = null;
+
+            return false;
+        }
+    }
+
+    private sealed class World
+    {
+        public World(
+            bool tenanted = false,
+            ManualClock? timeProvider = null,
+            IRunEventSink? extraSinks = null,
+            TimeSpan? sinkTimeout = null)
+        {
+            Clock = timeProvider ?? new ManualClock(Now);
+            Runs = tenanted
+                ? new InMemoryRunStore(tenantContext: new SingleTenantContext(Options.Create(new TraconOptions())))
+                : new InMemoryRunStore(timeProvider: Clock);
+            Sink = new RecordingSink();
+
+            IRunEventSink[] sinks = extraSinks is null ? [Sink] : [extraSinks, Sink];
+
+            Closure = new RunClosure(
+                Runs,
+                sinks,
+                new TraconRunRecordingOptions { SinkTimeout = sinkTimeout ?? TimeSpan.FromSeconds(30) },
+                Clock,
+                NullLogger.Instance,
+                metrics: null);
+        }
+
+        public ManualClock Clock { get; }
+
+        public InMemoryRunStore Runs { get; }
+
+        public RecordingSink Sink { get; }
+
+        public RunClosure Closure { get; }
+
+        public async Task<Guid> OpenQueuedAsync()
+        {
+            var runId = Guid.NewGuid();
+
+            await Runs.StartRunAsync(new RunStartInfo
+            {
+                RunId = runId,
+                AgentName = "support",
+                Status = RunStatus.Queued,
+                StartedAt = Now,
+                TenantId = "default",
+            });
+
+            return runId;
+        }
+
+        /// <summary>A run that wrote its start and its pause, spent tokens and closed as waiting for an approval.</summary>
+        public async Task<Guid> OpenPausedAsync()
+        {
+            var runId = Guid.NewGuid();
+
+            await Runs.StartRunAsync(new RunStartInfo { RunId = runId, AgentName = "support", StartedAt = Now.AddMinutes(-30), TenantId = "default" });
+            await Runs.AppendEventAsync(new RunEvent { RunId = runId, Sequence = 0, Type = RunEventType.RunStarted, Timestamp = Now.AddMinutes(-30), TenantId = "default" });
+            await Runs.AppendEventAsync(new RunEvent { RunId = runId, Sequence = 1, Type = RunEventType.RunAwaitingInput, Timestamp = Now.AddMinutes(-29), TenantId = "default" });
+            await Runs.CompleteRunAsync(new RunCompletion
+            {
+                RunId = runId,
+                Status = RunStatus.AwaitingApproval,
+                CompletedAt = Now.AddMinutes(-29),
+                EventCount = 2,
+                Usage = new RunUsage { InputTokens = 200, OutputTokens = 100, TotalTokens = 300 },
+                TenantId = "default",
+            });
+
+            return runId;
+        }
+
+        /// <summary>A workflow run that wrote its start and was never closed: the process that ran it is gone.</summary>
+        public async Task<Guid> OpenRunningWorkflowAsync()
+        {
+            var runId = Guid.NewGuid();
+
+            await Runs.StartRunAsync(new RunStartInfo
+            {
+                RunId = runId,
+                AgentName = "flow",
+                Kind = RunKind.Workflow,
+                WorkflowName = "flow",
+                StartedAt = Now,
+                TenantId = "default",
+            });
+            await Runs.AppendEventAsync(new RunEvent { RunId = runId, Sequence = 0, Type = RunEventType.RunStarted, Timestamp = Now, TenantId = "default" });
+
+            return runId;
+        }
+
+        public static JobRecord AgentRunJob(Guid runId)
+            => new()
+            {
+                Id = runId,
+                TenantId = "default",
+                HandlerKey = JobHandlerKeys.AgentRun,
+                TargetName = "support",
+                Status = JobStatus.Pending,
+                Payload = System.Text.Json.JsonSerializer.SerializeToElement(new { runId }),
+                ScheduledFor = Now,
+                CreatedAt = Now,
+            };
+
+        public async Task<List<RunEvent>> EventsAsync(Guid runId)
+        {
+            var events = new List<RunEvent>();
+
+            await foreach (var runEvent in Runs.ReadEventsAsync(runId))
+            {
+                events.Add(runEvent);
+            }
+
+            return events;
+        }
+
+        /// <summary>The run holds ONE closing event, and the sink was handed that very event, once.</summary>
+        public async Task ShouldHaveToldTheSinkOnceAsync(Guid runId, RunEventType type, long sequence, string? text = null)
+        {
+            var stored = (await EventsAsync(runId)).Where(e => e.Type is RunEventType.RunFailed or RunEventType.RunCompleted && e.Sequence >= sequence).ToList();
+
+            stored.ShouldHaveSingleItem().Type.ShouldBe(type);
+
+            var told = Sink.Events.ShouldHaveSingleItem();
+
+            told.RunId.ShouldBe(runId);
+            told.Type.ShouldBe(type);
+            told.Sequence.ShouldBe(sequence);
+            told.Sequence.ShouldBe(stored[0].Sequence);
+
+            if (text is not null)
+            {
+                told.Text.ShouldBe(text);
+            }
+        }
+    }
+
+    private sealed class RecordingSink : IRunEventSink
+    {
+        private readonly List<RunEvent> _events = [];
+
+        public IReadOnlyList<RunEvent> Events
+        {
+            get
+            {
+                lock (_events)
+                {
+                    return [.. _events];
+                }
+            }
+        }
+
+        public ValueTask OnEventAsync(RunEvent runEvent, CancellationToken cancellationToken = default)
+        {
+            lock (_events)
+            {
+                _events.Add(runEvent);
+            }
+
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class ThrowingSink : IRunEventSink
+    {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public ValueTask OnEventAsync(RunEvent runEvent, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _calls);
+
+            throw new InvalidOperationException("sink unavailable");
+        }
+    }
+
+    private sealed class HangingSink : IRunEventSink
+    {
+        private readonly TaskCompletionSource _never = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public async ValueTask OnEventAsync(RunEvent runEvent, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _calls);
+
+            await _never.Task.ConfigureAwait(false);
+        }
+    }
+}

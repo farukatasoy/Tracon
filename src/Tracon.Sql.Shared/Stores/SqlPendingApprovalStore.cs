@@ -122,6 +122,25 @@ internal sealed class SqlPendingApprovalStore : IPendingApprovalStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<int> CloseByRunAsync(
+        Guid runId,
+        DateTimeOffset closedAt,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ExecuteStatementAsync(
+            _sql.ClosePendingApprovalsByRun,
+            command =>
+            {
+                DbHelpers.Add(command, "run_id", runId);
+                DbHelpers.AddTenant(command, _tenantContext.TenantId);
+                DbHelpers.Add(command, "status_expired", (short)ApprovalStatus.Expired);
+                DbHelpers.Add(command, "status_pending", (short)ApprovalStatus.Pending);
+            },
+            DbHelpers.ExecuteAsync,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     [TenantAgnostic(
         "Maintenance work: expiry sweeps the overdue requests of EVERY tenant in one pass, so the query carries no tenant_id by design. The interface documents the same thing; the attribute was missing here and the method was silenced through the coverage list instead, which let the mandatory written justification skip code review.")]
     public async ValueTask<IReadOnlyList<PendingApproval>> ExpireAsync(

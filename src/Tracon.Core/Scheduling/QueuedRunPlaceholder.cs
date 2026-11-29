@@ -61,20 +61,18 @@ internal static class QueuedRunPlaceholder
 
     /// <summary>Enqueues <paramref name="job"/>; closes its run's placeholder row if the enqueue throws.</summary>
     /// <param name="jobStore">The queue.</param>
-    /// <param name="runStore">The store that holds the placeholder row.</param>
+    /// <param name="closure">Closes the placeholder row, which its store holds, and tells the sinks.</param>
     /// <param name="job">The job. Its <see cref="JobRecord.Id"/> is the run id.</param>
     /// <param name="items">The job's items.</param>
     /// <param name="logger">Logs the refusal with a correlation id.</param>
-    /// <param name="timeProvider">The clock the closed row is stamped with; the system clock when <see langword="null"/> (no clock registered).</param>
     /// <param name="cancellationToken">The cancellation token for the enqueue.</param>
     /// <returns>The stored job.</returns>
     public static async ValueTask<JobRecord> EnqueueAsync(
         IJobStore jobStore,
-        IRunStore runStore,
+        RunClosure closure,
         JobRecord job,
         IReadOnlyList<string> items,
         ILogger logger,
-        TimeProvider? timeProvider,
         CancellationToken cancellationToken)
     {
         try
@@ -98,14 +96,13 @@ internal static class QueuedRunPlaceholder
 
             try
             {
-                await runStore.CompleteRunAsync(
-                    new RunCompletion
+                await closure.CloseAsync(
+                    new RunClosureRequest
                     {
                         RunId = job.Id,
-                        Status = RunStatus.Failed,
-                        CompletedAt = (timeProvider ?? TimeProvider.System).GetUtcNow(),
-                        Error = ClosingRunError.From(exception, correlationId),
                         TenantId = job.TenantId,
+                        Status = RunStatus.Failed,
+                        Error = ClosingRunError.From(exception, correlationId),
                     },
                     CancellationToken.None).ConfigureAwait(false);
             }
@@ -125,12 +122,11 @@ internal static class QueuedRunPlaceholder
     /// <summary>
     /// Closes the <see cref="RunStatus.Queued"/> row of a run whose job the worker failed without calling its handler.
     /// </summary>
-    /// <param name="runStore">The store that holds the row.</param>
+    /// <param name="closure">Closes the row, which its store holds, and tells the sinks.</param>
     /// <param name="job">The job the worker just failed. Its <see cref="JobRecord.Id"/> is the run id for the keys that carry a run.</param>
     /// <param name="code">The job error code the job failed with.</param>
     /// <param name="correlationId">The id of the log entry that carries the cause.</param>
     /// <param name="logger">Logs a row that could not be closed.</param>
-    /// <param name="timeProvider">The clock the closed row is stamped with.</param>
     /// <returns>A task that completes when the row is closed or there was none to close; it does not throw.</returns>
     /// <remarks>
     /// A row that is not <see cref="RunStatus.Queued"/> is left as it is: an earlier attempt that moved it on owns it,
@@ -138,12 +134,11 @@ internal static class QueuedRunPlaceholder
     /// already failed and nothing else can be done for the row.
     /// </remarks>
     public static async ValueTask CloseWhenJobFailsWithoutRunningAsync(
-        IRunStore runStore,
+        RunClosure closure,
         JobRecord job,
         string code,
         string correlationId,
-        ILogger? logger,
-        TimeProvider timeProvider)
+        ILogger? logger)
     {
         if (!RunOwningKeys.Contains(job.HandlerKey))
         {
@@ -156,19 +151,18 @@ internal static class QueuedRunPlaceholder
 
         try
         {
-            if (await runStore.GetRunAsync(job.Id, CancellationToken.None).ConfigureAwait(false) is not { Status: RunStatus.Queued })
+            if (await closure.Store.GetRunAsync(job.Id, CancellationToken.None).ConfigureAwait(false) is not { Status: RunStatus.Queued })
             {
                 return;
             }
 
-            await runStore.CompleteRunAsync(
-                new RunCompletion
+            await closure.CloseAsync(
+                new RunClosureRequest
                 {
                     RunId = job.Id,
-                    Status = RunStatus.Failed,
-                    CompletedAt = timeProvider.GetUtcNow(),
-                    Error = ClosingRunError.From(code, JobErrorCodes.Format(code, correlationId)),
                     TenantId = job.TenantId,
+                    Status = RunStatus.Failed,
+                    Error = ClosingRunError.From(code, JobErrorCodes.Format(code, correlationId)),
                 },
                 CancellationToken.None).ConfigureAwait(false);
         }

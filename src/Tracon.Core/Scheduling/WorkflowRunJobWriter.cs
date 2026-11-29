@@ -28,6 +28,7 @@ namespace Tracon;
 internal sealed class WorkflowRunJobWriter(
     IJobStore jobs,
     IRunStore runs,
+    RunClosure closure,
     IOptionsMonitor<TraconAsyncRunOptions> asyncRunOptions,
     IWorkflowRecoveryPolicy? recoveryPolicy,
     ITraconDrainState drainState,
@@ -119,7 +120,7 @@ internal sealed class WorkflowRunJobWriter(
 
         return await QueuedRunPlaceholder.EnqueueAsync(
             jobs,
-            runs,
+            closure,
             new JobRecord
             {
                 Id = operation.RunId,
@@ -139,7 +140,6 @@ internal sealed class WorkflowRunJobWriter(
             },
             [],
             logger,
-            timeProvider,
             cancellationToken).ConfigureAwait(false);
     }
 

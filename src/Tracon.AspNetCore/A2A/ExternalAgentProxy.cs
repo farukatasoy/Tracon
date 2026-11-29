@@ -246,10 +246,9 @@ internal sealed class ExternalAgentProxy : AIAgent
         // The run closed AwaitingApproval, and an A2A caller never answers
         // one; it is closed as Failed so it does not wait forever.
         await SessionlessApprovalRun.CloseAsFailedAsync(
-            _services!.GetService<IRunStore>(),
+            _services!.GetService<RunClosure>(),
             runId,
             _services!.GetRequiredService<ITenantContext>().TenantId,
-            DateTimeOffset.UtcNow,
             _services!.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.a2a.ExternalCall"),
             CancellationToken.None,
             SessionlessApprovalRun.ExternalMessage).ConfigureAwait(false);

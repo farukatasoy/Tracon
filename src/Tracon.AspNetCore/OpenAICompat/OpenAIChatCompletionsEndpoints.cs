@@ -403,10 +403,9 @@ internal static class OpenAIChatCompletionsEndpoints
     /// </remarks>
     private static ValueTask CloseUnanswerableRunAsync(HttpContext httpContext, Guid runId, string tenantId)
         => SessionlessApprovalRun.CloseAsFailedAsync(
-            httpContext.RequestServices.GetService<IRunStore>(),
+            httpContext.RequestServices.GetService<RunClosure>(),
             runId,
             tenantId,
-            DateTimeOffset.UtcNow,
             httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.OpenAICompat"),
             CancellationToken.None);
 

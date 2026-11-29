@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
@@ -303,17 +302,19 @@ internal static class RunEndpoints
             .RequireApiKeyScope(ApiKeyScope.RunsWrite)
             .WithName("TraconCancelRun")
             .WithTags("Tracon", "Runs")
-            .WithSummary("Requests cancellation of a running run.")
+            .WithSummary("Requests cancellation of a run.")
             .WithDescription(
-                "202 only reports that cancellation was REQUESTED; the final status is read from " +
+                "202 reports that the run is canceled or that cancellation was REQUESTED; the final status is read from " +
                 "'GET /api/runs/{id}'. The request reaches the run whichever instance receives it: a run that " +
                 "belongs to a queued job is canceled through the job queue (the worker stops it within its poll " +
                 "interval, 10 seconds by default), and any other run executing on a different instance reads the " +
                 "request on its next heartbeat ('cancelRequestedAt' on the run shows it; 30 seconds by default). " +
                 "That second path needs 'Tracon:RunReconciliation:Enabled'; without it the call returns 409 when " +
-                "the run is not executing on the receiving instance. Returns 409 as well when the run has already " +
-                "ended. Canceling a root run also stops every child run in the tree; canceling a child run on its " +
-                "own does not affect the root.");
+                "the run is not executing on the receiving instance. A run that waits for a person (AwaitingInput, " +
+                "AwaitingApproval) is closed as Canceled by this call and the 202 carries it that way: the open " +
+                "requests of a workflow and the pending tool approvals of an agent are closed first, so an answer " +
+                "that comes later is refused. Returns 409 when the run has already ended. Canceling a root run also " +
+                "stops every child run in the tree; canceling a child run on its own does not affect the root.");
 
         builder.MapPost("/api/runs/{runId:guid}/feedback", SaveFeedbackAsync)
             .RequireRole(roles.Operator)
@@ -1040,18 +1041,27 @@ internal static class RunEndpoints
     }
 
     /// <summary>
-    /// Requests cancellation of a running run.
+    /// Requests cancellation of a run.
     /// </summary>
     /// <remarks>
-    /// Endpoint behavior:
+    /// <para>
+    /// The endpoint asks the authorization gate and hands the run to <see cref="IRunCancellationService"/>, which holds the
+    /// order of the steps for this endpoint and for host code alike. Endpoint behavior:
+    /// </para>
     /// <list type="bullet">
     /// <item>
     /// If the run does not exist or belongs to another tenant, <c>404</c> (both are the
     /// same, to avoid leaking existence).
     /// </item>
     /// <item>
-    /// If the run is not <see cref="RunStatus.Queued"/> or <see cref="RunStatus.Running"/>, it
-    /// has ended (or waits for a person): <c>409</c> is returned along with the current status.
+    /// If the run has ended (<see cref="RunStatus.Completed"/>, <see cref="RunStatus.Failed"/> or
+    /// <see cref="RunStatus.Canceled"/>), <c>409</c> is returned along with the current status.
+    /// </item>
+    /// <item>
+    /// A run that waits for a person (<see cref="RunStatus.AwaitingInput"/>, <see cref="RunStatus.AwaitingApproval"/>) is
+    /// closed <see cref="RunStatus.Canceled"/> by the call: what it waits on (the open requests of a workflow, the pending
+    /// tool approvals of an agent) is closed first, so an answer that comes later is refused. <c>202</c> with the run
+    /// already <see cref="RunStatus.Canceled"/>. The earlier behavior was <c>409</c>.
     /// </item>
     /// <item>
     /// Otherwise the request tries two paths, in this order, and returns <c>202</c> when either
@@ -1082,17 +1092,10 @@ internal static class RunEndpoints
     private static async Task<Results<Accepted<RunRecord>, ProblemHttpResult>> CancelRunAsync(
         Guid runId,
         [FromServices] IRunStore runs,
-        [FromServices] IJobStore jobs,
-        [FromServices] IRunCancellationRegistry cancellations,
-        [FromServices] IOptionsMonitor<RunReconciliationOptions> reconciliation,
+        [FromServices] IRunCancellationService cancellation,
         [FromServices] ITenantContext tenants,
-        [FromServices] IAuditLog auditLog,
-        [FromServices] IAuditActorResolver actorResolver,
-        [FromServices] ILoggerFactory loggerFactory,
         [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
         [FromServices] IRunAttributionContext? attributionContext,
-        [FromServices] TimeProvider? timeProvider,
-        [FromServices] TraconMetrics metrics,
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
@@ -1117,132 +1120,37 @@ internal static class RunEndpoints
             return authorizationProblem;
         }
 
-        if (run.Status is not (RunStatus.Queued or RunStatus.Running))
+        var result = await cancellation.CancelAsync(runId, reason: null, cancellationToken).ConfigureAwait(false);
+
+        switch (result.Outcome)
         {
-            return TypedResults.Problem(
-                title: "Run already ended",
-                detail: $"Run '{runId}' is already in status '{run.Status}'.",
-                statusCode: StatusCodes.Status409Conflict);
+            case RunCancellationOutcome.Canceled:
+            case RunCancellationOutcome.Requested:
+                // 202: cancellation was only REQUESTED for a run that is still stopping. cts.Cancel() is not a
+                // guarantee; the agent sees the token at its next check point. The final status is read from
+                // 'GET /api/runs/{id}'.
+                return TypedResults.Accepted($"/api/runs/{runId}", result.Run ?? run);
+
+            case RunCancellationOutcome.NotReachable:
+                // Neither this process nor a queued job holds the run: it may be running on a different instance, or the
+                // process may have restarted mid-run, and nothing would read a request left on its row.
+                return TypedResults.Problem(
+                    title: "Run is not executing on this instance",
+                    detail: $"Run '{runId}' shows as '{(result.Run ?? run).Status}' but neither a queued job nor this process holds it. " +
+                            "It may be running on a different instance, or the process may have restarted mid-run. " +
+                            "Enable Tracon:RunReconciliation so the owning instance reads the cancellation on its heartbeat.",
+                    statusCode: StatusCodes.Status409Conflict);
+
+            case RunCancellationOutcome.NotFound:
+                return NotFound(runId);
+
+            default:
+                return TypedResults.Problem(
+                    title: "Run already ended",
+                    detail: $"Run '{runId}' is already in status '{(result.Run ?? run).Status}'.",
+                    statusCode: StatusCodes.Status409Conflict);
         }
-
-        // 🚨 The job FIRST, the local source SECOND. The local cancel drops the handler at
-        // once; the worker then reads the job status to decide between "cancelled" and "failed,
-        // try again". With the job still Running that read says "try again", and the run, closed
-        // Canceled, is written Running again by the second attempt. Only a run with a queued job
-        // (Job.Id == Run.Id) pays the write; for a direct run it is a keyed UPDATE that
-        // finds no row.
-        //
-        // A job store that cannot answer must not stop this process from stopping a run it runs
-        // itself: the local source is still tried, and the failure surfaces only when the job
-        // store was the one path left (a Queued run that nothing in this process holds).
-        var jobCanceled = false;
-        Exception? jobStoreFailure = null;
-
-        try
-        {
-            jobCanceled = await jobs.CancelAsync(tenants.TenantId, runId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
-        {
-            jobStoreFailure = exception;
-
-            loggerFactory.CreateLogger("Tracon.RunEndpoints").LogWarning(
-                exception,
-                "Could not cancel the job of run {RunId}; the run is still canceled where this process holds it.",
-                runId);
-        }
-
-        // Registered here means this process is executing the run, whatever its status shows: a workflow
-        // run that waits for a concurrency slot is Queued and its runner holds the registration.
-        var registered = cancellations.TryCancel(runId, tenants.TenantId);
-
-        if (jobStoreFailure is not null && !registered && run.Status == RunStatus.Queued)
-        {
-            // The job may be the only thing that holds this run, and it could not be cancelled.
-            ExceptionDispatchInfo.Capture(jobStoreFailure).Throw();
-        }
-
-        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
-
-        if (jobCanceled && !registered && run.Status == RunStatus.Queued)
-        {
-            await runs.CompleteRunAsync(
-                // `run` came from a read already FILTERED by tenant; the
-                // expected tenant is its own record.
-                new RunCompletion
-                {
-                    RunId = runId,
-                    Status = RunStatus.Canceled,
-                    CompletedAt = now,
-                    TenantId = run.TenantId,
-                },
-                cancellationToken).ConfigureAwait(false);
-
-            await WriteCancelAuditAsync(auditLog, actorResolver, loggerFactory, metrics, tenants.TenantId, runId, cancellationToken)
-                .ConfigureAwait(false);
-
-            return TypedResults.Accepted($"/api/runs/{runId}", run with { Status = RunStatus.Canceled, CompletedAt = now });
-        }
-
-        if (jobCanceled || registered)
-        {
-            await WriteCancelAuditAsync(auditLog, actorResolver, loggerFactory, metrics, tenants.TenantId, runId, cancellationToken)
-                .ConfigureAwait(false);
-
-            // 202: cancellation was only REQUESTED. cts.Cancel() is not a
-            // guarantee; the agent sees the token at its next check point. The
-            // final status is read from 'GET /api/runs/{id}'.
-            return TypedResults.Accepted($"/api/runs/{runId}", run);
-        }
-
-        // Neither this process nor a queued job holds the run: it executes on another instance, or it
-        // ended a moment ago. The request goes onto the row and the owner reads it on its heartbeat
-        // Without reconciliation no heartbeat runs, nobody would read the row, and a 202
-        // would be a promise the system does not keep: the 409 stays.
-        if (!reconciliation.CurrentValue.Enabled)
-        {
-            return TypedResults.Problem(
-                title: "Run is not executing on this instance",
-                detail: $"Run '{runId}' shows as '{run.Status}' but neither a queued job nor this process holds it. " +
-                        "It may be running on a different instance, or the process may have restarted mid-run. " +
-                        "Enable Tracon:RunReconciliation so the owning instance reads the cancellation on its heartbeat.",
-                statusCode: StatusCodes.Status409Conflict);
-        }
-
-        if (!await runs.RequestCancellationAsync(runId, tenants.TenantId, now, cancellationToken).ConfigureAwait(false))
-        {
-            // The row left Running/Queued between the read above and the write: the run ended first.
-            return TypedResults.Problem(
-                title: "Run already ended",
-                detail: $"Run '{runId}' ended before the cancellation could be recorded.",
-                statusCode: StatusCodes.Status409Conflict);
-        }
-
-        await WriteCancelAuditAsync(auditLog, actorResolver, loggerFactory, metrics, tenants.TenantId, runId, cancellationToken)
-            .ConfigureAwait(false);
-
-        return TypedResults.Accepted($"/api/runs/{runId}", run with { CancelRequestedAt = run.CancelRequestedAt ?? now });
     }
-
-    private static ValueTask WriteCancelAuditAsync(
-        IAuditLog auditLog,
-        IAuditActorResolver actorResolver,
-        ILoggerFactory loggerFactory,
-        TraconMetrics metrics,
-        string tenantId,
-        Guid runId,
-        CancellationToken cancellationToken)
-        => AuditRecorder.WriteAsync(
-            auditLog,
-            actorResolver,
-            loggerFactory.CreateLogger("Tracon.RunEndpoints"),
-            metrics,
-            tenantId,
-            action: "run.cancel",
-            entity: $"run:{runId}",
-            before: null,
-            after: null,
-            cancellationToken);
 
     private static async Task<Results<Ok<IReadOnlyList<RunScore>>, ProblemHttpResult>> ListFeedbackAsync(
         Guid runId,
