@@ -57,8 +57,11 @@ Every tool instance is a **singleton**, shared by every tenant, every run, and e
 thread that happens to call it. Keep no per-call state in an instance field — read
 [the empty service provider rule](/getting-started/tools/#the-rule-that-trips-people-up)
 for the related mistake of resolving a scoped dependency the same way. When a
-dependency genuinely has to be fresh per call, register the tool with `AddScopedTool`
-instead of `AddTool` — see
+dependency genuinely has to be fresh per call, take it in the constructor of a class
+whose `[TraconTool]` method is an instance method (the shared singleton is the function
+Tracon generates; your class is built anew for every call, so its fields are per call
+too), or register the tool with `AddScopedTool` instead of `AddTool` — see
+[instance methods](/guides/write-your-own-tool/#instance-methods) and
 [scoped dependencies](/guides/write-your-own-tool/#scoped-dependencies).
 
 Because a tool is shared, the same tool can already run **concurrently across
