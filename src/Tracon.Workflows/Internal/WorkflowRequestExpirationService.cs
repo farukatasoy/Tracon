@@ -72,6 +72,7 @@ internal sealed class WorkflowRequestExpirationService(
     // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
     // class, so that the two can never be different stores.
     private readonly IRunStore runStore = closure.Store;
+    private readonly RunClosure _closure = closure;
 
     /// <summary>How many scans try to close a run before the service gives up on it.</summary>
     private const int MaxCloseAttempts = 10;
@@ -310,11 +311,11 @@ internal sealed class WorkflowRequestExpirationService(
             if (error is not null)
             {
                 await WorkflowWaitingSteps
-                    .CloseAsync(runStore, closure, tenantId, runId, rows, status, error, cancellationToken)
+                    .CloseAsync(runStore, _closure, tenantId, runId, rows, status, error, cancellationToken)
                     .ConfigureAwait(false);
             }
 
-            await closure.CloseAsync(
+            await _closure.CloseAsync(
                 new RunClosureRequest
                 {
                     RunId = runId,

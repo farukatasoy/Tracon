@@ -45,6 +45,7 @@ internal sealed class EvalJobHandler(
     // The closer is the one the container registers: it reaches the run event sinks, and its store is the run store the usage
     // is read from. A handler built without one reads no usage and closes no run.
     private readonly IRunStore? runStore = closure?.Store;
+    private readonly RunClosure? _closure = closure;
 
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
@@ -566,7 +567,7 @@ internal sealed class EvalJobHandler(
                 allRepetitionsPassed = false;
 
                 await SessionlessApprovalRun
-                    .CloseAsFailedAsync(closure, runId, evalRun.TenantId, logger, cancellationToken)
+                    .CloseAsFailedAsync(_closure, runId, evalRun.TenantId, logger, cancellationToken)
                     .ConfigureAwait(false);
 
                 await evalStore.RecordCaseResultAsync(

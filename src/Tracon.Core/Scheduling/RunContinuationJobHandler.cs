@@ -72,6 +72,7 @@ internal sealed class RunContinuationJobHandler(
     // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
     // class, so that the two can never be different stores.
     private readonly IRunStore runStore = closure.Store;
+    private readonly RunClosure _closure = closure;
 
     // Same ordering rationale as RunReplayService/CompositeAgentCatalog: the
     // decorator with the larger Order runs first, so the recording wrapper
@@ -272,7 +273,7 @@ internal sealed class RunContinuationJobHandler(
 
         try
         {
-            await closure.CloseAsync(
+            await _closure.CloseAsync(
                 new RunClosureRequest
                 {
                     RunId = runId,

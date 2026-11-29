@@ -65,6 +65,7 @@ internal sealed class ApprovalResumeJobHandler(
     // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
     // class, so that the two can never be different stores.
     private readonly IRunStore runStore = closure.Store;
+    private readonly RunClosure _closure = closure;
 
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
@@ -360,7 +361,7 @@ internal sealed class ApprovalResumeJobHandler(
 
         try
         {
-            await closure.CloseAsync(
+            await _closure.CloseAsync(
                 new RunClosureRequest { RunId = runId, TenantId = tenantId, Status = RunStatus.Canceled },
                 CancellationToken.None).ConfigureAwait(false);
         }
@@ -391,7 +392,7 @@ internal sealed class ApprovalResumeJobHandler(
 
         try
         {
-            await closure.CloseAsync(
+            await _closure.CloseAsync(
                 new RunClosureRequest
                 {
                     RunId = runId,

@@ -53,6 +53,7 @@ internal sealed class RunReconciliationService(
     // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
     // class, so that the two can never be different stores.
     private readonly IRunStore runStore = closure.Store;
+    private readonly RunClosure _closure = closure;
     private readonly TickOptions<RunReconciliationOptions> _tickOptions = new(optionsMonitor, logger, "run reconciliation scan");
     private readonly TickOptions<TraconRunContinuationOptions> _continuationOptions = new(continuationOptionsMonitor, logger, "run reconciliation scan (continuation)");
 
@@ -184,7 +185,7 @@ internal sealed class RunReconciliationService(
     {
         try
         {
-            await closure.AnnounceClosedAsync(record, stoppingToken).ConfigureAwait(false);
+            await _closure.AnnounceClosedAsync(record, stoppingToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
         {
@@ -513,7 +514,7 @@ internal sealed class RunReconciliationService(
 
             try
             {
-                await closure.CloseAsync(
+                await _closure.CloseAsync(
                     new RunClosureRequest
                     {
                         RunId = continuationRunId,
