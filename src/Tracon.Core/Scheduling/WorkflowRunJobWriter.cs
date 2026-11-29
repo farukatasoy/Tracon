@@ -64,22 +64,31 @@ internal sealed class WorkflowRunJobWriter(
         }
     }
 
-    /// <summary>Opens the <see cref="RunStatus.Queued"/> row of a queued operation's run.</summary>
+    /// <summary>Opens the <see cref="RunStatus.Queued"/> row of a queued operation's run, unless it has left the queue.</summary>
     /// <param name="runId">The run's identifier, which names the row.</param>
     /// <param name="workflowName">The workflow the run belongs to.</param>
     /// <param name="sessionId">The execution session the run uses.</param>
     /// <param name="tenantId">The tenant of the run.</param>
     /// <param name="attribution">The user and labels the row carries; the worker's own write keeps them.</param>
     /// <param name="cancellationToken">The cancellation token; the caller's until the row is open.</param>
-    /// <returns>A task that completes when the row is written.</returns>
-    public async ValueTask OpenRowAsync(
+    /// <returns>
+    /// <see langword="true"/> when the row was written: it read <see cref="RunStatus.Queued"/>, or there was none.
+    /// <see langword="false"/> when the row exists and reads anything else (a worker took the run, or it ended) and was
+    /// left as it is.
+    /// </returns>
+    /// <remarks>
+    /// Written with <see cref="IRunStore.PromoteQueuedRunAsync"/>, not <see cref="IRunStore.StartRunAsync"/>: a second call
+    /// under the same run id that arrives late (a redelivered event, two callers that read "no such run" together) must
+    /// not write <see cref="RunStatus.Queued"/> back over a run the worker has already started or finished.
+    /// </remarks>
+    public async ValueTask<bool> OpenRowAsync(
         Guid runId,
         string workflowName,
         string? sessionId,
         string tenantId,
         (string? UserId, IReadOnlyDictionary<string, string>? Labels) attribution,
         CancellationToken cancellationToken)
-        => await runs.StartRunAsync(
+        => await runs.PromoteQueuedRunAsync(
             new RunStartInfo
             {
                 RunId = runId,
@@ -143,6 +152,89 @@ internal sealed class WorkflowRunJobWriter(
 
         return workflowLanes?.LaneOf(workflowName) ?? JobLanes.Default;
     }
+
+    /// <summary>
+    /// Opens the <see cref="RunStatus.Queued"/> row of a queued operation's run, and refuses an id that another tenant holds.
+    /// The one way the queue (run and resume) and the answer gate open a row.
+    /// </summary>
+    /// <param name="idWasChosen">Whether the caller named the run id; a generated one cannot collide.</param>
+    /// <param name="runId">The run's identifier, which names the row.</param>
+    /// <param name="workflowName">The workflow the run belongs to.</param>
+    /// <param name="sessionId">The execution session the run uses.</param>
+    /// <param name="tenantId">The caller's tenant.</param>
+    /// <param name="attribution">The user and labels the row carries.</param>
+    /// <param name="cancellationToken">The cancellation token; the caller's until the row is open.</param>
+    /// <exception cref="TraconWorkflowQueueException">
+    /// <see cref="WorkflowQueueRefusal.Conflict"/> when a chosen id is held by a run this tenant cannot read.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// <see cref="IRunStore.PromoteQueuedRunAsync"/> answers <see langword="false"/> for a row of another tenant (the SQL
+    /// stores and the in-memory store), as it does for a row that left the queue. The two differ in what this tenant can
+    /// read: its own row that moved on is there (another call under the id won, and its job answers this call), another
+    /// tenant's is not. A store that leaves the promotion to the default implementation throws a
+    /// <see cref="TraconException"/> instead. The caller learns the id is taken, which is all it needs and all it may
+    /// learn; the store's own failure goes to the log and to the exception's inner exception, so a store that failed for
+    /// another reason does not read as "id in use" in the log.
+    /// </para>
+    /// </remarks>
+    public async ValueTask OpenRowOrConflictAsync(
+        bool idWasChosen,
+        Guid runId,
+        string workflowName,
+        string? sessionId,
+        string tenantId,
+        (string? UserId, IReadOnlyDictionary<string, string>? Labels) attribution,
+        CancellationToken cancellationToken)
+    {
+        bool opened;
+
+        try
+        {
+            opened = await OpenRowAsync(runId, workflowName, sessionId, tenantId, attribution, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TraconException exception) when (idWasChosen && exception is not TraconWorkflowQueueException)
+        {
+            // A run of this tenant under the id is not a collision with another tenant: the store failed for its own reason.
+            if (await runs.GetRunAsync(runId, cancellationToken).ConfigureAwait(false) is not null)
+            {
+                throw;
+            }
+
+            logger.LogWarning(
+                exception,
+                "The store refused to open the queued row of workflow run {RunId}, and the tenant cannot read a run under that identifier; it is reported as an identifier in use.",
+                runId);
+
+            throw RunIdInUse(runId, exception);
+        }
+
+        if (!opened && idWasChosen &&
+            await runs.GetRunAsync(runId, cancellationToken).ConfigureAwait(false) is not { Kind: RunKind.Workflow })
+        {
+            throw RunIdInUse(runId);
+        }
+    }
+
+    /// <summary>The refusal of a run id that names a run which is not the queued operation being asked for.</summary>
+    /// <param name="runId">The run identifier.</param>
+    /// <param name="innerException">The store failure the refusal was read from; <see langword="null"/> when there is none.</param>
+    /// <returns>The exception to throw.</returns>
+    public static TraconWorkflowQueueException RunIdInUse(Guid runId, Exception? innerException = null)
+        => new(
+            WorkflowQueueRefusal.Conflict,
+            $"The run identifier '{runId}' is already used by a run that is not this queued operation. " +
+            "Choose another identifier, or leave it out to have one made.",
+            title: "Run identifier in use",
+            innerException);
+
+    /// <summary>Reads the job a run id names, if one was written.</summary>
+    /// <param name="tenantId">The tenant of the job.</param>
+    /// <param name="runId">The run; its job carries the same id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The job; <see langword="null"/> when none exists.</returns>
+    public ValueTask<JobRecord?> GetJobAsync(string tenantId, Guid runId, CancellationToken cancellationToken)
+        => jobs.GetAsync(tenantId, runId, cancellationToken);
 
     /// <summary>
     /// Writes the job of a run whose <see cref="RunStatus.Queued"/> row is already open. A queue that refuses the job

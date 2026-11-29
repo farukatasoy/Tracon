@@ -169,22 +169,30 @@ started and queues nothing.
 
 ```csharp
 var queue = provider.GetRequiredService<IWorkflowRunQueue>();
+var admission = provider.GetRequiredService<RunAdmission>();
 var waitingRunId = Guid.NewGuid();
 var requestId = "5082c7814c0245e884c7c70460b1ab7f";
 
-var answered = await queue.EnqueueRespondAsync(
-    new WorkflowEnqueueRespondRequest
-    {
-        RunId = waitingRunId,        // the run that waits; it keeps waiting
-        RequestId = requestId,
-        Approved = true,
-    });
+// Ask about the run that waits, as the respond endpoint does: the handler judges "may this user continue this run".
+var decision = await admission.CheckContinuationAsync(waitingRunId);
+
+if (decision.IsAllowed)
+{
+    var answered = await queue.EnqueueRespondAsync(
+        new WorkflowEnqueueRespondRequest
+        {
+            RunId = waitingRunId,        // the run that waits; it keeps waiting
+            RequestId = requestId,
+            Approved = true,
+        });
+}
 ```
 
 The audit entry names the actor `IAuditActorResolver` reports. Code that runs outside a request
 has no actor, so the entry is written as the system, and the record's `respondedBy` is empty.
-The service asks no authorization and no session ownership question: ask them first, as for
-[a run queued from code](/concepts/workflows/#queue-a-run-from-your-own-code). A refusal
+The service asks no authorization and no session ownership question: ask `RunAdmission.CheckContinuationAsync`
+first, as above, so your handler sees the run that waits (see
+[a run queued from code](/concepts/workflows/#queue-a-run-from-your-own-code)). A refusal
 (`TraconWorkflowQueueException`) comes before the audit entry, so a refused answer leaves
 nothing behind.
 

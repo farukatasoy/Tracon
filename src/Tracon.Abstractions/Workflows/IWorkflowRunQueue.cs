@@ -28,7 +28,11 @@ namespace Tracon;
 /// <para>
 /// <strong>The caller's gates are the caller's.</strong> This service asks no authorization handler, no session
 /// ownership rule and no quota: the HTTP endpoints ask them before they call it, and a host that queues a run on
-/// behalf of a user asks them itself, first (<c>RunAdmission.CheckAsync</c>, with the workflow's name). What the service itself refuses is the
+/// behalf of a user asks them itself, first: <c>RunAdmission.CheckAsync</c> with the workflow's name for a new run, and
+/// <c>RunAdmission.CheckContinuationAsync</c> with the source run for a resume or an answer. The second one puts the
+/// source run's identifier in the question the registered authorization handler is asked, as the HTTP endpoints do, so a
+/// rule such as "a user continues only their own runs" is judged; the first carries no run id and would let it pass.
+/// What the service itself refuses is the
 /// request's own shape: an unknown workflow, parameters that do not fit the workflow's schema, a malformed session
 /// identifier, a label set over its limits, queuing turned off, a draining process (see
 /// <see cref="TraconWorkflowQueueException"/>), and, when asked to, a session that already has an open run
@@ -132,6 +136,23 @@ public interface IWorkflowRunQueue
     /// (<see cref="IWorkflowRunner.ResumeStreamingAsync"/>). A resume of a run that is still working would do its
     /// work twice, so it is refused: wait for the run to end, or cancel it, and call again.
     /// </remarks>
+    /// <example>
+    /// <code>
+    /// public sealed class ResumeOnRequest(IWorkflowRunQueue queue, RunAdmission admission)
+    /// {
+    ///     public async Task HandleAsync(Guid sourceRunId, CancellationToken cancellationToken)
+    ///     {
+    ///         // The handler is asked about the SOURCE run, as the resume endpoint asks it.
+    ///         var decision = await admission.CheckContinuationAsync(sourceRunId, cancellationToken);
+    ///
+    ///         if (decision.IsAllowed)
+    ///         {
+    ///             await queue.EnqueueResumeAsync(new WorkflowEnqueueResumeRequest { RunId = sourceRunId }, cancellationToken);
+    ///         }
+    ///     }
+    /// }
+    /// </code>
+    /// </example>
     ValueTask<WorkflowQueuedRun> EnqueueResumeAsync(
         WorkflowEnqueueResumeRequest request,
         CancellationToken cancellationToken = default);
@@ -142,7 +163,8 @@ public interface IWorkflowRunQueue
     /// <returns>
     /// The new run and its job. An answer that repeats one the workflow already took (a workflow whose
     /// <see cref="WorkflowResponseMode"/> is <see cref="WorkflowResponseMode.SingleAnswer"/>) queues nothing and
-    /// returns the run the first answer started.
+    /// returns the run the first answer started. When that first answer was given on a stream, no job carries it:
+    /// <see cref="WorkflowQueuedRun.JobId"/> is then the run's identifier and names no job.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="request"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
@@ -264,13 +286,15 @@ public sealed record WorkflowEnqueueRunRequest
     /// <summary>
     /// Gets whether the call is refused when the session already has an open workflow run of the same tenant:
     /// one that is <see cref="RunStatus.Queued"/>, <see cref="RunStatus.Running"/> or
-    /// <see cref="RunStatus.AwaitingInput"/> (<see cref="TraconWorkflowSessionBusyException"/>). Defaults to
-    /// <see langword="false"/>.
+    /// <see cref="RunStatus.AwaitingInput"/> with a request nobody has answered
+    /// (<see cref="TraconWorkflowSessionBusyException"/>). Defaults to <see langword="false"/>.
     /// </summary>
     /// <remarks>
     /// <strong>Soft.</strong> The check reads the open runs and then writes: two calls that read at the same moment
     /// both pass. It prevents the ordinary case (an event handler that fires twice a moment apart), not a race; a
-    /// host that needs a hard guarantee serializes its own calls. A run that ended, in any status, never blocks.
+    /// host that needs a hard guarantee serializes its own calls. A run that ended, in any status, never blocks, and neither
+    /// does a run that waits whose requests are all answered: the engine leaves it <see cref="RunStatus.AwaitingInput"/>
+    /// for ever and the work continues on the answer's own run, which is the one that counts.
     /// </remarks>
     public bool RejectIfSessionActive { get; init; }
 }
@@ -377,7 +401,7 @@ public sealed record WorkflowQueuedRun
     /// <summary>Gets the run's identifier. Read the run with <see cref="IRunStore.GetRunAsync"/>; cancel it from the queue with the job's.</summary>
     public required Guid RunId { get; init; }
 
-    /// <summary>Gets the job's identifier. It is the run's identifier.</summary>
+    /// <summary>Gets the job's identifier. It is the run's identifier; an answer that follows one a stream started has no job under it.</summary>
     public required Guid JobId { get; init; }
 
     /// <summary>Gets the execution session the run belongs to: the one the request named, the one generated for a new run, or the source run's.</summary>

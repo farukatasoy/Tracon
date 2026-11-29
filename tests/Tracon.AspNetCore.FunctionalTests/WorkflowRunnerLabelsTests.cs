@@ -73,6 +73,58 @@ public sealed class WorkflowRunnerLabelsTests
         row.UserId.ShouldBeNull();
     }
 
+    /// <summary>
+    /// A resume on a stream follows the rule a queued resume follows: a caller that names no labels continues the labels of
+    /// the run it continues, so the two ways of resuming leave the same row.
+    /// </summary>
+    [Fact]
+    public async Task A_resume_on_a_stream_takes_the_labels_of_the_run_it_continues_when_the_caller_has_none()
+    {
+        var probe = new RecoveryProbe();
+        await using var host = await StartAsync(probe, runWorker: false);
+        await using var lifetime = probe;
+        await SaveRecoverableInStoreAsync(host);
+
+        var sourceId = Guid.NewGuid();
+
+        await RunInProcessAsync(host, new WorkflowRunRequest { WorkflowName = Recoverable, RunId = sourceId, Labels = EpisodeSeven });
+
+        var resumedId = Guid.NewGuid();
+
+        await ResumeInProcessAsync(host, new WorkflowResumeRequest { RunId = sourceId, NewRunId = resumedId });
+
+        var row = (await RunAsync(host, resumedId)).ShouldNotBeNull();
+
+        row.Status.ShouldBe(RunStatus.Completed, row.Error?.Message);
+        row.Labels.ShouldNotBeNull().ShouldBe(EpisodeSeven, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task A_resume_on_a_stream_takes_the_ambient_labels_and_not_the_sources_when_the_caller_has_them()
+    {
+        var probe = new RecoveryProbe();
+        await using var host = await StartAsync(probe, runWorker: false);
+        await using var lifetime = probe;
+        await SaveRecoverableInStoreAsync(host);
+
+        var sourceId = Guid.NewGuid();
+
+        await RunInProcessAsync(host, new WorkflowRunRequest { WorkflowName = Recoverable, RunId = sourceId, Labels = EpisodeSeven });
+
+        var resumedId = Guid.NewGuid();
+
+        using (AmbientRunAttributionScope.Begin("grace", new Dictionary<string, string>(StringComparer.Ordinal) { ["operator"] = "grace" }))
+        {
+            await ResumeInProcessAsync(host, new WorkflowResumeRequest { RunId = sourceId, NewRunId = resumedId });
+        }
+
+        var row = (await RunAsync(host, resumedId)).ShouldNotBeNull();
+
+        row.UserId.ShouldBe("grace");
+        row.Labels.ShouldNotBeNull().ShouldContainKeyAndValue("operator", "grace");
+        row.Labels.ShouldNotContainKey("episode");
+    }
+
     /// <summary>A set over the limits is refused when the stream is first read, with no run opened.</summary>
     [Fact]
     public async Task A_label_set_over_its_limits_is_refused_before_the_run_opens()
@@ -90,6 +142,14 @@ public sealed class WorkflowRunnerLabelsTests
 
         refused.Message.ShouldContain("never trimmed", Case.Sensitive);
         (await WorkflowRunsOfAsync(host)).ShouldBeEmpty();
+    }
+
+    private static async Task ResumeInProcessAsync(TraconTestHost host, WorkflowResumeRequest request)
+    {
+        await foreach (var runEvent in host.Services.GetRequiredService<IWorkflowRunner>().ResumeStreamingAsync(request))
+        {
+            _ = runEvent;
+        }
     }
 
     private static async Task RunInProcessAsync(TraconTestHost host, WorkflowRunRequest request)

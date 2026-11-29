@@ -279,6 +279,89 @@ public sealed class RunAdmissionTests
         await Should.ThrowAsync<ArgumentException>(async () => await new Harness().CheckAsync(agentName: " "));
     }
 
+    /// <summary>
+    /// A resume or an answer is judged from the run it continues: the handler gets the same question the HTTP endpoints
+    /// ask, with the source run's id, so a "continue only your own runs" rule is applied.
+    /// </summary>
+    [Fact]
+    public async Task A_continuation_is_asked_with_the_source_runs_id_agent_and_session()
+    {
+        var handler = new ScriptedHandler(request => request.RunId is null
+            ? RunAuthorizationResult.Allow()
+            : RunAuthorizationResult.Deny("This run belongs to another user."));
+        var harness = new Harness(handler: handler, userId: "u1");
+        var source = Guid.NewGuid();
+
+        await harness.SaveRunAsync(source, "episode-7");
+
+        // The check that carries no run id is allowed; that is the gap a host that stops there leaves.
+        (await harness.CheckAsync(sessionId: "episode-7")).IsAllowed.ShouldBeTrue();
+
+        var decision = await harness.CheckContinuationAsync(source);
+
+        decision.IsAllowed.ShouldBeFalse();
+        decision.Denial.ShouldBe(RunAdmissionDenial.NotAuthorized);
+        decision.Reason.ShouldBe("This run belongs to another user.");
+
+        var request = handler.Requests.Last();
+
+        request.RunId.ShouldBe(source);
+        request.AgentName.ShouldBe(Agent);
+        request.SessionId.ShouldBe("episode-7");
+        request.UserId.ShouldBe("u1");
+        request.Access.ShouldBe(RunAccess.Start);
+        request.Channel.ShouldBe(RunChannel.Embedded);
+    }
+
+    [Fact]
+    public async Task A_continuation_that_the_handler_allows_is_allowed_and_asks_no_quota_or_session_question()
+    {
+        var harness = new Harness(userId: "u1", ownership: new TraconSessionOwnershipOptions { Enabled = true });
+        var source = Guid.NewGuid();
+
+        await harness.SaveRunAsync(source, "episode-7");
+        await harness.DefineQuotaAsync(maxRuns: 1);
+        await harness.RecordRunAsync();
+
+        // The tenant's quota is spent and the session has no owner; neither applies to a resume or an answer.
+        (await harness.CheckContinuationAsync(source)).IsAllowed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_handler_that_throws_denies_a_continuation_too()
+    {
+        var harness = new Harness(handler: new ScriptedHandler(_ => throw new InvalidOperationException("policy store is down")));
+        var source = Guid.NewGuid();
+
+        await harness.SaveRunAsync(source, "episode-7");
+
+        var decision = await harness.CheckContinuationAsync(source);
+
+        decision.IsAllowed.ShouldBeFalse();
+        decision.Reason.ShouldBe(RunAdmissionRules.FailedCheckDetail);
+    }
+
+    /// <summary>The handler is never asked about a run it cannot see; the queue says "not found", as HTTP does.</summary>
+    [Fact]
+    public async Task A_run_that_does_not_exist_or_belongs_to_another_tenant_is_not_put_to_the_handler()
+    {
+        var handler = new ScriptedHandler(_ => RunAuthorizationResult.Deny("no"));
+        var harness = new Harness(handler: handler);
+        var foreign = Guid.NewGuid();
+
+        await harness.SaveRunAsync(foreign, "episode-7", tenant: "globex");
+
+        (await harness.CheckContinuationAsync(Guid.NewGuid())).IsAllowed.ShouldBeTrue();
+        (await harness.CheckContinuationAsync(foreign)).IsAllowed.ShouldBeTrue();
+        handler.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_empty_source_run_id_is_refused()
+    {
+        await Should.ThrowAsync<ArgumentException>(async () => await new Harness().CheckContinuationAsync(Guid.Empty));
+    }
+
     private sealed class Harness
     {
         private readonly string _tenant;
@@ -309,6 +392,7 @@ public sealed class RunAdmissionTests
             var tenants = tenantContext ?? new FixedTenantContext(tenant);
 
             Sessions = sessions ?? new InMemorySessionStore(tenants);
+            Runs = new InMemoryRunStore(tenantContext: tenants);
             QuotaStore = failingQuotaStore ? new FailingQuotaStore() : quotaStore ?? new InMemoryQuotaStore();
             Quotas = quotas ?? new QuotaEnforcer(
                 QuotaStore,
@@ -322,11 +406,32 @@ public sealed class RunAdmissionTests
                 _attribution,
                 ownership is null ? null : new StaticOptionsMonitor<TraconSessionOwnershipOptions>(ownership),
                 Sessions,
+                Runs,
                 Quotas,
                 null);
         }
 
         public ISessionStore Sessions { get; }
+
+        public InMemoryRunStore Runs { get; }
+
+        public ValueTask<RunAdmissionDecision> CheckContinuationAsync(Guid sourceRunId)
+            => _admission.CheckContinuationAsync(sourceRunId, TestContext.Current.CancellationToken);
+
+        public async Task SaveRunAsync(Guid id, string? sessionId, string tenant = Tenant)
+            => await Runs.StartRunAsync(
+                new RunStartInfo
+                {
+                    RunId = id,
+                    AgentName = Agent,
+                    Kind = RunKind.Workflow,
+                    WorkflowName = Agent,
+                    Status = RunStatus.Completed,
+                    StartedAt = _clock.GetUtcNow(),
+                    TenantId = tenant,
+                    SessionId = sessionId,
+                },
+                TestContext.Current.CancellationToken);
 
         public IQuotaStore QuotaStore { get; }
 
