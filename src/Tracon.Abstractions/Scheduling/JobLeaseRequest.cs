@@ -78,7 +78,11 @@ public sealed record JobLeaseRequest
 /// </remarks>
 public sealed record JobTenantCap
 {
-    /// <summary>Gets the handler keys the ceiling applies to (see <see cref="JobHandlerKeys"/>). Not empty.</summary>
+    /// <summary>
+    /// Gets the handler keys the ceiling applies to (see <see cref="JobHandlerKeys"/>). Not empty, and no key is blank.
+    /// A key written twice counts once, whatever the letter case of the repeat; the same key in two ceilings of one request,
+    /// in any letter case, is refused.
+    /// </summary>
     public required IReadOnlyList<string> HandlerKeys { get; init; }
 
     /// <summary>Gets the most jobs of <see cref="HandlerKeys"/> one tenant may hold leased. At least one.</summary>
