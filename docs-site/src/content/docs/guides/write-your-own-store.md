@@ -289,8 +289,9 @@ Two more rules carry the
   skipped. With no ceiling (`null` or an empty list) the oldest ready job is leased whichever
   tenant owns it. The count may be read without a lock. Refuse with `ArgumentException`, and
   lease nothing, a ceiling that is `null`, names no key, names a blank key or allows fewer than
-  one job, and a request in which two ceilings name the same key; a key a ceiling names twice
-  counts once.
+  one job, and a request in which two ceilings name the same key, compared without regard to
+  letter case (a SQL database may do the same); a key a ceiling names twice, in any letter
+  case, counts once.
 - **Lease durations have one range, and a store refuses what is outside it.**
   `ISingletonLeaseStore.TryAcquireAsync` and `RenewAsync` (`duration`), `IJobStore.LeaseAsync`
   (`JobLeaseRequest.LeaseDuration`) and `RenewLeaseAsync` (`leaseDuration`) and

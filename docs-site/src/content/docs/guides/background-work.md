@@ -352,15 +352,18 @@ puts both in that lane, and the light one waits behind the heavy one.
 With that, one `render-episode` run holds the `media-generation` lane while up to four
 `check-session` runs go on in `pipeline`; a second `render-episode` run stays `Queued` until
 the first one ends. The map covers a workflow defined in code and one saved through the API in
-the same way. A saved definition has no lane field: the lane is the host's capacity decision,
-and whoever writes a definition does not choose it.
+the same way. A saved definition has no lane field: the lane is the host's capacity decision.
+The map is by name and the same for every tenant: a tenant that saves a definition under a
+mapped name runs it in that lane, with that lane's budget, so map a name tenants can save only
+when every workflow of that name should be held to it.
 
 The lane of a queued job is decided in this order, and the first answer wins:
 
-1. The lane the call names. Only host code can name one: `WorkflowEnqueueRunRequest.Lane`,
-   `WorkflowEnqueueResumeRequest.Lane` and `WorkflowEnqueueRespondRequest.Lane`. The HTTP
-   endpoints take none, so a caller cannot move its run into a lane whose budget it was not
-   given. Naming `default` is the same as naming none.
+1. The lane the call names. Only host code can name one on these three operations:
+   `WorkflowEnqueueRunRequest.Lane`, `WorkflowEnqueueResumeRequest.Lane` and
+   `WorkflowEnqueueRespondRequest.Lane`. The workflow run, resume and respond endpoints take
+   none, so a caller cannot move its run into a lane whose budget it was not given through
+   them. Naming `default` is the same as naming none.
 2. For a resume and an answer, the lane of the job of the run being continued, when that job
    exists and is not in `default`. A run a restart cut off is continued by its own job,
    which is still in its lane.
@@ -369,8 +372,11 @@ The lane of a queued job is decided in this order, and the first answer wins:
 5. `default`.
 
 A workflow that an [inbound trigger](/guides/inbound-triggers/) queues takes the map too. A
-schedule that runs a workflow takes it when the schedule's own `lane` is left at `default`; a
-lane the schedule names wins.
+schedule that runs a workflow takes it when the schedule's own `lane` is left at `default`, on
+its cron and on `POST /api/schedules/{name}/trigger` alike; a lane the schedule names wins.
+**A schedule is the one HTTP surface that names a lane:** `PUT /api/schedules/{name}` accepts a
+`lane`, a workflow schedule included, so whoever may write schedules may place a workflow in any
+lane. Treat that permission as a capacity decision.
 
 A job waits in its lane until a worker leases that lane. Name every lane you map to in
 `Tracon:Scheduling:Lanes` or `MaxConcurrentJobsPerLane` of at least one worker. A process that
@@ -634,7 +640,8 @@ Set a job's lane explicitly, or let it inherit one:
 - A queued agent run (`Prefer: respond-async`) accepts an optional `lane` field
   next to `message`.
 - A schedule accepts an optional `lane` field; every job it produces — on its
-  cron, or from a manual trigger — inherits that value.
+  cron, or from a manual trigger — inherits that value. A workflow schedule left in `default`
+  takes the lane `Workflows.LaneByWorkflow` maps its workflow to.
 - A queued workflow run (`Prefer: respond-async`, or `IWorkflowRunQueue` from your own code)
   takes the lane `Workflows.LaneByWorkflow` maps its workflow to, so a heavy workflow and a
   light one do not share a budget ([Give a workflow its own lane](#give-a-workflow-its-own-lane)).

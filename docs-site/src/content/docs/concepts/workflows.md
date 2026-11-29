@@ -550,7 +550,8 @@ What the service decides, and what stays yours:
   for the key when you leave it out.
 - **`Lane`** is the lane the job waits in. Leave it out and `Tracon:Workflows:LaneByWorkflow`
   decides, so a heavy workflow and a light one do not share a lane budget; name it to place one
-  run yourself. Only host code can: the HTTP endpoints take no lane. A resume and an answer keep
+  run yourself. Only host code can on these calls: the workflow run, resume and respond endpoints
+  take no lane (a schedule's `lane` is the other way in). A resume and an answer keep
   the lane of the run they continue unless you name another
   ([Give a workflow its own lane](/guides/background-work/#give-a-workflow-its-own-lane)).
 
