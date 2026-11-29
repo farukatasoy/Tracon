@@ -52,7 +52,9 @@ internal static partial class ErrorFingerprint
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var normalized = CorrelationRefPattern().Replace(message, "(ref: {ref})");
+        // 🚨 The provider's own words, when the host asked for them in the message, are never read: they carry a request id,
+        // a model name or a quoted value of this one call, so one fault would split into a cluster for each of its answers.
+        var normalized = CorrelationRefPattern().Replace(ProviderErrorTexts.Without(message), "(ref: {ref})");
         normalized = GuidPattern().Replace(normalized, "{guid}");
         normalized = NumberPattern().Replace(normalized, "{n}");
         normalized = TimestampPattern().Replace(normalized, "{ts}");

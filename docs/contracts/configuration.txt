@@ -90,6 +90,7 @@ Tracon:Observability:MaxSpansPerRun
 Tracon:Observability:MaxTelemetryLaneCardinality
 Tracon:Observability:PersistSpans
 Tracon:Observability:QuotaUsageRefreshInterval
+Tracon:Observability:RecordProviderErrorText
 Tracon:Observability:RecordSensitiveData
 Tracon:Observability:SuccessSampleRatio
 Tracon:OnlineEvaluation:AgentNames:*

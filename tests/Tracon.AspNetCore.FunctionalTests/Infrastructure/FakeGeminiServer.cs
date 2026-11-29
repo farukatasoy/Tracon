@@ -26,6 +26,7 @@ internal sealed class FakeGeminiServer : IAsyncDisposable
     private int _calls;
     private volatile int _status = StatusCodes.Status200OK;
     private volatile string _errorName = "UNAVAILABLE";
+    private volatile string _errorMessage = "The service said something specific.";
     private volatile string _usage = """{"promptTokenCount":12,"candidatesTokenCount":6,"totalTokenCount":18}""";
     private volatile string _text = "hello from gemini";
 
@@ -53,6 +54,13 @@ internal sealed class FakeGeminiServer : IAsyncDisposable
     {
         get => _errorName;
         set => _errorName = value;
+    }
+
+    /// <summary>Gets or sets the sentence the error body carries as its message.</summary>
+    public string ErrorMessage
+    {
+        get => _errorMessage;
+        set => _errorMessage = value;
     }
 
     /// <summary>Gets or sets the <c>usageMetadata</c> JSON object the answer carries.</summary>
@@ -95,7 +103,7 @@ internal sealed class FakeGeminiServer : IAsyncDisposable
                 context.Response.ContentType = "application/json";
 
                 await context.Response.WriteAsync(
-                    $$$"""{"error":{"code":{{{status}}},"message":"The service said something specific.","status":"{{{server._errorName}}}"}}""",
+                    $$$"""{"error":{"code":{{{status}}},"message":{{{System.Text.Json.JsonSerializer.Serialize(server._errorMessage)}}},"status":"{{{server._errorName}}}"}}""",
                     Encoding.UTF8,
                     context.RequestAborted).ConfigureAwait(false);
 

@@ -137,12 +137,16 @@ public sealed partial class DefaultRunErrorClassifier : IRunErrorClassifier
             // fake, which throws TaskCanceledException directly, took the other.
             if (stable == RunErrorClass.ProviderError)
             {
-                if (NormalizedTimeoutFaultPattern().IsMatch(runError.Message))
+                // Without the provider's words when the message carries them: the class is read from the sentence Tracon
+                // wrote, and a rejected call that quotes "timeout" or "429" in its own text is neither.
+                var sentence = ProviderErrorTexts.Without(runError.Message);
+
+                if (NormalizedTimeoutFaultPattern().IsMatch(sentence))
                 {
                     return RunErrorClass.Timeout;
                 }
 
-                if (NormalizedRateLimitStatusPattern().IsMatch(runError.Message))
+                if (NormalizedRateLimitStatusPattern().IsMatch(sentence))
                 {
                     return RunErrorClass.RateLimited;
                 }

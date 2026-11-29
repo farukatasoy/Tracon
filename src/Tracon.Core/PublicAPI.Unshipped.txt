@@ -436,6 +436,8 @@ Tracon.TraconObservabilityOptions.QuotaUsageRefreshInterval.get -> System.TimeSp
 Tracon.TraconObservabilityOptions.QuotaUsageRefreshInterval.set -> void
 Tracon.TraconObservabilityOptions.RecordSensitiveData.get -> bool
 Tracon.TraconObservabilityOptions.RecordSensitiveData.set -> void
+Tracon.TraconObservabilityOptions.RecordProviderErrorText.get -> bool
+Tracon.TraconObservabilityOptions.RecordProviderErrorText.set -> void
 Tracon.TraconObservabilityOptions.SuccessSampleRatio.get -> double
 Tracon.TraconObservabilityOptions.SuccessSampleRatio.set -> void
 Tracon.TraconObservabilityOptions.TraconObservabilityOptions() -> void
@@ -994,6 +996,7 @@ Tracon.ProviderInvocationException
 Tracon.ProviderInvocationException.IsTransient.get -> bool
 Tracon.ProviderInvocationException.Provider.get -> string!
 Tracon.ProviderInvocationException.ProviderErrorCode.get -> string?
+Tracon.ProviderInvocationException.ProviderErrorText.get -> string?
 Tracon.ProviderInvocationException.StatusCode.get -> int?
 override Tracon.ProviderInvocationException.ErrorType.get -> string!
 override Tracon.ProviderInvocationException.ToString() -> string!

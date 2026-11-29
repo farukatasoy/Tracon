@@ -73,7 +73,7 @@ internal sealed class WorkflowRunErrors
         return new RunError
         {
             Type = SafeErrorText.TypeOf(unwrapped),
-            Message = SafeErrorText.ForPersistence(unwrapped, correlationId),
+            Message = ProviderErrorTexts.Append(SafeErrorText.ForPersistence(unwrapped, correlationId), unwrapped),
         };
     }
 

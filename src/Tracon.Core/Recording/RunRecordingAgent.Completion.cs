@@ -472,6 +472,6 @@ public sealed partial class RunRecordingAgent
         => new()
         {
             Type = SafeErrorText.TypeOf(exception),
-            Message = SafeErrorText.ForPersistence(exception, correlationId),
+            Message = ProviderErrorTexts.Append(SafeErrorText.ForPersistence(exception, correlationId), exception),
         };
 }

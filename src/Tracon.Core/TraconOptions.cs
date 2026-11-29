@@ -815,6 +815,37 @@ public sealed class TraconObservabilityOptions
     public bool RecordSensitiveData { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the words a model provider gave for rejecting a call are written to the failed run's error message
+    /// and to <see cref="ProviderInvocationException.ProviderErrorText"/>. <strong>Disabled by default</strong>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Off, a failed provider call is recorded as a sentence Tracon chose plus the provider, the fault type and the status
+    /// (<c>HTTP 400</c>); the provider's own message stays in the log, where the call's key is replaced. Nothing changes for a
+    /// host that leaves this off. On, the message of a rejected call (<c>thinking level minimal is not supported for this
+    /// model</c>) is appended to the run's error message as <c>Provider said: "..."</c>, so the reason is readable where the run
+    /// is read, without the log.
+    /// </para>
+    /// <para>
+    /// 🚨 <strong>The text goes everywhere the run's error message goes</strong>: the runs API and the run page, the
+    /// <c>run.failed</c> webhook, an export, the run's span status, and the retention and deletion rules of a run record. It is
+    /// cut to 200 characters, line breaks and other control characters become spaces, and the key of the call is replaced. That
+    /// is all the filtering there is: a provider that quotes more than the key (an internal address, part of the prompt, a
+    /// customer's text, a credential that is not the call's own) puts it in the record. Turn this on only for a provider whose
+    /// messages you have read, and only where the people and systems that read run records may read them.
+    /// </para>
+    /// <para>
+    /// The run's error class and fingerprint are computed without the text, so repeats of one fault still cluster. The job's own
+    /// error message, a webhook delivery's error and an HTTP problem response are not changed by this setting.
+    /// </para>
+    /// <para>
+    /// Independent of <see cref="RecordSensitiveData"/>, which governs prompts and answers in spans. The setting is read when a
+    /// call fails, so a change applies to the next failure.
+    /// </para>
+    /// </remarks>
+    public bool RecordProviderErrorText { get; set; }
+
+    /// <summary>
     /// Gets or sets whether the <c>tracon.agent.version</c> tag is added to
     /// spans and the <c>tracon.runs</c> and <c>tracon.run.duration</c> metrics.
     /// </summary>
