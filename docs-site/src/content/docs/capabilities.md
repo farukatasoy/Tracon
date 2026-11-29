@@ -93,11 +93,11 @@ decisions can be overridden or composed with your own rules — see
 
 | Capability | Registration or source | What is enforced |
 |---|---|---|
-| Generated tools | `[TraconTool]` and `AddGeneratedTools()` | Compile-time discovery without reflection or dynamic code; `minimum`/`maximum`/length/`pattern` constraints from standard `DataAnnotations` attributes reach the schema; a parameter may be a supported object (a public record or class with a single public constructor), up to 3 nested levels deep, bound through the tool's own `JsonSerializerContext` |
+| Generated tools | `[TraconTool]` and `AddGeneratedTools()` | Compile-time discovery without reflection or dynamic code; `minimum`/`maximum`/length/`pattern` constraints from standard `DataAnnotations` attributes reach the schema; a parameter may be a supported object (a public record or class with a single public constructor), up to 3 nested levels deep, bound through the tool's own `JsonSerializerContext`; a tool method may be an instance method, which runs in a scope of its own on every call and whose class needs exactly one public constructor |
 | Direct tools | `AddTool(AIFunction, configure)` | Exact tool instance and its approval, effect, permission, timeout, repeatability, and output policy |
 | Factory tools | `AddTool(provider => tool)` | The tool is built once, from the host's service provider, when the registry is built at start, so it can take a dependency (a tool gets an empty provider at call time). The factory must not ask for `IToolRegistry` |
 | Delegate tools | `AddTool(delegate)` | Convenient reflection path; trimming and dynamic-code warnings reach the caller |
-| Scanned tools | `AddToolsFrom<T>()`, or the overload that takes a type | Only attributed methods become tools; this path uses reflection |
+| Scanned tools | `AddToolsFrom<T>()`, or the overload that takes a type | Only attributed methods become tools; an instance method runs in a scope of its own on every call, like a generated one; this path uses reflection |
 | Scoped tools | `AddScopedTool` | Every call gets its own DI scope, closed when the call ends |
 | Argument validation | `IToolArgumentsValidator` | Runs before every call, code-defined or MCP; a rejection skips the real body |
 | Tool approval | `RequiresApproval`, the registration flag, or `AddToolApprovalPolicy()`, which holds a tool whether or not it is flagged | A sensitive call cannot execute until a person or standing rule decides it |

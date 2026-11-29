@@ -260,10 +260,57 @@ tracon.AddScopedTool(
 ```
 
 `AIFunctionArguments.Services` is real inside a tool registered this way — the empty
-provider MAF otherwise supplies is only ever seen by a plain `AddTool`/`AddToolsFrom`
-registration. Two concurrent calls to the same scoped tool never share a scope. An
-instance method marked `[TraconTool]` still cannot be a tool (the source generator
-rejects it at scan time) — the rejection message points here.
+provider MAF otherwise supplies is only ever seen by a plain `AddTool` registration. Two
+concurrent calls to the same scoped tool never share a scope.
+
+### Instance methods
+
+A `[TraconTool]` method may be an instance method. Its class takes the dependency in
+its constructor, and every call gets a new one, built inside the scope of that call:
+
+```csharp
+using System.ComponentModel;
+
+internal interface IOrderStatusReader
+{
+    Task<string> GetStatusAsync(string orderId, CancellationToken cancellationToken);
+}
+
+internal sealed class OrderLookupTools(IOrderStatusReader statuses)
+{
+    [TraconTool("find_order_status", "Returns the shipping status of an order.")]
+    public Task<string> FindOrderStatusAsync(
+        [Description("The order number.")] string orderId,
+        CancellationToken cancellationToken)
+        => statuses.GetStatusAsync(orderId, cancellationToken);
+}
+```
+
+`AddGeneratedTools()` registers it through the same scope as `AddScopedTool`, with the
+same approval, permission, timeout and output settings on the attribute. The object the
+method is called on comes from the scope in one of two ways:
+
+- the container holds the class (`services.AddScoped<OrderLookupTools>()`): the call uses
+  that object, and the scope releases it when the call ends;
+- the container does not: the generated code builds one with the class's single public
+  constructor, taking each parameter from the scope, and releases it after the call when
+  the class implements `IDisposable` or `IAsyncDisposable`. A constructor parameter with
+  a default value is optional; the call supplies the default when the container holds
+  nothing of that type.
+
+Register the class yourself when its constructor needs something the container cannot
+supply, or when you want to choose its lifetime. Register it as scoped or transient, not
+as a singleton: a singleton would keep the scoped dependencies of the first call.
+
+The class must be concrete and non-generic, with exactly one public constructor;
+[TRC0007](/guides/build-diagnostics/#the-class-of-an-instance-tool-method-cannot-be-built-trc0007)
+reports one that is not when you build. A static method needs none of this: it has no
+object to build, and a class may mix static and instance tool methods. Authorization,
+argument validation and the approval wait sit outside the scope, so a call a caller may
+not make, or a person has not approved, builds no object.
+
+`AddToolsFrom<T>()` applies the same rule through reflection, and throws at startup, not
+on the first call, for a class that cannot be built this way.
 
 ## Argument validation
 

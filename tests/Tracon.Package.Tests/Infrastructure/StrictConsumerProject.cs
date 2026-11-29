@@ -277,6 +277,36 @@ internal static class StrictConsumerProject
             public static string GetOrderStatus([Description("The order number.")] string orderId)
                 => string.Concat("Order ", orderId, " has shipped.");
         }
+
+        /// <summary>Tells where an order ships from.</summary>
+        internal interface IOrderRegions
+        {
+            /// <summary>Returns the region an order ships from.</summary>
+            /// <param name="orderId">The order number.</param>
+            /// <returns>The region.</returns>
+            string RegionOf(string orderId);
+        }
+
+        /// <summary>
+        /// An instance-method tool: every call builds a new object of this class inside a scope of its own, so the
+        /// constructor can take a scoped dependency. The explicit constructor keeps the file at the oldest language
+        /// version the packages accept.
+        /// </summary>
+        internal sealed class OrderRegionTools
+        {
+            private readonly IOrderRegions _regions;
+
+            /// <summary>Creates the tool object of one call.</summary>
+            /// <param name="regions">The regions of the call's scope.</param>
+            public OrderRegionTools(IOrderRegions regions) => _regions = regions;
+
+            /// <summary>Returns the region an order ships from.</summary>
+            /// <param name="orderId">The order number.</param>
+            /// <returns>The region text.</returns>
+            [TraconTool("get_order_region", "Returns the region an order ships from.")]
+            public string GetOrderRegion([Description("The order number.")] string orderId)
+                => string.Concat("Order ", orderId, " ships from ", _regions.RegionOf(orderId), ".");
+        }
         """;
 
     /// <summary>Rewrites <c>namespace Consumer;</c> as the block form, indenting what follows it.</summary>

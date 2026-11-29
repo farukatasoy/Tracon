@@ -126,15 +126,31 @@ tracon.AddTool(provider =>
 support an `IServiceProvider` parameter, so the method fails to compile instead of
 failing on the first call.
 
-The same problem reaches instance methods picked up by `AddToolsFrom<T>()` — the
-instance has to come from somewhere, and MAF cannot supply it. Tracon rejects an
-instance method there too, but at scan time, when `AddToolsFrom<T>()` runs at startup,
-not on the first call.
+An instance method marked `[TraconTool]` does not have this problem: its class is built
+inside a scope that Tracon opens for each call, so the constructor can take a scoped
+dependency. See [instance methods](/guides/write-your-own-tool/#instance-methods).
 :::
 
 Taking a dependency at registration only works for a **singleton**. When the
-dependency has to be fresh per call — a repository, a `DbContext` — use
-`AddScopedTool` instead of `AddTool`:
+dependency has to be fresh per call — a repository, a `DbContext` — take it in the
+constructor of a class whose method is marked `[TraconTool]`:
+
+```csharp
+internal interface IOrderStatusReader
+{
+    Task<string> GetStatusAsync(string orderId);
+}
+
+internal sealed class OrderLookupTools(IOrderStatusReader statuses)
+{
+    [TraconTool("find_order_status", "Returns the shipping status of an order.")]
+    public Task<string> FindOrderStatusAsync(string orderId) => statuses.GetStatusAsync(orderId);
+}
+```
+
+Every call builds a new `OrderLookupTools` inside its own scope, so `statuses` is the
+call's own instance of whatever your container registers for `IOrderStatusReader`. Or
+register a built function with `AddScopedTool` instead of `AddTool`:
 
 ```csharp
 tracon.AddScopedTool(AIFunctionFactory.Create(

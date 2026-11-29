@@ -145,17 +145,55 @@ internal partial class ToolJsonContext : JsonSerializerContext;
 public static OrderPreview PreviewOrder(string orderId) => new(orderId, "ready");
 ```
 
-## An instance method is marked as a tool (TRC0007)
+## The class of an instance tool method cannot be built (TRC0007)
 
-Generated tools must be static. Microsoft Agent Framework invokes an
-`AIFunction` with an empty service provider, so an instance method cannot rely
-on constructor dependencies. There are three ways out, and the diagnostic names
-all three: make the generated method static, create the object during
-registration and hand over a built function with
-`AddTool(AIFunctionFactory.Create(...))`, or — when the dependency has to be
-resolved per call — register it with
-[`AddScopedTool`](/getting-started/tools/#the-rule-that-trips-people-up),
-which opens a dependency-injection scope for each invocation.
+A `[TraconTool]` method may be an instance method. Every call opens a
+dependency-injection scope of its own and finds the object the method is called on
+in that scope: the container's own object when the container holds one, otherwise a
+new one the generated code builds from the class's constructor, taking each
+constructor parameter from the same scope. The generated code builds that object
+without reflection, so the class has to be one the generator can write a `new`
+expression for. The diagnostic names what stops it:
+
+- the class is abstract, or an interface;
+- the class is generic, or nested in a generic class;
+- the class is a struct;
+- the class has no public constructor, or more than one;
+- a constructor parameter is passed by reference, or has a type a container cannot
+  supply (a pointer or a `ref struct`).
+
+```csharp
+internal interface IOrderStatusReader
+{
+    Task<string> GetStatusAsync(string orderId);
+}
+
+// TRC0007: two public constructors, so the generator cannot choose one.
+internal sealed class OrderStatusTools
+{
+    public OrderStatusTools() { }
+    public OrderStatusTools(IOrderStatusReader statuses) { }
+
+    [TraconTool("get_order_status", "Returns an order's shipping status.")]
+    public string GetOrderStatus(string orderId) => "shipped";
+}
+```
+
+```csharp
+// Fine: one public constructor, and `statuses` is the call's own scoped dependency.
+internal sealed class OrderLookupTools(IOrderStatusReader statuses)
+{
+    [TraconTool("find_order_status", "Returns an order's shipping status.")]
+    public Task<string> FindOrderStatusAsync(string orderId) => statuses.GetStatusAsync(orderId);
+}
+```
+
+There are three ways out: give the class exactly one public constructor, make the
+method `static` (a static method has no object to build), or register the tool by hand
+with [`AddScopedTool`](/getting-started/tools/#the-rule-that-trips-people-up) and
+`AIFunctionFactory.Create`, which opens the same per-call scope.
+[`AddToolsFrom<T>()`](/guides/write-your-own-tool/#instance-methods) applies the same
+rule when it runs at startup, and says the same thing.
 
 ## A tool parameter has no description (TRC0009)
 

@@ -137,7 +137,10 @@ public static partial class TraconBuilderExtensions
     /// <para>
     /// Use this for a tool that needs a repository, a <c>DbContext</c>, or
     /// any other per-call dependency. Two concurrent calls never share a
-    /// scope.
+    /// scope. A method marked <see cref="TraconToolAttribute"/> that is an instance
+    /// method gets this scope without calling this method: its class takes the
+    /// dependency in its constructor, and <c>AddGeneratedTools</c> and
+    /// <see cref="AddToolsFrom(ITraconBuilder, Type)"/> register the tool through the same scope.
     /// </para>
     /// <example>
     /// <code>
