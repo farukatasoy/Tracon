@@ -1851,7 +1851,17 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
     /// Reads the labels of the run a resume or an answer continues, for a caller that named none.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A read that fails costs the run its inherited labels and nothing else: attribution never fails a run.
+    /// </para>
+    /// <para>
+    /// <strong>A cancelled read does not end the run here either.</strong> It is called with the root span open and the run's
+    /// row not yet open, and only the setup block of <see cref="RunGuardedAsync"/> stops the span. A cancellation that left
+    /// this method would skip it and leave a span that is never stopped. So a stop is answered with no labels, as a failure
+    /// is, and the next awaited call of the run sees the stop and takes the run to the setup block (the reads of the
+    /// definition and of the chain do the same). A store that honors the token never opens the row of a run that is stopped,
+    /// so the labels of such a run are recorded nowhere.
+    /// </para>
     /// </remarks>
     private async ValueTask<IReadOnlyDictionary<string, string>?> ReadSourceLabelsAsync(
         Guid sourceRunId,
@@ -1863,6 +1873,10 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
             var source = await _services.RunStore.GetRunAsync(sourceRunId, cancellationToken).ConfigureAwait(false);
 
             return WorkflowRunLabels.Inherit(caller: null, source?.Labels);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
         {
