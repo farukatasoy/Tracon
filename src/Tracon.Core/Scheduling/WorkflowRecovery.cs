@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Tracon;
 
@@ -73,7 +72,6 @@ namespace Tracon;
 /// <param name="runStore">The run store.</param>
 /// <param name="checkpointStore">The checkpoint store.</param>
 /// <param name="policy">The recovery settings; <see langword="null"/> when the workflow engine is not registered.</param>
-/// <param name="schedulingOptions">The queue's settings, for the attempt limit of a job that sets none.</param>
 /// <param name="clock">The time source.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="quotaShare">
@@ -83,7 +81,6 @@ internal sealed class WorkflowRecovery(
     IRunStore runStore,
     IWorkflowCheckpointStore checkpointStore,
     IWorkflowRecoveryPolicy? policy,
-    IOptionsMonitor<TraconSchedulingOptions>? schedulingOptions = null,
     TimeProvider? clock = null,
     ILogger? logger = null,
     InterruptedRunQuotaWriter? quotaShare = null)
@@ -98,16 +95,20 @@ internal sealed class WorkflowRecovery(
 
     /// <summary>Decides what to do with the work that starts with <paramref name="headRunId"/>.</summary>
     /// <param name="headRunId">The first run of the work.</param>
-    /// <param name="job">The leased job: its tenant, its attempt and its attempt limit.</param>
+    /// <param name="context">
+    /// The context of the leased job: its tenant, its attempt, and <see cref="JobContext.MaxAttempts"/>, the limit the worker
+    /// applies to it. The limit is read here and not from a setting, so the last attempt is the one the worker fails the job on.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The plan.</returns>
     public async ValueTask<WorkflowRecoveryPlan> PlanAsync(
         Guid headRunId,
-        JobRecord job,
+        JobContext context,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(context);
 
+        var job = context.Job;
         var chain = await ReadChainAsync(headRunId, job.TenantId, cancellationToken).ConfigureAwait(false);
 
         if (chain.Count == 0 || (chain.Count == 1 && chain[0].Status == RunStatus.Queued))
@@ -148,7 +149,9 @@ internal sealed class WorkflowRecovery(
             };
         }
 
-        if ((job.MaxAttempts ?? schedulingOptions?.CurrentValue.MaxAttempts) is { } limit && job.Attempt >= limit)
+        var limit = context.MaxAttempts;
+
+        if (job.Attempt >= limit)
         {
             return new WorkflowRecoveryPlan
             {
