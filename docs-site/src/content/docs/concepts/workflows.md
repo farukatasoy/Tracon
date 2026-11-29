@@ -542,6 +542,11 @@ What the service decides, and what stays yours:
   event, not a race. A host that needs a hard guarantee serializes its own calls.
 - **`MaxDuration`** is the job's own time limit, `Tracon:Scheduling:MaxDurationByHandlerKey`
   for the key when you leave it out.
+- **`Lane`** is the lane the job waits in. Leave it out and `Tracon:Workflows:LaneByWorkflow`
+  decides, so a heavy workflow and a light one do not share a lane budget; name it to place one
+  run yourself. Only host code can: the HTTP endpoints take no lane. A resume and an answer keep
+  the lane of the run they continue unless you name another
+  ([Give a workflow its own lane](/guides/background-work/#give-a-workflow-its-own-lane)).
 
 `EnqueueResumeAsync` and `EnqueueRespondAsync` queue a resume and an answer the way the
 resume and respond endpoints do, with the same refusals: a run of another tenant, a run

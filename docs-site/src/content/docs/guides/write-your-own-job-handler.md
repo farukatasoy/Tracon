@@ -306,8 +306,9 @@ most a few slots of one handler, name the handler key and the ceiling:
 {
   "Tracon": {
     "Scheduling": {
-      "TenantCapHandlerKeys": [ "contoso.nightly-report" ],
-      "MaxLeasedPerTenant": 2
+      "TenantCaps": [
+        { "HandlerKeys": [ "contoso.nightly-report" ], "MaxLeasedPerTenant": 2 }
+      ]
     }
   }
 }
@@ -315,9 +316,11 @@ most a few slots of one handler, name the handler key and the ceiling:
 
 A tenant at the ceiling has its jobs of those keys skipped, and the oldest job that is still eligible is
 leased instead. Its held-back jobs stay `Pending` and run as its other jobs end. The setting is off by
-default, and one ceiling covers one set of keys. Every key must belong to a registered handler, and the
-ceiling must be at least `1`: anything else stops the host at startup. The ceiling is soft and shared by
-every process that uses the same store; [Keep one tenant from filling a lane](/guides/background-work/#keep-one-tenant-from-filling-a-lane)
+default. Each entry is one ceiling over its own set of keys, and the entries are counted apart: add a second
+entry for a second kind of work and a tenant at one ceiling is still served under the other. Every key must
+belong to a registered handler, the key sets must not overlap, and each ceiling must be at least `1`: anything
+else stops the host at startup. The ceiling is soft and shared by every process that uses the same store;
+[Keep one tenant from filling a lane](/guides/background-work/#keep-one-tenant-from-filling-a-lane)
 says how exact it is and how it relates to the workflow engine's own limit.
 
 ## Verify your implementation
