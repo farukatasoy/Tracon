@@ -289,7 +289,7 @@ public abstract class RunHeartbeatUnderClockSkewContract
 
         var writer = new RunHeartbeatWriter(runs, registry, options, gate, ManualClock.OverSystemClock(writerOffset), NullLogger<RunHeartbeatWriter>.Instance);
         var sweeper = new RunReconciliationService(
-            OpenRunStore(scanClock),
+            RunClosure.For(OpenRunStore(scanClock), scanClock),
             leases,
             jobs,
             new EmptyToolRegistry(),

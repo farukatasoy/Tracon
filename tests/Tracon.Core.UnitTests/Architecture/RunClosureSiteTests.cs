@@ -14,8 +14,10 @@ namespace Tracon.Core.UnitTests.Architecture;
 /// <c>IRunStore.CompleteRunAsync</c> because it is the call that is at hand.
 /// </para>
 /// <para>
-/// The gate does not read the code; it makes a NEW direct close fail until it goes through the closer. A call on another
-/// store (an eval run, a retention run) or on the trace collector is not a close of a run row and does not match.
+/// The gate does not read the code; it makes a NEW direct close fail until it goes through the closer. It matches EVERY
+/// <c>.CompleteRunAsync(</c> whatever its argument is called: a close written as <c>store.CompleteRunAsync(done, token)</c>
+/// is a close like the rest. The receivers that are not the run store (an eval run's store, a retention run's store, the trace
+/// collector) are on a list of their own, each with its reason; a new receiver is a decision, not a gap.
 /// </para>
 /// </remarks>
 public sealed class RunClosureSiteTests
@@ -24,6 +26,13 @@ public sealed class RunClosureSiteTests
     [
         ("src/Tracon.Core/Recording/RunEventWriter.cs", "the runner's own writer: it writes the closing event, hands it to the sinks, then writes the row"),
         ("src/Tracon.Core/Evaluation/EvaluatorRunJudge.cs", "the judge's own control-plane run (kind Eval): it writes no event and reaches no sink, as the model judge's run does not"),
+    ];
+
+    private static readonly (string Receiver, string Reason)[] OtherReceivers =
+    [
+        ("evalStore", "the store of an eval run: not a row of the run store"),
+        ("policyStore", "the store of a retention run: not a row of the run store"),
+        ("TraceCollector", "the trace collector: closes its trace, not a run row"),
     ];
 
     [Fact]
@@ -51,18 +60,23 @@ public sealed class RunClosureSiteTests
     [InlineData("await runStore.CompleteRunAsync(new RunCompletion { RunId = id }, ct);", true)]
     [InlineData("await runStore.CompleteRunAsync(\n    new RunCompletion\n    {", true)]
     [InlineData("await _store.CompleteRunAsync(completion, token).ConfigureAwait(false);", true)]
+    [InlineData("await _store.CompleteRunAsync(done, token).ConfigureAwait(false);", true)]
+    [InlineData("await store\n    .CompleteRunAsync(Build(run), token);", true)]
     [InlineData("await evalStore.CompleteRunAsync(new EvalRunCompletion { Id = id }, ct);", false)]
     [InlineData("await policyStore.CompleteRunAsync(run.Id, now, null, ct);", false)]
+    [InlineData("await policyStore\n    .CompleteRunAsync(run.Id, now, error, ct);", false)]
     [InlineData("await _services.TraceCollector.CompleteRunAsync(\n    runId, status);", false)]
     public void The_scan_sees_a_close_of_a_run_row_and_skips_the_other_stores(string source, bool expected)
         => ClosesARunRow(source).ShouldBe(expected);
 
     private static bool ClosesARunRow(string source)
-        => Regex.IsMatch(
-            source,
-            @"\.CompleteRunAsync\(\s*(?:new\s+RunCompletion\b|completion\b)",
-            RegexOptions.CultureInvariant,
-            TimeSpan.FromSeconds(5));
+        => Regex
+            .Matches(
+                source,
+                @"(?<receiver>[A-Za-z_][A-Za-z0-9_]*)\s*\.CompleteRunAsync\(",
+                RegexOptions.CultureInvariant,
+                TimeSpan.FromSeconds(5))
+            .Any(static match => !OtherReceivers.Any(other => string.Equals(other.Receiver, match.Groups["receiver"].Value, StringComparison.Ordinal)));
 
     private static string FindRepositoryRoot()
     {

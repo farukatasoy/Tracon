@@ -236,8 +236,28 @@ public sealed class RunEventWriter
     /// A run closed from outside is closed <strong>row first</strong>: the event is appended and handed to the sinks only
     /// once the row is closed. A close the store refuses then leaves nothing behind, no event in the run's history and no
     /// word to the sinks about an end that did not happen, and a caller that tries again (the next scan of an expiry service)
-    /// does not leave a second closing event for each try. The price is a window of a store call between the row and the
-    /// event, in which a reader that polls the status can finish without the closing event.
+    /// does not leave a second closing event for each try. The price is three things the order cannot take back:
+    /// </para>
+    /// <list type="number">
+    /// <item>
+    /// A reader that polls the status can finish, in the window of a store call between the row and the event, without the
+    /// closing event.
+    /// </item>
+    /// <item>
+    /// A process that dies between the two leaves a closed row with no closing event in the run's history, and the sinks were
+    /// never told. Nothing repairs it: reconciliation collects runs that are still <see cref="RunStatus.Running"/>, and this
+    /// one is not.
+    /// </item>
+    /// <item>
+    /// An event the store refuses after the row was closed (the store went away, or the number was taken by another closer of
+    /// the same run) leaves <see cref="RunRecord.EventCount"/> one above the events the run holds, and the close itself
+    /// reports success: the row is the answer, and the event is written best effort.
+    /// </item>
+    /// </list>
+    /// <para>
+    /// Two closers of the same run at once each write the row (a store does not protect a closed row) and each numbers its
+    /// closing event the same: one is stored, and the other finds the number taken and stays silent, so the sinks hear one
+    /// end. The row holds whatever the last of them wrote.
     /// </para>
     /// <para>
     /// The writer's own second try after a pause is dropped as well: each caller already answers a store that refuses (a
@@ -569,6 +589,28 @@ public sealed class RunEventWriter
         return runEvent;
     }
 
+    /// <summary>Says whether the store holds an event of this run under the number, or a later one.</summary>
+    /// <remarks>
+    /// Asked after the store refused an event, to tell a number another closer took from a store that failed. A store that
+    /// cannot answer within <see cref="CompletionBudget"/> cannot say who holds the number, and the answer is no: the sinks
+    /// are told, as they are for any store failure.
+    /// </remarks>
+    private async ValueTask<bool> NumberIsTakenAsync(long sequence)
+    {
+        using var budget = new CancellationTokenSource(CompletionBudget, _timeProvider);
+
+        try
+        {
+            var last = await _store.GetLastEventSequenceAsync(RunId, budget.Token).ConfigureAwait(false);
+
+            return last is { } written && written >= sequence;
+        }
+        catch (Exception ex) when (OperationCancellation.IsFailure(ex, budget.Token) || budget.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Numbers, stores and dispatches one event; runs under the append gate only.</summary>
     /// <remarks>
     /// <paramref name="toStore"/> is <see langword="false"/> only for the closing event of a run whose row was never
@@ -586,6 +628,13 @@ public sealed class RunEventWriter
             }
             catch (Exception ex) when (OperationCancellation.IsFailure(ex, cancellationToken))
             {
+                // Another closer of the same run wrote its closing event under this number: the sinks heard that end, and a
+                // second one would tell them a run ended twice. Nothing failed, so the writer stays on.
+                if (ClosesFromOutside && await NumberIsTakenAsync(runEvent.Sequence).ConfigureAwait(false))
+                {
+                    return runEvent;
+                }
+
                 Disable(ex, RunRecordingStages.Event);
             }
         }

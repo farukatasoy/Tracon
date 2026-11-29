@@ -67,7 +67,7 @@ public sealed class RunClosureSinkTests
 
         run.Status.ShouldBe(RunStatus.Failed);
         run.EventCount.ShouldBe(3);
-        run.Usage.ShouldBeNull("the closing write here carries what the caller passes, as it always did");
+        run.Usage.ShouldNotBeNull("the closing write replaces usage, so the closer writes back what the run spent").TotalTokens.ShouldBe(300);
 
         // The two events the run wrote itself are the runner's to tell; the close is the one the sink has not heard.
         await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 2);
@@ -151,7 +151,7 @@ public sealed class RunClosureSinkTests
         world.Clock.Advance(TimeSpan.FromMinutes(10));
 
         var service = new RunReconciliationService(
-            world.Runs,
+            world.Closure,
             new InMemorySingletonLeaseStore(world.Clock),
             new InMemoryJobStore(world.Clock),
             new NoTools(),
@@ -159,8 +159,7 @@ public sealed class RunClosureSinkTests
             Monitor(new SingletonExecutionOptions()),
             Monitor(new TraconRunContinuationOptions()),
             new SchemaReadyGate([]),
-            world.Clock,
-            closure: world.Closure);
+            world.Clock);
 
         await service.StartAsync(TestContext.Current.CancellationToken);
 
@@ -216,6 +215,45 @@ public sealed class RunClosureSinkTests
         await closure.CloseAsync(request, CancellationToken.None);
 
         (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Canceled);
+        await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 0);
+    }
+
+    [Fact]
+    public async Task Two_closers_of_the_same_run_at_once_leave_one_closing_event_and_the_sink_hears_one_end()
+    {
+        var world = new World();
+        var runId = await world.OpenQueuedAsync();
+
+        // Both closers read the last event number before either of them writes its event, so each numbers its closing event
+        // the same. The store refuses the second of them: it is told nothing of the sinks, and the sinks hear one end.
+        using var both = new Barrier(2);
+        var reads = 0;
+        var plan = new FaultPlan
+        {
+            OnCall = call =>
+            {
+                if (string.Equals(call.Method, nameof(IRunStore.GetLastEventSequenceAsync), StringComparison.Ordinal)
+                    && Interlocked.Increment(ref reads) <= 2)
+                {
+                    both.SignalAndWait(TimeSpan.FromSeconds(30)).ShouldBeTrue("the two closers to meet before they write");
+                }
+            },
+        };
+        var closure = new RunClosure(
+            FaultProxy<IRunStore>.Create(world.Runs, plan),
+            [world.Sink],
+            new TraconRunRecordingOptions(),
+            world.Clock,
+            NullLogger.Instance,
+            metrics: null);
+        var request = new RunClosureRequest { RunId = runId, TenantId = "default", Status = RunStatus.Canceled };
+
+        await Task.WhenAll(
+            Task.Run(() => closure.CloseAsync(request, CancellationToken.None).AsTask(), TestContext.Current.CancellationToken),
+            Task.Run(() => closure.CloseAsync(request, CancellationToken.None).AsTask(), TestContext.Current.CancellationToken));
+
+        (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Canceled);
+        (await world.EventsAsync(runId)).ShouldHaveSingleItem().Type.ShouldBe(RunEventType.RunFailed);
         await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 0);
     }
 

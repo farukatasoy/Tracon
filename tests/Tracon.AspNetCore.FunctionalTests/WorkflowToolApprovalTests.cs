@@ -419,6 +419,55 @@ public sealed class WorkflowToolApprovalTests
         calls[0].ShouldBe(2);
     }
 
+    /// <summary>
+    /// A cancel that comes after the answer's job is queued refuses the answer, and an answer that is refused leaves no
+    /// standing rule behind: "approve and remember" is saved only once the last check has passed.
+    /// </summary>
+    [Fact]
+    public async Task An_answer_the_cancel_refuses_after_its_job_is_queued_saves_no_rule()
+    {
+        var calls = new int[1];
+        var armed = false;
+        var waitingRun = Guid.Empty;
+        TraconTestHost? started = null;
+
+        await using var host = await StartApprovalHostAsync(
+            PricedProvider().CallsTool(Tool, new { orderId = "ORD-7" }).EchoesLastToolResult(),
+            calls,
+            configureTracon: builder => builder.Services.RunBefore<IJobStore>(
+                nameof(IJobStore.EnqueueAsync),
+                async () =>
+                {
+                    if (!armed)
+                    {
+                        return;
+                    }
+
+                    // The answer is recorded, its first check passed, and its job is about to be written: the cancel comes now.
+                    armed = false;
+
+                    (await RunCancellationServiceTests.CancelAsync(started!, waitingRun)).Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+                },
+                times: int.MaxValue));
+
+        started = host;
+
+        var waiting = await RunToApprovalAsync(host, StoredApproval);
+
+        waitingRun = waiting.Run.Id;
+        armed = true;
+
+        var refused = await Should.ThrowAsync<TraconWorkflowQueueException>(
+            () => WorkflowQueueKit.WithQueueAsync(
+                host,
+                async queue => await queue.EnqueueRespondAsync(
+                    new WorkflowEnqueueRespondRequest { RunId = waiting.Run.Id, RequestId = waiting.RequestId, Approved = true, Remember = true })));
+
+        refused.Reason.ShouldBe(WorkflowQueueRefusal.Invalid);
+        (await host.Services.GetRequiredService<IToolApprovalRuleStore>().ListAsync(TenantId(host))).ShouldBeEmpty();
+        calls[0].ShouldBe(0, "the refused answer must not run the tool");
+    }
+
     [Fact]
     public async Task A_rule_is_saved_under_the_agents_real_name_though_the_framework_rewrites_a_hyphen_in_its_executor_id()
     {

@@ -385,7 +385,7 @@ public sealed class WorkflowRequestExpirationServiceTests
         ILogger<WorkflowRequestExpirationService> logger)
         => new(
             inbox,
-            runs,
+            RunClosure.For(runs, clock, logger),
             new InMemorySingletonLeaseStore(clock),
             OptionsProvider.GetRequiredService<IOptionsMonitor<TraconWorkflowOptions>>(),
             OptionsProvider.GetRequiredService<IOptionsMonitor<SingletonExecutionOptions>>(),

@@ -49,7 +49,7 @@ namespace Tracon;
 internal sealed class ApprovalResumeJobHandler(
     IAgentCatalog catalog,
     AgentSessionManager sessions,
-    IRunStore runStore,
+    RunClosure closure,
     IPendingApprovalStore approvalStore,
     Microsoft.Agents.AI.ChatHistoryProvider chatHistory,
     IOptions<TraconOptions> options,
@@ -58,13 +58,13 @@ internal sealed class ApprovalResumeJobHandler(
     IRunInputStore? inputStore = null,
     ParameterizedAgentFactory? parameterFactory = null,
     IOptionsMonitor<TraconApprovalOptions>? approvalOptionsMonitor = null,
-    IWebhookPublisher? webhookPublisher = null,
-    RunClosure? closure = null) : IJobHandler
+    IWebhookPublisher? webhookPublisher = null) : IJobHandler
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
-    // The container hands the closer that reaches the sinks; a handler built by hand gets one that writes the store alone.
-    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, timeProvider, logger);
+    // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
+    // class, so that the two can never be different stores.
+    private readonly IRunStore runStore = closure.Store;
 
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
@@ -360,7 +360,7 @@ internal sealed class ApprovalResumeJobHandler(
 
         try
         {
-            await _closure.CloseAsync(
+            await closure.CloseAsync(
                 new RunClosureRequest { RunId = runId, TenantId = tenantId, Status = RunStatus.Canceled },
                 CancellationToken.None).ConfigureAwait(false);
         }
@@ -391,7 +391,7 @@ internal sealed class ApprovalResumeJobHandler(
 
         try
         {
-            await _closure.CloseAsync(
+            await closure.CloseAsync(
                 new RunClosureRequest
                 {
                     RunId = runId,

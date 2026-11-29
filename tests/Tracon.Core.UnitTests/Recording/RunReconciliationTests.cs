@@ -22,7 +22,7 @@ public sealed class RunReconciliationTests
         var options = Options(new RunReconciliationOptions { Enabled = false });
 
         var service = new RunReconciliationService(
-            store,
+            RunClosure.For(store),
             new InMemorySingletonLeaseStore(),
             new InMemoryJobStore(),
             new EmptyToolRegistry(),
@@ -81,7 +81,7 @@ public sealed class RunReconciliationTests
         });
 
         var service = new RunReconciliationService(
-            store,
+            RunClosure.For(store),
             new InMemorySingletonLeaseStore(),
             new InMemoryJobStore(),
             new EmptyToolRegistry(),
@@ -131,7 +131,7 @@ public sealed class RunReconciliationTests
         });
 
         var service = new RunReconciliationService(
-            store,
+            RunClosure.For(store),
             new InMemorySingletonLeaseStore(),
             new ThrowingJobStore(),
             new EmptyToolRegistry(),
@@ -182,7 +182,7 @@ public sealed class RunReconciliationTests
         });
 
         var service = new RunReconciliationService(
-            store,
+            RunClosure.For(store),
             new InMemorySingletonLeaseStore(),
             new ThrowingJobStore(),
             new EmptyToolRegistry(),
@@ -255,11 +255,11 @@ public sealed class RunReconciliationTests
         var continuationOptions = Options(new TraconRunContinuationOptions());
 
         var serviceA = new RunReconciliationService(
-            storeA, leaseStore, new InMemoryJobStore(), new EmptyToolRegistry(), options, singletonOptions,
+            RunClosure.For(storeA), leaseStore, new InMemoryJobStore(), new EmptyToolRegistry(), options, singletonOptions,
             continuationOptions, new SchemaReadyGate([]),
             logger: NullLogger<RunReconciliationService>.Instance);
         var serviceB = new RunReconciliationService(
-            storeB, leaseStore, new InMemoryJobStore(), new EmptyToolRegistry(), options, singletonOptions,
+            RunClosure.For(storeB), leaseStore, new InMemoryJobStore(), new EmptyToolRegistry(), options, singletonOptions,
             continuationOptions, new SchemaReadyGate([]),
             logger: NullLogger<RunReconciliationService>.Instance);
 
@@ -317,11 +317,11 @@ public sealed class RunReconciliationTests
         var noSingleton = Options(new SingletonExecutionOptions());
 
         var serviceA = new RunReconciliationService(
-            runStore, new InMemorySingletonLeaseStore(), jobStore, new EmptyToolRegistry(), options, noSingleton,
+            RunClosure.For(runStore), new InMemorySingletonLeaseStore(), jobStore, new EmptyToolRegistry(), options, noSingleton,
             continuationOptions, new SchemaReadyGate([]),
             logger: NullLogger<RunReconciliationService>.Instance);
         var serviceB = new RunReconciliationService(
-            runStore, new InMemorySingletonLeaseStore(), jobStore, new EmptyToolRegistry(), options, noSingleton,
+            RunClosure.For(runStore), new InMemorySingletonLeaseStore(), jobStore, new EmptyToolRegistry(), options, noSingleton,
             continuationOptions, new SchemaReadyGate([]),
             logger: NullLogger<RunReconciliationService>.Instance);
 
@@ -515,7 +515,7 @@ public sealed class RunReconciliationTests
         (await runStore.RequestCancellationAsync(runId, "default", DateTimeOffset.UtcNow.AddMinutes(-9))).ShouldBeTrue();
 
         var service = new RunReconciliationService(
-            runStore,
+            RunClosure.For(runStore),
             new InMemorySingletonLeaseStore(),
             jobStore,
             new EmptyToolRegistry(),

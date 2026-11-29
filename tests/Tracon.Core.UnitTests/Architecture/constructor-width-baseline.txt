@@ -8,22 +8,18 @@
 # only lowers a width and removes a line whose class is gone or no longer over the limit, so this file
 # can only shrink through it.
 Tracon.AspNetCore:Tracon.DefinitionImportPlanner | 14 | The definition transfer endpoint builds one planner for each import request from the services it resolves.
-Tracon.Core:Tracon.AgentRunJobHandler | 12 | The container builds it as the built-in agent run job handler, registered under its job key. The twelfth is the closer that closes a run the handler fails and tells the run event sinks.
-Tracon.Core:Tracon.ApprovalResumeJobHandler | 13 | The container builds it as the built-in approval resume job handler, registered under its job key. The thirteenth is the closer that closes a run the handler fails or refuses and tells the run event sinks.
+Tracon.Core:Tracon.AgentRunJobHandler | 11 | The container builds it as the built-in agent run job handler, registered under its job key.
+Tracon.Core:Tracon.ApprovalResumeJobHandler | 12 | The container builds it as the built-in approval resume job handler, registered under its job key.
 Tracon.Core:Tracon.ChildAgentInvoker | 15 | The agent compiler and the workflow agent cache build one for each child agent they expose as a tool.
-Tracon.Core:Tracon.EvalJobHandler | 11 | The container builds it as the built-in eval job handler, registered under its job key; the closer for a run that stopped at an approval nobody can answer is its eleventh, after the run store it keeps for the usage read.
-Tracon.Core:Tracon.InboundTriggerDispatcher | 11 | The container builds it with a factory registration for the inbound trigger endpoint; the closer for the placeholder row of a run whose job the queue refused is its eleventh, after the run store that opens the row.
 Tracon.Core:Tracon.JobWorkerBackgroundService | 12 | The container builds it as the hosted service that leases and runs jobs; a test builds it with a manual clock.
 Tracon.Core:Tracon.LiveVoiceSessionHost | 12 | The live voice session launcher builds one host for each live voice session it opens.
 Tracon.Core:Tracon.LiveVoiceSessionLauncher | 15 | The container builds it with a factory registration when live voice is added to the builder.
 Tracon.Core:Tracon.ModelProviderRegistry | 16 | The container builds it with a factory registration; a test builds it with a list of providers.
 Tracon.Core:Tracon.QueuedTurn | 11 | The job handlers that run an agent turn from a queued job build one for each job they execute.
-Tracon.Core:Tracon.RunContinuationJobHandler | 14 | The container builds it as the built-in run continuation job handler, registered under its job key. The fourteenth is the closer that closes a run the handler fails and tells the run event sinks.
-Tracon.Core:Tracon.RunReconciliationService | 16 | The container builds it as the hosted service that closes runs a stopped process left open. The fifteenth is the writer of the share an interrupted workflow root owes the quota counter, one collaborator that bundles the store, the counter, the currency and the clock; the four continuation dependencies (tools, definitions, inputs, parameter factory) are the next group to move into one.
+Tracon.Core:Tracon.RunContinuationJobHandler | 13 | The container builds it as the built-in run continuation job handler, registered under its job key.
+Tracon.Core:Tracon.RunReconciliationService | 15 | The container builds it as the hosted service that closes runs a stopped process left open. The fifteenth is the writer of the share an interrupted workflow root owes the quota counter, one collaborator that bundles the store, the counter, the currency and the clock; the four continuation dependencies (tools, definitions, inputs, parameter factory) are the next group to move into one.
 Tracon.Core:Tracon.ToolRegistry | 11 | The container builds it as the code tool registry once the providers are final, and the tests build it directly with fakes for each layer.
 Tracon.Core:Tracon.TraconDiagnosticsCollector | 18 | The container builds it with a factory registration for the diagnostics endpoint and the startup report; the sources of the configured media models joined its dependencies for the pricing section of the report.
 Tracon.Core:Tracon.VoiceConversationDriver | 14 | The container builds it with a factory registration when the voice conversation is added to the builder; the end registry and the pricing reader joined its dependencies in the same registration.
-Tracon.Core:Tracon.WorkflowResponseGate | 11 | The container builds it as a scoped service by a factory registration for the queue and the streamed respond endpoint; the closer for a run an answer opened and never started is its eleventh.
 Tracon.Mcp:Tracon.McpOAuthAuthorizationCoordinator | 11 | The container builds it as the MCP OAuth coordinator when MCP is added to the builder.
 Tracon.Mcp:Tracon.McpToolCatalog | 15 | The container builds it as a singleton when MCP is added to the builder; tests build it with a fake transport factory.
-Tracon.Workflows:Tracon.WorkflowRequestExpirationService | 11 | The container builds it as the hosted service that closes the runs whose human request expired; the closer that tells the run event sinks is its eleventh, and a test builds it with a manual clock.

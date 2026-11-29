@@ -117,7 +117,7 @@ public sealed class AgentRunJobHandlerTests
         var handler = new AgentRunJobHandler(
             new SingleAgentCatalog(recordingAgent),
             sessions,
-            runs,
+            RunClosure.For(runs),
             approvals,
             new InMemoryExperimentStore(),
             Options.Create(new TraconOptions()),
@@ -335,7 +335,7 @@ public sealed class AgentRunJobHandlerTests
         var handler = new AgentRunJobHandler(
             new SingleAgentCatalog(recordingAgent),
             new AgentSessionManager(store, FixedTenantContext.Default),
-            runs,
+            RunClosure.For(runs),
             approvals,
             new InMemoryExperimentStore(),
             Options.Create(new TraconOptions()),
@@ -514,7 +514,7 @@ public sealed class AgentRunJobHandlerTests
         => new(
             catalog,
             new AgentSessionManager(sessionStore ?? new InMemorySessionStore(), FixedTenantContext.Default),
-            runs ?? new InMemoryRunStore(),
+            RunClosure.For(runs ?? new InMemoryRunStore()),
             new InMemoryPendingApprovalStore(),
             experiments ?? new InMemoryExperimentStore(),
             Options.Create(new TraconOptions()),

@@ -53,7 +53,7 @@ namespace Tracon;
 /// </para>
 /// </remarks>
 internal sealed class RunContinuationJobHandler(
-    IRunStore runStore,
+    RunClosure closure,
     IRunInputStore inputStore,
     IAgentDefinitionStore definitions,
     AgentDefinitionCompiler compiler,
@@ -65,13 +65,13 @@ internal sealed class RunContinuationJobHandler(
     ILogger<RunContinuationJobHandler>? logger = null,
     ParameterizedAgentFactory? parameterFactory = null,
     IOptionsMonitor<TraconApprovalOptions>? approvalOptionsMonitor = null,
-    IWebhookPublisher? webhookPublisher = null,
-    RunClosure? closure = null) : IJobHandler
+    IWebhookPublisher? webhookPublisher = null) : IJobHandler
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
-    // The container hands the closer that reaches the sinks; a handler built by hand gets one that writes the store alone.
-    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, timeProvider, logger);
+    // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
+    // class, so that the two can never be different stores.
+    private readonly IRunStore runStore = closure.Store;
 
     // Same ordering rationale as RunReplayService/CompositeAgentCatalog: the
     // decorator with the larger Order runs first, so the recording wrapper
@@ -272,7 +272,7 @@ internal sealed class RunContinuationJobHandler(
 
         try
         {
-            await _closure.CloseAsync(
+            await closure.CloseAsync(
                 new RunClosureRequest
                 {
                     RunId = runId,

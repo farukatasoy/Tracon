@@ -32,7 +32,7 @@ namespace Tracon;
 /// </para>
 /// </remarks>
 internal sealed class RunReconciliationService(
-    IRunStore runStore,
+    RunClosure closure,
     ISingletonLeaseStore leaseStore,
     IJobStore jobStore,
     IToolRegistry toolRegistry,
@@ -46,13 +46,13 @@ internal sealed class RunReconciliationService(
     IAgentDefinitionStore? definitions = null,
     IRunInputStore? inputs = null,
     ParameterizedAgentFactory? parameterFactory = null,
-    InterruptedRunQuotaWriter? quotaShare = null,
-    RunClosure? closure = null) : BackgroundService, ISwitchedLoop
+    InterruptedRunQuotaWriter? quotaShare = null) : BackgroundService, ISwitchedLoop
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
-    // The container hands the closer that reaches the sinks; a service built by hand gets one that writes the store alone.
-    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, timeProvider, logger);
+    // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
+    // class, so that the two can never be different stores.
+    private readonly IRunStore runStore = closure.Store;
     private readonly TickOptions<RunReconciliationOptions> _tickOptions = new(optionsMonitor, logger, "run reconciliation scan");
     private readonly TickOptions<TraconRunContinuationOptions> _continuationOptions = new(continuationOptionsMonitor, logger, "run reconciliation scan (continuation)");
 
@@ -184,7 +184,7 @@ internal sealed class RunReconciliationService(
     {
         try
         {
-            await _closure.AnnounceClosedAsync(record, stoppingToken).ConfigureAwait(false);
+            await closure.AnnounceClosedAsync(record, stoppingToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
         {
@@ -513,7 +513,7 @@ internal sealed class RunReconciliationService(
 
             try
             {
-                await _closure.CloseAsync(
+                await closure.CloseAsync(
                     new RunClosureRequest
                     {
                         RunId = continuationRunId,

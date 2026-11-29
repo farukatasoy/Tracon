@@ -143,7 +143,7 @@ public sealed class WorkflowRequestExpirationLoopTests
 
         var service = new WorkflowRequestExpirationService(
             FaultProxy<IWorkflowRequestStore>.Create(new InMemoryWorkflowRequestStore(), plan),
-            new InMemoryRunStore(),
+            RunClosure.For(new InMemoryRunStore()),
             new InMemorySingletonLeaseStore(),
             options ?? new StaticOptions<TraconWorkflowOptions>(new TraconWorkflowOptions { RequestExpirationScanInterval = Interval }),
             new StaticOptions<SingletonExecutionOptions>(new SingletonExecutionOptions()),

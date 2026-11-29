@@ -138,7 +138,7 @@ public sealed class TickOptionsReadTests
         var continuation = new SwitchableOptionsMonitor<TraconRunContinuationOptions>(new TraconRunContinuationOptions());
 
         using var service = new RunReconciliationService(
-            FaultProxy<IRunStore>.Create(new InMemoryRunStore(), plan),
+            RunClosure.For(FaultProxy<IRunStore>.Create(new InMemoryRunStore(), plan), clock),
             new InMemorySingletonLeaseStore(),
             new InMemoryJobStore(),
             TestData.Registry(),
@@ -214,7 +214,7 @@ public sealed class TickOptionsReadTests
 
                     return new Loop(
                         new RunReconciliationService(
-                            FaultProxy<IRunStore>.Create(new InMemoryRunStore(), plan),
+                            RunClosure.For(FaultProxy<IRunStore>.Create(new InMemoryRunStore(), plan), clock),
                             new InMemorySingletonLeaseStore(),
                             new InMemoryJobStore(),
                             TestData.Registry(),

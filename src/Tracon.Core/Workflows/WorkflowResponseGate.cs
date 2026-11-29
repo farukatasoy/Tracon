@@ -65,7 +65,6 @@ internal sealed class WorkflowResponseGate(
     ITenantContext tenants,
     WorkflowContinuationChecks checks,
     WorkflowRunJobWriter jobWriter,
-    RunClosure closure,
     ILoggerFactory loggers,
     TimeProvider? timeProvider = null)
 {
@@ -94,6 +93,7 @@ internal sealed class WorkflowResponseGate(
     private readonly IWorkflowDefinitionStore _definitions = stores.Definitions;
     private readonly IWorkflowResponseStore _responses = stores.Responses;
     private readonly IWorkflowRequestStore? _requests = stores.Requests;
+    private readonly RunClosure _closure = stores.Closure;
 
     /// <summary>
     /// Checks an answer, then decides, audits, opens the run and records it; when the answer is queued, also writes its
@@ -263,25 +263,6 @@ internal sealed class WorkflowResponseGate(
         // The run this answer answers may have been cancelled while the answer was recorded.
         await RefuseWhenCancelledAsync(input, answer, decision.RunId, queuedJob: false).ConfigureAwait(false);
 
-        // The answer was accepted and its audit row written: only now is the approval saved as a rule. A
-        // repeat that follows, and a conflicting answer, returned above and save nothing.
-        if (toolApproval is { Approved: true, Remember: true } remembered)
-        {
-            await ToolApprovalDecisionRecorder.RememberAsync(
-                approvalRules,
-                tenants,
-                tools,
-                _logger,
-                remembered.Facts.AgentName!,
-                remembered.Facts.ToolName,
-                remembered.Facts.ArgumentsHash,
-                rememberArgumentsOnly: false,
-                timeProvider,
-
-                // After the answer is accepted: the caller going away must not leave the rule half written.
-                CancellationToken.None).ConfigureAwait(false);
-        }
-
         // The gate opened the run's row (Queued or Running) before it wrote the record that names it.
         if (queued)
         {
@@ -297,6 +278,27 @@ internal sealed class WorkflowResponseGate(
 
             // The job exists now, so a cancel that came between the check above and the job reaches it.
             await RefuseWhenCancelledAsync(input, answer, decision.RunId, queuedJob: true).ConfigureAwait(false);
+        }
+
+        // The answer was accepted, its audit row written, and no cancel refused it: only now is the approval saved as a rule.
+        // A rule saved before the last check stayed behind for an answer that check refused. A repeat that follows, and a
+        // conflicting answer, returned above and save nothing. The run is under way when the rule is written, so a call it
+        // makes in its first moments may still ask; the rule is for the calls that follow.
+        if (toolApproval is { Approved: true, Remember: true } remembered)
+        {
+            await ToolApprovalDecisionRecorder.RememberAsync(
+                approvalRules,
+                tenants,
+                tools,
+                _logger,
+                remembered.Facts.AgentName!,
+                remembered.Facts.ToolName,
+                remembered.Facts.ArgumentsHash,
+                rememberArgumentsOnly: false,
+                timeProvider,
+
+                // After the answer is accepted: the caller going away must not leave the rule half written.
+                CancellationToken.None).ConfigureAwait(false);
         }
 
         return new WorkflowAnswerDecision(Follows: false, decision.RunId, decision.RunId, source, respondRequest with { NewRunId = decision.RunId });
@@ -730,7 +732,7 @@ internal sealed class WorkflowResponseGate(
     {
         try
         {
-            await closure.CloseAsync(
+            await _closure.CloseAsync(
                 new RunClosureRequest
                 {
                     RunId = run.Id,
@@ -943,7 +945,7 @@ internal sealed class WorkflowResponseGate(
     {
         try
         {
-            await closure.CloseAsync(
+            await _closure.CloseAsync(
                 new RunClosureRequest
                 {
                     RunId = runId,
@@ -1124,13 +1126,15 @@ internal sealed class WorkflowResponseGate(
 /// <param name="Definitions">The definition store.</param>
 /// <param name="Responses">The answer records, where a single-answer request is claimed.</param>
 /// <param name="Requests">The inbox of pending requests; <see langword="null"/> when none is registered.</param>
+/// <param name="Closure">Closes a run an answer opened and never started, and tells the run event sinks.</param>
 internal sealed record WorkflowAnswerStores(
     IRunStore Runs,
     IJobStore Jobs,
     IWorkflowCheckpointStore Checkpoints,
     IWorkflowDefinitionStore Definitions,
     IWorkflowResponseStore Responses,
-    IWorkflowRequestStore? Requests);
+    IWorkflowRequestStore? Requests,
+    RunClosure Closure);
 
 /// <summary>What <see cref="WorkflowResponseGate"/> needs to write the audit entries of an answer, as one dependency.</summary>
 /// <param name="Log">The audit log.</param>

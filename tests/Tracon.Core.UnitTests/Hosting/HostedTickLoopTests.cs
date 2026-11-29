@@ -189,7 +189,7 @@ public sealed class HostedTickLoopTests
             case nameof(RunReconciliationService):
                 return new Loop(
                     new RunReconciliationService(
-                        FaultProxy<IRunStore>.Create(new InMemoryRunStore(), plan),
+                        RunClosure.For(FaultProxy<IRunStore>.Create(new InMemoryRunStore(), plan), clock),
                         new InMemorySingletonLeaseStore(),
                         new InMemoryJobStore(),
                         TestData.Registry(),

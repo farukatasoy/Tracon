@@ -68,7 +68,7 @@ public sealed class RunReconciliationRowIsolationTests
 
     private static RunReconciliationService CreateService(IRunStore runs, InMemoryJobStore jobs, TimeProvider clock)
         => new(
-            runs,
+            RunClosure.For(runs, clock),
             new InMemorySingletonLeaseStore(),
             jobs,
             TestData.Registry(),

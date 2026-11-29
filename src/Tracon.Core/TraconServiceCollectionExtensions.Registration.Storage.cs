@@ -214,7 +214,6 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<InboundTriggerRateLimiter>(),
             provider.GetRequiredService<IIdempotencyStore>(),
             provider.GetRequiredService<IJobStore>(),
-            provider.GetRequiredService<IRunStore>(),
             provider.GetRequiredService<RunClosure>(),
             provider.GetRequiredService<IOptionsMonitor<TraconInboundTriggerOptions>>(),
             provider.GetService<TimeProvider>(),
@@ -297,7 +296,8 @@ public static partial class TraconServiceCollectionExtensions
                 provider.GetRequiredService<IWorkflowCheckpointStore>(),
                 provider.GetRequiredService<IWorkflowDefinitionStore>(),
                 provider.GetRequiredService<IWorkflowResponseStore>(),
-                provider.GetService<IWorkflowRequestStore>()),
+                provider.GetService<IWorkflowRequestStore>(),
+                provider.GetRequiredService<RunClosure>()),
             new WorkflowAnswerAuditTrail(
                 provider.GetRequiredService<IAuditLog>(),
                 provider.GetRequiredService<IAuditActorResolver>(),
@@ -307,7 +307,6 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<ITenantContext>(),
             provider.GetRequiredService<WorkflowContinuationChecks>(),
             provider.GetRequiredService<WorkflowRunJobWriter>(),
-            provider.GetRequiredService<RunClosure>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
             provider.GetService<TimeProvider>()));
         services.TryAddScoped<IWorkflowRunQueue>(static provider => new WorkflowRunQueue(

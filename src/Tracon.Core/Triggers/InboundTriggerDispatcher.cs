@@ -129,8 +129,9 @@ internal sealed class InboundTriggerDispatcher
     /// <param name="rateLimiter">The per-trigger request limit.</param>
     /// <param name="idempotencyStore">The replay protection store.</param>
     /// <param name="jobStore">The queue the run is written to.</param>
-    /// <param name="runStore">The store of the agent run's placeholder row.</param>
-    /// <param name="closure">Closes the placeholder row when the queue refuses the run's job.</param>
+    /// <param name="closure">
+    /// Closes the placeholder row when the queue refuses the run's job; its store is the store of the agent run's placeholder row.
+    /// </param>
     /// <param name="options">The inbound trigger options.</param>
     /// <param name="timeProvider">The clock; the system clock when <see langword="null"/>.</param>
     /// <param name="attributionContext">
@@ -144,7 +145,6 @@ internal sealed class InboundTriggerDispatcher
         InboundTriggerRateLimiter rateLimiter,
         IIdempotencyStore idempotencyStore,
         IJobStore jobStore,
-        IRunStore runStore,
         RunClosure closure,
         IOptionsMonitor<TraconInboundTriggerOptions> options,
         TimeProvider? timeProvider = null,
@@ -156,7 +156,6 @@ internal sealed class InboundTriggerDispatcher
         ArgumentNullException.ThrowIfNull(rateLimiter);
         ArgumentNullException.ThrowIfNull(idempotencyStore);
         ArgumentNullException.ThrowIfNull(jobStore);
-        ArgumentNullException.ThrowIfNull(runStore);
         ArgumentNullException.ThrowIfNull(closure);
         ArgumentNullException.ThrowIfNull(options);
 
@@ -165,7 +164,7 @@ internal sealed class InboundTriggerDispatcher
         _rateLimiter = rateLimiter;
         _idempotencyStore = idempotencyStore;
         _jobStore = jobStore;
-        _runStore = runStore;
+        _runStore = closure.Store;
         _closure = closure;
         _options = options;
         _clock = timeProvider ?? TimeProvider.System;

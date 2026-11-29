@@ -38,14 +38,13 @@ internal sealed class EvalJobHandler(
     IWebhookPublisher? webhookPublisher = null,
     IOptionsMonitor<TraconSchedulingOptions>? schedulingOptions = null,
     TimeProvider? timeProvider = null,
-    IRunStore? runStore = null,
     RunClosure? closure = null) : IJobHandler
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
-    // The container hands the closer that reaches the sinks; a handler built by hand with only a store gets one that writes
-    // the store alone.
-    private readonly RunClosure? _closure = closure ?? (runStore is null ? null : RunClosure.For(runStore, timeProvider, logger));
+    // The closer is the one the container registers: it reaches the run event sinks, and its store is the run store the usage
+    // is read from. A handler built without one reads no usage and closes no run.
+    private readonly IRunStore? runStore = closure?.Store;
 
     /// <inheritdoc />
     public async ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
@@ -567,7 +566,7 @@ internal sealed class EvalJobHandler(
                 allRepetitionsPassed = false;
 
                 await SessionlessApprovalRun
-                    .CloseAsFailedAsync(_closure, runId, evalRun.TenantId, logger, cancellationToken)
+                    .CloseAsFailedAsync(closure, runId, evalRun.TenantId, logger, cancellationToken)
                     .ConfigureAwait(false);
 
                 await evalStore.RecordCaseResultAsync(

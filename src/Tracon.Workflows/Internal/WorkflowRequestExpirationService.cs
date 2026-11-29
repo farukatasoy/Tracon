@@ -59,7 +59,7 @@ namespace Tracon;
 /// </remarks>
 internal sealed class WorkflowRequestExpirationService(
     IWorkflowRequestStore requests,
-    IRunStore runStore,
+    RunClosure closure,
     ISingletonLeaseStore leaseStore,
     IOptionsMonitor<TraconWorkflowOptions> optionsMonitor,
     IOptionsMonitor<SingletonExecutionOptions> singletonOptionsMonitor,
@@ -67,12 +67,11 @@ internal sealed class WorkflowRequestExpirationService(
     TimeProvider? timeProvider = null,
     ILogger<WorkflowRequestExpirationService>? logger = null,
     IRunErrorClassifier? errorClassifier = null,
-    IWebhookPublisher? webhookPublisher = null,
-    RunClosure? closure = null) : BackgroundService, ISwitchedLoop
+    IWebhookPublisher? webhookPublisher = null) : BackgroundService, ISwitchedLoop
 {
-    // The container hands the closer that reaches the run event sinks; a service built by hand gets one that writes the
-    // store alone.
-    private readonly RunClosure _closure = closure ?? RunClosure.For(runStore, timeProvider, logger);
+    // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
+    // class, so that the two can never be different stores.
+    private readonly IRunStore runStore = closure.Store;
 
     /// <summary>How many scans try to close a run before the service gives up on it.</summary>
     private const int MaxCloseAttempts = 10;
@@ -311,11 +310,11 @@ internal sealed class WorkflowRequestExpirationService(
             if (error is not null)
             {
                 await WorkflowWaitingSteps
-                    .CloseAsync(runStore, _closure, tenantId, runId, rows, status, error, cancellationToken)
+                    .CloseAsync(runStore, closure, tenantId, runId, rows, status, error, cancellationToken)
                     .ConfigureAwait(false);
             }
 
-            await _closure.CloseAsync(
+            await closure.CloseAsync(
                 new RunClosureRequest
                 {
                     RunId = runId,

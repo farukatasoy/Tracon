@@ -465,7 +465,6 @@ public sealed class InboundTriggerDispatcherTests
                 clock),
             new InMemoryIdempotencyStore(),
             jobStore ?? new InMemoryJobStore(clock),
-            runs,
             RunClosure.For(runs, clock),
             new StaticOptionsMonitor<TraconInboundTriggerOptions>(options ?? new TraconInboundTriggerOptions()),
             clock);

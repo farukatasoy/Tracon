@@ -74,6 +74,10 @@ internal static class SessionlessApprovalRun
 
         try
         {
+            // The run stopped at an approval it spent tokens for: the closing write replaces usage and cost, so the closer is
+            // given the row to write them back. A row that cannot be read is closed without them, as it always was.
+            var row = await closure.Store.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
+
             await closure.CloseAsync(
                 new RunClosureRequest
                 {
@@ -81,6 +85,7 @@ internal static class SessionlessApprovalRun
                     TenantId = tenantId,
                     Status = RunStatus.Failed,
                     Error = new RunError { Type = ErrorType, Message = message ?? Message },
+                    Row = row,
                 },
                 cancellationToken).ConfigureAwait(false);
         }

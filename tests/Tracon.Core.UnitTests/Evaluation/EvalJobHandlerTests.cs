@@ -641,7 +641,7 @@ public sealed class EvalJobHandlerTests
             new EvalCheckRegistry([]),
             new LocalEvalEvaluatorFactory(),
             NullLogger<EvalJobHandler>.Instance,
-            runStore: runStore);
+            closure: runStore is null ? null : RunClosure.For(runStore));
 
     private static ParameterizedAgentFactory Parameterized(
         IAgentDefinitionStore definitions,
