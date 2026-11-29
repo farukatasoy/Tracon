@@ -233,8 +233,8 @@ internal static class UpgradeProbes
             workflow.WorkflowName.ShouldBe("review-flow");
             workflow.Status.ShouldBe(RunStatus.AwaitingInput);
 
-            (await runs.QueryRunsAsync(new RunQuery { AgentName = "support-agent", Status = RunStatus.Failed })).Single().Id.ShouldBe(ProbeScope.Id("run-failed"));
-            (await runs.QueryRunsAsync(new RunQuery { LabelKey = "team", LabelValue = "support" })).Single().Id.ShouldBe(ProbeScope.Id("run-completed"));
+            (await runs.QueryRunsAsync(new RunQuery { AgentName = "support-agent", Statuses = [RunStatus.Failed] })).Single().Id.ShouldBe(ProbeScope.Id("run-failed"));
+            (await runs.QueryRunsAsync(new RunQuery { Labels = [new RunLabelFilter { Key = "team", Values = ["support"] }] })).Single().Id.ShouldBe(ProbeScope.Id("run-completed"));
             (await runs.QueryRunsAsync(new RunQuery { SessionId = "Session-Beta" })).Single().Id.ShouldBe(ProbeScope.Id("run-workflow"));
 
             var statistics = await runs.GetStatisticsAsync(new RunStatisticsQuery());

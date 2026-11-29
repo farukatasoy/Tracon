@@ -265,6 +265,12 @@ rewritten. Measured in an emulated container on Apple Silicon over a million che
 approvals (2.3 GB): 10 ms, because the statement changes the comparison and not the stored text. It takes a schema lock on
 the two tables, so apply it before you start the new nodes.
 
+The labels of a run are JSON text on SQL Server and SQLite and `jsonb` on PostgreSQL, and a label condition of the run list
+(`RunQuery.Labels`, `ListLatestByLabelAsync`) compares a key and a value as exact text on every store. SQL Server reads the
+labels with `OPENJSON` under a binary collation, with no migration, so `Payments` no longer matches `payments` there and
+`payments ` no longer matches `payments`. Only PostgreSQL keeps an index on the labels (`runs_labels_idx`, GIN), and its
+conditions are written as the operators that index serves; SQL Server and SQLite read the rows of the tenant.
+
 On SQL Server a store call that is one statement (an event append, a read, a delete) that the server picks as a
 deadlock victim is sent again, up to five attempts in all, as a transaction has been; an error that is not a
 deadlock reaches your code unchanged. Before this the call threw `SqlException` 1205, and a run lost the events

@@ -103,6 +103,41 @@ internal sealed class SqlServerQueries : SqlQueriesBase
     /// <summary>The zero-guard condition appended to the WHERE clause of paged queries.</summary>
     private const string TakeGuard = "AND @take > 0";
 
+    /// <summary>The closing mark appended to both sides of a text comparison, so that trailing spaces count.</summary>
+    internal const string TextEnd = "N'|'";
+
+    /// <summary>
+    /// Writes a text expression so that SQL Server compares and groups it exactly: letter case counts, and so do
+    /// trailing spaces.
+    /// </summary>
+    /// <param name="expression">The expression, usually a column of <c>OPENJSON</c>.</param>
+    /// <returns>The expression with a binary collation and the closing mark; the other side of a comparison needs the mark only.</returns>
+    /// <remarks>
+    /// <para>
+    /// The <c>key</c> and <c>value</c> columns of <c>OPENJSON</c> carry the collation of the database, which is case
+    /// insensitive by default, so <c>N'Payments' = N'payments'</c> is true. SQL Server also pads the shorter text with
+    /// spaces before it compares, so <c>N'a' = N'a '</c> is true in every collation, and grouping treats the two as one
+    /// group. A label key or value is an exact text. The collation is explicit, which wins over the collation of the
+    /// parameter on the other side; the closing mark keeps the last character of the text from being a space.
+    /// </para>
+    /// </remarks>
+    internal static string ExactText(string expression)
+        => $"({expression} COLLATE Latin1_General_100_BIN2) + {TextEnd}";
+
+    /// <summary>
+    /// Writes an identifier column as the text order the other stores sort it in.
+    /// </summary>
+    /// <param name="column">The <c>uniqueidentifier</c> column, qualified with its alias.</param>
+    /// <returns>The column as 36 characters under a binary collation.</returns>
+    /// <remarks>
+    /// SQL Server orders a <c>uniqueidentifier</c> by its LAST six bytes first. PostgreSQL, SQLite and the in-memory store order
+    /// an identifier by its text (the first group of digits decides), so a tie broken with the plain column picks another run
+    /// on SQL Server. The text of the identifier is the same text in every store, and a binary collation sorts its digits and
+    /// letters the way the others do.
+    /// </remarks>
+    internal static string TextOrderOf(string column)
+        => $"(CONVERT(char(36), {column}) COLLATE Latin1_General_100_BIN2)";
+
     /// <summary>
     /// The instant a time bucket is counted from: a Monday, so a week is a whole number of days from it.
     /// </summary>
@@ -662,6 +697,13 @@ internal sealed class SqlServerQueries : SqlQueriesBase
             """;
 
         var runListAttributionFilter = AttributionFilter("r.");
+
+        // The run list takes any number of statuses and label filters, so those conditions are written per call at the
+        // two markers (SqlDialect.LabelFilterCondition). The statistics queries keep the one-label shape above.
+        var runListFilters = $"""
+                      AND (@user_id IS NULL OR r.user_id = @user_id)
+                      {RunLabelFiltersMarker}
+            """;
         var statisticsAttributionFilter = AttributionFilter(string.Empty);
 
         // 🚨 Column order is IDENTICAL to PostgreSQL: SqlRunStore.ReadRun reads
@@ -707,7 +749,7 @@ internal sealed class SqlServerQueries : SqlQueriesBase
             {treeJoin}
             WHERE r.tenant_id = @tenant_id
               AND (@agent_name IS NULL OR r.agent_name = @agent_name)
-              AND (@status     IS NULL OR r.status     = @status)
+              {RunStatusFilterMarker}
               AND (@kind       IS NULL OR r.kind       = @kind)
               AND (@error_type IS NULL OR r.error_type = @error_type)
               AND (
@@ -726,7 +768,7 @@ internal sealed class SqlServerQueries : SqlQueriesBase
                     )
               )
               AND (@started_after IS NULL OR r.started_at > @started_after)
-            {runListAttributionFilter}
+            {runListFilters}
               AND (@root_run_id IS NULL OR r.root_run_id = @root_run_id OR r.id = @root_run_id)
               AND (@continued_from_run_id IS NULL OR r.continued_from_run_id = @continued_from_run_id)
               AND (
@@ -738,6 +780,41 @@ internal sealed class SqlServerQueries : SqlQueriesBase
               {TakeGuard}
             ORDER BY r.started_at DESC, r.id DESC
             {Paging}
+            """;
+
+        // The newest run of every value of one label key. ROW_NUMBER ranks the runs of one value by start (the larger id
+        // wins a tie); the status condition looks at the run ranked first and only then is the page cut. The value is read
+        // with OPENJSON and the key is a parameter, so no JSON path is built from it. The label column has no index here:
+        // the scan is over the rows the tenant condition leaves.
+        SelectLatestRunsByLabel = $"""
+            SELECT {runColumns}
+            FROM (
+                SELECT latest.*
+                FROM (
+                    SELECT r.*,
+                           ROW_NUMBER() OVER (PARTITION BY lv.label_value ORDER BY r.started_at DESC, {TextOrderOf("r.id")} DESC) AS latest_rank
+                    FROM {Schema}.runs AS r
+                    CROSS APPLY (
+                        SELECT TOP (1) {ExactText("kv.[value]")} AS label_value
+                        FROM OPENJSON(r.labels) AS kv
+                        WHERE {ExactText("kv.[key]")} = @group_key + {TextEnd}
+                    ) AS lv
+                    WHERE r.tenant_id = @tenant_id
+                      AND r.labels IS NOT NULL
+                      AND {LatestRunLabelFilterMarker}
+                      AND (@agent_name IS NULL OR r.agent_name = @agent_name)
+                      AND (@kind       IS NULL OR r.kind       = @kind)
+                      AND (@user_id    IS NULL OR r.user_id    = @user_id)
+                      AND (@only_root_runs = 0 OR r.parent_run_id IS NULL)
+                      {TakeGuard}
+                ) AS latest
+                WHERE latest.latest_rank = 1
+                  {LatestRunStatusFilterMarker}
+                ORDER BY latest.started_at DESC, {TextOrderOf("latest.id")} DESC
+                OFFSET @skip ROWS FETCH NEXT (CASE WHEN @take < 1 THEN 1 ELSE @take END) ROWS ONLY
+            ) AS r
+            {treeJoin}
+            ORDER BY r.started_at DESC, {TextOrderOf("r.id")} DESC;
             """;
 
         // scored_runs/positive_rate: matchedRunScoresFilter repeats

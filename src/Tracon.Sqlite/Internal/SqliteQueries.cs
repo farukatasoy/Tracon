@@ -516,6 +516,13 @@ internal sealed class SqliteQueries : SqlQueriesBase
             """;
 
         var runListAttributionFilter = AttributionFilter("r.");
+
+        // The run list takes any number of statuses and label filters, so those conditions are written per call at the
+        // two markers (SqlDialect.LabelFilterCondition). The statistics queries keep the one-label shape above.
+        var runListFilters = $"""
+                      AND (@user_id IS NULL OR r.user_id = @user_id)
+                      {RunLabelFiltersMarker}
+            """;
         var statisticsAttributionFilter = AttributionFilter(string.Empty);
 
         // 🚨 SQLite has no LATERAL JOIN. Tree aggregates are computed with
@@ -594,7 +601,7 @@ internal sealed class SqliteQueries : SqlQueriesBase
             FROM {Schema}runs AS r
             WHERE r.tenant_id = @tenant_id
               AND (@agent_name IS NULL OR r.agent_name = @agent_name)
-              AND (@status     IS NULL OR r.status     = @status)
+              {RunStatusFilterMarker}
               AND (@kind       IS NULL OR r.kind       = @kind)
               AND (@error_type IS NULL OR r.error_type = @error_type)
               AND (
@@ -613,7 +620,7 @@ internal sealed class SqliteQueries : SqlQueriesBase
                     )
               )
               AND (@started_after IS NULL OR r.started_at > @started_after)
-            {runListAttributionFilter}
+            {runListFilters}
               AND (@root_run_id IS NULL OR r.root_run_id = @root_run_id OR r.id = @root_run_id)
               AND (@continued_from_run_id IS NULL OR r.continued_from_run_id = @continued_from_run_id)
               AND (
@@ -622,6 +629,39 @@ internal sealed class SqliteQueries : SqlQueriesBase
               )
             ORDER BY r.started_at DESC, r.id DESC
             LIMIT @take OFFSET @skip
+            ) AS r
+            ORDER BY r.started_at DESC, r.id DESC;
+            """;
+
+        // The newest run of every value of one label key. ROW_NUMBER ranks the runs of one value by start (the larger id
+        // wins a tie; window functions need SQLite 3.25). The value is read with json_each and the key is a parameter, so
+        // no JSON path is built from it. The status condition looks at the run ranked first and only then is the page cut,
+        // before the correlated subqueries of the column list run (see SelectRuns).
+        SelectLatestRunsByLabel = $"""
+            SELECT {runColumns}
+            FROM (
+                SELECT latest.*
+                FROM (
+                    SELECT cand.*,
+                           ROW_NUMBER() OVER (PARTITION BY cand.label_value ORDER BY cand.started_at DESC, cand.id DESC) AS latest_rank
+                    FROM (
+                        SELECT r.*,
+                               (SELECT kv.value FROM json_each(r.labels) AS kv WHERE kv.key = @group_key) AS label_value
+                        FROM {Schema}runs AS r
+                        WHERE r.tenant_id = @tenant_id
+                          AND r.labels IS NOT NULL
+                          AND {LatestRunLabelFilterMarker}
+                          AND (@agent_name IS NULL OR r.agent_name = @agent_name)
+                          AND (@kind       IS NULL OR r.kind       = @kind)
+                          AND (@user_id    IS NULL OR r.user_id    = @user_id)
+                          AND (@only_root_runs = 0 OR r.parent_run_id IS NULL)
+                    ) AS cand
+                    WHERE cand.label_value IS NOT NULL
+                ) AS latest
+                WHERE latest.latest_rank = 1
+                  {LatestRunStatusFilterMarker}
+                ORDER BY latest.started_at DESC, latest.id DESC
+                LIMIT @take OFFSET @skip
             ) AS r
             ORDER BY r.started_at DESC, r.id DESC;
             """;

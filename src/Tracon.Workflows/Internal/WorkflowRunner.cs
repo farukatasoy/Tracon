@@ -1880,24 +1880,23 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
     {
         try
         {
-            foreach (var open in SessionOpenStatuses)
-            {
-                var runs = await _services.RunStore
-                    .QueryRunsAsync(
-                        new RunQuery
-                        {
-                            TenantId = _services.TenantContext.TenantId,
-                            SessionId = execution.SessionId,
-                            Status = open,
-                            Take = 2,
-                        },
-                        CancellationToken.None)
-                    .ConfigureAwait(false);
+            // One query over the three open statuses: this run is at most one of the two rows read, so a second row is another
+            // open run of the session.
+            var runs = await _services.RunStore
+                .QueryRunsAsync(
+                    new RunQuery
+                    {
+                        TenantId = _services.TenantContext.TenantId,
+                        SessionId = execution.SessionId,
+                        Statuses = SessionOpenStatuses,
+                        Take = 2,
+                    },
+                    CancellationToken.None)
+                .ConfigureAwait(false);
 
-                if (runs.Any(run => run.Id != execution.RunId))
-                {
-                    return true;
-                }
+            if (runs.Any(run => run.Id != execution.RunId))
+            {
+                return true;
             }
 
             return false;

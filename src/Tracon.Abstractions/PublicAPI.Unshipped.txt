@@ -1231,6 +1231,35 @@ Tracon.JobLease.JobId.init -> void
 Tracon.JobLease.JobLease() -> void
 Tracon.JobLease.Owner.get -> string!
 Tracon.JobLease.Owner.init -> void
+Tracon.LatestRunQuery
+Tracon.LatestRunQuery.<Clone>$() -> Tracon.LatestRunQuery!
+Tracon.LatestRunQuery.AgentName.get -> string?
+Tracon.LatestRunQuery.AgentName.init -> void
+Tracon.LatestRunQuery.Equals(Tracon.LatestRunQuery? other) -> bool
+Tracon.LatestRunQuery.Kind.get -> Tracon.RunKind?
+Tracon.LatestRunQuery.Kind.init -> void
+Tracon.LatestRunQuery.LabelKey.get -> string!
+Tracon.LatestRunQuery.LabelKey.init -> void
+Tracon.LatestRunQuery.LabelValues.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Tracon.LatestRunQuery.LabelValues.init -> void
+Tracon.LatestRunQuery.LatestRunQuery() -> void
+Tracon.LatestRunQuery.LatestStatuses.get -> System.Collections.Generic.IReadOnlyList<Tracon.RunStatus>?
+Tracon.LatestRunQuery.LatestStatuses.init -> void
+Tracon.LatestRunQuery.OnlyRootRuns.get -> bool
+Tracon.LatestRunQuery.OnlyRootRuns.init -> void
+Tracon.LatestRunQuery.Skip.get -> int
+Tracon.LatestRunQuery.Skip.init -> void
+Tracon.LatestRunQuery.Take.get -> int
+Tracon.LatestRunQuery.Take.init -> void
+Tracon.LatestRunQuery.TenantId.get -> string?
+Tracon.LatestRunQuery.TenantId.init -> void
+Tracon.LatestRunQuery.UserId.get -> string?
+Tracon.LatestRunQuery.UserId.init -> void
+override Tracon.LatestRunQuery.Equals(object? obj) -> bool
+override Tracon.LatestRunQuery.GetHashCode() -> int
+override Tracon.LatestRunQuery.ToString() -> string!
+static Tracon.LatestRunQuery.operator !=(Tracon.LatestRunQuery? left, Tracon.LatestRunQuery? right) -> bool
+static Tracon.LatestRunQuery.operator ==(Tracon.LatestRunQuery? left, Tracon.LatestRunQuery? right) -> bool
 Tracon.ParameterValueSource
 Tracon.ParameterValueSource.Caller = 1 -> Tracon.ParameterValueSource
 Tracon.ParameterValueSource.Client = 0 -> Tracon.ParameterValueSource
@@ -1261,6 +1290,20 @@ Tracon.ResponseSchemaShape.StrictUnsupported.get -> System.Collections.Generic.I
 Tracon.ResponseSchemaShape.StrictUnsupported.init -> void
 Tracon.ResponseSchemaShape.Strict.init -> void
 Tracon.RunKind.Step = 3 -> Tracon.RunKind
+Tracon.RunLabelFilter
+Tracon.RunLabelFilter.<Clone>$() -> Tracon.RunLabelFilter!
+Tracon.RunLabelFilter.Equals(Tracon.RunLabelFilter? other) -> bool
+Tracon.RunLabelFilter.Key.get -> string!
+Tracon.RunLabelFilter.Key.init -> void
+Tracon.RunLabelFilter.RunLabelFilter() -> void
+Tracon.RunLabelFilter.Values.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Tracon.RunLabelFilter.Values.init -> void
+const Tracon.RunLabelFilter.MaxValues = 100 -> int
+override Tracon.RunLabelFilter.Equals(object? obj) -> bool
+override Tracon.RunLabelFilter.GetHashCode() -> int
+override Tracon.RunLabelFilter.ToString() -> string!
+static Tracon.RunLabelFilter.operator !=(Tracon.RunLabelFilter? left, Tracon.RunLabelFilter? right) -> bool
+static Tracon.RunLabelFilter.operator ==(Tracon.RunLabelFilter? left, Tracon.RunLabelFilter? right) -> bool
 Tracon.SpeechDialogueSynthesisResult
 Tracon.SpeechDialogueSynthesisResult.<Clone>$() -> Tracon.SpeechDialogueSynthesisResult!
 Tracon.SpeechDialogueSynthesisResult.Dialogue.get -> Tracon.SpeechDialogueAudio!
@@ -2660,10 +2703,6 @@ Tracon.RunQuery.Kind.get -> Tracon.RunKind?
 Tracon.RunQuery.Kind.init -> void
 Tracon.RunQuery.ContinuedFromRunId.get -> System.Guid?
 Tracon.RunQuery.ContinuedFromRunId.init -> void
-Tracon.RunQuery.LabelKey.get -> string?
-Tracon.RunQuery.LabelKey.init -> void
-Tracon.RunQuery.LabelValue.get -> string?
-Tracon.RunQuery.LabelValue.init -> void
 Tracon.RunQuery.OnlyRootRuns.get -> bool
 Tracon.RunQuery.OnlyRootRuns.init -> void
 Tracon.RunQuery.ParentRunId.get -> System.Guid?
@@ -2677,8 +2716,6 @@ Tracon.RunQuery.Skip.get -> int
 Tracon.RunQuery.Skip.init -> void
 Tracon.RunQuery.StartedAfter.get -> System.DateTimeOffset?
 Tracon.RunQuery.StartedAfter.init -> void
-Tracon.RunQuery.Status.get -> Tracon.RunStatus?
-Tracon.RunQuery.Status.init -> void
 Tracon.RunQuery.Take.get -> int
 Tracon.RunQuery.Take.init -> void
 Tracon.RunQuery.TenantId.get -> string?
@@ -5569,6 +5606,10 @@ static Tracon.RunModelStatistics.operator !=(Tracon.RunModelStatistics? left, Tr
 static Tracon.RunModelStatistics.operator ==(Tracon.RunModelStatistics? left, Tracon.RunModelStatistics? right) -> bool
 static Tracon.RunQuery.operator !=(Tracon.RunQuery? left, Tracon.RunQuery? right) -> bool
 static Tracon.RunQuery.operator ==(Tracon.RunQuery? left, Tracon.RunQuery? right) -> bool
+Tracon.RunQuery.Labels.get -> System.Collections.Generic.IReadOnlyList<Tracon.RunLabelFilter!>?
+Tracon.RunQuery.Labels.init -> void
+Tracon.RunQuery.Statuses.get -> System.Collections.Generic.IReadOnlyList<Tracon.RunStatus>?
+Tracon.RunQuery.Statuses.init -> void
 static Tracon.RunRecord.operator !=(Tracon.RunRecord? left, Tracon.RunRecord? right) -> bool
 static Tracon.RunRecord.operator ==(Tracon.RunRecord? left, Tracon.RunRecord? right) -> bool
 static Tracon.RunRecordingDiagnostic.operator !=(Tracon.RunRecordingDiagnostic? left, Tracon.RunRecordingDiagnostic? right) -> bool
@@ -5849,6 +5890,7 @@ static Tracon.ModelOutputLimit.operator !=(Tracon.ModelOutputLimit? left, Tracon
 static Tracon.ModelOutputLimit.operator ==(Tracon.ModelOutputLimit? left, Tracon.ModelOutputLimit? right) -> bool
 Tracon.IRunStore.ListNonTokenUsageAsync(System.Guid runId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.NonTokenUsageRecord!>!>
 Tracon.IRunStore.RecordNonTokenUsageAsync(Tracon.NonTokenUsageRecord! record, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Tracon.IRunStore.ListLatestByLabelAsync(Tracon.LatestRunQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.RunRecord!>!>
 Tracon.NonTokenUsageRecord
 Tracon.NonTokenUsageRecord.<Clone>$() -> Tracon.NonTokenUsageRecord!
 Tracon.NonTokenUsageRecord.CreatedAt.get -> System.DateTimeOffset
