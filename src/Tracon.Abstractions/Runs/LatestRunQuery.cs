@@ -30,12 +30,18 @@ namespace Tracon;
 /// <example>
 /// The latest run of each of four content items, for those whose latest run failed:
 /// <code>
-/// var failed = await runs.ListLatestByLabelAsync(new LatestRunQuery
+/// public sealed class FailedContentReport(IRunStore runs)
 /// {
-///     LabelKey = "contentId",
-///     LabelValues = ["c-1", "c-2", "c-3", "c-4"],
-///     LatestStatuses = [RunStatus.Failed],
-/// });
+///     public ValueTask&lt;IReadOnlyList&lt;RunRecord&gt;&gt; ListAsync(CancellationToken cancellationToken)
+///         =&gt; runs.ListLatestByLabelAsync(
+///             new LatestRunQuery
+///             {
+///                 LabelKey = "contentId",
+///                 LabelValues = ["c-1", "c-2", "c-3", "c-4"],
+///                 LatestStatuses = [RunStatus.Failed],
+///             },
+///             cancellationToken);
+/// }
 /// </code>
 /// </example>
 public sealed record LatestRunQuery
