@@ -43,11 +43,10 @@ namespace Tracon;
 /// There is no default observer: nothing is registered until the host registers one.
 /// </para>
 /// <example>
+/// A host registers the channel and this observer as singletons (<c>AddSingleton&lt;IVoiceSessionObserver,
+/// EvaluateConversationObserver&gt;()</c>) and reads the channel from a background service:
 /// <code>
-/// builder.Services.AddSingleton(Channel.CreateUnbounded&lt;VoiceSessionEnded&gt;());
-/// builder.Services.AddSingleton&lt;IVoiceSessionObserver, EvaluateConversationObserver&gt;();
-///
-/// public sealed class EvaluateConversationObserver(Channel&lt;VoiceSessionEnded&gt; queue) : IVoiceSessionObserver
+/// public sealed class EvaluateConversationObserver(System.Threading.Channels.Channel&lt;VoiceSessionEnded&gt; queue) : IVoiceSessionObserver
 /// {
 ///     public ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
 ///         => queue.Writer.WriteAsync(ended, cancellationToken);
