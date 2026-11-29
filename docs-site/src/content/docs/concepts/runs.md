@@ -459,6 +459,56 @@ off.
 
 Neither event reaches the live `POST /api/agents/{name}/run` stream; read them from `GET /api/runs/{runId}/events`.
 
+## Cancelling a run
+
+`POST /api/runs/{runId}/cancel` and `IRunCancellationService.CancelAsync` do the same thing: they stop a
+run, whatever state it is in. The HTTP endpoint asks your authorization gate first; the service asks nothing,
+so a host that cancels on behalf of a user applies its own rule before it calls. The tenant is the ambient
+one, and a run of another tenant is `NotFound`, never forbidden.
+
+| The run is | What the call does | `RunCancellationOutcome` | HTTP |
+|---|---|---|---|
+| `Queued`, and no process holds it | Cancels its job (the job's identifier is the run's) and closes the run `Canceled`, because no worker will ever close it | `Canceled` | `202` |
+| `Running`, or `Queued` for a concurrency slot, in this process | Cancels its job, then signals the run's own token; the run closes itself `Canceled` at its next check point | `Requested` | `202` |
+| `Running` on another instance | Writes the request onto the run's row; the owner reads it on its next heartbeat. It needs `Tracon:RunReconciliation:Enabled` | `Requested` | `202` |
+| `Running` on another instance, reconciliation off | Nothing: no process would read the request | `NotReachable` | `409` |
+| `AwaitingInput` or `AwaitingApproval` | Closes what the run waits on (a workflow's open requests, an agent's pending tool approvals), then closes the run `Canceled` | `Canceled` | `202` |
+| `Completed`, `Failed` or `Canceled` | Nothing | `AlreadyEnded` | `409` |
+| Not in this tenant | Nothing | `NotFound` | `404` |
+
+`Requested` means the request reached the run, not that the run has stopped: read the final status from the
+run. A run that waits for a person is different. Nothing holds it, so the call closes it, and the answer
+to the HTTP call already shows `Canceled`.
+
+```csharp
+public sealed class StopWorkWhenTheRecordIsDeleted(IRunCancellationService cancellation)
+{
+    public async Task HandleAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        // The reason goes to the audit entry and the log, never to the run's row; 256 characters at most.
+        var result = await cancellation.CancelAsync(runId, "the record was deleted", cancellationToken);
+
+        if (result.Outcome == RunCancellationOutcome.NotReachable)
+        {
+            // The run is on another instance and reconciliation is off: cancel it there, or turn reconciliation on.
+        }
+    }
+}
+```
+
+**A cancelled run waiting for a person refuses what comes later.** The open requests of a workflow leave
+the [request list](/concepts/workflow-requests/), so an answer to the cancelled run is refused with `400`
+like an answer to any run that is not `AwaitingInput`. A pending tool approval is closed without a decision
+(it reads `Expired`), and a decision on it is refused with `409`. When an answer or a decision lands in the
+same instant as the cancel, the cancel wins: an answer that was accepted a moment before has opened a run,
+and that run is cancelled with the one it answered; a decision made first queued a resume, and the resume
+refuses a run that was cancelled and closes itself `Canceled` without calling the tool. The call is audited
+as `run.cancel`, once for each run it cancels.
+
+**Cancelling a run you answered is cancelling its answer too.** An answered workflow run stays
+`AwaitingInput` until its request's time comes, and the run that carried out the answer is a run of its own.
+Cancelling the first one also cancels the second when it is still in flight.
+
 ## Observing events beyond the store
 
 Register an `IRunEventSink` to receive every event as it is written, in addition to
@@ -497,6 +547,18 @@ event, then drops the sink for that run, counts the loss at the `sink` stage of
 `tracon.run.recording_failures`, and leaves its call to finish on its own. Nothing is
 remembered between runs, so every run that meets a sink which does not return waits the
 whole time on its first event. Register none and nothing changes.
+
+**A sink hears every run end, whoever ends it.** The runner writes the closing event of a run it ends in its own
+process. A run that something else closes gets the same closing event, handed to the sinks of the process that
+closed it: a workflow request that expired while the run waited, a tool approval that expired, a run cancelled
+while it waited in the queue or for a person, a queued run whose job the queue refused, an answer that lost the
+claim of its request to another one, a run a restart interrupted, and a run whose process stopped answering and
+that reconciliation closed. The event is `RunCompleted` or `RunFailed`; a cancelled run is `RunFailed` with the
+text `The run was canceled.`, as the runner writes it, and the run's own `status` says `Canceled`. A run that was
+closed in the queue never started, so its closing event is the first event a sink sees of it. A domain record
+kept in step with a run needs no other signal for the end of a run. A run an answered workflow request left
+`AwaitingInput` ends `Completed` when the request's time comes, and the sink hears that too: it is the first
+event for that run since the one that said it was waiting.
 
 Within one run, a sink receives events in sequence order, the same order the store
 holds. A run writes from more than one place at once — concurrent tool calls, a child

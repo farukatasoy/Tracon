@@ -112,6 +112,11 @@ no other request:
 | Requests that were all answered | `Completed`, with no error: the answer was given and its work continued on another run |
 | Several requests, the last one now due | When the last one passes. A request a slower branch published later keeps the run waiting |
 
+Every run the scan closes, `Failed` or `Completed`, gets a closing event in its stream, and every registered
+[`IRunEventSink`](/concepts/runs/#observing-events-beyond-the-store) is handed it, so a domain record kept in
+step with the run is not left locked when its request ran out of time. The run's event count includes that
+event.
+
 A run that fails this way publishes `run.failed` to the webhooks subscribed to it, with the same
 payload any failed workflow run carries, so a pipeline driven by webhooks learns that the review ended
 without polling. The event is sent after the run is closed; a publisher that fails is logged and the
@@ -155,6 +160,15 @@ The request and the run are two writes, so an answer can arrive between them.
 - An answer **after** the run is closed is refused with `400`, as above. A queued answer (`Prefer: respond-async`) that was accepted before the limit but starts after it fails on its own run for the same reason.
 
 The window is the time between two writes, usually milliseconds.
+
+## Cancelling a run that waits
+
+A run that waits on a request can be cancelled before its time comes: `POST /api/runs/{runId}/cancel`, or
+`IRunCancellationService.CancelAsync` from your own code (see [Cancelling a run](/concepts/runs/#cancelling-a-run)).
+The call closes the run's open requests, answered or not, so they leave the list at once and are never found by the
+scan, and then closes the run `Canceled`. A step of the run that waits for a tool approval nobody answered is closed
+`Canceled` with it. An answer that comes later is refused with `400`. A run that was cancelled never expires, because
+its requests are closed; its closing event reaches the sinks when it is cancelled.
 
 ## Answering from a background service
 

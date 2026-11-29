@@ -253,6 +253,40 @@ public sealed class RunClosureSinkTests
     }
 
     [Fact]
+    public async Task A_step_that_waits_for_a_tool_approval_nobody_answered_is_closed_with_its_cancelled_workflow_and_the_sink_hears_it()
+    {
+        var world = new World();
+        var workflowId = await world.OpenRunningWorkflowAsync();
+        var unanswered = await world.OpenWaitingStepAsync(workflowId, toolRequestId: "call-1");
+        var answered = await world.OpenWaitingStepAsync(workflowId, toolRequestId: "call-2");
+
+        // The workflow's request ids end with the tool call's request id: one request nobody answered, one that was answered.
+        IReadOnlyList<WorkflowRequestRecord> rows =
+        [
+            Row(workflowId, "plan:call-1", answeredAt: null),
+            Row(workflowId, "plan:call-2", answeredAt: Now),
+        ];
+
+        await WorkflowWaitingSteps.CloseAsync(
+            world.Runs,
+            world.Closure,
+            "default",
+            workflowId,
+            rows,
+            RunStatus.Canceled,
+            error: null,
+            CancellationToken.None);
+
+        (await world.Runs.GetRunAsync(unanswered))!.Status.ShouldBe(RunStatus.Canceled);
+        (await world.Runs.GetRunAsync(answered))!.Status.ShouldBe(RunStatus.AwaitingApproval, "its answer continued on another run");
+
+        world.Sink.Events.ShouldHaveSingleItem().RunId.ShouldBe(unanswered);
+
+        // What the step recorded before it paused is kept: the closing write replaces usage and cost, so the closer writes them back.
+        (await world.Runs.GetRunAsync(unanswered))!.Usage.ShouldNotBeNull().TotalTokens.ShouldBe(30);
+    }
+
+    [Fact]
     public async Task A_status_a_run_does_not_end_with_is_refused()
     {
         var world = new World();
@@ -262,6 +296,19 @@ public sealed class RunClosureSinkTests
                 new RunClosureRequest { RunId = Guid.NewGuid(), TenantId = "default", Status = RunStatus.AwaitingInput },
                 CancellationToken.None).AsTask());
     }
+
+    private static WorkflowRequestRecord Row(Guid runId, string requestId, DateTimeOffset? answeredAt)
+        => new()
+        {
+            RunId = runId,
+            RequestId = requestId,
+            SessionId = "session",
+            WorkflowName = "flow",
+            EventSequence = 1,
+            RequestedAt = Now,
+            AnsweredAt = answeredAt,
+            TenantId = "default",
+        };
 
     private static FixedMonitor<T> Monitor<T>(T value)
         where T : class
@@ -376,6 +423,41 @@ public sealed class RunClosureSinkTests
             await Runs.AppendEventAsync(new RunEvent { RunId = runId, Sequence = 0, Type = RunEventType.RunStarted, Timestamp = Now, TenantId = "default" });
 
             return runId;
+        }
+
+        /// <summary>A step of a workflow run that closed as waiting for the tool approval named by <paramref name="toolRequestId"/>.</summary>
+        public async Task<Guid> OpenWaitingStepAsync(Guid workflowId, string toolRequestId)
+        {
+            var stepId = Guid.NewGuid();
+
+            await Runs.StartRunAsync(new RunStartInfo
+            {
+                RunId = stepId,
+                AgentName = "worker",
+                ParentRunId = workflowId,
+                StartedAt = Now,
+                TenantId = "default",
+            });
+            await Runs.AppendEventAsync(new RunEvent
+            {
+                RunId = stepId,
+                Sequence = 0,
+                Type = RunEventType.RunAwaitingInput,
+                Timestamp = Now,
+                Payload = "[{\"requestId\":\"" + toolRequestId + "\"}]",
+                TenantId = "default",
+            });
+            await Runs.CompleteRunAsync(new RunCompletion
+            {
+                RunId = stepId,
+                Status = RunStatus.AwaitingApproval,
+                CompletedAt = Now,
+                EventCount = 1,
+                Usage = new RunUsage { InputTokens = 10, OutputTokens = 20, TotalTokens = 30 },
+                TenantId = "default",
+            });
+
+            return stepId;
         }
 
         public static JobRecord AgentRunJob(Guid runId)
