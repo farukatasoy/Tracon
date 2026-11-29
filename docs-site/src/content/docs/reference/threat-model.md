@@ -122,6 +122,19 @@ counters are reporting, not prevention: they tell you evidence is missing, they 
 keep it.
 :::
 
+:::caution[A provider's words in a run's error message go wherever the run record goes]
+By default a failed run records the status of a provider's rejection and never what the provider said, because that text
+can quote the request, an internal address or part of a credential, and a run record is kept, served and exported.
+`Tracon:Observability:RecordProviderErrorText` is the one exception, and it is off by default. With it on, the run's error
+message ends with the provider's sentence, cut to 200 characters on one line, and the call's own key is replaced in it.
+That is the whole filter: a provider that quotes part of the prompt, an address, a customer's text or a key that is not the
+call's own puts it in the record. The text reaches the runs API, the run page, the `run.failed` webhook, an export of the run
+and the status description of the run span your exporter receives, and it lives as long as the run record. Someone who can
+read run records can then read it. The job's error message, a webhook delivery's error and the HTTP problem response do not
+carry it. Turn the setting on for a provider whose messages you have read; see
+[Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record).
+:::
+
 :::caution[An OAuth token in a shared cache is as safe as the key that protects it]
 With `Tracon:Mcp:OAuthTokenStore` set to `DistributedCache`, an MCP server's access token, refresh token and
 client secret are in your `IDistributedCache` for as long as the entry lives. They are encrypted with the content

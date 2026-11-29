@@ -286,6 +286,7 @@ on the model binding, not a global setting. See
 | `Observability:AlwaysPersistFailures` | `true` |
 | `Observability:MaxSpansPerRun` | `200` |
 | `Observability:RecordSensitiveData` | `false` |
+| `Observability:RecordProviderErrorText` | `false` |
 | `Observability:IncludeAgentVersionTag` | `true` |
 | `Observability:IncludeTenantTag` | `false` |
 | `Observability:EnableQuotaUsageGauge` | `false` |
@@ -303,6 +304,12 @@ write the spans record. While it is `false` the store drops every content key fr
 every span: message, prompt and completion text, system instructions, tool arguments
 and results, and workflow executor input and output. Token counts stay. See
 [content and the two switches](/guides/observability/#content-and-the-two-switches).
+
+`RecordProviderErrorText` appends what a model provider said when it rejected a call, cut to 200 characters with the
+call's key replaced, to the error message of the failed run, and fills `ProviderInvocationException.ProviderErrorText`. Off, the message
+carries the status and not the reason. The text goes everywhere the run's error message goes (the runs API, the run page,
+the `run.failed` webhook, exports and the run span's status), and only the call's key is replaced, so it is off by default. See
+[Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record).
 
 `IncludeTenantTag` adds `tracon.tenant.id` to eight metrics (run, cost, judge,
 response cache, audit failures, recording failures and jobs). It is off by default,

@@ -827,7 +827,7 @@ public sealed class TraconObservabilityOptions
     /// is read, without the log.
     /// </para>
     /// <para>
-    /// 🚨 <strong>The text goes everywhere the run's error message goes</strong>: the runs API and the run page, the
+    /// <strong>The text goes everywhere the run's error message goes</strong>: the runs API and the run page, the
     /// <c>run.failed</c> webhook, an export, the run's span status, and the retention and deletion rules of a run record. It is
     /// cut to 200 characters, line breaks and other control characters become spaces, and the key of the call is replaced. That
     /// is all the filtering there is: a provider that quotes more than the key (an internal address, part of the prompt, a

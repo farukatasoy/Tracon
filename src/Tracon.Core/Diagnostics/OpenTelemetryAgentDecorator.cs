@@ -21,10 +21,18 @@ namespace Tracon;
 /// each call.
 /// </para>
 /// <para>
-/// The lanes pass <c>autoWireChatClient: false</c>. The chat client pipeline already uses
-/// <c>UseOpenTelemetry(TraconDiagnostics.ActivitySourceName)</c>. See
-/// <c>OpenAIChatClientFactory</c>. Automatic wiring would wrap the same client twice
-/// and produce duplicate spans for each model call.
+/// The lanes pass <c>autoWireChatClient: false</c>. The model-call pipeline already has a telemetry ring that writes
+/// the <c>chat</c> span of every model call: <c>ModelProviderRegistry</c> puts it there, through
+/// <c>ChatTelemetryLanes.Wrap</c>, as the innermost ring of the pipeline. No provider package builds one. Automatic
+/// wiring would wrap the same client twice and produce a second <c>chat</c> span for each model call.
+/// </para>
+/// <para>
+/// The span this agent writes is the framework's, and it is made from the telemetry client of a model call: it starts as
+/// <c>chat {model}</c> with no tag, and the framework renames it (<see cref="System.Diagnostics.Activity.DisplayName"/>) to
+/// <c>invoke_agent {name}</c> and writes the <c>gen_ai.operation.name</c> and <c>gen_ai.agent.*</c> tags while the call
+/// runs. <see cref="System.Diagnostics.Activity.OperationName"/> cannot change, so a reader that takes the name from it, or
+/// copies a span when it starts, sees a second <c>chat</c> span and no agent span. A reader that takes the name and the tags
+/// when the span stops (an OpenTelemetry exporter does) sees the agent span.
 /// </para>
 /// </remarks>
 internal sealed class OpenTelemetryAgentDecorator : IAgentDecorator, IDisposable

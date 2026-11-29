@@ -112,6 +112,25 @@ not carry the provider's own words. `InnerException` and `ToString()` do, with t
 the call replaced, so treat them as you would the raw exception: log material. The full
 failure also goes to the server log under the same correlation id.
 
+### Read why a provider refused a call
+
+By default the failed run's `error.message` says that a provider rejected the call and with which status, and not why.
+Set `Tracon:Observability:RecordProviderErrorText` to `true` and the message ends with the provider's sentence:
+
+```text
+The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400). Provider said: "Thinking level minimal is not supported by this model."
+```
+
+`ProviderInvocationException.ProviderErrorText` holds the same text for code that catches the failure (`null` while the
+setting is off). The text is cut to 200 characters, on one line, with the key of the call replaced, and it is read from the
+failure of the model call and the image call, so it is as short and as plain as the provider made it. The class and the
+fingerprint are computed without it: `GET /api/stats` still counts one fault as one cluster.
+
+The text is in every place the run's error message is: the runs API and the run page, the `run.failed` webhook, exports, and
+the status description of the run span. Only the key of the call is replaced; a provider that quotes more of its request puts it
+in the record. See [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record)
+for what the setting leaves alone and when to turn it on.
+
 A run that the circuit breaker stopped throws `TraconProviderUnavailableException`
 instead. Its `RetryAfter` says when a try can reach the provider again.
 
@@ -198,6 +217,11 @@ address, or a partial credential, and none of that belongs in a persisted field 
 an HTTP response. The full detail, matched to the same correlation id, goes to
 your server's own log — that is where you debug a specific failure from, not from
 the run record.
+
+One setting relaxes this for model providers, and it is off by default: with
+[`RecordProviderErrorText`](#read-why-a-provider-refused-a-call) the run record of a rejected
+provider call also holds a bounded cut of the provider's sentence. A run, a job and a webhook
+delivery keep the rule everywhere else.
 
 This applies everywhere a run, job, or webhook delivery can fail: the
 `error`/`error_message` field on a run, job, or webhook delivery, the error
