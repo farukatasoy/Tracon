@@ -31,8 +31,8 @@ internal static class JobSpan
     /// <summary>The attempt reached its time limit.</summary>
     internal const string TimeLimit = "time_limit";
 
-    /// <summary>The worker was stopping and the handler gave the attempt back.</summary>
-    internal const string Interrupted = "interrupted";
+    /// <summary>The worker was stopping and the handler gave the attempt back: the value of the error type the handler threw.</summary>
+    internal const string Interrupted = TraconErrorTypes.Interrupted;
 
     /// <summary>The job was cancelled.</summary>
     internal const string Cancelled = "cancelled";

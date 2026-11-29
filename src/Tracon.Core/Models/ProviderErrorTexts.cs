@@ -57,7 +57,7 @@ internal static partial class ProviderErrorTexts
 
             return cleaned.Length == 0 ? null : SurrogateSafeText.Prefix(cleaned, MaxLength).TrimEnd();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception)
         {
             return null;
         }

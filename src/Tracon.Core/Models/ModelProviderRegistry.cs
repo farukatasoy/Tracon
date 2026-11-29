@@ -453,7 +453,7 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
         {
             return _services?.GetService<IOptionsMonitor<TraconOptions>>()?.CurrentValue.Observability.RecordProviderErrorText == true;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception)
         {
             // Options that fail to bind leave the text out: the failure that is being written is the one that matters.
             return false;

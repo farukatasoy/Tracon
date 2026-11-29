@@ -448,7 +448,7 @@ internal sealed class JobWorkerBackgroundService(
     {
         try
         {
-            await ExecuteJobAsync(job, options, leaseRequestedAt, stoppingToken).ConfigureAwait(false);
+            await ExecuteAttemptAsync(job, options, leaseRequestedAt, stoppingToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
         {
@@ -476,7 +476,7 @@ internal sealed class JobWorkerBackgroundService(
         }
     }
 
-    private async Task ExecuteJobAsync(
+    private async Task ExecuteAttemptAsync(
         JobRecord job,
         TraconSchedulingOptions options,
         long leaseRequestedAt,
@@ -499,7 +499,7 @@ internal sealed class JobWorkerBackgroundService(
 
         try
         {
-            await ExecuteJobBodyAsync(job, options, leaseRequestedAt, span, stoppingToken).ConfigureAwait(false);
+            await ExecuteJobAsync(job, options, leaseRequestedAt, span, stoppingToken).ConfigureAwait(false);
         }
         finally
         {
@@ -509,7 +509,7 @@ internal sealed class JobWorkerBackgroundService(
         }
     }
 
-    private async Task ExecuteJobBodyAsync(
+    private async Task ExecuteJobAsync(
         JobRecord job,
         TraconSchedulingOptions options,
         long leaseRequestedAt,
