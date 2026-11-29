@@ -321,7 +321,7 @@ public interface IRunStore
     /// <remarks>
     /// <para>
     /// The store narrows the runs by the filters, keeps the run with the newest <see cref="RunRecord.StartedAt"/> for each
-    /// value of the key (the larger <see cref="RunRecord.Id"/> wins a tie), and only then applies
+    /// value of the key (the larger <see cref="RunRecord.Id"/> wins a tie, compared as text), and only then applies
     /// <see cref="LatestRunQuery.LatestStatuses"/> to the run it kept. See <see cref="LatestRunQuery"/> for the order and
     /// the reason for it. The tenant behavior is the one of <see cref="QueryRunsAsync"/>: the ambient tenant unless the
     /// query names one.

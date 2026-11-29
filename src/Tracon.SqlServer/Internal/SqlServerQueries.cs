@@ -125,6 +125,20 @@ internal sealed class SqlServerQueries : SqlQueriesBase
         => $"({expression} COLLATE Latin1_General_100_BIN2) + {TextEnd}";
 
     /// <summary>
+    /// Writes an identifier column as the text order the other stores sort it in.
+    /// </summary>
+    /// <param name="column">The <c>uniqueidentifier</c> column, qualified with its alias.</param>
+    /// <returns>The column as 36 characters under a binary collation.</returns>
+    /// <remarks>
+    /// SQL Server orders a <c>uniqueidentifier</c> by its LAST six bytes first. PostgreSQL, SQLite and the in-memory store order
+    /// an identifier by its text (the first group of digits decides), so a tie broken with the plain column picks another run
+    /// on SQL Server. The text of the identifier is the same text in every store, and a binary collation sorts its digits and
+    /// letters the way the others do.
+    /// </remarks>
+    internal static string TextOrderOf(string column)
+        => $"(CONVERT(char(36), {column}) COLLATE Latin1_General_100_BIN2)";
+
+    /// <summary>
     /// The instant a time bucket is counted from: a Monday, so a week is a whole number of days from it.
     /// </summary>
     /// <remarks>
@@ -778,7 +792,7 @@ internal sealed class SqlServerQueries : SqlQueriesBase
                 SELECT latest.*
                 FROM (
                     SELECT r.*,
-                           ROW_NUMBER() OVER (PARTITION BY lv.label_value ORDER BY r.started_at DESC, r.id DESC) AS latest_rank
+                           ROW_NUMBER() OVER (PARTITION BY lv.label_value ORDER BY r.started_at DESC, {TextOrderOf("r.id")} DESC) AS latest_rank
                     FROM {Schema}.runs AS r
                     CROSS APPLY (
                         SELECT TOP (1) {ExactText("kv.[value]")} AS label_value
@@ -796,11 +810,11 @@ internal sealed class SqlServerQueries : SqlQueriesBase
                 ) AS latest
                 WHERE latest.latest_rank = 1
                   {LatestRunStatusFilterMarker}
-                ORDER BY latest.started_at DESC, latest.id DESC
+                ORDER BY latest.started_at DESC, {TextOrderOf("latest.id")} DESC
                 OFFSET @skip ROWS FETCH NEXT (CASE WHEN @take < 1 THEN 1 ELSE @take END) ROWS ONLY
             ) AS r
             {treeJoin}
-            ORDER BY r.started_at DESC, r.id DESC;
+            ORDER BY r.started_at DESC, {TextOrderOf("r.id")} DESC;
             """;
 
         // scored_runs/positive_rate: matchedRunScoresFilter repeats

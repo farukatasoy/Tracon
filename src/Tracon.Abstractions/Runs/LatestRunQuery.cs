@@ -9,8 +9,9 @@ namespace Tracon;
 /// (<see cref="TenantId"/>, <see cref="AgentName"/>, <see cref="Kind"/>, <see cref="UserId"/>,
 /// <see cref="OnlyRootRuns"/> and <see cref="LabelValues"/>). It then keeps, for every value of
 /// <see cref="LabelKey"/>, the run with the newest <see cref="RunRecord.StartedAt"/> (the larger
-/// <see cref="RunRecord.Id"/> wins a tie). Only after that does <see cref="LatestStatuses"/> look at
-/// the status of the run it kept.
+/// <see cref="RunRecord.Id"/> wins a tie; identifiers are compared as the text <see cref="Guid.ToString()"/> writes, the first
+/// group of digits first, and not by their bytes in memory or in a database column). Only after that does
+/// <see cref="LatestStatuses"/> look at the status of the run it kept.
 /// </para>
 /// <para>
 /// That order is the point of the query. "The runs whose latest run failed" must not list a record

@@ -1424,3 +1424,8 @@ Tracon.Testing.Contracts.Storage.RunStoreContract.Query_label_filters_never_retu
 Tracon.Testing.Contracts.Storage.RunStoreContract.Query_label_filters_treat_characters_of_a_key_or_value_as_text() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Query_label_values_are_compared_exactly() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Query_with_an_empty_status_list_applies_no_status_filter_and_a_repeated_status_counts_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Label_keys_that_differ_only_in_a_trailing_space_are_two_keys() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Label_values_that_differ_only_in_unicode_normalization_are_two_values() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_breaks_a_tie_with_the_identifier_in_its_text_order_in_every_store() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_keeps_values_that_differ_only_in_a_trailing_space_in_two_groups() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_reads_the_value_of_the_exact_key_when_a_run_carries_two_keys_that_differ_in_a_trailing_space() -> System.Threading.Tasks.Task!

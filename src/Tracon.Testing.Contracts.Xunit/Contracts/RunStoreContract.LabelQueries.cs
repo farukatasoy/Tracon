@@ -509,4 +509,102 @@ public abstract partial class RunStoreContract
         (await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "contentId" }))
             .Select(static run => run.Id).ShouldBe([empty, upper, lower]);
     }
+
+    [Fact]
+    public async Task ListLatestByLabelAsync_breaks_a_tie_with_the_identifier_in_its_text_order_in_every_store()
+    {
+        // An identifier is ordered by its text everywhere: the first group of digits decides, then the next. SQL Server
+        // orders a uniqueidentifier by its LAST six bytes first, so a tie broken with a plain identifier column picks another
+        // run there. The two pairs below differ in the first group (the winner) and in the last bytes (the other order), and
+        // the second pair puts the difference in a hex letter.
+        var high = Guid.Parse("00000001-0000-0000-0000-000000000000");
+        var low = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var letter = Guid.Parse("0000000a-0000-0000-0000-000000000000");
+        var digit = Guid.Parse("00000009-0000-0000-0000-00000000000f");
+
+        await StartLabeledRunAsync(Labels(("contentId", "c-1")), RunStatus.Failed, minute: 1, id: low);
+        await StartLabeledRunAsync(Labels(("contentId", "c-1")), RunStatus.Completed, minute: 1, id: high);
+        await StartLabeledRunAsync(Labels(("contentId", "c-2")), RunStatus.Completed, minute: 1, id: digit);
+        await StartLabeledRunAsync(Labels(("contentId", "c-2")), RunStatus.Failed, minute: 1, id: letter);
+
+        var latest = await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "contentId" });
+
+        // The runs of the two values start together, so the identifier orders them as well.
+        latest.Select(static run => run.Id).ShouldBe([letter, high]);
+    }
+
+    [Fact]
+    public async Task Label_keys_that_differ_only_in_a_trailing_space_are_two_keys()
+    {
+        // SQL Server ignores trailing spaces when it compares text, whatever the collation.
+        var withSpace = await StartLabeledRunAsync(Labels(("team ", "x")), minute: 1);
+        var without = await StartLabeledRunAsync(Labels(("team", "y")), minute: 2);
+
+        (await Store.QueryRunsAsync(new RunQuery { Labels = [new RunLabelFilter { Key = "team" }] }))
+            .ShouldHaveSingleItem().Id.ShouldBe(without);
+
+        (await Store.QueryRunsAsync(new RunQuery { Labels = [new RunLabelFilter { Key = "team " }] }))
+            .ShouldHaveSingleItem().Id.ShouldBe(withSpace);
+
+        (await Store.QueryRunsAsync(new RunQuery { Labels = [new RunLabelFilter { Key = "team", Values = ["x"] }] })).ShouldBeEmpty();
+        (await Store.QueryRunsAsync(new RunQuery { Labels = [new RunLabelFilter { Key = "team ", Values = ["y"] }] })).ShouldBeEmpty();
+
+        (await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "team" }))
+            .ShouldHaveSingleItem().Id.ShouldBe(without);
+
+        (await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "team " }))
+            .ShouldHaveSingleItem().Id.ShouldBe(withSpace);
+    }
+
+    [Fact]
+    public async Task ListLatestByLabelAsync_keeps_values_that_differ_only_in_a_trailing_space_in_two_groups()
+    {
+        // Grouping pads the shorter text on SQL Server too, so "c-a" and "c-a " would share one group and one newest run.
+        await StartLabeledRunAsync(Labels(("contentId", "c-a")), RunStatus.Failed, minute: 1);
+        var plain = await StartLabeledRunAsync(Labels(("contentId", "c-a")), RunStatus.Completed, minute: 3);
+        await StartLabeledRunAsync(Labels(("contentId", "c-a ")), RunStatus.Completed, minute: 2);
+        var padded = await StartLabeledRunAsync(Labels(("contentId", "c-a ")), RunStatus.Failed, minute: 4);
+
+        var latest = await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "contentId" });
+
+        latest.Select(static run => run.Id).ShouldBe([padded, plain]);
+
+        (await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "contentId", LabelValues = ["c-a "], LatestStatuses = [RunStatus.Failed] }))
+            .ShouldHaveSingleItem().Id.ShouldBe(padded);
+    }
+
+    [Fact]
+    public async Task Label_values_that_differ_only_in_unicode_normalization_are_two_values()
+    {
+        // "é" as one code point and as "e" with a combining accent look the same and are two texts.
+        var composed = await StartLabeledRunAsync(Labels(("contentId", "caf\u00e9")), minute: 1);
+        var decomposed = await StartLabeledRunAsync(Labels(("contentId", "cafe\u0301")), minute: 2);
+
+        (await Store.QueryRunsAsync(new RunQuery { Labels = [new RunLabelFilter { Key = "contentId", Values = ["caf\u00e9"] }] }))
+            .ShouldHaveSingleItem().Id.ShouldBe(composed);
+
+        (await Store.QueryRunsAsync(new RunQuery { Labels = [new RunLabelFilter { Key = "contentId", Values = ["cafe\u0301"] }] }))
+            .ShouldHaveSingleItem().Id.ShouldBe(decomposed);
+
+        (await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "contentId" }))
+            .Select(static run => run.Id).ShouldBe([decomposed, composed]);
+
+        (await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "contentId", LabelValues = ["caf\u00e9"] }))
+            .ShouldHaveSingleItem().Id.ShouldBe(composed);
+    }
+
+    [Fact]
+    public async Task ListLatestByLabelAsync_reads_the_value_of_the_exact_key_when_a_run_carries_two_keys_that_differ_in_a_trailing_space()
+    {
+        // The padded key comes first in the labels of each run, so a lookup that ignores trailing spaces reads its value for
+        // "team" and groups the two runs apart; the exact key gives both the value "a" and one group.
+        var first = await StartLabeledRunAsync(Labels(("team ", "b"), ("team", "a")), RunStatus.Failed, minute: 1);
+        var newest = await StartLabeledRunAsync(Labels(("team ", "c"), ("team", "a")), RunStatus.Completed, minute: 2);
+
+        (await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "team" }))
+            .ShouldHaveSingleItem().Id.ShouldBe(newest);
+
+        (await Store.ListLatestByLabelAsync(new LatestRunQuery { LabelKey = "team " }))
+            .Select(static run => run.Id).ShouldBe([newest, first]);
+    }
 }

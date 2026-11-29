@@ -61,6 +61,22 @@ public abstract partial class StoreDifferentialSuite
         => await new RunStateMachine().CheckAsync(await CreateStoresAsync(), Iterations);
 
     /// <summary>
+    /// Replays three runs of one label value that start at the same instant and asks for the newest run of the value, several
+    /// times, each time with new run identifiers: the run with the largest identifier as text wins in every store.
+    /// </summary>
+    /// <returns>The completion task.</returns>
+    [Fact]
+    public async Task Run_store_breaks_a_tie_of_start_times_with_the_identifier_text()
+    {
+        var stores = await CreateStoresAsync();
+
+        for (var replay = 0; replay < 12; replay++)
+        {
+            await new RunStateMachine().ReplayAsync(RunDirectedPlans.NewestRunOfEqualStarts, stores);
+        }
+    }
+
+    /// <summary>
     /// Runs run starts, event appends, completions and reads at the same time, each under an ambient tenant of its own, and
     /// checks that some serial order of the model explains every result: one append wins a sequence number, a completion is
     /// final, and a read never sees half of a write.
