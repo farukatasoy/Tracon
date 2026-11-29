@@ -23,18 +23,26 @@ public sealed class JobContextLimitEndpointTests
     {
         var probe = new LimitProbe();
 
+        // The host's clock is the test's own: its timers, the worker's poll among them, fire when the test advances it.
+        var clock = new ManualClock(new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero));
+        var poll = TimeSpan.FromSeconds(1);
+
         await using var host = await TraconTestHost.StartAsync(
-            configureTracon: static builder =>
+            configureTracon: builder =>
             {
                 builder.AddJobHandler<LimitProbeHandler>(HandlerKey);
-                builder.UseScheduling(static options =>
+                builder.UseScheduling(options =>
                 {
-                    options.PollInterval = TimeSpan.FromMilliseconds(20);
+                    options.PollInterval = poll;
                     options.MaxAttempts = 5;
                     options.HttpSchedulableHandlerKeys.Add(HandlerKey);
                 });
             },
-            configureServices: services => services.AddSingleton(probe));
+            configureServices: services =>
+            {
+                services.AddSingleton(probe);
+                services.AddSingleton<TimeProvider>(clock);
+            });
 
         using var saved = await host.Client.PutAsync(
             new Uri("/tracon/api/schedules/limit-probe", UriKind.Relative),
@@ -46,7 +54,15 @@ public sealed class JobContextLimitEndpointTests
 
         triggered.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        await WaitUntil.TrueAsync(() => !probe.Seen.IsEmpty, "the handler to run the triggered job");
+        // One poll at a time until the worker has leased the job and run its handler.
+        await WaitUntil.TrueAsync(
+            () =>
+            {
+                clock.Advance(poll);
+
+                return !probe.Seen.IsEmpty;
+            },
+            "the handler to run the triggered job");
 
         var seen = probe.Seen.Single();
 
