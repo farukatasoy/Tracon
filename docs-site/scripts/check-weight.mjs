@@ -39,6 +39,11 @@ const dist = resolve(here, '../dist');
 // reference/configuration (59 446 B, 54 B under the ceiling, which the gate hid while the other two were over)
 // moved the options of MapTracon() to reference/endpoint-options.
 //
+// 2026-11-29, later: guides/embedding (60 084 B) moved its four "from your own code" sections to
+// guides/runs-from-host-code and weighs 55 814 B; guides/production (59 591 B) moved "When the state preflight comes
+// back red" to guides/production-upgrades and weighs 58 190 B. guides/model-providers is the heaviest page at
+// 59 283 B, 217 B under the ceiling.
+//
 // When a page crosses the ceiling, split it instead of raising the number. Every earlier crossing was settled
 // that way (the build diagnostics, voice, live voice, function nodes, upgrades and the package-level
 // configuration each moved to a page of their own); the ceiling was raised only when a page sat within a few

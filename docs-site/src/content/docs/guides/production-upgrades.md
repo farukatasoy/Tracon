@@ -221,6 +221,64 @@ A custom `ITraceStore` has to key by tenant and run, and `TraceSpanBatch.RunId` 
 See the [observability guide](/guides/observability/#configure-trace-persistence) for how a run's
 trace is read.
 
+## When the state preflight comes back red
+
+Run `tracon state-check` with the **new** tool version against a copy of
+production data before every upgrade — see [the upgrade
+window](/reference/versioning/) for what the command reports and what its
+answer is worth. Exit code `3` means it found stored state the new build
+cannot read. This is what to do about it.
+
+The command itself never changes anything, so a red result costs you nothing
+but the time it took to run.
+
+**1. Read which of the two answers came back red.** They call for different
+actions:
+
+| What the output says | What it means | What to do |
+|---|---|---|
+| `... NOT readable by this build` on a generation line | Rows carry a Tracon envelope generation **newer** than the build you are installing. You are downgrading, or deploying a mixed package graph | Do not deploy. Install the version that wrote those rows, or newer. This is a version selection mistake, not a data problem |
+| `unreadable: session ...` on a sampled row | The Tracon envelope is fine; Microsoft Agent Framework cannot deserialize the body it wrote earlier. The message names both the recorded and the running framework version | Continue to step 2 |
+
+**2. Decide whether those sessions have to survive the upgrade.** They often do
+not — a session is a conversation, and most are minutes old. `state-check`'s
+generation counts tell you how many rows are in play; your own retention policy
+tells you how long they were going to live anyway.
+
+If they do not have to survive: clear the affected sessions and checkpoints
+before the upgrade, or let retention age them out and upgrade after. A run that
+starts after the upgrade opens a new session and is unaffected.
+
+**3. If they do have to survive, drain instead of cutting over.** Stop accepting
+new work, let in-flight runs finish under the **old** build, and only then
+deploy. Draining is a supported, tested shutdown path: the host stops taking new
+jobs, waits for running ones, and does not abandon them. The sessions that
+existed only for those runs are finished business by the time the new build
+starts.
+
+**4. Keep the old runtime available until you have a green preflight, and not
+longer.** "Roll back the application" does not roll back the database —
+migrations are forward-only, as [the migration
+strategy](/guides/production/#choose-a-migration-strategy) above says. The old runtime is a way to
+finish draining, not a permanent escape hatch, and the [supported upgrade
+window](/reference/versioning/) is what bounds how long an old version stays
+readable at all. Plan the drain window, not an indefinite dual-runtime setup.
+
+**5. If none of the above fits, treat it as a compatibility defect and report
+it** with the facts from [Record the version in incident
+reports](/reference/versioning/): the exact package versions, the recorded and
+running Microsoft Agent Framework versions from the failure line, and the
+generation counts. Do not attach the state payload itself — it is conversation
+content.
+
+:::caution[What a clean preflight does and does not promise]
+The generation count covers every row. The decode covers `--sample` rows of
+each generation, five by default. A clean run says the rows that were read came
+back readable; it does not say every row would. Raising `--sample` buys more
+evidence at the cost of time, and no value of it turns the sample into a
+survey.
+:::
+
 ## Read next
 
 - [Production deployment](/guides/production/) — storage, access control, topology, and retention for a production host

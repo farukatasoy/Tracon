@@ -118,6 +118,7 @@ export const sidebar = [
       { label: 'Run more than one instance', slug: 'guides/multiple-instances' },
       { label: 'MCP tools and OAuth across instances', slug: 'guides/mcp-across-instances' },
       { label: 'Embedding into a host application', slug: 'guides/embedding' },
+      { label: 'Start runs from your own code', slug: 'guides/runs-from-host-code' },
       { label: 'Two connection planes: EF Core and Tracon', slug: 'guides/ef-core' },
       { label: 'Troubleshooting', slug: 'troubleshooting' },
       { label: 'Build diagnostics', slug: 'guides/build-diagnostics' },
