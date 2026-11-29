@@ -108,7 +108,7 @@ These ways to start a run carry values too:
 - a **queued run** (`Prefer: respond-async`) takes the same `parameters` field, checks it
   the same way, and the worker checks it again against the version it runs
 - a **batch or schedule** item can name its own values, see
-  [Background work](/guides/background-work/#give-an-item-its-own-values)
+  [Recurring schedules](/guides/schedules/#give-an-item-its-own-values)
 - a **workflow step** receives the values its own schema declares from the workflow's
   run, see [Workflow parameters](/concepts/workflow-parameters/)
 - an **AG-UI run** takes them from `forwardedProps.parameters`, only when the host turned on

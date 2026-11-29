@@ -474,7 +474,7 @@ These ways to start a run carry values too:
 - a **queued run** (`Prefer: respond-async`) takes the same `parameters` field, checks it
   the same way, and the worker checks it again against the version it runs
 - a **batch or schedule** item can name its own values, see
-  [Background work](/guides/background-work/#give-an-item-its-own-values)
+  [Recurring schedules](/guides/schedules/#give-an-item-its-own-values)
 - a **workflow step** receives the values its own schema declares from the workflow's
   run, see [Workflow parameters](/concepts/workflow-parameters/)
 - an **AG-UI run** takes them from `forwardedProps.parameters`, only when the host turned on
@@ -3118,7 +3118,7 @@ The text is in every place the run record is: the run row (the runs API and the 
 workflow event stream, the status of an MCP task built from the run record, the `run.failed` webhook, exports, and the status description of the run
 span. The error message of a job, the error of a batch item, a webhook delivery's error, the error frame of an agent stream and
 the HTTP problem response never carry it. Only the key of the call is replaced; a provider that quotes more of its request puts
-it in the record. See [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record)
+it in the record. See [Provider error text in the run record](/guides/provider-error-text/#provider-error-text-in-the-run-record)
 for the list and for when to turn it on.
 
 A run that the circuit breaker stopped throws `TraconProviderUnavailableException`
@@ -4060,7 +4060,7 @@ is a valid session id. The length is the narrowest column that stores it (SQL Se
 SQL Server ignores trailing spaces in a key and the other stores do not, so a thread would be one session on one store
 and two on another.
 
-It is not the rule of a [workflow execution id](/guides/background-work/#give-an-item-its-own-values), which is narrower
+It is not the rule of a [workflow execution id](/guides/schedules/#give-an-item-its-own-values), which is narrower
 (at most 128 letters, digits, `-` or `_`). An id that satisfies both, such as `order_42-v1`, works as either.
 
 ## Two turns at once
@@ -4523,7 +4523,7 @@ request, return `AmbientRunAttributionScope.CurrentUserId` and `CurrentLabels`.
 A run an inbound trigger starts, and a workflow or agent batch queued through
 `IJobDispatcher`, also carry the user and labels resolved when they were queued. A
 schedule has no caller: its runs carry the attribution its payload names, or none
-([schedule payloads](/guides/background-work/#attribute-the-runs-a-schedule-starts)).
+([schedule payloads](/guides/schedules/#attribute-the-runs-a-schedule-starts)).
 
 :::caution
 Labels and user ids are **query** dimensions, not **metric** dimensions. They
@@ -6869,7 +6869,7 @@ de-duplication: two calls with the same session id and no key are two runs.
 Queuing needs a job worker (`Tracon:Scheduling:RunWorker`, on by default), and
 `Tracon:AsyncRun:Enabled = false` answers the header with `501`. A queued run is not
 something a schedule can start: schedule `tracon.workflow` instead (see
-[Background work](/guides/background-work/)).
+[Recurring schedules](/guides/schedules/)).
 
 `GET /api/workflows/{name}/graph` returns the compiled graph. Node ids are identical
 to the executor ids in the run events, which is how the console colours nodes live as
@@ -8713,7 +8713,7 @@ policy](/reference/security-policy/) for what is in and out of scope.
 | Outbound egress | A request to a private network target or a disallowed host | [Outbound requests](#outbound-requests-are-guarded-too) |
 | Tenant provider policy | A tenant's data reaching a model, speech, live voice, image or embedding provider its egress policy does not name, or a call billed to the shared key while the tenant has its own | [Per-tenant provider credentials and egress](/concepts/governance/#per-tenant-provider-credentials-and-egress) |
 | Content guards | Input or output a configured guard rejects | [Content guards](/concepts/governance/#content-guards) |
-| Secret handling | A secret value reaching storage, a log, or a response. A tenant's own provider key is also replaced in a provider's error text; the shared startup key and a partial quote are not ([limits](/guides/observability/#provider-error-text-in-logs)) | [What is stored in the clear](#what-is-stored-in-the-clear) |
+| Secret handling | A secret value reaching storage, a log, or a response. A tenant's own provider key is also replaced in a provider's error text; the shared startup key and a partial quote are not ([limits](/guides/provider-error-text/#provider-error-text-in-logs)) | [What is stored in the clear](#what-is-stored-in-the-clear) |
 | At-rest protection | Readable content in a database you do not fully trust | [At-rest content protection](#at-rest-content-protection) |
 | Audit trail | Eight operations proceeding without their record | [What is guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written) |
 | Quotas and rate limits | Spend and request volume above the configured ceiling | [Quotas and rate limits](/concepts/governance/#quotas-and-rate-limits) |
@@ -10283,10 +10283,10 @@ the same way, and the chain covers the form that is stored. The other stores kee
 
 Source: https://tracon.dev/guides/background-work/
 
-Tracon can move a run out of the request path or create work from a recurring
-schedule. Both paths use the same durable job queue and worker. This gives an API
-caller a short `202 Accepted` response while Tracon owns execution, status, and
-recovery.
+Tracon can move a run out of the request path or create work from a
+[recurring schedule](/guides/schedules/). Both paths use the same durable job queue and
+worker. This gives an API caller a short `202 Accepted` response while Tracon owns
+execution, status, and recovery.
 
 Use background work when the caller cannot keep an SSE connection open, when a batch
 contains many independent inputs, or when work must start on a calendar. Keep the
@@ -10712,199 +10712,10 @@ once. The six jobs run as the tenant's own jobs end: held-back jobs stay `Pendin
 
 ## Create a recurring schedule
 
-The schedule name is part of the URL. The body selects the handler key, target,
-calendar, time zone, and payload:
-
-```bash
-curl -sS -X PUT \
-  https://agents.example.com/tracon/api/schedules/weekday-support-review \
-  -H "Authorization: Bearer $TRACON_API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "handlerKey": "tracon.agent-batch",
-    "targetName": "support",
-    "cron": "0 8 * * 1-5",
-    "timeZone": "UTC",
-    "payload": [
-      "Review unresolved priority-one tickets.",
-      "Summarize breaches of the response-time objective."
-    ],
-    "enabled": true
-  }'
-```
-
-A JSON array creates one item for each element. Any other JSON value creates one
-item. A missing payload creates no items. Each job accepts at most
-`MaxItemsPerJob` items.
-
-### Give an item its own values
-
-For `tracon.agent-batch` and `tracon.workflow`, an item that is a JSON object with a
-string `message` member is a **structured item**. It may add `parameters` (an object of
-string values), for an agent batch `documents` (an array of `{name, content}`), and for
-a workflow batch `sessionId`:
-
-```json
-"payload": [
-  "Plain text still works.",
-  { "message": "Review this", "parameters": { "tone": "formal" },
-    "documents": [{ "name": "brief.txt", "content": "Ship on Friday." }] },
-  { "message": "Summarize", "parameters": { "tone": "casual" } }
-]
-```
-
-A workflow item's `sessionId` becomes the run's execution session, so you can
-correlate the run with your own record — a production id, say. The run, its
-`run.completed` webhook and a run that resumes it all carry that id. It is a
-correlation, not a de-duplication: two items with the same id are two runs. The id
-follows the workflow execution id rule — at most 128 letters, digits, `-` or `_`, which is narrower than the
-[session id rule](/concepts/sessions/#session-identifiers) of an agent — and an item
-that breaks it fails alone. An agent batch item that names a `sessionId` fails alone
-too: an agent batch runs every item without a session. For the same reason, an item
-whose run asks for a tool approval fails, and its run is closed as `Failed`: an
-approval is answered in the session's next turn, which the item does not have.
-
-```json
-"payload": {
-  "items": [ { "message": "Episode 12", "sessionId": "episode-12" } ]
-}
-```
-
-With `Tracon:Workflows:ResumeInterruptedRuns` on, a workflow batch writes each item's
-run id on the item before its run starts. A job leased again after a crash finds the
-item still pending, and its run is continued from the latest checkpoint instead of
-starting over; an item whose run had already finished is reported without running
-again. Each such lease counts against the job's own attempt limit
-(`Scheduling.MaxAttempts`, or the job's `maxAttempts`).
-
-Saving the schedule, or triggering it with a payload, refuses an item whose shape is
-wrong — `parameters` that is not an object of strings, a `documents` entry without a
-`name` and a `content`, a member the shape does not name — with a `400` that names the
-item's position. The values themselves are checked when each item runs, against the
-agent's or the workflow's schema at that moment. An item with an invalid value fails
-**alone**: the other items run and the batch still finishes `Completed`. When no item in
-an agent batch carries a value, an agent with a required parameter that has no default
-fails the whole job once, up front. A workflow item cannot carry `documents`; it fails
-with that reason instead of running without them.
-
-:::note[A text item that looks like a structured item is one]
-A stored item is text, and a plain-text item whose content happens to be a JSON object
-with a string `message` member is read as structured. Quote or reshape such text if it
-is ever a real input.
-:::
-
-### Attribute the runs a schedule starts
-
-A schedule has no caller when it fires, so its runs carry no
-[user or labels](/concepts/starting-runs/#who-ran-it-and-for-what) unless the payload names
-them. For `tracon.workflow` and `tracon.agent-batch`, wrap the items in an envelope —
-an object whose only members are `items`, `userId`, and `labels`:
-
-```json
-"payload": {
-  "items": [ "Summarize yesterday's escalations." ],
-  "userId": "user-42",
-  "labels": { "job": "nightly-digest" }
-}
-```
-
-The items read exactly as a top-level array does, and every run the job starts carries
-that user and those labels; the workflow's nodes and tools read them from
-`TraconRunContext.Current`. The labels obey the same limits as on every run — at most
-8, keys up to 64 characters, values up to 256 — and saving or triggering a schedule
-whose envelope breaks one, or names a member of the wrong type, is a `400`. An object
-with any other member keeps its old meaning: one item. Only the Admin role can write a
-schedule, so the attribution it names is an administrator's statement; Tracon does not
-check it against your identity pipeline. **Trigger now** runs with the schedule's own
-attribution, or with the one the trigger request's payload names, not the caller's.
-
-Work you queue yourself carries an attribution without an envelope. A workflow or agent
-batch queued through `IJobDispatcher` keeps the user and labels `IRunAttributionContext`
-resolves at the time of the call — your request's, or an open
-`AmbientRunAttributionScope`'s with the built-in context — and Tracon writes them into
-the stored payload as this envelope. A workflow an
-[inbound trigger](/guides/inbound-triggers/) starts keeps the accept request's.
-
-`handlerKey` names the handler that runs the jobs this schedule produces. Only
-the keys the server allows over HTTP are accepted —
-`GET /api/schedules/handler-keys` returns exactly that list, and anything else
-is a `400`. It is Tracon's own built-in keys unless the host set
-`Scheduling.HttpSchedulableHandlerKeys`, so making one of your own handlers
-schedulable from outside is a deliberate opt-in. A non-empty setting
-**replaces** that default rather than extending it — which is what lets an
-operator narrow the surface, and also what makes a list naming only a consumer
-key turn every built-in key off. See
-[Write your own job handler](/guides/write-your-own-job-handler/).
-
-The schedule name `handler-keys` is reserved for that list: a schedule saved under it
-could not be read back, so `PUT /api/schedules/handler-keys` answers `400`.
-
-One built-in key is left out of that default list: `tracon.retention.fanout`, which
-queues a `tracon.retention` job for every tenant. It runs only in the default tenant:
-a schedule for it is refused from any other tenant, and a job of another tenant fails
-for good. A host that wants to schedule it over HTTP names it in
-`Scheduling.HttpSchedulableHandlerKeys`; only the default tenant sees it in the list
-then. See [Cleaning every tenant](/getting-started/persistence/#cleaning-every-tenant).
-
-Tracon accepts five-field cron expressions: minute, hour, day of month, month,
-and day of week. It supports `*`, fixed values, ranges, lists, and `/step`. It does
-not support seconds or the `L`, `W`, and `#` extensions. A value with a step runs from
-that value to the end of the range: `5/15` is `5-59/15`. When both day-of-month and
-day-of-week are restricted, either field can match. An expression whose days never occur
-in its months, such as `0 0 30 2 *`, is refused as invalid. Time-zone identifiers are
-validated by `TimeZoneInfo` on the host.
-
-### Write a schedule from code
-
-A host with no HTTP surface, such as a migrator or a seed step, saves its schedules to
-`IJobScheduleStore`. The worker picks a due schedule by `NextRunAt` and computes every later
-time itself, so a schedule saved without a first `NextRunAt` never runs. Take that time from
-`CronExpression`, the parser the worker and `PUT /api/schedules/{name}` use, and the time is the
-one the worker would compute:
-
-```csharp
-var schedules = provider.GetRequiredService<IJobScheduleStore>();
-var now = TimeProvider.System.GetUtcNow();
-var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
-var cron = CronExpression.Parse("30 0,6,12,18 * * *");
-
-await schedules.SaveAsync(
-    new JobSchedule
-    {
-        TenantId = "default",
-        Name = "nightly-report",
-        HandlerKey = "contoso.nightly-report",
-        TargetName = "reports",
-        Cron = "30 0,6,12,18 * * *",
-        TimeZone = zone.Id,
-        Enabled = true,
-        NextRunAt = cron.GetNextOccurrence(now, zone),
-        CreatedAt = now,
-        UpdatedAt = now,
-    });
-```
-
-`CronExpression.Parse` throws `FormatException` for an expression outside the subset above, and
-`CronExpression.TryParse` answers `false` instead. `GetNextOccurrence` takes the instant to search
-after and the time zone the expression is read in, and answers a UTC time. The checks of
-`PUT /api/schedules/{name}`, such as the handler-key allow-list, do not apply to a schedule you
-write yourself.
-
-Useful operations are:
-
-| Operation | Endpoint |
-|---|---|
-| List schedules | `GET /api/schedules` |
-| List the handler keys a schedule may use | `GET /api/schedules/handler-keys` |
-| Read, replace, or delete one schedule | `GET`, `PUT`, or `DELETE /api/schedules/{name}` |
-| Trigger now | `POST /api/schedules/{name}/trigger` |
-| List jobs | `GET /api/jobs?handlerKey=&status=&lane=&scheduleId=&skip=&take=` |
-| Inspect one job and its items | `GET /api/jobs/{id}` |
-| Request cancellation | `POST /api/jobs/{id}/cancel` |
-
-Manual trigger works even when the schedule is disabled. It does not change the next
-calendar occurrence. Deleting a schedule does not cancel jobs that it already
-created.
+A schedule has a page of its own: [Recurring schedules](/guides/schedules/) covers the
+`PUT /api/schedules/{name}` request, the cron grammar, the values and the attribution an item
+can carry, and how to save a schedule from code. A job a schedule creates is an ordinary job,
+so everything on this page applies to it.
 
 ## Separate API and worker processes
 
@@ -12483,9 +12294,9 @@ every page — three sizes for three questions, published on the documentation s
 
 - [`llms.txt`](/llms.txt) — the capability map, then **which page answers
   what**: one line per hand-written page, with its title, address, and subject. At
-  most 29 KiB; the build refuses a larger file.
+  most 30 KiB; the build refuses a larger file.
 - [`llms-full.txt`](/llms-full.txt) — every guide, concept, and reference
-  page concatenated, about 2400 KB. The capability map states the same figure.
+  page concatenated, about 2500 KB. The capability map states the same figure.
 
 The middle layer is the one to use. The map names a capability but does not explain it;
 the index names the one page that does, and reading that page costs a fraction of the
@@ -16481,7 +16292,7 @@ follow the same rule and are in the table too. A `v` marks a field the surface s
   A run that such a model rejects records the status (`HTTP 400`) and not the reason. Set
   `Tracon:Observability:RecordProviderErrorText` to `true` and the run's error message ends with what the provider said, for
   example `Provider said: "Unsupported parameter: stop"`; see
-  [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record) for the risk.
+  [Provider error text in the run record](/guides/provider-error-text/#provider-error-text-in-the-run-record) for the risk.
 - A definition that sets a field the provider does not send fails to compile. The error
   names the field, the provider, and the providers that send it. `POST /api/agents/validate`
   reports it as `sampling_field_unsupported` at the field's path (for example `model.seed`),
@@ -18543,7 +18354,7 @@ Other useful views are `GET /api/runs/{runId}/tools` and
 | `AlwaysPersistFailures` | `true` | Keeps failed traces independent of the success sample |
 | `MaxSpansPerRun` | `200` | Bounds the in-memory trace buffer; excess spans are dropped |
 | `RecordSensitiveData` | `false` | The store keeps no content from a span: prompt, message and completion text, system instructions, tool arguments and results, and workflow executor input and output. Token counts stay |
-| `RecordProviderErrorText` | `false` | Off, a failed provider call is recorded as a sentence Tracon chose. On, the run's error message ends with what the provider said, cut to 200 characters (see [Provider error text in the run record](#provider-error-text-in-the-run-record)). Independent of `RecordSensitiveData` |
+| `RecordProviderErrorText` | `false` | Off, a failed provider call is recorded as a sentence Tracon chose. On, the run's error message ends with what the provider said, cut to 200 characters (see [Provider error text in the run record](/guides/provider-error-text/#provider-error-text-in-the-run-record)). Independent of `RecordSensitiveData` |
 | `IncludeAgentVersionTag` | `true` | Adds agent version to run spans and run metrics |
 | `IncludeTenantTag` | `false` | Adds the tenant to the run, cost, judge, cache, audit, recording and job metrics. Spans and the quota gauges always carry it |
 | `EnableQuotaUsageGauge` | `false` | Avoids background database reads until explicitly enabled |
@@ -18767,144 +18578,12 @@ provider added three messages the caller never sent. See [Citations and message 
 input. It applies to the span store. Configure both sections and retention according to
 the data that your agents process.
 
-## Provider error text in logs
+## Provider error text
 
-A provider that refuses a call says why, and Tracon keeps what it says, because an operator needs
-that text. It reaches five loggers that write the exception with its inner exceptions:
-`Microsoft.Extensions.AI.OpenTelemetryChatClient` (at `Warning`), `Tracon.ModelProvider`,
-`Tracon.RunRecordingAgent`, `Tracon.AgentEndpoints` and `Tracon.OpenAICompat`. It also becomes the
-status description of the `chat` span. With `RecordSensitiveData` on, the trace store keeps that
-status description. The same holds for a tool that throws an exception other than a `TraconException`:
-the exception's message is the `error.message` of the `execute_tool` span, so with the flag on the stored
-trace and `GET /api/runs/{id}/trace` carry it, and with the flag off they do not. The model is told a fixed
-sentence either way, a Responses answer carries that sentence in `function_call_output`, and the log keeps the full exception. A `TraconException` is different: its message
-is a sentence written for the model, so the model reads it.
-
-Some providers quote the key they refused inside that text. Tracon replaces the key of the call with
-`[redacted]` in the log lines, in the span status, in the stored trace, in the run record and in the
-response a caller reads. Which key that is depends on how the call was made:
-
-- **A tenant's own key** (see [Per-tenant provider credentials](/concepts/governance/#per-tenant-provider-credentials-and-egress)).
-- **The key the provider was set up with**, such as `UseOpenAI(apiKey)`, `UseAnthropic`, `UseGoogle`,
-  `UseAzureOpenAI` and `UseOpenAICompatible`, whether you pass it in code or read it from configuration.
-  Every provider Tracon ships reports its key. A provider you write reports its key by overriding
-  `IModelProvider.SetupApiKeys` (see [A provider without a package](/guides/write-your-own-provider/#a-provider-without-a-package)).
-
-The match is exact. It finds the key as it is sent (a key that ends in a line break is sent without
-it), escaped for JSON and encoded for a URL. Everything else the provider wrote stays: the sentence,
-the HTTP status, the exception types and the stack. The one change you may see in a structured log:
-the `Tracon.ModelProvider` line of such a call carries the exception type `Tracon.MaskedFailureView`,
-and the original type is the first word of the exception text.
-
-The inner exception of the exception a failed call ends with is the same view (when every link of a
-fallback chain has failed, the chain's exception holds the first failure, and the view is one level
-down). A writer that walks inner exceptions property by property (an error tracker, Serilog.Exceptions) reads the type names, the
-messages and the stacks with the key replaced, and reaches no frame that holds it. A call that has
-no key to hide keeps the real inner exception. If your code catches a Tracon exception and tests
-`ex.InnerException is HttpRequestException`, that test is `false` for a call that had a key.
-
-```text
-Incorrect API key provided: Bearer [redacted]. Find your key at the provider's console.
-```
-
-An image call is covered the same way: the key set up for OpenAI, Azure OpenAI or Google is replaced in the log and in the span of a failed image generation. The speech clients of OpenAI and Gemini report a failure that never carries the service's text.
-
-What this does **not** cover:
-
-| Not replaced | Why | What to do |
-|---|---|---|
-| A key a custom provider holds and does not report | Tracon replaces only the values it is told of. `SetupApiKeys` is empty by default, so a provider written before it existed keeps working and keeps quoting. | Override `SetupApiKeys` and return the key as you send it. |
-| A token a provider fetches while it runs, such as the Entra token of Azure OpenAI `CredentialFactory` | It is short-lived, it is not a configured key, and `SetupApiKeys` names static keys. | Nothing: the token expires. |
-| A part of the key that the provider quotes itself | The match is exact. It is not a pattern of keys. At the time of writing, OpenAI quotes the first eight and the last four characters of a refused key, and the Anthropic and Google answers quote no part of it. | Nothing: the provider chose to show that part. |
-| A key shorter than eight characters | A value that short is also ordinary text. | Use the key the provider issued. |
-| The error of a live voice provider | This call does not pass through the model pipeline, and this replacement was not measured on it. | Treat the log line of a failed live voice call as readable by anyone who reads the log. |
-
-If a log reader must never see what a provider quoted (the partial key above, for example), filter all
-five loggers. The first two carry nothing but the provider's detail. The other three also carry the run
-id and the `ref` that an operator uses to find a failed run, so filtering them hides those too.
-Filtering only the first two leaves the provider's text in the other three.
-
-```json
-{
-  "Logging": {
-    "LogLevel": {
-      "Microsoft.Extensions.AI.OpenTelemetryChatClient": "Error",
-      "Tracon.ModelProvider": "None",
-      "Tracon.RunRecordingAgent": "None",
-      "Tracon.AgentEndpoints": "None",
-      "Tracon.OpenAICompat": "None"
-    }
-  }
-}
-```
-
-This keeps the provider's text out of the log. It does not keep it out of the `chat` span status.
-
-## Provider error text in the run record
-
-A failed run records the status and the type of the failure, and not the provider's own words:
-
-```text
-The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400).
-```
-
-That is enough to tell a spent quota from a missing model, and it is not enough to tell why a provider refused a
-setting. The reason is in the log (see [Provider error text in logs](#provider-error-text-in-logs)), and a host that
-keeps no log, or filters it, has to guess. `RecordProviderErrorText` puts the provider's words in the run record.
-
-```json
-{
-  "Tracon": {
-    "Observability": {
-      "RecordProviderErrorText": true
-    }
-  }
-}
-```
-
-With it on, the error message of a run that a provider rejected ends with the provider's sentence:
-
-```text
-The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400). Provider said: "Thinking level minimal is not supported by this model."
-```
-
-The same text is `ProviderInvocationException.ProviderErrorText` for code that catches the failure. The exception's `Message` never
-carries it.
-
-What happens to the text before it is kept:
-
-- The key of the call is replaced with `[redacted]` first, and then the text is cut, so a cut cannot leave half a key.
-- The status line the SDK writes in front of the provider's sentence (`HTTP 400 (invalid_request_error: ...)`) is left out:
-  the status and the code are properties of the exception already.
-- Line breaks and other control characters become spaces, and at most 200 characters stay.
-- A message with nothing left, such as an answer with an empty body, adds no text.
-- The text is read only from a `4xx` answer of the provider. A refused connection, a name that did not resolve and a timeout
-  carry the HTTP client's own words, and those name the address of the call (`Connection refused (10.0.0.5:11434)`). A `5xx`
-  is written by a gateway or a proxy in front of the provider, and its body names what it could not reach
-  (`upstream connect error ... 10.0.0.7:8080`). None of these adds text.
-- A `401`, `403` or `407` adds no text either. The sentence that comes with a refused key can quote part of it (the OpenAI client
-  library writes the first eight and the last four characters), and the replacement of the key matches the whole value only; see
-  [what the replacement does not cover](#provider-error-text-in-logs). The setting is for the answer to a setting the provider
-  rejected: a `400`, a `404`, a `409`, a `422`, and also a `429`.
-- The run's error class and fingerprint of the built-in classifier are computed without the text, so the same fault with a
-  different request id in the provider's words is one cluster. A classifier you register reads the whole message (see
-  [Write your own error classifier](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).
-
-**The text goes everywhere the run record goes.** These show it: the run row, and so the runs API, the run page and the run
-comparison; the run's events (the `RunFailed` event carries the same message); the workflow event stream, which sends the run's
-events; the status of an MCP task when it is built from the run record (a poll that reaches another instance of the host; the instance that ran the call hands back the tool's own result, which names the sentence only); the `run.failed` webhook; an export of the run; the status description of
-the `tracon.run` span that your exporter receives; and the retention and erasure rules of a run record. The key of the call is
-the only value Tracon replaces. A provider that quotes part of the prompt, an internal address, a customer's text or a
-credential that is not the call's own puts it in the record. Turn the setting on for a provider whose messages you have read,
-and where the people and systems that read run records may read them. It is **off by default**.
-
-These never carry it, and say what they said before: the error message of the job that ran the failed call (a queued run is a
-job, and `jobs.error_message` is the job's), the error of a batch item (`job_items.error`), a webhook delivery's error, the error
-frame of an agent stream, the HTTP problem response, and the error of an MCP tool call that answers at once. A batch item and a
-job are records of the queue, not of the run, so they keep the sentence only even when the run they started has the text.
-
-Like every setting of Tracon, `RecordProviderErrorText` is read when the host starts, and a change needs a restart. The setting
-covers the model calls of every provider Tracon ships and the image calls of OpenAI, Azure OpenAI and Google.
+A provider that refuses a call says why. That text reaches five loggers and the status of the
+`chat` span by default, with the key of the call replaced, and `RecordProviderErrorText` puts it
+in the run record as well. [Provider error text](/guides/provider-error-text/) covers what is
+replaced and what is not, how to keep it out of the log, and what the run record keeps.
 
 ## Add readiness and provider health
 
@@ -20528,6 +20207,174 @@ irreversible action. Test the crash boundary, not only the successful path.
 
 ---
 
+# Provider error text
+
+Source: https://tracon.dev/guides/provider-error-text/
+
+A model provider that refuses a call says why, and an operator needs that text. This page follows it:
+where it goes by default (five loggers and the status of the `chat` span, which
+[the trace store](/guides/observability/#configure-trace-persistence) keeps only with `RecordSensitiveData`),
+how Tracon replaces the key of the call in it, and `RecordProviderErrorText`, the setting that puts it in the run
+record as well.
+
+```mermaid
+flowchart LR
+    accTitle: Where the text of a refused model call goes
+    accDescr: A provider refuses a call and says why. Tracon replaces the key of the call in that text first. The text then reaches five loggers and the status of the chat span, and the trace store keeps the span status only when RecordSensitiveData is on. The run record keeps the text only when RecordProviderErrorText is on and the provider answered with a 4xx status other than 401, 403, and 407.
+    PROV["Provider refuses a call<br/>and says why"] --> MASK["Key of the call replaced<br/>with [redacted]"]
+    MASK --> LOG["Five loggers"]
+    MASK --> SPAN["Status of the chat span<br/>to your exporter"]
+    SPAN -->|"RecordSensitiveData on"| TRACE[("Trace store")]
+    MASK -->|"RecordProviderErrorText on<br/>and a 4xx other than 401, 403, 407"| RUN[("Run record")]
+```
+
+## Provider error text in logs
+
+A provider that refuses a call says why, and Tracon keeps what it says, because an operator needs
+that text. It reaches five loggers that write the exception with its inner exceptions:
+`Microsoft.Extensions.AI.OpenTelemetryChatClient` (at `Warning`), `Tracon.ModelProvider`,
+`Tracon.RunRecordingAgent`, `Tracon.AgentEndpoints` and `Tracon.OpenAICompat`. It also becomes the
+status description of the `chat` span. With `RecordSensitiveData` on, the trace store keeps that
+status description. The same holds for a tool that throws an exception other than a `TraconException`:
+the exception's message is the `error.message` of the `execute_tool` span, so with the flag on the stored
+trace and `GET /api/runs/{id}/trace` carry it, and with the flag off they do not. The model is told a fixed
+sentence either way, a Responses answer carries that sentence in `function_call_output`, and the log keeps the full exception. A `TraconException` is different: its message
+is a sentence written for the model, so the model reads it.
+
+Some providers quote the key they refused inside that text. Tracon replaces the key of the call with
+`[redacted]` in the log lines, in the span status, in the stored trace, in the run record and in the
+response a caller reads. Which key that is depends on how the call was made:
+
+- **A tenant's own key** (see [Per-tenant provider credentials](/concepts/governance/#per-tenant-provider-credentials-and-egress)).
+- **The key the provider was set up with**, such as `UseOpenAI(apiKey)`, `UseAnthropic`, `UseGoogle`,
+  `UseAzureOpenAI` and `UseOpenAICompatible`, whether you pass it in code or read it from configuration.
+  Every provider Tracon ships reports its key. A provider you write reports its key by overriding
+  `IModelProvider.SetupApiKeys` (see [A provider without a package](/guides/write-your-own-provider/#a-provider-without-a-package)).
+
+The match is exact. It finds the key as it is sent (a key that ends in a line break is sent without
+it), escaped for JSON and encoded for a URL. Everything else the provider wrote stays: the sentence,
+the HTTP status, the exception types and the stack. The one change you may see in a structured log:
+the `Tracon.ModelProvider` line of such a call carries the exception type `Tracon.MaskedFailureView`,
+and the original type is the first word of the exception text.
+
+The inner exception of the exception a failed call ends with is the same view (when every link of a
+fallback chain has failed, the chain's exception holds the first failure, and the view is one level
+down). A writer that walks inner exceptions property by property (an error tracker, Serilog.Exceptions) reads the type names, the
+messages and the stacks with the key replaced, and reaches no frame that holds it. A call that has
+no key to hide keeps the real inner exception. If your code catches a Tracon exception and tests
+`ex.InnerException is HttpRequestException`, that test is `false` for a call that had a key.
+
+```text
+Incorrect API key provided: Bearer [redacted]. Find your key at the provider's console.
+```
+
+An image call is covered the same way: the key set up for OpenAI, Azure OpenAI or Google is replaced in the log and in the span of a failed image generation. The speech clients of OpenAI and Gemini report a failure that never carries the service's text.
+
+What this does **not** cover:
+
+| Not replaced | Why | What to do |
+|---|---|---|
+| A key a custom provider holds and does not report | Tracon replaces only the values it is told of. `SetupApiKeys` is empty by default, so a provider written before it existed keeps working and keeps quoting. | Override `SetupApiKeys` and return the key as you send it. |
+| A token a provider fetches while it runs, such as the Entra token of Azure OpenAI `CredentialFactory` | It is short-lived, it is not a configured key, and `SetupApiKeys` names static keys. | Nothing: the token expires. |
+| A part of the key that the provider quotes itself | The match is exact. It is not a pattern of keys. At the time of writing, OpenAI quotes the first eight and the last four characters of a refused key, and the Anthropic and Google answers quote no part of it. | Nothing: the provider chose to show that part. |
+| A key shorter than eight characters | A value that short is also ordinary text. | Use the key the provider issued. |
+| The error of a live voice provider | This call does not pass through the model pipeline, and this replacement was not measured on it. | Treat the log line of a failed live voice call as readable by anyone who reads the log. |
+
+If a log reader must never see what a provider quoted (the partial key above, for example), filter all
+five loggers. The first two carry nothing but the provider's detail. The other three also carry the run
+id and the `ref` that an operator uses to find a failed run, so filtering them hides those too.
+Filtering only the first two leaves the provider's text in the other three.
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Microsoft.Extensions.AI.OpenTelemetryChatClient": "Error",
+      "Tracon.ModelProvider": "None",
+      "Tracon.RunRecordingAgent": "None",
+      "Tracon.AgentEndpoints": "None",
+      "Tracon.OpenAICompat": "None"
+    }
+  }
+}
+```
+
+This keeps the provider's text out of the log. It does not keep it out of the `chat` span status.
+
+## Provider error text in the run record
+
+A failed run records the status and the type of the failure, and not the provider's own words:
+
+```text
+The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400).
+```
+
+That is enough to tell a spent quota from a missing model, and it is not enough to tell why a provider refused a
+setting. The reason is in the log (see [Provider error text in logs](#provider-error-text-in-logs)), and a host that
+keeps no log, or filters it, has to guess. `RecordProviderErrorText` puts the provider's words in the run record.
+
+```json
+{
+  "Tracon": {
+    "Observability": {
+      "RecordProviderErrorText": true
+    }
+  }
+}
+```
+
+With it on, the error message of a run that a provider rejected ends with the provider's sentence:
+
+```text
+The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400). Provider said: "Thinking level minimal is not supported by this model."
+```
+
+The same text is `ProviderInvocationException.ProviderErrorText` for code that catches the failure. The exception's `Message` never
+carries it.
+
+What happens to the text before it is kept:
+
+- The key of the call is replaced with `[redacted]` first, and then the text is cut, so a cut cannot leave half a key.
+- The status line the SDK writes in front of the provider's sentence (`HTTP 400 (invalid_request_error: ...)`) is left out:
+  the status and the code are properties of the exception already.
+- Line breaks and other control characters become spaces, and at most 200 characters stay.
+- A message with nothing left, such as an answer with an empty body, adds no text.
+- The text is read only from a `4xx` answer of the provider. A refused connection, a name that did not resolve and a timeout
+  carry the HTTP client's own words, and those name the address of the call (`Connection refused (10.0.0.5:11434)`). A `5xx`
+  is written by a gateway or a proxy in front of the provider, and its body names what it could not reach
+  (`upstream connect error ... 10.0.0.7:8080`). None of these adds text.
+- A `401`, `403` or `407` adds no text either. The sentence that comes with a refused key can quote part of it (the OpenAI client
+  library writes the first eight and the last four characters), and the replacement of the key matches the whole value only; see
+  [what the replacement does not cover](#provider-error-text-in-logs). The setting is for the answer to a setting the provider
+  rejected: a `400`, a `404`, a `409`, a `422`, and also a `429`.
+- The run's error class and fingerprint of the built-in classifier are computed without the text, so the same fault with a
+  different request id in the provider's words is one cluster. A classifier you register reads the whole message (see
+  [Write your own error classifier](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).
+
+**The text goes everywhere the run record goes.** These show it: the run row, and so the runs API, the run page and the run
+comparison; the run's events (the `RunFailed` event carries the same message); the workflow event stream, which sends the run's
+events; the status of an MCP task when it is built from the run record (a poll that reaches another instance of the host; the instance that ran the call hands back the tool's own result, which names the sentence only); the `run.failed` webhook; an export of the run; the status description of
+the `tracon.run` span that your exporter receives; and the retention and erasure rules of a run record. The key of the call is
+the only value Tracon replaces. A provider that quotes part of the prompt, an internal address, a customer's text or a
+credential that is not the call's own puts it in the record. Turn the setting on for a provider whose messages you have read,
+and where the people and systems that read run records may read them. It is **off by default**.
+
+These never carry it, and say what they said before: the error message of the job that ran the failed call (a queued run is a
+job, and `jobs.error_message` is the job's), the error of a batch item (`job_items.error`), a webhook delivery's error, the error
+frame of an agent stream, the HTTP problem response, and the error of an MCP tool call that answers at once. A batch item and a
+job are records of the queue, not of the run, so they keep the sentence only even when the run they started has the text.
+
+Like every setting of Tracon, `RecordProviderErrorText` is read when the host starts, and a change needs a restart. The setting
+covers the model calls of every provider Tracon ships and the image calls of OpenAI, Azure OpenAI and Google.
+
+## Read next
+
+- [Run errors](/concepts/run-errors/) — how a failed run's error class, fingerprint, and safe message are built from the same failure
+- [Observability](/guides/observability/) — the spans, the trace store, and the recording switches this page names
+- [Write your own model provider](/guides/write-your-own-provider/) — report the key of a provider you wrote so that it is replaced too
+
+---
+
 # Reliable runs
 
 Source: https://tracon.dev/guides/reliability/
@@ -21528,6 +21375,238 @@ does not. Let waiting runs finish or expire before a structural change.
 - [Workflows](/concepts/workflows/): the five patterns, function nodes, parameters and recovery.
 - [Answering a workflow](/concepts/workflow-answers/): the rules for one answer per request.
 - [Workflow requests and time limits](/concepts/workflow-requests/): the list of waiting requests and how they expire.
+
+---
+
+# Recurring schedules
+
+Source: https://tracon.dev/guides/schedules/
+
+A schedule turns a cron expression into jobs. When it is due, the worker creates a job from
+it, with the items its payload names, and that job runs on the
+[job queue](/guides/background-work/) like any other: leased, retried, cancelled, and recorded.
+This page covers the schedule itself: the request that creates it, the cron grammar, the
+values and the attribution an item can carry, and how to save one from code.
+
+```mermaid
+flowchart LR
+    accTitle: How a schedule becomes a job
+    accDescr: A schedule holds a handler key, a target, a cron expression, a time zone, and a payload. The worker takes the schedule whose next run time has passed, creates a job with one item for each payload element, and computes the following time from the cron expression. A manual trigger creates a job without changing the next calendar time. The job then runs on the ordinary job queue.
+    SCHED["Schedule<br/>handler key · target · cron · payload"]
+    WORKER["Worker<br/>takes the schedule whose NextRunAt has passed"]
+    JOB["Job<br/>one item for each payload element"]
+    QUEUE["Job queue<br/>lease · retry · cancel"]
+    TRIGGER["POST /api/schedules/{name}/trigger"]
+    SCHED --> WORKER
+    WORKER -->|"creates"| JOB
+    WORKER -->|"computes the next NextRunAt"| SCHED
+    TRIGGER -->|"creates; the next time stays"| JOB
+    JOB --> QUEUE
+```
+
+## Create a recurring schedule
+
+The schedule name is part of the URL. The body selects the handler key, target,
+calendar, time zone, and payload:
+
+```bash
+curl -sS -X PUT \
+  https://agents.example.com/tracon/api/schedules/weekday-support-review \
+  -H "Authorization: Bearer $TRACON_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "handlerKey": "tracon.agent-batch",
+    "targetName": "support",
+    "cron": "0 8 * * 1-5",
+    "timeZone": "UTC",
+    "payload": [
+      "Review unresolved priority-one tickets.",
+      "Summarize breaches of the response-time objective."
+    ],
+    "enabled": true
+  }'
+```
+
+`handlerKey` names the handler that runs the jobs this schedule produces. Only
+the keys the server allows over HTTP are accepted —
+`GET /api/schedules/handler-keys` returns exactly that list, and anything else
+is a `400`. It is Tracon's own built-in keys unless the host set
+`Scheduling.HttpSchedulableHandlerKeys`, so making one of your own handlers
+schedulable from outside is a deliberate opt-in. A non-empty setting
+**replaces** that default rather than extending it — which is what lets an
+operator narrow the surface, and also what makes a list naming only a consumer
+key turn every built-in key off. See
+[Write your own job handler](/guides/write-your-own-job-handler/).
+
+The schedule name `handler-keys` is reserved for that list: a schedule saved under it
+could not be read back, so `PUT /api/schedules/handler-keys` answers `400`.
+
+One built-in key is left out of that default list: `tracon.retention.fanout`, which
+queues a `tracon.retention` job for every tenant. It runs only in the default tenant:
+a schedule for it is refused from any other tenant, and a job of another tenant fails
+for good. A host that wants to schedule it over HTTP names it in
+`Scheduling.HttpSchedulableHandlerKeys`; only the default tenant sees it in the list
+then. See [Cleaning every tenant](/getting-started/persistence/#cleaning-every-tenant).
+
+Tracon accepts five-field cron expressions: minute, hour, day of month, month,
+and day of week. It supports `*`, fixed values, ranges, lists, and `/step`. It does
+not support seconds or the `L`, `W`, and `#` extensions. A value with a step runs from
+that value to the end of the range: `5/15` is `5-59/15`. When both day-of-month and
+day-of-week are restricted, either field can match. An expression whose days never occur
+in its months, such as `0 0 30 2 *`, is refused as invalid. Time-zone identifiers are
+validated by `TimeZoneInfo` on the host.
+
+A JSON array creates one item for each element. Any other JSON value creates one
+item. A missing payload creates no items. Each job accepts at most
+`MaxItemsPerJob` items.
+
+### Give an item its own values
+
+For `tracon.agent-batch` and `tracon.workflow`, an item that is a JSON object with a
+string `message` member is a **structured item**. It may add `parameters` (an object of
+string values), for an agent batch `documents` (an array of `{name, content}`), and for
+a workflow batch `sessionId`:
+
+```json
+"payload": [
+  "Plain text still works.",
+  { "message": "Review this", "parameters": { "tone": "formal" },
+    "documents": [{ "name": "brief.txt", "content": "Ship on Friday." }] },
+  { "message": "Summarize", "parameters": { "tone": "casual" } }
+]
+```
+
+A workflow item's `sessionId` becomes the run's execution session, so you can
+correlate the run with your own record — a production id, say. The run, its
+`run.completed` webhook and a run that resumes it all carry that id. It is a
+correlation, not a de-duplication: two items with the same id are two runs. The id
+follows the workflow execution id rule — at most 128 letters, digits, `-` or `_`, which is narrower than the
+[session id rule](/concepts/sessions/#session-identifiers) of an agent — and an item
+that breaks it fails alone. An agent batch item that names a `sessionId` fails alone
+too: an agent batch runs every item without a session. For the same reason, an item
+whose run asks for a tool approval fails, and its run is closed as `Failed`: an
+approval is answered in the session's next turn, which the item does not have.
+
+```json
+"payload": {
+  "items": [ { "message": "Episode 12", "sessionId": "episode-12" } ]
+}
+```
+
+With `Tracon:Workflows:ResumeInterruptedRuns` on, a workflow batch writes each item's
+run id on the item before its run starts. A job leased again after a crash finds the
+item still pending, and its run is continued from the latest checkpoint instead of
+starting over; an item whose run had already finished is reported without running
+again. Each such lease counts against the job's own attempt limit
+(`Scheduling.MaxAttempts`, or the job's `maxAttempts`).
+
+Saving the schedule, or triggering it with a payload, refuses an item whose shape is
+wrong — `parameters` that is not an object of strings, a `documents` entry without a
+`name` and a `content`, a member the shape does not name — with a `400` that names the
+item's position. The values themselves are checked when each item runs, against the
+agent's or the workflow's schema at that moment. An item with an invalid value fails
+**alone**: the other items run and the batch still finishes `Completed`. When no item in
+an agent batch carries a value, an agent with a required parameter that has no default
+fails the whole job once, up front. A workflow item cannot carry `documents`; it fails
+with that reason instead of running without them.
+
+:::note[A text item that looks like a structured item is one]
+A stored item is text, and a plain-text item whose content happens to be a JSON object
+with a string `message` member is read as structured. Quote or reshape such text if it
+is ever a real input.
+:::
+
+### Attribute the runs a schedule starts
+
+A schedule has no caller when it fires, so its runs carry no
+[user or labels](/concepts/starting-runs/#who-ran-it-and-for-what) unless the payload names
+them. For `tracon.workflow` and `tracon.agent-batch`, wrap the items in an envelope —
+an object whose only members are `items`, `userId`, and `labels`:
+
+```json
+"payload": {
+  "items": [ "Summarize yesterday's escalations." ],
+  "userId": "user-42",
+  "labels": { "job": "nightly-digest" }
+}
+```
+
+The items read exactly as a top-level array does, and every run the job starts carries
+that user and those labels; the workflow's nodes and tools read them from
+`TraconRunContext.Current`. The labels obey the same limits as on every run — at most
+8, keys up to 64 characters, values up to 256 — and saving or triggering a schedule
+whose envelope breaks one, or names a member of the wrong type, is a `400`. An object
+with any other member keeps its old meaning: one item. Only the Admin role can write a
+schedule, so the attribution it names is an administrator's statement; Tracon does not
+check it against your identity pipeline. **Trigger now** runs with the schedule's own
+attribution, or with the one the trigger request's payload names, not the caller's.
+
+Work you queue yourself carries an attribution without an envelope. A workflow or agent
+batch queued through `IJobDispatcher` keeps the user and labels `IRunAttributionContext`
+resolves at the time of the call — your request's, or an open
+`AmbientRunAttributionScope`'s with the built-in context — and Tracon writes them into
+the stored payload as this envelope. A workflow an
+[inbound trigger](/guides/inbound-triggers/) starts keeps the accept request's.
+
+## Write a schedule from code
+
+A host with no HTTP surface, such as a migrator or a seed step, saves its schedules to
+`IJobScheduleStore`. The worker picks a due schedule by `NextRunAt` and computes every later
+time itself, so a schedule saved without a first `NextRunAt` never runs. Take that time from
+`CronExpression`, the parser the worker and `PUT /api/schedules/{name}` use, and the time is the
+one the worker would compute:
+
+```csharp
+var schedules = provider.GetRequiredService<IJobScheduleStore>();
+var now = TimeProvider.System.GetUtcNow();
+var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
+var cron = CronExpression.Parse("30 0,6,12,18 * * *");
+
+await schedules.SaveAsync(
+    new JobSchedule
+    {
+        TenantId = "default",
+        Name = "nightly-report",
+        HandlerKey = "contoso.nightly-report",
+        TargetName = "reports",
+        Cron = "30 0,6,12,18 * * *",
+        TimeZone = zone.Id,
+        Enabled = true,
+        NextRunAt = cron.GetNextOccurrence(now, zone),
+        CreatedAt = now,
+        UpdatedAt = now,
+    });
+```
+
+`CronExpression.Parse` throws `FormatException` for an expression outside the subset above, and
+`CronExpression.TryParse` answers `false` instead. `GetNextOccurrence` takes the instant to search
+after and the time zone the expression is read in, and answers a UTC time. The checks of
+`PUT /api/schedules/{name}`, such as the handler-key allow-list, do not apply to a schedule you
+write yourself.
+
+## Manage schedules
+
+Useful operations are:
+
+| Operation | Endpoint |
+|---|---|
+| List schedules | `GET /api/schedules` |
+| List the handler keys a schedule may use | `GET /api/schedules/handler-keys` |
+| Read, replace, or delete one schedule | `GET`, `PUT`, or `DELETE /api/schedules/{name}` |
+| Trigger now | `POST /api/schedules/{name}/trigger` |
+| List jobs | `GET /api/jobs?handlerKey=&status=&lane=&scheduleId=&skip=&take=` |
+| Inspect one job and its items | `GET /api/jobs/{id}` |
+| Request cancellation | `POST /api/jobs/{id}/cancel` |
+
+Manual trigger works even when the schedule is disabled. It does not change the next
+calendar occurrence. Deleting a schedule does not cancel jobs that it already
+created.
+
+## Read next
+
+- [Jobs, schedules, and queues](/guides/background-work/) — how the job a schedule creates is leased, retried, and cancelled, and which lane it takes
+- [Write your own job handler](/guides/write-your-own-job-handler/) — make a handler of your own a key that a schedule can name
+- [Starting runs and attribution](/concepts/starting-runs/) — what the user and the labels of a run mean, and where code reads them
 
 ---
 
@@ -25423,7 +25502,7 @@ not returns an empty list, and the key goes unreported. Tracon reads the list wh
 build the replacement and for nothing else; if
 your getter throws, the client is built without a replacement and Tracon logs a warning that
 names the provider and the exception type. See [Provider error text in
-logs](/guides/observability/#provider-error-text-in-logs).
+logs](/guides/provider-error-text/#provider-error-text-in-logs).
 
 **Provider settings.** Reject every `ModelBinding.ProviderSettings` key you do not
 support. A provider that supports no key rejects them all. Call
@@ -28466,7 +28545,7 @@ carries the status and not the reason. The text goes everywhere the run record g
 workflow event stream, the status of an MCP task built from the run record, the `run.failed` webhook, exports and the run span's status), and only the
 call's key is replaced, so it is off by default. A job's error, a batch item's error and a failure that got no answer, a `5xx`, a `401`,
 `403` or `407` carry none: only a `4xx` answer adds text. See
-[Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record).
+[Provider error text in the run record](/guides/provider-error-text/#provider-error-text-in-the-run-record).
 
 `IncludeTenantTag` adds `tracon.tenant.id` to eight metrics (run, cost, judge,
 response cache, audit failures, recording failures and jobs). It is off by default,
@@ -28937,6 +29016,58 @@ and [Cleaning every tenant](/getting-started/persistence/#cleaning-every-tenant)
 
 ## Endpoint options are code-only
 
+`TraconEndpointOptions` belongs to the `MapTracon()` call and has no named configuration section.
+[Endpoint options](/reference/endpoint-options/) lists each option with its default, and says what the
+switches that start on remove.
+
+## Options without a named section
+
+<p class="reads-this">Read at registration time by the package that owns each call. None of them can be set from a settings file.</p>
+
+The following features use explicit code options because they contain delegates,
+freeze an exposure allowlist at registration, or define request-resolution policy:
+
+- `UseTenancy(TraconTenancyOptions)` selects the claim or explicitly allowed
+  header resolver. Four properties decide how a request's tenant is resolved, and
+  the default of each is the safe one:
+
+  | Property | Default | What it does |
+  |---|---|---|
+  | `Enabled` | `false` | Multi-tenancy is off until you turn it on; every request then resolves a tenant |
+  | `ClaimType` | *(none)* | The claim the resolver reads from the authenticated principal. **Left unset, no claim is read at all** — set it explicitly, for example to `tenant_id` |
+  | `AllowHeaderResolution` | `false` | Whether `X-Tracon-Tenant` may name the tenant. **Leave this off in production** unless a trusted gateway sets the header and strips any client copy |
+  | `HeaderName` | `X-Tracon-Tenant` | The header consulted when header resolution is on |
+  | `AllowedTenants` | empty | When populated, an allowlist: a resolved tenant outside it is rejected rather than served. An API key is judged by the tenant it is bound to, so taking a tenant off the list stops its keys too |
+- `UseMcpServer(TraconMcpServerOptions)` exposes no agent by default (`false`).<!-- claim:option TraconMcpServerOptions.ExposeAllAgents=false -->
+- `UseA2A(TraconA2AOptions)` exposes no agent by default.
+- `AddModelRunJudge(ModelRunJudgeOptions)` defines the judge model and its
+  `Criteria`: the plain-language standard the judge scores a run against.
+- `AddAgent()`, `AddSkill()`, `AddWorkflow()`, and `AddEvalCheck()` define executable
+  or compiled behavior.
+- `IDataSubjectResolver` (`services.AddSingleton<IDataSubjectResolver, ...>()`) maps a
+  data subject id to their sessions, runs, and conversations — no default
+  implementation, no configuration section; see
+  [Data subject rights](/concepts/governance/#data-subject-rights).
+
+Use the [API reference](/api/) for every property on these code-only
+types. Their absence from this section table is deliberate.
+
+## Read next
+
+- [Securing the endpoints](/getting-started/security/) — the options above that decide who can call what
+- [Production deployment](/guides/production/) — which of these you set differently per environment
+- [Troubleshooting](/troubleshooting/) — what a wrong value looks like at run time
+
+---
+
+# Endpoint options
+
+Source: https://tracon.dev/reference/endpoint-options/
+
+These are the options a host passes to `MapTracon()`: who may reach the endpoints, which routes are mapped, and how
+long a stream or a request body may be. The sections that a settings file binds are on
+[Configuration](/reference/configuration/).
+
 <p class="reads-this">Read by <code>Tracon.AspNetCore</code> at the <code>MapTracon()</code> call, not from configuration.</p>
 
 `TraconEndpointOptions` belongs to the `MapTracon()` call. It has no named
@@ -29019,43 +29150,11 @@ security boundary; a request that still carries `X-Forwarded-For`, `Forwarded`, 
 you register the Reader, Operator, and Admin policies; otherwise mapping fails at
 startup by design.
 
-## Options without a named section
-
-<p class="reads-this">Read at registration time by the package that owns each call. None of them can be set from a settings file.</p>
-
-The following features use explicit code options because they contain delegates,
-freeze an exposure allowlist at registration, or define request-resolution policy:
-
-- `UseTenancy(TraconTenancyOptions)` selects the claim or explicitly allowed
-  header resolver. Four properties decide how a request's tenant is resolved, and
-  the default of each is the safe one:
-
-  | Property | Default | What it does |
-  |---|---|---|
-  | `Enabled` | `false` | Multi-tenancy is off until you turn it on; every request then resolves a tenant |
-  | `ClaimType` | *(none)* | The claim the resolver reads from the authenticated principal. **Left unset, no claim is read at all** — set it explicitly, for example to `tenant_id` |
-  | `AllowHeaderResolution` | `false` | Whether `X-Tracon-Tenant` may name the tenant. **Leave this off in production** unless a trusted gateway sets the header and strips any client copy |
-  | `HeaderName` | `X-Tracon-Tenant` | The header consulted when header resolution is on |
-  | `AllowedTenants` | empty | When populated, an allowlist: a resolved tenant outside it is rejected rather than served. An API key is judged by the tenant it is bound to, so taking a tenant off the list stops its keys too |
-- `UseMcpServer(TraconMcpServerOptions)` exposes no agent by default (`false`).<!-- claim:option TraconMcpServerOptions.ExposeAllAgents=false -->
-- `UseA2A(TraconA2AOptions)` exposes no agent by default.
-- `AddModelRunJudge(ModelRunJudgeOptions)` defines the judge model and its
-  `Criteria`: the plain-language standard the judge scores a run against.
-- `AddAgent()`, `AddSkill()`, `AddWorkflow()`, and `AddEvalCheck()` define executable
-  or compiled behavior.
-- `IDataSubjectResolver` (`services.AddSingleton<IDataSubjectResolver, ...>()`) maps a
-  data subject id to their sessions, runs, and conversations — no default
-  implementation, no configuration section; see
-  [Data subject rights](/concepts/governance/#data-subject-rights).
-
-Use the [API reference](/api/) for every property on these code-only
-types. Their absence from this section table is deliberate.
-
 ## Read next
 
 - [Securing the endpoints](/getting-started/security/) — the options above that decide who can call what
 - [Production deployment](/guides/production/) — which of these you set differently per environment
-- [Troubleshooting](/troubleshooting/) — what a wrong value looks like at run time
+- [Configuration](/reference/configuration/) — the sections a settings file binds, and the options that have none
 
 ---
 
@@ -35521,7 +35620,7 @@ the complementary question — which boundaries exist, and what each one refuses
 | Outbound egress | A request to a private network target or a disallowed host |
 | Tenant provider policy | A tenant's data reaching a model, speech, live voice or image provider its egress policy does not name, or a call billed to the shared key while the tenant has its own |
 | Content guards | Input or output a configured guard rejects |
-| Secret handling | A secret value reaching storage, a log, or a response. A provider's error text can still quote the shared startup key, or part of a tenant's key, into a log line ([limits](/guides/observability/#provider-error-text-in-logs)) |
+| Secret handling | A secret value reaching storage, a log, or a response. A provider's error text can still quote the shared startup key, or part of a tenant's key, into a log line ([limits](/guides/provider-error-text/#provider-error-text-in-logs)) |
 | At-rest protection | Readable content in a database you do not fully trust |
 | Audit trail | Eight operations proceeding without their record |
 | Quotas and rate limits | Spend and request volume above the configured ceiling |
@@ -35585,9 +35684,9 @@ MCP task that is built from the run record, the `run.failed` webhook, an export 
 and it lives as long as the run record. Someone who can read run records can then read it. The error message of a job, the
 error of a batch item, a webhook delivery's error, the error frame of an agent stream and the HTTP problem response do not
 carry it. The `chat` span of the failed call already holds the provider's whole message, with the key replaced, whatever this
-setting says (see [Provider error text in logs](/guides/observability/#provider-error-text-in-logs)), so an exporter sees that
+setting says (see [Provider error text in logs](/guides/provider-error-text/#provider-error-text-in-logs)), so an exporter sees that
 text either way. Turn the setting on for a provider whose messages you have read; see
-[Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record).
+[Provider error text in the run record](/guides/provider-error-text/#provider-error-text-in-the-run-record).
 :::
 
 :::caution[An OAuth token in a shared cache is as safe as the key that protects it]

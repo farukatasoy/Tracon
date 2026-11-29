@@ -411,7 +411,7 @@ de-duplication: two calls with the same session id and no key are two runs.
 Queuing needs a job worker (`Tracon:Scheduling:RunWorker`, on by default), and
 `Tracon:AsyncRun:Enabled = false` answers the header with `501`. A queued run is not
 something a schedule can start: schedule `tracon.workflow` instead (see
-[Background work](/guides/background-work/)).
+[Recurring schedules](/guides/schedules/)).
 
 `GET /api/workflows/{name}/graph` returns the compiled graph. Node ids are identical
 to the executor ids in the run events, which is how the console colours nodes live as
