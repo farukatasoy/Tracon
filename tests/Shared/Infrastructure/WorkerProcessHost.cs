@@ -58,6 +58,11 @@ internal static class WorkerProcessHost
             [WorkerHarnessContract.ProviderVariable] = options.Provider,
         };
 
+        if (options.QueueRunWorkflow is { } queueWorkflow)
+        {
+            environment[WorkerHarnessContract.QueueRunVariable] = queueWorkflow;
+        }
+
         return ProcessRunner.StartAsync(
             executable,
             arguments: string.Empty,
@@ -130,4 +135,10 @@ internal sealed record WorkerProcessOptions
 
     /// <summary>Whether the process registers the two-step workflow with recovery on.</summary>
     public bool Workflow { get; init; }
+
+    /// <summary>
+    /// The workflow the process queues one run of from its own code once it is running, and reports with
+    /// <see cref="WorkerHarnessContract.QueuedLine"/>; <see langword="null"/> queues none.
+    /// </summary>
+    public string? QueueRunWorkflow { get; init; }
 }

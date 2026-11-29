@@ -460,7 +460,9 @@ internal static class SchedulingEndpoints
                 TenantId = tenants.TenantId,
                 ScheduleId = schedule.Id,
                 HandlerKey = schedule.HandlerKey,
-                Lane = schedule.Lane,
+
+                // The rule of the cron firing: a workflow schedule left in the default lane takes the host's map.
+                Lane = ScheduledJobLane.Of(schedule, httpContext.RequestServices.GetService<IWorkflowLaneSource>()),
                 TargetName = schedule.TargetName,
                 Status = JobStatus.Pending,
                 Payload = payload,

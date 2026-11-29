@@ -505,6 +505,13 @@ internal sealed class PostgresQueries : SqlQueriesBase
             """;
 
         var runListAttributionFilter = AttributionFilter("r.");
+
+        // The run list takes any number of statuses and label filters, so those conditions are written per call at the
+        // two markers (SqlDialect.LabelFilterCondition). The statistics queries keep the one-label shape above.
+        var runListFilters = $"""
+                      AND (@user_id IS NULL OR r.user_id = @user_id)
+                      {RunLabelFiltersMarker}
+            """;
         var statisticsAttributionFilter = AttributionFilter(string.Empty);
 
         // 🚨 New columns are ALWAYS appended at the end, never inserted in
@@ -550,7 +557,7 @@ internal sealed class PostgresQueries : SqlQueriesBase
             {treeJoin}
             WHERE r.tenant_id = @tenant_id
               AND (@agent_name IS NULL OR r.agent_name = @agent_name)
-              AND (@status     IS NULL OR r.status     = @status)
+              {RunStatusFilterMarker}
               AND (@kind       IS NULL OR r.kind       = @kind)
               AND (@error_type IS NULL OR r.error_type = @error_type)
               AND (
@@ -569,7 +576,7 @@ internal sealed class PostgresQueries : SqlQueriesBase
                     )
               )
               AND (@started_after IS NULL OR r.started_at > @started_after)
-            {runListAttributionFilter}
+            {runListFilters}
               AND (@root_run_id IS NULL OR r.root_run_id = @root_run_id OR r.id = @root_run_id)
               AND (@continued_from_run_id IS NULL OR r.continued_from_run_id = @continued_from_run_id)
               AND (
@@ -582,6 +589,34 @@ internal sealed class PostgresQueries : SqlQueriesBase
               )
             ORDER BY r.started_at DESC, r.id DESC
             OFFSET @skip LIMIT @take;
+            """;
+
+        // The newest run of every value of one label key. The inner DISTINCT ON keeps the run with the newest start
+        // for each value (the larger id wins a tie); the status condition looks at that run and only then is the page cut.
+        // The label condition is the index-served operator form (see SqlDialect.LabelFilterCondition) and narrows the rows
+        // before the sort; the grouping expression is a plain extraction on its own parameter.
+        SelectLatestRunsByLabel = $"""
+            SELECT {runColumns}
+            FROM (
+                SELECT latest.*
+                FROM (
+                    SELECT DISTINCT ON (r.labels ->> @group_key) r.*
+                    FROM {Schema}.runs AS r
+                    WHERE r.tenant_id = @tenant_id
+                      AND {LatestRunLabelFilterMarker}
+                      AND (@agent_name IS NULL OR r.agent_name = @agent_name)
+                      AND (@kind       IS NULL OR r.kind       = @kind)
+                      AND (@user_id    IS NULL OR r.user_id    = @user_id)
+                      AND (NOT @only_root_runs OR r.parent_run_id IS NULL)
+                    ORDER BY r.labels ->> @group_key, r.started_at DESC, r.id DESC
+                ) AS latest
+                WHERE TRUE
+                  {LatestRunStatusFilterMarker}
+                ORDER BY latest.started_at DESC, latest.id DESC
+                OFFSET @skip LIMIT @take
+            ) AS r
+            {treeJoin}
+            ORDER BY r.started_at DESC, r.id DESC;
             """;
 
         // Two result sets come back in a single round trip: first the overall
@@ -1337,16 +1372,17 @@ internal sealed class PostgresQueries : SqlQueriesBase
             RETURNING {JobColumns};
             """;
 
-        // The same statement with a per-tenant ceiling. A job whose handler key is one of
-        // @cap_keys is skipped while its tenant holds @cap_max or more LIVE leases on those keys
-        // (status IN (1, 2) AND lease_until >= the lease clock); an expired lease does not count. The tenants at the
-        // ceiling come from ONE uncorrelated subquery, which the planner hashes and evaluates once per
-        // call; a per-row correlated count was measured at 70x the cost with 3,000 ready jobs (37.8 ms
-        // against 0.54 ms) and the single subquery at 0.57 ms, on the existing jobs_claim_idx. The count
-        // is a plain read, not a lock: SKIP LOCKED protects the row being leased, not the tenant's total,
-        // so workers that lease at the same moment can take a tenant past the ceiling by up to their own
-        // number.
-        LeaseJobWithTenantCap = $"""
+        // The same statement with per-tenant ceilings. @cap_keys, @cap_groups and @cap_maxes are three arrays of one length: a
+        // row for each handler key, with the number of the ceiling it belongs to and that ceiling's size. A job whose key
+        // is named is skipped while its tenant holds the ceiling's number of LIVE leases on the keys of ITS ceiling
+        // (status IN (1, 2) AND lease_until >= the lease clock); an expired lease does not count, and a ceiling is
+        // counted without regard to the others. The pairs (tenant, key) at a ceiling come from ONE uncorrelated subquery,
+        // which the planner hashes and evaluates once per call: a tenant that has reached a ceiling is listed with
+        // every key of that ceiling, so the check on a candidate is one probe. A per-row correlated count was measured
+        // at 70x the cost with 3,000 ready jobs (37.8 ms against 0.54 ms) for the single ceiling this statement
+        // replaces. The count is a plain read, not a lock: SKIP LOCKED protects the row being leased, not the tenant's
+        // total, so workers that lease at the same moment can take a tenant past a ceiling by up to their own number.
+        LeaseJobWithTenantCaps = $"""
             UPDATE {Schema}.jobs
                SET status = 1, lease_owner = @owner, lease_until = {LeaseInstant("lease_until")}, attempt = attempt + 1,
                    started_at = COALESCE(started_at, {LeaseNow})
@@ -1355,13 +1391,18 @@ internal sealed class PostgresQueries : SqlQueriesBase
                     WHERE ((j.status = 0 AND j.scheduled_for <= {LeaseNow})
                        OR (j.status IN (1, 2) AND j.lease_until < {LeaseNow}))
                       AND (@lanes IS NULL OR j.lane = ANY(@lanes))
-                      AND NOT (j.handler_key = ANY(@cap_keys) AND j.tenant_id IN (
-                            SELECT held.tenant_id FROM {Schema}.jobs AS held
-                             WHERE held.handler_key = ANY(@cap_keys)
-                               AND held.status IN (1, 2)
-                               AND held.lease_until >= {LeaseNow}
-                             GROUP BY held.tenant_id
-                            HAVING COUNT(*) >= @cap_max))
+                      AND NOT (j.handler_key = ANY(@cap_keys) AND (j.tenant_id, j.handler_key) IN (
+                            SELECT counted.tenant_id, member.handler_key
+                              FROM (SELECT held.tenant_id, own.grp, own.max_leased
+                                      FROM {Schema}.jobs AS held
+                                      JOIN UNNEST(@cap_keys, @cap_groups, @cap_maxes) AS own(handler_key, grp, max_leased)
+                                        ON own.handler_key = held.handler_key
+                                     WHERE held.status IN (1, 2)
+                                       AND held.lease_until >= {LeaseNow}
+                                     GROUP BY held.tenant_id, own.grp, own.max_leased
+                                    HAVING COUNT(*) >= own.max_leased) AS counted
+                              JOIN UNNEST(@cap_keys, @cap_groups) AS member(handler_key, grp)
+                                ON member.grp = counted.grp))
                     ORDER BY j.scheduled_for
                     FOR UPDATE OF j SKIP LOCKED
                     LIMIT 1)

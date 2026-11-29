@@ -36,6 +36,19 @@ namespace Tracon;
 /// approval: it must see only the tool's own output, never the
 /// pending-approval signal <c>ApprovalRequiredAIFunction</c> produces instead
 /// of running the body.
+/// <para>
+/// <strong>The order above is the order of a call that runs. A call that waits for approval does not run the
+/// chain.</strong> The framework's tool-call loop finds <c>ApprovalRequiredAIFunction</c> through the chain
+/// (<c>GetService</c>) and answers the call with an approval request without invoking the function, so no layer
+/// outside the approval layer runs for it. The two gates that decide whether the call may be made at all,
+/// Authorizing and Validating, are therefore also asked <em>before the request is opened</em>, by
+/// <see cref="ToolApprovalPreCheck"/>, which calls the very methods the layers call before the body
+/// (<see cref="AuthorizingAIFunction.AuthorizeAsync"/>, <see cref="ValidatingAIFunction.ValidateAsync"/>): a call
+/// that either gate refuses opens no request. A call that passes is asked again by the chain after the approval, before the body,
+/// because a permission can be taken away while a request waits; a call that was refused before the request is not decided
+/// a second time (<see cref="ToolGateRefusals"/>). The other layers are not part of the pre-check: the budget gate refuses a
+/// call after its approval as before, and the timeout bounds the body only.
+/// </para>
 /// </remarks>
 internal static class ToolWrapperChain
 {

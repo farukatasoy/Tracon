@@ -362,6 +362,11 @@ public sealed class RunEventSinkTests
             CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
+        public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(
+            LatestRunQuery query,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public ValueTask<RunStatistics> GetStatisticsAsync(
             RunStatisticsQuery query,
             CancellationToken cancellationToken = default)
@@ -477,6 +482,11 @@ public sealed class RunEventSinkTests
 
         public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(
             RunQuery query,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(
+            LatestRunQuery query,
             CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 

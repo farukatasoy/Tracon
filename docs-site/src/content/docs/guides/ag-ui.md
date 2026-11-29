@@ -404,6 +404,12 @@ the rule covers every call of the tool:
 - For a request for input (`reason: input_required`) the interrupt carries the server's own field schema, and
   the `payload` is an object of those fields. A value that does not fit is refused with `400` before anything
   runs again.
+- A call the tool chain would refuse is **not an interrupt**. The tenant's tool policy, your
+  `IToolAuthorizationHandler` and your `IToolArgumentsValidator` run before the request is opened, so
+  a call that cannot run ends no run and asks the front end nothing: the model reads the refusal as the
+  tool's result and the same request goes on to `RUN_FINISHED`. A call that passes is an interrupt, and
+  the same checks run again after the `resume`, right before the tool body
+  ([the order](/concepts/tools/#a-tool-that-waits-for-approval-is-checked-before-anyone-is-asked)).
 - An interrupt id that is not pending in the thread — unknown, already answered, or another tenant's — is a `400`.
 - The decision is written to the audit trail before it is applied, with `"surface": "ag-ui"`. A decision that
   cannot be recorded is not applied.

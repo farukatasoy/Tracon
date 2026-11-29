@@ -10,7 +10,16 @@ namespace Tracon;
 /// the installation's own policy "can this caller call this tool at all".
 /// Both can apply to the same tool; when they do, authorization runs first —
 /// asking a human to approve a call the caller could never make anyway is
-/// backwards.
+/// backwards. A call this handler denies therefore opens no approval request: the model reads
+/// the reason as the tool's result and the run goes on in the same turn.
+/// </para>
+/// <para>
+/// <strong>An approved call reaches the handler twice.</strong> It is asked once before the approval request is
+/// opened, and once more after the approval, right before the tool's body, because a permission can be taken away
+/// while a request waits. A call the handler (or the tenant's tool policy) denied before the request is not asked about a
+/// second time; a call the argument validator rejected is, because the handler allowed it first. The decision
+/// should therefore be idempotent: a handler that writes an audit row on every call writes two rows for a call that was
+/// approved, and a handler that counts calls against a limit counts it twice.
 /// </para>
 /// <para>
 /// The default implementation (<c>AllowAllToolAuthorizationHandler</c>,

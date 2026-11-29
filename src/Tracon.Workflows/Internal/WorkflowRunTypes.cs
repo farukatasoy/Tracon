@@ -32,6 +32,12 @@ internal sealed record WorkflowExecution
     public IReadOnlyDictionary<string, string>? Parameters { get; init; }
 
     /// <summary>
+    /// The labels the caller of a new run named; they win over the ambient attribution. <see langword="null"/> for a
+    /// resume or a response, and for a run that named none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Labels { get; init; }
+
+    /// <summary>
     /// The stored definition version the run is compiled from. <see langword="null"/>
     /// runs the current definition (a new run, or a source that recorded no version).
     /// </summary>

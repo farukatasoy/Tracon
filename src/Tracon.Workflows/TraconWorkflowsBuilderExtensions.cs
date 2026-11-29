@@ -123,6 +123,13 @@ public static class TraconWorkflowsBuilderExtensions
         // else: a host without the engine leases with no ceiling.
         services.TryAddSingleton<IJobTenantCapSource, WorkflowJobTenantCapSource>();
 
+        // The code that queues a workflow job (Tracon.Core) reads the workflow-to-lane map through this seam, for the same
+        // reason: it cannot see this package's options.
+        services.TryAddSingleton<IWorkflowLaneSource, WorkflowLaneSource>();
+
+        // Says once, while the host starts, that a workflow is mapped to a lane no worker of this process leases.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ITraconStartupCheck, WorkflowLaneCoverageWarningService>());
+
         // Closes the runs whose human request expired, so retention can release
         // what a waiting run keeps. While workflow execution is on, every scan
         // interval asks the store to close the requests whose time has come.
@@ -178,6 +185,8 @@ public static class TraconWorkflowsBuilderExtensions
             nameof(TraconWorkflowOptions.MaxSuperSteps),
             static o => o.MaxSuperSteps,
             static (o, v) => o.MaxSuperSteps = v);
+
+        read.StringMap(nameof(TraconWorkflowOptions.LaneByWorkflow), options.LaneByWorkflow);
 
         read.Int32(
             nameof(TraconWorkflowOptions.MaxNodeSettingsLength),

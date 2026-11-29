@@ -206,6 +206,7 @@ Tracon.JudgeScore.Name
 Tracon.LateToolCompletion.LateCompletedAt
 Tracon.LateToolCompletion.RunId
 Tracon.LateToolCompletion.ToolCallId
+Tracon.LatestRunQuery.LabelKey
 Tracon.LiveVoiceAppend.Channel
 Tracon.LiveVoiceAppend.DelegationId
 Tracon.LiveVoiceAppend.Text
@@ -322,6 +323,7 @@ Tracon.RunJudgeContext.Input
 Tracon.RunJudgeContext.Output
 Tracon.RunJudgeContext.RunId
 Tracon.RunJudgeContext.TenantId
+Tracon.RunLabelFilter.Key
 Tracon.RunLabelStatistics.FailedRuns
 Tracon.RunLabelStatistics.Key
 Tracon.RunLabelStatistics.TotalRuns
@@ -561,6 +563,10 @@ Tracon.WorkflowDefinition.Kind
 Tracon.WorkflowDefinition.Name
 Tracon.WorkflowDescriptor.Name
 Tracon.WorkflowDescriptor.Origin
+Tracon.WorkflowEnqueueRespondRequest.RequestId
+Tracon.WorkflowEnqueueRespondRequest.RunId
+Tracon.WorkflowEnqueueResumeRequest.RunId
+Tracon.WorkflowEnqueueRunRequest.WorkflowName
 Tracon.WorkflowGraph.Mermaid
 Tracon.WorkflowGraph.Name
 Tracon.WorkflowGraph.StartExecutorId
@@ -578,6 +584,9 @@ Tracon.WorkflowPendingRequest.Form
 Tracon.WorkflowPendingRequest.PortId
 Tracon.WorkflowPendingRequest.RequestId
 Tracon.WorkflowPendingRequest.RunId
+Tracon.WorkflowQueuedRun.JobId
+Tracon.WorkflowQueuedRun.RunId
+Tracon.WorkflowQueuedRun.SessionId
 Tracon.WorkflowRequestRecord.EventSequence
 Tracon.WorkflowRequestRecord.RequestId
 Tracon.WorkflowRequestRecord.RequestedAt

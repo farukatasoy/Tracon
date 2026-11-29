@@ -41,6 +41,9 @@ internal sealed record WorkerHarnessSettings
     /// <summary>Whether the two-step workflow is registered, with recovery on.</summary>
     public required bool Workflow { get; init; }
 
+    /// <summary>The workflow the harness queues one run of from code once it is running; <see langword="null"/> queues none.</summary>
+    public string? QueueRunWorkflow { get; init; }
+
     public static WorkerHarnessSettings FromEnvironment()
     {
         return new WorkerHarnessSettings
@@ -71,6 +74,9 @@ internal sealed record WorkerHarnessSettings
                 Environment.GetEnvironmentVariable(WorkerHarnessContract.WorkflowVariable),
                 "1",
                 StringComparison.Ordinal),
+            QueueRunWorkflow = Environment.GetEnvironmentVariable(WorkerHarnessContract.QueueRunVariable) is { Length: > 0 } queue
+                ? queue
+                : null,
         };
     }
 

@@ -55,7 +55,7 @@ public sealed class BatchItemRunCancelTests
 
         var itemRun = (await WaitUntil.ValueAsync(
             async () => await host.Services.GetRequiredService<IRunStore>()
-                .QueryRunsAsync(new RunQuery { TenantId = "default", Status = RunStatus.Running, Take = 10 }),
+                .QueryRunsAsync(new RunQuery { TenantId = "default", Statuses = [RunStatus.Running], Take = 10 }),
             static runs => runs.Count > 0,
             "the item's run to open"))[0];
 

@@ -686,6 +686,9 @@ public sealed class RunRecordingAgentTests
         public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("store unavailable");
 
+        public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("store unavailable");
+
         public ValueTask<RunStatistics> GetStatisticsAsync(RunStatisticsQuery query, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("store unavailable");
 
