@@ -24,6 +24,26 @@ namespace Tracon;
 /// hand; if they are, the run is placed at the specified spot in the tree.
 /// </para>
 /// <para>
+/// Code that runs an agent itself inside another run (a custom workflow executor, a
+/// step of <see cref="ITraconStepRunner"/>, a tool of an agent run) only has to set
+/// <see cref="ParentRunId"/> to the run it is in (<c>TraconRunContext.CurrentRunId</c>).
+/// When that run is the current run scope of the same tenant, the new run takes the
+/// root, the depth, the shared budget, the session and the culture from it, unless the
+/// options set them: its tokens and cost count in the parent's tree totals and on the
+/// quota counter of the root (with no second run), and cancelling the root cancels it.
+/// A run of another tenant is never joined: the new run then starts a tree of its own.
+/// </para>
+/// <para>
+/// Outside the parent's scope (another task, a background job) the parent cannot be
+/// read without a store call, so the run is placed one level below
+/// <see cref="ParentRunId"/>, with that run as its root, and it opens a budget of its own.
+/// A caller that attaches a run deeper in a tree passes the real <see cref="RootRunId"/>,
+/// <see cref="Depth"/> and <see cref="Budget"/>, or opens the work with
+/// <see cref="ITraconStepRunner"/>. A run below a parent follows the rules of a child run
+/// either way: a tool approval it asks for fails it, it receives no parameter values,
+/// and it publishes no completion webhook of its own.
+/// </para>
+/// <para>
 /// This type <em>carries no</em> public <c>ChatOptions</c>. Tracon's own
 /// endpoints resolve the model options from the agent definition, so a run that
 /// starts at an endpoint cannot change them. Code that runs an agent directly can
@@ -122,6 +142,14 @@ public sealed class TraconRunOptions : AgentRunOptions
     /// The identifier of the run that started this run. <see langword="null"/>
     /// for the root run.
     /// </summary>
+    /// <remarks>
+    /// When it names the current run scope of the same tenant, the run inherits
+    /// <see cref="RootRunId"/>, <see cref="Depth"/> (one below the parent),
+    /// <see cref="Budget"/>, <see cref="SessionId"/> and <see cref="Culture"/> from that
+    /// scope when they are not set. Outside that scope the run is placed one level below
+    /// this run, with this run as its root. A parent that is the current scope of another
+    /// tenant is not joined.
+    /// </remarks>
     public Guid? ParentRunId { get; init; }
 
     /// <summary>
@@ -129,24 +157,46 @@ public sealed class TraconRunOptions : AgentRunOptions
     /// run itself is the root.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The value is denormalized: fetching a whole tree through <see
     /// cref="ParentRunId"/> would require a recursive query; a single indexed query on
     /// the root identifier is enough.
+    /// </para>
+    /// <para>
+    /// When it is <see langword="null"/> on a run that names a parent, the root comes from
+    /// the parent's run scope or, outside it, is <see cref="ParentRunId"/> itself. A run that
+    /// names a root is never recorded as a root of its own: its depth is at least 1.
+    /// </para>
     /// </remarks>
     public Guid? RootRunId { get; init; }
 
-    /// <summary>The depth in the tree. The root run is 0.</summary>
+    /// <summary>
+    /// The depth in the tree. The root run is 0.
+    /// </summary>
+    /// <remarks>
+    /// 0 or less means "not set": a run that names a parent is one level below it (the parent's
+    /// depth plus one inside the parent's run scope, 1 outside it), and a run that names neither a
+    /// parent nor a root is a root.
+    /// </remarks>
     public int Depth { get; init; }
 
     /// <summary>
     /// The budget <strong>shared</strong> across the tree. If
-    /// <see langword="null"/>, the wrapper opening the root run produces a
-    /// budget from its settings.
+    /// <see langword="null"/>, a run below a parent in the parent's run scope shares the
+    /// parent's budget, and any other run produces a budget from its settings.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The object is the <em>same instance</em> at every run in the tree. If
     /// it were copied, each branch would get its own budget and the limit
     /// would lose its meaning.
+    /// </para>
+    /// <para>
+    /// A run placed below a parent outside the parent's scope with no budget gets one of its
+    /// own: its limits apply to it and to the runs it calls, and its tokens and cost are added to
+    /// the quota counter of its own name as a child's (no run is counted). Pass the root's budget
+    /// to keep the whole tree under one ceiling and one counter.
+    /// </para>
     /// </remarks>
     public AgentRunBudget? Budget { get; init; }
 

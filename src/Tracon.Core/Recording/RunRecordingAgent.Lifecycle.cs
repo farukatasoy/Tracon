@@ -112,15 +112,30 @@ public sealed partial class RunRecordingAgent
         var attribution = ResolveAttribution(runId);
         var sessionId = session is null ? null : GetSessionId(session);
 
-        // An agent run that names the step it is started in as its parent joins that step's tree: the root, the depth and the
-        // budget come from the step's scope when the caller set none. Without the budget a child would write nothing to the quota
-        // counter, so a step's model calls would spend outside it.
-        var step = TraconRunContext.Current is { IsStep: true } enclosing
-            && runOptions?.ParentRunId == enclosing.RunId
-            && string.Equals(enclosing.TenantId, tenantId, StringComparison.Ordinal)
-                ? enclosing
-                : null;
-        var depth = runOptions?.Depth is > 0 ? runOptions.Depth : step is null ? 0 : step.Depth + 1;
+        // An agent run that names the run it is started in as its parent joins that run's tree, whatever kind the parent is
+        // (a workflow, a step, an agent): the root, the depth, the budget, the session and the culture come from the parent's
+        // scope when the caller set none. Without them a child opened a second root: it counted a second run on the quota
+        // counter, its tokens were missing from the parent's tree totals and cancelling the root did not reach it. A parent
+        // of another tenant is never joined: nothing of its scope is read, and the run starts a tree of its own.
+        var enclosing = TraconRunContext.Current;
+        var namesEnclosing = enclosing is not null && runOptions?.ParentRunId is { } named && named == enclosing.RunId;
+        var parentScope = namesEnclosing && string.Equals(enclosing!.TenantId, tenantId, StringComparison.Ordinal)
+            ? enclosing
+            : null;
+
+        // A parent or a root named outside the parent's scope (another task, a background job) still places the run
+        // below it. This body is synchronous and reads no store, so such a run is one level down unless the caller says
+        // how deep it is.
+        var placedOutsideItsParent = !namesEnclosing && (runOptions?.ParentRunId is not null || runOptions?.RootRunId is not null);
+        var depth = runOptions?.Depth is > 0
+            ? runOptions.Depth
+            : parentScope is not null
+                ? parentScope.Depth + 1
+                : placedOutsideItsParent ? 1 : 0;
+
+        // The run that opened the trace buffer the spans of this run land in closes it. A run below another run in the same
+        // execution context must not, or the spans of the whole tree would attach to the child that finishes first.
+        var ownsTrace = depth == 0 || enclosing is null;
         var agentVersion = runOptions?.AgentVersion ?? AgentVersion;
 
         var activity = ActivitySource.StartActivity(TraconDiagnostics.RunActivityName, ActivityKind.Internal);
@@ -156,7 +171,7 @@ public sealed partial class RunRecordingAgent
             // A root run starts a new trace. A child run continues the same trace: because
             // Activity.Current flows down with the call chain, the span settles under the
             // root span naturally.
-            if (depth == 0)
+            if (ownsTrace)
             {
                 _services.TraceCollector?.BeginRun(activity.TraceId.ToString(), activity.SpanId.ToString());
             }
@@ -169,18 +184,29 @@ public sealed partial class RunRecordingAgent
         // the root stream.
         var writer = _services.CreateWriter(runId, _logger, runIdIsNew: runOptions?.RunId is null);
 
-        var budget = runOptions?.Budget
-            ?? step?.Budget
-            ?? (depth == 0 ? _services.AgentGraph.CreateBudget(_services.TimeProvider) : null);
+        // A run below a parent of this execution context shares the parent's budget. A run placed outside its parent's scope
+        // cannot reach that budget, so it opens one of its own: its ceiling still holds, and what it spends still reaches the
+        // quota counter (as a child: its tokens and cost, never a second run).
+        var budget = runOptions?.Budget ?? parentScope?.Budget;
+        var opensBudget = budget is null && (depth == 0 || parentScope is null);
+
+        if (opensBudget)
+        {
+            budget = _services.AgentGraph.CreateBudget(_services.TimeProvider);
+        }
 
         // The root names the counter its whole tree adds to, once, on the budget every
         // run in the tree shares. A child that ends after the root, in a task that carries
         // neither the root's tenant nor its user, reads the identity from here when it closes.
         // Assigned afresh by every root, so a reused budget never keeps an earlier root's tenant.
-        if (depth == 0 && budget is not null)
+        if ((depth == 0 || opensBudget) && budget is not null)
         {
             budget.Account = new TreeAccount(tenantId, agentName, attribution.UserId, _services.QuotaEnforcer);
         }
+
+        // The session comes from the parent with what the parent knows about it. A run given a session of its own (an
+        // AgentSession or an explicit id) keeps that one and takes none of the parent's word about the parent's.
+        var inheritsSession = sessionId is null && runOptions?.SessionId is null;
 
         // The record of what the caller bound; see TraconRunOptions.ParameterValues. An agent the catalog
         // compiled for resolve-time values carries the same record as a marker (BoundParameterValues);
@@ -192,7 +218,10 @@ public sealed partial class RunRecordingAgent
         var scope = new AgentRunScope
         {
             RunId = runId,
-            RootRunId = runOptions?.RootRunId ?? step?.RootRunId ?? runId,
+            RootRunId = runOptions?.RootRunId
+                ?? parentScope?.RootRunId
+                ?? (depth > 0 ? runOptions?.ParentRunId : null)
+                ?? runId,
 
             // A sub-agent receives no values (the same rule as a call from a direct run), so only a root has them. Who
             // supplied them is the surface's to say; a marker without a surface's word is the embedding code's own call,
@@ -211,7 +240,7 @@ public sealed partial class RunRecordingAgent
             // that is produced there still belongs to the root session.
             // `RunStartInfo.SessionId` (that is, runs.session_id) DOES NOT USE this fallback
             // and keeps its meaning.
-            SessionId = sessionId ?? runOptions?.SessionId,
+            SessionId = sessionId ?? runOptions?.SessionId ?? (inheritsSession ? parentScope?.SessionId : null),
 
             // Same attribution the run record gets - see the remark below on
             // 'attribution'. Read here, in the SAME synchronous body, so it is
@@ -224,7 +253,7 @@ public sealed partial class RunRecordingAgent
             // The culture the root was requested with, and the same value in every sub-run below it: the sub-run's
             // options carry the parent scope's value. Read from the options here, in this synchronous body, like the
             // rest of the scope.
-            Culture = runOptions?.Culture,
+            Culture = runOptions?.Culture ?? parentScope?.Culture,
             Writer = writer,
             ExtraUsage = new SideChannelUsageAccumulator(),
 
@@ -250,10 +279,13 @@ public sealed partial class RunRecordingAgent
             ExperimentId = runOptions?.ExperimentId,
             Variant = runOptions?.Variant,
             SuspendsWorkflowOnApproval = runOptions?.SuspendsWorkflowOnApproval ?? false,
-            SessionHasNoRecord = runOptions?.SessionHasNoRecord ?? false,
+            SessionHasNoRecord = (runOptions?.SessionHasNoRecord ?? false)
+                || (inheritsSession && parentScope is { SessionHasNoRecord: true }),
 
             // Paired with SessionId above: the session that carries an identity, or the root's for a run below it.
-            RecordSession = sessionId is not null ? session : runOptions?.RecordSession,
+            RecordSession = sessionId is not null
+                ? session
+                : runOptions?.RecordSession ?? (inheritsSession ? parentScope?.RecordSession : null),
             AcceptsToolInput = depth == 0 && (runOptions?.AcceptsToolInput ?? false),
             ToolInputAnswers = runOptions?.ToolInputAnswers,
             ToolInputs = new ToolInputLedger(),
@@ -287,7 +319,8 @@ public sealed partial class RunRecordingAgent
             attribution.Labels,
 
             // The same record the scope holds; see above.
-            parameterValues);
+            parameterValues,
+            ownsTrace);
     }
 
     /// <summary>
@@ -328,7 +361,7 @@ public sealed partial class RunRecordingAgent
             _services.TimeProvider.GetTimestamp(),
             start.Scope.Budget,
             start.Scope.ExtraUsage,
-            OwnsTrace: start.Scope.Depth == 0,
+            OwnsTrace: start.OwnsTrace,
             AgentVersion: start.AgentVersion,
             RunId: start.Scope.RunId,
             RootRunId: start.Scope.RootRunId,
@@ -377,5 +410,6 @@ public sealed partial class RunRecordingAgent
         Guid? ContinuedFromRunId,
         string? UserId,
         IReadOnlyDictionary<string, string>? Labels,
-        IReadOnlyDictionary<string, string>? ParameterValues);
+        IReadOnlyDictionary<string, string>? ParameterValues,
+        bool OwnsTrace);
 }

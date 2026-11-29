@@ -39,12 +39,14 @@ internal sealed class RunCancellationRegistry : IRunCancellationRegistry
 
         // Only cancellation of the root run propagates through the tree. Cancelling
         // a child run alone (RunId != RootRunId) does not affect sibling branches or
-        // the root. The root sees that branch as Failed and continues.
+        // the root. The root sees that branch as Failed and continues. A run of another
+        // tenant is never reached: code can name any run as its root, and a cancel in one
+        // tenant must not stop work in another.
         if (entry.RunId == entry.RootRunId)
         {
             foreach (var candidate in _entries.Values)
             {
-                if (candidate.RunId != runId && candidate.RootRunId == runId)
+                if (candidate.RunId != runId && candidate.RootRunId == runId && TenantMatches(candidate.TenantId, entry.TenantId))
                 {
                     candidate.Source.TryCancel();
                 }

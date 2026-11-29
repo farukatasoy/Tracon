@@ -54,6 +54,26 @@ public sealed class RunCancellationRegistryTests
     }
 
     [Fact]
+    public void Cancelling_a_root_reaches_its_children_of_the_same_tenant_and_never_a_run_of_another_tenant_that_names_it()
+    {
+        // Code can name any run as the root of the run it starts; a cancel in one tenant must not stop another's work.
+        var registry = new RunCancellationRegistry();
+        var rootId = TraconId.NewId();
+
+        using var root = new CancellationTokenSource();
+        using var child = new CancellationTokenSource();
+        using var foreign = new CancellationTokenSource();
+        using var rootRegistration = registry.Register(rootId, rootId, "tenant-a", root);
+        using var childRegistration = registry.Register(TraconId.NewId(), rootId, "tenant-a", child);
+        using var foreignRegistration = registry.Register(TraconId.NewId(), rootId, "tenant-b", foreign);
+
+        registry.TryCancel(rootId, "tenant-a").ShouldBeTrue();
+
+        child.IsCancellationRequested.ShouldBeTrue();
+        foreign.IsCancellationRequested.ShouldBeFalse();
+    }
+
+    [Fact]
     public void A_registered_run_is_canceled_via_TryCancel()
     {
         var registry = new RunCancellationRegistry();
