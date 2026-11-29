@@ -136,7 +136,7 @@ public sealed class ToolRegistrationParityTests
             "The test tool must set every mapped attribute property.");
 
         var attribute = method.GetCustomAttribute<TraconToolAttribute>()!;
-        var registration = ToolMethodScanner.Scan(typeof(ParityTools)).ShouldHaveSingleItem();
+        var registration = ToolMethodScanner.Scan(typeof(ParityTools)).ShouldHaveSingleItem().CreateRegistration(scopeFactory: null);
 
         foreach (var (attributeName, registrationName) in AttributeToRegistration)
         {

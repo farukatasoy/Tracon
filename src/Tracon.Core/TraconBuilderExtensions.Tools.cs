@@ -217,9 +217,13 @@ public static partial class TraconBuilderExtensions
     /// <remarks>
     /// <para>
     /// Marking is an explicit choice: every new method added to the class is
-    /// not automatically exposed to agents. Static methods bind directly; for
-    /// instance methods, the owning object is resolved from the service
-    /// provider at call time.
+    /// not automatically exposed to agents. Static methods bind directly. An
+    /// instance method runs inside a dependency-injection scope of its own, opened
+    /// for every call, and its owning object comes from that scope: the container's
+    /// own object when it holds one, otherwise a new one built from the type's
+    /// single public constructor. A type that cannot be built that way — abstract,
+    /// generic, a struct, or without exactly one public constructor — throws here,
+    /// at registration, not on the first call.
     /// </para>
     /// <para>
     /// <strong>A static class cannot be a type argument</strong> (a C# rule).
@@ -269,9 +273,19 @@ public static partial class TraconBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(type);
 
-        foreach (var registration in ToolMethodScanner.Scan(type))
+        foreach (var tool in ToolMethodScanner.Scan(type))
         {
-            builder.Services.AddSingleton(registration);
+            if (tool.IsScoped)
+            {
+                // An instance method runs in a scope of its own, and the scope factory exists only on the
+                // final provider: the registration is built when the container asks for it.
+                builder.Services.AddSingleton<TraconToolRegistration>(
+                    provider => tool.CreateRegistration(provider.GetRequiredService<IServiceScopeFactory>()));
+            }
+            else
+            {
+                builder.Services.AddSingleton(tool.CreateRegistration(scopeFactory: null));
+            }
         }
 
         return builder;
