@@ -64,8 +64,16 @@ internal static partial class ProviderErrorTexts
     /// <param name="mask">The mask of the credential the call was made with.</param>
     /// <returns>The bounded text, or <see langword="null"/> when the exception carries no words of the provider's.</returns>
     /// <remarks>
+    /// <para>
+    /// The words come from the first frame of the graph that carries a status of its own, and they are read only when that
+    /// status passes <see cref="IsReadable"/>. A frame with no status is not read at all: in an <see cref="AggregateException"/>
+    /// that holds a refused connection and a <c>400</c>, the sentence comes from the <c>400</c> and the address of the refused
+    /// connection is never in it. An aggregate's own message quotes every branch, so it is never read.
+    /// </para>
+    /// <para>
     /// Reading the text must never fail the call: a message that cannot be read or masked gives no text, as the logger
     /// of a failure that cannot be written gives no entry.
+    /// </para>
     /// </remarks>
     internal static string? Read(Exception original, ProviderSecretMask mask)
     {
@@ -74,18 +82,36 @@ internal static partial class ProviderErrorTexts
 
         try
         {
-            var message = mask.Apply(Unwrapped(original).Message);
+            foreach (var frame in ProviderFailureGraph.Frames(original))
+            {
+                if (frame is AggregateException || ProviderHttpStatus.ReadFrame(frame) is not { } status)
+                {
+                    continue;
+                }
 
-            message = SdkHeaderPattern().Replace(message, string.Empty);
+                return IsReadable(status) ? Shape(frame.Message, mask) : null;
+            }
 
-            var cleaned = Clean(message);
-
-            return cleaned.Length == 0 ? null : SurrogateSafeText.Prefix(cleaned, MaxLength).TrimEnd();
+            return null;
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    /// <summary>Puts a message of a provider in the form a run's error message may carry.</summary>
+    /// <param name="message">The message of the frame the status was read from.</param>
+    /// <param name="mask">The mask of the credential the call was made with.</param>
+    /// <returns>The bounded text, or <see langword="null"/> when nothing of the provider's is left.</returns>
+    internal static string? Shape(string message, ProviderSecretMask mask)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(mask);
+
+        var cleaned = Clean(SdkHeaderPattern().Replace(mask.Apply(message), string.Empty));
+
+        return cleaned.Length == 0 ? null : SurrogateSafeText.Prefix(cleaned, MaxLength).TrimEnd();
     }
 
     /// <summary>Appends the provider's words to a persisted message, when the failure carries them.</summary>
@@ -112,20 +138,6 @@ internal static partial class ProviderErrorTexts
         var start = message.IndexOf(Marker, StringComparison.Ordinal);
 
         return start >= 0 && message.EndsWith(Closing) ? message[..start] : message;
-    }
-
-    // The failure the SDK's own retry pipeline wraps names no fault: the first branch of an aggregate is what ReadFaultType names
-    // too.
-    private static Exception Unwrapped(Exception exception)
-    {
-        var candidate = exception;
-
-        while (candidate is AggregateException && ProviderFailureGraph.Children(candidate) is [var first, ..])
-        {
-            candidate = first;
-        }
-
-        return candidate;
     }
 
     private static string Clean(string text)

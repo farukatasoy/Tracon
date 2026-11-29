@@ -224,17 +224,21 @@ an HTTP response. The full detail, matched to the same correlation id, goes to
 your server's own log — that is where you debug a specific failure from, not from
 the run record.
 
-One setting relaxes this for model providers, and it is off by default: with
-[`RecordProviderErrorText`](#read-why-a-provider-refused-a-call) the run record of a rejected
-provider call also holds a bounded cut of the provider's sentence. A run, a job and a webhook
-delivery keep the rule everywhere else.
-
 This applies everywhere a run, job, or webhook delivery can fail: the
 `error`/`error_message` field on a run, job, or webhook delivery, the error
 body of the HTTP, SSE, and MCP endpoints, and the `payload` of a workflow's
 `ExecutorFailed` event all follow the same rule. One failure carries one
 correlation id: the workflow's `ExecutorFailed` event and its run row name the
 same log entry.
+
+One setting relaxes this for model providers, and it is off by default: with
+[`RecordProviderErrorText`](#read-why-a-provider-refused-a-call) the run record of a provider's
+`4xx` rejection also holds a bounded cut of the provider's sentence. Everything that is a view of the
+run record then carries it: the run row, the run's events (`RunFailed`), the workflow event stream, the
+status of an MCP task that is built from the run record, and the `run.failed` webhook. The rule above
+holds without exception for the error of a job and of a batch item, the error of a webhook delivery, the
+error frame of an agent stream, the HTTP problem response and the error of an MCP tool call that
+answers at once.
 
 A failure the queue itself produces — rather than a handler — carries a stable
 code instead of prose. A job queued for a handler key nobody registered fails

@@ -15,7 +15,7 @@ public sealed class ProviderErrorTextsTests
         // would keep the first five characters of the key.
         var message = new string('a', 194) + " " + Key + " tail";
 
-        var text = ProviderErrorTexts.Read(new InvalidOperationException(message), ProviderSecretMask.ForValue(Key)).ShouldNotBeNull();
+        var text = ProviderErrorTexts.Shape(message, ProviderSecretMask.ForValue(Key)).ShouldNotBeNull();
 
         text.ShouldNotContain("sk-li");
         text.ShouldNotContain(Key);
@@ -25,8 +25,8 @@ public sealed class ProviderErrorTextsTests
     [Fact]
     public void Line_breaks_and_control_characters_become_single_spaces()
     {
-        var text = ProviderErrorTexts.Read(
-            new InvalidOperationException("first line\r\n\r\nsecond\tline\u0007\u001b[31m and" + (char)0x2028 + "more"),
+        var text = ProviderErrorTexts.Shape(
+            "first line\r\n\r\nsecond\tline\u0007\u001b[31m and" + (char)0x2028 + "more",
             ProviderSecretMask.Empty).ShouldNotBeNull();
 
         text.ShouldBe("first line second line [31m and more");
@@ -41,7 +41,7 @@ public sealed class ProviderErrorTextsTests
         // The pair sits across the limit: a cut by count would keep a lone high surrogate.
         var message = new string('b', ProviderErrorTexts.MaxLength - 1) + "\U0001F600" + "tail";
 
-        var text = ProviderErrorTexts.Read(new InvalidOperationException(message), ProviderSecretMask.Empty).ShouldNotBeNull();
+        var text = ProviderErrorTexts.Shape(message, ProviderSecretMask.Empty).ShouldNotBeNull();
 
         text.Length.ShouldBeLessThanOrEqualTo(ProviderErrorTexts.MaxLength);
         text.ShouldBe(new string('b', ProviderErrorTexts.MaxLength - 1));
@@ -54,7 +54,7 @@ public sealed class ProviderErrorTextsTests
     [InlineData("Service request failed.\nStatus: 400 (Bad Request)\n\nContent:\n{\"error\":\"nope\"}", "Content: {\"error\":\"nope\"}")]
     [InlineData("thinking level minimal is not supported", "thinking level minimal is not supported")]
     public void The_sdks_own_header_line_is_left_out_because_the_status_and_the_code_already_say_it(string message, string expected)
-        => ProviderErrorTexts.Read(new InvalidOperationException(message), ProviderSecretMask.Empty).ShouldBe(expected);
+        => ProviderErrorTexts.Shape(message, ProviderSecretMask.Empty).ShouldBe(expected);
 
     [Theory]
     [InlineData("")]
@@ -62,14 +62,63 @@ public sealed class ProviderErrorTextsTests
     [InlineData("HTTP 400 (server_error: )")]
     [InlineData("Service request failed.\nStatus: 400 (Bad Request)\n")]
     public void A_message_with_nothing_of_the_providers_gives_no_text(string message)
-        => ProviderErrorTexts.Read(new InvalidOperationException(message), ProviderSecretMask.Empty).ShouldBeNull();
+        => ProviderErrorTexts.Shape(message, ProviderSecretMask.Empty).ShouldBeNull();
 
     [Fact]
-    public void The_text_comes_from_the_first_failure_of_a_wrapper_the_sdks_retry_pipeline_adds()
+    public void The_text_comes_from_the_branch_that_carries_the_answer_of_a_wrapper_the_sdks_retry_pipeline_adds()
         => ProviderErrorTexts.Read(
-                new AggregateException(new InvalidOperationException("the model is gone"), new TimeoutException("later")),
+                new AggregateException(new InvalidOperationException("HTTP 400 (bad)\n\nthe model is gone"), new TimeoutException("later")),
                 ProviderSecretMask.Empty)
             .ShouldBe("the model is gone");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mixed_wrapper_reads_the_branch_with_the_answer_and_never_the_branch_that_names_an_address(bool answerFirst)
+    {
+        // The refused connection names the address of the call; the 400 is the provider's. The status is read from every frame, so
+        // the decision to read the text is made on the frame the text comes from, whatever the order of the branches.
+        var transport = new HttpRequestException("Connection refused (10.0.0.5:11434)");
+        var answer = new InvalidOperationException("HTTP 400 (invalid_request_error: bad)\n\nthe provider's sentence");
+        var wrapper = answerFirst ? new AggregateException(answer, transport) : new AggregateException(transport, answer);
+
+        ProviderErrorTexts.Read(wrapper, ProviderSecretMask.Empty).ShouldBe("the provider's sentence");
+
+        var invocation = ProviderInvocationException.UpstreamFailure(wrapper, "openai", ProviderSecretMask.Empty, recordText: true);
+        var persisted = ProviderErrorTexts.Append(invocation.Message, invocation);
+
+        invocation.ProviderErrorText.ShouldBe("the provider's sentence");
+        persisted.ShouldNotContain("10.0.0.5");
+        persisted.ShouldNotContain("One or more errors");
+    }
+
+    [Fact]
+    public void A_mixed_wrapper_whose_answer_is_a_gateways_gives_no_text_and_never_the_address()
+    {
+        var wrapper = new AggregateException(
+            new HttpRequestException("Connection refused (10.0.0.5:11434)"),
+            new InvalidOperationException("HTTP 502 (: )\n\nupstream connect error: 10.0.0.7:8080"));
+
+        ProviderErrorTexts.Read(wrapper, ProviderSecretMask.Empty).ShouldBeNull();
+        ProviderInvocationException.UpstreamFailure(wrapper, "openai", ProviderSecretMask.Empty, recordText: true).ProviderErrorText.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_wrapper_of_transport_failures_alone_gives_no_text_even_though_its_own_message_quotes_every_branch()
+    {
+        var wrapper = new AggregateException(
+            new HttpRequestException("Connection refused (10.0.0.5:11434)"),
+            new HttpRequestException("Connection refused (10.0.0.6:11434)"));
+
+        ProviderErrorTexts.Read(wrapper, ProviderSecretMask.Empty).ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_text_is_read_from_the_frame_that_has_the_status_when_a_wrapper_has_none()
+        => ProviderErrorTexts.Read(
+                new InvalidOperationException("The call failed.", new InvalidOperationException("HTTP 404 (not_found)\n\nthe model does not exist")),
+                ProviderSecretMask.Empty)
+            .ShouldBe("the model does not exist");
 
     [Fact]
     public void A_failure_whose_message_cannot_be_read_gives_no_text_and_does_not_fail_the_call()

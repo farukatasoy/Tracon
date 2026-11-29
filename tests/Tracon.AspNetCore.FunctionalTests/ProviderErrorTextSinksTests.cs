@@ -144,6 +144,31 @@ public sealed class ProviderErrorTextSinksTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task The_problem_response_of_a_buffered_run_says_the_sentence_only_whatever_the_setting_says(bool recordText)
+    {
+        // A run answered in one response ends in an HTTP problem response, which is not a view of the run record.
+        await using var server = await ProviderErrorTextTests.RejectingServerAsync();
+        await using var host = await ProviderErrorTextTests.StartAsync(server, recordText);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/tracon/api/agents/{ProviderErrorTextTests.AgentName}/run", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new AgentRunRequest { Message = "hello" }),
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+
+        using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        response.IsSuccessStatusCode.ShouldBeFalse();
+        body.ShouldContain("The model provider request failed.", Case.Sensitive);
+        body.ShouldNotContain("Provider said", Case.Sensitive);
+        body.ShouldNotContain(Reason, Case.Sensitive);
+        body.ShouldNotContain(ProviderErrorTextTests.Key, Case.Sensitive);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task A_batch_item_and_its_job_keep_the_sentence_only_whatever_the_setting_says(bool recordText)
     {
         await using var server = await ProviderErrorTextTests.RejectingServerAsync();
