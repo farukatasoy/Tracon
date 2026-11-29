@@ -305,7 +305,9 @@ setting:
 | `Scheduling:RetryDelay` | The next attempt |
 |---|---|
 | Not set (the default) | The job is leased again at the worker's next poll, `PollInterval` later (ten seconds by default). There is no wait |
-| Set, for example `00:00:02` | The job waits `RetryDelay` times `2^(n-1)` after failed attempt `n`, at most `Scheduling:MaxRetryDelay` (5 minutes by default): 2 seconds, 4, 8, 16 and so on. There is no jitter |
+| Set, for example `00:00:30` | The job cannot be leased until `RetryDelay` times `2^(n-1)` has passed after failed attempt `n`, at most `Scheduling:MaxRetryDelay` (5 minutes by default): 30 seconds, 60, 120 and so on. It is leased at the first poll after that time, so the real wait is the time plus up to one `PollInterval`. There is no jitter |
+
+The time is a floor. With the default poll of ten seconds, a `RetryDelay` of 2 seconds retries about ten seconds after the failure, not two: no poll falls in between. Keep `RetryDelay` well above `PollInterval`, or lower `PollInterval`. The same floor applies to a delay your handler asks for with `RetryAfter`.
 
 A failure that lasts a minute, such as a database restart, spends every attempt of a job within
 seconds when there is no wait. Set `RetryDelay` for the whole host, or throw `JobRetryException` where you
