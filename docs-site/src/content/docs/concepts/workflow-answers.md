@@ -159,6 +159,43 @@ answer with `500`, and the run does not start.
   second event, right after `run.started`, naming the run it answered and the request id,
   even with `RecordToolPayloads` off.
 
+## An answer from your own code
+
+`IWorkflowRunQueue.EnqueueRespondAsync` queues an answer the way `respond` with
+`Prefer: respond-async` does, and both make the same decisions: the claim of a
+single-answer request, the audit entry before the run, the record that names the run, the
+refusal of a repeat that differs. A repeat of the same answer returns the run the first one
+started and queues nothing.
+
+```csharp
+var queue = provider.GetRequiredService<IWorkflowRunQueue>();
+var admission = provider.GetRequiredService<RunAdmission>();
+var waitingRunId = Guid.NewGuid();
+var requestId = "5082c7814c0245e884c7c70460b1ab7f";
+
+// Ask about the run that waits, as the respond endpoint does: the handler judges "may this user continue this run".
+var decision = await admission.CheckContinuationAsync(waitingRunId);
+
+if (decision.IsAllowed)
+{
+    var answered = await queue.EnqueueRespondAsync(
+        new WorkflowEnqueueRespondRequest
+        {
+            RunId = waitingRunId,        // the run that waits; it keeps waiting
+            RequestId = requestId,
+            Approved = true,
+        });
+}
+```
+
+The audit entry names the actor `IAuditActorResolver` reports. Code that runs outside a request
+has no actor, so the entry is written as the system, and the record's `respondedBy` is empty.
+The service asks no authorization and no session ownership question: ask `RunAdmission.CheckContinuationAsync`
+first, as above, so your handler sees the run that waits (see
+[a run queued from code](/concepts/workflows/#queue-a-run-from-your-own-code)). A refusal
+(`TraconWorkflowQueueException`) comes before the audit entry, so a refused answer leaves
+nothing behind.
+
 ## Read next
 
 - [Workflows](/concepts/workflows/#asking-a-human) — how a workflow asks and how an answer resumes it.

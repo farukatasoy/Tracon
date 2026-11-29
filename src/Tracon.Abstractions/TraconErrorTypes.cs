@@ -100,6 +100,12 @@ public static class TraconErrorTypes
     /// <summary>A replay met a tool call the recording does not have.</summary>
     public const string ReplayToolMismatch = "replay_tool_mismatch";
 
+    /// <summary>A queued workflow run was refused because its session already has an open run.</summary>
+    public const string WorkflowSessionBusy = "workflow_session_busy";
+
+    /// <summary>A queued workflow operation was refused before anything was written.</summary>
+    public const string WorkflowQueueRefused = "workflow_queue_refused";
+
     // --- Codes Tracon writes on a run it closed itself (RunError.Type) ---
 
     /// <summary>A run reached the time limit of the job that ran it and was cancelled with it.</summary>

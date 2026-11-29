@@ -57,3 +57,5 @@ tracon.job.workflow-run-not-continued
 tracon.job.workflow-run-payload-invalid
 upstream_error
 workflow_function_timeout
+workflow_queue_refused
+workflow_session_busy

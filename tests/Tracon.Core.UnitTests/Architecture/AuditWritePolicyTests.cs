@@ -58,7 +58,7 @@ public sealed class AuditWritePolicyTests
             // write lives in one recorder that the answer to a workflow's tool approval
             // calls too, so a third surface cannot drift from the first two.
             "An approval decision (in band, and the answer to a workflow request)",
-            "src/Tracon.AspNetCore/Internal/ToolApprovalDecisionRecorder.cs",
+            "src/Tracon.Core/Approvals/ToolApprovalDecisionRecorder.cs",
             ["approval.decision"]),
         (
             "Granting or revoking a skill script",
@@ -85,7 +85,7 @@ public sealed class AuditWritePolicyTests
             // its run. The gate holds the one call site the respond endpoint uses for a fresh
             // answer and for a re-driven one alike.
             "Answering a workflow request",
-            "src/Tracon.AspNetCore/Internal/WorkflowResponseGate.cs",
+            "src/Tracon.Core/Workflows/WorkflowResponseGate.cs",
             ["workflow.respond"]),
         (
             // Every answer to an MCP server's request for input, before the suspended tool call

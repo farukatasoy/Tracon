@@ -237,6 +237,14 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // Refused here, in the iterator's own body, like the session id below: a label set over its limits is never
+        // trimmed, and the refusal reaches the consumer's first MoveNextAsync with no run opened.
+        if (RunLabels.ValidateLabels(request.Labels) is { } labelProblem)
+        {
+            throw new TraconException(
+                $"The labels of the workflow run were not accepted: {labelProblem} The run was not started; labels are never trimmed to fit.");
+        }
+
         var execution = new WorkflowExecution
         {
             WorkflowName = request.WorkflowName,
@@ -245,6 +253,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
             Message = request.Message,
             ResumeFrom = null,
             Parameters = request.Parameters,
+            Labels = request.Labels is { Count: > 0 } ? RunLabels.Freeze(request.Labels) : null,
             DefinitionVersion = request.DefinitionVersion,
 
             // A queued run, or a recovery's continuation that starts the work again, arrives under an id whose row
@@ -392,13 +401,24 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
         // user and labels the run record carries (AgentRunScope.UserId/Labels),
         // and every node and tool of the root reads them from it; built first,
         // it carried neither. The read writes no AsyncLocal.
-        var attribution = RunAttributionReader.Read(
+        var ambientAttribution = RunAttributionReader.Read(
             _services.AttributionContext,
             (message, exception) => _logger.LogWarning(
                 exception,
                 "{Message} Workflow run {RunId} continues and is recorded with no user and no labels.",
                 message,
                 execution.RunId));
+
+        // The labels the caller named for this run win over the ambient ones (WorkflowRunRequest.Labels); the user is
+        // always the ambient one.
+        var attribution = (ambientAttribution.UserId, Labels: execution.Labels ?? ambientAttribution.Labels);
+
+        // A resume or an answer whose caller names no labels continues the labels of the run it continues, the same rule
+        // the queue and the answer gate apply, so a streamed resume and a queued one leave the same row.
+        if (attribution.Labels is null && execution.SourceRunId is { } sourceRunId)
+        {
+            attribution = (attribution.UserId, await ReadSourceLabelsAsync(sourceRunId, execution.RunId, linked.Token).ConfigureAwait(false));
+        }
 
         // The definition is read ONCE, here, BEFORE the row opens. The row stamps the
         // version it was compiled from (runs.agent_version), and the graph, the parameter schema
@@ -1826,6 +1846,35 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
         => status == RunStatus.Canceled &&
            _options.Value.ResumeInterruptedRuns &&
            AmbientJobAttempt.Current is { Reason: JobStopReason.WorkerStopping or JobStopReason.LeaseLost };
+
+    /// <summary>
+    /// Reads the labels of the run a resume or an answer continues, for a caller that named none.
+    /// </summary>
+    /// <remarks>
+    /// A read that fails costs the run its inherited labels and nothing else: attribution never fails a run.
+    /// </remarks>
+    private async ValueTask<IReadOnlyDictionary<string, string>?> ReadSourceLabelsAsync(
+        Guid sourceRunId,
+        Guid runId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var source = await _services.RunStore.GetRunAsync(sourceRunId, cancellationToken).ConfigureAwait(false);
+
+            return WorkflowRunLabels.Inherit(caller: null, source?.Labels);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            _logger.LogWarning(
+                exception,
+                "The labels of run {SourceRunId} could not be read; workflow run {RunId} continues with no labels.",
+                sourceRunId,
+                runId);
+
+            return null;
+        }
+    }
 
     private async ValueTask<bool> SessionHasOpenRunAsync(WorkflowExecution execution)
     {
