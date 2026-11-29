@@ -48,6 +48,8 @@ public sealed class TraconSchedulingOptionsBindingTests
             ["Tracon:Scheduling:PollInterval"] = "00:00:03",
             ["Tracon:Scheduling:LeaseDuration"] = "00:02:00",
             ["Tracon:Scheduling:MaxAttempts"] = "5",
+            ["Tracon:Scheduling:RetryDelay"] = "00:00:02",
+            ["Tracon:Scheduling:MaxRetryDelay"] = "00:01:00",
             ["Tracon:Scheduling:MaxItemsPerJob"] = "250",
         };
 
@@ -59,6 +61,8 @@ public sealed class TraconSchedulingOptionsBindingTests
         options.PollInterval.ShouldBe(TimeSpan.FromSeconds(3));
         options.LeaseDuration.ShouldBe(TimeSpan.FromMinutes(2));
         options.MaxAttempts.ShouldBe(5);
+        options.RetryDelay.ShouldBe(TimeSpan.FromSeconds(2));
+        options.MaxRetryDelay.ShouldBe(TimeSpan.FromMinutes(1));
         options.MaxItemsPerJob.ShouldBe(250);
 
         // The other collections are bound and asserted in The_lane_collections_are_bound, and the duration limits in the
@@ -88,6 +92,30 @@ public sealed class TraconSchedulingOptionsBindingTests
         options.TenantCaps[0].MaxLeasedPerTenant.ShouldBe(4);
         options.TenantCaps[1].HandlerKeys.ShouldBe([JobHandlerKeys.Workflow, JobHandlerKeys.WorkflowRun]);
         options.TenantCaps[1].MaxLeasedPerTenant.ShouldBe(2);
+    }
+
+    [Fact]
+    public void The_retry_wait_is_off_until_a_retry_delay_is_written_and_its_ceiling_defaults_to_five_minutes()
+    {
+        var options = Bind(new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["Tracon:Scheduling:MaxAttempts"] = "4",
+        });
+
+        options.RetryDelay.ShouldBeNull();
+        options.MaxRetryDelay.ShouldBe(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public void A_retry_delay_above_the_default_ceiling_fails_at_startup_and_names_the_ceiling()
+    {
+        var values = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["Tracon:Scheduling:RetryDelay"] = "00:10:00",
+        };
+
+        Should.Throw<OptionsValidationException>(() => Bind(values))
+            .Message.ShouldContain(nameof(TraconSchedulingOptions.MaxRetryDelay));
     }
 
     [Fact]

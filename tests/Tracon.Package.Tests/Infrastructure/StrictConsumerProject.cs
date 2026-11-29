@@ -248,6 +248,7 @@ internal static class StrictConsumerProject
                 yield return ("OrderTools.cs", ToolsInternal.Replace("internal static class", "public static class", StringComparison.Ordinal));
                 yield return ("ContosoToolsExtensions.cs", LibraryExtension);
                 yield return ("ImageUsage.cs", UsageRecord);
+                yield return ("ScheduleTimes.cs", ScheduleTimeSource);
                 break;
             case ConsumerShape.TrimmableConsole:
                 yield return ("OrderTools.cs", ToolsInternal);
@@ -470,6 +471,27 @@ internal static class StrictConsumerProject
                 Provider = "openai",
                 Model = "gpt-image-1",
             };
+        }
+        """;
+
+    /// <summary>
+    /// A library that writes a schedule from code takes the first run time from the parser the worker uses, and a job handler
+    /// reads its last attempt from the context. Both are public types of the abstractions package, reached from a project that
+    /// references only the core package.
+    /// </summary>
+    private const string ScheduleTimeSource = """
+        using System;
+        using Tracon;
+
+        namespace Consumer;
+
+        internal static class ScheduleTimes
+        {
+            public static DateTimeOffset FirstRun(DateTimeOffset now)
+                => CronExpression.Parse("30 0,6,12,18 * * *").GetNextOccurrence(now, TimeZoneInfo.Utc);
+
+            public static bool IsLastAttempt(JobContext context)
+                => context.Job.Attempt >= context.MaxAttempts;
         }
         """;
 

@@ -398,6 +398,8 @@ internal static class QueuedWorkflowHarness
         await handler.ExecuteAsync(
             new JobContext
             {
+                // What the worker would hand the handler: the job's own limit, else the host's setting.
+                MaxAttempts = job.MaxAttempts ?? services.GetRequiredService<IOptionsMonitor<TraconSchedulingOptions>>().CurrentValue.MaxAttempts,
                 Job = job,
                 Items = items,
                 ReportItemAsync = report ?? ((result, ct) => store.ReportItemAsync(result, ct)),

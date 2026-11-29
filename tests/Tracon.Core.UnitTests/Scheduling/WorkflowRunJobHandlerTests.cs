@@ -400,6 +400,7 @@ public sealed class WorkflowRunJobHandlerTests
 
     private static JobContext Context(Guid runId, string payload, bool cancelled = false, int attempt = 1, int maxAttempts = 3, JobAttemptSignals? signals = null) => new()
     {
+        MaxAttempts = maxAttempts,
         Signals = signals,
         Job = new JobRecord
         {

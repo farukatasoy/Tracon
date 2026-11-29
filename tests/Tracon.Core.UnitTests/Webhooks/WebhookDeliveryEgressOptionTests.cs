@@ -82,6 +82,7 @@ public sealed class WebhookDeliveryEgressOptionTests
     private static JobContext BuildContext(WebhookDelivery delivery)
         => new()
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = TraconId.NewId(),

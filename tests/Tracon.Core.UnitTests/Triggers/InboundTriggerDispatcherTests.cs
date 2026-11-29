@@ -389,6 +389,7 @@ public sealed class InboundTriggerDispatcherTests
         await new WorkflowJobHandler(runner, TestWorkflowRecovery.Off()).ExecuteAsync(
             new JobContext
             {
+                MaxAttempts = 3,
                 Job = job,
                 Items = items,
                 ReportItemAsync = (result, _) =>

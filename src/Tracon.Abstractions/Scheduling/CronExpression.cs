@@ -1,31 +1,43 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace Tracon;
 
 /// <summary>
-/// A hand-written parser for the standard five-field cron subset
-/// (<c>minute hour day-of-month month day-of-week</c>).
+/// A five-field cron expression (<c>minute hour day-of-month month day-of-week</c>) and the times it matches.
 /// </summary>
 /// <remarks>
 /// <para>
-/// No package is taken on: <c>Cronos</c> or <c>NCrontab</c> are small
-/// packages, but every new dependency passes through to the
-/// consumer. The five-field parser is ~150 lines and easy to test.
+/// This is the parser the job worker and <c>PUT /api/schedules/{name}</c> use, so the time it computes here is the
+/// time the worker runs a schedule. Use it to give a schedule you write from code its first
+/// <see cref="JobSchedule.NextRunAt"/>, or to check an expression before you save it. It needs no package besides
+/// <c>Tracon.Abstractions</c>.
 /// </para>
 /// <para>
 /// Supported syntax: <c>*</c>, a fixed value, an <c>N-M</c> range, a
 /// <c>value1,value2,...</c> list, and <c>/step</c> (may be appended to any
-/// of the above). Vixie-cron extensions such as a seconds field, <c>L</c>,
+/// of the above). A value with a step runs from that value to the end of the range: <c>5/15</c> is
+/// <c>5-59/15</c>. Vixie-cron extensions such as a seconds field, <c>L</c>,
 /// <c>W</c>, and <c>#</c> are <strong>not supported</strong> and are rejected
 /// during parsing with a <see cref="FormatException"/>.
 /// </para>
 /// <para>
 /// If day-of-week <em>and</em> day-of-month are both restricted (neither is
 /// <c>*</c>), the standard cron rule applies: a match occurs when
-/// <strong>either one</strong> holds (OR), not both at once.
+/// <strong>either one</strong> holds (OR), not both at once. An expression whose days never occur in its months,
+/// such as <c>0 0 30 2 *</c>, is rejected during parsing.
 /// </para>
+/// <example>
+/// <code>
+/// var cron = CronExpression.Parse("30 0,6,12,18 * * *");
+/// var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
+///
+/// // The first run of a schedule written straight to IJobScheduleStore.
+/// DateTimeOffset firstRun = cron.GetNextOccurrence(TimeProvider.System.GetUtcNow(), zone);
+/// </code>
+/// </example>
 /// </remarks>
-internal sealed class CronExpression
+public sealed class CronExpression
 {
     private readonly bool[] _minute;
     private readonly bool[] _hour;
@@ -99,14 +111,14 @@ internal sealed class CronExpression
     }
 
     /// <summary>Attempts to parse a cron expression.</summary>
-    /// <param name="expression">A five-field cron expression.</param>
+    /// <param name="expression">A five-field cron expression; <see langword="null"/> is not one.</param>
     /// <param name="result">The parsed expression, if successful.</param>
-    /// <returns><see langword="true"/> if parsing succeeded.</returns>
-    public static bool TryParse(string expression, out CronExpression? result)
+    /// <returns><see langword="true"/> if parsing succeeded; <see langword="false"/> for any value <see cref="Parse"/> refuses.</returns>
+    public static bool TryParse([NotNullWhen(true)] string? expression, [NotNullWhen(true)] out CronExpression? result)
     {
         try
         {
-            result = Parse(expression);
+            result = Parse(expression!);
             return true;
         }
         catch (Exception exception) when (exception is FormatException or ArgumentException)

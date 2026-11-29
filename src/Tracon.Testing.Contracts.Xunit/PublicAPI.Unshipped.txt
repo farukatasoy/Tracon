@@ -1307,6 +1307,7 @@ Tracon.Testing.Contracts.Storage.JobStoreContract.A_refused_duration_is_reported
 Tracon.Testing.Contracts.Storage.JobStoreContract.LeaseAsync_refuses_a_duration_outside_the_lease_range_and_spends_no_attempt(System.TimeSpan duration) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.ReleaseForRetryAsync_accepts_every_delay_in_the_retry_range(long milliseconds) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.ReleaseForRetryAsync_refuses_a_delay_outside_the_retry_range_and_keeps_the_job_leased(System.TimeSpan delay) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.ReleaseForRetryAsync_with_a_delay_holds_the_job_back_until_the_delay_has_passed() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.RenewLeaseAsync_refuses_a_duration_outside_the_lease_range_and_keeps_the_lease(System.TimeSpan duration) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.The_two_ends_of_the_lease_range_are_accepted() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobScheduleStoreContract.A_schedule_whose_payload_holds_a_NUL_character_is_stored() -> System.Threading.Tasks.Task!

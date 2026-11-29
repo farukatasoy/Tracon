@@ -557,6 +557,8 @@ Tracon.ConversationBranch.Equals(Tracon.ConversationBranch other) -> bool
 Tracon.ConversationMemorySearch
 Tracon.ConversationMemorySearch.BeforeEachTurn = 0 -> Tracon.ConversationMemorySearch
 Tracon.ConversationMemorySearch.OnDemand = 1 -> Tracon.ConversationMemorySearch
+Tracon.CronExpression
+Tracon.CronExpression.GetNextOccurrence(System.DateTimeOffset afterUtc, System.TimeZoneInfo! timeZone) -> System.DateTimeOffset
 Tracon.DataSubjectExport
 Tracon.DataSubjectExport.<Clone>$() -> Tracon.DataSubjectExport!
 Tracon.DataSubjectExport.DataSubjectExport() -> void
@@ -1624,6 +1626,8 @@ Tracon.JobContext.Items.init -> void
 Tracon.JobContext.Job.get -> Tracon.JobRecord!
 Tracon.JobContext.Job.init -> void
 Tracon.JobContext.JobContext() -> void
+Tracon.JobContext.MaxAttempts.get -> int
+Tracon.JobContext.MaxAttempts.init -> void
 Tracon.JobContext.ReportItemAsync.get -> System.Func<Tracon.JobItemResult!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>!
 Tracon.JobContext.ReportItemAsync.init -> void
 Tracon.JobErrorCodes
@@ -4075,8 +4079,12 @@ Tracon.TraconSchedulingOptions.MaxConcurrentJobsPerLane.get -> System.Collection
 Tracon.TraconSchedulingOptions.MaxDurationByHandlerKey.get -> System.Collections.Generic.IDictionary<string!, System.TimeSpan>!
 Tracon.TraconSchedulingOptions.MaxItemsPerJob.get -> int
 Tracon.TraconSchedulingOptions.MaxItemsPerJob.set -> void
+Tracon.TraconSchedulingOptions.MaxRetryDelay.get -> System.TimeSpan?
+Tracon.TraconSchedulingOptions.MaxRetryDelay.set -> void
 Tracon.TraconSchedulingOptions.PollInterval.get -> System.TimeSpan
 Tracon.TraconSchedulingOptions.PollInterval.set -> void
+Tracon.TraconSchedulingOptions.RetryDelay.get -> System.TimeSpan?
+Tracon.TraconSchedulingOptions.RetryDelay.set -> void
 Tracon.TraconSchedulingOptions.RunWorker.get -> bool
 Tracon.TraconSchedulingOptions.RunWorker.set -> void
 Tracon.TraconSchedulingOptions.TenantCaps.get -> System.Collections.Generic.IList<Tracon.JobTenantCap!>!
@@ -5418,6 +5426,8 @@ static Tracon.ContentGuardResult.operator !=(Tracon.ContentGuardResult? left, Tr
 static Tracon.ContentGuardResult.operator ==(Tracon.ContentGuardResult? left, Tracon.ContentGuardResult? right) -> bool
 static Tracon.ConversationBranch.operator !=(Tracon.ConversationBranch left, Tracon.ConversationBranch right) -> bool
 static Tracon.ConversationBranch.operator ==(Tracon.ConversationBranch left, Tracon.ConversationBranch right) -> bool
+static Tracon.CronExpression.Parse(string! expression) -> Tracon.CronExpression!
+static Tracon.CronExpression.TryParse(string? expression, out Tracon.CronExpression? result) -> bool
 static Tracon.DataSubjectExport.operator !=(Tracon.DataSubjectExport? left, Tracon.DataSubjectExport? right) -> bool
 static Tracon.DataSubjectExport.operator ==(Tracon.DataSubjectExport? left, Tracon.DataSubjectExport? right) -> bool
 static Tracon.DataSubjectScope.operator !=(Tracon.DataSubjectScope? left, Tracon.DataSubjectScope? right) -> bool

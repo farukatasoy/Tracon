@@ -143,6 +143,7 @@ public sealed class AgentRunJobHandlerTests
 
         var context = new JobContext
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = Guid.NewGuid(),
@@ -530,6 +531,7 @@ public sealed class AgentRunJobHandlerTests
         TimeSpan? provableLease = null)
         => new()
         {
+            MaxAttempts = 3,
             // What the worker reports: the lease it can prove, less its margin.
             ProvableLeaseRemaining = provableLease is { } lease ? () => lease : null,
             Job = new JobRecord

@@ -574,6 +574,7 @@ public sealed class OnlineEvalJobHandlerTests
 
     private static JobContext ExecutionContext(Guid runId, List<JobItemResult> reported) => new()
     {
+        MaxAttempts = 3,
         Job = Job(),
         Items = [Item(runId)],
         ReportItemAsync = (result, _) =>

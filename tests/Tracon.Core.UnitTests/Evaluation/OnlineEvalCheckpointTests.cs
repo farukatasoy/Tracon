@@ -529,6 +529,7 @@ public sealed class OnlineEvalCheckpointTests
 
     private static JobContext ExecutionContext(Guid runId, List<JobItemResult> reported, int attempt) => new()
     {
+        MaxAttempts = 3,
         Job = Job(attempt),
         Items = [Item(runId)],
         ReportItemAsync = (result, _) =>

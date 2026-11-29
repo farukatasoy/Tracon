@@ -166,6 +166,7 @@ Tracon.JobCompletion.Status
 Tracon.JobContext.IsCancelledAsync
 Tracon.JobContext.Items
 Tracon.JobContext.Job
+Tracon.JobContext.MaxAttempts
 Tracon.JobContext.ReportItemAsync
 Tracon.JobItemRecord.Id
 Tracon.JobItemRecord.Input

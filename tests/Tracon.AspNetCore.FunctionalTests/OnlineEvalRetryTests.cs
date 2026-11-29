@@ -262,6 +262,7 @@ public sealed class OnlineEvalRetryTests
 
         var context = new JobContext
         {
+            MaxAttempts = 3,
             Job = leased,
             Items = items,
             ReportItemAsync = (result, cancellationToken) => jobStore.ReportItemAsync(result, cancellationToken),
