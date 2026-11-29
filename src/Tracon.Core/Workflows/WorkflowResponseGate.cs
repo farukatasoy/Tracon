@@ -218,7 +218,7 @@ internal sealed class WorkflowResponseGate(
             tenantId,
             queued,
             input.UserId,
-            input.Labels ?? source.Labels,
+            WorkflowRunLabels.Inherit(input.Labels, source.Labels),
             toolApproval);
 
         var decision = await ClaimAsync(answer, cancellationToken).ConfigureAwait(false);
@@ -285,7 +285,7 @@ internal sealed class WorkflowResponseGate(
                 JobFor(decision.RunId, source, input),
                 source.WorkflowName!,
                 tenantId,
-                (input.UserId, input.Labels ?? source.Labels),
+                (input.UserId, WorkflowRunLabels.Inherit(input.Labels, source.Labels)),
                 input.MaxDuration,
                 CancellationToken.None).ConfigureAwait(false);
         }
