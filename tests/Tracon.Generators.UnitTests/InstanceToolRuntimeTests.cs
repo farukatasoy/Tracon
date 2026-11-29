@@ -153,12 +153,12 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
         }
         """;
 
-    private EmittedTools _tools => fixture.Tools;
+    private EmittedTools Tools => fixture.Tools;
 
     [Fact]
     public async Task Each_call_builds_its_target_from_its_own_scope_and_closes_the_scope_afterwards()
     {
-        await using var provider = _tools.BuildProvider();
+        await using var provider = Tools.BuildProvider();
         var log = provider.GetRequiredService<ProbeLog>();
 
         var first = await InvokeAsync(provider, "probe_state");
@@ -178,9 +178,9 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task A_target_the_container_holds_is_resolved_from_the_call_scope_instead_of_built()
     {
-        await using var provider = _tools.BuildProvider(services =>
+        await using var provider = Tools.BuildProvider(services =>
         {
-            var type = _tools.Type("Subject.RegisteredTools");
+            var type = Tools.Type("Subject.RegisteredTools");
 
             // A factory registration: the property proves the registered object was the one called.
             services.AddScoped(type, serviceProvider =>
@@ -201,7 +201,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task The_arguments_are_bound_and_the_cancellation_token_reaches_the_target()
     {
-        await using var provider = _tools.BuildProvider();
+        await using var provider = Tools.BuildProvider();
 
         var result = await InvokeAsync(provider, "echo", new AIFunctionArguments(StringComparer.Ordinal) { ["text"] = "hello" });
 
@@ -212,7 +212,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     public async Task A_missing_required_argument_fails_before_a_target_is_built()
     {
         // StrictTools asks for a scoped probe in its constructor: building the target would leave a probe in the log.
-        await using var provider = _tools.BuildProvider();
+        await using var provider = Tools.BuildProvider();
         var log = provider.GetRequiredService<ProbeLog>();
 
         await Should.ThrowAsync<Exception>(async () => await InvokeAsync(provider, "strict_echo"));
@@ -228,7 +228,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task A_target_the_generated_code_built_is_disposed_once_the_call_ends()
     {
-        await using var provider = _tools.BuildProvider();
+        await using var provider = Tools.BuildProvider();
         var log = provider.GetRequiredService<ProbeLog>();
 
         (await InvokeAsync(provider, "disposable_ping")).ShouldBe("pong");
@@ -240,7 +240,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task A_target_the_generated_code_built_is_disposed_when_the_tool_throws()
     {
-        await using var provider = _tools.BuildProvider();
+        await using var provider = Tools.BuildProvider();
         var log = provider.GetRequiredService<ProbeLog>();
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(async () => await InvokeAsync(provider, "throwing"));
@@ -252,10 +252,10 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task A_target_the_container_holds_is_disposed_by_its_scope_and_never_a_second_time_by_the_tool()
     {
-        await using var provider = _tools.BuildProvider(services =>
+        await using var provider = Tools.BuildProvider(services =>
         {
             // The container holds the target and owns it: the scope disposes it when the call ends.
-            services.AddScoped(_tools.Type("Subject.DisposableTools"));
+            services.AddScoped(Tools.Type("Subject.DisposableTools"));
         });
         var log = provider.GetRequiredService<ProbeLog>();
 
@@ -270,7 +270,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [InlineData("async_disposable_sync_ping")]
     public async Task An_async_disposable_target_the_generated_code_built_is_disposed_asynchronously(string toolName)
     {
-        await using var provider = _tools.BuildProvider();
+        await using var provider = Tools.BuildProvider();
         var log = provider.GetRequiredService<ProbeLog>();
 
         (await InvokeAsync(provider, toolName)).ShouldBe("pong");
@@ -282,7 +282,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task An_optional_constructor_parameter_the_container_lacks_takes_its_default()
     {
-        await using var provider = _tools.BuildProvider();
+        await using var provider = Tools.BuildProvider();
 
         (await InvokeAsync(provider, "optional_state")).ShouldBe("none|3|probe|-|5");
     }
@@ -290,7 +290,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task An_optional_constructor_parameter_the_container_holds_is_supplied()
     {
-        await using var provider = _tools.BuildProvider(static services => services.AddSingleton<IOptionalThing, OptionalThing>());
+        await using var provider = Tools.BuildProvider(static services => services.AddSingleton<IOptionalThing, OptionalThing>());
 
         (await InvokeAsync(provider, "optional_state")).ShouldBe("thing|3|probe|-|5");
     }
@@ -300,7 +300,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     {
         // int? and TimeSpan? are asked of the container as the nullable type itself, and an instance of the
         // underlying value type is what a container holds for it.
-        await using var provider = _tools.BuildProvider(static services =>
+        await using var provider = Tools.BuildProvider(static services =>
         {
             services.AddSingleton(typeof(int?), 9);
             services.AddSingleton(typeof(TimeSpan?), TimeSpan.FromSeconds(2));
@@ -312,7 +312,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task A_target_that_releases_both_ways_is_released_asynchronously()
     {
-        await using var provider = _tools.BuildProvider();
+        await using var provider = Tools.BuildProvider();
         var log = provider.GetRequiredService<ProbeLog>();
 
         (await InvokeAsync(provider, "both_releases_ping")).ShouldBe("pong");
@@ -324,7 +324,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task A_required_constructor_parameter_the_container_lacks_fails_the_call_with_the_missing_type()
     {
-        await using var provider = _tools.BuildProvider();
+        await using var provider = Tools.BuildProvider();
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(async () => await InvokeAsync(provider, "missing_dependency"));
 
@@ -336,7 +336,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     {
         // Neither call can finish before the other has built its own target and arrived at the gate,
         // so the two scopes are open at the same moment without any delay to make them so.
-        await using var provider = _tools.BuildProvider(static services => services.AddSingleton(new RendezvousGate(2)));
+        await using var provider = Tools.BuildProvider(static services => services.AddSingleton(new RendezvousGate(2)));
         var log = provider.GetRequiredService<ProbeLog>();
 
         var results = await Task.WhenAll(
@@ -357,7 +357,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     {
         // A tool called without that wrapper has no scope to resolve its target from: it must say so,
         // not fall back to some other container.
-        var generated = _tools.Assembly.GetTypes()
+        var generated = Tools.Assembly.GetTypes()
             .Single(static type => string.Equals(type.Namespace, "Tracon.Generated", StringComparison.Ordinal) && type.Name.StartsWith("ProbeState_", StringComparison.Ordinal));
 
         var bare = (AIFunction)Activator.CreateInstance(generated)!;

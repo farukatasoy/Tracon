@@ -83,9 +83,7 @@ internal sealed class AgentRunJobHandler(
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
-    // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
-    // class, so that the two can never be different stores.
-    private readonly IRunStore runStore = closure.Store;
+    // The closer is the one the container registers: it reaches the run event sinks.
     private readonly RunClosure _closure = closure;
 
     /// <inheritdoc />

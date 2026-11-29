@@ -64,7 +64,7 @@ internal sealed class ApprovalResumeJobHandler(
 
     // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
     // class, so that the two can never be different stores.
-    private readonly IRunStore runStore = closure.Store;
+    private readonly IRunStore _runStore = closure.Store;
     private readonly RunClosure _closure = closure;
 
     /// <inheritdoc />
@@ -92,7 +92,7 @@ internal sealed class ApprovalResumeJobHandler(
 
         try
         {
-            source = await runStore.GetRunAsync(approval.RunId, cancellationToken).ConfigureAwait(false)
+            source = await _runStore.GetRunAsync(approval.RunId, cancellationToken).ConfigureAwait(false)
                 ?? throw new TraconException(
                     $"The run '{approval.RunId}' that asked for this approval was not found; " +
                     "the version it ran on is unknown. The decision cannot be applied.");
@@ -363,7 +363,7 @@ internal sealed class ApprovalResumeJobHandler(
         {
             // A cancel that found the decision's run without its job closed that run already, and a second close would write a
             // second closing event and tell the sinks twice.
-            var current = await runStore.GetRunAsync(runId, CancellationToken.None).ConfigureAwait(false);
+            var current = await _runStore.GetRunAsync(runId, CancellationToken.None).ConfigureAwait(false);
 
             if (current is { Status: not (RunStatus.Queued or RunStatus.Running) })
             {

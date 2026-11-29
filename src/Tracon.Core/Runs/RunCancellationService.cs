@@ -71,11 +71,11 @@ internal sealed class RunCancellationService(
 
     private readonly ILogger _logger = loggers.CreateLogger("Tracon.RunEndpoints");
 
-    private readonly IRunStore runs = stores.Runs;
-    private readonly IJobStore jobs = stores.Jobs;
-    private readonly IPendingApprovalStore approvals = stores.Approvals;
-    private readonly IWorkflowResponseStore responses = stores.Responses;
-    private readonly IWorkflowRequestStore? requests = stores.Requests;
+    private readonly IRunStore _runs = stores.Runs;
+    private readonly IJobStore _jobs = stores.Jobs;
+    private readonly IPendingApprovalStore _approvals = stores.Approvals;
+    private readonly IWorkflowResponseStore _responses = stores.Responses;
+    private readonly IWorkflowRequestStore? _requests = stores.Requests;
 
     /// <inheritdoc />
     public async ValueTask<RunCancellationResult> CancelAsync(
@@ -94,7 +94,7 @@ internal sealed class RunCancellationService(
         }
 
         var tenantId = tenants.TenantId;
-        var run = await runs.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
+        var run = await _runs.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
 
         // "Does not exist" and "belongs to another tenant" are the SAME answer: a separate one would leak existence.
         if (run is null || !string.Equals(run.TenantId, tenantId, StringComparison.Ordinal))
@@ -133,7 +133,7 @@ internal sealed class RunCancellationService(
 
         try
         {
-            jobCanceled = await jobs.CancelAsync(tenantId, runId, cancellationToken).ConfigureAwait(false);
+            jobCanceled = await _jobs.CancelAsync(tenantId, runId, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
         {
@@ -197,7 +197,7 @@ internal sealed class RunCancellationService(
             return new RunCancellationResult { Outcome = RunCancellationOutcome.NotReachable, Run = run };
         }
 
-        if (!await runs.RequestCancellationAsync(runId, tenantId, now, cancellationToken).ConfigureAwait(false))
+        if (!await _runs.RequestCancellationAsync(runId, tenantId, now, cancellationToken).ConfigureAwait(false))
         {
             // The row left Running/Queued between the read and the write: the run ended first.
             return new RunCancellationResult { Outcome = RunCancellationOutcome.AlreadyEnded, Run = run };
@@ -229,7 +229,7 @@ internal sealed class RunCancellationService(
         else
         {
             // The agent's pending tool approvals. A decision that is made first wins its approval.
-            await approvals.CloseByRunAsync(run.Id, now, cancellationToken).ConfigureAwait(false);
+            await _approvals.CloseByRunAsync(run.Id, now, cancellationToken).ConfigureAwait(false);
 
             // A decision that was made first queued a run to carry it out, and the run that asked stays AwaitingApproval
             // for good: the run to cancel is the one that carries the decision out. A decision whose run is not there yet is
@@ -244,7 +244,7 @@ internal sealed class RunCancellationService(
 
         // Read again, after what the run waits on is closed: something else may have ended the run meanwhile (the expiry of
         // the request that was just closed), and a close that replaced that would erase what it recorded.
-        var current = await runs.GetRunAsync(run.Id, cancellationToken).ConfigureAwait(false);
+        var current = await _runs.GetRunAsync(run.Id, cancellationToken).ConfigureAwait(false);
 
         if (current is null || current.Status is not (RunStatus.AwaitingInput or RunStatus.AwaitingApproval))
         {
@@ -281,14 +281,14 @@ internal sealed class RunCancellationService(
     {
         var found = new List<RunRecord>();
 
-        foreach (var approval in await approvals.ListByRunAsync(askingRunId, cancellationToken).ConfigureAwait(false))
+        foreach (var approval in await _approvals.ListByRunAsync(askingRunId, cancellationToken).ConfigureAwait(false))
         {
             if (approval.Status is not (ApprovalStatus.Approved or ApprovalStatus.Rejected))
             {
                 continue;
             }
 
-            var carrying = await runs.GetRunAsync(ApprovalResumeRun.IdFor(approval), cancellationToken).ConfigureAwait(false);
+            var carrying = await _runs.GetRunAsync(ApprovalResumeRun.IdFor(approval), cancellationToken).ConfigureAwait(false);
 
             if (carrying is not null && string.Equals(carrying.TenantId, tenantId, StringComparison.Ordinal))
             {
@@ -317,7 +317,7 @@ internal sealed class RunCancellationService(
         {
             // A queued run with no job is a hand-off that stopped between its two writes: no worker will ever take it.
             var result = run.Status == RunStatus.Queued
-                && await jobs.GetAsync(tenantId, run.Id, cancellationToken).ConfigureAwait(false) is null
+                && await _jobs.GetAsync(tenantId, run.Id, cancellationToken).ConfigureAwait(false) is null
                     ? await CancelHandoffAsync(askingRun, run, tenantId, reason, cancellationToken).ConfigureAwait(false)
                     : await CancelByStatusAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false);
 
@@ -347,7 +347,7 @@ internal sealed class RunCancellationService(
         string? reason,
         CancellationToken cancellationToken)
     {
-        var asking = await runs.GetRunAsync(askingRun.Id, cancellationToken).ConfigureAwait(false);
+        var asking = await _runs.GetRunAsync(askingRun.Id, cancellationToken).ConfigureAwait(false);
 
         if (asking is { Status: RunStatus.AwaitingInput or RunStatus.AwaitingApproval })
         {
@@ -360,12 +360,12 @@ internal sealed class RunCancellationService(
 
         // The hand-off may have written the job in the meantime: the queue holds the run now, and it is cancelled the way a
         // queued run is.
-        if (await jobs.GetAsync(tenantId, carrying.Id, cancellationToken).ConfigureAwait(false) is not null)
+        if (await _jobs.GetAsync(tenantId, carrying.Id, cancellationToken).ConfigureAwait(false) is not null)
         {
             return await CancelActiveAsync(carrying, tenantId, reason, cancellationToken).ConfigureAwait(false);
         }
 
-        var current = await runs.GetRunAsync(carrying.Id, cancellationToken).ConfigureAwait(false);
+        var current = await _runs.GetRunAsync(carrying.Id, cancellationToken).ConfigureAwait(false);
 
         if (current is not { Status: RunStatus.Queued })
         {
@@ -400,20 +400,20 @@ internal sealed class RunCancellationService(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        if (requests is null)
+        if (_requests is null)
         {
             return;
         }
 
         // The rows and the steps are read through the tenant context, which is the run's tenant: the run was found in it.
-        var rows = await requests.ListByRunAsync(run.Id, cancellationToken).ConfigureAwait(false);
+        var rows = await _requests.ListByRunAsync(run.Id, cancellationToken).ConfigureAwait(false);
 
-        await requests.CloseByRunAsync(run.Id, now, cancellationToken).ConfigureAwait(false);
+        await _requests.CloseByRunAsync(run.Id, now, cancellationToken).ConfigureAwait(false);
 
         // A step whose approval nobody answered would stay AwaitingApproval for good, though the workflow that waited for it
         // is over. It is closed before the run, so that a close that fails is tried again while the run still waits.
         await WorkflowWaitingSteps
-            .CloseAsync(runs, closure, tenantId, run.Id, rows, RunStatus.Canceled, error: null, cancellationToken)
+            .CloseAsync(_runs, closure, tenantId, run.Id, rows, RunStatus.Canceled, error: null, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -429,7 +429,7 @@ internal sealed class RunCancellationService(
 
         try
         {
-            var answers = await responses.ListBySourceRunAsync(sourceRunId, cancellationToken).ConfigureAwait(false);
+            var answers = await _responses.ListBySourceRunAsync(sourceRunId, cancellationToken).ConfigureAwait(false);
 
             foreach (var answer in answers)
             {
@@ -438,7 +438,7 @@ internal sealed class RunCancellationService(
                     continue;
                 }
 
-                var started = await runs.GetRunAsync(answer.ResponseRunId, cancellationToken).ConfigureAwait(false);
+                var started = await _runs.GetRunAsync(answer.ResponseRunId, cancellationToken).ConfigureAwait(false);
 
                 if (started is { Status: RunStatus.Queued or RunStatus.Running })
                 {

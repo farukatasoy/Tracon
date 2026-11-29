@@ -71,7 +71,7 @@ internal sealed class WorkflowRequestExpirationService(
 {
     // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
     // class, so that the two can never be different stores.
-    private readonly IRunStore runStore = closure.Store;
+    private readonly IRunStore _runStore = closure.Store;
     private readonly RunClosure _closure = closure;
 
     /// <summary>How many scans try to close a run before the service gives up on it.</summary>
@@ -286,7 +286,7 @@ internal sealed class WorkflowRequestExpirationService(
                 return true;
             }
 
-            var run = await runStore.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
+            var run = await _runStore.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
 
             // Only a run that is still waiting is closed. A run in any other state was closed by
             // something else, and writing over it would replace what that recorded.
@@ -311,7 +311,7 @@ internal sealed class WorkflowRequestExpirationService(
             if (error is not null)
             {
                 await WorkflowWaitingSteps
-                    .CloseAsync(runStore, _closure, tenantId, runId, rows, status, error, cancellationToken)
+                    .CloseAsync(_runStore, _closure, tenantId, runId, rows, status, error, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -367,7 +367,7 @@ internal sealed class WorkflowRequestExpirationService(
         {
             // CancellationToken.None, as the runner's close: a service that is stopping has closed the run
             // and still owes the event, and the publisher only hands it over.
-            var record = await runStore.GetRunAsync(run.Id, CancellationToken.None).ConfigureAwait(false);
+            var record = await _runStore.GetRunAsync(run.Id, CancellationToken.None).ConfigureAwait(false);
 
             await webhookPublisher.PublishAsync(
                 tenantId,

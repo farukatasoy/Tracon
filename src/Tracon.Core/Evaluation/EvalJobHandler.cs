@@ -44,7 +44,7 @@ internal sealed class EvalJobHandler(
 
     // The closer is the one the container registers: it reaches the run event sinks, and its store is the run store the usage
     // is read from. A handler built without one reads no usage and closes no run.
-    private readonly IRunStore? runStore = closure?.Store;
+    private readonly IRunStore? _runStore = closure?.Store;
     private readonly RunClosure? _closure = closure;
 
     /// <inheritdoc />
@@ -357,7 +357,7 @@ internal sealed class EvalJobHandler(
         long input = 0;
         long output = 0;
 
-        if (runStore is null)
+        if (_runStore is null)
         {
             return (input, output);
         }
@@ -369,7 +369,7 @@ internal sealed class EvalJobHandler(
                 continue;
             }
 
-            var usage = (await runStore.GetRunAsync(runId, cancellationToken).ConfigureAwait(false))?.Usage;
+            var usage = (await _runStore.GetRunAsync(runId, cancellationToken).ConfigureAwait(false))?.Usage;
 
             input += usage?.InputTokens ?? 0;
             output += usage?.OutputTokens ?? 0;

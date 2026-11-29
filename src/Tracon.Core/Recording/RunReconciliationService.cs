@@ -52,7 +52,7 @@ internal sealed class RunReconciliationService(
 
     // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
     // class, so that the two can never be different stores.
-    private readonly IRunStore runStore = closure.Store;
+    private readonly IRunStore _runStore = closure.Store;
     private readonly RunClosure _closure = closure;
     private readonly TickOptions<RunReconciliationOptions> _tickOptions = new(optionsMonitor, logger, "run reconciliation scan");
     private readonly TickOptions<TraconRunContinuationOptions> _continuationOptions = new(continuationOptionsMonitor, logger, "run reconciliation scan (continuation)");
@@ -129,7 +129,7 @@ internal sealed class RunReconciliationService(
 
         try
         {
-            var claimed = await runStore
+            var claimed = await _runStore
                 .ClaimOrphanedRunsAsync(options.OrphanThreshold, options.MaxRunsPerScan, stoppingToken)
                 .ConfigureAwait(false);
 
@@ -363,7 +363,7 @@ internal sealed class RunReconciliationService(
                 return false;
             }
 
-            var ancestor = await runStore.GetRunAsync(ancestorId, cancellationToken).ConfigureAwait(false);
+            var ancestor = await _runStore.GetRunAsync(ancestorId, cancellationToken).ConfigureAwait(false);
             cursor = ancestor?.ContinuedFromRunId;
         }
 
@@ -384,7 +384,7 @@ internal sealed class RunReconciliationService(
     /// </remarks>
     private async ValueTask<string?> FindUnsafeToolAsync(Guid runId, CancellationToken cancellationToken)
     {
-        var invocations = await runStore.ListToolInvocationsAsync(runId, cancellationToken).ConfigureAwait(false);
+        var invocations = await _runStore.ListToolInvocationsAsync(runId, cancellationToken).ConfigureAwait(false);
 
         if (invocations.Count == 0)
         {
@@ -434,9 +434,9 @@ internal sealed class RunReconciliationService(
             // tenant's run it read nothing, the event took sequence 0 - the one
             // the claim's RunFailed event already holds - and the write was
             // refused as a duplicate, so the refusal never reached the run.
-            var last = await runStore.GetLastEventSequenceAsync(record.Id, cancellationToken).ConfigureAwait(false);
+            var last = await _runStore.GetLastEventSequenceAsync(record.Id, cancellationToken).ConfigureAwait(false);
 
-            await runStore.AppendEventAsync(
+            await _runStore.AppendEventAsync(
                 new RunEvent
                 {
                     RunId = record.Id,
@@ -470,7 +470,7 @@ internal sealed class RunReconciliationService(
         // A placeholder row, same rationale as the HTTP queued-run path
         // (AgentEndpoints.RunQueuedAsync): if enqueuing below fails, there
         // must be a row to close back to Failed.
-        await runStore.StartRunAsync(
+        await _runStore.StartRunAsync(
             new RunStartInfo
             {
                 RunId = continuationRunId,

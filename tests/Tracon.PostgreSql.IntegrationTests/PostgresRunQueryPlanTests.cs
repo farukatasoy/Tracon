@@ -26,7 +26,7 @@ public sealed class PostgresRunQueryPlanTests(PostgresRunQueryPlanTests.PlanData
     private const string PlanDirectoryVariable = "TRACON_RUN_PLAN_DIR";
     private const string Index = "runs_labels_idx";
 
-    private PostgresTestContext _context => data.Context;
+    private PostgresTestContext Context => data.Context;
 
     [Fact]
     public async Task A_label_key_with_one_value_reads_the_index()
@@ -125,24 +125,24 @@ public sealed class PostgresRunQueryPlanTests(PostgresRunQueryPlanTests.PlanData
 
     private async Task<string> ExplainRunListAsync(RunQuery query, string name)
     {
-        var (sql, bind) = _context.Runs.PrepareRunList(query);
+        var (sql, bind) = Context.Runs.PrepareRunList(query);
 
         return await ExplainAsync(sql, bind, name);
     }
 
     private async Task<string> ExplainLatestAsync(LatestRunQuery query, string name)
     {
-        var (sql, bind) = _context.Runs.PrepareLatestRuns(query);
+        var (sql, bind) = Context.Runs.PrepareLatestRuns(query);
 
         return await ExplainAsync(sql, bind, name);
     }
 
     private Task<string> ExplainRawAsync(string sql, string name)
-        => ExplainAsync(sql.Replace("{runs}", $"{_context.SchemaName}.runs", StringComparison.Ordinal), static _ => { }, name);
+        => ExplainAsync(sql.Replace("{runs}", $"{Context.SchemaName}.runs", StringComparison.Ordinal), static _ => { }, name);
 
     private async Task<string> ExplainAsync(string sql, Action<System.Data.Common.DbCommand> bind, string name)
     {
-        await using var connection = await _context.DataSource.OpenConnectionAsync(TestContext.Current.CancellationToken);
+        await using var connection = await Context.DataSource.OpenConnectionAsync(TestContext.Current.CancellationToken);
         await using var command = connection.CreateCommand();
 
         command.CommandText = "EXPLAIN " + sql;

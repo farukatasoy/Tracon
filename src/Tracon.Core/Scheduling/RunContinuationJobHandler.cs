@@ -71,7 +71,7 @@ internal sealed class RunContinuationJobHandler(
 
     // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
     // class, so that the two can never be different stores.
-    private readonly IRunStore runStore = closure.Store;
+    private readonly IRunStore _runStore = closure.Store;
     private readonly RunClosure _closure = closure;
 
     // Same ordering rationale as RunReplayService/CompositeAgentCatalog: the
@@ -90,7 +90,7 @@ internal sealed class RunContinuationJobHandler(
 
         try
         {
-            source = await runStore.GetRunAsync(sourceRunId, cancellationToken).ConfigureAwait(false)
+            source = await _runStore.GetRunAsync(sourceRunId, cancellationToken).ConfigureAwait(false)
                 ?? throw new TraconException(
                     $"There is no run with id '{sourceRunId}'; it cannot be continued. The job will be marked as failed.");
 
@@ -179,7 +179,7 @@ internal sealed class RunContinuationJobHandler(
 
             parameterValues = recordedValues;
 
-            var invocations = await runStore.ListToolInvocationsAsync(sourceRunId, cancellationToken).ConfigureAwait(false);
+            var invocations = await _runStore.ListToolInvocationsAsync(sourceRunId, cancellationToken).ConfigureAwait(false);
             var playback = new RecordedToolPlayback(invocations, ToolPlaybackMismatchPolicy.RunLive);
 
             // 🚨 The cache (CompiledAgentCache) is DELIBERATELY skipped, the
