@@ -226,6 +226,17 @@ public sealed class RunEventWriter
     public long EventCount => Interlocked.Read(ref _sequence);
 
     /// <summary>
+    /// Gets whether the closing write asks the store a second time, after a pause, when the first try is refused.
+    /// </summary>
+    /// <remarks>
+    /// <see langword="true"/> for the runner: nobody else will close its row, so one blip must not cost it its end. The closer
+    /// of a run that something other than its runner ends sets it <see langword="false"/>: each of its callers already answers
+    /// a store that refuses (a scan that tries again on the next pass, a call that answers 503, a log line), and a second try
+    /// of the writer's would only add a pause to that answer.
+    /// </remarks>
+    internal bool RetriesClosing { get; init; } = true;
+
+    /// <summary>
     /// Gets the failure the closing write of <see cref="CompleteAsync"/> gave up on; <see langword="null"/> when the row
     /// was closed or the write was not tried.
     /// </summary>
@@ -1201,7 +1212,7 @@ public sealed class RunEventWriter
     /// </remarks>
     private async ValueTask WriteClosingAsync(RunCompletion completion, CancellationToken cancellationToken)
     {
-        var bounded = IsDisabled;
+        var bounded = IsDisabled && RetriesClosing;
         var budget = bounded ? new CancellationTokenSource(CompletionBudget, _timeProvider) : null;
         CancellationTokenSource? linked = null;
 
@@ -1243,7 +1254,7 @@ public sealed class RunEventWriter
                 {
                     // A TraconException is the store's own verdict (no such run, another tenant's run): asking
                     // again gets the same answer. The budget running out is a failure like any other.
-                    if (attempt == CompletionAttempts || ex is TraconException)
+                    if (attempt == CompletionAttempts || ex is TraconException || !RetriesClosing)
                     {
                         Volatile.Write(ref _closingFailure, ex);
                         Disable(ex, RunRecordingStages.Completion);

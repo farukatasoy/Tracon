@@ -3409,10 +3409,10 @@ namespace Tracon.Client.Generated
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
-        /// Requests cancellation of a running run.
+        /// Requests cancellation of a run.
         /// </summary>
         /// <remarks>
-        /// 202 only reports that cancellation was REQUESTED; the final status is read from 'GET /api/runs/{id}'. The request reaches the run whichever instance receives it: a run that belongs to a queued job is canceled through the job queue (the worker stops it within its poll interval, 10 seconds by default), and any other run executing on a different instance reads the request on its next heartbeat ('cancelRequestedAt' on the run shows it; 30 seconds by default). That second path needs 'Tracon:RunReconciliation:Enabled'; without it the call returns 409 when the run is not executing on the receiving instance. Returns 409 as well when the run has already ended. Canceling a root run also stops every child run in the tree; canceling a child run on its own does not affect the root.
+        /// 202 reports that the run is canceled or that cancellation was REQUESTED; the final status is read from 'GET /api/runs/{id}'. The request reaches the run whichever instance receives it: a run that belongs to a queued job is canceled through the job queue (the worker stops it within its poll interval, 10 seconds by default), and any other run executing on a different instance reads the request on its next heartbeat ('cancelRequestedAt' on the run shows it; 30 seconds by default). That second path needs 'Tracon:RunReconciliation:Enabled'; without it the call returns 409 when the run is not executing on the receiving instance. A run that waits for a person (AwaitingInput, AwaitingApproval) is closed as Canceled by this call and the 202 carries it that way: the open requests of a workflow and the pending tool approvals of an agent are closed first, so an answer that comes later is refused. Returns 409 when the run has already ended. Canceling a root run also stops every child run in the tree; canceling a child run on its own does not affect the root.
         /// </remarks>
         /// <returns>Accepted</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>

@@ -108,7 +108,7 @@ public sealed class WorkflowRequestExpirationServiceTests
     }
 
     [Fact]
-    public async Task The_event_count_of_the_run_survives_the_close()
+    public async Task The_event_count_of_the_run_survives_the_close_and_counts_the_closing_event()
     {
         var world = new World();
         var run = await world.WaitAsync();
@@ -122,7 +122,7 @@ public sealed class WorkflowRequestExpirationServiceTests
         var after = (await world.Host.RunStore.GetRunAsync(run.Id)).ShouldNotBeNull();
 
         after.Status.ShouldBe(RunStatus.Failed);
-        after.EventCount.ShouldBe(before.EventCount);
+        after.EventCount.ShouldBe(before.EventCount + 1, "the events the run wrote, and the one that closes it");
         after.StartedAt.ShouldBe(before.StartedAt);
         after.WorkflowName.ShouldBe(before.WorkflowName);
         after.SessionId.ShouldBe(before.SessionId);
@@ -154,7 +154,12 @@ public sealed class WorkflowRequestExpirationServiceTests
         var closed = (await world.Host.RunStore.GetRunAsync(run.Id)).ShouldNotBeNull();
 
         closed.Status.ShouldBe(RunStatus.Failed);
-        closed.EventCount.ShouldBe(42);
+
+        // The count is the stream's own and the closing event is in it: the row was written with 42, the run wrote fewer.
+        var events = await world.Host.RunStore.ReadEventsAsync(run.Id).ToListAsync();
+
+        events[^1].Type.ShouldBe(RunEventType.RunFailed);
+        closed.EventCount.ShouldBe(events.Count);
         closed.Usage.ShouldNotBeNull().TotalTokens.ShouldBe(300);
         closed.Cost.ShouldNotBeNull().InputCost.ShouldBe(0.5m);
         closed.NonTokenCost.ShouldNotBeNull().Amount.ShouldBe(1.75m);

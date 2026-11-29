@@ -214,6 +214,30 @@ public sealed class CancelRunEndpointTests
         (await AuditActionsAsync(host, runId)).ShouldBe(["run.cancel"]);
     }
 
+    [Theory]
+    [InlineData(RunStatus.AwaitingInput)]
+    [InlineData(RunStatus.AwaitingApproval)]
+    public async Task A_run_that_waits_for_a_person_answers_202_and_is_closed_Canceled(RunStatus waiting)
+    {
+        // The endpoint used to answer 409 here: a run that waits for a person is not Queued or Running, and nothing else
+        // would ever close it.
+        await using var host = await TraconTestHost.StartAsync();
+        var runId = await SeedRunAsync(host, waiting);
+
+        using var response = await host.Client.PostAsync(CancelUri(runId), content: null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        (await TraconTestHost.ReadJsonAsync(response)).GetProperty("status").GetString().ShouldBe("Canceled");
+
+        (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+        (await AuditActionsAsync(host, runId)).ShouldBe(["run.cancel"]);
+
+        // The run is over now: a second cancel is the same 409 as for any run that ended.
+        using var again = await host.Client.PostAsync(CancelUri(runId), content: null);
+
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
     [Fact]
     public async Task Finished_run_returns_409()
     {

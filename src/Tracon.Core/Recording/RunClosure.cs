@@ -18,8 +18,9 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// This type closes such a run with the runner's own writer. The event type, its text, its truncation, the sink
-/// timeout, the rule that a failing sink never stops the others, the numbering and the retry of the closing write
-/// are therefore the runner's, by construction and not by a copy that would drift from them.
+/// timeout, the rule that a failing sink never stops the others and the numbering are therefore the runner's, by
+/// construction and not by a copy that would drift from them. The closing write is tried once: each caller answers a store
+/// that refuses in its own way, and a pause of the writer's would only delay that answer.
 /// </para>
 /// <para>
 /// <strong>The row is read, not assumed.</strong> A caller that closes a run whose row it has read passes the row, and its
@@ -134,7 +135,7 @@ internal sealed class RunClosure
                 "A run is closed as Completed, Failed or Canceled.");
         }
 
-        var writer = new RunEventWriter(Store, _options, _logger, request.RunId, _metrics, _sinks, _clock);
+        var writer = new RunEventWriter(Store, _options, _logger, request.RunId, _metrics, _sinks, _clock) { RetriesClosing = false };
 
         await writer.AdoptAsync(request.TenantId, cancellationToken).ConfigureAwait(false);
 

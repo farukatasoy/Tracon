@@ -67,6 +67,31 @@ internal static class FaultInjection
         return services;
     }
 
+    /// <summary>
+    /// Replaces the last registration of <typeparamref name="TService"/> with one that runs <paramref name="hook"/> to its end
+    /// just before the first <paramref name="times"/> calls of <paramref name="memberName"/> are forwarded.
+    /// </summary>
+    /// <remarks>
+    /// For a test that needs another caller to act at one exact point of a call it cannot pause: the hook runs on the calling
+    /// thread, so what it does is over before the call goes on. It must not wait for the call it stands before.
+    /// </remarks>
+    public static IServiceCollection RunBefore<TService>(
+        this IServiceCollection services,
+        string memberName,
+        Func<Task> hook,
+        int times = 1)
+        where TService : class
+    {
+        var descriptor = services.Last(candidate => candidate.ServiceType == typeof(TService));
+
+        services.Add(ServiceDescriptor.Describe(
+            typeof(TService),
+            provider => HookingProxy<TService>.Wrap(Resolve<TService>(provider, descriptor), memberName, hook, times),
+            descriptor.Lifetime));
+
+        return services;
+    }
+
     /// <summary>Builds the service a replaced registration described.</summary>
     internal static TService Resolve<TService>(IServiceProvider provider, ServiceDescriptor descriptor)
         where TService : class
@@ -150,5 +175,52 @@ internal class FaultInjectingProxy<TService> : DispatchProxy
         await inner.ConfigureAwait(false);
 
         throw _fault();
+    }
+}
+
+/// <summary>The forwarding proxy behind <see cref="FaultInjection.RunBefore{TService}"/>.</summary>
+/// <typeparam name="TService">The proxied interface.</typeparam>
+#pragma warning disable CA1852 // DispatchProxy derives a runtime type from this class; it cannot be sealed.
+internal class HookingProxy<TService> : DispatchProxy
+#pragma warning restore CA1852
+    where TService : class
+{
+    private TService _inner = null!;
+    private string _memberName = null!;
+    private Func<Task> _hook = null!;
+    private int _remaining;
+
+    public static TService Wrap(TService inner, string memberName, Func<Task> hook, int times)
+    {
+        var proxy = Create<TService, HookingProxy<TService>>();
+        var self = (HookingProxy<TService>)(object)proxy;
+
+        self._inner = inner;
+        self._memberName = memberName;
+        self._hook = hook;
+        self._remaining = times;
+
+        return proxy;
+    }
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        ArgumentNullException.ThrowIfNull(targetMethod);
+
+        if (string.Equals(targetMethod.Name, _memberName, StringComparison.Ordinal) && Interlocked.Decrement(ref _remaining) >= 0)
+        {
+            // Over before the call goes on: the point of the hook is the exact place it stands.
+            _hook().GetAwaiter().GetResult();
+        }
+
+        try
+        {
+            return targetMethod.Invoke(_inner, args);
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is { } inner)
+        {
+            ExceptionDispatchInfo.Capture(inner).Throw();
+            throw;
+        }
     }
 }
