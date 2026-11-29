@@ -172,6 +172,66 @@ public sealed class WorkflowChildAgentLineageTests
         (await host.WaitForTerminalRunAsync(child.Id)).Status.ShouldBe(RunStatus.Canceled);
     }
 
+    [Fact]
+    public async Task The_spans_of_an_agent_a_node_runs_below_the_workflow_are_in_the_workflows_trace_and_not_a_trace_of_its_own()
+    {
+        // The run that opened the trace buffer closes it. A child that closed it too, and finished first, would take the
+        // spans of the whole tree and leave the workflow's trace empty.
+        var traces = new RecordingTraceStore();
+
+        await using var host = await StartAsync(
+            AgentStepHost.PricedProvider().RespondsWith("draft", inputTokens: 20, outputTokens: 10),
+            static (catalog, parent, token) => RunWriterAsync(catalog, new TraconRunOptions { ParentRunId = parent }, token),
+            configureServices: RecordTraces(traces));
+
+        var workflow = await AgentStepHost.RunAsync(host, Flow);
+        var child = (await AgentStepHost.StepRowsAsync(host, workflow.Id)).ShouldHaveSingleItem();
+
+        traces.Batches.ShouldNotContain(batch => batch.RunId == child.Id, "the child does not own the workflow's trace");
+
+        var batch = traces.Batches.Where(batch => batch.RunId == workflow.Id).ShouldHaveSingleItem();
+        var childRunId = child.Id.ToString();
+
+        batch.Spans
+            .Where(static span => string.Equals(span.Name, TraconDiagnostics.RunActivityName, StringComparison.Ordinal))
+            .Select(static span => span.Attributes.GetValueOrDefault(TraconDiagnostics.Tags.RunId))
+            .ShouldContain(runId => string.Equals(runId, childRunId, StringComparison.OrdinalIgnoreCase), "the child's run span is in the workflow's trace");
+    }
+
+    [Fact]
+    public async Task An_agent_run_below_a_parent_named_outside_any_run_keeps_a_trace_of_its_own()
+    {
+        // Outside the parent's scope the child's spans are not in the parent's buffer; a child that opened none would
+        // lose them.
+        var traces = new RecordingTraceStore();
+
+        await using var host = await StartAsync(
+            AgentStepHost.PricedProvider().RespondsWith("draft", inputTokens: 20, outputTokens: 10),
+            static (_, _, _) => Task.FromResult(string.Empty),
+            configureServices: RecordTraces(traces));
+
+        var parentId = Guid.CreateVersion7();
+        var childId = Guid.CreateVersion7();
+
+        await host.Services.GetRequiredService<IRunStore>().StartRunAsync(new RunStartInfo
+        {
+            RunId = parentId,
+            AgentName = "elsewhere",
+            StartedAt = DateTimeOffset.UtcNow,
+            TenantId = host.Services.GetRequiredService<ITenantContext>().TenantId,
+        });
+
+        await RunWriterAsync(
+            host.Services.GetRequiredService<IAgentCatalog>(),
+            new TraconRunOptions { RunId = childId, ParentRunId = parentId },
+            TestContext.Current.CancellationToken);
+
+        var child = (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(childId)).ShouldNotBeNull();
+
+        child.Depth.ShouldBe(1);
+        traces.Batches.ShouldContain(batch => batch.RunId == childId);
+    }
+
     private const string Flow = "code-node-flow";
 
     private static async Task<string> RunWriterAsync(
@@ -197,7 +257,8 @@ public sealed class WorkflowChildAgentLineageTests
         FakeModelProvider provider,
         Func<IAgentCatalog, Guid?, CancellationToken, Task<string>> node,
         AgentDefinition? agent = null,
-        Action<ITraconBuilder>? configure = null)
+        Action<ITraconBuilder>? configure = null,
+        Action<IServiceCollection>? configureServices = null)
         => AgentStepHost.StartAsync(
             provider,
             agent,
@@ -218,5 +279,13 @@ public sealed class WorkflowChildAgentLineageTests
                     });
 
                 configure?.Invoke(builder);
-            });
+            },
+            configureServices);
+
+    private static Action<IServiceCollection> RecordTraces(RecordingTraceStore store)
+        => services =>
+        {
+            services.AddSingleton<ITraceStore>(store);
+            services.Configure<TraconOptions>(static options => options.Observability.SuccessSampleRatio = 1);
+        };
 }

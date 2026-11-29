@@ -226,6 +226,42 @@ can return to; the step can run a fixed version of its agent or the one a run pa
 A registration also takes `RunTimeout` and `Parameters`.
 [A workflow that a person can send back](/guides/review-and-revise-workflow/) builds one.
 
+An executor of your own can also run a catalog agent itself, for example to run two agents at
+once and join their answers. Pass the workflow's run as the parent, and the agent run becomes a
+child of the workflow:
+
+```csharp
+builder.AddWorkflow("summarize-in-parallel", services =>
+{
+    var both = new FunctionExecutor<List<ChatMessage>, string>(
+        "summarize-and-translate-at-once",
+        async (messages, _, cancellationToken) =>
+        {
+            var catalog = services.GetRequiredService<IAgentCatalog>();
+
+            // The executor runs inside the workflow's run: its id is the parent.
+            var parent = new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId };
+            var summarizer = await catalog.ResolveAsync("summarizer", cancellationToken: cancellationToken);
+            var translator = await catalog.ResolveAsync("translator", cancellationToken: cancellationToken);
+
+            var answers = await Task.WhenAll(
+                summarizer!.RunAsync(messages, options: parent, cancellationToken: cancellationToken),
+                translator!.RunAsync(messages, options: parent, cancellationToken: cancellationToken));
+
+            return $"{answers[0].Text}\n{answers[1].Text}";
+        }).BindExecutor();
+
+    return new WorkflowBuilder(both).WithOutputFrom(both).WithName("summarize-in-parallel").Build();
+});
+```
+
+Each agent run then has the workflow as its root, one level below it, and spends from the
+workflow's budget. The workflow's `treeUsage` and `treeCost` count its tokens and cost, the
+tenant's quota counts one run (the workflow's), and cancelling the workflow cancels the agent
+run too. An agent run started with no parent stays a tree of its own, with its own row on the
+quota counter. The rules of a child run apply: see
+[Place a run in a tree](/concepts/runs/#place-a-run-in-a-tree).
+
 A graph built in code can also raise its own `WorkflowEvent` from an executor
 (`context.AddEventAsync`). Tracon has no event type for a type of your own, so it records the
 event as a `tracon.workflow.event` event on the workflow run, naming the event's type (and the
