@@ -272,7 +272,7 @@ both contracts check them:
   checked when the query object is built, so the store never sees a list it cannot answer.
 - **`ListLatestByLabelAsync` has no default implementation, and the order of its steps is the contract.** Narrow the runs
   by the query's filters (tenant, agent, kind, user, root runs, the listed values of the key), keep the run with the newest
-  `StartedAt` for each value of `LabelKey` (the larger `Id` wins a tie), **then** apply `LatestStatuses` to the run you
+  `StartedAt` for each value of `LabelKey` (the larger `Id` wins a tie, compared as text: `Guid.ToString()` order, the first group of digits first; a database that orders its identifier type by its bytes, as SQL Server does, needs the text form in the `ORDER BY`), **then** apply `LatestStatuses` to the run you
   kept, and order the result by that run's `StartedAt`, newest first, for `Skip` and `Take`. The only default that is
   correct pages the whole history through `QueryRunsAsync` and groups it in memory, which is the cost the method exists to
   remove, so a store that does not implement it does not compile.

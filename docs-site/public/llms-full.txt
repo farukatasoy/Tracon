@@ -3735,7 +3735,7 @@ grouped and counted. The classes, the fingerprint, the message, and the two case
 
 | Filter | What it asks for |
 |---|---|
-| `status` | A run with **any** of the statuses. Repeat it: `status=Failed&status=Running`. |
+| `status` | A run with **any** of the statuses. Repeat it: `status=Failed&status=Running`. A comma does not separate values: `status=Failed,Completed` is a `400`. |
 | `label` | `key:value` asks for that value of the key; a bare `key` asks for any value of it. |
 | `userId`, `agentName`, `kind`, `sessionId`, `errorType`, `startedAfter` | The run's own fields. |
 
@@ -3786,7 +3786,7 @@ var failed = await store.ListLatestByLabelAsync(new LatestRunQuery
 ```
 
 The store narrows the runs by the filters of the query, keeps the run with the newest start for each value (the larger
-run id wins a tie), and **then** applies `LatestStatuses` to the run it kept. A record whose failure was followed by a run
+run id wins a tie, compared as the text of the id), and **then** applies `LatestStatuses` to the run it kept. A record whose failure was followed by a run
 that completed is therefore not in the answer; a status filter applied before the grouping would list it. The result is
 ordered by the start of the kept run, newest first, and `Skip` and `Take` page it. Only root runs count unless
 `OnlyRootRuns` is `false`: a child call carries its root's labels and starts after it.
@@ -25010,7 +25010,7 @@ both contracts check them:
   checked when the query object is built, so the store never sees a list it cannot answer.
 - **`ListLatestByLabelAsync` has no default implementation, and the order of its steps is the contract.** Narrow the runs
   by the query's filters (tenant, agent, kind, user, root runs, the listed values of the key), keep the run with the newest
-  `StartedAt` for each value of `LabelKey` (the larger `Id` wins a tie), **then** apply `LatestStatuses` to the run you
+  `StartedAt` for each value of `LabelKey` (the larger `Id` wins a tie, compared as text: `Guid.ToString()` order, the first group of digits first; a database that orders its identifier type by its bytes, as SQL Server does, needs the text form in the `ORDER BY`), **then** apply `LatestStatuses` to the run you
   kept, and order the result by that run's `StartedAt`, newest first, for `Skip` and `Take`. The only default that is
   correct pages the whole history through `QueryRunsAsync` and groups it in memory, which is the cost the method exists to
   remove, so a store that does not implement it does not compile.

@@ -525,7 +525,7 @@ grouped and counted. The classes, the fingerprint, the message, and the two case
 
 | Filter | What it asks for |
 |---|---|
-| `status` | A run with **any** of the statuses. Repeat it: `status=Failed&status=Running`. |
+| `status` | A run with **any** of the statuses. Repeat it: `status=Failed&status=Running`. A comma does not separate values: `status=Failed,Completed` is a `400`. |
 | `label` | `key:value` asks for that value of the key; a bare `key` asks for any value of it. |
 | `userId`, `agentName`, `kind`, `sessionId`, `errorType`, `startedAfter` | The run's own fields. |
 
@@ -576,7 +576,7 @@ var failed = await store.ListLatestByLabelAsync(new LatestRunQuery
 ```
 
 The store narrows the runs by the filters of the query, keeps the run with the newest start for each value (the larger
-run id wins a tie), and **then** applies `LatestStatuses` to the run it kept. A record whose failure was followed by a run
+run id wins a tie, compared as the text of the id), and **then** applies `LatestStatuses` to the run it kept. A record whose failure was followed by a run
 that completed is therefore not in the answer; a status filter applied before the grouping would list it. The result is
 ordered by the start of the kept run, newest first, and `Skip` and `Take` page it. Only root runs count unless
 `OnlyRootRuns` is `false`: a child call carries its root's labels and starts after it.
