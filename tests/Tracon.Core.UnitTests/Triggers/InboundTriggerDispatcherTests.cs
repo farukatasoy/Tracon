@@ -517,7 +517,7 @@ public sealed class InboundTriggerDispatcherTests
             runStore ?? new InMemoryRunStore(),
             new StaticOptionsMonitor<TraconInboundTriggerOptions>(options ?? new TraconInboundTriggerOptions()),
             clock,
-            workflowLanes: workflowLanes);
+            new InboundTriggerJobStamps(WorkflowLanes: workflowLanes));
 
         return (dispatcher, clock);
     }

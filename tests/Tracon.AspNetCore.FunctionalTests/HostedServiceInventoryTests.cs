@@ -71,6 +71,7 @@ public sealed class HostedServiceInventoryTests
         ["Tracon.SilentGapWarningService"] = (Kind.StartupAdvisory, null),
         ["Tracon.PreservedStoreRegistrationWarningService"] = (Kind.StartupAdvisory, null),
         ["Tracon.OpenAISpeechDefaultWarning"] = (Kind.StartupAdvisory, null),
+        ["Tracon.WorkflowLaneCoverageWarningService"] = (Kind.StartupAdvisory, null),
     };
 
     private enum Kind
