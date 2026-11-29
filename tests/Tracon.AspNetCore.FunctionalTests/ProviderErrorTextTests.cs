@@ -25,15 +25,15 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// </remarks>
 public sealed class ProviderErrorTextTests
 {
-    private const string Key = "sk-probe-0123456789abcdef";
-    private const string AgentName = "text-agent";
-    private const string Marker = " Provider said: \"";
+    internal const string Key = "sk-probe-0123456789abcdef";
+    internal const string AgentName = "text-agent";
+    internal const string Marker = " Provider said: \"";
 
     /// <summary>
     /// What the provider says: the reason first, then the call's key and a line break (the SDK's message carries both), then
     /// text past the limit.
     /// </summary>
-    private static readonly string Words =
+    internal static readonly string Words =
         "thinking level minimal is not supported for this model.\r\nRejected for key " + Key + "\r\n" + new string('x', 400);
 
     [Theory]
@@ -74,20 +74,45 @@ public sealed class ProviderErrorTextTests
     }
 
     [Fact]
-    public async Task A_setting_changed_while_the_host_runs_applies_to_the_next_failure()
+    public async Task A_failure_that_got_no_answer_adds_no_text_and_names_no_address()
     {
-        await using var server = await RejectingServerAsync();
-        await using var host = await StartAsync(server, recordText: false);
+        // The port is closed: what the HTTP client says about the refused connection names the address of the call, and none
+        // of it is a sentence of the provider's.
+        var server = await FakeOpenAiCompatibleServer.StartAsync();
+        var address = server.BaseAddress;
 
-        var before = await RunOnceAsync(host, streamed: false);
+        await server.DisposeAsync();
+        await using var host = await StartAsync(address, recordText: true);
 
-        host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<TraconOptions>>()
-            .CurrentValue.Observability.RecordProviderErrorText = true;
+        var run = await RunOnceAsync(host, streamed: false);
+        var message = run.Error.ShouldNotBeNull().Message;
 
-        var after = await RunOnceAsync(host, streamed: false);
+        message.ShouldStartWith("The model provider request failed. Provider: 'openai'");
+        message.ShouldNotContain("Provider said");
+        message.ShouldNotContain("127.0.0.1");
+        message.ShouldNotContain(address.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
 
-        before.Error.ShouldNotBeNull().Message.ShouldNotContain("Provider said");
-        after.Error.ShouldNotBeNull().Message.ShouldContain(Marker);
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    public async Task A_refused_key_adds_no_text_even_when_the_provider_quotes_part_of_it(int status)
+    {
+        // The OpenAI service writes the first and the last characters of a refused key into its sentence; the replacement of the
+        // key matches the whole value only, so what is left of it would reach the run record.
+        await using var server = await RejectingServerAsync(
+            status,
+            "Incorrect API key provided: sk-probe-********cdef. You can find your API key at https://platform.example/keys.");
+        await using var host = await StartAsync(server, recordText: true);
+
+        var run = await RunOnceAsync(host, streamed: false);
+        var message = run.Error.ShouldNotBeNull().Message;
+
+        message.ShouldStartWith("The model provider request failed. Provider: 'openai'");
+        message.ShouldContain($"(HTTP {status}).");
+        message.ShouldNotContain("Provider said");
+        message.ShouldNotContain("Incorrect API key");
+        message.ShouldNotContain("cdef");
     }
 
     [Fact]
@@ -229,7 +254,7 @@ public sealed class ProviderErrorTextTests
         return await RunOnceAsync(host, streamed);
     }
 
-    private static async Task<RunRecord> RunOnceAsync(TraconTestHost host, bool streamed)
+    internal static async Task<RunRecord> RunOnceAsync(TraconTestHost host, bool streamed)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/tracon/api/agents/{AgentName}/run", UriKind.Relative))
         {
@@ -272,13 +297,16 @@ public sealed class ProviderErrorTextTests
         return await RunOnceAsync(host, streamed: false);
     }
 
-    private static Task<TraconTestHost> StartAsync(FakeOpenAiCompatibleServer server, bool recordText)
+    internal static Task<TraconTestHost> StartAsync(FakeOpenAiCompatibleServer server, bool recordText)
+        => StartAsync(server.BaseAddress, recordText);
+
+    private static Task<TraconTestHost> StartAsync(Uri endpoint, bool recordText)
         => TraconTestHost.StartAsync(
             configureTracon: builder =>
             {
                 builder.UseOpenAI(Key, options =>
                 {
-                    options.Endpoint = server.BaseAddress;
+                    options.Endpoint = endpoint;
                     options.MaxRetries = 0;
                 });
                 builder.AddAgent(new AgentDefinition
@@ -293,17 +321,17 @@ public sealed class ProviderErrorTextTests
             configureServices: services => services.Configure<TraconOptions>(options => options.Observability.RecordProviderErrorText = recordText));
 
     /// <summary>A server that answers every call with the <c>400</c> an OpenAI-shaped service gives a setting it rejects.</summary>
-    private static async Task<FakeOpenAiCompatibleServer> RejectingServerAsync()
+    internal static async Task<FakeOpenAiCompatibleServer> RejectingServerAsync(int status = StatusCodes.Status400BadRequest, string? message = null)
     {
         var server = await FakeOpenAiCompatibleServer.StartAsync();
 
         server.ChatCompletionOverride = async (context, _) =>
         {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.StatusCode = status;
             context.Response.ContentType = "application/json";
 
             await context.Response.WriteAsync(
-                JsonSerializer.Serialize(new { error = new { message = Words, type = "invalid_request_error", param = (string?)null, code = "unsupported_value" } }),
+                JsonSerializer.Serialize(new { error = new { message = message ?? Words, type = "invalid_request_error", param = (string?)null, code = "unsupported_value" } }),
                 context.RequestAborted);
         };
 

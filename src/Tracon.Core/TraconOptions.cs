@@ -827,20 +827,30 @@ public sealed class TraconObservabilityOptions
     /// is read, without the log.
     /// </para>
     /// <para>
-    /// <strong>The text goes everywhere the run's error message goes</strong>: the runs API and the run page, the
-    /// <c>run.failed</c> webhook, an export, the run's span status, and the retention and deletion rules of a run record. It is
-    /// cut to 200 characters, line breaks and other control characters become spaces, and the key of the call is replaced. That
-    /// is all the filtering there is: a provider that quotes more than the key (an internal address, part of the prompt, a
+    /// <strong>The text goes everywhere the run record goes</strong>: the run row and so the runs API and the run page, the run
+    /// events (the <c>RunFailed</c> event carries the same message), the workflow event stream, the MCP task status that is built from a run record,
+    /// the <c>run.failed</c> webhook, an export, the run's span status, and the retention and deletion rules of a run record. It
+    /// is cut to 200 characters, line breaks and other control characters become spaces, and the key of the call is replaced.
+    /// That is all the filtering there is: a provider that quotes more than the key (an internal address, part of the prompt, a
     /// customer's text, a credential that is not the call's own) puts it in the record. Turn this on only for a provider whose
     /// messages you have read, and only where the people and systems that read run records may read them.
     /// </para>
     /// <para>
-    /// The run's error class and fingerprint are computed without the text, so repeats of one fault still cluster. The job's own
-    /// error message, a webhook delivery's error and an HTTP problem response are not changed by this setting.
+    /// <strong>What it never carries</strong>: the error message of a job (<c>jobs.error_message</c>) and of a batch item
+    /// (<c>job_items.error</c>), a webhook delivery's error, the error frame of an agent stream, an HTTP problem response and
+    /// an MCP tool error. The text is read only from an answer the provider gave (a status is known): a refused connection, a
+    /// name that did not resolve and a timeout carry the HTTP client's own words, which name the address of the call, so they
+    /// add none. A refusal of the caller's identity (<c>401</c>, <c>403</c>, <c>407</c>) adds none either: the sentence can quote
+    /// part of the key, and the mask replaces only the whole key.
     /// </para>
     /// <para>
-    /// Independent of <see cref="RecordSensitiveData"/>, which governs prompts and answers in spans. The setting is read when a
-    /// call fails, so a change applies to the next failure.
+    /// The run's error class and fingerprint of the built-in classifier are computed without the text, so repeats of one fault
+    /// still cluster. A classifier you register reads the whole message: the text starts at <c>Provider said: "</c> and ends at the
+    /// closing quote, and a rule that matches on words should read the message before it.
+    /// </para>
+    /// <para>
+    /// Independent of <see cref="RecordSensitiveData"/>, which governs prompts and answers in spans. Like every option, it is
+    /// read when the host starts.
     /// </para>
     /// </remarks>
     public bool RecordProviderErrorText { get; set; }

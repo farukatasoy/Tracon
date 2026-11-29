@@ -102,6 +102,24 @@ distinguishing). Return `RunErrorClass.Unknown` rather than guessing when
 nothing matches; a high `Unknown` share in `RunStatistics` is a signal that
 your taxonomy is incomplete, not a failure.
 
+### The text of a provider in the message
+
+With `Tracon:Observability:RecordProviderErrorText` on, the `Message` of a run that a provider rejected ends with the
+provider's own sentence: `... (HTTP 400). Provider said: "Thinking level minimal is not supported."`. The built-in
+classifier and `RunErrorFingerprint.Compute` read the message without that part, so the class and the cluster of a fault
+do not depend on what a provider happened to write. **Your classifier gets the whole message.** A rule that matches on words
+would match the provider's words too: a sentence that quotes "timeout" or "429" is not a timeout or a rate limit. Match on
+`runError.Type` (`upstream_error` for every rejected provider call), and when you need the Tracon sentence, cut the message
+at the text:
+
+```csharp
+const string ProviderSaid = " Provider said: \"";
+
+var message = runError.Message;
+var cut = message.IndexOf(ProviderSaid, StringComparison.Ordinal);
+var sentence = cut < 0 ? message : message[..cut];
+```
+
 If your classifier throws, the run still reaches its terminal state: the
 class comes from the built-in classifier instead, and the failure is logged.
 

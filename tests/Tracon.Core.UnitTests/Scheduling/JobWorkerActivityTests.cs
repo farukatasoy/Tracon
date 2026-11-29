@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using Tracon.Core.UnitTests.Fakes;
 using static Tracon.Core.UnitTests.Scheduling.JobAttemptProbes;
 
 namespace Tracon.Core.UnitTests.Scheduling;
@@ -206,15 +208,24 @@ public sealed class JobWorkerActivityTests
     [Fact]
     public async Task An_attempt_that_reaches_its_time_limit_ends_as_time_limit_with_the_limits_code()
     {
+        // The limit is armed on the worker's clock, so the test moves that clock to it: nothing waits for real time.
+        var limit = TimeSpan.FromSeconds(30);
+        var clock = new ManualClock();
         using var spans = new JobSpans();
+        var store = new ProbeJobStore(new InMemoryJobStore());
         var handler = new TokenProbeHandler();
-        var store = new InMemoryJobStore();
-        var (worker, host) = Worker(store, handler);
+        var (worker, host) = Worker(store, handler, clock: clock);
 
         using (host)
         using (worker)
         {
-            var id = await EnqueueAndStartAsync(worker, store, "slow", maxAttempts: 1, maxDuration: TimeSpan.FromMilliseconds(150));
+            var id = await EnqueueAsync(store, "slow", maxAttempts: 1, maxDuration: limit);
+
+            await StartOnClockAsync(worker, clock);
+            await handler.For("slow").Started.Task.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+
+            clock.Pending.ShouldContain(limit);
+            clock.Advance(limit);
 
             var span = await spans.EndedAsync(id, attempt: 1);
 
@@ -224,6 +235,108 @@ public sealed class JobWorkerActivityTests
 
             await worker.StopAsync(TestContext.Current.CancellationToken);
         }
+    }
+
+    [Fact]
+    public async Task An_attempt_whose_result_the_store_never_takes_ends_as_unwritten_and_not_as_a_span_with_no_outcome()
+    {
+        // The handler finishes while the worker stops, and the store does not answer the completion: the worker writes nothing
+        // for the attempt and the job is left to its lease. No branch of the worker names an outcome for that, and the span of
+        // the attempt still says so.
+        using var spans = new JobSpans();
+        var store = new ProbeJobStore(new InMemoryJobStore())
+        {
+            BeforeComplete = static _ => Task.FromException(new TimeoutException("The store did not answer in time.")),
+        };
+        var handler = new TokenProbeHandler { DefaultBehavior = ProbeBehavior.ReturnOnToken };
+        var (worker, host) = Worker(store, handler);
+
+        using (host)
+        using (worker)
+        {
+            var id = await EnqueueAsync(store, "unwritten", maxAttempts: 1);
+
+            await worker.StartAsync(TestContext.Current.CancellationToken);
+            await handler.For("unwritten").Started.Task.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+            await worker.StopAsync(TestContext.Current.CancellationToken);
+
+            var span = await spans.EndedAsync(id, attempt: 1);
+
+            store.CompleteCalls.ShouldBeGreaterThan(0, "the worker tried to write the completion");
+            span.GetTagItem(TraconDiagnostics.Tags.JobOutcome).ShouldBe("unwritten");
+            span.Status.ShouldBe(ActivityStatusCode.Unset, "the job is not failed: it is left to its lease");
+        }
+    }
+
+    [Fact]
+    public async Task A_job_whose_attempt_limit_is_used_up_fails_without_running_and_its_span_names_the_code()
+    {
+        var clock = ManualClock.WithSystemTimers(systemTimestamp: false);
+        using var spans = new JobSpans();
+        var store = new InMemoryJobStore(clock);
+        var handler = new CallbackHandler(static _ => ValueTask.CompletedTask);
+        var (worker, host) = Worker(store, handler, clock: clock);
+
+        using (host)
+        using (worker)
+        {
+            var id = await EnqueueAtAsync(store, clock, maxAttempts: 1);
+
+            // A worker that died leased the job (attempt 1) and never renewed it.
+            (await store.LeaseAsync(new JobLeaseRequest { Owner = "dead-worker", LeaseDuration = TimeSpan.FromMinutes(1) }, TestContext.Current.CancellationToken))
+                .ShouldNotBeNull();
+            clock.Advance(TimeSpan.FromMinutes(2));
+
+            await worker.StartAsync(TestContext.Current.CancellationToken);
+
+            var span = await spans.EndedAsync(id, attempt: 2);
+
+            handler.Calls.ShouldBe(0, "a job limited to one attempt did not run a second time");
+            span.GetTagItem(TraconDiagnostics.Tags.JobOutcome).ShouldBe("failed");
+            span.Status.ShouldBe(ActivityStatusCode.Error);
+            span.StatusDescription.ShouldBe(JobErrorCodes.AttemptsExhausted);
+
+            await worker.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task A_host_scope_that_cannot_be_opened_fails_the_job_before_the_handler_and_its_span_names_the_code()
+    {
+        using var spans = new JobSpans();
+        var store = new InMemoryJobStore();
+        var handler = new CallbackHandler(static _ => ValueTask.CompletedTask);
+        using var host = TestJobHandlerHost.For((JobHandlerKeys.AgentBatch, handler));
+        using var worker = WorkerWith(store, host, new JobTenantBindings(CapSource: null, new RefusingHostScope()));
+
+        var id = await EnqueueAndStartAsync(worker, store, "scope", maxAttempts: 1);
+        var span = await spans.EndedAsync(id, attempt: 1);
+
+        handler.Calls.ShouldBe(0);
+        span.GetTagItem(TraconDiagnostics.Tags.JobOutcome).ShouldBe("failed");
+        span.Status.ShouldBe(ActivityStatusCode.Error);
+        span.StatusDescription.ShouldBe(JobErrorCodes.HostTenantScopeFailed);
+        JobSpans.Everything(span).ShouldNotContain(static text => text.Contains("the tenant is unknown to the host", StringComparison.Ordinal));
+
+        await worker.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task A_handler_the_container_cannot_build_fails_the_job_and_its_span_names_the_code()
+    {
+        using var spans = new JobSpans();
+        var store = new InMemoryJobStore();
+        using var host = TestJobHandlerHost.With(static _ => { }, (JobHandlerKeys.AgentBatch, typeof(HandlerWithAMissingDependency)));
+        using var worker = WorkerWith(store, host, tenancy: null);
+
+        var id = await EnqueueAndStartAsync(worker, store, "unbuildable", maxAttempts: 3);
+        var span = await spans.EndedAsync(id, attempt: 1);
+
+        span.GetTagItem(TraconDiagnostics.Tags.JobOutcome).ShouldBe("failed");
+        span.Status.ShouldBe(ActivityStatusCode.Error);
+        span.StatusDescription.ShouldBe(JobErrorCodes.HandlerActivationFailed, "a missing dependency is a mistake of the host, and another attempt cannot fix it");
+
+        await worker.StopAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -360,6 +473,67 @@ public sealed class JobWorkerActivityTests
 
             await worker.StopAsync(TestContext.Current.CancellationToken);
         }
+    }
+
+    /// <summary>Queues one job at the moment <paramref name="clock"/> shows, so a worker that follows that clock may lease it.</summary>
+    private static async Task<Guid> EnqueueAtAsync(InMemoryJobStore store, TimeProvider clock, int maxAttempts)
+    {
+        var id = Guid.NewGuid();
+        var now = clock.GetUtcNow();
+
+        await store.EnqueueAsync(
+            new JobRecord
+            {
+                Id = id,
+                TenantId = Tenant,
+                HandlerKey = JobHandlerKeys.AgentBatch,
+                TargetName = "limit",
+                Status = JobStatus.Pending,
+                MaxAttempts = maxAttempts,
+                ScheduledFor = now,
+                CreatedAt = now,
+            },
+            [],
+            TestContext.Current.CancellationToken);
+
+        return id;
+    }
+
+    /// <summary>A worker over a host the test built, with the host's tenant bindings.</summary>
+    private static JobWorkerBackgroundService WorkerWith(InMemoryJobStore store, TestJobHandlerHost host, JobTenantBindings? tenancy)
+        => new(
+            store,
+            new InMemoryJobScheduleStore(),
+            host.Registry,
+            host.Scopes,
+            new StaticOptionsMonitor<TraconSchedulingOptions>(new TraconSchedulingOptions { MaxConcurrentJobs = 4, PollInterval = Poll }),
+            new SchemaReadyGate([]),
+            new StaticDrainState(),
+            logger: NullLogger<JobWorkerBackgroundService>.Instance,
+            tenancy: tenancy);
+
+    /// <summary>A host scope that refuses to open, the way a tenant lookup that fails does.</summary>
+    private sealed class RefusingHostScope : IHostTenantScope
+    {
+        public IDisposable? Begin(string tenantId) => throw new InvalidOperationException("the tenant is unknown to the host");
+    }
+
+    /// <summary>A handler whose constructor asks for a service nobody registered.</summary>
+    private sealed class HandlerWithAMissingDependency(MissingDependency dependency) : IJobHandler
+    {
+        public ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
+        {
+            _ = dependency;
+
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class MissingDependency;
+
+    private sealed class StaticDrainState : ITraconDrainState
+    {
+        public bool IsDraining => false;
     }
 
     /// <summary>Queues one job and starts the worker, which leases it at its first poll.</summary>

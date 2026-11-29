@@ -34,6 +34,26 @@ internal static partial class ProviderErrorTexts
 
     private const char Closing = '"';
 
+    /// <summary>Tells whether the words of a failure may be read at all, from the status the provider answered with.</summary>
+    /// <param name="status">The HTTP status the failure carried, or <see langword="null"/> when it carried none.</param>
+    /// <returns>
+    /// <see langword="true"/> for an answer the provider gave and that is not a refusal of the caller's identity.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// A failure with no status got no answer: a refused connection, a name that did not resolve, a timeout or a stream
+    /// that broke. What its exception says is the HTTP client's, and it names the address the call went to
+    /// (<c>Connection refused (10.0.0.5:11434)</c>), which is no sentence of the provider's. Nothing is read from it.
+    /// </para>
+    /// <para>
+    /// A <c>401</c>, <c>403</c> or <c>407</c> is a refusal of the key or of the proxy credential, and the sentence that
+    /// goes with it can quote part of that credential (the OpenAI client library writes the first eight and the last four
+    /// characters of a refused key) while the mask replaces only the whole value. The setting exists for the answer to a
+    /// setting the provider rejected (<c>400</c>, <c>404</c>, <c>409</c>, <c>422</c>), and a credential refusal is not one.
+    /// </para>
+    /// </remarks>
+    internal static bool IsReadable(int? status) => status is { } code and not (401 or 403 or 407);
+
     /// <summary>Reads the provider's words from the exception a provider client threw.</summary>
     /// <param name="original">The exception the provider client threw, whole and unmasked.</param>
     /// <param name="mask">The mask of the credential the call was made with.</param>

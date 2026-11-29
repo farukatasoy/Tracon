@@ -444,8 +444,9 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
     /// </summary>
     /// <returns><see langword="true"/> when the setting is on.</returns>
     /// <remarks>
-    /// Read when a call fails and not when a pipeline is built, so a change applies to the next failure of a pipeline that is
-    /// already compiled. A host with no options registered leaves the setting off.
+    /// Asked when a call fails and not captured when a pipeline is built: a pipeline is built lazily, for each binding, and a
+    /// value held from that moment would depend on when the first run happened. The setting is an option of the host and is
+    /// read at start; a change to it needs a restart. A host with no options registered leaves the setting off.
     /// </remarks>
     internal bool RecordsProviderErrorText()
     {

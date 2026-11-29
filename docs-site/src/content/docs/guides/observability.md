@@ -800,24 +800,32 @@ What happens to the text before it is kept:
   the status and the code are properties of the exception already.
 - Line breaks and other control characters become spaces, and at most 200 characters stay.
 - A message with nothing left, such as an answer with an empty body, adds no text.
-- The run's error class and fingerprint are computed without the text, so the same fault with a different request id in the
-  provider's words is one cluster.
+- The text is read only from an answer the provider gave, one whose HTTP status is known. A refused connection, a name that
+  did not resolve and a timeout carry the HTTP client's own words, and those name the address of the call
+  (`Connection refused (10.0.0.5:11434)`): they add no text.
+- A `401`, `403` or `407` adds no text either. The sentence that comes with a refused key can quote part of it (the OpenAI client
+  library writes the first eight and the last four characters), and the replacement of the key matches the whole value only; see
+  [what the replacement does not cover](#provider-error-text-in-logs). The setting is for the answer to a setting the provider
+  rejected: a `400`, a `404`, a `409`, a `422`.
+- The run's error class and fingerprint of the built-in classifier are computed without the text, so the same fault with a
+  different request id in the provider's words is one cluster. A classifier you register reads the whole message (see
+  [Write your own error classifier](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).
 
-**The text goes everywhere the run's error message goes.** That is the runs API and the run page, the `run.failed`
-webhook, an export of the run, the status description of the `tracon.run` span that your exporter receives, and the
-retention and erasure rules of a run record. The key of the call is the only value Tracon replaces. A provider that quotes
-part of the prompt, an internal address, a customer's text or a credential that is not the call's own puts it in the record.
-Turn the setting on for a provider whose messages you have read, and where the people and systems that read run records
-may read them. It is **off by default**.
+**The text goes everywhere the run record goes.** These show it: the run row, and so the runs API, the run page and the run
+comparison; the run's events (the `RunFailed` event carries the same message); the workflow event stream, which sends the run's
+events; the status of an MCP task when it is built from the run record (a poll that reaches another instance of the host; the instance that ran the call hands back the tool's own result, which names the sentence only); the `run.failed` webhook; an export of the run; the status description of
+the `tracon.run` span that your exporter receives; and the retention and erasure rules of a run record. The key of the call is
+the only value Tracon replaces. A provider that quotes part of the prompt, an internal address, a customer's text or a
+credential that is not the call's own puts it in the record. Turn the setting on for a provider whose messages you have read,
+and where the people and systems that read run records may read them. It is **off by default**.
 
-The setting changes run records only. These say what they said before:
+These never carry it, and say what they said before: the error message of the job that ran the failed call (a queued run is a
+job, and `jobs.error_message` is the job's), the error of a batch item (`job_items.error`), a webhook delivery's error, the error
+frame of an agent stream, the HTTP problem response, and the error of an MCP tool call that answers at once. A batch item and a
+job are records of the queue, not of the run, so they keep the sentence only even when the run they started has the text.
 
-- the error message of the job that ran the failed call (a queued run is a job);
-- the HTTP problem response and the error frame of a stream that a caller reads.
-
-A change applies to the next failed call, without a restart. The setting covers the model calls of every provider
-Tracon ships and the image calls of OpenAI, Azure OpenAI and Google. A failure that never reached the provider (a refused connection, a
-timeout) has no words of the provider's, and adds no text.
+Like every setting of Tracon, `RecordProviderErrorText` is read when the host starts, and a change needs a restart. The setting
+covers the model calls of every provider Tracon ships and the image calls of OpenAI, Azure OpenAI and Google.
 
 ## Add readiness and provider health
 

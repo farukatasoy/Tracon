@@ -469,8 +469,11 @@ public sealed class ProviderInvocationException : TraconException
     /// <remarks>
     /// <para>
     /// Filled only when <see cref="TraconObservabilityOptions.RecordProviderErrorText"/> is on, and then only for a failure the
-    /// provider client threw and whose message holds words of the provider's (<c>thinking level minimal is not supported for
-    /// this model</c>). It is the same text a failed run's error message carries after <c>Provider said:</c>: at most 200
+    /// provider client threw after the provider answered (<see cref="StatusCode"/> is known) and whose message holds words of the
+    /// provider's (<c>thinking level minimal is not supported for this model</c>). It is <see langword="null"/> for a failure
+    /// that got no answer (a refused connection, a name that did not resolve, a timeout), because what the HTTP client says then
+    /// names the address of the call, and for a <c>401</c>, <c>403</c> or <c>407</c>, because the sentence of a refused key can
+    /// quote part of it. It is the same text a failed run's error message carries after <c>Provider said:</c>: at most 200
     /// characters, one line, the SDK's own status header left out. A caller that catches the failure reads it here instead of
     /// taking it out of <see cref="Exception.InnerException"/>. <see cref="Exception.Message"/> never carries it.
     /// </para>
@@ -553,7 +556,7 @@ public sealed class ProviderInvocationException : TraconException
         {
             StatusCode = status,
             ProviderErrorCode = ProviderErrorCodes.Read(exception),
-            ProviderErrorText = recordText ? ProviderErrorTexts.Read(exception, mask) : null,
+            ProviderErrorText = recordText && ProviderErrorTexts.IsReadable(status) ? ProviderErrorTexts.Read(exception, mask) : null,
         };
     }
 
@@ -610,8 +613,9 @@ public sealed class ProviderInvocationException : TraconException
 
 /// <summary>Preserves internal retry semantics, then masks the final provider failure.</summary>
 /// <remarks>
-/// <paramref name="recordText"/> is asked when a call fails, not when the pipeline is built: a compiled agent and its
-/// pipeline live as long as the host, and the setting is meant to apply to the next failure after it changes.
+/// <paramref name="recordText"/> is asked when a call fails and the answer is not kept in the pipeline: a pipeline is built
+/// lazily, for each binding, long after the registry itself, and a value captured then would be whatever the options held at
+/// that moment. The setting is still an option of the host and is read at start; a change to it needs a restart.
 /// </remarks>
 internal sealed class ProviderFailureNormalizingChatClient(
     ModelBinding binding,

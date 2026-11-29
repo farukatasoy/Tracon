@@ -143,25 +143,103 @@ public sealed class ProviderErrorTextsTests
     }
 
     [Fact]
-    public void Only_a_failure_the_provider_client_threw_is_given_text()
+    public void Only_an_answer_the_provider_gave_is_given_text_and_only_when_the_host_asked()
     {
-        var foreign = new InvalidOperationException("HTTP 400 (invalid_request_error: bad)\n\nthe provider's sentence");
+        var answer = new InvalidOperationException("HTTP 400 (invalid_request_error: bad)\n\nthe provider's sentence");
 
-        ProviderInvocationException.UpstreamFailure(foreign, "openai", ProviderSecretMask.Empty, recordText: true)
+        ProviderInvocationException.UpstreamFailure(answer, "openai", ProviderSecretMask.Empty, recordText: true)
             .ProviderErrorText.ShouldBe("the provider's sentence");
-        ProviderInvocationException.UpstreamFailure(foreign, "openai", ProviderSecretMask.Empty)
+        ProviderInvocationException.UpstreamFailure(answer, "openai", ProviderSecretMask.Empty)
             .ProviderErrorText.ShouldBeNull();
-        ProviderInvocationException.FromTransport("openai", "The connection was refused.", new HttpRequestException("refused"))
-            .ProviderErrorText.ShouldBeNull();
-        ProviderInvocationException.UpstreamFailure(foreign, "openai", ProviderSecretMask.Empty, recordText: true)
+        ProviderInvocationException.UpstreamFailure(answer, "openai", ProviderSecretMask.Empty, recordText: true)
             .ForDecision().ProviderErrorText.ShouldBe("the provider's sentence");
     }
 
     [Fact]
-    public void The_exceptions_own_message_and_text_never_carry_the_providers_words()
+    public void The_failures_an_adapter_builds_itself_carry_no_text_whatever_the_setting_says()
+    {
+        ProviderInvocationException.FromTransport("openai", "The connection was refused.", new HttpRequestException("refused"))
+            .ProviderErrorText.ShouldBeNull();
+        ProviderInvocationException.FromResponse("elevenlabs", 400, "The voice request was refused.", providerErrorCode: null)
+            .ProviderErrorText.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("Connection refused (10.0.0.5:11434)")]
+    [InlineData("nodename nor servname provided, or not known (llm.internal.invalid:8443)")]
+    [InlineData("No such host is known. (llm.internal.invalid:8443)")]
+    [InlineData("The SSL connection could not be established, see inner exception.")]
+    [InlineData("The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing.")]
+    public void A_failure_that_got_no_answer_carries_no_text_because_the_http_clients_words_name_the_address(string message)
+    {
+        // What the HTTP client says about a call that never got an answer names the address the call went to, and none of it is
+        // a sentence of the provider's.
+        foreach (var failure in new Exception[]
+        {
+            new HttpRequestException(message),
+            new AggregateException(new HttpRequestException(message)),
+            new TimeoutException(message),
+        })
+        {
+            var invocation = ProviderInvocationException.UpstreamFailure(failure, "openai", ProviderSecretMask.Empty, recordText: true);
+
+            invocation.StatusCode.ShouldBeNull();
+            invocation.ProviderErrorText.ShouldBeNull($"{failure.GetType().Name}: {message}");
+        }
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(404)]
+    [InlineData(409)]
+    [InlineData(422)]
+    [InlineData(429)]
+    [InlineData(500)]
+    [InlineData(503)]
+    public void An_answer_with_a_status_the_provider_gave_carries_its_sentence(int status)
+        => ProviderInvocationException.UpstreamFailure(
+                new InvalidOperationException($"HTTP {status} (error: some_code)\n\nthe provider's sentence"),
+                "openai",
+                ProviderSecretMask.Empty,
+                recordText: true)
+            .ProviderErrorText.ShouldBe("the provider's sentence");
+
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(407)]
+    public void A_refusal_of_the_callers_identity_carries_no_text_because_it_can_quote_part_of_the_key(int status)
+    {
+        // The OpenAI client library writes the first eight and the last four characters of a refused key; the mask replaces
+        // the whole value only, so a part of it survives.
+        var refusal = new InvalidOperationException(
+            $"HTTP {status} (invalid_request_error: invalid_api_key)\n\nIncorrect API key provided: sk-proj-********************************wxyz.");
+
+        var invocation = ProviderInvocationException.UpstreamFailure(refusal, "openai", ProviderSecretMask.ForValue("sk-proj-0123456789abcdefghijklmnopqrwxyz"), recordText: true); // SYNTHETIC-CREDENTIAL
+
+        invocation.StatusCode.ShouldBe(status);
+        invocation.ProviderErrorText.ShouldBeNull();
+        ProviderErrorTexts.Append(invocation.Message, invocation).ShouldBe(invocation.Message);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(200, true)]
+    [InlineData(400, true)]
+    [InlineData(401, false)]
+    [InlineData(403, false)]
+    [InlineData(407, false)]
+    [InlineData(404, true)]
+    [InlineData(500, true)]
+    public void The_status_decides_whether_the_words_of_a_failure_may_be_read(int? status, bool expected)
+        => ProviderErrorTexts.IsReadable(status).ShouldBe(expected);
+
+    [Fact]
+    public void The_exceptions_message_never_carries_the_providers_words()
     {
         var failure = Failure(recordText: true, "a sentence only the provider wrote");
 
+        failure.ProviderErrorText.ShouldBe("a sentence only the provider wrote");
         failure.Message.ShouldNotContain("only the provider wrote");
     }
 

@@ -123,13 +123,18 @@ The model provider request failed. Provider: 'google', fault: 'HttpRequestExcept
 
 `ProviderInvocationException.ProviderErrorText` holds the same text for code that catches the failure (`null` while the
 setting is off). The text is cut to 200 characters, on one line, with the key of the call replaced, and it is read from the
-failure of the model call and the image call, so it is as short and as plain as the provider made it. The class and the
-fingerprint are computed without it: `GET /api/stats` still counts one fault as one cluster.
+failure of the model call and the image call, so it is as short and as plain as the provider made it. It is read only from an
+answer the provider gave: a refused connection, a name that did not resolve and a timeout add none, and neither does a `401`,
+`403` or `407`, whose sentence can quote part of a key. The class and the fingerprint of the built-in classifier are computed
+without it: `GET /api/stats` still counts one fault as one cluster. A classifier you register gets the whole message (see
+[the text of a provider in the message](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).
 
-The text is in every place the run's error message is: the runs API and the run page, the `run.failed` webhook, exports, and
-the status description of the run span. Only the key of the call is replaced; a provider that quotes more of its request puts it
-in the record. See [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record)
-for what the setting leaves alone and when to turn it on.
+The text is in every place the run record is: the run row (the runs API and the run page), the run's events (`RunFailed`), the
+workflow event stream, the status of an MCP task built from the run record, the `run.failed` webhook, exports, and the status description of the run
+span. The error message of a job, the error of a batch item, a webhook delivery's error, the error frame of an agent stream and
+the HTTP problem response never carry it. Only the key of the call is replaced; a provider that quotes more of its request puts
+it in the record. See [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record)
+for the list and for when to turn it on.
 
 A run that the circuit breaker stopped throws `TraconProviderUnavailableException`
 instead. Its `RetryAfter` says when a try can reach the provider again.
