@@ -104,11 +104,11 @@ decisions can be overridden or composed with your own rules — see
 
 | Capability | Registration or source | What is enforced |
 |---|---|---|
-| Generated tools | `[TraconTool]` and `AddGeneratedTools()` | Compile-time discovery without reflection or dynamic code; `minimum`/`maximum`/length/`pattern` constraints from standard `DataAnnotations` attributes reach the schema; a parameter may be a supported object (a public record or class with a single public constructor), up to 3 nested levels deep, bound through the tool's own `JsonSerializerContext` |
+| Generated tools | `[TraconTool]` and `AddGeneratedTools()` | Compile-time discovery without reflection or dynamic code; `minimum`/`maximum`/length/`pattern` constraints from standard `DataAnnotations` attributes reach the schema; a parameter may be a supported object (a public record or class with a single public constructor), up to 3 nested levels deep, bound through the tool's own `JsonSerializerContext`; a tool method may be an instance method, which runs in a scope of its own on every call and whose class needs exactly one public constructor |
 | Direct tools | `AddTool(AIFunction, configure)` | Exact tool instance and its approval, effect, permission, timeout, repeatability, and output policy |
 | Factory tools | `AddTool(provider => tool)` | The tool is built once, from the host's service provider, when the registry is built at start, so it can take a dependency (a tool gets an empty provider at call time). The factory must not ask for `IToolRegistry` |
 | Delegate tools | `AddTool(delegate)` | Convenient reflection path; trimming and dynamic-code warnings reach the caller |
-| Scanned tools | `AddToolsFrom<T>()`, or the overload that takes a type | Only attributed methods become tools; this path uses reflection |
+| Scanned tools | `AddToolsFrom<T>()`, or the overload that takes a type | Only attributed methods become tools; an instance method runs in a scope of its own on every call, like a generated one; this path uses reflection |
 | Scoped tools | `AddScopedTool` | Every call gets its own DI scope, closed when the call ends |
 | Argument validation | `IToolArgumentsValidator` | Runs before every call, code-defined or MCP; a rejection skips the real body |
 | Tool approval | `RequiresApproval`, the registration flag, or `AddToolApprovalPolicy()`, which holds a tool whether or not it is flagged | A sensitive call cannot execute until a person or standing rule decides it |
@@ -138,7 +138,7 @@ claim to provide an operating-system sandbox.
 | Run recording | Core decorator pipeline | Default-on summaries, events, tool calls, usage, cost, errors, and optional input; content and workflow events Tracon has no type for are recorded as `tracon.content` and `tracon.workflow.event` (metadata only); the citations of a model answer are recorded as `tracon.citation` (host only unless you opt in) and the message sources of its request as `tracon.context` (counts only); it can be disabled and store failure never breaks the run |
 | Custom run events | `RunEventType.Custom` and `AgentRunScope.Writer` | A tool writes its own named event into the stream a consumer already carries; the console draws it with a generic card, no code change required |
 | Custom agent decorator | `AddAgentDecorator<T>()`, instance, or factory | Joins the built-in decorators; `Order` decides where |
-| Cancellation | Run API and cancellation registry | A caller can request cancellation by run id while preserving the final recorded state |
+| Cancellation | `IRunCancellationService` | A caller cancels a run by id, one that waits for a person included; the final state stays recorded. A tool call that began runs until it reads its cancellation token |
 | Replay | Recorded run input and replay service | Re-run against the current or selected definition, with tool replay modes and mismatch protection |
 | Compare and score | HTTP API, console, or a custom `IRunJudge` | Compare two runs, attach human scores, or score completed runs automatically; a score carries a name, so one reviewer can rate the same run on several criteria; an online judge uses its provider setup credential and still obeys tenant egress policy |
 | Sessions | `AgentSessionManager` and session endpoints | Durable conversation identity and readable history when the store supports it |
@@ -151,7 +151,7 @@ claim to provide an operating-system sandbox.
 | Speech tools | `Tracon.Voice` and `UseVoice()` | ElevenLabs synthesis and transcription, or consumer implementations of the speech contracts; every speech call obeys the tenant's egress policy; per-request provider settings (`elevenlabs.*`) are refused, never ignored, when unknown |
 | Named speech providers | `AddSpeechSynthesizer()`, `AddSpeechTranscriber()`, `AddElevenLabsSynthesizer()`, and `ISpeechProviderResolver` | Several text-to-speech and speech-to-text engines in one process (a second built-in ElevenLabs client has a concurrency pool of its own), selected by name from a workflow function node, `POST /api/voice/speak`, or `GET /api/voice/voices`; a tenant's own key reaches only an engine that supports it, otherwise the call is refused rather than billed to the host; a Microsoft.Extensions.AI speech client binds to a name with `TextToSpeechClientBinding` or `SpeechToTextClientBinding`, `UseOpenAISpeech()` registers OpenAI speech as the provider `openai`, `UseGoogleSpeech()` Gemini speech as `gemini` |
 | Multi-speaker dialogue | `GetDialogueSynthesizerAsync()` and ISpeechDialogueSynthesizer | Several voices in one request and one audio result, with each turn's time range where the provider reports it, from a workflow function node, through `ISpeechProviderResolver`; the built-in ElevenLabs client and `UseGoogleSpeech()` (two voices) implement it, and a request over the provider's voice or character limit is refused rather than split |
-| Live voice conversation | `UseVoiceConversation()` plus `MapTracon()` | A long-lived WebSocket joins transcription, an agent session, and synthesis; the host can decide the voice and open or end the conversation; it is absent until registered |
+| Live voice conversation | `UseVoiceConversation()` plus `MapTracon()` | A long-lived WebSocket joins transcription, an agent session, and synthesis; the host can decide the voice and open or end the conversation, and an `IVoiceSessionObserver` is told when a conversation or a live session has ended; it is absent until registered |
 | Provider-hosted live voice | `UseLiveVoice()` plus a provider such as `UseOpenAILive()` | The provider hosts the conversation and carries the media directly to the browser; Tracon creates the session so the key never leaves the server, and turns the work the model delegates into ordinary runs |
 
 A run is the unit of evidence. What is recorded is recorded against a run id, and a
@@ -169,13 +169,13 @@ is the list.
 | Tenant run cap | `MaxConcurrentRunsPerTenant`, `MaxLeasedPerTenant` | One tenant cannot take every workflow slot of a process or the front of the job queue: its run over the limit waits `Queued` for a tenant slot and holds no shared one, and a worker leases queued workflow jobs of a tenant under the limit first; across processes the count is read, not locked. Your own handlers get the same fairness in the queue from `Tracon:Scheduling:TenantCaps` (one entry for each set of handler keys with its own `MaxLeasedPerTenant`; soft, off by default; counted apart from the workflow cap, and the key sets must not overlap) |
 | Durable checkpoints | Workflow options and a SQL store | A workflow can resume after a restart instead of starting again; the resume compiles the definition version the run recorded, so an edit made while it waits changes nothing for it |
 | Human input | Workflow request and response endpoints, `WorkflowResponseMode` | A waiting workflow resumes from its checkpoint as a new execution step; an agent's tool call that needs approval is a request of the form `ToolApproval` (approve or refuse it, give a reason, optionally save a rule), where a pattern hosts the agent; every answer that starts a run is audited first, and a `SingleAnswer` workflow takes one answer per request (a repeat follows the first run, a different answer gets `409`); `GET /api/workflows/requests` lists the tenant's waiting requests, and a `RequestTimeout` closes a run nobody answered (`run.failed`) so retention can release what it kept |
-| Job queue | Registered by `AddTracon()` | Leases, retries, items, status, cancellation, and handler dispatch |
-| Custom jobs | `AddJobHandler<THandler>(handlerKey)` | A string handler key adds a new job type without changing the core queue; dispatch is an exact key match, so registration order never decides the winner, and execution is at-least-once. `JobPermanentFailureException` fails a job on the attempt that threw; `JobInterruptedException` gives the attempt back when the host stops before the handler began; a handler that returns while the host stops completes its job. See [Write your own job handler](/guides/write-your-own-job-handler/) |
-| Queue work from code | `IJobDispatcher`, `IWorkflowRunQueue` | Queues a job for a handler key (refused if nobody serves it), or a recoverable workflow run, resume or answer |
+| Job queue | Registered by `AddTracon()` | Leases, retries (`RetryDelay` waits before the next attempt, off by default), items, status, cancellation, and handler dispatch |
+| Custom jobs | `AddJobHandler<THandler>(handlerKey)` | A string handler key adds a new job type without changing the core queue; dispatch is an exact key match, so registration order never decides the winner, and execution is at-least-once. `JobPermanentFailureException` fails a job on the attempt that threw; `JobInterruptedException` gives the attempt back when the host stops before the handler began; a handler that returns while the host stops completes its job; `JobContext.MaxAttempts` is the limit that applies. See [Write your own job handler](/guides/write-your-own-job-handler/) |
+| Queue work from code | `IJobDispatcher`, `IWorkflowRunQueue` | Queues a job for a handler key (refused if nobody serves it), or a recoverable workflow run, resume or answer; `Tracon:Workflows:LaneByWorkflow` gives a workflow its own lane |
 | Workflow functions | `AddWorkflowFunction<TInput, TOutput[, TSettings]>()` | A typed function runs as a graph node without an agent of its own; with a settings type, each workflow's node carries values for it, checked when the workflow is saved; `MaxConcurrency` limits parallel calls per process; `GetWorkflowFunction()` and `GetWorkflowAgentStep()` give a graph built in code the same time limit, retry, budget gate, cost line and version pin (fixed in the graph, or read from a run parameter), and `WorkflowRegistrationOptions.RunTimeout`/`Parameters` add a run limit and a schema |
 | Non-token usage | `context.ReportUsageAsync()` | A function node reports what it spent that is not tokens (speech characters, render seconds) and a tool reports with `TraconToolUsage.Report`; amounts in `Tracon:Pricing:Currency` add into a total beside the token cost that the call-tree budget, the tenant's cost quota and `run.completed` count; a spent cost or time ceiling stops the next function node from starting, and a spent cost quota of the tenant does too (`tenant_quota_exceeded`), and `WorkflowFunctionOptions.StartsWhenBudgetIsSpent` exempts one from both; the ceiling is the logical run's, so a run that continues an earlier one (an answer, a resume, a recovery) starts from what the earlier runs spent; an amount a tool reports after its run closed reaches the quota counter only. A unit is never added to another unit, and an item with no amount is unpriced, not free; `GET /api/runs/{runId}/usage` lists the items |
 | Step runs | `ITraconStepRunner` | Work your code does without a model call (an image, a voiced dialogue through `IImageGenerationService` and `ISpeechSynthesisService`) is a run of kind `Step` with its measured spend. See [Step runs](/guides/step-runs/) |
-| Schedules | Scheduling API, console, or store | One-time and cron schedules enqueue work; time zones are explicit |
+| Schedules | Scheduling API, console, or store | One-time and cron schedules enqueue work; time zones are explicit; `CronExpression` reads a cron in your own code |
 | Worker control | `UseScheduling()` | A process can run workers or act only as an API node |
 | Async HTTP runs | `Prefer: respond-async` | The API returns `202` and a location while a worker owns execution; an agent run and a workflow run, resume or respond queue the same way |
 | Idempotency | `Idempotency-Key` | Same tenant, operation, and key return the stored response instead of running twice; on the workflow run endpoints only with `Prefer: respond-async` |
@@ -245,7 +245,7 @@ caller's role and key scopes. See the complete scope table in
 | Capability | Output | Control |
 |---|---|---|
 | Run event stream | Gapless, ordered domain events | Recording options choose deltas, tool payloads, input, and payload size |
-| OpenTelemetry traces | `ActivitySource` spans for runs, agents, chat calls, tools, embeddings, images, speech and workflow steps | Your exporter remains in control; Tracon can also persist a sample, and the stored spans carry no content unless you turn `RecordSensitiveData` on |
+| OpenTelemetry traces | `ActivitySource` spans for jobs, runs, agents, chat calls, tools, embeddings, images, speech and workflow steps | Your exporter remains in control; Tracon can also persist a sample, and the stored spans carry no content unless you turn `RecordSensitiveData` on. |
 | Metrics | Run counts, duration, tokens, cost, tools, errors, judges, background-job executions and attempt duration, plus optional quota and job-queue-depth gauges | Standard .NET metrics; high-cardinality tags are bounded and store-backed gauges are opt-in and cached |
 | Cost attribution | Per model, agent, run, voice, and image usage | Prices come from a model catalog or explicit configuration; image prices are never inferred. A model no price source covers is named at startup and in `GET /api/diagnostics` rather than recorded as free, and so is a speech, transcription or image model you configure that no rate covers. `cost` is the token cost; what nodes, tools and media service calls reported beyond tokens is `nonTokenCost` on the run |
 | Provider health | Cached status and optional background polling | On-demand by default; a provider without a health check reports `Unknown` |
@@ -3096,6 +3096,31 @@ not carry the provider's own words. `InnerException` and `ToString()` do, with t
 the call replaced, so treat them as you would the raw exception: log material. The full
 failure also goes to the server log under the same correlation id.
 
+### Read why a provider refused a call
+
+By default the failed run's `error.message` says that a provider rejected the call and with which status, and not why.
+Set `Tracon:Observability:RecordProviderErrorText` to `true` and the message ends with the provider's sentence:
+
+```text
+The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400). Provider said: "Thinking level minimal is not supported by this model."
+```
+
+`ProviderInvocationException.ProviderErrorText` holds the same text for code that catches the failure (`null` while the
+setting is off). The text is cut to 200 characters, on one line, with the key of the call replaced, and it is read from the
+failure of the model call and the image call, so it is as short and as plain as the provider made it. It is read only from a
+`4xx` answer of the provider: a refused connection, a name that did not resolve and a timeout add none, a `5xx` adds none
+because a gateway or a proxy writes it and names what it could not reach, and neither does a `401`, `403` or `407`, whose
+sentence can quote part of a key. The class and the fingerprint of the built-in classifier are computed
+without it: `GET /api/stats` still counts one fault as one cluster. A classifier you register gets the whole message (see
+[the text of a provider in the message](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).
+
+The text is in every place the run record is: the run row (the runs API and the run page), the run's events (`RunFailed`), the
+workflow event stream, the status of an MCP task built from the run record, the `run.failed` webhook, exports, and the status description of the run
+span. The error message of a job, the error of a batch item, a webhook delivery's error, the error frame of an agent stream and
+the HTTP problem response never carry it. Only the key of the call is replaced; a provider that quotes more of its request puts
+it in the record. See [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record)
+for the list and for when to turn it on.
+
 A run that the circuit breaker stopped throws `TraconProviderUnavailableException`
 instead. Its `RetryAfter` says when a try can reach the provider again.
 
@@ -3189,6 +3214,15 @@ body of the HTTP, SSE, and MCP endpoints, and the `payload` of a workflow's
 `ExecutorFailed` event all follow the same rule. One failure carries one
 correlation id: the workflow's `ExecutorFailed` event and its run row name the
 same log entry.
+
+One setting relaxes this for model providers, and it is off by default: with
+[`RecordProviderErrorText`](#read-why-a-provider-refused-a-call) the run record of a provider's
+`4xx` rejection also holds a bounded cut of the provider's sentence. Everything that is a view of the
+run record then carries it: the run row, the run's events (`RunFailed`), the workflow event stream, the
+status of an MCP task that is built from the run record, and the `run.failed` webhook. The rule above
+holds without exception for the error of a job and of a batch item, the error of a webhook delivery, the
+error frame of an agent stream, the HTTP problem response and the error of an MCP tool call that
+answers at once.
 
 A failure the queue itself produces — rather than a handler — carries a stable
 code instead of prose. A job queued for a handler key nobody registered fails
@@ -3679,6 +3713,72 @@ off.
 
 Neither event reaches the live `POST /api/agents/{name}/run` stream; read them from `GET /api/runs/{runId}/events`.
 
+## Cancelling a run
+
+`POST /api/runs/{runId}/cancel` and `IRunCancellationService.CancelAsync` do the same thing: they stop a
+run, whatever state it is in. The HTTP endpoint asks your authorization gate first; the service asks nothing,
+so a host that cancels on behalf of a user applies its own rule before it calls. The tenant is the ambient
+one, and a run of another tenant is `NotFound`, never forbidden.
+
+| The run is | What the call does | `RunCancellationOutcome` | HTTP |
+|---|---|---|---|
+| `Queued`, and no process holds it | Cancels its job (the job's identifier is the run's) and closes the run `Canceled`, because no worker will ever close it | `Canceled` | `202` |
+| `Running`, or `Queued` for a concurrency slot, in this process | Cancels its job, then signals the run's own token; the run closes itself `Canceled` at its next check point | `Requested` | `202` |
+| `Running` on another instance | Writes the request onto the run's row; the owner reads it on its next heartbeat. It needs `Tracon:RunReconciliation:Enabled` | `Requested` | `202` |
+| `Running` on another instance, reconciliation off | Nothing: no process would read the request | `NotReachable` | `409` |
+| `AwaitingInput` or `AwaitingApproval` | Closes what the run waits on (a workflow's open requests, an agent's pending tool approvals), then closes the run `Canceled` | `Canceled` | `202` |
+| `Completed`, `Failed` or `Canceled` | Nothing | `AlreadyEnded` | `409` |
+| Not in this tenant | Nothing | `NotFound` | `404` |
+
+`Requested` means the request reached the run, not that the run has stopped: read the final status from the
+run. A run that waits for a person is different. Nothing holds it, so the call closes it, and the answer
+to the HTTP call already shows `Canceled`.
+
+```csharp
+public sealed class StopWorkWhenTheRecordIsDeleted(IRunCancellationService cancellation)
+{
+    public async Task HandleAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        // The reason goes to the audit entry and the log, never to the run's row; 256 characters at most.
+        var result = await cancellation.CancelAsync(runId, "the record was deleted", cancellationToken);
+
+        if (result.Outcome == RunCancellationOutcome.NotReachable)
+        {
+            // The run is on another instance and reconciliation is off: cancel it there, or turn reconciliation on.
+        }
+    }
+}
+```
+
+**A cancelled run waiting for a person refuses what comes later.** The open requests of a workflow leave
+the [request list](/concepts/workflow-requests/), so an answer to the cancelled run is refused with `400`
+like an answer to any run that is not `AwaitingInput`. A pending tool approval is closed without a decision
+(it reads `Expired`), and a decision on it is refused with `409`. When an answer lands in the same instant
+as the cancel, the cancel wins: an answer that was accepted a moment before has opened a run, and that run is
+cancelled with the one it answered. The call is audited as `run.cancel`, once for each run it cancels.
+
+**A decision that was made first moves the cancel to the run that carries it out.** Deciding a tool approval
+queues a run of its own; the run that asked stays `AwaitingApproval`. Cancelling the run that asked cancels
+that run instead, and the result names it. A run still in the queue is cancelled before a worker takes it,
+so the approved tool does not run. A run a worker has taken already is only asked to stop: the tool body
+that began runs until it looks at its cancellation token, and what it did before then stays done. A run that
+has finished answers `409`. A decision whose hand-off stopped halfway is closed for you: when its run was
+written but its job was not, both that run and the run that asked are closed `Canceled`, so repeating the
+decision (which writes the missing job) finds both closed and the tool does not run; when its run is not
+written yet, the run that asked is closed `Canceled`, and the run the repeat opens is refused and closes itself
+`Canceled` without calling the tool. A run a worker has leased and not yet started is stopped through its job
+alone.
+
+**What follows the close does not depend on the caller.** The audit entry and the cancel of the runs an
+answer started are written on a budget of their own (30 seconds), so a caller that disconnects after the
+run was closed does not leave them undone. When one of those runs runs on an instance this process cannot
+reach, the call logs a warning and the run goes on until it ends by itself. An audit entry that is not written in
+the budget is a warning in the log and not an error: the run is cancelled, and asking again would find it over.
+
+**Cancelling a run you answered is cancelling its answer too.** An answered workflow run stays
+`AwaitingInput` until its request's time comes, and the run that carried out the answer is a run of its own.
+Cancelling the first one also cancels the second when it is still in flight.
+
 ## Observing events beyond the store
 
 Register an `IRunEventSink` to receive every event as it is written, in addition to
@@ -3717,6 +3817,18 @@ event, then drops the sink for that run, counts the loss at the `sink` stage of
 `tracon.run.recording_failures`, and leaves its call to finish on its own. Nothing is
 remembered between runs, so every run that meets a sink which does not return waits the
 whole time on its first event. Register none and nothing changes.
+
+**A sink hears every run end, whoever ends it.** The runner writes the closing event of a run it ends in its own
+process. A run that something else closes gets the same closing event, handed to the sinks of the process that
+closed it: a workflow request that expired while the run waited, a tool approval that expired, a run cancelled
+while it waited in the queue or for a person, a queued run whose job the queue refused, an answer that lost the
+claim of its request to another one, a run a restart interrupted, and a run whose process stopped answering and
+that reconciliation closed. The event is `RunCompleted` or `RunFailed`; a cancelled run is `RunFailed` with the
+text `The run was canceled.`, as the runner writes it, and the run's own `status` says `Canceled`. A run that was
+closed in the queue never started, so its closing event is the first event a sink sees of it. A domain record
+kept in step with a run needs no other signal for the end of a run. A run an answered workflow request left
+`AwaitingInput` ends `Completed` when the request's time comes, and the sink hears that too: it is the first
+event for that run since the one that said it was waiting.
 
 Within one run, a sink receives events in sequence order, the same order the store
 holds. A run writes from more than one place at once — concurrent tool calls, a child
@@ -4642,8 +4754,11 @@ Every tool instance is a **singleton**, shared by every tenant, every run, and e
 thread that happens to call it. Keep no per-call state in an instance field — read
 [the empty service provider rule](/getting-started/tools/#the-rule-that-trips-people-up)
 for the related mistake of resolving a scoped dependency the same way. When a
-dependency genuinely has to be fresh per call, register the tool with `AddScopedTool`
-instead of `AddTool` — see
+dependency genuinely has to be fresh per call, take it in the constructor of a class
+whose `[TraconTool]` method is an instance method (the shared singleton is the function
+Tracon generates; your class is built anew for every call, so its fields are per call
+too), or register the tool with `AddScopedTool` instead of `AddTool` — see
+[instance methods](/guides/write-your-own-tool/#instance-methods) and
 [scoped dependencies](/guides/write-your-own-tool/#scoped-dependencies).
 
 Because a tool is shared, the same tool can already run **concurrently across
@@ -6269,6 +6384,11 @@ no other request:
 | Requests that were all answered | `Completed`, with no error: the answer was given and its work continued on another run |
 | Several requests, the last one now due | When the last one passes. A request a slower branch published later keeps the run waiting |
 
+Every run the scan closes, `Failed` or `Completed`, gets a closing event in its stream, and every registered
+[`IRunEventSink`](/concepts/runs/#observing-events-beyond-the-store) is handed it, so a domain record kept in
+step with the run is not left locked when its request ran out of time. The run's event count includes that
+event.
+
 A run that fails this way publishes `run.failed` to the webhooks subscribed to it, with the same
 payload any failed workflow run carries, so a pipeline driven by webhooks learns that the review ended
 without polling. The event is sent after the run is closed; a publisher that fails is logged and the
@@ -6312,6 +6432,15 @@ The request and the run are two writes, so an answer can arrive between them.
 - An answer **after** the run is closed is refused with `400`, as above. A queued answer (`Prefer: respond-async`) that was accepted before the limit but starts after it fails on its own run for the same reason.
 
 The window is the time between two writes, usually milliseconds.
+
+## Cancelling a run that waits
+
+A run that waits on a request can be cancelled before its time comes: `POST /api/runs/{runId}/cancel`, or
+`IRunCancellationService.CancelAsync` from your own code (see [Cancelling a run](/concepts/runs/#cancelling-a-run)).
+The call closes the run's open requests, answered or not, so they leave the list at once and are never found by the
+scan, and then closes the run `Canceled`. A step of the run that waits for a tool approval nobody answered is closed
+`Canceled` with it. An answer that comes later is refused with `400`. A run that was cancelled never expires, because
+its requests are closed; its closing event reaches the sinks when it is cancelled.
 
 ## Answering from a background service
 
@@ -6383,7 +6512,10 @@ run ends `Failed` and no later node runs: past the wait limit with error type
 `child_run_timeout` (class `Timeout`), refused by the call-tree budget with
 `run_budget_exceeded` (class `QuotaExceeded`), or with the provider's own error when
 the provider never answered. Match the wait-limit type with
-`TraconChildRunTimeoutException.ChildRunTimeoutErrorType` when you read a run's `error`.
+`TraconChildRunTimeoutException.ChildRunTimeoutErrorType` when you read a run's `error`. A provider that
+rejects the step's call ends the step's run and the workflow's run with `upstream_error` and the status; with
+`Tracon:Observability:RecordProviderErrorText` on, both error messages also end with what the provider said
+(see [Read why a provider refused a call](/concepts/run-errors/#read-why-a-provider-refused-a-call)).
 
 A tool that asks for approval is not a refusal where the pattern hosts the agent: the
 workflow waits for a person ([A tool that asks for approval](#a-tool-that-asks-for-approval)).
@@ -6879,7 +7011,8 @@ What the service decides, and what stays yours:
   for the key when you leave it out.
 - **`Lane`** is the lane the job waits in. Leave it out and `Tracon:Workflows:LaneByWorkflow`
   decides, so a heavy workflow and a light one do not share a lane budget; name it to place one
-  run yourself. Only host code can: the HTTP endpoints take no lane. A resume and an answer keep
+  run yourself. Only host code can on these calls: the workflow run, resume and respond endpoints
+  take no lane (a schedule's `lane` is the other way in). A resume and an answer keep
   the lane of the run they continue unless you name another
   ([Give a workflow its own lane](/guides/background-work/#give-a-workflow-its-own-lane)).
 
@@ -8752,15 +8885,31 @@ tracon.AddTool(provider =>
 support an `IServiceProvider` parameter, so the method fails to compile instead of
 failing on the first call.
 
-The same problem reaches instance methods picked up by `AddToolsFrom<T>()` — the
-instance has to come from somewhere, and MAF cannot supply it. Tracon rejects an
-instance method there too, but at scan time, when `AddToolsFrom<T>()` runs at startup,
-not on the first call.
+An instance method marked `[TraconTool]` does not have this problem: its class is built
+inside a scope that Tracon opens for each call, so the constructor can take a scoped
+dependency. See [instance methods](/guides/write-your-own-tool/#instance-methods).
 :::
 
 Taking a dependency at registration only works for a **singleton**. When the
-dependency has to be fresh per call — a repository, a `DbContext` — use
-`AddScopedTool` instead of `AddTool`:
+dependency has to be fresh per call — a repository, a `DbContext` — take it in the
+constructor of a class whose method is marked `[TraconTool]`:
+
+```csharp
+internal interface IOrderStatusReader
+{
+    Task<string> GetStatusAsync(string orderId);
+}
+
+internal sealed class OrderLookupTools(IOrderStatusReader statuses)
+{
+    [TraconTool("find_order_status", "Returns the shipping status of an order.")]
+    public Task<string> FindOrderStatusAsync(string orderId) => statuses.GetStatusAsync(orderId);
+}
+```
+
+Every call builds a new `OrderLookupTools` inside its own scope, so `statuses` is the
+call's own instance of whatever your container registers for `IOrderStatusReader`. Or
+register a built function with `AddScopedTool` instead of `AddTool`:
 
 ```csharp
 tracon.AddScopedTool(AIFunctionFactory.Create(
@@ -10174,7 +10323,7 @@ stateDiagram-v2
     Leased --> Running: handler resolved
     Running --> Completed: every item finished
     Running --> Failed: attempt limit reached, or no handler
-    Running --> Queued: retryable failure, JobRetryException.RetryAfter
+    Running --> Queued: retryable failure, after RetryAfter or RetryDelay
     Leased --> Queued: lease expires after the worker dies
     note right of Running
         A store error while the outcome is written
@@ -10483,15 +10632,18 @@ puts both in that lane, and the light one waits behind the heavy one.
 With that, one `render-episode` run holds the `media-generation` lane while up to four
 `check-session` runs go on in `pipeline`; a second `render-episode` run stays `Queued` until
 the first one ends. The map covers a workflow defined in code and one saved through the API in
-the same way. A saved definition has no lane field: the lane is the host's capacity decision,
-and whoever writes a definition does not choose it.
+the same way. A saved definition has no lane field: the lane is the host's capacity decision.
+The map is by name and the same for every tenant: a tenant that saves a definition under a
+mapped name runs it in that lane, with that lane's budget, so map a name tenants can save only
+when every workflow of that name should be held to it.
 
 The lane of a queued job is decided in this order, and the first answer wins:
 
-1. The lane the call names. Only host code can name one: `WorkflowEnqueueRunRequest.Lane`,
-   `WorkflowEnqueueResumeRequest.Lane` and `WorkflowEnqueueRespondRequest.Lane`. The HTTP
-   endpoints take none, so a caller cannot move its run into a lane whose budget it was not
-   given. Naming `default` is the same as naming none.
+1. The lane the call names. Only host code can name one on these three operations:
+   `WorkflowEnqueueRunRequest.Lane`, `WorkflowEnqueueResumeRequest.Lane` and
+   `WorkflowEnqueueRespondRequest.Lane`. The workflow run, resume and respond endpoints take
+   none, so a caller cannot move its run into a lane whose budget it was not given through
+   them. Naming `default` is the same as naming none.
 2. For a resume and an answer, the lane of the job of the run being continued, when that job
    exists and is not in `default`. A run a restart cut off is continued by its own job,
    which is still in its lane.
@@ -10500,8 +10652,11 @@ The lane of a queued job is decided in this order, and the first answer wins:
 5. `default`.
 
 A workflow that an [inbound trigger](/guides/inbound-triggers/) queues takes the map too. A
-schedule that runs a workflow takes it when the schedule's own `lane` is left at `default`; a
-lane the schedule names wins.
+schedule that runs a workflow takes it when the schedule's own `lane` is left at `default`, on
+its cron and on `POST /api/schedules/{name}/trigger` alike; a lane the schedule names wins.
+**A schedule is the one HTTP surface that names a lane:** `PUT /api/schedules/{name}` accepts a
+`lane`, a workflow schedule included, so whoever may write schedules may place a workflow in any
+lane. Treat that permission as a capacity decision.
 
 A job waits in its lane until a worker leases that lane. Name every lane you map to in
 `Tracon:Scheduling:Lanes` or `MaxConcurrentJobsPerLane` of at least one worker. A process that
@@ -10699,6 +10854,42 @@ day-of-week are restricted, either field can match. An expression whose days nev
 in its months, such as `0 0 30 2 *`, is refused as invalid. Time-zone identifiers are
 validated by `TimeZoneInfo` on the host.
 
+### Write a schedule from code
+
+A host with no HTTP surface, such as a migrator or a seed step, saves its schedules to
+`IJobScheduleStore`. The worker picks a due schedule by `NextRunAt` and computes every later
+time itself, so a schedule saved without a first `NextRunAt` never runs. Take that time from
+`CronExpression`, the parser the worker and `PUT /api/schedules/{name}` use, and the time is the
+one the worker would compute:
+
+```csharp
+var schedules = provider.GetRequiredService<IJobScheduleStore>();
+var now = TimeProvider.System.GetUtcNow();
+var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
+var cron = CronExpression.Parse("30 0,6,12,18 * * *");
+
+await schedules.SaveAsync(
+    new JobSchedule
+    {
+        TenantId = "default",
+        Name = "nightly-report",
+        HandlerKey = "contoso.nightly-report",
+        TargetName = "reports",
+        Cron = "30 0,6,12,18 * * *",
+        TimeZone = zone.Id,
+        Enabled = true,
+        NextRunAt = cron.GetNextOccurrence(now, zone),
+        CreatedAt = now,
+        UpdatedAt = now,
+    });
+```
+
+`CronExpression.Parse` throws `FormatException` for an expression outside the subset above, and
+`CronExpression.TryParse` answers `false` instead. `GetNextOccurrence` takes the instant to search
+after and the time zone the expression is read in, and answers a UTC time. The checks of
+`PUT /api/schedules/{name}`, such as the handler-key allow-list, do not apply to a schedule you
+write yourself.
+
 Useful operations are:
 
 | Operation | Endpoint |
@@ -10765,7 +10956,8 @@ Set a job's lane explicitly, or let it inherit one:
 - A queued agent run (`Prefer: respond-async`) accepts an optional `lane` field
   next to `message`.
 - A schedule accepts an optional `lane` field; every job it produces — on its
-  cron, or from a manual trigger — inherits that value.
+  cron, or from a manual trigger — inherits that value. A workflow schedule left in `default`
+  takes the lane `Workflows.LaneByWorkflow` maps its workflow to.
 - A queued workflow run (`Prefer: respond-async`, or `IWorkflowRunQueue` from your own code)
   takes the lane `Workflows.LaneByWorkflow` maps its workflow to, so a heavy workflow and a
   light one do not share a budget ([Give a workflow its own lane](#give-a-workflow-its-own-lane)).
@@ -10906,7 +11098,9 @@ too. A store having lease semantics is not a cluster-support guarantee.
 | `Scheduling.MaxConcurrentJobs` | `2` | Must be at least `1`; applies per process |
 | `Scheduling.PollInterval` | 10 seconds | 1 ms to about 49.7 days; checked at startup |
 | `Scheduling.LeaseDuration` | 5 minutes | Must be positive and at most about 149 days; renewal runs at a third of the lease |
-| `Scheduling.MaxAttempts` | `3` | Must be at least `1`; jobs can override it |
+| `Scheduling.MaxAttempts` | `3` | Must be at least `1`; jobs can override it. A handler reads the limit that applies to its job from `JobContext.MaxAttempts` |
+| `Scheduling.RetryDelay` | `null` | How long a job cannot be leased after a failed attempt that asked for no delay, doubling with each failure; a floor, since the job is leased at the first poll after it. `null` adds none. Must be greater than zero when set; see [Wait between attempts](#wait-between-attempts) |
+| `Scheduling.MaxRetryDelay` | 5 minutes | The longest wait `RetryDelay` grows to. Must be at least `RetryDelay` when both are set |
 | `Scheduling.MaxDurationByHandlerKey` | empty | Each attempt's time limit per handler key, 1 ms to about 49.7 days; a job's own `maxDuration` wins, and a key not listed has no limit |
 | `Scheduling.MaxItemsPerJob` | `1,000` | Must be at least `1` |
 | `Scheduling.Lanes` | `null` | `null` leases from every lane; a list scopes the worker to only those lanes |
@@ -11003,8 +11197,9 @@ whose status is no longer `Pending`; see
   way; a write the store committed but reported as failed is not written twice. If
   it still fails, the job fails with `tracon.job.approval-save-failed`, the run
   closes `Failed`, and the model and the tools are not run again.
-- `JobRetryException.RetryAfter` asks the queue to delay the next attempt. Other
-  failures can be retried immediately.
+- `JobRetryException.RetryAfter` asks the queue to delay the next attempt. Any other
+  failure is leased again at the worker's next poll (`PollInterval`) unless you set
+  `Scheduling.RetryDelay`; see [Wait between attempts](#wait-between-attempts).
 - A missing handler marks the job as failed.
 - Lease-renewal, polling, and dispatch errors are logged; later ticks continue. A
   failed renewal is retried on the next tick, a third of the lease later.
@@ -11041,6 +11236,44 @@ normal operation between cancellation checks, and make all external side effects
 idempotent.
 :::
 
+### Wait between attempts
+
+A failed attempt that asks for no delay lets its job be leased again at the worker's next
+poll, ten seconds by default. A failure that lasts a minute, such as a database restart, can
+spend all three attempts of a job before it ends. There are two ways to make the job wait:
+
+- The handler throws `JobRetryException` with `RetryAfter` when it knows how long to wait.
+  That value is used as given, whatever the setting below says.
+- `Scheduling.RetryDelay` holds back every attempt that names no delay. After failed attempt
+  `n` the job cannot be leased until `RetryDelay` times `2^(n-1)` has passed, at most
+  `Scheduling.MaxRetryDelay` (5 minutes by default). With `RetryDelay` set to 2 seconds the times
+  are 2, 4, 8 and 16 seconds. There is no jitter, so the times are the same on every worker.
+
+The time is a floor, not an exact wait. A job whose time has passed is leased at the first poll
+after it, so the real wait is the time plus up to one `PollInterval`, and the same holds for a
+delay a handler asks for with `RetryAfter`. With the default poll of ten seconds, a `RetryDelay`
+of 2 seconds retries about ten seconds after the failure, not two, because no poll falls in
+between. Set `RetryDelay` well above `PollInterval`, or lower `PollInterval`; the worker writes a
+warning when it starts with a `RetryDelay` below the poll interval.
+
+```json
+{
+  "Tracon": {
+    "Scheduling": {
+      "RetryDelay": "00:00:30",
+      "MaxRetryDelay": "00:05:00"
+    }
+  }
+}
+```
+
+`RetryDelay` is off by default: a job that fails is leased again at the next poll, and the
+behavior of an existing host does not change. It must be greater than zero, and `MaxRetryDelay`
+must be at least `RetryDelay`: a `RetryDelay` above 5 minutes needs a `MaxRetryDelay` of its own,
+or the host stops at startup and names both settings. A job whose lease ran out (its worker
+died) does not wait: it is leased again as soon as the lease has lapsed, and the lease counts as
+an attempt. A job on its last attempt fails and is not released.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -11052,6 +11285,7 @@ idempotent.
 | A job is `Completed` but work is missing | Inspect `failedItems` and the individual item records; mixed-result batches still complete |
 | A schedule never fires | Validate the five-field cron, host time-zone identifier, enabled flag, and next occurrence; remember that daylight-saving gaps are skipped |
 | More jobs run than expected | Multiply `MaxConcurrentJobs` by the number of worker processes |
+| A failing job burns all its attempts within seconds | The failure is leased again at the next poll. Set `Scheduling.RetryDelay`, or throw `JobRetryException` with `RetryAfter` ([Wait between attempts](#wait-between-attempts)) |
 | Cancellation takes time | It is a request, not a forced thread abort. The handler's token falls at the worker's next status read, within one `PollInterval`; a handler that does not pass its token on runs until it calls `JobContext.IsCancelledAsync` |
 | A job fails with `tracon.job.max-duration-exceeded` | An attempt ran past the job's `maxDuration` or the limit `Scheduling.MaxDurationByHandlerKey` maps its key to; raise the limit or shorten the work |
 | `POST /api/runs/{id}/cancel` returns `409` for a `Running` run | The run executes on another instance and `RunReconciliation` is off on the instance that took the request. Enable it on the instances; the run then stops within one `HeartbeatInterval` |
@@ -11214,17 +11448,57 @@ internal partial class ToolJsonContext : JsonSerializerContext;
 public static OrderPreview PreviewOrder(string orderId) => new(orderId, "ready");
 ```
 
-## An instance method is marked as a tool (TRC0007)
+## The class of an instance tool method cannot be built (TRC0007)
 
-Generated tools must be static. Microsoft Agent Framework invokes an
-`AIFunction` with an empty service provider, so an instance method cannot rely
-on constructor dependencies. There are three ways out, and the diagnostic names
-all three: make the generated method static, create the object during
-registration and hand over a built function with
-`AddTool(AIFunctionFactory.Create(...))`, or — when the dependency has to be
-resolved per call — register it with
-[`AddScopedTool`](/getting-started/tools/#the-rule-that-trips-people-up),
-which opens a dependency-injection scope for each invocation.
+A `[TraconTool]` method may be an instance method. Every call opens a
+dependency-injection scope of its own and finds the object the method is called on
+in that scope: the container's own object when the container holds one, otherwise a
+new one the generated code builds from the class's constructor, taking each
+constructor parameter from the same scope. The generated code builds that object
+without reflection, so the class has to be one the generator can write a `new`
+expression for. The diagnostic names what stops it:
+
+- the class is abstract, or an interface;
+- the class is generic, or nested in a generic class;
+- the class is a struct;
+- the class has no public constructor, or more than one;
+- the class has a `required` member that its constructor does not set (a constructor marked
+  `[SetsRequiredMembers]` does, and is fine);
+- a constructor parameter is passed by reference, or has a type a container cannot
+  supply (a pointer or a `ref struct`).
+
+```csharp
+internal interface IOrderStatusReader
+{
+    Task<string> GetStatusAsync(string orderId);
+}
+
+// TRC0007: two public constructors, so the generator cannot choose one.
+internal sealed class OrderStatusTools
+{
+    public OrderStatusTools() { }
+    public OrderStatusTools(IOrderStatusReader statuses) { }
+
+    [TraconTool("get_order_status", "Returns an order's shipping status.")]
+    public string GetOrderStatus(string orderId) => "shipped";
+}
+```
+
+```csharp
+// Fine: one public constructor, and `statuses` is the call's own scoped dependency.
+internal sealed class OrderLookupTools(IOrderStatusReader statuses)
+{
+    [TraconTool("find_order_status", "Returns an order's shipping status.")]
+    public Task<string> FindOrderStatusAsync(string orderId) => statuses.GetStatusAsync(orderId);
+}
+```
+
+There are three ways out: give the class exactly one public constructor, make the
+method `static` (a static method has no object to build), or register the tool by hand
+with [`AddScopedTool`](/getting-started/tools/#the-rule-that-trips-people-up) and
+`AIFunctionFactory.Create`, which opens the same per-call scope.
+[`AddToolsFrom<T>()`](/guides/write-your-own-tool/#instance-methods) applies the same
+rule when it runs at startup, and says the same thing.
 
 ## A tool parameter has no description (TRC0009)
 
@@ -15712,6 +15986,46 @@ A caller that may not reach a session is told the session does not exist, in exa
 the words a genuinely missing session produces. That is deliberate: a distinguishable
 `403` would tell an attacker which session ids are real in someone else's tenant.
 
+## Know when a session has ended
+
+A session writes its record twice: once when the provider session opens, and once when the
+session ends (the client closes it, the provider closes it, the session times out or the host
+stops). Register an `IVoiceSessionObserver` to be told about the second one. It is called once
+for each session, after the closing record was written, with that record and whether the store
+took it; the record that opens the session never calls it.
+
+```csharp
+using Microsoft.Extensions.Logging;
+
+public sealed class LogEndedSessions(ILogger<LogEndedSessions> logger) : IVoiceSessionObserver
+{
+    public ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
+    {
+        logger.LogInformation("Voice session {SessionId} ended: {Reason}", ended.Record.SessionId, ended.Record.EndReason);
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+builder.Services.AddSingleton<IVoiceSessionObserver, LogEndedSessions>();
+```
+
+The rules every observer follows are in
+[the conversation lifecycle guide](/guides/voice-conversation-lifecycle/#know-when-a-conversation-has-ended):
+queue the work and return, ten seconds for all observers together, and a failing observer
+changes nothing for the others. The same observers serve the conversation Tracon runs itself
+and this path, so tell them apart by `Record.Provider` and `Record.EndReason`. A session that
+fails to open (the provider refuses it) ends with `Error` and is announced too, although its
+opening record was never written.
+
+The observers are told **in the background**. A session closed with `DELETE` answers once its
+record is written, so an observer that hangs never holds an operator's request, and the sweeper
+that closes expired sessions is not slowed by it. A host that stops writes the closing record of
+every open session first, one session at a time, and only then waits for the observers that are
+still running: they run together, so the wait is ten seconds at most however many sessions were
+open. A `ShutdownTimeout` shorter than that ends the wait early and the observers still running
+are cut off; the records are already written.
+
 ## What the provider-hosted path gives up
 
 This is a real trade, and the honest list is short but sharp:
@@ -16164,6 +16478,10 @@ follow the same rule and are in the table too. A `v` marks a field the surface s
   `400 unsupported_parameter`. Name such a model in the catalog with `RejectedSamplingFields`
   (see [the model catalog](#model-catalog-is-metadata-not-permission)), and a definition that sets the
   field fails to compile instead of failing its first run. A model the catalog does not name is not checked.
+  A run that such a model rejects records the status (`HTTP 400`) and not the reason. Set
+  `Tracon:Observability:RecordProviderErrorText` to `true` and the run's error message ends with what the provider said, for
+  example `Provider said: "Unsupported parameter: stop"`; see
+  [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record) for the risk.
 - A definition that sets a field the provider does not send fails to compile. The error
   names the field, the provider, and the providers that send it. `POST /api/agents/validate`
   reports it as `sampling_field_unsupported` at the field's path (for example `model.seed`),
@@ -17873,6 +18191,7 @@ metric names above.
 | `tracon.job.lane` | Every job signal | The lane the job was queued in |
 | `tracon.job.handler_key` | `tracon.job.executions`, `tracon.job.duration` | The key of the handler that ran the job |
 | `tracon.job.status` | Every job signal | A terminal status on the counter and the histogram; an open one on the gauge |
+| `tracon.job.id` · `tracon.job.attempt` · `tracon.job.outcome` | `tracon.job` span only | The job, the attempt and how it ended; unbounded or per attempt, so no metric carries them (see [the job span](#one-span-for-each-attempt-of-a-job)) |
 | `tracon.audit.action` | `tracon.audit.write_failures` | The action that could not be recorded, such as `approval.decision` |
 | `tracon.audit.outcome` | `tracon.audit.write_failures` | `swallowed` if the operation continued, `refused` if it was stopped |
 | `tracon.rate_limit.limiter` | `tracon.rate_limit.store_failures` | Which rate limiter asked: `endpoint` for the endpoint groups, `trigger` for the inbound trigger accept endpoint |
@@ -18175,6 +18494,7 @@ The internal trace store keeps a sampled copy for run-level inspection:
       "AlwaysPersistFailures": true,
       "MaxSpansPerRun": 200,
       "RecordSensitiveData": false,
+      "RecordProviderErrorText": false,
       "IncludeAgentVersionTag": true,
       "IncludeTenantTag": false,
       "EnableQuotaUsageGauge": false,
@@ -18223,6 +18543,7 @@ Other useful views are `GET /api/runs/{runId}/tools` and
 | `AlwaysPersistFailures` | `true` | Keeps failed traces independent of the success sample |
 | `MaxSpansPerRun` | `200` | Bounds the in-memory trace buffer; excess spans are dropped |
 | `RecordSensitiveData` | `false` | The store keeps no content from a span: prompt, message and completion text, system instructions, tool arguments and results, and workflow executor input and output. Token counts stay |
+| `RecordProviderErrorText` | `false` | Off, a failed provider call is recorded as a sentence Tracon chose. On, the run's error message ends with what the provider said, cut to 200 characters (see [Provider error text in the run record](#provider-error-text-in-the-run-record)). Independent of `RecordSensitiveData` |
 | `IncludeAgentVersionTag` | `true` | Adds agent version to run spans and run metrics |
 | `IncludeTenantTag` | `false` | Adds the tenant to the run, cost, judge, cache, audit, recording and job metrics. Spans and the quota gauges always carry it |
 | `EnableQuotaUsageGauge` | `false` | Avoids background database reads until explicitly enabled |
@@ -18234,6 +18555,83 @@ consumer's configured exporter.
 `Observability.Enabled` is not a global exporter switch. The run-recording wrapper
 owns the root run span and stable run metrics. Your OpenTelemetry source, meter, and
 sampler configuration still decides what the consumer pipeline collects.
+
+### The span tree of a job and a run
+
+An exporter that listens to every source sees one tree for a queued agent run. Each model call is one
+`chat` span, whatever the number of sources you add:
+
+```mermaid
+flowchart TD
+    accTitle: The spans of a queued agent run
+    accDescr: A tracon.job span, one for each attempt of the job, is the root. The run, tracon.run, is its child. Under the run is one invoke_agent span. Under the agent are one chat span for each model call and one execute_tool span for each tool call. The HTTP client writes its request span under the chat span of the call it sends.
+    JOB["tracon.job<br/>one for each attempt"] --> RUN["tracon.run"]
+    RUN --> AGENT["invoke_agent name"]
+    AGENT --> CHAT["chat model<br/>one for each model call"]
+    AGENT --> TOOL["execute_tool name"]
+    CHAT --> HTTP["HTTP client request<br/>System.Net.Http source"]
+```
+
+A run you start from a request has the ASP.NET Core request span in the place of `tracon.job`. A run you start
+from your own code with `ResolveAsync` and `RunAsync` has `tracon.run` as its root.
+
+| Span | Kind | Written by | `gen_ai.operation.name` |
+|---|---|---|---|
+| `tracon.job` | `Consumer` | Tracon's job worker | |
+| `tracon.run` | `Internal` | Tracon | |
+| `invoke_agent <agent name>` | `Client` | The agent framework, on the `Tracon` source | `invoke_agent` |
+| `chat <model>` | `Client` | The model-call pipeline of Tracon, on the `Tracon` source | `chat` |
+| `execute_tool <tool name>` | `Internal` | The tool loop, on the `Tracon` source | `execute_tool` |
+
+With the OpenAI client Tracon uses, no other source writes a span of these three operations, and the HTTP
+client's own span (`System.Net.Http`) is a different span under the `chat` span. Nothing needs switching off to get
+one `chat` span for each model call. A provider SDK that writes telemetry of its own would add its spans from its
+own source: a `chat` span from a source other than `Tracon` belongs to that SDK or to your code, and Tracon does not
+turn it off. Take that source out of the exporter's list if you want one span for each model call.
+
+#### One span for each attempt of a job
+
+The job worker opens a `tracon.job` span for every attempt of every job: a job of your own, an agent run or workflow
+run that was queued, and the jobs Tracon keeps for itself (retention, webhook delivery, evaluation). The span starts
+its own trace. Tracon does not keep the trace of the request that queued the job, so the span does not join it.
+A run or an HTTP call the handler starts is a child of the span.
+
+| Tag | Value |
+|---|---|
+| `tracon.job.id` | The job's identifier. Unbounded: it is on the span only, never on a metric |
+| `tracon.job.attempt` | The attempt, counted from 1 |
+| `tracon.job.handler_key` | The key of the handler. A job whose key no handler is registered for carries `unregistered` |
+| `tracon.job.lane` | The lane the job was queued in |
+| `tracon.tenant.id` | The job's tenant |
+| `tracon.job.outcome` | How the attempt ended, set when the span ends: `completed`, `failed`, `retry`, `time_limit`, `interrupted`, `cancelled`, `lease_lost`, or `unwritten` |
+
+The outcomes mean the following. `retry` is an attempt that failed and put the job back in the queue, and `failed` is
+the failure the job ends with. `time_limit` is an attempt that reached its time limit, whether the job is tried again
+or not. `interrupted` is an attempt the handler gave back because the host was stopping. `lease_lost` is an attempt
+whose job another worker holds by then: this attempt wrote nothing. `unwritten` is an attempt whose result the store did not take;
+the job is left to its lease. `failed`, `retry` and `time_limit` set the span's status to `Error`.
+
+An error span names the exception type in an `exception` event and carries nothing else of the exception: its message is
+free text that a handler wrote, and a span is exported to places you do not control. The status description is the exception
+type, or the stable code of the failure when it has one (`order.not-found` from a handler that failed for good, or the code of the time limit).
+
+#### Reading the agent span
+
+**Important:** the agent span starts under the name of a model call and is renamed while the call runs. The agent framework builds
+it from the telemetry client of a model call: it starts as `chat <model>` with no tag, and the framework then sets its
+`DisplayName` to `invoke_agent <agent name>` and writes `gen_ai.operation.name` and the `gen_ai.agent.*` tags. An
+`Activity` keeps the name it was created with in `OperationName`, which cannot change.
+
+- A reader that takes the name from `DisplayName` and the tags when the span **stops** sees the agent span. Every
+  OpenTelemetry exporter does.
+- A reader that takes `OperationName`, or copies the span when it **starts**, sees a second span called `chat <model>` with
+  no agent tag and no `invoke_agent` span. That reader counts two `chat` spans for a run of one model call.
+
+If your own processor or exporter shows two `chat` spans for one model call, read `DisplayName` at the end of the span.
+To count model calls, count the spans whose `gen_ai.operation.name` tag is `chat`, not the spans whose name starts with
+`chat`. The stored run trace reads the span when it stops, so it shows the agent span under its name.
+
+With `Observability:Enabled` set to `false` a run has no `invoke_agent` span. It still has one `chat` span for each model call.
 
 ### Spans in the run trace
 
@@ -18441,6 +18839,72 @@ Filtering only the first two leaves the provider's text in the other three.
 ```
 
 This keeps the provider's text out of the log. It does not keep it out of the `chat` span status.
+
+## Provider error text in the run record
+
+A failed run records the status and the type of the failure, and not the provider's own words:
+
+```text
+The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400).
+```
+
+That is enough to tell a spent quota from a missing model, and it is not enough to tell why a provider refused a
+setting. The reason is in the log (see [Provider error text in logs](#provider-error-text-in-logs)), and a host that
+keeps no log, or filters it, has to guess. `RecordProviderErrorText` puts the provider's words in the run record.
+
+```json
+{
+  "Tracon": {
+    "Observability": {
+      "RecordProviderErrorText": true
+    }
+  }
+}
+```
+
+With it on, the error message of a run that a provider rejected ends with the provider's sentence:
+
+```text
+The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400). Provider said: "Thinking level minimal is not supported by this model."
+```
+
+The same text is `ProviderInvocationException.ProviderErrorText` for code that catches the failure. The exception's `Message` never
+carries it.
+
+What happens to the text before it is kept:
+
+- The key of the call is replaced with `[redacted]` first, and then the text is cut, so a cut cannot leave half a key.
+- The status line the SDK writes in front of the provider's sentence (`HTTP 400 (invalid_request_error: ...)`) is left out:
+  the status and the code are properties of the exception already.
+- Line breaks and other control characters become spaces, and at most 200 characters stay.
+- A message with nothing left, such as an answer with an empty body, adds no text.
+- The text is read only from a `4xx` answer of the provider. A refused connection, a name that did not resolve and a timeout
+  carry the HTTP client's own words, and those name the address of the call (`Connection refused (10.0.0.5:11434)`). A `5xx`
+  is written by a gateway or a proxy in front of the provider, and its body names what it could not reach
+  (`upstream connect error ... 10.0.0.7:8080`). None of these adds text.
+- A `401`, `403` or `407` adds no text either. The sentence that comes with a refused key can quote part of it (the OpenAI client
+  library writes the first eight and the last four characters), and the replacement of the key matches the whole value only; see
+  [what the replacement does not cover](#provider-error-text-in-logs). The setting is for the answer to a setting the provider
+  rejected: a `400`, a `404`, a `409`, a `422`, and also a `429`.
+- The run's error class and fingerprint of the built-in classifier are computed without the text, so the same fault with a
+  different request id in the provider's words is one cluster. A classifier you register reads the whole message (see
+  [Write your own error classifier](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).
+
+**The text goes everywhere the run record goes.** These show it: the run row, and so the runs API, the run page and the run
+comparison; the run's events (the `RunFailed` event carries the same message); the workflow event stream, which sends the run's
+events; the status of an MCP task when it is built from the run record (a poll that reaches another instance of the host; the instance that ran the call hands back the tool's own result, which names the sentence only); the `run.failed` webhook; an export of the run; the status description of
+the `tracon.run` span that your exporter receives; and the retention and erasure rules of a run record. The key of the call is
+the only value Tracon replaces. A provider that quotes part of the prompt, an internal address, a customer's text or a
+credential that is not the call's own puts it in the record. Turn the setting on for a provider whose messages you have read,
+and where the people and systems that read run records may read them. It is **off by default**.
+
+These never carry it, and say what they said before: the error message of the job that ran the failed call (a queued run is a
+job, and `jobs.error_message` is the job's), the error of a batch item (`job_items.error`), a webhook delivery's error, the error
+frame of an agent stream, the HTTP problem response, and the error of an MCP tool call that answers at once. A batch item and a
+job are records of the queue, not of the run, so they keep the sentence only even when the run they started has the text.
+
+Like every setting of Tracon, `RecordProviderErrorText` is read when the host starts, and a change needs a restart. The setting
+covers the model calls of every provider Tracon ships and the image calls of OpenAI, Azure OpenAI and Google.
 
 ## Add readiness and provider health
 
@@ -22714,8 +23178,8 @@ mistake of the resolver, and the limit is never cut or stretched to fit. The tim
 from the moment the connection opened.
 
 When the limit is reached the turn in progress is cut off (its `done` carries
-`"cancelled": true`), the server sends `ended` with `"reason": "duration"` and closes the
-socket normally, and the record's end reason is `DurationLimit`. **The client does not
+`"cancelled": true`), the server writes the record, sends `ended` with `"reason": "duration"`
+and closes the socket normally, and the record's end reason is `DurationLimit`. **The client does not
 reconnect:** the conversation is over. That is what tells this limit from the global one,
 whose close carries no `ended` frame.
 
@@ -22765,8 +23229,9 @@ tracon.AddAgent(new AgentDefinition
 });
 ```
 
-The server lets the answer finish, speaks it, sends `done`, then `ended` with
-`"reason": "agent"`, and closes the socket normally. The record's end reason is `Agent`.
+The server lets the answer finish, speaks it, sends `done`, writes the conversation's record,
+then sends `ended` with `"reason": "agent"` and closes the socket normally. The record's end
+reason is `Agent`.
 If the user interrupts the goodbye (`cancel`), or the turn fails, the request is dropped and
 the conversation goes on. An agent that does not list the tool can never end a conversation,
 and the tool ends nothing when an agent runs outside a voice conversation. Every close has
@@ -22824,6 +23289,20 @@ the end reason. What came before the close tells the client whether to come back
 | Any other failed `start` (no such agent, an unknown audio format, a second `start`) | `error` | `The conversation closed.` | `Client` |
 | A turn failed | `error`, then `done` | none: the conversation goes on | none |
 
+The record is written **before** the client is told. For the two ends that send `ended`, the
+order is `done`, the record, `ended`, the close: a client that has read `ended` and then reads
+the conversation's record from `IVoiceSessionStore` finds it, with no wait or retry in
+between. Every other end writes the record before the close frame, so the close is never read
+ahead of the record either. The promise holds when the write succeeded: a store that throws is
+logged, and `ended` and the close still go out, because a conversation that is over stays over
+whatever the store says.
+
+The write has no time limit of its own, so a store that is slow delays `ended` and the close by
+its own time, and one that never answers holds them for good. A client that closes the socket
+while the write is still running never receives `ended`: it reads its own close, and the record
+is written all the same. Treat the close as the end of a conversation and `ended` as the
+server's reason for it, not the other way round.
+
 The end reason is decided once, by the first thing that ended the conversation, and a client
 that drops the connection the moment it reads `ended` does not change it. `ServerShutdown` is
 written only when the host is stopping: a client that goes away while the host runs is
@@ -22833,6 +23312,69 @@ A close is a handshake: the server sends its close frame and waits for the clien
 browser answers by itself; another client must keep reading until the close arrives. The
 server waits five seconds, and then drops the connection, so a client that reads nothing
 cannot hold a tenant's connection slot.
+
+## Know when a conversation has ended
+
+Register an `IVoiceSessionObserver` to start work when a conversation is over: an evaluation of
+the transcript, a summary, a cost check. The server calls it once for each conversation, after
+the socket is closed and after the closing record is written, so the work starts from that call
+and not from a wait that follows the client's `ended` frame. The conversation Tracon runs and a
+[provider-hosted live session](/guides/live-voice/#know-when-a-session-has-ended) call the same
+observers; register as many as you need:
+
+```csharp
+using System.Threading.Channels;
+
+public sealed class EndedConversations : IVoiceSessionObserver
+{
+    private readonly Channel<VoiceSessionEnded> _queue = Channel.CreateUnbounded<VoiceSessionEnded>();
+
+    public ChannelReader<VoiceSessionEnded> Reader => _queue.Reader;
+
+    public ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
+    {
+        _queue.Writer.TryWrite(ended);
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+builder.Services.AddSingleton<EndedConversations>();
+builder.Services.AddSingleton<IVoiceSessionObserver>(provider => provider.GetRequiredService<EndedConversations>());
+```
+
+The call carries a `VoiceSessionEnded`. Its `Record` is the closing record (end reason, turns,
+cost, and the tenant it belongs to) and `RecordSaved` says whether the store took it. A store
+that threw does not hide the end: the observer is called all the same, with `RecordSaved` set to
+`false`, and `Record` holds what the store would have kept. A conversation whose record could
+not even be built (a speech provider whose name throws) is the one case that is not announced.
+
+These rules apply:
+
+- **Queue the work and return.** The call is awaited, and the tenant's connection slot stays
+  taken until it returns. Read the queue from a background service, as above, and do the work
+  there.
+- **Every observer is given ten seconds, together.** A call that is still running when they pass
+  is no longer awaited and its `CancellationToken` is cancelled. Tracon logs it and goes on. The
+  token is the observer's own: a client that dropped its connection does not cancel it. An
+  observer that blocks its thread before it returns anything is cut at the same budget, and the
+  observers after it still run.
+- **An observer changes nothing for the conversation.** One that throws or is late is logged by
+  name, and the other observers are called all the same. The client's close and the record are
+  never affected.
+- **One instance serves every conversation of every tenant at once.** Register it as a singleton
+  and keep it thread-safe. Read the tenant from `Record.TenantId`, not from an ambient value.
+- **Delivery is best-effort.** An observer is not called for a conversation that a killed process
+  never ended, and it is not called again after a failure. The record in the store is the durable
+  copy.
+
+When the host stops, its open conversations end with `ServerShutdown` and their observers are
+called before the stop finishes, within the same ten seconds. The host's own `ShutdownTimeout`
+(30 seconds by default) bounds all of it: a conversation waits up to five seconds for the client
+to answer the server's close, and then up to ten seconds for its observers. A `ShutdownTimeout`
+shorter than the sum cuts the handler off wherever it is, and an observer that was not yet
+called is not called. The records are written before either wait. Set `ShutdownTimeout` to at
+least fifteen seconds when you use observers.
 
 ## Read next
 
@@ -24144,6 +24686,27 @@ distinguishing). Return `RunErrorClass.Unknown` rather than guessing when
 nothing matches; a high `Unknown` share in `RunStatistics` is a signal that
 your taxonomy is incomplete, not a failure.
 
+### The text of a provider in the message
+
+With `Tracon:Observability:RecordProviderErrorText` on, the `Message` of a run that a provider rejected ends with the
+provider's own sentence: `... (HTTP 400). Provider said: "Thinking level minimal is not supported."`. The built-in
+classifier and `RunErrorFingerprint.Compute` read the message without that part, so the class and the cluster of a fault
+do not depend on what a provider happened to write. **Your classifier gets the whole message.** A rule that matches on words
+would match the provider's words too: a sentence that quotes "timeout" or "429" is not a timeout or a rate limit. Match on
+`runError.Type` (`upstream_error` for every rejected provider call), and when you need the Tracon sentence, cut the message
+at the text:
+
+```csharp
+static string SentenceOf(RunError runError)
+{
+    const string ProviderSaid = " Provider said: \"";
+
+    var cut = runError.Message.IndexOf(ProviderSaid, StringComparison.Ordinal);
+
+    return cut < 0 ? runError.Message : runError.Message[..cut];
+}
+```
+
 If your classifier throws, the run still reaches its terminal state: the
 class comes from the built-in classifier instead, and the failure is logged.
 
@@ -24301,7 +24864,8 @@ tracon.UseScheduling(options =>
 once: a thrown exception is retried up to the job's attempt limit
 (`JobRetryException.RetryAfter` controls the delay, from zero to a little over 68 years: the
 worker brings a negative delay to "at once" and a longer one to the maximum, and writes a
-warning to the log), and a worker that
+warning to the log; an exception that names no delay waits as
+[`Scheduling:RetryDelay`](#wait-before-the-next-attempt) says), and a worker that
 crashes, or whose lease lapses, lets another worker (or the same one, on its
 next poll) re-lease the job and call `ExecuteAsync` again from scratch.
 Neither path resets item progress. A store error after `ExecuteAsync` has
@@ -24456,6 +25020,69 @@ public interface IOrderLookup
 
 `JobRetryException` is the opposite request (try again, after a delay), and an ordinary exception stays
 what it was: retried until the attempt limit.
+
+## Wait before the next attempt
+
+When an attempt fails and the handler said nothing about timing, what happens next depends on one
+setting:
+
+| `Scheduling:RetryDelay` | The next attempt |
+|---|---|
+| Not set (the default) | The job is leased again at the worker's next poll, `PollInterval` later (ten seconds by default). There is no wait |
+| Set, for example `00:00:30` | The job cannot be leased until `RetryDelay` times `2^(n-1)` has passed after failed attempt `n`, at most `Scheduling:MaxRetryDelay` (5 minutes by default): 30 seconds, 60, 120 and so on. It is leased at the first poll after that time, so the real wait is the time plus up to one `PollInterval`. There is no jitter |
+
+The time is a floor. With the default poll of ten seconds, a `RetryDelay` of 2 seconds retries about ten seconds after the failure, not two: no poll falls in between. Keep `RetryDelay` well above `PollInterval`, or lower `PollInterval`. The same floor applies to a delay your handler asks for with `RetryAfter`.
+
+A failure that lasts a minute, such as a database restart, spends every attempt of a job within
+seconds when there is no wait. Set `RetryDelay` for the whole host, or throw `JobRetryException` where you
+know how long to wait. The delay your handler asks for always wins over the setting, and a delay of zero
+is a delay too:
+
+```csharp
+public sealed class ReportJobHandler(IReportClient reports) : IJobHandler
+{
+    public async ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await reports.SendAsync(context.Job.TargetName, cancellationToken);
+        }
+        catch (TimeoutException) when (context.Job.Attempt >= context.MaxAttempts)
+        {
+            // No attempt is left after this one: tell the owner before the job fails.
+            await reports.AlertAsync(context.Job.TargetName, cancellationToken);
+
+            throw;
+        }
+        catch (TimeoutException exception)
+        {
+            throw new JobRetryException("The report service is unavailable.", exception) { RetryAfter = TimeSpan.FromMinutes(1) };
+        }
+    }
+}
+
+// Your own service.
+public interface IReportClient
+{
+    ValueTask SendAsync(string reportName, CancellationToken cancellationToken);
+
+    ValueTask AlertAsync(string reportName, CancellationToken cancellationToken);
+}
+```
+
+- **Read the attempt limit from `JobContext.MaxAttempts`.** `JobRecord.MaxAttempts` is `null` for a job
+  nobody gave a limit: one a schedule queues, one queued over HTTP without `maxAttempts`, one written
+  straight to the store. `JobContext.MaxAttempts` is the limit the worker applies to this job, the job's own
+  or `Scheduling:MaxAttempts`, so `context.Job.Attempt >= context.MaxAttempts` is true on the last attempt. Do
+  not copy the default of `3` into your handler: it moves with the setting.
+- **A `JobContext` you build in a unit test must set `MaxAttempts`.** The property is `required`, so a test
+  that does not choose a limit does not compile.
+- **A job whose lease ran out does not wait.** A worker that died leaves its job to the lease, and the job
+  is leased again once the lease has lapsed; that lease counts as an attempt.
+- **The last attempt is not released.** A job that reached its limit becomes `Failed`, so no wait is written.
+- **`RetryDelay` must be greater than zero, and `MaxRetryDelay` at least as long.** A `RetryDelay` above 5
+  minutes needs a `MaxRetryDelay` of its own. Either mistake stops the host at startup and names the
+  setting.
 
 ## Keep one tenant from taking every slot
 
@@ -25345,8 +25972,9 @@ Two more rules carry the
   skipped. With no ceiling (`null` or an empty list) the oldest ready job is leased whichever
   tenant owns it. The count may be read without a lock. Refuse with `ArgumentException`, and
   lease nothing, a ceiling that is `null`, names no key, names a blank key or allows fewer than
-  one job, and a request in which two ceilings name the same key; a key a ceiling names twice
-  counts once.
+  one job, and a request in which two ceilings name the same key, compared without regard to
+  letter case (a SQL database may do the same); a key a ceiling names twice, in any letter
+  case, counts once.
 - **Lease durations have one range, and a store refuses what is outside it.**
   `ISingletonLeaseStore.TryAcquireAsync` and `RenewAsync` (`duration`), `IJobStore.LeaseAsync`
   (`JobLeaseRequest.LeaseDuration`) and `RenewLeaseAsync` (`leaseDuration`) and
@@ -25839,10 +26467,57 @@ tracon.AddScopedTool(
 ```
 
 `AIFunctionArguments.Services` is real inside a tool registered this way — the empty
-provider MAF otherwise supplies is only ever seen by a plain `AddTool`/`AddToolsFrom`
-registration. Two concurrent calls to the same scoped tool never share a scope. An
-instance method marked `[TraconTool]` still cannot be a tool (the source generator
-rejects it at scan time) — the rejection message points here.
+provider MAF otherwise supplies is only ever seen by a plain `AddTool` registration. Two
+concurrent calls to the same scoped tool never share a scope.
+
+### Instance methods
+
+A `[TraconTool]` method may be an instance method. Its class takes the dependency in
+its constructor, and every call gets a new one, built inside the scope of that call:
+
+```csharp
+using System.ComponentModel;
+
+internal interface IOrderStatusReader
+{
+    Task<string> GetStatusAsync(string orderId, CancellationToken cancellationToken);
+}
+
+internal sealed class OrderLookupTools(IOrderStatusReader statuses)
+{
+    [TraconTool("find_order_status", "Returns the shipping status of an order.")]
+    public Task<string> FindOrderStatusAsync(
+        [Description("The order number.")] string orderId,
+        CancellationToken cancellationToken)
+        => statuses.GetStatusAsync(orderId, cancellationToken);
+}
+```
+
+`AddGeneratedTools()` registers it through the same scope as `AddScopedTool`, with the
+same approval, permission, timeout and output settings on the attribute. The object the
+method is called on comes from the scope in one of two ways:
+
+- the container holds the class (`services.AddScoped<OrderLookupTools>()`): the call uses
+  that object, and the scope releases it when the call ends;
+- the container does not: the generated code builds one with the class's single public
+  constructor, taking each parameter from the scope, and releases it after the call when
+  the class implements `IDisposable` or `IAsyncDisposable`. A constructor parameter with
+  a default value is optional; the call supplies the default when the container holds
+  nothing of that type.
+
+Register the class yourself when its constructor needs something the container cannot
+supply, or when you want to choose its lifetime. Register it as scoped or transient, not
+as a singleton: a singleton would keep the scoped dependencies of the first call.
+
+The class must be concrete and non-generic, with exactly one public constructor and no `required` member that constructor leaves unset;
+[TRC0007](/guides/build-diagnostics/#the-class-of-an-instance-tool-method-cannot-be-built-trc0007)
+reports one that is not when you build. A static method needs none of this: it has no
+object to build, and a class may mix static and instance tool methods. An instance method whose body reads no instance state is flagged by the `CA1822` analyzer in a strict build; make such a method `static`. Authorization,
+argument validation and the approval wait sit outside the scope, so a call a caller may
+not make, or a person has not approved, builds no object.
+
+`AddToolsFrom<T>()` applies the same rule through reflection, and throws at startup, not
+on the first call, for a class that cannot be built this way.
 
 ## Argument validation
 
@@ -26474,7 +27149,9 @@ or AOT warning and runs. The following do not:
 
 In `Tracon.Core` the only reflection is in `AddTool(Delegate)` and
 `AddToolsFrom<T>()`, both annotated so the warning reaches you. `AddGeneratedTools()`
-is the recommended path — filled in at compile time, no reflection at all.
+is the recommended path — filled in at compile time, no reflection at all, for an
+instance method (the class is built by a `new` expression the generator writes) as much
+as for a static one.
 
 ## Pre-release dependencies
 
@@ -27764,6 +28441,7 @@ on the model binding, not a global setting. See
 | `Observability:AlwaysPersistFailures` | `true` |
 | `Observability:MaxSpansPerRun` | `200` |
 | `Observability:RecordSensitiveData` | `false` |
+| `Observability:RecordProviderErrorText` | `false` |
 | `Observability:IncludeAgentVersionTag` | `true` |
 | `Observability:IncludeTenantTag` | `false` |
 | `Observability:EnableQuotaUsageGauge` | `false` |
@@ -27781,6 +28459,14 @@ write the spans record. While it is `false` the store drops every content key fr
 every span: message, prompt and completion text, system instructions, tool arguments
 and results, and workflow executor input and output. Token counts stay. See
 [content and the two switches](/guides/observability/#content-and-the-two-switches).
+
+`RecordProviderErrorText` appends what a model provider said when it rejected a call, cut to 200 characters with the
+call's key replaced, to the error message of the failed run, and fills `ProviderInvocationException.ProviderErrorText`. Off, the message
+carries the status and not the reason. The text goes everywhere the run record goes (the runs API, the run page, run events, the
+workflow event stream, the status of an MCP task built from the run record, the `run.failed` webhook, exports and the run span's status), and only the
+call's key is replaced, so it is off by default. A job's error, a batch item's error and a failure that got no answer, a `5xx`, a `401`,
+`403` or `407` carry none: only a `4xx` answer adds text. See
+[Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record).
 
 `IncludeTenantTag` adds `tracon.tenant.id` to eight metrics (run, cost, judge,
 response cache, audit failures, recording failures and jobs). It is off by default,
@@ -28022,6 +28708,8 @@ in code and this key in configuration for the same provider.
 | `Scheduling:PollInterval` | 10 seconds |
 | `Scheduling:LeaseDuration` | 5 minutes |
 | `Scheduling:MaxAttempts` | `3` |
+| `Scheduling:RetryDelay` | `null`; no wait. Otherwise how long a job cannot be leased after a failed attempt that asked for no delay, doubling with each failure up to `Scheduling:MaxRetryDelay`; a delay a handler asks for with `JobRetryException.RetryAfter` wins. It is a floor: the job is leased at the first `PollInterval` poll after it, so keep it well above the poll interval. Greater than zero when set |
+| `Scheduling:MaxRetryDelay` | 5 minutes; the longest wait `Scheduling:RetryDelay` grows to. At least `RetryDelay` when both are set, so a `RetryDelay` above 5 minutes needs its own value here |
 | `Scheduling:MaxDurationByHandlerKey` | empty; each attempt's time limit per handler key, 1 ms to about 49.7 days. A job's own `maxDuration` wins; a key not listed has no limit. A value out of range fails at startup |
 | `Scheduling:MaxItemsPerJob` | `1000` |
 | `Scheduling:Lanes` | `null`; leases from every lane |
@@ -34882,6 +35570,26 @@ counters are reporting, not prevention: they tell you evidence is missing, they 
 keep it.
 :::
 
+:::caution[A provider's words in a run's error message go wherever the run record goes]
+By default a failed run records the status of a provider's rejection and never what the provider said, because that text
+can quote the request, an internal address or part of a credential, and a run record is kept, served and exported.
+`Tracon:Observability:RecordProviderErrorText` is the one exception, and it is off by default. With it on, the run's error
+message ends with the provider's sentence, cut to 200 characters on one line, and the call's own key is replaced in it.
+That is the whole filter: a provider that quotes part of the prompt, an address, a customer's text or a key that is not the
+call's own puts it in the record. Only a `4xx` answer adds text. A failure that got no answer (a refused connection, a timeout)
+and a `5xx` (a gateway's or a proxy's body names what it could not reach) add none, because they name an address; a `401`,
+`403` or `407` adds none, because it can quote part of a key that the replacement does not cover.
+
+The text reaches the run row and so the runs API and the run page, the run's events, the workflow event stream, the status of an
+MCP task that is built from the run record, the `run.failed` webhook, an export of the run and the status description of the run span your exporter receives,
+and it lives as long as the run record. Someone who can read run records can then read it. The error message of a job, the
+error of a batch item, a webhook delivery's error, the error frame of an agent stream and the HTTP problem response do not
+carry it. The `chat` span of the failed call already holds the provider's whole message, with the key replaced, whatever this
+setting says (see [Provider error text in logs](/guides/observability/#provider-error-text-in-logs)), so an exporter sees that
+text either way. Turn the setting on for a provider whose messages you have read; see
+[Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record).
+:::
+
 :::caution[An OAuth token in a shared cache is as safe as the key that protects it]
 With `Tracon:Mcp:OAuthTokenStore` set to `DistributedCache`, an MCP server's access token, refresh token and
 client secret are in your `IDistributedCache` for as long as the entry lives. They are encrypted with the content
@@ -35522,7 +36230,7 @@ using `InputSampleRate` (16 kHz by default). Say the real rate in the server's s
 | `done` | `cancelled`, `turn`, `attachmentId` | The turn ended: answered, interrupted (`cancelled`) or failed. `turn` is the number of turns the user has completed; `attachmentId` is present only when the host stores audio |
 | `idle` | none | A `commit` closed no turn: it came before any audio, or the audio held nothing usable. The conversation is listening again. It is neither an error nor a `done` |
 | `error` | `message` | Something went wrong. A failed `start` (no such agent, an unknown audio format, a run the caller may not start, a refused resolver) ends the conversation. A failed turn ends the turn and a `done` follows; so does a turn the caller may not run, which is not counted, and nothing of it is transcribed. A frame the server does not understand (not JSON, or an unknown `type`) answers `error` and changes nothing: the conversation goes on and no `done` follows |
-| `ended` | `reason` | The server ends the conversation and closes the socket right after. `reason` is `agent` when the agent called `end_conversation`, and `duration` when the time limit the host set for this connection was reached (the turn in progress was cut off first, so its `done` comes before this frame). Treat a `reason` you do not know the same way, as the server's decision to stop. Do not reconnect on your own. An answer the user cut off or that failed never sends it |
+| `ended` | `reason` | The server ends the conversation and closes the socket right after. `reason` is `agent` when the agent called `end_conversation`, and `duration` when the time limit the host set for this connection was reached (the turn in progress was cut off first, so its `done` comes before this frame). The conversation's record is already in `IVoiceSessionStore` when this frame is sent (when the store accepted it), so a client that reads the record after `ended` finds it. The write has no time limit of its own: a slow store delays this frame, and a client that closes first never receives it. Treat a `reason` you do not know the same way, as the server's decision to stop. Do not reconnect on your own. An answer the user cut off or that failed never sends it |
 
 Two rules keep a client from hanging. Every `commit` the server accepts ends in a `done` or an
 `idle`, never in silence: a client that put itself in a "thinking" state when it committed
@@ -35539,7 +36247,9 @@ opening prompt sends `runStarted` before them. Their `done` carries `turn: 0`. W
 assistant opens, audio is ignored and a `commit` is not answered; `cancel` cuts the opening.
 
 An agent that lists `end_conversation` can end the conversation: the server finishes the
-answer, sends `done`, then `ended`, and closes the socket.
+answer, sends `done`, writes the conversation's record, then sends `ended`, and closes the
+socket. The server tells the host's `IVoiceSessionObserver` implementations after that close
+([how](/guides/voice-conversation-lifecycle/#know-when-a-conversation-has-ended)).
 
 ## Close and limits
 
