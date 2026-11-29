@@ -317,6 +317,7 @@ public sealed class ServiceRegistrationSnapshotTests
         "Tracon.RetentionJobHandler | Scoped | Factory",
         "Tracon.JobHandlerRegistration | Singleton | Instance:Tracon.JobHandlerRegistration",
         "Tracon.IRetentionTenantSource | Singleton | Factory",
+        "Tracon.ITenantDirectory | Singleton | Factory",
         "Tracon.RetentionFanOutJobHandler | Scoped | Factory",
         "Tracon.JobHandlerRegistration | Singleton | Instance:Tracon.JobHandlerRegistration",
         "Tracon.IRetentionPreviewService | Singleton | Factory",

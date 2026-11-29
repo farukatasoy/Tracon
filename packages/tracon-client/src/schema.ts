@@ -2437,9 +2437,29 @@ export interface paths {
         };
         /**
          * Returns the current request's tenant.
-         * @description The tenant is resolved from the request. In a single-tenant setup, it always returns the default tenant. This endpoint is in the protected group; /api/meta does not carry tenant information.
+         * @description The tenant is resolved from the request. In a single-tenant setup, it always returns the default tenant. This endpoint is in the protected group; /api/meta does not carry tenant information. 'ownTenantId' is the caller's own tenant and differs from 'tenantId' only while the request targets another tenant with the X-Tracon-Target-Tenant header. 'canSwitchTenant' says whether this caller may do so; 'crossTenantAccess' is the mode in effect for it (Off when it may not).
          */
         get: operations["TraconCurrentTenant"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tenants/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the tenants a platform operator can target.
+         * @description Reads ITenantDirectory: by default the registered tenants with their display names joined with the tenants the retention source names. Identifiers are canonical, unique and sorted; with an allow list set only allowed tenants are listed. Answers 403 while cross-tenant access is off, in a single-tenant installation, or to a caller without platform authority. A failing directory answers 500 without its message.
+         */
+        get: operations["TraconTenantDirectory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4211,10 +4231,21 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /**
+         * @description Says whether a caller with platform authority may point the management API at a tenant other than its own.
+         * @enum {unknown}
+         */
+        CrossTenantAccessMode: "Off" | "ReadOnly" | "ReadWrite";
         /** @description Tenant of the current request. */
         CurrentTenantResponse: {
-            /** @description Tenant identifier. */
+            /** @description Tenant identifier: the tenant this request acts on. While a platform operator targets another tenant this is the target. */
             tenantId: string;
+            /** @description The caller's own tenant. Differs from tenantId only while the request targets another tenant. */
+            ownTenantId: string;
+            /** @description Whether this caller may target another tenant with the X-Tracon-Target-Tenant header: cross-tenant access is on, tenants are separated and the caller has platform authority. */
+            canSwitchTenant: boolean;
+            /** @description The cross-tenant access mode in effect for this caller: the installation's mode when canSwitchTenant is true, Off otherwise. */
+            crossTenantAccess: components["schemas"]["CrossTenantAccessMode"];
         };
         /** @description The outcome of a data subject erasure request. */
         DataSubjectErasureResult: {
@@ -7882,6 +7913,13 @@ export interface components {
              */
             createdAt?: string;
         };
+        /** @description A tenant that ITenantDirectory lists for the platform operators of the installation. */
+        TenantDirectoryEntry: {
+            /** @description The tenant identifier, the same value the tenant context returns for the tenant. */
+            tenantId: string;
+            /** @description The name shown in the user interface, or `null` when none is known. */
+            displayName?: null | string;
+        };
         /** @description The request body for creating or replacing a tenant's egress policy. */
         TenantEgressPolicyRequest: {
             /** @description Gets the closed set of allowed provider names. An empty list allows no provider. */
@@ -9602,6 +9640,7 @@ export type ConfigurationDiagnostic = components['schemas']['ConfigurationDiagno
 export type ContextWindowEstimate = components['schemas']['ContextWindowEstimate'];
 export type ConversationMemorySearch = components['schemas']['ConversationMemorySearch'];
 export type ConversationResource = components['schemas']['ConversationResource'];
+export type CrossTenantAccessMode = components['schemas']['CrossTenantAccessMode'];
 export type CurrentTenantResponse = components['schemas']['CurrentTenantResponse'];
 export type DataSubjectErasureResult = components['schemas']['DataSubjectErasureResult'];
 export type DefinitionBundle = components['schemas']['DefinitionBundle'];
@@ -9763,6 +9802,7 @@ export type Stream = components['schemas']['Stream'];
 export type SubAgentCallMode = components['schemas']['SubAgentCallMode'];
 export type SubAgentSettings = components['schemas']['SubAgentSettings'];
 export type TenantDescriptor = components['schemas']['TenantDescriptor'];
+export type TenantDirectoryEntry = components['schemas']['TenantDirectoryEntry'];
 export type TenantEgressPolicyRequest = components['schemas']['TenantEgressPolicyRequest'];
 export type TenantEgressPolicyResponse = components['schemas']['TenantEgressPolicyResponse'];
 export type TenantProviderBindingRequest = components['schemas']['TenantProviderBindingRequest'];
@@ -14662,6 +14702,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurrentTenantResponse"];
+                };
+            };
+        };
+    };
+    TraconTenantDirectory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantDirectoryEntry"][];
                 };
             };
         };

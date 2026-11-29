@@ -10,6 +10,7 @@ import { visibleNavigation, type NavGroup } from './navigation';
 import { LanguageIcon, MoonIcon, SearchIcon, SunIcon, TraconMark } from './icons';
 import type { TraconMetaResponse as Meta } from '@tracon/client';
 import { Tooltip } from './tooltip';
+import { ActiveTenantBanner, TenantSwitcher } from './tenant-switcher';
 
 /**
  * Global key bindings.
@@ -113,6 +114,8 @@ export function Layout({ meta, children }: { meta: Meta; children: ReactNode }):
             ))}
           </nav>
         )}
+
+        <ActiveTenantBanner />
 
         <main id="tracon-main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-3 py-5 md:px-6">
           {children}
@@ -289,6 +292,7 @@ function TopBar({
           <span className="rounded-sm border border-line px-1 font-mono text-2xs">⌘K</span>
         </button>
 
+        <TenantSwitcher />
         <span className="hidden font-mono text-2xs text-subtle sm:inline">v{meta.version}</span>
         <LanguageToggle />
         <ThemeToggle />

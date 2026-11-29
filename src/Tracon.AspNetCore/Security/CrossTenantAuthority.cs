@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 
 namespace Tracon;
 
@@ -29,9 +28,9 @@ namespace Tracon;
 /// <item><description>The static <see cref="TraconEndpointOptions.AuthToken"/> identifies the installation: it has it.</description></item>
 /// <item><description>
 /// A claims principal needs the <see cref="TraconPolicies.PlatformAdmin"/> policy
-/// while multi-tenancy is on; a policy that is not registered DENIES. With
-/// multi-tenancy off a claim resolves no tenant, so there is no "other tenant"
-/// for it to reach.
+/// while tenants are separated (<c>UseTenancy</c>, or an application's own
+/// <see cref="ITenantContext"/>); a policy that is not registered DENIES. In a
+/// single-tenant installation there is no "other tenant" for it to reach.
 /// </description></item>
 /// <item><description>
 /// An anonymous caller is the zero-configuration local operator: with no
@@ -56,8 +55,13 @@ internal static class CrossTenantAuthority
 
         var services = httpContext.RequestServices;
 
+        // The caller's OWN tenant. While a request targets another tenant, the tenant context answers the target, and
+        // reading it here would let the visit make the caller look like a member of the tenant it visits.
+        var ownTenantId = TargetTenantRequestContext.GetOwnTenant(httpContext)
+            ?? services.GetRequiredService<ITenantContext>().TenantId;
+
         if (targetTenantId is not null
-            && string.Equals(services.GetRequiredService<ITenantContext>().TenantId, targetTenantId, StringComparison.Ordinal))
+            && string.Equals(ownTenantId, targetTenantId, StringComparison.Ordinal))
         {
             return null;
         }
@@ -81,7 +85,10 @@ internal static class CrossTenantAuthority
             return null;
         }
 
-        if (services.GetService<IOptions<TraconTenancyOptions>>()?.Value.Enabled != true)
+        // Whether tenants are separated, not whether UseTenancy switched them on: an application that binds its own
+        // tenant context (and never calls UseTenancy) separates tenants too, and its claims-based Admin of one tenant
+        // must not reach another without the platform policy.
+        if (!TenantSeparation.IsSeparated(services))
         {
             return null;
         }

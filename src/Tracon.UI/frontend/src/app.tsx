@@ -1,6 +1,8 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { AccessGate } from './components/access-gate';
 import { Layout } from './components/layout';
+import { effectiveMeta, useReadOnlyTarget } from './components/tenant-switcher';
+import { useTargetTenant } from './lib/tenant';
 import { Empty, LinkButton, Panel } from './components/ui';
 import { useT } from './lib/i18n';
 import { useRoute, type RouteDefinition } from './lib/router';
@@ -42,7 +44,7 @@ import type { TraconMetaResponse as Meta } from '@tracon/client';
  * Order matters: a literal segment must come before the dynamic pattern that
  * would also match it, so `agents/new` is registered above `agents/:name`.
  */
-export const routes = (meta: Meta): RouteDefinition[] => [
+export const routes = (meta: Meta, readingMeta: Meta = meta): RouteDefinition[] => [
   { pattern: '', render: () => <DashboardScreen meta={meta} /> },
   { pattern: 'dashboard', render: () => <DashboardScreen meta={meta} /> },
   { pattern: 'agents', render: () => <AgentsScreen meta={meta} /> },
@@ -101,7 +103,8 @@ export const routes = (meta: Meta): RouteDefinition[] => [
     render: (params) => <TriggerEditorScreen name={params['name'] ?? ''} meta={meta} />,
   },
   { pattern: 'approvals', render: () => <ApprovalsScreen meta={meta} /> },
-  { pattern: 'audit', render: () => <AuditScreen meta={meta} /> },
+  // The audit trail is only read, so a read-only view of another tenant keeps the operator's roles for it.
+  { pattern: 'audit', render: () => <AuditScreen meta={readingMeta} /> },
   { pattern: 'diagnostics', render: () => <DiagnosticsScreen meta={meta} /> },
   { pattern: 'settings', render: () => <SettingsScreen meta={meta} /> },
 ];
@@ -112,10 +115,17 @@ export function App(): ReactNode {
 
 function Shell({ meta }: { meta: Meta }): ReactNode {
   const t = useT();
-  const screen = useRoute(routes(meta));
+  const target = useTargetTenant();
+
+  // Another tenant shown read-only: the screens hide what would write. The navigation keeps the operator's roles,
+  // because every screen it leads to can still be read.
+  const screen = useRoute(routes(effectiveMeta(meta, useReadOnlyTarget()), meta));
 
   return (
     <Layout meta={meta}>
+      {/* Keyed by the tenant: a screen's own state (an open stream, a selected row) belongs to the tenant it was
+          opened in and must not carry over. */}
+      <Fragment key={target ?? ''}>
       {screen ?? (
         <Panel>
           {/* The one screen whose primary action is not "create" but "get back
@@ -132,6 +142,7 @@ function Shell({ meta }: { meta: Meta }): ReactNode {
           </Empty>
         </Panel>
       )}
+      </Fragment>
     </Layout>
   );
 }

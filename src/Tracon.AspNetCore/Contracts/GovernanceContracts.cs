@@ -6,8 +6,17 @@ namespace Tracon;
 [Description("Tenant of the current request.")]
 internal sealed record CurrentTenantResponse
 {
-    [Description("Tenant identifier.")]
+    [Description("Tenant identifier: the tenant this request acts on. While a platform operator targets another tenant this is the target.")]
     public required string TenantId { get; init; }
+
+    [Description("The caller's own tenant. Differs from tenantId only while the request targets another tenant.")]
+    public required string OwnTenantId { get; init; }
+
+    [Description("Whether this caller may target another tenant with the X-Tracon-Target-Tenant header: cross-tenant access is on, tenants are separated and the caller has platform authority.")]
+    public required bool CanSwitchTenant { get; init; }
+
+    [Description("The cross-tenant access mode in effect for this caller: the installation's mode when canSwitchTenant is true, Off otherwise.")]
+    public required CrossTenantAccessMode CrossTenantAccess { get; init; }
 }
 
 [Description("Request to create/update a tenant record.")]

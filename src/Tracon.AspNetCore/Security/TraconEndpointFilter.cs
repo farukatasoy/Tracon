@@ -48,6 +48,8 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
     private readonly string? _staticAuthToken;
     private readonly bool _authorizationPolicyConfigured;
     private readonly bool _rolePoliciesRegistered;
+    private readonly bool _allowTargetTenant;
+    private readonly CrossTenantAccessMode _crossTenantAccess;
 
     /// <summary>Creates a filter from the settings.</summary>
     /// <param name="options">The access settings.</param>
@@ -74,12 +76,19 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
     /// all three are registered, the anonymous guard lets an authenticated remote request through (it has been through the
     /// policy of its route); it does not treat the registration as a general policy.
     /// </param>
+    /// <param name="allowTargetTenant">
+    /// Whether the group may act on another tenant named in <see cref="TraconEndpointOptions.TargetTenantHeaderName"/>.
+    /// Only the management API passes <see langword="true"/>, and even there an OpenAI-compatible route refuses the
+    /// header. Every other group refuses a header that names another tenant with <c>403</c>: ignoring it would run the
+    /// request in a tenant the client did not ask for.
+    /// </param>
     /// <exception cref="ArgumentNullException">When <paramref name="options"/> is <see langword="null"/>.</exception>
     public TraconEndpointFilter(
         TraconEndpointOptions options,
         bool requireBearerToken = true,
         bool requireLoopback = true,
-        TraconRolePolicies? rolePolicies = null)
+        TraconRolePolicies? rolePolicies = null,
+        bool allowTargetTenant = false)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -93,6 +102,8 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
         _staticAuthToken = options.AuthToken;
         _authorizationPolicyConfigured = options.AuthorizationPolicy is { Length: > 0 };
         _rolePoliciesRegistered = rolePolicies is { AllRegistered: true };
+        _allowTargetTenant = allowTargetTenant;
+        _crossTenantAccess = options.CrossTenantAccess;
     }
 
     /// <inheritdoc />
@@ -320,7 +331,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
         => httpContext.User.Identity?.IsAuthenticated == true
            && (candidate is null || !ApiKeyGenerator.HasKeyShape(candidate));
 
-    private static ValueTask<object?> Proceed(
+    private async ValueTask<object?> Proceed(
         HttpContext httpContext,
         EndpointFilterDelegate next,
         EndpointFilterInvocationContext context)
@@ -340,8 +351,145 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
                 ? ApiKeyActor(apiKey)
                 : httpContext.User;
 
-        return next(context);
+        var target = await ResolveTargetTenantAsync(httpContext).ConfigureAwait(false);
+
+        if (target.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (target.TenantId is not { } targetTenantId)
+        {
+            return await next(context).ConfigureAwait(false);
+        }
+
+        // 🚨 Opened HERE, in the body that awaits the endpoint, so the value flows into it; and opened again around the
+        // result (TenantScopedResult), because a streamed answer is written after this method has returned.
+        using (AmbientTenantScope.Begin(targetTenantId))
+        {
+            // A tenant context the application wrote itself may not read the ambient scope. The request would then run
+            // in the caller's own tenant while the caller believes it is in another one; a change made in ReadWrite
+            // would land in the wrong tenant. Refuse instead.
+            if (!string.Equals(
+                    httpContext.RequestServices.GetRequiredService<ITenantContext>().TenantId,
+                    targetTenantId,
+                    StringComparison.Ordinal))
+            {
+                return TargetTenantRefused(
+                    "Cross-tenant access unavailable",
+                    "The registered ITenantContext does not return AmbientTenantScope.Current while it is set, so " +
+                    "this request cannot act on another tenant. Make the tenant context return the ambient tenant first.");
+            }
+
+            var result = await next(context).ConfigureAwait(false);
+
+            return result is IResult inner ? new TenantScopedResult(inner, targetTenantId) : result;
+        }
     }
+
+    /// <summary>
+    /// Judges the <see cref="TraconEndpointOptions.TargetTenantHeaderName"/> header of a request whose caller is known.
+    /// </summary>
+    /// <param name="httpContext">The request.</param>
+    /// <returns>
+    /// No tenant and no refusal when the request acts on the caller's own tenant; the canonical target tenant when it
+    /// may act on another one; a refusal otherwise.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The order is fixed: the surface first (only the management API honours the header), then the format
+    /// (<c>400</c>), then the caller's own tenant (no switch at all), then the mode and the separation of tenants, the
+    /// allow list, the platform authority, and last the read-only rule. Every refusal is a <c>403</c> except the
+    /// format.
+    /// </para>
+    /// <para>
+    /// The value is never repeated in an answer or a log line: it is the client's text.
+    /// </para>
+    /// </remarks>
+    private async ValueTask<TargetTenantDecision> ResolveTargetTenantAsync(HttpContext httpContext)
+    {
+        var values = httpContext.Request.Headers[TraconEndpointOptions.TargetTenantHeaderName];
+
+        // No header, or one empty header, names no tenant: the same rule the tenant resolution header follows.
+        if (values.Count == 0 || (values.Count == 1 && string.IsNullOrEmpty(values[0])))
+        {
+            return default;
+        }
+
+        var services = httpContext.RequestServices;
+        var ownTenantId = services.GetRequiredService<ITenantContext>().TenantId;
+        var single = values.Count == 1 && HttpTenantContext.IsValidTenantId(values[0])
+            ? AmbientTenantScope.Normalize(values[0]!)
+            : null;
+
+        if (!_allowTargetTenant || OpenAIRefusalShape.Applies(httpContext))
+        {
+            return string.Equals(single, ownTenantId, StringComparison.Ordinal)
+                ? default
+                : new TargetTenantDecision(null, TargetTenantRefused(
+                    "Cross-tenant access not available here",
+                    $"The '{TraconEndpointOptions.TargetTenantHeaderName}' header is honoured only on the management API. " +
+                    "This surface runs in the caller's own tenant; remove the header."));
+        }
+
+        if (single is null)
+        {
+            return new TargetTenantDecision(null, TypedResults.Problem(
+                title: "Target tenant header malformed",
+                detail: $"The '{TraconEndpointOptions.TargetTenantHeaderName}' header must be sent once, with one tenant " +
+                        "id that matches ^[a-zA-Z0-9_.-]+$ and has at most 64 characters.",
+                statusCode: StatusCodes.Status400BadRequest));
+        }
+
+        if (string.Equals(single, ownTenantId, StringComparison.Ordinal))
+        {
+            return default;
+        }
+
+        if (_crossTenantAccess == CrossTenantAccessMode.Off || !TenantSeparation.IsSeparated(services))
+        {
+            return new TargetTenantDecision(null, TargetTenantRefused(
+                "Cross-tenant access disabled",
+                _crossTenantAccess == CrossTenantAccessMode.Off
+                    ? "Acting on another tenant is switched off for this installation (CrossTenantAccess is Off)."
+                    : "This installation does not separate tenants, so there is no other tenant to act on."));
+        }
+
+        var tenancyOptions = services.GetService<IOptions<TraconTenancyOptions>>()?.Value;
+
+        if (tenancyOptions is { AllowedTenants.Count: > 0 } && !HttpTenantContext.IsAllowed(single, tenancyOptions))
+        {
+            return new TargetTenantDecision(null, TargetTenantRefused(
+                "Tenant rejected",
+                "The target tenant is not on the allow list."));
+        }
+
+        if (await CrossTenantAuthority.CheckAsync(httpContext, single).ConfigureAwait(false) is { } denied)
+        {
+            return new TargetTenantDecision(null, denied);
+        }
+
+        if (_crossTenantAccess == CrossTenantAccessMode.ReadOnly
+            && !HttpMethods.IsGet(httpContext.Request.Method)
+            && !HttpMethods.IsHead(httpContext.Request.Method))
+        {
+            return new TargetTenantDecision(null, TargetTenantRefused(
+                "Cross-tenant access is read-only",
+                "This installation admits only GET and HEAD requests on another tenant (CrossTenantAccess is ReadOnly)."));
+        }
+
+        TargetTenantRequestContext.Set(httpContext, ownTenantId, single);
+
+        return new TargetTenantDecision(single, null);
+    }
+
+    private static ProblemHttpResult TargetTenantRefused(string title, string detail)
+        => TypedResults.Problem(title: title, detail: detail, statusCode: StatusCodes.Status403Forbidden);
+
+    /// <summary>The outcome of <see cref="ResolveTargetTenantAsync"/>.</summary>
+    /// <param name="TenantId">The canonical target tenant, or <see langword="null"/> for the caller's own.</param>
+    /// <param name="Refusal">The refusal, or <see langword="null"/>.</param>
+    private readonly record struct TargetTenantDecision(string? TenantId, ProblemHttpResult? Refusal);
 
     /// <summary>Builds the audit actor that stands for an API key.</summary>
     /// <remarks>

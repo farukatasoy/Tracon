@@ -188,7 +188,9 @@ public static class TraconEndpointRouteBuilderExtensions
         // (UseProblemDetailsOnDenial); the mark keeps that to Tracon's own endpoints.
         group.WithMetadata(ProblemDetailsOnDenialMarker.Instance);
         group.WithMetadata(new JsonBodyLimitMetadata(options.MaxJsonBodyBytes, normalizedPrefix + "/v1/"));
-        group.AddEndpointFilter(new TraconEndpointFilter(options, rolePolicies: roles));
+        // The one group that honours the target tenant header (CrossTenantAccess). Every other filter instance, and the
+        // OpenAI-compatible routes inside this group, refuse a header that names another tenant.
+        group.AddEndpointFilter(new TraconEndpointFilter(options, rolePolicies: roles, allowTargetTenant: true));
 
         // Rate limiting. The filter is always added but is OFF BY
         // DEFAULT: until the setting is turned on no request is rejected, so
@@ -263,7 +265,7 @@ public static class TraconEndpointRouteBuilderExtensions
         }
 
         ObservabilityEndpoints.Map(group, roles);
-        GovernanceEndpoints.Map(group, roles);
+        GovernanceEndpoints.Map(group, roles, options.CrossTenantAccess);
         AuditEndpoints.Map(group, roles);
         DataSubjectEndpoints.Map(group, roles);
         DefinitionTransferEndpoints.Map(group, roles);

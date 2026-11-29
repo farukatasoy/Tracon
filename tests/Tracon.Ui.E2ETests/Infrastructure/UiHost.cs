@@ -99,13 +99,15 @@ internal sealed class UiHost : IAsyncDisposable
     /// Extra Tracon features on top of the shared set (example:
     /// <c>UseSkillScripts</c>, which the grant screen needs and no other test does).
     /// </param>
+    /// <param name="configureEndpoints">Extra endpoint options (example: cross-tenant access).</param>
     /// <returns>The running server.</returns>
     public static async Task<UiHost> StartAsync(
         string prefix = "/tracon",
         string? authToken = null,
         Action<IServiceCollection>? configureServices = null,
         Action<WebApplication>? configureApp = null,
-        Action<ITraconBuilder>? configureTracon = null)
+        Action<ITraconBuilder>? configureTracon = null,
+        Action<TraconEndpointOptions>? configureEndpoints = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
 
@@ -298,6 +300,8 @@ internal sealed class UiHost : IAsyncDisposable
             {
                 options.AuthToken = authToken;
             }
+
+            configureEndpoints?.Invoke(options);
         });
 
         await app.StartAsync();

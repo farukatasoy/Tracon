@@ -72,6 +72,19 @@ public sealed partial class EndpointAuthorizationMatrixTests
             Json),
     };
 
+    /// <summary>
+    /// Endpoints that refuse EVERY caller of a single-tenant installation by design, so the right caller of the
+    /// single-tenant matrix hosts gets a 403 that is not an authorization gap. The tenant directory is the installation's
+    /// customer list and is handed out only while tenants are separated and cross-tenant access is on
+    /// (<c>TenantDirectoryEndpointTests</c>); the separated host of
+    /// <see cref="A_key_cannot_act_for_another_tenant_through_the_header_on_any_endpoint"/> still asks it the right key.
+    /// The wrong caller is judged as for every other endpoint.
+    /// </summary>
+    private static readonly HashSet<string> RefusedWithoutSeparatedTenants = new(StringComparer.Ordinal)
+    {
+        "GET /tracon/api/tenants/directory",
+    };
+
     /// <summary>The role a caller must carry to satisfy each policy. One role per policy, so a wrong policy shows.</summary>
     private static readonly Dictionary<string, string> RoleOfPolicy = new(StringComparer.Ordinal)
     {
@@ -152,7 +165,8 @@ public sealed partial class EndpointAuthorizationMatrixTests
 
             var right = await SendAsync(host, operation, OwnTenant, bearer: onlyKeys[operation.Scope]);
 
-            if (right is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            if (right is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                && !RefusedWithoutSeparatedTenants.Contains(operation.Label))
             {
                 refusedTheRightKey.Add($"{operation.Label} -> {(int)right} for a key holding {operation.Scope}");
             }
@@ -161,12 +175,18 @@ public sealed partial class EndpointAuthorizationMatrixTests
         operations.Count.ShouldBeGreaterThan(150);
         notRefused.ShouldBeEmpty();
         refusedTheRightKey.ShouldBeEmpty();
+
+        // An exemption whose route is gone exempts nothing; say so.
+        RefusedWithoutSeparatedTenants
+            .Where(label => !operations.Any(operation => string.Equals(operation.Label, label, StringComparison.Ordinal)))
+            .ShouldBeEmpty();
     }
 
     [Fact]
     public async Task A_key_cannot_act_for_another_tenant_through_the_header_on_any_endpoint()
     {
         await using var host = await OpenApiSnapshotTests.StartFullSurfaceHostAsync(
+            configureMoreEndpoints: static options => options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly,
             configureMoreTracon: static builder => builder.UseTenancy(static options =>
             {
                 options.Enabled = true;
@@ -222,7 +242,8 @@ public sealed partial class EndpointAuthorizationMatrixTests
 
                 if (string.Equals(role, declared, StringComparison.Ordinal))
                 {
-                    if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                    if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                        && !RefusedWithoutSeparatedTenants.Contains(operation.Label))
                     {
                         refusedTheRole.Add($"{operation.Label} -> {(int)status} for role {role}");
                     }
@@ -328,7 +349,8 @@ public sealed partial class EndpointAuthorizationMatrixTests
                 notRefused.Add($"{operation.Label} -> {(int)wrong} with a wrong token");
             }
 
-            if (right is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            if (right is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                && !RefusedWithoutSeparatedTenants.Contains(operation.Label))
             {
                 refusedTheToken.Add($"{operation.Label} -> {(int)right} with the configured token");
             }

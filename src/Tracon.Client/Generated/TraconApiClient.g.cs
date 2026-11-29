@@ -15022,7 +15022,7 @@ namespace Tracon.Client.Generated
         /// Returns the current request's tenant.
         /// </summary>
         /// <remarks>
-        /// The tenant is resolved from the request. In a single-tenant setup, it always returns the default tenant. This endpoint is in the protected group; /api/meta does not carry tenant information.
+        /// The tenant is resolved from the request. In a single-tenant setup, it always returns the default tenant. This endpoint is in the protected group; /api/meta does not carry tenant information. 'ownTenantId' is the caller's own tenant and differs from 'tenantId' only while the request targets another tenant with the X-Tracon-Target-Tenant header. 'canSwitchTenant' says whether this caller may do so; 'crossTenantAccess' is the mode in effect for it (Off when it may not).
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -15068,6 +15068,83 @@ namespace Tracon.Client.Generated
                         if (status_ == 200)
                         {
                             var objectResponse_ = await ReadObjectResponseAsync<CurrentTenantResponse>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            return objectResponse_.Object;
+                        }
+                        else
+                        {
+                            var responseData_ = response_.Content == null ? null : await ReadAsStringAsync(response_.Content, cancellationToken).ConfigureAwait(false);
+                            throw new TraconApiException("The HTTP status code of the response was not expected (" + status_ + ").", status_, responseData_, headers_, null);
+                        }
+                    }
+                    finally
+                    {
+                        if (disposeResponse_)
+                            response_.Dispose();
+                    }
+                }
+            }
+            finally
+            {
+                if (disposeClient_)
+                    client_.Dispose();
+            }
+        }
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Lists the tenants a platform operator can target.
+        /// </summary>
+        /// <remarks>
+        /// Reads ITenantDirectory: by default the registered tenants with their display names joined with the tenants the retention source names. Identifiers are canonical, unique and sorted; with an allow list set only allowed tenants are listed. Answers 403 while cross-tenant access is off, in a single-tenant installation, or to a caller without platform authority. A failing directory answers 500 without its message.
+        /// </remarks>
+        /// <returns>OK</returns>
+        /// <exception cref="TraconApiException">A server side error occurred.</exception>
+        public virtual async System.Threading.Tasks.Task<System.Collections.Generic.ICollection<TenantDirectoryEntry>> TraconTenantDirectoryAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        {
+            var client_ = _httpClient;
+            var disposeClient_ = false;
+            try
+            {
+                using (var request_ = new System.Net.Http.HttpRequestMessage())
+                {
+                    request_.Method = new System.Net.Http.HttpMethod("GET");
+                    request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
+
+                    var urlBuilder_ = new System.Text.StringBuilder();
+                
+                    // Operation Path: "api/tenants/directory"
+                    urlBuilder_.Append("api/tenants/directory");
+
+                    PrepareRequest(client_, request_, urlBuilder_);
+
+                    var url_ = urlBuilder_.ToString();
+                    request_.RequestUri = new System.Uri(url_, System.UriKind.RelativeOrAbsolute);
+
+                    PrepareRequest(client_, request_, url_);
+
+                    var response_ = await client_.SendAsync(request_, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    var disposeResponse_ = true;
+                    try
+                    {
+                        var headers_ = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IEnumerable<string>>();
+                        foreach (var item_ in response_.Headers)
+                            headers_[item_.Key] = item_.Value;
+                        if (response_.Content != null && response_.Content.Headers != null)
+                        {
+                            foreach (var item_ in response_.Content.Headers)
+                                headers_[item_.Key] = item_.Value;
+                        }
+
+                        ProcessResponse(client_, response_);
+
+                        var status_ = (int)response_.StatusCode;
+                        if (status_ == 200)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<System.Collections.Generic.ICollection<TenantDirectoryEntry>>(response_, headers_, cancellationToken).ConfigureAwait(false);
                             if (objectResponse_.Object == null)
                             {
                                 throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
@@ -21467,6 +21544,25 @@ namespace Tracon.Client.Generated
     }
 
     /// <summary>
+    /// Says whether a caller with platform authority may point the management API at a tenant other than its own.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<CrossTenantAccessMode>))]
+    public enum CrossTenantAccessMode
+    {
+
+        [System.Runtime.Serialization.EnumMember(Value = @"Off")]
+        Off = 0,
+
+        [System.Runtime.Serialization.EnumMember(Value = @"ReadOnly")]
+        ReadOnly = 1,
+
+        [System.Runtime.Serialization.EnumMember(Value = @"ReadWrite")]
+        ReadWrite = 2,
+
+    }
+
+    /// <summary>
     /// Tenant of the current request.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
@@ -21474,10 +21570,28 @@ namespace Tracon.Client.Generated
     {
 
         /// <summary>
-        /// Tenant identifier.
+        /// Tenant identifier: the tenant this request acts on. While a platform operator targets another tenant this is the target.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("tenantId")]
         public string TenantId { get; set; } = default!;
+
+        /// <summary>
+        /// The caller's own tenant. Differs from tenantId only while the request targets another tenant.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("ownTenantId")]
+        public string OwnTenantId { get; set; } = default!;
+
+        /// <summary>
+        /// Whether this caller may target another tenant with the X-Tracon-Target-Tenant header: cross-tenant access is on, tenants are separated and the caller has platform authority.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("canSwitchTenant")]
+        public bool CanSwitchTenant { get; set; } = default!;
+
+        /// <summary>
+        /// The cross-tenant access mode in effect for this caller: the installation's mode when canSwitchTenant is true, Off otherwise.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("crossTenantAccess")]
+        public CrossTenantAccessMode CrossTenantAccess { get; set; } = default!;
 
     }
 
@@ -28354,6 +28468,27 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("createdAt")]
         public System.DateTimeOffset CreatedAt { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// A tenant that ITenantDirectory lists for the platform operators of the installation.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class TenantDirectoryEntry
+    {
+
+        /// <summary>
+        /// The tenant identifier, the same value the tenant context returns for the tenant.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("tenantId")]
+        public string TenantId { get; set; } = default!;
+
+        /// <summary>
+        /// The name shown in the user interface, or `null` when none is known.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("displayName")]
+        public string? DisplayName { get; set; } = default!;
 
     }
 

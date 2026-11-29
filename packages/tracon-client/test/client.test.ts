@@ -193,3 +193,57 @@ describe('subsystem failure', () => {
     await expect(client.GET('/api/agents')).rejects.toBeInstanceOf(TypeError);
   });
 });
+
+describe('targetTenant', () => {
+  function capture(): { headers: (string | null)[]; fetch: typeof globalThis.fetch } {
+    const headers: (string | null)[] = [];
+
+    return {
+      headers,
+      fetch: async (request) => {
+        headers.push((request as Request).headers.get('X-Tracon-Target-Tenant'));
+        return okResponse();
+      },
+    };
+  }
+
+  it('sends no header when no target tenant is configured', async () => {
+    const probe = capture();
+    const client = createTraconClient({ baseUrl: 'https://example.test/tracon', fetch: probe.fetch });
+
+    await client.GET('/api/agents');
+
+    expect(probe.headers).toEqual([null]);
+  });
+
+  it('reads a target tenant function per request and skips an empty answer', async () => {
+    const probe = capture();
+    let target: string | null = 'globex';
+    const client = createTraconClient({
+      baseUrl: 'https://example.test/tracon',
+      targetTenant: () => target,
+      fetch: probe.fetch,
+    });
+
+    await client.GET('/api/agents');
+    target = null;
+    await client.GET('/api/agents');
+    target = '';
+    await client.GET('/api/agents');
+
+    expect(probe.headers).toEqual(['globex', null, null]);
+  });
+
+  it('keeps a value the request set itself', async () => {
+    const probe = capture();
+    const client = createTraconClient({
+      baseUrl: 'https://example.test/tracon',
+      targetTenant: 'globex',
+      fetch: probe.fetch,
+    });
+
+    await client.GET('/api/agents', { headers: { 'X-Tracon-Target-Tenant': 'acme' } });
+
+    expect(probe.headers).toEqual(['acme']);
+  });
+});

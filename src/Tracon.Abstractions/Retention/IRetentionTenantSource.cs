@@ -44,12 +44,12 @@ namespace Tracon;
 /// </para>
 /// <example>
 /// <code>
-/// public sealed class DirectoryRetentionTenantSource(ITenantDirectory directory) : IRetentionTenantSource
+/// public sealed class DirectoryRetentionTenantSource(IHostTenantCatalog catalog) : IRetentionTenantSource
 /// {
 ///     public async IAsyncEnumerable&lt;string&gt; ListTenantsAsync(
 ///         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
 ///     {
-///         await foreach (var key in directory.ListTenantKeysAsync(cancellationToken))
+///         await foreach (var key in catalog.ListTenantKeysAsync(cancellationToken))
 ///         {
 ///             yield return key;
 ///         }

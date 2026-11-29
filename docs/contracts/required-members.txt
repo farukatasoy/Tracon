@@ -430,6 +430,7 @@ Tracon.StructuredResponseValidationContext.RunId
 Tracon.TenantDescriptor.DisplayName
 Tracon.TenantDescriptor.Id
 Tracon.TenantDescriptor.Slug
+Tracon.TenantDirectoryEntry.TenantId
 Tracon.TenantEgressPolicy.AllowedProviders
 Tracon.TenantEgressPolicy.TenantId
 Tracon.TenantEgressPolicy.UpdatedAt
