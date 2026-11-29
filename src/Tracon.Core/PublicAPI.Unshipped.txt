@@ -5,6 +5,10 @@ Tracon.AgentRunScope.Parameters.get -> System.Collections.Generic.IReadOnlyDicti
 Tracon.AgentRunScope.Parameters.init -> void
 const Tracon.TraconDiagnostics.RateLimitStoreFailureCounterName = "tracon.rate_limit.store_failures" -> string!
 const Tracon.TraconDiagnostics.Tags.Limiter = "tracon.rate_limit.limiter" -> string!
+const Tracon.TraconDiagnostics.JobActivityName = "tracon.job" -> string!
+const Tracon.TraconDiagnostics.Tags.JobAttempt = "tracon.job.attempt" -> string!
+const Tracon.TraconDiagnostics.Tags.JobId = "tracon.job.id" -> string!
+const Tracon.TraconDiagnostics.Tags.JobOutcome = "tracon.job.outcome" -> string!
 Tracon.AgentDecoratorPipeline
 Tracon.AgentDefinitionCompiler
 Tracon.AgentDefinitionCompiler.Compile(Tracon.AgentDefinition! definition) -> Microsoft.Agents.AI.AIAgent!
