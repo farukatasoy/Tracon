@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 using static Tracon.AspNetCore.FunctionalTests.Infrastructure.QueuedWorkflowHarness;
 using static Tracon.AspNetCore.FunctionalTests.Infrastructure.WorkflowQueueKit;
@@ -50,6 +51,76 @@ public sealed class WorkflowRunQueueRaceTests
         job.Payload.GetProperty("sessionId").GetString().ShouldBe(calls[0].SessionId);
         row.SessionId.ShouldBe(calls[0].SessionId, "the row names the session the job runs in");
         row.Status.ShouldBe(RunStatus.Queued);
+    }
+
+    /// <summary>
+    /// Two calls that read "no such run" together and ask for different workflows: the row names the workflow of the job the
+    /// queue kept, not the one a call that lost wrote.
+    /// </summary>
+    [Fact]
+    public async Task Two_calls_for_different_workflows_under_one_run_id_leave_the_row_of_the_workflow_the_job_names()
+    {
+        var runId = Guid.NewGuid();
+        var meeting = CallGate.MeetingOf(2);
+        var probe = new RecoveryProbe();
+
+        await using var host = await StartAsync(
+            probe,
+            runWorker: false,
+            configureTracon: builder => builder.Services.HoldAfter<IRunStore>(
+                nameof(IRunStore.GetRunAsync),
+                _ => meeting.ArriveAsync(),
+                when: arguments => (Guid)arguments[0]! == runId));
+        await using var lifetime = probe;
+        await SaveRecoverableInStoreAsync(host);
+
+        var calls = await Task.WhenAll(
+            Task.Run(() => EnqueueRunAsync(host, Request(runId, "session-a"))),
+            Task.Run(() => EnqueueRunAsync(host, new WorkflowEnqueueRunRequest { WorkflowName = Approval, RunId = runId, SessionId = "session-b" })));
+
+        meeting.Arrived.ShouldBeGreaterThanOrEqualTo(2);
+        calls[1].ShouldBe(calls[0]);
+
+        var job = (await JobsOfAsync(host)).ShouldHaveSingleItem();
+        var row = (await WorkflowRunsOfAsync(host)).ShouldHaveSingleItem();
+
+        row.WorkflowName.ShouldBe(job.TargetName, "the row names the workflow the job will run");
+        row.AgentName.ShouldBe(job.TargetName);
+        row.SessionId.ShouldBe(calls[0].SessionId);
+    }
+
+    /// <summary>
+    /// A store that fails while the row opens is not "an identifier in use": the caller is refused as for a taken id only when
+    /// it chose the id, the cause travels with the refusal, and the log says what the store did.
+    /// </summary>
+    [Fact]
+    public async Task A_store_failure_while_the_row_opens_is_reported_with_its_cause_and_logged_when_the_id_was_chosen()
+    {
+        var probe = new RecoveryProbe();
+        using var logs = new RecordingLoggerProvider();
+
+        await using var host = await StartAsync(
+            probe,
+            runWorker: false,
+            configureTracon: builder => builder.Services.ThrowFrom<IRunStore>(
+                nameof(IRunStore.PromoteQueuedRunAsync),
+                static () => new TraconException("the store broke")),
+            configureServices: services => services.AddSingleton<ILoggerProvider>(logs));
+        await using var lifetime = probe;
+        await SaveRecoverableInStoreAsync(host);
+
+        var refused = await Should.ThrowAsync<TraconWorkflowQueueException>(() => EnqueueRunAsync(host, Request(Guid.NewGuid(), "session-a")));
+
+        refused.Reason.ShouldBe(WorkflowQueueRefusal.Conflict);
+        refused.Message.ShouldNotContain("store broke", Case.Insensitive, "the caller is told the id is taken and nothing about the store");
+        refused.InnerException.ShouldNotBeNull().Message.ShouldBe("the store broke");
+        logs.AllText.ShouldContain("refused to open the queued row", Case.Sensitive);
+
+        // A generated id cannot collide: the store's failure is the caller's failure, not an identifier in use.
+        var failed = await Should.ThrowAsync<TraconException>(() => EnqueueRunAsync(host, new WorkflowEnqueueRunRequest { WorkflowName = Recoverable }));
+
+        failed.GetType().ShouldBe(typeof(TraconException));
+        failed.Message.ShouldBe("the store broke");
     }
 
     /// <summary>

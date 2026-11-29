@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
@@ -177,6 +178,97 @@ public sealed class WorkflowRunQueueRespondTests
         {
             run.Status.ShouldBe(RunStatus.Canceled);
         }
+    }
+
+    /// <summary>
+    /// Two callers that give the same answer under one chosen run id share one run. The one that loses the claim must not close
+    /// the row it shares with the winner: a worker that finds the row closed skips the job, and the answer is never applied.
+    /// </summary>
+    [Fact]
+    public async Task Two_identical_answers_at_once_under_one_chosen_run_id_share_the_run_and_it_runs()
+    {
+        var harness = new WorkflowResponseHarness();
+        var meeting = CallGate.MeetingOf(2);
+        var closures = new ConcurrentQueue<RunCompletion>();
+        await using var host = await harness.StartAsync(configureTracon: builder => AnswersMeetAtTheClaim(builder, meeting, closures));
+        var (waiting, requestId) = await RunToAwaitAsync(host, SingleFlow);
+
+        var chosen = Guid.NewGuid();
+        var request = new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = true, NewRunId = chosen };
+        var answers = await Task.WhenAll(Attempt(host, request), Attempt(host, request));
+
+        meeting.Arrived.ShouldBeGreaterThanOrEqualTo(2, "both answers read the request as unclaimed before either claimed it");
+        answers.ShouldAllBe(static answer => answer.Queued != null, "an identical answer is never refused");
+        answers.Select(static answer => answer.Queued!.RunId).Distinct().ShouldHaveSingleItem().ShouldBe(chosen);
+
+        var finished = await WaitForStatusAsync(host, chosen, RunStatus.Completed);
+
+        finished.Error.ShouldBeNull("the loser did not close the winner's run");
+        closures.Where(closure => closure.RunId == chosen).ShouldAllBe(static closure => closure.Status == RunStatus.Completed, "no answer closed the run the two share but its own worker");
+        (await RecordsAsync(host, waiting.RunId)).ShouldHaveSingleItem();
+        (await JobsOfAsync(host)).Count(static job => job.Payload.TryGetProperty("operation", out var operation) && string.Equals(operation.GetString(), "respond", StringComparison.Ordinal))
+            .ShouldBe(1, "one job for the run the two answers share");
+    }
+
+    /// <summary>The loser of two different answers under one chosen run id is refused, and the winner's run is left alone.</summary>
+    [Fact]
+    public async Task Two_different_answers_at_once_under_one_chosen_run_id_refuse_one_and_leave_the_winners_run_alone()
+    {
+        var harness = new WorkflowResponseHarness();
+        var meeting = CallGate.MeetingOf(2);
+        var closures = new ConcurrentQueue<RunCompletion>();
+        await using var host = await harness.StartAsync(configureTracon: builder => AnswersMeetAtTheClaim(builder, meeting, closures));
+        var (waiting, requestId) = await RunToAwaitAsync(host, SingleFlow);
+
+        var chosen = Guid.NewGuid();
+        var answers = await Task.WhenAll(
+            Attempt(host, new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = true, NewRunId = chosen }),
+            Attempt(host, new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = false, NewRunId = chosen }));
+
+        meeting.Arrived.ShouldBeGreaterThanOrEqualTo(2);
+        answers.Count(static answer => answer.Queued is not null).ShouldBe(1, "one answer takes the request");
+        answers.Count(static answer => answer.Refusal?.Reason == WorkflowQueueRefusal.Conflict).ShouldBe(1, "the other is refused");
+
+        var finished = await WaitForStatusAsync(host, chosen, RunStatus.Completed);
+
+        finished.Error.ShouldBeNull("the refused answer did not close the run the winner started");
+        closures.Where(closure => closure.RunId == chosen).ShouldAllBe(static closure => closure.Status == RunStatus.Completed, "the refused answer closed nothing");
+        (await RecordsAsync(host, waiting.RunId)).ShouldHaveSingleItem().ResponseRunId.ShouldBe(chosen);
+    }
+
+    /// <summary>
+    /// A chosen run id that a run of another tenant holds is refused as a conflict that does not name that tenant, and the
+    /// other tenant's run is left as it was. Nothing is written for the refused tenant but the audit entry, which is written
+    /// before any row (a refused audit entry leaves no run) and names the run as the answer that was tried.
+    /// </summary>
+    [Fact]
+    public async Task An_answer_under_a_run_id_another_tenant_holds_is_a_conflict_and_leaves_that_run_alone()
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await harness.StartAsync(runWorker: false);
+        var (acme, acmeRequest) = await RunToAwaitAsync(host, BranchFlow, tenant: "acme", runWorker: false);
+        var (globex, globexRequest) = await RunToAwaitAsync(host, BranchFlow, tenant: "globex", runWorker: false);
+
+        var shared = Guid.NewGuid();
+
+        await AnswerAsync(host, new WorkflowEnqueueRespondRequest { RunId = acme.RunId, RequestId = acmeRequest, Approved = true, NewRunId = shared }, tenant: "acme");
+
+        var refused = await Should.ThrowAsync<TraconWorkflowQueueException>(
+            () => AnswerAsync(host, new WorkflowEnqueueRespondRequest { RunId = globex.RunId, RequestId = globexRequest, Approved = true, NewRunId = shared }, tenant: "globex"));
+
+        refused.Reason.ShouldBe(WorkflowQueueRefusal.Conflict);
+        refused.Message.ShouldNotContain("acme", Case.Insensitive);
+
+        var kept = (await RunAsync(host, shared, "acme")).ShouldNotBeNull();
+
+        kept.Status.ShouldBe(RunStatus.Queued, "the other tenant's row is as the first answer opened it");
+        (await JobAsync(host, shared, "acme")).ShouldNotBeNull();
+        (await RunAsync(host, shared, "globex")).ShouldBeNull();
+        (await JobAsync(host, shared, "globex")).ShouldBeNull("the refused answer queued no job");
+
+        using var ambient = AmbientTenantScope.Begin("globex");
+
+        (await host.Services.GetRequiredService<IWorkflowResponseStore>().ListBySourceRunAsync(globex.RunId)).ShouldBeEmpty("no record names a run that never started");
     }
 
     [Fact]
@@ -368,8 +460,23 @@ public sealed class WorkflowRunQueueRespondTests
     /// <summary>Holds every read of a request's claim until <paramref name="meeting"/> is full, so both answers read "no claim" first.</summary>
     /// <param name="builder">The Tracon chain.</param>
     /// <param name="meeting">The gate the answers wait at.</param>
-    private static void AnswersMeetAtTheClaim(ITraconBuilder builder, CallGate.Meeting meeting)
-        => builder.Services.HoldAfter<IWorkflowResponseStore>(nameof(IWorkflowResponseStore.FindClaimAsync), _ => meeting.ArriveAsync());
+    /// <param name="closures">When given, every closure the run store writes is recorded here.</param>
+    private static void AnswersMeetAtTheClaim(ITraconBuilder builder, CallGate.Meeting meeting, ConcurrentQueue<RunCompletion>? closures = null)
+    {
+        builder.Services.HoldAfter<IWorkflowResponseStore>(nameof(IWorkflowResponseStore.FindClaimAsync), _ => meeting.ArriveAsync());
+
+        if (closures is not null)
+        {
+            builder.Services.HoldAfter<IRunStore>(
+                nameof(IRunStore.CompleteRunAsync),
+                arguments =>
+                {
+                    closures.Enqueue((RunCompletion)arguments[0]!);
+
+                    return Task.CompletedTask;
+                });
+        }
+    }
 
     private static Task<WorkflowQueuedRun> AnswerAsync(TraconTestHost host, WorkflowEnqueueRespondRequest request, string? tenant = null)
         => WithQueueAsync(host, async queue => await queue.EnqueueRespondAsync(request), tenant);

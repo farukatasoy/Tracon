@@ -15,7 +15,7 @@ namespace Tracon.AspNetCore.FunctionalTests.Infrastructure;
 /// when they read together. The test decides who is released and when.
 /// </para>
 /// <para>
-/// Only members that return <see cref="ValueTask{TResult}"/> or <see cref="Task{TResult}"/>; every other member, and every
+/// Only members that return a <see cref="ValueTask"/>, a <see cref="Task"/> or their generic forms; every other member, and every
 /// call the filter does not accept, goes straight to the real service.
 /// </para>
 /// </remarks>
@@ -144,7 +144,31 @@ internal class GatedCallProxy<TService> : DispatchProxy
                 .Invoke(null, [result, _after, arguments]);
         }
 
-        throw new NotSupportedException($"'{_memberName}' does not return a task with a result; a gate cannot hold it.");
+        if (returnType == typeof(ValueTask))
+        {
+#pragma warning disable CA2012 // The ValueTask came out of a reflection call as a box and is awaited exactly once, by the helper.
+            return HoldPlainValueTask((ValueTask)result!, _after, arguments);
+#pragma warning restore CA2012
+        }
+
+        if (returnType == typeof(Task))
+        {
+            return HoldPlainTask((Task)result!, _after, arguments);
+        }
+
+        throw new NotSupportedException($"'{_memberName}' does not return a task; a gate cannot hold it.");
+    }
+
+    private static async ValueTask HoldPlainValueTask(ValueTask inner, Func<object?[], Task> after, object?[] arguments)
+    {
+        await inner.ConfigureAwait(false);
+        await after(arguments).ConfigureAwait(false);
+    }
+
+    private static async Task HoldPlainTask(Task inner, Func<object?[], Task> after, object?[] arguments)
+    {
+        await inner.ConfigureAwait(false);
+        await after(arguments).ConfigureAwait(false);
     }
 
     private static async ValueTask<TResult> HoldValueTask<TResult>(ValueTask<TResult> inner, Func<object?[], Task> after, object?[] arguments)

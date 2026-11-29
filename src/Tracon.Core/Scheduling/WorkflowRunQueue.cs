@@ -129,7 +129,7 @@ internal sealed class WorkflowRunQueue(
             (!string.Equals(orphan.WorkflowName, request.WorkflowName, StringComparison.Ordinal) ||
              (request.SessionId is { Length: > 0 } named && !string.Equals(orphan.SessionId, named, StringComparison.Ordinal))))
         {
-            throw RunIdInUse(orphan.Id);
+            throw WorkflowRunJobWriter.RunIdInUse(orphan.Id);
         }
 
         // The session is fixed now, not by the worker: the queued row names it from the start, and a run that resumes this
@@ -156,7 +156,7 @@ internal sealed class WorkflowRunQueue(
 
         if (orphan is null)
         {
-            await OpenRowOrConflictAsync(request.RunId is not null, runId, request.WorkflowName, sessionId, tenantId, caller, cancellationToken)
+            await jobWriter.OpenRowOrConflictAsync(request.RunId is not null, runId, request.WorkflowName, sessionId, tenantId, caller, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -223,7 +223,7 @@ internal sealed class WorkflowRunQueue(
             (!string.Equals(orphan.WorkflowName, source.WorkflowName, StringComparison.Ordinal) ||
              !string.Equals(orphan.SessionId, source.SessionId, StringComparison.Ordinal)))
         {
-            throw RunIdInUse(orphan.Id);
+            throw WorkflowRunJobWriter.RunIdInUse(orphan.Id);
         }
 
         jobWriter.EnsureAvailable();
@@ -233,7 +233,7 @@ internal sealed class WorkflowRunQueue(
 
         if (orphan is null)
         {
-            await OpenRowOrConflictAsync(request.NewRunId is not null, runId, source.WorkflowName!, source.SessionId, tenantId, caller, cancellationToken)
+            await jobWriter.OpenRowOrConflictAsync(request.NewRunId is not null, runId, source.WorkflowName!, source.SessionId, tenantId, caller, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -295,7 +295,7 @@ internal sealed class WorkflowRunQueue(
             // single-answer workflow) writes the job. A different answer under the same id would join work that is not its own.
             if (orphan is not null)
             {
-                throw RunIdInUse(chosen);
+                throw WorkflowRunJobWriter.RunIdInUse(chosen);
             }
         }
 
@@ -313,6 +313,7 @@ internal sealed class WorkflowRunQueue(
                 CheckpointId = request.CheckpointId,
                 DefinitionVersion = request.DefinitionVersion,
                 NewRunId = request.NewRunId ?? TraconId.NewId(),
+                NewRunIdChosen = request.NewRunId is not null,
                 UserId = userId,
                 Labels = labels,
                 MaxDuration = request.MaxDuration,
@@ -415,7 +416,7 @@ internal sealed class WorkflowRunQueue(
         {
             if (!string.Equals(job.HandlerKey, JobHandlerKeys.WorkflowRun, StringComparison.Ordinal))
             {
-                throw RunIdInUse(runId);
+                throw WorkflowRunJobWriter.RunIdInUse(runId);
             }
 
             // The job is what the first call decided; the row is only what the worker has made of it since.
@@ -439,49 +440,7 @@ internal sealed class WorkflowRunQueue(
             return (null, row);
         }
 
-        throw RunIdInUse(runId);
-    }
-
-    /// <summary>
-    /// Opens the queued row of a run. A caller-chosen id that another tenant's run already holds is a conflict, not a store fault.
-    /// </summary>
-    /// <param name="idWasChosen">Whether the caller named the run id; a generated one cannot collide.</param>
-    /// <param name="runId">The run's identifier.</param>
-    /// <param name="workflowName">The workflow the run belongs to.</param>
-    /// <param name="sessionId">The execution session the run uses.</param>
-    /// <param name="tenantId">The caller's tenant.</param>
-    /// <param name="caller">The user and labels the row carries.</param>
-    /// <param name="cancellationToken">The cancellation token; the caller's until the row is open.</param>
-    private async ValueTask OpenRowOrConflictAsync(
-        bool idWasChosen,
-        Guid runId,
-        string workflowName,
-        string? sessionId,
-        string tenantId,
-        (string? UserId, IReadOnlyDictionary<string, string>? Labels) caller,
-        CancellationToken cancellationToken)
-    {
-        bool opened;
-
-        try
-        {
-            opened = await jobWriter.OpenRowAsync(runId, workflowName, sessionId, tenantId, caller, cancellationToken).ConfigureAwait(false);
-        }
-        catch (TraconException exception) when (idWasChosen && exception is not TraconWorkflowQueueException)
-        {
-            // A store that leaves the promotion to the default implementation refuses a row that another tenant holds under
-            // the id, without naming that tenant. The caller learns the id is taken, which is all it needs and all it may learn.
-            throw RunIdInUse(runId);
-        }
-
-        // The SQL stores and the in-memory store answer "not written" for a row of another tenant, as they do for a row that
-        // left the queue. The two differ in what this tenant can read: its own row that moved on is there (another call under
-        // the id won, and the job it wrote answers this call), another tenant's is not.
-        if (!opened && idWasChosen &&
-            await runs.GetRunAsync(runId, cancellationToken).ConfigureAwait(false) is not { Kind: RunKind.Workflow })
-        {
-            throw RunIdInUse(runId);
-        }
+        throw WorkflowRunJobWriter.RunIdInUse(runId);
     }
 
     /// <summary>
@@ -507,9 +466,15 @@ internal sealed class WorkflowRunQueue(
         var stored = WorkflowRunJobPayload.Read(job.Payload, logger: null).Request;
         var storedSession = stored?.SessionId is { Length: > 0 } fromJob ? fromJob : session;
 
-        if (stored is not null && (!string.Equals(storedSession, session, StringComparison.Ordinal) || !SameAttribution(stored, caller)))
+        // The workflow is the job's too: a call that lost wrote its own name on the row.
+        var storedWorkflow = job.TargetName is { Length: > 0 } fromTarget ? fromTarget : workflowName;
+
+        if (stored is not null &&
+            (!string.Equals(storedSession, session, StringComparison.Ordinal) ||
+             !string.Equals(storedWorkflow, workflowName, StringComparison.Ordinal) ||
+             !SameAttribution(stored, caller)))
         {
-            _ = await jobWriter.OpenRowAsync(job.Id, workflowName, storedSession, tenantId, (stored.UserId, stored.Labels), CancellationToken.None)
+            _ = await jobWriter.OpenRowAsync(job.Id, storedWorkflow, storedSession, tenantId, (stored.UserId, stored.Labels), CancellationToken.None)
                 .ConfigureAwait(false);
         }
 
@@ -520,11 +485,4 @@ internal sealed class WorkflowRunQueue(
         => string.Equals(stored.UserId, caller.UserId, StringComparison.Ordinal) &&
            (stored.Labels?.Count ?? 0) == (caller.Labels?.Count ?? 0) &&
            (stored.Labels is null || caller.Labels is not null && stored.Labels.All(pair => caller.Labels.TryGetValue(pair.Key, out var value) && string.Equals(value, pair.Value, StringComparison.Ordinal)));
-
-    private static TraconWorkflowQueueException RunIdInUse(Guid runId)
-        => new(
-            WorkflowQueueRefusal.Conflict,
-            $"The run identifier '{runId}' is already used by a run that is not this queued operation. " +
-            "Choose another identifier, or leave it out to have one made.",
-            title: "Run identifier in use");
 }
