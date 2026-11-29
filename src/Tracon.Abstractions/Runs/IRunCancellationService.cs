@@ -82,14 +82,14 @@ namespace Tracon;
 /// </para>
 /// <example>
 /// <code>
-/// public sealed class StopWorkWhenTheRecordIsDeleted(IRunCancellationService cancellation, ILogger&lt;StopWorkWhenTheRecordIsDeleted&gt; logger)
+/// public sealed class StopWorkWhenTheRecordIsDeleted(IRunCancellationService cancellation)
 /// {
-///     public async Task HandleAsync(Guid runId, CancellationToken cancellationToken)
+///     public async Task&lt;RunCancellationOutcome&gt; HandleAsync(Guid runId, CancellationToken cancellationToken)
 ///     {
 ///         // The run id is the one the work was queued under, kept on the domain record.
 ///         var result = await cancellation.CancelAsync(runId, "the record was deleted", cancellationToken);
 ///
-///         logger.LogInformation("Run {RunId}: {Outcome}", runId, result.Outcome);
+///         return result.Outcome;
 ///     }
 /// }
 /// </code>
