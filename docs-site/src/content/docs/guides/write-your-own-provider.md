@@ -126,7 +126,7 @@ not returns an empty list, and the key goes unreported. Tracon reads the list wh
 build the replacement and for nothing else; if
 your getter throws, the client is built without a replacement and Tracon logs a warning that
 names the provider and the exception type. See [Provider error text in
-logs](/guides/observability/#provider-error-text-in-logs).
+logs](/guides/provider-error-text/#provider-error-text-in-logs).
 
 **Provider settings.** Reject every `ModelBinding.ProviderSettings` key you do not
 support. A provider that supports no key rejects them all. Call

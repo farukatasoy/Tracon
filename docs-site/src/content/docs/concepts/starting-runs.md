@@ -84,7 +84,7 @@ request, return `AmbientRunAttributionScope.CurrentUserId` and `CurrentLabels`.
 A run an inbound trigger starts, and a workflow or agent batch queued through
 `IJobDispatcher`, also carry the user and labels resolved when they were queued. A
 schedule has no caller: its runs carry the attribution its payload names, or none
-([schedule payloads](/guides/background-work/#attribute-the-runs-a-schedule-starts)).
+([schedule payloads](/guides/schedules/#attribute-the-runs-a-schedule-starts)).
 
 :::caution
 Labels and user ids are **query** dimensions, not **metric** dimensions. They

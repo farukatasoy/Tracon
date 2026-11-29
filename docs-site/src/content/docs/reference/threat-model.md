@@ -73,7 +73,7 @@ the complementary question — which boundaries exist, and what each one refuses
 | Outbound egress | A request to a private network target or a disallowed host |
 | Tenant provider policy | A tenant's data reaching a model, speech, live voice or image provider its egress policy does not name, or a call billed to the shared key while the tenant has its own |
 | Content guards | Input or output a configured guard rejects |
-| Secret handling | A secret value reaching storage, a log, or a response. A provider's error text can still quote the shared startup key, or part of a tenant's key, into a log line ([limits](/guides/observability/#provider-error-text-in-logs)) |
+| Secret handling | A secret value reaching storage, a log, or a response. A provider's error text can still quote the shared startup key, or part of a tenant's key, into a log line ([limits](/guides/provider-error-text/#provider-error-text-in-logs)) |
 | At-rest protection | Readable content in a database you do not fully trust |
 | Audit trail | Eight operations proceeding without their record |
 | Quotas and rate limits | Spend and request volume above the configured ceiling |
@@ -137,9 +137,9 @@ MCP task that is built from the run record, the `run.failed` webhook, an export 
 and it lives as long as the run record. Someone who can read run records can then read it. The error message of a job, the
 error of a batch item, a webhook delivery's error, the error frame of an agent stream and the HTTP problem response do not
 carry it. The `chat` span of the failed call already holds the provider's whole message, with the key replaced, whatever this
-setting says (see [Provider error text in logs](/guides/observability/#provider-error-text-in-logs)), so an exporter sees that
+setting says (see [Provider error text in logs](/guides/provider-error-text/#provider-error-text-in-logs)), so an exporter sees that
 text either way. Turn the setting on for a provider whose messages you have read; see
-[Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record).
+[Provider error text in the run record](/guides/provider-error-text/#provider-error-text-in-the-run-record).
 :::
 
 :::caution[An OAuth token in a shared cache is as safe as the key that protects it]

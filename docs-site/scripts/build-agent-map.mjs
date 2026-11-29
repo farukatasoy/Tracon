@@ -96,8 +96,15 @@ export const agentMapBudgetBytes = 11264;
  * of its own (who may start a conversation, how long it lasts, how it ends). The page adds one index line, and the index
  * then measures 28,831 B, 159 B over the ceiling. A description shorter than the content gate allows would still have
  * left it over, and the descriptions double as search snippets. 29 KiB leaves about 865 B.
+ *
+ * Raised a seventh time, from 29 KiB to 30 KiB, measured: the weight gate found two pages 1 634 B and 850 B over their
+ * ceiling (background work and observability) and a third one 54 B under it (the configuration reference), and asked
+ * for a split along a topic of its own each (recurring schedules; the words of a refused model call; the options of
+ * `MapTracon()`). Three pages are three index lines, and the index then measures 30,135 B, 439 B over the ceiling. A
+ * description cut to the 70 characters the content gate allows would have saved about 190 B of the 439 B, and the
+ * descriptions double as search snippets. 30 KiB leaves about 585 B.
  */
-export const llmsBudgetBytes = 29696;
+export const llmsBudgetBytes = 30720;
 
 /** The byte ceiling of each budgeted artifact. */
 export const budgets = { agentMap: agentMapBudgetBytes, llms: llmsBudgetBytes };

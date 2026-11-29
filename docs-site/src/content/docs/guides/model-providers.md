@@ -269,7 +269,7 @@ follow the same rule and are in the table too. A `v` marks a field the surface s
   A run that such a model rejects records the status (`HTTP 400`) and not the reason. Set
   `Tracon:Observability:RecordProviderErrorText` to `true` and the run's error message ends with what the provider said, for
   example `Provider said: "Unsupported parameter: stop"`; see
-  [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record) for the risk.
+  [Provider error text in the run record](/guides/provider-error-text/#provider-error-text-in-the-run-record) for the risk.
 - A definition that sets a field the provider does not send fails to compile. The error
   names the field, the provider, and the providers that send it. `POST /api/agents/validate`
   reports it as `sampling_field_unsupported` at the field's path (for example `model.seed`),

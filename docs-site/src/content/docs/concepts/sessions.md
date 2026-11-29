@@ -66,7 +66,7 @@ is a valid session id. The length is the narrowest column that stores it (SQL Se
 SQL Server ignores trailing spaces in a key and the other stores do not, so a thread would be one session on one store
 and two on another.
 
-It is not the rule of a [workflow execution id](/guides/background-work/#give-an-item-its-own-values), which is narrower
+It is not the rule of a [workflow execution id](/guides/schedules/#give-an-item-its-own-values), which is narrower
 (at most 128 letters, digits, `-` or `_`). An id that satisfies both, such as `order_42-v1`, works as either.
 
 ## Two turns at once

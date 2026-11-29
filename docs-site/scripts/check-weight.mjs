@@ -34,6 +34,11 @@ const dist = resolve(here, '../dist');
 // 2026-11-20: concepts/runs moved its errors section to concepts/run-errors. It now weighs about 50 480 B here (26 555 B of
 // page and the shared assets); concepts/governance is the heaviest page at 58 816 B, 684 B under the ceiling.
 //
+// 2026-11-29: three pages left the band. guides/background-work (61 134 B) moved its schedules to guides/schedules,
+// guides/observability (60 350 B) moved the words of a refused model call to guides/provider-error-text, and
+// reference/configuration (59 446 B, 54 B under the ceiling, which the gate hid while the other two were over)
+// moved the options of MapTracon() to reference/endpoint-options.
+//
 // When a page crosses the ceiling, split it instead of raising the number. Every earlier crossing was settled
 // that way (the build diagnostics, voice, live voice, function nodes, upgrades and the package-level
 // configuration each moved to a page of their own); the ceiling was raised only when a page sat within a few

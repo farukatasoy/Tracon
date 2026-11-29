@@ -134,7 +134,7 @@ The text is in every place the run record is: the run row (the runs API and the 
 workflow event stream, the status of an MCP task built from the run record, the `run.failed` webhook, exports, and the status description of the run
 span. The error message of a job, the error of a batch item, a webhook delivery's error, the error frame of an agent stream and
 the HTTP problem response never carry it. Only the key of the call is replaced; a provider that quotes more of its request puts
-it in the record. See [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record)
+it in the record. See [Provider error text in the run record](/guides/provider-error-text/#provider-error-text-in-the-run-record)
 for the list and for when to turn it on.
 
 A run that the circuit breaker stopped throws `TraconProviderUnavailableException`

@@ -68,6 +68,7 @@ export const sidebar = [
       { label: 'Workflow requests and time limits', slug: 'concepts/workflow-requests' },
       { label: 'A workflow a person can send back', slug: 'guides/review-and-revise-workflow' },
       { label: 'Jobs, schedules, and queues', slug: 'guides/background-work' },
+      { label: 'Recurring schedules', slug: 'guides/schedules' },
       { label: 'Step runs and measured media', slug: 'guides/step-runs' },
     ],
   },
@@ -104,6 +105,7 @@ export const sidebar = [
       { label: 'Starting runs and attribution', slug: 'concepts/starting-runs' },
       { label: 'Reliable runs', slug: 'guides/reliability' },
       { label: 'Observability and cost', slug: 'guides/observability' },
+      { label: 'Provider error text', slug: 'guides/provider-error-text' },
       { label: 'Governance', slug: 'concepts/governance' },
       { label: 'Webhooks', slug: 'concepts/webhooks' },
       { label: 'Retention', slug: 'concepts/retention' },
@@ -145,6 +147,7 @@ export const sidebar = [
     items: [
       { label: 'Configuration', slug: 'reference/configuration' },
       { label: 'Package configuration', slug: 'reference/configuration-packages' },
+      { label: 'Endpoint options', slug: 'reference/endpoint-options' },
       { label: 'Compatibility matrices', slug: 'reference/compatibility' },
       { label: 'Read contract views', slug: 'reference/read-views' },
       { label: 'Voice conversation protocol', slug: 'reference/voice-conversation-protocol' },
