@@ -166,7 +166,7 @@ is the list.
 | Capability | Enable it | Storage and execution model |
 |---|---|---|
 | Multi-agent workflows | `Tracon.Workflows`, `UseWorkflows()`, and `AddWorkflow()` | Compiled graphs execute MAF workflow nodes and record a root run; a stored workflow keeps a version history that can be compared and rolled back, a step can pin a version of a stored agent, and a `Handoff` workflow names who may hand off to whom (`Handoffs`) with a per-run limit (`MaxHandoffs`, error type `handoff_limit_exceeded`) |
-| Tenant run cap | `MaxConcurrentRunsPerTenant`, `MaxLeasedPerTenant` | One tenant cannot take every workflow slot of a process or the front of the job queue: its run over the limit waits `Queued` for a tenant slot and holds no shared one, and a worker leases queued workflow jobs of a tenant under the limit first; across processes the count is read, not locked. Your own handlers get the same fairness in the queue from `Tracon:Scheduling:TenantCapHandlerKeys` with `MaxLeasedPerTenant` (one set of keys, soft, off by default, not together with the workflow cap) |
+| Tenant run cap | `MaxConcurrentRunsPerTenant`, `MaxLeasedPerTenant` | One tenant cannot take every workflow slot of a process or the front of the job queue: its run over the limit waits `Queued` for a tenant slot and holds no shared one, and a worker leases queued workflow jobs of a tenant under the limit first; across processes the count is read, not locked. Your own handlers get the same fairness in the queue from `Tracon:Scheduling:TenantCaps` (one entry for each set of handler keys with its own `MaxLeasedPerTenant`; soft, off by default; counted apart from the workflow cap, and the key sets must not overlap) |
 | Durable checkpoints | Workflow options and a SQL store | A workflow can resume after a restart instead of starting again; the resume compiles the definition version the run recorded, so an edit made while it waits changes nothing for it |
 | Human input | Workflow request and response endpoints, `WorkflowResponseMode` | A waiting workflow resumes from its checkpoint as a new execution step; an agent's tool call that needs approval is a request of the form `ToolApproval` (approve or refuse it, give a reason, optionally save a rule), where a pattern hosts the agent; every answer that starts a run is audited first, and a `SingleAnswer` workflow takes one answer per request (a repeat follows the first run, a different answer gets `409`); `GET /api/workflows/requests` lists the tenant's waiting requests, and a `RequestTimeout` closes a run nobody answered (`run.failed`) so retention can release what it kept |
 | Job queue | Registered by `AddTracon()` | Leases, retries, items, status, cancellation, and handler dispatch |
@@ -6863,6 +6863,11 @@ What the service decides, and what stays yours:
   event, not a race. A host that needs a hard guarantee serializes its own calls.
 - **`MaxDuration`** is the job's own time limit, `Tracon:Scheduling:MaxDurationByHandlerKey`
   for the key when you leave it out.
+- **`Lane`** is the lane the job waits in. Leave it out and `Tracon:Workflows:LaneByWorkflow`
+  decides, so a heavy workflow and a light one do not share a lane budget; name it to place one
+  run yourself. Only host code can: the HTTP endpoints take no lane. A resume and an answer keep
+  the lane of the run they continue unless you name another
+  ([Give a workflow its own lane](/guides/background-work/#give-a-workflow-its-own-lane)).
 
 `EnqueueResumeAsync` and `EnqueueRespondAsync` queue a resume and an answer the way the
 resume and respond endpoints do, with the same refusals: a run of another tenant, a run
@@ -10440,20 +10445,74 @@ never closed this way.
 A value outside `1` to `MaxConcurrentRuns`, or one that is not a number, stops the host
 at startup. The limit is read once, when the process starts.
 
+## Give a workflow its own lane
+
+Every queued workflow run is a job of one handler key, `tracon.workflow-run`, so
+`LaneByHandlerKey` can send all of them to one lane and no further. A host that runs a heavy
+workflow (media generation, minutes of model calls) next to a light one (a check on a session)
+puts both in that lane, and the light one waits behind the heavy one.
+`Tracon:Workflows:LaneByWorkflow` maps a workflow's name to a lane instead:
+
+```json
+{
+  "Tracon": {
+    "Workflows": {
+      "LaneByWorkflow": { "render-episode": "media-generation", "check-session": "pipeline" }
+    },
+    "Scheduling": {
+      "MaxConcurrentJobsPerLane": { "media-generation": 1, "pipeline": 4 }
+    }
+  }
+}
+```
+
+With that, one `render-episode` run holds the `media-generation` lane while up to four
+`check-session` runs go on in `pipeline`; a second `render-episode` run stays `Queued` until
+the first one ends. The map covers a workflow defined in code and one saved through the API in
+the same way. A saved definition has no lane field: the lane is the host's capacity decision,
+and whoever writes a definition does not choose it.
+
+The lane of a queued job is decided in this order, and the first answer wins:
+
+1. The lane the call names. Only host code can name one: `WorkflowEnqueueRunRequest.Lane`,
+   `WorkflowEnqueueResumeRequest.Lane` and `WorkflowEnqueueRespondRequest.Lane`. The HTTP
+   endpoints take none, so a caller cannot move its run into a lane whose budget it was not
+   given. Naming `default` is the same as naming none.
+2. For a resume and an answer, the lane of the job of the run being continued, when that job
+   exists and is not in `default`. A run a restart cut off is continued by its own job,
+   which is still in its lane.
+3. `Tracon:Workflows:LaneByWorkflow` for the workflow's name.
+4. `Tracon:Scheduling:LaneByHandlerKey` for `tracon.workflow-run`.
+5. `default`.
+
+A workflow that an [inbound trigger](/guides/inbound-triggers/) queues takes the map too. A
+schedule that runs a workflow takes it when the schedule's own `lane` is left at `default`; a
+lane the schedule names wins.
+
+A job waits in its lane until a worker leases that lane. Name every lane you map to in
+`Tracon:Scheduling:Lanes` or `MaxConcurrentJobsPerLane` of at least one worker. A process that
+runs a worker and does not lease a lane the map names logs one warning at startup that lists
+the workflows sent to it; a process that runs no worker says nothing, because another process
+serves its lanes. A lane name that is not valid (1 to 64 characters: lowercase letters, digits,
+`.`, `_`, `-`) stops the host at startup. A workflow name is not checked against the catalog,
+because a saved definition may come later. The map is read once, when the process starts.
+
 ## Keep one tenant from filling a lane
 
 The worker leases the oldest ready job whichever tenant owns it. A tenant that queues a
 burst of jobs of one handler fills the slots of the lane, and another tenant's job waits
 behind the burst. A separate lane does not fix that: it splits the slots between kinds of
 work, not between tenants. Name the handler keys and the most jobs of them one tenant may
-hold leased at once:
+hold leased at once, one entry for each ceiling:
 
 ```json
 {
   "Tracon": {
     "Scheduling": {
-      "TenantCapHandlerKeys": [ "contoso.podcast" ],
-      "MaxLeasedPerTenant": 2
+      "TenantCaps": [
+        { "HandlerKeys": [ "contoso.podcast" ], "MaxLeasedPerTenant": 2 },
+        { "HandlerKeys": [ "contoso.report", "contoso.export" ], "MaxLeasedPerTenant": 5 }
+      ]
     }
   }
 }
@@ -10463,19 +10522,24 @@ With four slots, a tenant that queued six `contoso.podcast` jobs holds two of th
 two slots go to the oldest eligible jobs of anyone else, so a second tenant's job starts at
 once. The six jobs run as the tenant's own jobs end: held-back jobs stay `Pending`.
 
-- **Off by default.** Leave `MaxLeasedPerTenant` out and the worker leases in age order.
+- **Off by default.** Leave `TenantCaps` out and the worker leases in age order.
 - **Soft, not a quota.** The count covers every process that shares the store, but it is read,
   not locked. Workers that lease at the same moment can take a tenant past the ceiling by up
   to their own number.
-- **One set of keys, one number.** Every key must belong to a registered handler, and the
-  number must be at least `1`; a key nobody registered, a ceiling without keys, or keys without
-  a ceiling stops the host at startup.
+- **Each ceiling counts by itself.** A tenant at the `contoso.podcast` ceiling is still served its
+  `contoso.report` jobs, and the reverse. Two ceilings answer two questions, so they do not
+  share one number. A key that no entry names is never held back.
+- **The key sets must not overlap.** A job belongs to at most one ceiling. Every key must belong to
+  a registered handler, and each number must be at least `1`; a key nobody registered, an entry
+  with no key, a number below `1` or a key two entries name stops the host at startup, and the
+  error names the entry.
 - **Read once, when the process starts.** A change to the settings applies at the next start.
-- **Not together with the workflow ceiling.** `Tracon:Workflows:MaxConcurrentRunsPerTenant`
-  (above) uses the same mechanism for the workflow handler keys, and one lease request carries
-  one ceiling. A process that runs the job worker with both set stops at startup and the error
-  names both settings; turn one of them off. A process that only takes requests
-  (`Scheduling:RunWorker` set to `false`) builds no worker and never leases, so it does not stop.
+- **It works beside the workflow ceiling.** `Tracon:Workflows:MaxConcurrentRunsPerTenant` (above)
+  is one more ceiling, over `tracon.workflow` and `tracon.workflow-run`, counted apart from the
+  entries here. An entry here must not name either of those two keys while that setting is on: a
+  process that runs the job worker with both stops at startup and the error names both settings. A
+  process that only takes requests (`Scheduling:RunWorker` set to `false`) builds no worker and
+  never leases, so it does not stop.
 
 ## Create a recurring schedule
 
@@ -10688,6 +10752,9 @@ Set a job's lane explicitly, or let it inherit one:
   next to `message`.
 - A schedule accepts an optional `lane` field; every job it produces — on its
   cron, or from a manual trigger — inherits that value.
+- A queued workflow run (`Prefer: respond-async`, or `IWorkflowRunQueue` from your own code)
+  takes the lane `Workflows.LaneByWorkflow` maps its workflow to, so a heavy workflow and a
+  light one do not share a budget ([Give a workflow its own lane](#give-a-workflow-its-own-lane)).
 - Any other job (evaluation, retention, webhook delivery, and so on) uses
   `Scheduling.LaneByHandlerKey` if the operator configured one for its handler
   key, otherwise `"default"`.
@@ -10832,8 +10899,8 @@ too. A store having lease semantics is not a cluster-support guarantee.
 | `Scheduling.MaxConcurrentJobsPerLane` | empty | Per-lane concurrency; a lane not listed shares `MaxConcurrentJobs` |
 | `Scheduling.LaneByHandlerKey` | empty | Maps a handler key to a lane when the caller left it unset |
 | `Scheduling.HttpSchedulableHandlerKeys` | empty | Handler keys `PUT /api/schedules/{name}` accepts; empty means the built-in keys, and a non-empty list replaces that default. `tracon.workflow-run` is never accepted, and `tracon.retention.fanout` is accepted only when named here, from the default tenant |
-| `Scheduling.TenantCapHandlerKeys` | empty | Handler keys the per-tenant ceiling below covers; every key must belong to a registered handler, and it is set together with `MaxLeasedPerTenant` |
-| `Scheduling.MaxLeasedPerTenant` | `null` | The most jobs of `TenantCapHandlerKeys` one tenant may hold leased at once, at least `1`; `null` sets no ceiling. Soft, and not combinable with `Workflows.MaxConcurrentRunsPerTenant` |
+| `Scheduling.TenantCaps` | empty | One entry for each per-tenant ceiling: `HandlerKeys` (every key belongs to a registered handler) and `MaxLeasedPerTenant` (the most jobs of those keys one tenant may hold leased at once, at least `1`). Each ceiling counts by itself; the key sets must not overlap, with each other or with the workflow ceiling. Soft |
+| `Workflows.LaneByWorkflow` | empty | Maps a workflow's name to the lane its queued jobs are written to; a lane name that is not valid stops the host, and a lane no worker of the process leases is logged once at startup |
 | `AsyncRun.Enabled` | `true` | A queued run request returns `501` when disabled |
 | `AsyncRun.MaxAttempts` | `1` | Controls queued agent-run retries, and queued workflow runs while workflow recovery is off |
 | Job list page | 50 records | `skip` defaults to `0`; `take` defaults to `50` |
@@ -24386,8 +24453,9 @@ most a few slots of one handler, name the handler key and the ceiling:
 {
   "Tracon": {
     "Scheduling": {
-      "TenantCapHandlerKeys": [ "contoso.nightly-report" ],
-      "MaxLeasedPerTenant": 2
+      "TenantCaps": [
+        { "HandlerKeys": [ "contoso.nightly-report" ], "MaxLeasedPerTenant": 2 }
+      ]
     }
   }
 }
@@ -24395,9 +24463,11 @@ most a few slots of one handler, name the handler key and the ceiling:
 
 A tenant at the ceiling has its jobs of those keys skipped, and the oldest job that is still eligible is
 leased instead. Its held-back jobs stay `Pending` and run as its other jobs end. The setting is off by
-default, and one ceiling covers one set of keys. Every key must belong to a registered handler, and the
-ceiling must be at least `1`: anything else stops the host at startup. The ceiling is soft and shared by
-every process that uses the same store; [Keep one tenant from filling a lane](/guides/background-work/#keep-one-tenant-from-filling-a-lane)
+default. Each entry is one ceiling over its own set of keys, and the entries are counted apart: add a second
+entry for a second kind of work and a tenant at one ceiling is still served under the other. Every key must
+belong to a registered handler, the key sets must not overlap, and each ceiling must be at least `1`: anything
+else stops the host at startup. The ceiling is soft and shared by every process that uses the same store;
+[Keep one tenant from filling a lane](/guides/background-work/#keep-one-tenant-from-filling-a-lane)
 says how exact it is and how it relates to the workflow engine's own limit.
 
 ## Verify your implementation
@@ -25252,11 +25322,17 @@ both contracts check them:
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):
 
-- **`IJobStore.LeaseAsync` honors `JobLeaseRequest.TenantCap`.** A ready job whose
-  handler key is in the cap is skipped while its tenant already holds
-  `MaxLeasedPerTenant` live leases on those keys (an expired lease does not count);
-  the oldest job that is still eligible is leased instead. With no cap the oldest
-  ready job is leased whichever tenant owns it. The count may be read without a lock.
+- **`IJobStore.LeaseAsync` honors `JobLeaseRequest.TenantCaps`.** The request carries a list
+  of ceilings, each a set of handler keys and a number. A ready job whose handler key is in
+  one ceiling is skipped while its tenant already holds that ceiling's `MaxLeasedPerTenant`
+  live leases on the keys of that ceiling (an expired lease does not count); the oldest job
+  that is still eligible is leased instead. Count each ceiling by itself: a lease on a key of
+  one ceiling is not a lease under another, and a job whose key no ceiling names is never
+  skipped. With no ceiling (`null` or an empty list) the oldest ready job is leased whichever
+  tenant owns it. The count may be read without a lock. Refuse with `ArgumentException`, and
+  lease nothing, a ceiling that is `null`, names no key, names a blank key or allows fewer than
+  one job, and a request in which two ceilings name the same key; a key a ceiling names twice
+  counts once.
 - **Lease durations have one range, and a store refuses what is outside it.**
   `ISingletonLeaseStore.TryAcquireAsync` and `RenewAsync` (`duration`), `IJobStore.LeaseAsync`
   (`JobLeaseRequest.LeaseDuration`) and `RenewLeaseAsync` (`leaseDuration`) and
@@ -27276,6 +27352,7 @@ tracon.UseMcp(
 | `MaxConcurrentRuns` | `4` |
 | `MaxConcurrentRunsPerTenant` | `null`; no per-tenant limit. When set, from `1` to `MaxConcurrentRuns` |
 | `RunTimeout` | 10 minutes |
+| `LaneByWorkflow` | empty; maps a workflow's name to the lane its queued jobs are written to, written `LaneByWorkflow:render-episode=media-generation`. A lane name that is not valid fails at startup |
 | `MaxRunTimeout` | `null`; a definition's `runTimeout` may then only shorten `RunTimeout` |
 | `MaxSuperSteps` | `100`; a sequential chain that needs more super-steps than this is refused when it is saved |
 | `MaxNodeSettingsLength` | `16384` bytes |
@@ -27288,6 +27365,11 @@ tracon.UseMcp(
 `MaxConcurrentRunsPerTenant` limits how many runs one tenant has going at the same time,
 in each process and, for queued workflow jobs, in the job queue (a soft count across
 processes). See [How many runs go at once](/guides/background-work/#limit-workflow-runs-per-tenant).
+
+`LaneByWorkflow` sends the queued jobs of a workflow to a lane of its own, so a heavy workflow does not
+queue a light one behind it. It covers a workflow defined in code and a saved one the same way, and the
+lane the host's own call names wins over it. See
+[Give a workflow its own lane](/guides/background-work/#give-a-workflow-its-own-lane).
 
 The section does not register the execution engine. Call `UseWorkflows()`; that call
 binds this section and then applies its optional code override. A change to the section needs a
@@ -27932,8 +28014,7 @@ in code and this key in configuration for the same provider.
 | `Scheduling:MaxConcurrentJobsPerLane` | empty; a lane not listed shares `MaxConcurrentJobs`. A value that is not a number fails at startup |
 | `Scheduling:LaneByHandlerKey` | empty; maps a handler key to a lane when the caller left it unset |
 | `Scheduling:HttpSchedulableHandlerKeys` | empty; the handler keys `PUT /api/schedules/{name}` accepts. Empty means the built-in keys; a non-empty list replaces that default rather than extending it |
-| `Scheduling:TenantCapHandlerKeys` | empty; the handler keys the per-tenant lease ceiling covers. Each must belong to a registered handler, and the list is set together with `Scheduling:MaxLeasedPerTenant`; any other combination fails at startup |
-| `Scheduling:MaxLeasedPerTenant` | `null`; no ceiling. Otherwise the most jobs of `Scheduling:TenantCapHandlerKeys` one tenant may hold leased at once, at least `1`. Soft, and it cannot be set together with `Workflows:MaxConcurrentRunsPerTenant`: a process that runs the job worker with both set fails at startup |
+| `Scheduling:TenantCaps` | empty; one entry for each per-tenant lease ceiling, written `TenantCaps:0:HandlerKeys:0` and `TenantCaps:0:MaxLeasedPerTenant`. `HandlerKeys` are the handler keys the ceiling covers; each must belong to a registered handler. `MaxLeasedPerTenant` is the most jobs of those keys one tenant may hold leased at once, at least `1`. The entries are counted apart and their key sets must not overlap, with each other or with `Workflows:MaxConcurrentRunsPerTenant`'s keys (`tracon.workflow`, `tracon.workflow-run`); an entry with no key, a number below `1`, a number that is not a number or an overlap fails at startup. Soft |
 | `AsyncRun:Enabled` | `true` |
 | `AsyncRun:MaxAttempts` | `1` |
 | `SingletonExecution:Enabled` | `false` |

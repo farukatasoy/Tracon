@@ -23,7 +23,7 @@ internal static class SqlLeaseClockStandIn
     private static readonly string[] LeaseStatements =
     [
         nameof(SqlQueriesBase.LeaseJob),
-        nameof(SqlQueriesBase.LeaseJobWithTenantCap),
+        nameof(SqlQueriesBase.LeaseJobWithTenantCaps),
         nameof(SqlQueriesBase.RenewJobLease),
         nameof(SqlQueriesBase.ReleaseJobForRetry),
         nameof(SqlQueriesBase.AcquireSingletonLease),

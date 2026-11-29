@@ -1675,8 +1675,8 @@ Tracon.JobLeaseRequest.LeaseDuration.get -> System.TimeSpan
 Tracon.JobLeaseRequest.LeaseDuration.init -> void
 Tracon.JobLeaseRequest.Owner.get -> string!
 Tracon.JobLeaseRequest.Owner.init -> void
-Tracon.JobLeaseRequest.TenantCap.get -> Tracon.JobTenantCap?
-Tracon.JobLeaseRequest.TenantCap.init -> void
+Tracon.JobLeaseRequest.TenantCaps.get -> System.Collections.Generic.IReadOnlyList<Tracon.JobTenantCap!>?
+Tracon.JobLeaseRequest.TenantCaps.init -> void
 Tracon.JobPermanentFailureException
 Tracon.JobPermanentFailureException.Code.get -> string!
 Tracon.JobPermanentFailureException.JobPermanentFailureException(string! code) -> void
@@ -4075,13 +4075,11 @@ Tracon.TraconSchedulingOptions.MaxConcurrentJobsPerLane.get -> System.Collection
 Tracon.TraconSchedulingOptions.MaxDurationByHandlerKey.get -> System.Collections.Generic.IDictionary<string!, System.TimeSpan>!
 Tracon.TraconSchedulingOptions.MaxItemsPerJob.get -> int
 Tracon.TraconSchedulingOptions.MaxItemsPerJob.set -> void
-Tracon.TraconSchedulingOptions.MaxLeasedPerTenant.get -> int?
-Tracon.TraconSchedulingOptions.MaxLeasedPerTenant.set -> void
 Tracon.TraconSchedulingOptions.PollInterval.get -> System.TimeSpan
 Tracon.TraconSchedulingOptions.PollInterval.set -> void
 Tracon.TraconSchedulingOptions.RunWorker.get -> bool
 Tracon.TraconSchedulingOptions.RunWorker.set -> void
-Tracon.TraconSchedulingOptions.TenantCapHandlerKeys.get -> System.Collections.Generic.IList<string!>!
+Tracon.TraconSchedulingOptions.TenantCaps.get -> System.Collections.Generic.IList<Tracon.JobTenantCap!>!
 Tracon.TraconSchedulingOptions.TraconSchedulingOptions() -> void
 Tracon.TraconSessionConflictException
 Tracon.TraconSessionConflictException.SessionId.get -> string?
@@ -6285,6 +6283,8 @@ Tracon.WorkflowEnqueueRespondRequest.Data.init -> void
 Tracon.WorkflowEnqueueRespondRequest.DefinitionVersion.get -> int?
 Tracon.WorkflowEnqueueRespondRequest.DefinitionVersion.init -> void
 Tracon.WorkflowEnqueueRespondRequest.Equals(Tracon.WorkflowEnqueueRespondRequest? other) -> bool
+Tracon.WorkflowEnqueueRespondRequest.Lane.get -> string?
+Tracon.WorkflowEnqueueRespondRequest.Lane.init -> void
 Tracon.WorkflowEnqueueRespondRequest.MaxDuration.get -> System.TimeSpan?
 Tracon.WorkflowEnqueueRespondRequest.MaxDuration.init -> void
 Tracon.WorkflowEnqueueRespondRequest.NewRunId.get -> System.Guid?
@@ -6305,6 +6305,8 @@ Tracon.WorkflowEnqueueResumeRequest.CheckpointId.init -> void
 Tracon.WorkflowEnqueueResumeRequest.DefinitionVersion.get -> int?
 Tracon.WorkflowEnqueueResumeRequest.DefinitionVersion.init -> void
 Tracon.WorkflowEnqueueResumeRequest.Equals(Tracon.WorkflowEnqueueResumeRequest? other) -> bool
+Tracon.WorkflowEnqueueResumeRequest.Lane.get -> string?
+Tracon.WorkflowEnqueueResumeRequest.Lane.init -> void
 Tracon.WorkflowEnqueueResumeRequest.MaxDuration.get -> System.TimeSpan?
 Tracon.WorkflowEnqueueResumeRequest.MaxDuration.init -> void
 Tracon.WorkflowEnqueueResumeRequest.NewRunId.get -> System.Guid?
@@ -6317,6 +6319,8 @@ Tracon.WorkflowEnqueueRunRequest.<Clone>$() -> Tracon.WorkflowEnqueueRunRequest!
 Tracon.WorkflowEnqueueRunRequest.Equals(Tracon.WorkflowEnqueueRunRequest? other) -> bool
 Tracon.WorkflowEnqueueRunRequest.Labels.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
 Tracon.WorkflowEnqueueRunRequest.Labels.init -> void
+Tracon.WorkflowEnqueueRunRequest.Lane.get -> string?
+Tracon.WorkflowEnqueueRunRequest.Lane.init -> void
 Tracon.WorkflowEnqueueRunRequest.MaxDuration.get -> System.TimeSpan?
 Tracon.WorkflowEnqueueRunRequest.MaxDuration.init -> void
 Tracon.WorkflowEnqueueRunRequest.Message.get -> string?

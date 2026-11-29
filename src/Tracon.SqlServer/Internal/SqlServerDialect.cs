@@ -309,6 +309,10 @@ internal sealed class SqlServerDialect : SqlDialect
                     TraconJsonContext.Default.GuidArray));
 
     /// <inheritdoc />
+    public override void AddTenantCaps(DbCommand command, IReadOnlyList<JobTenantCapRules.KeyCeiling> ceilings)
+        => AddTyped(command, "cap_rows", DbType.String, TenantCapRows(ceilings));
+
+    /// <inheritdoc />
     /// <remarks>
     /// SQL Server has no <c>interval</c> type. The time-series query derives
     /// the bucket from the <c>bucket_unit</c> text; this parameter is sent in

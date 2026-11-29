@@ -280,11 +280,18 @@ both contracts check them:
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):
 
-- **`IJobStore.LeaseAsync` honors `JobLeaseRequest.TenantCap`.** A ready job whose
-  handler key is in the cap is skipped while its tenant already holds
-  `MaxLeasedPerTenant` live leases on those keys (an expired lease does not count);
-  the oldest job that is still eligible is leased instead. With no cap the oldest
-  ready job is leased whichever tenant owns it. The count may be read without a lock.
+- **`IJobStore.LeaseAsync` honors `JobLeaseRequest.TenantCaps`.** The request carries a list
+  of ceilings, each a set of handler keys and a number. A ready job whose handler key is in
+  one ceiling is skipped while its tenant already holds that ceiling's `MaxLeasedPerTenant`
+  live leases on the keys of that ceiling (an expired lease does not count); the oldest job
+  that is still eligible is leased instead. Count each ceiling by itself: a lease on a key of
+  one ceiling is not a lease under another, and a job whose key no ceiling names is never
+  skipped. With no ceiling (`null` or an empty list) the oldest ready job is leased whichever
+  tenant owns it. The count may be read without a lock. Refuse with `ArgumentException`, and
+  lease nothing, a ceiling that is `null`, names no key, names a blank key or allows fewer than
+  one job, and a request in which two ceilings name the same key, compared without regard to
+  letter case (a SQL database may do the same); a key a ceiling names twice, in any letter
+  case, counts once.
 - **Lease durations have one range, and a store refuses what is outside it.**
   `ISingletonLeaseStore.TryAcquireAsync` and `RenewAsync` (`duration`), `IJobStore.LeaseAsync`
   (`JobLeaseRequest.LeaseDuration`) and `RenewLeaseAsync` (`leaseDuration`) and

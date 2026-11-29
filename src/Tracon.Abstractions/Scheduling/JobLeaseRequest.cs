@@ -34,10 +34,22 @@ public sealed record JobLeaseRequest
     public IReadOnlyList<string>? Lanes { get; init; }
 
     /// <summary>
-    /// Gets the per-tenant ceiling, or <see langword="null"/> (the default) for none: the
-    /// oldest ready job is leased whichever tenant it belongs to.
+    /// Gets the per-tenant ceilings, or <see langword="null"/> or an empty list (the default) for none: the oldest ready
+    /// job is leased whichever tenant it belongs to.
     /// </summary>
-    public JobTenantCap? TenantCap { get; init; }
+    /// <remarks>
+    /// <para>
+    /// Each ceiling is counted on its own: a tenant at the ceiling of one set of handler keys is skipped for those keys and
+    /// only for them, and it is still served for every other key. Two ceilings answer two separate questions (workflow
+    /// runs and media jobs, say), which is why they do not share one number.
+    /// </para>
+    /// <para>
+    /// <strong>The key sets must not overlap.</strong> A job belongs to at most one ceiling, so a handler key that two
+    /// ceilings name has no single number to be held to; <see cref="IJobStore.LeaseAsync"/> refuses such a request with
+    /// <see cref="ArgumentException"/>, as it refuses a ceiling with no key or with room for no job.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<JobTenantCap>? TenantCaps { get; init; }
 }
 
 /// <summary>
@@ -45,6 +57,10 @@ public sealed record JobLeaseRequest
 /// same time.
 /// </summary>
 /// <remarks>
+/// <para>
+/// A lease request carries a list of ceilings (<see cref="JobLeaseRequest.TenantCaps"/>) whose key sets do not overlap;
+/// each is counted separately from the others.
+/// </para>
 /// <para>
 /// The store counts the tenant's jobs whose handler key is in <see cref="HandlerKeys"/> and
 /// whose lease is alive (<see cref="JobStatus.Leased"/> or <see cref="JobStatus.Running"/>
@@ -62,7 +78,11 @@ public sealed record JobLeaseRequest
 /// </remarks>
 public sealed record JobTenantCap
 {
-    /// <summary>Gets the handler keys the ceiling applies to (see <see cref="JobHandlerKeys"/>). Not empty.</summary>
+    /// <summary>
+    /// Gets the handler keys the ceiling applies to (see <see cref="JobHandlerKeys"/>). Not empty, and no key is blank.
+    /// A key written twice counts once, whatever the letter case of the repeat; the same key in two ceilings of one request,
+    /// in any letter case, is refused.
+    /// </summary>
     public required IReadOnlyList<string> HandlerKeys { get; init; }
 
     /// <summary>Gets the most jobs of <see cref="HandlerKeys"/> one tenant may hold leased. At least one.</summary>

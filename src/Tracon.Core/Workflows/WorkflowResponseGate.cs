@@ -222,6 +222,12 @@ internal sealed class WorkflowResponseGate(
             toolApproval,
             input.NewRunIdChosen);
 
+        // Read before the claim for the reason the queue is asked before it: a store that cannot answer must refuse the
+        // answer while nothing is written. Only a queued answer has a job.
+        var lane = queued
+            ? await jobWriter.ResolveLaneAsync(source.WorkflowName!, tenantId, input.Lane, input.RunId, cancellationToken).ConfigureAwait(false)
+            : JobLanes.Default;
+
         var decision = await ClaimAsync(answer, cancellationToken).ConfigureAwait(false);
 
         switch (decision.Outcome)
@@ -252,7 +258,7 @@ internal sealed class WorkflowResponseGate(
                 // Nothing else moves that run, so this repeat writes the job (the approval inbox's
                 // "repeating the decision writes the missing job"). The queue refuses a second job with
                 // the run's id, so two repeats doing this at once queue it once.
-                await WriteMissingJobAsync(decision.RunId, input, source).ConfigureAwait(false);
+                await WriteMissingJobAsync(decision.RunId, input, source, lane).ConfigureAwait(false);
             }
 
             return new WorkflowAnswerDecision(Follows: true, decision.RunId, decision.FollowRunId, source, respondRequest with { NewRunId = decision.RunId });
@@ -288,6 +294,7 @@ internal sealed class WorkflowResponseGate(
                 tenantId,
                 (input.UserId, WorkflowRunLabels.Inherit(input.Labels, source.Labels)),
                 input.MaxDuration,
+                lane,
                 CancellationToken.None).ConfigureAwait(false);
         }
 
@@ -321,6 +328,7 @@ internal sealed class WorkflowResponseGate(
     /// <param name="runId">The queued run; its job carries the same id.</param>
     /// <param name="input">The answer, as the repeat gave it.</param>
     /// <param name="source">The run that waits.</param>
+    /// <param name="lane">The lane the repeat decided on (the first answer's was never stored).</param>
     /// <remarks>
     /// <para>
     /// The attribution comes from the run's row, not from the repeat: the row is the first
@@ -335,7 +343,7 @@ internal sealed class WorkflowResponseGate(
     /// <see cref="CancellationToken.None"/>; a caller who goes away must not leave it half done.
     /// </para>
     /// </remarks>
-    private async ValueTask WriteMissingJobAsync(Guid runId, WorkflowAnswerInput input, RunRecord source)
+    private async ValueTask WriteMissingJobAsync(Guid runId, WorkflowAnswerInput input, RunRecord source, string lane)
     {
         var row = await _runs.GetRunAsync(runId, CancellationToken.None).ConfigureAwait(false);
 
@@ -349,6 +357,7 @@ internal sealed class WorkflowResponseGate(
                 tenants.TenantId,
                 (row?.UserId, row?.Labels),
                 input.MaxDuration,
+                lane,
                 CancellationToken.None)
             .ConfigureAwait(false);
     }
@@ -1128,6 +1137,12 @@ internal sealed record WorkflowAnswerInput
 
     /// <summary>Gets the time limit of the queued job; <see langword="null"/> applies the handler key's.</summary>
     public TimeSpan? MaxDuration { get; init; }
+
+    /// <summary>
+    /// Gets the lane the host's call named for the queued job; <see langword="null"/> when it named none. The HTTP endpoints
+    /// never set it.
+    /// </summary>
+    public string? Lane { get; init; }
 }
 
 /// <summary>What <see cref="WorkflowResponseGate.DecideAsync"/> decided: the answer starts a run, or follows one.</summary>

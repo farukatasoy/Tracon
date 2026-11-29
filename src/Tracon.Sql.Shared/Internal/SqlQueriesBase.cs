@@ -583,12 +583,13 @@ internal abstract class SqlQueriesBase
     public string LeaseJob { get; protected set; } = string.Empty;
 
     /// <summary>
-    /// Gets the lease query with a per-tenant ceiling: it skips a ready job whose handler key is in
-    /// <c>@cap_keys</c> while its tenant already holds <c>@cap_max</c> live leases on those keys, and leases
-    /// the oldest job that is still eligible. A separate text from <see cref="LeaseJob"/> so the uncapped
-    /// statement stays exactly what it was.
+    /// Gets the lease query with per-tenant ceilings: it skips a ready job while its tenant already holds as many live
+    /// leases as the ceiling of the job's handler key allows, counted over that ceiling's keys, and leases the oldest job
+    /// that is still eligible. The ceilings arrive as rows, one for each handler key (see <see cref="SqlDialect.AddTenantCaps"/>),
+    /// so one text serves any number of them. A separate text from <see cref="LeaseJob"/> so the statement with no
+    /// ceiling stays exactly what it was.
     /// </summary>
-    public string LeaseJobWithTenantCap { get; protected set; } = string.Empty;
+    public string LeaseJobWithTenantCaps { get; protected set; } = string.Empty;
 
     /// <summary>Gets the query that extends the lease of a running job.</summary>
     public string RenewJobLease { get; protected set; } = string.Empty;

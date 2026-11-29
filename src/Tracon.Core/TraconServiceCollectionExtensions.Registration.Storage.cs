@@ -217,7 +217,7 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<IRunStore>(),
             provider.GetRequiredService<IOptionsMonitor<TraconInboundTriggerOptions>>(),
             provider.GetService<TimeProvider>(),
-            provider.GetService<IRunAttributionContext>(),
+            new InboundTriggerJobStamps(provider.GetService<IRunAttributionContext>(), provider.GetService<IWorkflowLaneSource>()),
             provider.GetService<ILogger<InboundTriggerDispatcher>>()));
 
         // 🚨 Every handler -- built-in and consumer alike -- is registered
@@ -280,7 +280,8 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetService<IWorkflowRecoveryPolicy>(),
             provider.GetRequiredService<ITraconDrainState>(),
             provider.GetService<TimeProvider>(),
-            provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Tracon.WorkflowEndpoints")));
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Tracon.WorkflowEndpoints"),
+            provider.GetService<IWorkflowLaneSource>()));
         services.TryAddScoped<WorkflowContinuationChecks>(static provider => new WorkflowContinuationChecks(
             provider.GetRequiredService<IRunStore>(),
             provider.GetRequiredService<IWorkflowCheckpointStore>(),

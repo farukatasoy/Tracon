@@ -393,6 +393,48 @@ internal abstract class SqlDialect
     /// <param name="values">The array; it can be <see langword="null"/>.</param>
     public abstract void AddUuidArray(DbCommand command, string name, IReadOnlyList<Guid>? values);
 
+    /// <summary>
+    /// Binds the ceilings of a lease request as the parameters <see cref="SqlQueriesBase.LeaseJobWithTenantCaps"/> reads:
+    /// one row for each handler key, with the number of its ceiling and the ceiling's size.
+    /// </summary>
+    /// <param name="command">The command.</param>
+    /// <param name="ceilings">The handler keys with their ceilings (<see cref="JobTenantCapRules.Flatten"/>); not empty.</param>
+    /// <remarks>
+    /// PostgreSQL binds three arrays of the same length (<c>@cap_keys</c>, <c>@cap_groups</c>, <c>@cap_maxes</c>) and
+    /// reads them with <c>UNNEST</c>. SQL Server and SQLite have no array parameter and bind one JSON text,
+    /// <c>@cap_rows</c>, an array of <c>{"k": key, "g": ceiling, "m": size}</c> that <c>OPENJSON</c> and <c>json_each</c>
+    /// open. The statement is the same shape for any number of ceilings; only the rows change.
+    /// </remarks>
+    public abstract void AddTenantCaps(DbCommand command, IReadOnlyList<JobTenantCapRules.KeyCeiling> ceilings);
+
+    /// <summary>Writes the ceilings of a lease request as the JSON text the providers without array parameters read.</summary>
+    /// <param name="ceilings">The handler keys with their ceilings.</param>
+    /// <returns>An array of <c>{"k": key, "g": ceiling, "m": size}</c>.</returns>
+    protected static string TenantCapRows(IReadOnlyList<JobTenantCapRules.KeyCeiling> ceilings)
+    {
+        ArgumentNullException.ThrowIfNull(ceilings);
+
+        using var buffer = new MemoryStream();
+
+        using (var writer = new System.Text.Json.Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartArray();
+
+            foreach (var ceiling in ceilings)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("k", SqlText.WithoutNul(ceiling.HandlerKey));
+                writer.WriteNumber("g", ceiling.Group);
+                writer.WriteNumber("m", ceiling.Max);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        }
+
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
     /// <summary>Binds a time interval to a parameter.</summary>
     /// <param name="command">The command.</param>
     /// <param name="name">The parameter name.</param>
