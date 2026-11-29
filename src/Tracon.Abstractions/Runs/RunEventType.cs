@@ -170,8 +170,7 @@ public enum RunEventType
     /// on: <c>requestId</c> and <c>portId</c>. It never carries the request's prompt or data;
     /// those are read from the <see cref="WorkflowRequest"/> event or the run's pending
     /// request list. <c>Payload</c> is <see langword="null"/> when the requests could not be
-    /// read, and when <c>TraconRunRecordingOptions.RecordToolPayloads</c> is off; the same
-    /// requests are then read from the run's pending request list. For a root run closing with
+    /// read; the same requests are then read from the run's pending request list. For a root run closing with
     /// <see cref="RunStatus.AwaitingApproval"/>, <c>Payload</c> is a JSON array, one
     /// entry per pending tool call: <c>requestId</c>, <c>toolName</c>, and — when a
     /// consumer registered an <see cref="IToolApprovalPresenter"/> and it resolved
