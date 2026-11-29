@@ -123,9 +123,10 @@ The model provider request failed. Provider: 'google', fault: 'HttpRequestExcept
 
 `ProviderInvocationException.ProviderErrorText` holds the same text for code that catches the failure (`null` while the
 setting is off). The text is cut to 200 characters, on one line, with the key of the call replaced, and it is read from the
-failure of the model call and the image call, so it is as short and as plain as the provider made it. It is read only from an
-answer the provider gave: a refused connection, a name that did not resolve and a timeout add none, and neither does a `401`,
-`403` or `407`, whose sentence can quote part of a key. The class and the fingerprint of the built-in classifier are computed
+failure of the model call and the image call, so it is as short and as plain as the provider made it. It is read only from a
+`4xx` answer of the provider: a refused connection, a name that did not resolve and a timeout add none, a `5xx` adds none
+because a gateway or a proxy writes it and names what it could not reach, and neither does a `401`, `403` or `407`, whose
+sentence can quote part of a key. The class and the fingerprint of the built-in classifier are computed
 without it: `GET /api/stats` still counts one fault as one cluster. A classifier you register gets the whole message (see
 [the text of a provider in the message](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).
 

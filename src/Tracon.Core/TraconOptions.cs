@@ -838,10 +838,11 @@ public sealed class TraconObservabilityOptions
     /// <para>
     /// <strong>What it never carries</strong>: the error message of a job (<c>jobs.error_message</c>) and of a batch item
     /// (<c>job_items.error</c>), a webhook delivery's error, the error frame of an agent stream, an HTTP problem response and
-    /// an MCP tool error. The text is read only from an answer the provider gave (a status is known): a refused connection, a
-    /// name that did not resolve and a timeout carry the HTTP client's own words, which name the address of the call, so they
-    /// add none. A refusal of the caller's identity (<c>401</c>, <c>403</c>, <c>407</c>) adds none either: the sentence can quote
-    /// part of the key, and the mask replaces only the whole key.
+    /// an MCP tool error. The text is read only from a <c>4xx</c> answer of the provider: a refused connection, a name that did
+    /// not resolve and a timeout carry the HTTP client's own words, which name the address of the call, and a <c>5xx</c> is
+    /// written by a gateway or a proxy whose body names what it could not reach, so none of them adds text. A refusal of the
+    /// caller's identity (<c>401</c>, <c>403</c>, <c>407</c>) adds none either: the sentence can quote part of the key, and the
+    /// mask replaces only the whole key.
     /// </para>
     /// <para>
     /// The run's error class and fingerprint of the built-in classifier are computed without the text, so repeats of one fault

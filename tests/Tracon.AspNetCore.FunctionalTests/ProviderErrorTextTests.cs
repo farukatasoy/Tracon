@@ -94,6 +94,28 @@ public sealed class ProviderErrorTextTests
     }
 
     [Theory]
+    [InlineData(502)]
+    [InlineData(503)]
+    [InlineData(504)]
+    public async Task A_gateways_answer_adds_no_text_and_names_no_internal_address(int status)
+    {
+        // A gateway or a proxy in front of the provider writes a 5xx, and its body names what it could not reach.
+        await using var server = await RejectingServerAsync(
+            status,
+            "upstream connect error or disconnect/reset before headers. reset reason: connection failure, upstream 10.0.0.7:8080");
+        await using var host = await StartAsync(server, recordText: true);
+
+        var run = await RunOnceAsync(host, streamed: false);
+        var message = run.Error.ShouldNotBeNull().Message;
+
+        message.ShouldStartWith("The model provider request failed. Provider: 'openai'");
+        message.ShouldContain($"(HTTP {status}).");
+        message.ShouldNotContain("Provider said");
+        message.ShouldNotContain("10.0.0.7");
+        message.ShouldNotContain("upstream connect error");
+    }
+
+    [Theory]
     [InlineData(401)]
     [InlineData(403)]
     public async Task A_refused_key_adds_no_text_even_when_the_provider_quotes_part_of_it(int status)

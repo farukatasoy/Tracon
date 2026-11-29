@@ -309,8 +309,8 @@ and results, and workflow executor input and output. Token counts stay. See
 call's key replaced, to the error message of the failed run, and fills `ProviderInvocationException.ProviderErrorText`. Off, the message
 carries the status and not the reason. The text goes everywhere the run record goes (the runs API, the run page, run events, the
 workflow event stream, the status of an MCP task built from the run record, the `run.failed` webhook, exports and the run span's status), and only the
-call's key is replaced, so it is off by default. A job's error, a batch item's error and a failure that got no answer or a `401`,
-`403` or `407` carry none. See
+call's key is replaced, so it is off by default. A job's error, a batch item's error and a failure that got no answer, a `5xx`, a `401`,
+`403` or `407` carry none: only a `4xx` answer adds text. See
 [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record).
 
 `IncludeTenantTag` adds `tracon.tenant.id` to eight metrics (run, cost, judge,

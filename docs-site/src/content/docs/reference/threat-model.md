@@ -128,9 +128,9 @@ can quote the request, an internal address or part of a credential, and a run re
 `Tracon:Observability:RecordProviderErrorText` is the one exception, and it is off by default. With it on, the run's error
 message ends with the provider's sentence, cut to 200 characters on one line, and the call's own key is replaced in it.
 That is the whole filter: a provider that quotes part of the prompt, an address, a customer's text or a key that is not the
-call's own puts it in the record. A failure that got no answer (a refused connection, a timeout) and a `401`, `403` or `407`
-add no text, because the first names the address of the call and the second can quote part of a key that the replacement does
-not cover.
+call's own puts it in the record. Only a `4xx` answer adds text. A failure that got no answer (a refused connection, a timeout)
+and a `5xx` (a gateway's or a proxy's body names what it could not reach) add none, because they name an address; a `401`,
+`403` or `407` adds none, because it can quote part of a key that the replacement does not cover.
 
 The text reaches the run row and so the runs API and the run page, the run's events, the workflow event stream, the status of an
 MCP task that is built from the run record, the `run.failed` webhook, an export of the run and the status description of the run span your exporter receives,

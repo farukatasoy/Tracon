@@ -800,13 +800,14 @@ What happens to the text before it is kept:
   the status and the code are properties of the exception already.
 - Line breaks and other control characters become spaces, and at most 200 characters stay.
 - A message with nothing left, such as an answer with an empty body, adds no text.
-- The text is read only from an answer the provider gave, one whose HTTP status is known. A refused connection, a name that
-  did not resolve and a timeout carry the HTTP client's own words, and those name the address of the call
-  (`Connection refused (10.0.0.5:11434)`): they add no text.
+- The text is read only from a `4xx` answer of the provider. A refused connection, a name that did not resolve and a timeout
+  carry the HTTP client's own words, and those name the address of the call (`Connection refused (10.0.0.5:11434)`). A `5xx`
+  is written by a gateway or a proxy in front of the provider, and its body names what it could not reach
+  (`upstream connect error ... 10.0.0.7:8080`). None of these adds text.
 - A `401`, `403` or `407` adds no text either. The sentence that comes with a refused key can quote part of it (the OpenAI client
   library writes the first eight and the last four characters), and the replacement of the key matches the whole value only; see
   [what the replacement does not cover](#provider-error-text-in-logs). The setting is for the answer to a setting the provider
-  rejected: a `400`, a `404`, a `409`, a `422`.
+  rejected: a `400`, a `404`, a `409`, a `422`, and also a `429`.
 - The run's error class and fingerprint of the built-in classifier are computed without the text, so the same fault with a
   different request id in the provider's words is one cluster. A classifier you register reads the whole message (see
   [Write your own error classifier](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).

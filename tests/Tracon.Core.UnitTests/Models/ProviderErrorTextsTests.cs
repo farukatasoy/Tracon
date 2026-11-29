@@ -194,15 +194,31 @@ public sealed class ProviderErrorTextsTests
     [InlineData(409)]
     [InlineData(422)]
     [InlineData(429)]
-    [InlineData(500)]
-    [InlineData(503)]
-    public void An_answer_with_a_status_the_provider_gave_carries_its_sentence(int status)
+    public void A_4xx_answer_of_the_provider_carries_its_sentence(int status)
         => ProviderInvocationException.UpstreamFailure(
                 new InvalidOperationException($"HTTP {status} (error: some_code)\n\nthe provider's sentence"),
                 "openai",
                 ProviderSecretMask.Empty,
                 recordText: true)
             .ProviderErrorText.ShouldBe("the provider's sentence");
+
+    [Theory]
+    [InlineData(500)]
+    [InlineData(502)]
+    [InlineData(503)]
+    [InlineData(504)]
+    public void A_5xx_answer_carries_no_text_because_a_gateway_or_a_proxy_writes_it_and_names_what_it_could_not_reach(int status)
+    {
+        var gateway = new InvalidOperationException(
+            $"HTTP {status} (upstream_error: )\n\nupstream connect error or disconnect/reset before headers. reset reason: connection failure, transport failure reason: delayed connect error: upstream 10.0.0.7:8080");
+
+        var invocation = ProviderInvocationException.UpstreamFailure(gateway, "openai", ProviderSecretMask.Empty, recordText: true);
+
+        invocation.StatusCode.ShouldBe(status);
+        invocation.ProviderErrorText.ShouldBeNull();
+        ProviderErrorTexts.Append(invocation.Message, invocation).ShouldBe(invocation.Message);
+        ProviderErrorTexts.Append(invocation.Message, invocation).ShouldNotContain("10.0.0.7");
+    }
 
     [Theory]
     [InlineData(401)]
@@ -224,13 +240,17 @@ public sealed class ProviderErrorTextsTests
 
     [Theory]
     [InlineData(null, false)]
-    [InlineData(200, true)]
+    [InlineData(200, false)]
+    [InlineData(399, false)]
     [InlineData(400, true)]
     [InlineData(401, false)]
     [InlineData(403, false)]
     [InlineData(407, false)]
     [InlineData(404, true)]
-    [InlineData(500, true)]
+    [InlineData(429, true)]
+    [InlineData(499, true)]
+    [InlineData(500, false)]
+    [InlineData(502, false)]
     public void The_status_decides_whether_the_words_of_a_failure_may_be_read(int? status, bool expected)
         => ProviderErrorTexts.IsReadable(status).ShouldBe(expected);
 
