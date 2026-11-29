@@ -231,6 +231,10 @@ else
     builder.Services.AddDistributedMemoryCache();
 }
 
+// The scoped dependency of OrderLedgerTools, an instance-method tool: every tool call gets a new OrderLedger. The tool
+// class itself is not registered here; AddGeneratedTools() below builds it from its constructor inside the call's scope.
+builder.Services.AddScoped<OrderLedger>();
+
 var tracon = builder.AddTracon()
     // Tools are defined ONLY in code. The UI lets a user pick from this list;
     // it never lets them write tool code. This is a security boundary.
@@ -680,6 +684,18 @@ tracon
         Instructions = "Narrate the text twice.",
         Model = new ModelBinding { Provider = "echo", Model = EchoModelProvider.EchoNarratorModel },
         ToolNames = [NarrateTool.Name],
+    })
+
+    // Asks for two lookup_order_ledger calls in one turn. The tool is an instance method (OrderLedgerTools), so each call
+    // builds its own tool object inside a scope of its own: the two answers name two different ledgers.
+    .AddAgent(new AgentDefinition
+    {
+        Name = "ledger-caller",
+        DisplayName = "Ledger Caller (instance tool demo)",
+        Description = "Asks for two ledger lookups in one turn; each is answered by a ledger of its own.",
+        Instructions = "Look both orders up on the ledger.",
+        Model = new ModelBinding { Provider = "echo", Model = EchoModelProvider.EchoLedgerModel },
+        ToolNames = [OrderLedgerTools.ToolName],
     })
 
     // A factory agent that declares its model. The factory builds the agent, so it owns the

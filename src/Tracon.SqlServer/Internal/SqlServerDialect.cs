@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 
@@ -308,6 +309,10 @@ internal sealed class SqlServerDialect : SqlDialect
                     TraconJsonContext.Default.GuidArray));
 
     /// <inheritdoc />
+    public override void AddTenantCaps(DbCommand command, IReadOnlyList<JobTenantCapRules.KeyCeiling> ceilings)
+        => AddTyped(command, "cap_rows", DbType.String, TenantCapRows(ceilings));
+
+    /// <inheritdoc />
     /// <remarks>
     /// SQL Server has no <c>interval</c> type. The time-series query derives
     /// the bucket from the <c>bucket_unit</c> text; this parameter is sent in
@@ -319,6 +324,57 @@ internal sealed class SqlServerDialect : SqlDialect
     /// <inheritdoc />
     public override string ArrayContains(string column, string paramName)
         => $"EXISTS (SELECT 1 FROM OPENJSON(@{paramName}) WHERE value = {column})";
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <para>
+    /// The labels column is JSON text with no index. <c>OPENJSON</c> lists its entries and the key is compared with a
+    /// parameter, so no JSON path is built from the key and nothing needs escaping. The <c>key</c> and <c>value</c>
+    /// columns are bracketed: both are reserved words in T-SQL. The caller narrows by tenant first, so the scan is over
+    /// that tenant's rows.
+    /// </para>
+    /// <para>
+    /// A label is an exact text. SQL Server compares case insensitively under the default collation and ignores
+    /// trailing spaces under every collation, so the entry side is written with a binary collation and a closing mark
+    /// (<see cref="SqlServerQueries.ExactText"/>) and the parameter side carries the mark.
+    /// </para>
+    /// </remarks>
+    public override string LabelFilterCondition(string column, int index, int valueCount)
+    {
+        var prefix = $"@label_{index.ToString(CultureInfo.InvariantCulture)}_";
+        const string end = SqlServerQueries.TextEnd;
+        var key = SqlServerQueries.ExactText("kv.[key]");
+
+        if (valueCount <= 0)
+        {
+            return $"({column} IS NOT NULL AND EXISTS (SELECT 1 FROM OPENJSON({column}) AS kv WHERE {key} = {prefix}key + {end}))";
+        }
+
+        var names = new string[valueCount];
+
+        for (var position = 0; position < valueCount; position++)
+        {
+            names[position] = $"{prefix}v{position.ToString(CultureInfo.InvariantCulture)} + {end}";
+        }
+
+        return $"({column} IS NOT NULL AND EXISTS (SELECT 1 FROM OPENJSON({column}) AS kv WHERE {key} = {prefix}key + {end} AND {SqlServerQueries.ExactText("kv.[value]")} IN ({string.Join(", ", names)})))";
+    }
+
+    /// <inheritdoc />
+    public override void AddLabelFilter(DbCommand command, int index, string key, IReadOnlyList<string>? values)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(key);
+
+        var prefix = $"label_{index.ToString(CultureInfo.InvariantCulture)}_";
+
+        AddText(command, prefix + "key", key);
+
+        for (var position = 0; values is not null && position < values.Count; position++)
+        {
+            AddText(command, prefix + "v" + position.ToString(CultureInfo.InvariantCulture), values[position]);
+        }
+    }
 
     /// <inheritdoc />
     public override IReadOnlyList<string> ReadTextArray(DbDataReader reader, int ordinal)

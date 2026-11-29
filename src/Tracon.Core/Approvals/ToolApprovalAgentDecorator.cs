@@ -18,7 +18,9 @@ namespace Tracon;
 /// <see cref="ToolRegistry"/> makes that decision. It wraps an approval-required tool
 /// in <c>ApprovalRequiredAIFunction</c>, causing MAF to produce
 /// <c>ToolApprovalRequestContent</c> instead of running the call. This class only
-/// applies <em>automatic approval</em> rules.
+/// applies <em>automatic approval</em> rules: first the pre-check
+/// (<see cref="ToolApprovalPreCheck"/>), which lets a call the tool chain would refuse through the approval step so that
+/// no one is asked to approve it, then the persistent rules and policies.
 /// </para>
 /// </remarks>
 internal sealed class ToolApprovalAgentDecorator : IAgentDecorator
@@ -47,8 +49,11 @@ internal sealed class ToolApprovalAgentDecorator : IAgentDecorator
 
         var options = new ToolApprovalAgentOptions
         {
+            // The pre-check goes first: a call a gate of the tool chain refuses is let through the approval step so that the
+            // chain refuses it, and no request is opened for it. Every other call is the evaluator's, as before.
             AutoApprovalRules =
             [
+                ToolApprovalPreCheck.RefusesAsync,
                 context => _evaluator.IsAutoApprovedAsync(agentName, context.FunctionCallContent),
             ],
         };

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Tracon.Generators.UnitTests;
 
@@ -106,6 +107,60 @@ public sealed class GeneratedRegistrationParityTests
         {
             typeof(TraconToolRegistration).GetProperty(name)!.GetValue(registration)
                 .ShouldBe(value, $"'{name}' did not carry from [TraconTool] into the generated registration.");
+        }
+
+        registration.Source.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// An instance-method tool is registered through <c>AddScopedTool</c> with the settings written into a
+    /// lambda, not through the registration list: a second place a setting can be forgotten.
+    /// </summary>
+    [Fact]
+    public void Every_mapped_setting_reaches_the_scoped_registration_of_an_instance_method_tool()
+    {
+        var mapped = AttributeProperties().Where(static p => AttributeToRegistration.ContainsKey(p.Name)).ToList();
+        var arguments = new StringBuilder();
+        var expected = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        foreach (var property in mapped)
+        {
+            var (literal, value) = NonDefaultValue(property.PropertyType);
+            arguments.Append(", ").Append(property.Name).Append(" = ").Append(literal);
+            expected[AttributeToRegistration[property.Name]] = string.Equals(property.Name, "TimeoutSeconds", StringComparison.Ordinal)
+                ? TimeSpan.FromSeconds((int)value!)
+                : value;
+        }
+
+        var source = $$"""
+            using Tracon;
+
+            namespace MyApp;
+
+            internal sealed class Tools
+            {
+                [TraconTool("parity_tool", "Parity."{{arguments}})]
+                public string Run() => "ok";
+            }
+            """;
+
+        var result = GeneratorTestHelper.Run(source);
+        result.Diagnostics.ShouldBeEmpty();
+
+        var aggregate = result.GeneratedFiles()["TraconGeneratedTools.g.cs"];
+        foreach (var name in AttributeToRegistration.Values)
+        {
+            aggregate.ShouldContain("options." + name + " = ", customMessage: $"The generated scoped registration does not write '{name}'.");
+        }
+
+        using var emitted = EmittedTools.Compile(source);
+        using var provider = emitted.BuildProvider();
+
+        var registration = provider.GetServices<TraconToolRegistration>().ShouldHaveSingleItem();
+        foreach (var (name, value) in expected)
+        {
+            typeof(TraconToolRegistration).GetProperty(name)!.GetValue(registration)
+                .ShouldBe(value, $"'{name}' did not carry from [TraconTool] into the scoped registration.");
         }
 
         registration.Source.ShouldBeNull();

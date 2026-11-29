@@ -14,6 +14,15 @@ namespace Tracon;
 /// The description field tells the model <em>when</em> to call the tool; if
 /// left empty, the model looks only at the name and parameter schema.
 /// </para>
+/// <para>
+/// A method may be <see langword="static"/> or an instance method. An instance method is called on an object
+/// of its class that every call finds in a dependency-injection scope opened for that call: the container's
+/// own object when it holds one, otherwise a new one built from the class's single public constructor, whose
+/// parameters come from the same scope. A scoped dependency such as a repository or a <c>DbContext</c> is
+/// therefore fresh for each call and released when the call ends. The class must be concrete and
+/// non-generic, with exactly one public constructor and no required member that constructor leaves unset; the source generator reports a class that is not as
+/// <c>TRC0007</c> when you build.
+/// </para>
 /// <example>
 /// <code>
 /// internal class OrderTools
@@ -22,6 +31,13 @@ namespace Tracon;
 ///     public static string GetOrderStatus(string orderId) =&gt; "shipped";
 ///
 ///     public static void Helper() { }   // not a tool
+/// }
+///
+/// internal sealed class OrderLookupTools(IOrderRepository orders)
+/// {
+///     // Called on an OrderLookupTools built for this call, so "orders" is the call's own scoped repository.
+///     [TraconTool("find_order", "Finds an order by its number.")]
+///     public Task&lt;string&gt; FindOrderAsync(string orderId) =&gt; orders.GetAsync(orderId);
 /// }
 /// </code>
 /// </example>

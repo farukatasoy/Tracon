@@ -223,6 +223,24 @@ public sealed record WorkflowRunRequest
     public IReadOnlyDictionary<string, string>? Parameters { get; init; }
 
     /// <summary>
+    /// The labels of the run: the domain record it is made for. <see langword="null"/> (the default) takes the
+    /// labels of <see cref="IRunAttributionContext"/>, which reports <see cref="AmbientRunAttributionScope"/> while
+    /// one is open.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A value given here wins over the ambient one: the workflow run's row and the scope its graph's steps read
+    /// carry exactly this set. An agent run a step starts resolves its own attribution from
+    /// <see cref="IRunAttributionContext"/>, as it always did, so open an <see cref="AmbientRunAttributionScope"/>
+    /// around the call when those rows must carry the labels too (a queued run is run under one). A set over the
+    /// limits of <see cref="RunLabels"/> is refused with a <see cref="TraconException"/> before the run starts, never
+    /// trimmed. The user is not part of this request: it still comes from <see cref="IRunAttributionContext"/>. A
+    /// resume and a response take no labels of their own.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyDictionary<string, string>? Labels { get; init; }
+
+    /// <summary>
     /// The version of the workflow's stored definition to run.
     /// <see langword="null"/> (the default) runs the current definition.
     /// </summary>

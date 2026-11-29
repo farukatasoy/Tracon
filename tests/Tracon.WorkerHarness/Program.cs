@@ -84,4 +84,17 @@ await host.StartAsync();
 Console.WriteLine(WorkerHarnessContract.ReadyLine);
 Console.Out.Flush();
 
+// What a domain event handler of an API node does: queue a run of a recoverable workflow from code, with no HTTP
+// request behind it. The run's job is leased by whichever worker process is up.
+if (settings.QueueRunWorkflow is { } queueWorkflow)
+{
+    await using var scope = host.Services.CreateAsyncScope();
+
+    var queued = await scope.ServiceProvider.GetRequiredService<IWorkflowRunQueue>().EnqueueRunAsync(
+        new WorkflowEnqueueRunRequest { WorkflowName = queueWorkflow, Message = "episode 7" });
+
+    Console.WriteLine($"{WorkerHarnessContract.QueuedLine} {queued.RunId}");
+    Console.Out.Flush();
+}
+
 await host.WaitForShutdownAsync();

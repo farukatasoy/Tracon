@@ -24,11 +24,10 @@ namespace Tracon;
 internal static class DrainGate
 {
     /// <summary>The refusal's title.</summary>
-    public const string Title = "Service is shutting down";
+    public const string Title = TraconDrainRefusal.Title;
 
     /// <summary>The refusal's detail; protocol-specific surfaces send this text.</summary>
-    public const string Detail =
-        "The process is draining in-flight runs before it stops; new runs are not accepted. Retry shortly.";
+    public const string Detail = TraconDrainRefusal.Detail;
 
     /// <summary>Checks whether the process is draining; produces the response to return if so.</summary>
     /// <param name="drainState">The drain state.</param>

@@ -84,8 +84,10 @@ with `Tracon:Pricing:HostedTools:{provider}:{kind}:PerCall`. See
 
 > A tool receives an **empty** service provider from MAF, so it cannot resolve a
 > dependency at call time. Take dependencies at registration instead — register a
-> factory, or close over the instance you need. Instance-method tools registered by
-> scanning a type have the same problem.
+> factory, or close over the instance you need. When a dependency must be fresh for
+> every call (a repository, a `DbContext`), register the tool with `AddScopedTool`, or
+> mark an instance method with `[TraconTool]`: the class takes the dependency in its
+> constructor and each call builds it from a scope of its own.
 
 ## Definitions are validated before they are stored
 

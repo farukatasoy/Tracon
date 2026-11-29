@@ -40,6 +40,49 @@ internal sealed partial class InMemoryRunStore
         return labelValue is null || string.Equals(actual, labelValue, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Says whether a record satisfies every label filter of a query.
+    /// </summary>
+    /// <remarks>
+    /// The filters are combined with AND. A filter without values asks only for the key; a filter with values asks for the
+    /// key with one of them, compared ordinally like the SQL providers.
+    /// </remarks>
+    private static bool MatchesLabelFilters(RunRecord record, IReadOnlyList<RunLabelFilter>? filters)
+    {
+        if (filters is not { Count: > 0 })
+        {
+            return true;
+        }
+
+        foreach (var filter in filters)
+        {
+            if (record.Labels is not { } labels || !labels.TryGetValue(filter.Key, out var actual))
+            {
+                return false;
+            }
+
+            if (filter.Values is { Count: > 0 } values && !ContainsOrdinal(values, actual))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ContainsOrdinal(IReadOnlyList<string> values, string candidate)
+    {
+        for (var index = 0; index < values.Count; index++)
+        {
+            if (string.Equals(values[index], candidate, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Adds an optional counter, staying <see langword="null"/> while NEITHER side reported one.</summary>
     private static long? Accumulate(long? running, long? value)
         => value is null ? running : (running ?? 0) + value.Value;
@@ -83,7 +126,7 @@ internal sealed partial class InMemoryRunStore
                 continue;
             }
 
-            if (query.Status is { } status && record.Status != status)
+            if (query.Statuses is { Count: > 0 } statuses && !statuses.Contains(record.Status))
             {
                 continue;
             }
@@ -98,7 +141,7 @@ internal sealed partial class InMemoryRunStore
                 continue;
             }
 
-            if (!MatchesLabel(record, query.LabelKey, query.LabelValue))
+            if (!MatchesLabelFilters(record, query.Labels))
             {
                 continue;
             }
@@ -166,6 +209,96 @@ internal sealed partial class InMemoryRunStore
 
         return new ValueTask<IReadOnlyList<RunRecord>>(page);
     }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(
+        LatestRunQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var effectiveTenantId = AmbientTenantScope.NormalizeOrNull(query.TenantId) ?? _tenantContext.TenantId;
+        var wantedValues = query.LabelValues is { Count: > 0 } values ? new HashSet<string>(values, StringComparer.Ordinal) : null;
+
+        // The filters narrow first; the newest run of each value is chosen among what is left; the status filter looks at
+        // the run that was chosen. A status filter applied before the choice would bring back an old failure that a newer
+        // run has already replaced.
+        var newest = new Dictionary<string, RunRecord>(StringComparer.Ordinal);
+
+        foreach (var record in _runs.Values)
+        {
+            if (!string.Equals(record.TenantId, effectiveTenantId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (record.Labels is not { } labels || !labels.TryGetValue(query.LabelKey, out var labelValue))
+            {
+                continue;
+            }
+
+            if (wantedValues is not null && !wantedValues.Contains(labelValue))
+            {
+                continue;
+            }
+
+            if (query.AgentName is { } agentName && !string.Equals(record.AgentName, agentName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (query.Kind is { } kind && record.Kind != kind)
+            {
+                continue;
+            }
+
+            if (query.UserId is { } userId && !string.Equals(record.UserId, userId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (query.OnlyRootRuns && record.ParentRunId is not null)
+            {
+                continue;
+            }
+
+            if (!newest.TryGetValue(labelValue, out var kept) || IsNewer(record, kept))
+            {
+                newest[labelValue] = record;
+            }
+        }
+
+        var chosen = new List<RunRecord>(newest.Count);
+
+        foreach (var record in newest.Values)
+        {
+            if (query.LatestStatuses is { Count: > 0 } statuses && !statuses.Contains(record.Status))
+            {
+                continue;
+            }
+
+            chosen.Add(record);
+        }
+
+        chosen.Sort(static (left, right) => IsNewer(left, right) ? -1 : IsNewer(right, left) ? 1 : 0);
+
+        var start = Math.Clamp(query.Skip, 0, chosen.Count);
+        var count = Math.Clamp(query.Take, 0, chosen.Count - start);
+        var page = chosen.GetRange(start, count);
+
+        for (var index = 0; index < page.Count; index++)
+        {
+            page[index] = WithTreeTotals(page[index]);
+        }
+
+        return new ValueTask<IReadOnlyList<RunRecord>>(page);
+    }
+
+    /// <summary>Says whether a run is newer than another: the later start wins, and the larger identity breaks a tie.</summary>
+    private static bool IsNewer(RunRecord candidate, RunRecord other)
+        => candidate.StartedAt > other.StartedAt
+           || (candidate.StartedAt == other.StartedAt && candidate.Id.CompareTo(other.Id) > 0);
 
     /// <summary>
     /// Adds the child run count and tree total to the record.

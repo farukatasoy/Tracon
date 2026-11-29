@@ -238,27 +238,19 @@ public sealed class ToolRegistrationTests
     }
 
     [Fact]
-    public void AddToolsFrom_rejects_the_sample_method_at_scan_time()
+    public void AddToolsFrom_accepts_an_instance_method_on_a_type_with_one_public_constructor()
     {
-        // Fix: MAF passes an EMPTY provider as AIFunctionArguments.Services
-        // into the tool body (EmptyServiceProvider, NOT null). This check used to
-        // sit behind an `is { }` pattern at call time that never triggered.
-        // Fix: move the rejection to SCAN time instead of waiting for the first
-        // tool call.
+        // An instance method used to be rejected at scan time: MAF passes an EMPTY provider as
+        // AIFunctionArguments.Services, so the target could not be resolved. The registration now wraps
+        // the tool in a scope of its own, so the target comes from a real provider (the calls are
+        // exercised in InstanceMethodToolTests).
         var services = new ServiceCollection();
         services.AddSingleton(new GreetingSettings("Hello"));
 
-        var exception = Should.Throw<TraconException>(
-            () => services.AddTracon().AddToolsFrom<SampleClassWithMethod>());
+        Should.NotThrow(() => services.AddTracon().AddToolsFrom<SampleClassWithMethod>());
 
-        exception.Message.ShouldContain(nameof(SampleClassWithMethod));
-        exception.Message.ShouldContain("Greet");
-        exception.Message.ShouldContain("empty provider");
-
-        // This does NOT reopen the question (the instance method is still
-        // rejected) - the rejection text now also names AddScopedTool, the
-        // API a caller reaches for when the dependency must be resolved per call.
-        exception.Message.ShouldContain("AddScopedTool");
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IToolRegistry>().TryGet("greet", out _).ShouldBeTrue();
     }
 
     private static IToolRegistry BuildRegistry(Action<ITraconBuilder> configure)

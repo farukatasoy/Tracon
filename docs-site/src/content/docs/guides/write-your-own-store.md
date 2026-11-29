@@ -39,6 +39,7 @@ public sealed class MyRunStore : IRunStore
     public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken ct = default) { /* ... */ }
     public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken ct = default) { /* ... */ }
     public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken ct = default) { /* ... */ }
+    public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken ct = default) { /* ... */ }
     public ValueTask<RunStatistics> GetStatisticsAsync(RunStatisticsQuery query, CancellationToken ct = default) { /* ... */ }
     public IAsyncEnumerable<RunEvent> ReadEventsAsync(Guid runId, long fromSequence = 0, CancellationToken ct = default) { /* ... */ }
     public ValueTask RecordToolInvocationAsync(ToolInvocationRecord invocation, CancellationToken ct = default) { /* ... */ }
@@ -56,7 +57,7 @@ public sealed class MyRunStore : IRunStore
 }
 ```
 
-Twenty methods, and nine behavior axes the contract suite checks that a compiler
+Twenty-one methods, and nine behavior axes the contract suite checks that a compiler
 cannot:
 
 | Axis | Rule |
@@ -263,15 +264,34 @@ both contracts check them:
   again after a crash finds the run its item was processing.
 - **`RunQuery.ContinuedFromRunId` filters by the continued run**, within the query's
   tenant. Recovery walks a continuation chain forward with it.
+- **`RunQuery.Statuses` and `RunQuery.Labels` are lists the store honors whole.** A run matches `Statuses` when its
+  status is any one of them, and an empty list or `null` is no filter. Each `RunLabelFilter` is a key, with the values it
+  may have (`key IN (values)`; no values asks only for the key), and the filters are combined with AND. A key and a value
+  are compared as exact text: letter case counts, trailing spaces count, and a key with a quote, a dot or a dollar sign in
+  it is that text and not a path or a pattern. The limits (8 filters, 100 values, the label key and value lengths) are
+  checked when the query object is built, so the store never sees a list it cannot answer.
+- **`ListLatestByLabelAsync` has no default implementation, and the order of its steps is the contract.** Narrow the runs
+  by the query's filters (tenant, agent, kind, user, root runs, the listed values of the key), keep the run with the newest
+  `StartedAt` for each value of `LabelKey` (the larger `Id` wins a tie, compared as text: `Guid.ToString()` order, the first group of digits first; a database that orders its identifier type by its bytes, as SQL Server does, needs the text form in the `ORDER BY`), **then** apply `LatestStatuses` to the run you
+  kept, and order the result by that run's `StartedAt`, newest first, for `Skip` and `Take`. The only default that is
+  correct pages the whole history through `QueryRunsAsync` and groups it in memory, which is the cost the method exists to
+  remove, so a store that does not implement it does not compile.
 
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):
 
-- **`IJobStore.LeaseAsync` honors `JobLeaseRequest.TenantCap`.** A ready job whose
-  handler key is in the cap is skipped while its tenant already holds
-  `MaxLeasedPerTenant` live leases on those keys (an expired lease does not count);
-  the oldest job that is still eligible is leased instead. With no cap the oldest
-  ready job is leased whichever tenant owns it. The count may be read without a lock.
+- **`IJobStore.LeaseAsync` honors `JobLeaseRequest.TenantCaps`.** The request carries a list
+  of ceilings, each a set of handler keys and a number. A ready job whose handler key is in
+  one ceiling is skipped while its tenant already holds that ceiling's `MaxLeasedPerTenant`
+  live leases on the keys of that ceiling (an expired lease does not count); the oldest job
+  that is still eligible is leased instead. Count each ceiling by itself: a lease on a key of
+  one ceiling is not a lease under another, and a job whose key no ceiling names is never
+  skipped. With no ceiling (`null` or an empty list) the oldest ready job is leased whichever
+  tenant owns it. The count may be read without a lock. Refuse with `ArgumentException`, and
+  lease nothing, a ceiling that is `null`, names no key, names a blank key or allows fewer than
+  one job, and a request in which two ceilings name the same key, compared without regard to
+  letter case (a SQL database may do the same); a key a ceiling names twice, in any letter
+  case, counts once.
 - **Lease durations have one range, and a store refuses what is outside it.**
   `ISingletonLeaseStore.TryAcquireAsync` and `RenewAsync` (`duration`), `IJobStore.LeaseAsync`
   (`JobLeaseRequest.LeaseDuration`) and `RenewLeaseAsync` (`leaseDuration`) and

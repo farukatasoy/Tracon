@@ -27,6 +27,9 @@ internal enum ReturnKind
 }
 
 /// <summary>A successfully classified, emittable tool.</summary>
+/// <param name="Target">
+/// The type an instance method is called on; <see langword="null"/> for a <see langword="static"/> method.
+/// </param>
 internal sealed record ToolEmitModel(
     string ContainingTypeDisplay,
     string MethodName,
@@ -42,7 +45,8 @@ internal sealed record ToolEmitModel(
     bool SafeToRepeat,
     int MaxOutputBytes,
     string? SerializedResultTypeDisplay,
-    string? JsonSerializerContextTypeDisplay);
+    string? JsonSerializerContextTypeDisplay,
+    ToolTargetModel? Target = null);
 
 /// <summary>The analysis result for a single method marked with <c>[TraconTool]</c>.</summary>
 /// <remarks>
@@ -64,10 +68,17 @@ internal sealed record ToolCandidate(SourceLocation Location, EquatableArray<Dia
         var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
         var blocking = false;
 
+        ToolTargetModel? target = null;
+
         if (!method.IsStatic)
         {
-            diagnostics.Add(DiagnosticInfo.Create(ToolDiagnostics.InstanceMethod.Id, location, display));
-            blocking = true;
+            target = ToolTargetAnalyzer.TryCreate(method.ContainingType, out var targetProblem);
+
+            if (target is null)
+            {
+                diagnostics.Add(DiagnosticInfo.Create(ToolDiagnostics.InstanceMethod.Id, location, display, targetProblem));
+                blocking = true;
+            }
         }
 
         if (method.IsGenericMethod)
@@ -182,7 +193,8 @@ internal sealed record ToolCandidate(SourceLocation Location, EquatableArray<Dia
             safeToRepeat,
             maxOutputBytes,
             serializedResultType,
-            jsonSerializerContextTypeDisplay);
+            jsonSerializerContextTypeDisplay,
+            target);
 
         return new ToolCandidate(SourceLocation.From(location), diagnostics.ToImmutable(), emit);
     }

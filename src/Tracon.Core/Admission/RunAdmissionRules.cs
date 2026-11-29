@@ -43,6 +43,38 @@ internal static class RunAdmissionRules
             "identity could be resolved to own it.";
 
     /// <summary>
+    /// Builds the question the run authorization handler is asked about a run that already exists: the same shape for
+    /// the HTTP endpoints and for a host that asks in process, so a handler cannot tell the two apart except by
+    /// <see cref="RunAuthorizationRequest.Channel"/>.
+    /// </summary>
+    /// <param name="tenantId">The caller's tenant.</param>
+    /// <param name="runId">The run the request is about; the SOURCE run when a resume or an answer starts a new one.</param>
+    /// <param name="agentName">The agent (or workflow) name of that run.</param>
+    /// <param name="sessionId">The session of that run.</param>
+    /// <param name="userId">The calling user, or <see langword="null"/>.</param>
+    /// <param name="access">The kind of access: <see cref="RunAccess.Start"/> for a resume or an answer.</param>
+    /// <param name="channel">The surface that asks.</param>
+    /// <returns>The request.</returns>
+    internal static RunAuthorizationRequest ResourceRequest(
+        string tenantId,
+        Guid? runId,
+        string? agentName,
+        string? sessionId,
+        string? userId,
+        RunAccess access,
+        RunChannel channel)
+        => new()
+        {
+            TenantId = tenantId,
+            AgentName = agentName,
+            SessionId = sessionId,
+            UserId = userId,
+            RunId = runId,
+            Access = access,
+            Channel = channel,
+        };
+
+    /// <summary>
     /// Asks the run authorization handler whether a run may start. A handler that throws denies the run
     /// (fail closed). Only the caller's own cancellation travels out: a handler that calls its policy store and
     /// times out is an ordinary failure.
