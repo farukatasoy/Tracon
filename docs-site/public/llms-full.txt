@@ -3741,6 +3741,49 @@ off.
 
 Neither event reaches the live `POST /api/agents/{name}/run` stream; read them from `GET /api/runs/{runId}/events`.
 
+## Place a run in a tree
+
+When an agent calls another agent, Tracon places the child run itself. Code that runs an agent
+inside another run — an executor of a workflow built in code, a [step](/guides/step-runs/), a
+tool of an agent run — places it by naming the run it is in as the parent:
+
+```csharp
+var response = await agent.RunAsync(
+    messages,
+    options: new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId },
+    cancellationToken: cancellationToken);
+```
+
+When the parent is the run your code runs in, and that run belongs to the same tenant, the
+child takes from it everything a child needs:
+
+| Field | What the child gets |
+|---|---|
+| `rootRunId` | The parent's root |
+| `depth` | The parent's depth plus one |
+| Budget | The parent's budget, the same object: one ceiling for the whole tree |
+| Session | The parent's session, unless the child is given one of its own |
+| Culture | The parent's culture |
+
+A value you set on `TraconRunOptions` wins over the parent's. The parent's `treeUsage` and
+`treeCost` then count the child, `GET /api/runs/{runId}/tree` lists it, the quota counter counts
+its tokens and cost under the root's name and no second run, and cancelling the root cancels
+it. A run of another tenant is never joined: a child whose tenant is not the parent's starts a
+tree of its own.
+
+A parent named **outside** the run it belongs to (a background task, a job that runs later)
+still places the run below it: `depth` is 1 and `rootRunId` is the parent. Tracon does not read
+the store to find the parent, so for a run deeper in a tree pass the real `RootRunId` and
+`Depth` yourself. Such a run cannot reach the parent's budget, so it gets one of its own: its
+limits apply to it, and its tokens and cost go to the quota counter of its own name, with no
+run counted. Pass the root's `Budget` to keep one ceiling, or open the work as a
+[step](/guides/step-runs/) with the parent named there.
+
+A run below a parent is a **child run** with a child's rules. A tool that asks for approval
+fails the run instead of waiting, the run receives no parameter values, it publishes no
+`run.completed` webhook of its own, and online evaluation does not sample it. A run that names
+no parent and no root is a root, as before.
+
 ## Cancelling a run
 
 `POST /api/runs/{runId}/cancel` and `IRunCancellationService.CancelAsync` do the same thing: they stop a
@@ -3761,6 +3804,27 @@ one, and a run of another tenant is `NotFound`, never forbidden.
 `Requested` means the request reached the run, not that the run has stopped: read the final status from the
 run. A run that waits for a person is different. Nothing holds it, so the call closes it, and the answer
 to the HTTP call already shows `Canceled`.
+
+Every call that reaches a run writes `cancelRequestedAt` on its row, in each state of the table, before the
+run can close: the row of a run somebody cancelled says so. A `NotReachable` or `NotFound` call writes
+nothing.
+
+### Why a cancelled run stopped
+
+A run can end `Canceled` for four reasons. The row tells them apart, so a sink or a reconciliation job that
+reads it later does not need to have seen the stop happen:
+
+| The run stopped because | `status` | `error.type` | `cancelRequestedAt` | Closing event text |
+|---|---|---|---|---|
+| Somebody cancelled it (the endpoint, `IRunCancellationService`) | `Canceled` | none | set | `The run was canceled.` |
+| Its host stopped, or its job's lease went to another worker (a queued workflow run) | `Canceled` | `interrupted` | none | names the stop |
+| It ran out of time (its run timeout, its job's `maxDuration`) | `Canceled` | the limit's type, such as `job_max_duration_exceeded` | none | names the limit |
+| Its process died and recovery or reconciliation closed it | `Failed` | `interrupted` or `orphaned` | set only when somebody had asked | the recovery's sentence |
+
+An interrupted queued workflow run is not over: with `Tracon:Workflows:ResumeInterruptedRuns` on, its job
+continues it from the latest checkpoint as a new run (see
+[continuing an interrupted run](#continuing-an-interrupted-run)). The `interrupted` type is classified
+`Infrastructure`. A run whose job was cancelled carries no error: somebody asked.
 
 ```csharp
 public sealed class StopWorkWhenTheRecordIsDeleted(IRunCancellationService cancellation)
@@ -3852,7 +3916,8 @@ closed it: a workflow request that expired while the run waited, a tool approval
 while it waited in the queue or for a person, a queued run whose job the queue refused, an answer that lost the
 claim of its request to another one, a run a restart interrupted, and a run whose process stopped answering and
 that reconciliation closed. The event is `RunCompleted` or `RunFailed`; a cancelled run is `RunFailed` with the
-text `The run was canceled.`, as the runner writes it, and the run's own `status` says `Canceled`. A run that was
+text `The run was canceled.`, as the runner writes it, unless its error names the stop (see
+[why a cancelled run stopped](#why-a-cancelled-run-stopped)), and the run's own `status` says `Canceled`. A run that was
 closed in the queue never started, so its closing event is the first event a sink sees of it. A domain record
 kept in step with a run needs no other signal for the end of a run. A run an answered workflow request left
 `AwaitingInput` ends `Completed` when the request's time comes, and the sink hears that too: it is the first
@@ -3872,6 +3937,13 @@ One event is not stored at that step: a [streamed text chunk](#streamed-text-is-
 numbered and handed to the sinks at once and its store write is queued. A sink can therefore see a chunk before the
 store holds it, so a sink that reads the run back from the store must not expect to find the chunk it was just
 given. Every other event is in the store when its sink call is made.
+
+**When a sink hears the end, the row says it ended.** The closing event (`RunCompleted`, `RunFailed`,
+`RunAwaitingInput`) reaches the sinks after the run's final state is written: `IRunStore.GetRunAsync` inside the
+sink returns the final `status`, `error` and `cancelRequestedAt`. For a workflow run that waits, its requests are
+pending and in the inbox by then, so a sink can answer one at once (see
+[answering from a sink](/concepts/workflow-requests/#answering-from-a-sink)). Only a store that failed breaks
+this: the sinks are told the end anyway, and the row says what the store kept.
 
 ## Errors are classified
 
@@ -5726,6 +5798,30 @@ first, as above, so your handler sees the run that waits (see
 (`TraconWorkflowQueueException`) comes before the audit entry, so a refused answer leaves
 nothing behind.
 
+### Which labels and user the answer's run gets
+
+The run an answer starts (and the run `EnqueueResumeAsync` starts) is a root run of its own:
+its `parentRunId` is `null`, and it is linked to the run it continues, not nested under it.
+
+| Field | The caller's attribution (`IRunAttributionContext`) has it | It does not |
+|---|---|---|
+| `labels` | the caller's labels | the labels of the run that waits |
+| `userId` | the caller's user | empty: the user is never taken from the run that waits |
+
+The two label sets are not merged. A host that maps runs to its own record by label finds the
+answer's run under the same record when it names no labels of its own; the user is the person
+who answered, so a background service that answers leaves it empty.
+
+### The run that waits keeps waiting
+
+An answer never rewrites the run that asked, in either response mode. That run stays
+`AwaitingInput` until a request's time limit closes it or until it is cancelled; a workflow with no
+time limit keeps it waiting. To follow
+the work, read the run the call returned, or the newest run under the chain's label
+(`IRunStore.ListLatestByLabelAsync`, see [the newest run of each label
+value](/concepts/runs/#the-newest-run-of-each-label-value)); the request itself says whether it
+was answered.
+
 ## Read next
 
 - [Workflows](/concepts/workflows/#asking-a-human) — how a workflow asks and how an answer resumes it.
@@ -5806,6 +5902,16 @@ a paid service would do that work twice. Saving such a chain answers `400`, and 
 fails before its first node runs. Declare `List<ChatMessage>` or `IEnumerable<ChatMessage>`
 instead. A graph you build in code (`AddWorkflow`) gets the same token on its start
 executor; give that executor a `List<ChatMessage>` handler, not an `object` one.
+
+:::caution[An executor you write declares what it yields]
+An `Executor<T>` you write for a graph built in code must declare every output type it passes to
+`YieldOutputAsync`: in its protocol (`ConfigureProtocol`), or as the return type of its handler.
+Microsoft Agent Framework refuses an undeclared output with a plain `InvalidOperationException`.
+Tracon does not copy the message of an exception it does not own into the run's record (it can carry
+a caller's data), so the run fails with the exception's type and a `ref:` identifier; the full
+message is in the application log under that identifier. A function node registered with
+`AddWorkflowFunction` declares its output type for you.
+:::
 
 The console builds such a chain too: **Workflows → New workflow**, then *Add an agent*
 and *Add a function*, which picks from the functions registered in code. The arrows
@@ -6479,6 +6585,53 @@ is written when the run is not waiting, the request is not pending, the answer d
 request expects, or the time limit above already closed the run. See
 [an answer from your own code](/concepts/workflow-answers/#an-answer-from-your-own-code).
 
+## Answering from a sink
+
+An `IRunEventSink` hears a waiting workflow run's `RunAwaitingInput` event after the run is
+`AwaitingInput` in the store and after its requests are pending and in this list. A host that
+answers on that event does not have to poll: it can list the requests and queue an answer from the
+sink, or from a task the sink starts (the sink is on the run's hot path, so keep the sink call short).
+
+The event's `payload` names the requests the run waits on, one entry each, and never what they ask:
+
+```json
+[{ "requestId": "3f2b9c…", "portId": "approve-plan" }]
+```
+
+```csharp
+public sealed class AnswerOnRequest(IServiceScopeFactory scopes) : IRunEventSink
+{
+    public ValueTask OnEventAsync(RunEvent runEvent, CancellationToken cancellationToken = default)
+    {
+        if (runEvent.Type == RunEventType.RunAwaitingInput && runEvent.TenantId is { } tenantId)
+        {
+            // Off the hot path: the answer is queued from a task of the host's own.
+            _ = Task.Run(() => AnswerAsync(runEvent.RunId, tenantId), CancellationToken.None);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task AnswerAsync(Guid runId, string tenantId)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        using var tenant = AmbientTenantScope.Begin(tenantId);
+
+        var pending = await scope.ServiceProvider.GetRequiredService<IWorkflowRunner>().ListPendingRequestsAsync(runId);
+
+        if (pending is [var request, ..])
+        {
+            await scope.ServiceProvider.GetRequiredService<IWorkflowRunQueue>().EnqueueRespondAsync(
+                new WorkflowEnqueueRespondRequest { RunId = runId, RequestId = request.RequestId, Approved = true });
+        }
+    }
+}
+```
+
+The payload is `null` when the requests could not be read and when
+`Tracon:RunRecording:RecordToolPayloads` is off; the pending list still has them. Read the requests
+under the event's own tenant: a run of another tenant is not found.
+
 ## Read next
 
 - [Asking a human](/concepts/workflows/#asking-a-human) — how a workflow asks and how an answer resumes it.
@@ -6711,6 +6864,42 @@ can return to; the step can run a fixed version of its agent or the one a run pa
 [Let a run choose the version of an agent step](/concepts/workflow-parameters/#let-a-run-choose-the-version-of-an-agent-step)).
 A registration also takes `RunTimeout` and `Parameters`.
 [A workflow that a person can send back](/guides/review-and-revise-workflow/) builds one.
+
+An executor of your own can also run a catalog agent itself, for example to run two agents at
+once and join their answers. Pass the workflow's run as the parent, and the agent run becomes a
+child of the workflow:
+
+```csharp
+builder.AddWorkflow("summarize-in-parallel", services =>
+{
+    var both = new FunctionExecutor<List<ChatMessage>, string>(
+        "summarize-and-translate-at-once",
+        async (messages, _, cancellationToken) =>
+        {
+            var catalog = services.GetRequiredService<IAgentCatalog>();
+
+            // The executor runs inside the workflow's run: its id is the parent.
+            var parent = new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId };
+            var summarizer = await catalog.ResolveAsync("summarizer", cancellationToken: cancellationToken);
+            var translator = await catalog.ResolveAsync("translator", cancellationToken: cancellationToken);
+
+            var answers = await Task.WhenAll(
+                summarizer!.RunAsync(messages, options: parent, cancellationToken: cancellationToken),
+                translator!.RunAsync(messages, options: parent, cancellationToken: cancellationToken));
+
+            return $"{answers[0].Text}\n{answers[1].Text}";
+        }).BindExecutor();
+
+    return new WorkflowBuilder(both).WithOutputFrom(both).WithName("summarize-in-parallel").Build();
+});
+```
+
+Each agent run then has the workflow as its root, one level below it, and spends from the
+workflow's budget. The workflow's `treeUsage` and `treeCost` count its tokens and cost, the
+tenant's quota counts one run (the workflow's), and cancelling the workflow cancels the agent
+run too. An agent run started with no parent stays a tree of its own, with its own row on the
+quota counter. The rules of a child run apply: see
+[Place a run in a tree](/concepts/runs/#place-a-run-in-a-tree).
 
 A graph built in code can also raise its own `WorkflowEvent` from an executor
 (`context.AddEventAsync`). Tracon has no event type for a type of your own, so it records the
@@ -18678,6 +18867,13 @@ becoming an agent outage. A registered [`IRunEventSink`](/concepts/runs/#observi
 is held to the same rule: a sink failure never stops the store write, and a store
 failure never stops a sink from seeing the rest of the run.
 
+A sink that reads the run back when it hears the end finds the end in the store. The closing
+event (`RunCompleted`, `RunFailed`, `RunAwaitingInput`) is written, then the run's final state, and
+only then is the event handed to the sinks, so `IRunStore.GetRunAsync` returns the final `status`,
+`error` and `cancelRequestedAt`, and a waiting workflow's requests are already pending. The sinks
+are told even when the store failed; the row then says what the store kept. To tell a cancel from a
+host stop or a timeout, read the row: [why a cancelled run stopped](/concepts/runs/#why-a-cancelled-run-stopped).
+
 Two events answer what an answer rested on. `tracon.citation` is written for each citation the model attached
 to its answer, and `tracon.context` once for each run: it counts the messages of the first model request by the
 source that added them (`External`, `ChatHistory`, `AIContextProvider`), so you can see that memory or a retrieval
@@ -22140,6 +22336,12 @@ the parent makes the agent run a **child run**, with a child run's rules:
 
 The step's tenant is the agent's: an agent run that names a step of another tenant as its
 parent does not join that tree.
+
+A step is not needed only to attach an agent run. Code that already runs inside a run — a
+workflow executor, a tool — names that run as the parent the same way, and the agent run
+joins its tree with its budget ([Place a run in a tree](/concepts/runs/#place-a-run-in-a-tree)).
+Open a step when the work has a cost or a name of its own that belongs on a row: images,
+speech, or several agent calls you want to see as one unit.
 
 ## What a step does not do
 
