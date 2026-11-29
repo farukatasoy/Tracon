@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -44,6 +45,8 @@ internal sealed class JobWorkerBackgroundService(
     /// <c>tracon.job.executions</c> unbounded cardinality.
     /// </summary>
     internal const string UnregisteredHandlerKeyTag = "unregistered";
+
+    private static readonly ActivitySource ActivitySource = new(TraconDiagnostics.ActivitySourceName);
 
     /// <summary>The pause before a failed finalization store call is tried again.</summary>
     private static readonly TimeSpan FinalizationRetryFirstDelay = TimeSpan.FromMilliseconds(200);
@@ -445,7 +448,7 @@ internal sealed class JobWorkerBackgroundService(
     {
         try
         {
-            await ExecuteJobAsync(job, options, leaseRequestedAt, stoppingToken).ConfigureAwait(false);
+            await ExecuteAttemptAsync(job, options, leaseRequestedAt, stoppingToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
         {
@@ -473,10 +476,44 @@ internal sealed class JobWorkerBackgroundService(
         }
     }
 
+    private async Task ExecuteAttemptAsync(
+        JobRecord job,
+        TraconSchedulingOptions options,
+        long leaseRequestedAt,
+        CancellationToken stoppingToken)
+    {
+        // 🚨 The attempt's span is opened HERE, in the body that owns the attempt, never in a helper: an Activity written
+        // to Activity.Current by an async helper does not flow back to its caller, so a span opened there would be gone
+        // before the handler ran and the runs the handler starts would begin their own trace. Everything below runs under
+        // this span, the handler among it.
+        //
+        // The span is a ROOT on purpose: Activity.Current here is whatever the worker's own loop inherited when the host
+        // started, and a job is not that caller's work. The trace the job was queued under is not kept. Clearing the
+        // ambient span is the only way to start a root: a default parent context means "none given", and the current span
+        // is used. The write stays inside this method's own flow; the lease loop that called it keeps its value.
+        Activity.Current = null;
+
+        using var span = ActivitySource.StartActivity(TraconDiagnostics.JobActivityName, ActivityKind.Consumer);
+
+        JobSpan.Describe(span, job, registry.TryGetHandlerType(job.HandlerKey, out _) ? job.HandlerKey : UnregisteredHandlerKeyTag);
+
+        try
+        {
+            await ExecuteJobAsync(job, options, leaseRequestedAt, span, stoppingToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // An attempt that left no outcome (a store that did not answer, a stop in the middle of the write) still ends
+            // with one, so no span reads as a job that is still running.
+            JobSpan.Seal(span);
+        }
+    }
+
     private async Task ExecuteJobAsync(
         JobRecord job,
         TraconSchedulingOptions options,
         long leaseRequestedAt,
+        Activity? span,
         CancellationToken stoppingToken)
     {
         var now = _clock.GetUtcNow();
@@ -509,6 +546,7 @@ internal sealed class JobWorkerBackgroundService(
             // under the same correlation id.
             await FailWithoutRunningAsync(
                 job,
+                span,
                 JobErrorCodes.UnknownHandlerKey,
                 unknownKeyRef,
                 now,
@@ -546,6 +584,7 @@ internal sealed class JobWorkerBackgroundService(
 
             await FailWithoutRunningAsync(
                 job,
+                span,
                 JobErrorCodes.AttemptsExhausted,
                 exhaustedRef,
                 now,
@@ -598,6 +637,7 @@ internal sealed class JobWorkerBackgroundService(
 
             await FailWithoutRunningAsync(
                 job,
+                span,
                 JobErrorCodes.HostTenantScopeFailed,
                 scopeRef,
                 _clock.GetUtcNow(),
@@ -646,6 +686,7 @@ internal sealed class JobWorkerBackgroundService(
 
                 await FailWithoutRunningAsync(
                     job,
+                    span,
                     JobErrorCodes.HandlerActivationFailed,
                     activationRef,
                     _clock.GetUtcNow(),
@@ -657,7 +698,7 @@ internal sealed class JobWorkerBackgroundService(
                 return;
             }
 
-            await ExecuteWithHandlerAsync(job, handler, options, startedAt, leaseRequestedAt, stoppingToken).ConfigureAwait(false);
+            await ExecuteWithHandlerAsync(job, handler, options, startedAt, leaseRequestedAt, span, stoppingToken).ConfigureAwait(false);
         }
     }
 
@@ -665,6 +706,7 @@ internal sealed class JobWorkerBackgroundService(
     /// Closes a job that never reached its handler, and counts the attempt.
     /// </summary>
     /// <param name="job">The leased job.</param>
+    /// <param name="span">The attempt's span; it is given its outcome here.</param>
     /// <param name="code">The stable code the job's error message starts with.</param>
     /// <param name="correlationId">The id of the log entry that carries the cause.</param>
     /// <param name="completedAt">The wall-clock completion time.</param>
@@ -681,6 +723,7 @@ internal sealed class JobWorkerBackgroundService(
     /// <param name="stoppingToken">The worker's shutdown token.</param>
     private async Task FailWithoutRunningAsync(
         JobRecord job,
+        Activity? span,
         string code,
         string correlationId,
         DateTimeOffset completedAt,
@@ -710,12 +753,18 @@ internal sealed class JobWorkerBackgroundService(
             // another worker, which counts and publishes the outcome itself.
             if (await IsCancelledAfterRefusalAsync(job, "fail it", callBudget, stoppingToken).ConfigureAwait(false))
             {
+                JobSpan.End(span, JobSpan.Cancelled);
                 RecordJobMetric(job, JobStatus.Cancelled, startedAt, handlerKeyTag);
+            }
+            else
+            {
+                JobSpan.End(span, JobSpan.LeaseLost);
             }
 
             return;
         }
 
+        JobSpan.End(span, JobSpan.Failed, errorCode: code);
         RecordJobMetric(job, JobStatus.Failed, startedAt, handlerKeyTag);
 
         // The handler is what moves a queued run's row on and closes it when it fails; this job never reached it.
@@ -766,6 +815,7 @@ internal sealed class JobWorkerBackgroundService(
         TraconSchedulingOptions options,
         long startedAt,
         long leaseRequestedAt,
+        Activity? span,
         CancellationToken stoppingToken)
     {
         // 🚨 Nothing renews the lease until StartLeaseRenewal below, so a store call that never answers would hold this
@@ -783,11 +833,17 @@ internal sealed class JobWorkerBackgroundService(
 
             if (latest?.Status == JobStatus.Cancelled)
             {
+                JobSpan.End(span, JobSpan.Cancelled);
                 RecordJobMetric(job, JobStatus.Cancelled, startedAt);
             }
-            else if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            else
             {
-                logger.LogWarning("Job {JobId} is no longer leased by this worker; it is not run.", job.Id);
+                JobSpan.End(span, JobSpan.LeaseLost);
+
+                if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+                {
+                    logger.LogWarning("Job {JobId} is no longer leased by this worker; it is not run.", job.Id);
+                }
             }
 
             return;
@@ -900,6 +956,8 @@ internal sealed class JobWorkerBackgroundService(
             // was lost said why. Nothing is written for this attempt and nothing counted:
             // a Completed or a Pending from here would close or requeue the attempt of the
             // worker that holds the job. That worker counts and publishes the outcome.
+            JobSpan.End(span, JobSpan.LeaseLost);
+
             return;
         }
 
@@ -909,24 +967,26 @@ internal sealed class JobWorkerBackgroundService(
             // limit: it finished the work. One that returns while the worker is stopping
             // finished it too: the write is made under a token the stop did not cancel,
             // or the job would run again for work that was done (see FinalizeSucceededAsync).
-            await FinalizeSucceededAsync(job, window, startedAt, stoppingToken, stopping: reason == JobStopReason.WorkerStopping).ConfigureAwait(false);
+            await FinalizeSucceededAsync(job, span, window, startedAt, stoppingToken, stopping: reason == JobStopReason.WorkerStopping).ConfigureAwait(false);
         }
         else if (failure is JobInterruptedException interrupted && reason == JobStopReason.WorkerStopping)
         {
             // The handler said, while the host was stopping, that it had not begun its work: the attempt the lease
             // counted is given back. Only the handler's word does that, and only now; see GiveAttemptBackAsync.
-            await GiveAttemptBackAsync(job, interrupted, window).ConfigureAwait(false);
+            await GiveAttemptBackAsync(job, span, interrupted, window).ConfigureAwait(false);
         }
         else if (reason == JobStopReason.Cancelled)
         {
             // The watch found the job cancelled or gone: the store keeps a cancelled
             // job as it is, and a job that is gone has nothing to write.
+            JobSpan.End(span, JobSpan.Cancelled);
             RecordJobMetric(job, JobStatus.Cancelled, startedAt);
         }
         else
         {
             await FinalizeFailedAsync(
                 job,
+                span,
                 failure,
                 maxAttempts,
                 options,
@@ -1076,6 +1136,7 @@ internal sealed class JobWorkerBackgroundService(
     /// when every item failed.
     /// </summary>
     /// <param name="job">The leased job.</param>
+    /// <param name="span">The attempt's span; it is given its outcome here.</param>
     /// <param name="window">How long a store error may be retried.</param>
     /// <param name="startedAt">The monotonic timestamp taken when the attempt started.</param>
     /// <param name="stoppingToken">The worker's shutdown token.</param>
@@ -1085,6 +1146,7 @@ internal sealed class JobWorkerBackgroundService(
     /// </param>
     private async Task FinalizeSucceededAsync(
         JobRecord job,
+        Activity? span,
         FinalizationWindow window,
         long startedAt,
         CancellationToken stoppingToken,
@@ -1169,6 +1231,8 @@ internal sealed class JobWorkerBackgroundService(
                     stoppedNow ? StopBudgetOf(window.CallBudget) : window.CallBudget,
                     stoppedNow ? CancellationToken.None : stoppingToken).ConfigureAwait(false))
             {
+                JobSpan.End(span, JobSpan.LeaseLost);
+
                 return;
             }
 
@@ -1176,6 +1240,15 @@ internal sealed class JobWorkerBackgroundService(
         }
 
         window.Settled();
+
+        JobSpan.End(
+            span,
+            finalStatus switch
+            {
+                JobStatus.Completed => JobSpan.Completed,
+                JobStatus.Cancelled => JobSpan.Cancelled,
+                _ => JobSpan.Failed,
+            });
 
         RecordJobMetric(job, finalStatus, startedAt);
         await PublishJobOutcomeAsync(job, finalStatus, completion.ErrorMessage, stoppingToken, stoppedNow).ConfigureAwait(false);
@@ -1186,6 +1259,7 @@ internal sealed class JobWorkerBackgroundService(
     /// was stopping, that it had not begun its work.
     /// </summary>
     /// <param name="job">The leased job.</param>
+    /// <param name="span">The attempt's span; it is given its outcome here.</param>
     /// <param name="interrupted">What the handler threw.</param>
     /// <param name="window">The finalization window of the attempt.</param>
     /// <remarks>
@@ -1207,10 +1281,12 @@ internal sealed class JobWorkerBackgroundService(
     /// another attempt.
     /// </para>
     /// </remarks>
-    private async Task GiveAttemptBackAsync(JobRecord job, JobInterruptedException interrupted, FinalizationWindow window)
+    private async Task GiveAttemptBackAsync(JobRecord job, Activity? span, JobInterruptedException interrupted, FinalizationWindow window)
     {
         if (window.LeaseLost)
         {
+            JobSpan.End(span, JobSpan.LeaseLost);
+
             return;
         }
 
@@ -1226,6 +1302,8 @@ internal sealed class JobWorkerBackgroundService(
                 CancellationToken.None).ConfigureAwait(false);
 
             window.Settled();
+
+            JobSpan.End(span, released ? JobSpan.Interrupted : JobSpan.LeaseLost);
 
             if (logger is null || !logger.IsEnabled(LogLevel.Information))
             {
@@ -1267,6 +1345,7 @@ internal sealed class JobWorkerBackgroundService(
     /// attempt, or <see cref="JobStatus.Failed"/> on the last one.
     /// </summary>
     /// <param name="job">The leased job.</param>
+    /// <param name="span">The attempt's span; it is given its outcome and the type of what the handler threw here.</param>
     /// <param name="exception">What the handler threw.</param>
     /// <param name="maxAttempts">The job's attempt limit.</param>
     /// <param name="options">The worker's settings, read for the wait before the next attempt.</param>
@@ -1308,6 +1387,7 @@ internal sealed class JobWorkerBackgroundService(
     // A timed-out attempt is a failed attempt, leased again while attempts are left.
     private async Task FinalizeFailedAsync(
         JobRecord job,
+        Activity? span,
         Exception exception,
         int maxAttempts,
         TraconSchedulingOptions options,
@@ -1396,10 +1476,16 @@ internal sealed class JobWorkerBackgroundService(
         // read that fails does not hold back the write below.
         if (await TryReadStatusAsync(job, window.CallBudget, stoppingToken).ConfigureAwait(false) == JobStatus.Cancelled)
         {
+            JobSpan.End(span, JobSpan.Cancelled);
             RecordJobMetric(job, JobStatus.Cancelled, startedAt);
 
             return;
         }
+
+        // What the span says about this failure: the exception's TYPE, and a stable code where the failure has one (the
+        // handler's own validated code, or the time limit's). Never the exception's message.
+        var timedOut = !nonRetryable && maxDurationExceeded is not null;
+        var errorCode = permanent?.Code ?? (timedOut ? JobErrorCodes.MaxDurationExceeded : null);
 
         // The record of a failure that was decided for good is written only for a job that did fail: a cancelled job above
         // is not one, and an error entry for it would be misleading.
@@ -1438,14 +1524,22 @@ internal sealed class JobWorkerBackgroundService(
             {
                 window.Settled();
 
+                JobSpan.End(span, timedOut ? JobSpan.TimeLimit : JobSpan.Failed, exception, errorCode);
                 RecordJobMetric(job, JobStatus.Failed, startedAt);
                 await PublishJobOutcomeAsync(job, JobStatus.Failed, safeMessage, stoppingToken).ConfigureAwait(false);
             }
-            else if (failed == FinalizationResult.Refused
-                && await IsCancelledAfterRefusalAsync(job, "fail it", window.CallBudget, stoppingToken).ConfigureAwait(false))
+            else if (failed == FinalizationResult.Refused)
             {
-                // Cancelled between the read above and this write.
-                RecordJobMetric(job, JobStatus.Cancelled, startedAt);
+                if (await IsCancelledAfterRefusalAsync(job, "fail it", window.CallBudget, stoppingToken).ConfigureAwait(false))
+                {
+                    // Cancelled between the read above and this write.
+                    JobSpan.End(span, JobSpan.Cancelled);
+                    RecordJobMetric(job, JobStatus.Cancelled, startedAt);
+                }
+                else
+                {
+                    JobSpan.End(span, JobSpan.LeaseLost);
+                }
             }
 
             return;
@@ -1486,12 +1580,21 @@ internal sealed class JobWorkerBackgroundService(
         if (released == FinalizationResult.Written)
         {
             window.Settled();
+
+            JobSpan.End(span, timedOut ? JobSpan.TimeLimit : JobSpan.Retry, exception, errorCode);
         }
-        else if (released == FinalizationResult.Refused
-            && await IsCancelledAfterRefusalAsync(job, "release it for another attempt", window.CallBudget, stoppingToken).ConfigureAwait(false))
+        else if (released == FinalizationResult.Refused)
         {
-            // Cancelled between the read above and this write.
-            RecordJobMetric(job, JobStatus.Cancelled, startedAt);
+            if (await IsCancelledAfterRefusalAsync(job, "release it for another attempt", window.CallBudget, stoppingToken).ConfigureAwait(false))
+            {
+                // Cancelled between the read above and this write.
+                JobSpan.End(span, JobSpan.Cancelled);
+                RecordJobMetric(job, JobStatus.Cancelled, startedAt);
+            }
+            else
+            {
+                JobSpan.End(span, JobSpan.LeaseLost);
+            }
         }
 
         // 🚨 Deliberately NOT counted. The job has not finished; it will be

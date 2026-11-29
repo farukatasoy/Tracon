@@ -54,7 +54,10 @@ run ends `Failed` and no later node runs: past the wait limit with error type
 `child_run_timeout` (class `Timeout`), refused by the call-tree budget with
 `run_budget_exceeded` (class `QuotaExceeded`), or with the provider's own error when
 the provider never answered. Match the wait-limit type with
-`TraconChildRunTimeoutException.ChildRunTimeoutErrorType` when you read a run's `error`.
+`TraconChildRunTimeoutException.ChildRunTimeoutErrorType` when you read a run's `error`. A provider that
+rejects the step's call ends the step's run and the workflow's run with `upstream_error` and the status; with
+`Tracon:Observability:RecordProviderErrorText` on, both error messages also end with what the provider said
+(see [Read why a provider refused a call](/concepts/run-errors/#read-why-a-provider-refused-a-call)).
 
 A tool that asks for approval is not a refusal where the pattern hosts the agent: the
 workflow waits for a person ([A tool that asks for approval](#a-tool-that-asks-for-approval)).

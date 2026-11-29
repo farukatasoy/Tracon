@@ -439,6 +439,29 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
     }
 
     /// <summary>
+    /// Tells whether a failed provider call carries the provider's words
+    /// (<see cref="TraconObservabilityOptions.RecordProviderErrorText"/>), read now.
+    /// </summary>
+    /// <returns><see langword="true"/> when the setting is on.</returns>
+    /// <remarks>
+    /// Asked when a call fails and not captured when a pipeline is built: a pipeline is built lazily, for each binding, and a
+    /// value held from that moment would depend on when the first run happened. The setting is an option of the host and is
+    /// read at start; a change to it needs a restart. A host with no options registered leaves the setting off.
+    /// </remarks>
+    internal bool RecordsProviderErrorText()
+    {
+        try
+        {
+            return _services?.GetService<IOptionsMonitor<TraconOptions>>()?.CurrentValue.Observability.RecordProviderErrorText == true;
+        }
+        catch (Exception)
+        {
+            // Options that fail to bind leave the text out: the failure that is being written is the one that matters.
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Builds the mask of the keys the named provider was set up with, for a client that does not go through
     /// <see cref="BuildPipeline"/>: an image generator.
     /// </summary>
@@ -534,7 +557,7 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
         catch (Exception exception) when (ProviderFailureNormalizer.ShouldNormalize(exception))
         {
             ProviderFailureNormalizer.Log(_loggerFactory, binding, exception, "construction", secretMask);
-            throw ProviderInvocationException.UpstreamFailure(exception, binding.Provider, secretMask);
+            throw ProviderInvocationException.UpstreamFailure(exception, binding.Provider, secretMask, RecordsProviderErrorText());
         }
 
         // Mark only exceptions that originate in the raw SDK client. The
@@ -780,6 +803,6 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
         // The normalization boundary is the outermost model-call ring. Retry,
         // fallback, circuit, guard, and content-filter decisions must see the
         // original exception graph before a public-safe error replaces it.
-        return new ProviderFailureNormalizingChatClient(binding, chatClient, _loggerFactory, secretMask);
+        return new ProviderFailureNormalizingChatClient(binding, chatClient, _loggerFactory, secretMask, RecordsProviderErrorText);
     }
 }

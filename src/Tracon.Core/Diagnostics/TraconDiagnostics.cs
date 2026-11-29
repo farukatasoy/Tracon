@@ -27,6 +27,24 @@ public static class TraconDiagnostics
     /// <summary>Gets the root span name that represents a run.</summary>
     public const string RunActivityName = "tracon.run";
 
+    /// <summary>Gets the span name that represents one attempt of a background job.</summary>
+    /// <remarks>
+    /// <para>
+    /// The worker opens one span per attempt, around the job's handler and the write of the attempt's outcome. A
+    /// span is a <see cref="System.Diagnostics.ActivityKind.Consumer"/> and starts its own trace: the job was
+    /// queued by one request and runs on another thread, possibly in another process, and Tracon does not keep
+    /// the queuing trace. A run or an HTTP call the handler starts is a child of this span.
+    /// </para>
+    /// <para>
+    /// The span carries <see cref="Tags.JobId"/>, <see cref="Tags.JobHandlerKey"/>, <see cref="Tags.Lane"/>,
+    /// <see cref="Tags.TenantId"/>, <see cref="Tags.JobAttempt"/> and, when the attempt ends, <see cref="Tags.JobOutcome"/>.
+    /// A failed attempt sets the span's status to <see cref="System.Diagnostics.ActivityStatusCode.Error"/> and
+    /// adds an <c>exception</c> event that names the exception type; the exception's message is never written to
+    /// the span.
+    /// </para>
+    /// </remarks>
+    public const string JobActivityName = "tracon.job";
+
     /// <summary>Gets the span name that represents a skill script execution.</summary>
     public const string SkillScriptActivityName = "execute_skill_script";
 
@@ -219,6 +237,28 @@ public static class TraconDiagnostics
 
         /// <summary>Gets the job-kind tag name.</summary>
         public const string JobHandlerKey = "tracon.job.handler_key";
+
+        /// <summary>Gets the job identifier tag name. It is written on the job span only: an identifier is unbounded, so no metric carries it.</summary>
+        public const string JobId = "tracon.job.id";
+
+        /// <summary>Gets the tag name for the attempt a job span stands for, counted from 1. It is written on the job span only.</summary>
+        public const string JobAttempt = "tracon.job.attempt";
+
+        /// <summary>Gets the tag name for how a job attempt ended. It is written on the job span only.</summary>
+        /// <remarks>
+        /// <para>A closed set of values, written when the attempt's span ends:</para>
+        /// <list type="bullet">
+        /// <item><description><c>completed</c>: the handler returned and the job is completed.</description></item>
+        /// <item><description><c>failed</c>: the job failed for good, on this attempt or because it had no attempt left.</description></item>
+        /// <item><description><c>retry</c>: the attempt failed and the job went back to the queue for another one.</description></item>
+        /// <item><description><c>time_limit</c>: the attempt reached its time limit; the job is retried or failed as for any failed attempt.</description></item>
+        /// <item><description><c>interrupted</c>: the worker was stopping and the handler gave the attempt back.</description></item>
+        /// <item><description><c>cancelled</c>: the job was cancelled.</description></item>
+        /// <item><description><c>lease_lost</c>: the job is another worker's now; this attempt wrote nothing.</description></item>
+        /// <item><description><c>unwritten</c>: the handler finished, but the store did not take the outcome; the job is left to its lease.</description></item>
+        /// </list>
+        /// </remarks>
+        public const string JobOutcome = "tracon.job.outcome";
 
         /// <summary>Gets the audit-action tag name, such as <c>approval.decision</c>.</summary>
         /// <remarks>

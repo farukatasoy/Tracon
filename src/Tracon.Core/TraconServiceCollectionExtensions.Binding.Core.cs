@@ -412,6 +412,11 @@ public static partial class TraconServiceCollectionExtensions
             static o => o.RecordSensitiveData,
             static (o, v) => o.RecordSensitiveData = v);
 
+        read.Boolean(
+            nameof(TraconObservabilityOptions.RecordProviderErrorText),
+            static o => o.RecordProviderErrorText,
+            static (o, v) => o.RecordProviderErrorText = v);
+
         read.Double(
             nameof(TraconObservabilityOptions.SuccessSampleRatio),
             static o => o.SuccessSampleRatio,

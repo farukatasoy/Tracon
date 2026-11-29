@@ -423,6 +423,12 @@ internal sealed class ProviderFailureTaggingChatClient(IChatClient inner, Provid
 /// with the key of the call replaced; treat them as log material, as you would the raw exception. The type is also the
 /// one a protocol adapter reads to answer an HTTP, SSE or MCP caller.
 /// </para>
+/// <para>
+/// A host that wants the reason in the failed run's own error message turns on
+/// <see cref="TraconObservabilityOptions.RecordProviderErrorText"/>: <see cref="ProviderErrorText"/> then carries a bounded,
+/// masked cut of the provider's words, and the run's error message ends with it. <see cref="Exception.Message"/> stays the
+/// sentence Tracon chose.
+/// </para>
 /// </remarks>
 public sealed class ProviderInvocationException : TraconException
 {
@@ -456,6 +462,29 @@ public sealed class ProviderInvocationException : TraconException
     /// </remarks>
     public string? ProviderErrorCode { get; private init; }
 
+    /// <summary>
+    /// Gets what the provider said when it rejected the call, bounded and with the key of the call replaced, or
+    /// <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Filled only when <see cref="TraconObservabilityOptions.RecordProviderErrorText"/> is on, and then only for a failure the
+    /// provider client threw after the provider refused the call with a <c>4xx</c> answer (<see cref="StatusCode"/>) and whose
+    /// message holds words of the provider's (<c>thinking level minimal is not supported for this model</c>). It is
+    /// <see langword="null"/> for a failure that got no answer (a refused connection, a name that did not resolve, a timeout),
+    /// because what the HTTP client says then names the address of the call; for a <c>5xx</c>, because a gateway or a proxy
+    /// writes it and its body names what it could not reach; and for a <c>401</c>, <c>403</c> or <c>407</c>, because the sentence
+    /// of a refused key can quote part of it. It is the same text a failed run's error message carries after <c>Provider said:</c>: at most 200
+    /// characters, one line, the SDK's own status header left out. A caller that catches the failure reads it here instead of
+    /// taking it out of <see cref="Exception.InnerException"/>. <see cref="Exception.Message"/> never carries it.
+    /// </para>
+    /// <para>
+    /// The mask replaces the key of the call and nothing else. A provider that quotes part of the prompt, an internal address or
+    /// another secret in its answer puts it here: treat the value as you treat the run record that carries it.
+    /// </para>
+    /// </remarks>
+    public string? ProviderErrorText { get; private init; }
+
     /// <summary>Gets the HTTP status the provider answered with, or <see langword="null"/> when the failure carried none.</summary>
     /// <remarks>
     /// A failure with no status got no answer from the provider (a refused connection, a name that did not resolve, a
@@ -487,7 +516,12 @@ public sealed class ProviderInvocationException : TraconException
     /// <summary>Builds the same failure with the provider client's own exception as its inner exception.</summary>
     /// <returns>An exception with the masked text, for the code that decides from the graph.</returns>
     internal ProviderInvocationException ForDecision()
-        => new(ErrorType, Message, Provider, Original, Original, _mask) { StatusCode = StatusCode, ProviderErrorCode = ProviderErrorCode };
+        => new(ErrorType, Message, Provider, Original, Original, _mask)
+        {
+            StatusCode = StatusCode,
+            ProviderErrorCode = ProviderErrorCode,
+            ProviderErrorText = ProviderErrorText,
+        };
 
     /// <inheritdoc />
     public override string ToString()
@@ -502,7 +536,7 @@ public sealed class ProviderInvocationException : TraconException
         }
     }
 
-    internal static ProviderInvocationException UpstreamFailure(Exception exception, string provider, ProviderSecretMask mask)
+    internal static ProviderInvocationException UpstreamFailure(Exception exception, string provider, ProviderSecretMask mask, bool recordText = false)
     {
         ArgumentNullException.ThrowIfNull(mask);
 
@@ -523,6 +557,7 @@ public sealed class ProviderInvocationException : TraconException
         {
             StatusCode = status,
             ProviderErrorCode = ProviderErrorCodes.Read(exception),
+            ProviderErrorText = recordText && ProviderErrorTexts.IsReadable(status) ? ProviderErrorTexts.Read(exception, mask) : null,
         };
     }
 
@@ -578,11 +613,17 @@ public sealed class ProviderInvocationException : TraconException
 }
 
 /// <summary>Preserves internal retry semantics, then masks the final provider failure.</summary>
+/// <remarks>
+/// <paramref name="recordText"/> is asked when a call fails and the answer is not kept in the pipeline: a pipeline is built
+/// lazily, for each binding, long after the registry itself, and a value captured then would be whatever the options held at
+/// that moment. The setting is still an option of the host and is read at start; a change to it needs a restart.
+/// </remarks>
 internal sealed class ProviderFailureNormalizingChatClient(
     ModelBinding binding,
     IChatClient inner,
     ILoggerFactory? loggerFactory,
-    ProviderSecretMask mask)
+    ProviderSecretMask mask,
+    Func<bool>? recordText = null)
     : DelegatingChatClient(inner)
 {
     public override async Task<ChatResponse> GetResponseAsync(
@@ -597,7 +638,7 @@ internal sealed class ProviderFailureNormalizingChatClient(
         catch (ForeignProviderInvocationException exception)
         {
             ProviderFailureNormalizer.Log(loggerFactory, binding, exception.Original, "invocation", mask);
-            throw ProviderInvocationException.UpstreamFailure(exception.Original, binding.Provider, mask);
+            throw ProviderInvocationException.UpstreamFailure(exception.Original, binding.Provider, mask, recordText?.Invoke() == true);
         }
         catch (TraconProviderUnavailableException exception)
             when (ForeignProviderInvocationException.Find(exception) is { } foreign)
@@ -622,7 +663,7 @@ internal sealed class ProviderFailureNormalizingChatClient(
         catch (ForeignProviderInvocationException exception)
         {
             ProviderFailureNormalizer.Log(loggerFactory, binding, exception.Original, "streaming invocation", mask);
-            throw ProviderInvocationException.UpstreamFailure(exception.Original, binding.Provider, mask);
+            throw ProviderInvocationException.UpstreamFailure(exception.Original, binding.Provider, mask, recordText?.Invoke() == true);
         }
 
         await using (enumerator.ConfigureAwait(false))
@@ -638,7 +679,7 @@ internal sealed class ProviderFailureNormalizingChatClient(
                 catch (ForeignProviderInvocationException exception)
                 {
                     ProviderFailureNormalizer.Log(loggerFactory, binding, exception.Original, "streaming invocation", mask);
-                    throw ProviderInvocationException.UpstreamFailure(exception.Original, binding.Provider, mask);
+                    throw ProviderInvocationException.UpstreamFailure(exception.Original, binding.Provider, mask, recordText?.Invoke() == true);
                 }
                 catch (TraconProviderUnavailableException exception)
                     when (ForeignProviderInvocationException.Find(exception) is { } foreign)

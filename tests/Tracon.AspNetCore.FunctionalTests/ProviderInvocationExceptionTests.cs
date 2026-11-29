@@ -61,6 +61,22 @@ public sealed class ProviderInvocationExceptionTests
         failure.InnerException.ShouldNotBeNull().ToString().ShouldNotContain("probe-key-do-not-leak");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_providers_words_are_a_property_only_when_the_host_asked_for_them_and_never_the_message(bool recordText)
+    {
+        await using var server = await FakeOpenAiCompatibleServer.StartAsync();
+        server.ChatCompletionStatusCode = 400;
+        server.ChatCompletionErrorHasOpenAiBody = true;
+
+        var failure = await FailAsync(server, recordText: recordText);
+
+        failure.ProviderErrorText.ShouldBe(recordText ? "The request was rejected." : null);
+        failure.Message.ShouldNotContain("The request was rejected.");
+        failure.ProviderErrorCode.ShouldBe("fake_error", "the code is a property of its own either way");
+    }
+
     [Fact]
     public async Task A_caller_can_catch_it_as_a_tracon_exception()
     {
@@ -86,10 +102,11 @@ public sealed class ProviderInvocationExceptionTests
         server.ChatCompletionCallCount.ShouldBe(1);
     }
 
-    private static async Task<ProviderInvocationException> FailAsync(FakeOpenAiCompatibleServer server, string? compatibleName = null)
+    private static async Task<ProviderInvocationException> FailAsync(FakeOpenAiCompatibleServer server, string? compatibleName = null, bool recordText = false)
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.Configure<TraconOptions>(options => options.Observability.RecordProviderErrorText = recordText);
 
         var tracon = services.AddTracon();
 

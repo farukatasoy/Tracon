@@ -266,6 +266,10 @@ follow the same rule and are in the table too. A `v` marks a field the surface s
   `400 unsupported_parameter`. Name such a model in the catalog with `RejectedSamplingFields`
   (see [the model catalog](#model-catalog-is-metadata-not-permission)), and a definition that sets the
   field fails to compile instead of failing its first run. A model the catalog does not name is not checked.
+  A run that such a model rejects records the status (`HTTP 400`) and not the reason. Set
+  `Tracon:Observability:RecordProviderErrorText` to `true` and the run's error message ends with what the provider said, for
+  example `Provider said: "Unsupported parameter: stop"`; see
+  [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record) for the risk.
 - A definition that sets a field the provider does not send fails to compile. The error
   names the field, the provider, and the providers that send it. `POST /api/agents/validate`
   reports it as `sampling_field_unsupported` at the field's path (for example `model.seed`),

@@ -113,6 +113,7 @@ metric names above.
 | `tracon.job.lane` | Every job signal | The lane the job was queued in |
 | `tracon.job.handler_key` | `tracon.job.executions`, `tracon.job.duration` | The key of the handler that ran the job |
 | `tracon.job.status` | Every job signal | A terminal status on the counter and the histogram; an open one on the gauge |
+| `tracon.job.id` · `tracon.job.attempt` · `tracon.job.outcome` | `tracon.job` span only | The job, the attempt and how it ended; unbounded or per attempt, so no metric carries them (see [the job span](#one-span-for-each-attempt-of-a-job)) |
 | `tracon.audit.action` | `tracon.audit.write_failures` | The action that could not be recorded, such as `approval.decision` |
 | `tracon.audit.outcome` | `tracon.audit.write_failures` | `swallowed` if the operation continued, `refused` if it was stopped |
 | `tracon.rate_limit.limiter` | `tracon.rate_limit.store_failures` | Which rate limiter asked: `endpoint` for the endpoint groups, `trigger` for the inbound trigger accept endpoint |
@@ -415,6 +416,7 @@ The internal trace store keeps a sampled copy for run-level inspection:
       "AlwaysPersistFailures": true,
       "MaxSpansPerRun": 200,
       "RecordSensitiveData": false,
+      "RecordProviderErrorText": false,
       "IncludeAgentVersionTag": true,
       "IncludeTenantTag": false,
       "EnableQuotaUsageGauge": false,
@@ -463,6 +465,7 @@ Other useful views are `GET /api/runs/{runId}/tools` and
 | `AlwaysPersistFailures` | `true` | Keeps failed traces independent of the success sample |
 | `MaxSpansPerRun` | `200` | Bounds the in-memory trace buffer; excess spans are dropped |
 | `RecordSensitiveData` | `false` | The store keeps no content from a span: prompt, message and completion text, system instructions, tool arguments and results, and workflow executor input and output. Token counts stay |
+| `RecordProviderErrorText` | `false` | Off, a failed provider call is recorded as a sentence Tracon chose. On, the run's error message ends with what the provider said, cut to 200 characters (see [Provider error text in the run record](#provider-error-text-in-the-run-record)). Independent of `RecordSensitiveData` |
 | `IncludeAgentVersionTag` | `true` | Adds agent version to run spans and run metrics |
 | `IncludeTenantTag` | `false` | Adds the tenant to the run, cost, judge, cache, audit, recording and job metrics. Spans and the quota gauges always carry it |
 | `EnableQuotaUsageGauge` | `false` | Avoids background database reads until explicitly enabled |
@@ -474,6 +477,83 @@ consumer's configured exporter.
 `Observability.Enabled` is not a global exporter switch. The run-recording wrapper
 owns the root run span and stable run metrics. Your OpenTelemetry source, meter, and
 sampler configuration still decides what the consumer pipeline collects.
+
+### The span tree of a job and a run
+
+An exporter that listens to every source sees one tree for a queued agent run. Each model call is one
+`chat` span, whatever the number of sources you add:
+
+```mermaid
+flowchart TD
+    accTitle: The spans of a queued agent run
+    accDescr: A tracon.job span, one for each attempt of the job, is the root. The run, tracon.run, is its child. Under the run is one invoke_agent span. Under the agent are one chat span for each model call and one execute_tool span for each tool call. The HTTP client writes its request span under the chat span of the call it sends.
+    JOB["tracon.job<br/>one for each attempt"] --> RUN["tracon.run"]
+    RUN --> AGENT["invoke_agent name"]
+    AGENT --> CHAT["chat model<br/>one for each model call"]
+    AGENT --> TOOL["execute_tool name"]
+    CHAT --> HTTP["HTTP client request<br/>System.Net.Http source"]
+```
+
+A run you start from a request has the ASP.NET Core request span in the place of `tracon.job`. A run you start
+from your own code with `ResolveAsync` and `RunAsync` has `tracon.run` as its root.
+
+| Span | Kind | Written by | `gen_ai.operation.name` |
+|---|---|---|---|
+| `tracon.job` | `Consumer` | Tracon's job worker | |
+| `tracon.run` | `Internal` | Tracon | |
+| `invoke_agent <agent name>` | `Client` | The agent framework, on the `Tracon` source | `invoke_agent` |
+| `chat <model>` | `Client` | The model-call pipeline of Tracon, on the `Tracon` source | `chat` |
+| `execute_tool <tool name>` | `Internal` | The tool loop, on the `Tracon` source | `execute_tool` |
+
+With the OpenAI client Tracon uses, no other source writes a span of these three operations, and the HTTP
+client's own span (`System.Net.Http`) is a different span under the `chat` span. Nothing needs switching off to get
+one `chat` span for each model call. A provider SDK that writes telemetry of its own would add its spans from its
+own source: a `chat` span from a source other than `Tracon` belongs to that SDK or to your code, and Tracon does not
+turn it off. Take that source out of the exporter's list if you want one span for each model call.
+
+#### One span for each attempt of a job
+
+The job worker opens a `tracon.job` span for every attempt of every job: a job of your own, an agent run or workflow
+run that was queued, and the jobs Tracon keeps for itself (retention, webhook delivery, evaluation). The span starts
+its own trace. Tracon does not keep the trace of the request that queued the job, so the span does not join it.
+A run or an HTTP call the handler starts is a child of the span.
+
+| Tag | Value |
+|---|---|
+| `tracon.job.id` | The job's identifier. Unbounded: it is on the span only, never on a metric |
+| `tracon.job.attempt` | The attempt, counted from 1 |
+| `tracon.job.handler_key` | The key of the handler. A job whose key no handler is registered for carries `unregistered` |
+| `tracon.job.lane` | The lane the job was queued in |
+| `tracon.tenant.id` | The job's tenant |
+| `tracon.job.outcome` | How the attempt ended, set when the span ends: `completed`, `failed`, `retry`, `time_limit`, `interrupted`, `cancelled`, `lease_lost`, or `unwritten` |
+
+The outcomes mean the following. `retry` is an attempt that failed and put the job back in the queue, and `failed` is
+the failure the job ends with. `time_limit` is an attempt that reached its time limit, whether the job is tried again
+or not. `interrupted` is an attempt the handler gave back because the host was stopping. `lease_lost` is an attempt
+whose job another worker holds by then: this attempt wrote nothing. `unwritten` is an attempt whose result the store did not take;
+the job is left to its lease. `failed`, `retry` and `time_limit` set the span's status to `Error`.
+
+An error span names the exception type in an `exception` event and carries nothing else of the exception: its message is
+free text that a handler wrote, and a span is exported to places you do not control. The status description is the exception
+type, or the stable code of the failure when it has one (`order.not-found` from a handler that failed for good, or the code of the time limit).
+
+#### Reading the agent span
+
+**Important:** the agent span starts under the name of a model call and is renamed while the call runs. The agent framework builds
+it from the telemetry client of a model call: it starts as `chat <model>` with no tag, and the framework then sets its
+`DisplayName` to `invoke_agent <agent name>` and writes `gen_ai.operation.name` and the `gen_ai.agent.*` tags. An
+`Activity` keeps the name it was created with in `OperationName`, which cannot change.
+
+- A reader that takes the name from `DisplayName` and the tags when the span **stops** sees the agent span. Every
+  OpenTelemetry exporter does.
+- A reader that takes `OperationName`, or copies the span when it **starts**, sees a second span called `chat <model>` with
+  no agent tag and no `invoke_agent` span. That reader counts two `chat` spans for a run of one model call.
+
+If your own processor or exporter shows two `chat` spans for one model call, read `DisplayName` at the end of the span.
+To count model calls, count the spans whose `gen_ai.operation.name` tag is `chat`, not the spans whose name starts with
+`chat`. The stored run trace reads the span when it stops, so it shows the agent span under its name.
+
+With `Observability:Enabled` set to `false` a run has no `invoke_agent` span. It still has one `chat` span for each model call.
 
 ### Spans in the run trace
 
@@ -681,6 +761,72 @@ Filtering only the first two leaves the provider's text in the other three.
 ```
 
 This keeps the provider's text out of the log. It does not keep it out of the `chat` span status.
+
+## Provider error text in the run record
+
+A failed run records the status and the type of the failure, and not the provider's own words:
+
+```text
+The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400).
+```
+
+That is enough to tell a spent quota from a missing model, and it is not enough to tell why a provider refused a
+setting. The reason is in the log (see [Provider error text in logs](#provider-error-text-in-logs)), and a host that
+keeps no log, or filters it, has to guess. `RecordProviderErrorText` puts the provider's words in the run record.
+
+```json
+{
+  "Tracon": {
+    "Observability": {
+      "RecordProviderErrorText": true
+    }
+  }
+}
+```
+
+With it on, the error message of a run that a provider rejected ends with the provider's sentence:
+
+```text
+The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400). Provider said: "Thinking level minimal is not supported by this model."
+```
+
+The same text is `ProviderInvocationException.ProviderErrorText` for code that catches the failure. The exception's `Message` never
+carries it.
+
+What happens to the text before it is kept:
+
+- The key of the call is replaced with `[redacted]` first, and then the text is cut, so a cut cannot leave half a key.
+- The status line the SDK writes in front of the provider's sentence (`HTTP 400 (invalid_request_error: ...)`) is left out:
+  the status and the code are properties of the exception already.
+- Line breaks and other control characters become spaces, and at most 200 characters stay.
+- A message with nothing left, such as an answer with an empty body, adds no text.
+- The text is read only from a `4xx` answer of the provider. A refused connection, a name that did not resolve and a timeout
+  carry the HTTP client's own words, and those name the address of the call (`Connection refused (10.0.0.5:11434)`). A `5xx`
+  is written by a gateway or a proxy in front of the provider, and its body names what it could not reach
+  (`upstream connect error ... 10.0.0.7:8080`). None of these adds text.
+- A `401`, `403` or `407` adds no text either. The sentence that comes with a refused key can quote part of it (the OpenAI client
+  library writes the first eight and the last four characters), and the replacement of the key matches the whole value only; see
+  [what the replacement does not cover](#provider-error-text-in-logs). The setting is for the answer to a setting the provider
+  rejected: a `400`, a `404`, a `409`, a `422`, and also a `429`.
+- The run's error class and fingerprint of the built-in classifier are computed without the text, so the same fault with a
+  different request id in the provider's words is one cluster. A classifier you register reads the whole message (see
+  [Write your own error classifier](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).
+
+**The text goes everywhere the run record goes.** These show it: the run row, and so the runs API, the run page and the run
+comparison; the run's events (the `RunFailed` event carries the same message); the workflow event stream, which sends the run's
+events; the status of an MCP task when it is built from the run record (a poll that reaches another instance of the host; the instance that ran the call hands back the tool's own result, which names the sentence only); the `run.failed` webhook; an export of the run; the status description of
+the `tracon.run` span that your exporter receives; and the retention and erasure rules of a run record. The key of the call is
+the only value Tracon replaces. A provider that quotes part of the prompt, an internal address, a customer's text or a
+credential that is not the call's own puts it in the record. Turn the setting on for a provider whose messages you have read,
+and where the people and systems that read run records may read them. It is **off by default**.
+
+These never carry it, and say what they said before: the error message of the job that ran the failed call (a queued run is a
+job, and `jobs.error_message` is the job's), the error of a batch item (`job_items.error`), a webhook delivery's error, the error
+frame of an agent stream, the HTTP problem response, and the error of an MCP tool call that answers at once. A batch item and a
+job are records of the queue, not of the run, so they keep the sentence only even when the run they started has the text.
+
+Like every setting of Tracon, `RecordProviderErrorText` is read when the host starts, and a change needs a restart. The setting
+covers the model calls of every provider Tracon ships and the image calls of OpenAI, Azure OpenAI and Google.
 
 ## Add readiness and provider health
 

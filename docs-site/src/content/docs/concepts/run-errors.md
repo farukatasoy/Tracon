@@ -112,6 +112,31 @@ not carry the provider's own words. `InnerException` and `ToString()` do, with t
 the call replaced, so treat them as you would the raw exception: log material. The full
 failure also goes to the server log under the same correlation id.
 
+### Read why a provider refused a call
+
+By default the failed run's `error.message` says that a provider rejected the call and with which status, and not why.
+Set `Tracon:Observability:RecordProviderErrorText` to `true` and the message ends with the provider's sentence:
+
+```text
+The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400). Provider said: "Thinking level minimal is not supported by this model."
+```
+
+`ProviderInvocationException.ProviderErrorText` holds the same text for code that catches the failure (`null` while the
+setting is off). The text is cut to 200 characters, on one line, with the key of the call replaced, and it is read from the
+failure of the model call and the image call, so it is as short and as plain as the provider made it. It is read only from a
+`4xx` answer of the provider: a refused connection, a name that did not resolve and a timeout add none, a `5xx` adds none
+because a gateway or a proxy writes it and names what it could not reach, and neither does a `401`, `403` or `407`, whose
+sentence can quote part of a key. The class and the fingerprint of the built-in classifier are computed
+without it: `GET /api/stats` still counts one fault as one cluster. A classifier you register gets the whole message (see
+[the text of a provider in the message](/guides/write-your-own-error-classifier/#the-text-of-a-provider-in-the-message)).
+
+The text is in every place the run record is: the run row (the runs API and the run page), the run's events (`RunFailed`), the
+workflow event stream, the status of an MCP task built from the run record, the `run.failed` webhook, exports, and the status description of the run
+span. The error message of a job, the error of a batch item, a webhook delivery's error, the error frame of an agent stream and
+the HTTP problem response never carry it. Only the key of the call is replaced; a provider that quotes more of its request puts
+it in the record. See [Provider error text in the run record](/guides/observability/#provider-error-text-in-the-run-record)
+for the list and for when to turn it on.
+
 A run that the circuit breaker stopped throws `TraconProviderUnavailableException`
 instead. Its `RetryAfter` says when a try can reach the provider again.
 
@@ -205,6 +230,15 @@ body of the HTTP, SSE, and MCP endpoints, and the `payload` of a workflow's
 `ExecutorFailed` event all follow the same rule. One failure carries one
 correlation id: the workflow's `ExecutorFailed` event and its run row name the
 same log entry.
+
+One setting relaxes this for model providers, and it is off by default: with
+[`RecordProviderErrorText`](#read-why-a-provider-refused-a-call) the run record of a provider's
+`4xx` rejection also holds a bounded cut of the provider's sentence. Everything that is a view of the
+run record then carries it: the run row, the run's events (`RunFailed`), the workflow event stream, the
+status of an MCP task that is built from the run record, and the `run.failed` webhook. The rule above
+holds without exception for the error of a job and of a batch item, the error of a webhook delivery, the
+error frame of an agent stream, the HTTP problem response and the error of an MCP tool call that
+answers at once.
 
 A failure the queue itself produces — rather than a handler — carries a stable
 code instead of prose. A job queued for a handler key nobody registered fails
