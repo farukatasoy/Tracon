@@ -219,7 +219,8 @@ internal sealed class WorkflowResponseGate(
             queued,
             input.UserId,
             WorkflowRunLabels.Inherit(input.Labels, source.Labels),
-            toolApproval);
+            toolApproval,
+            input.NewRunIdChosen);
 
         var decision = await ClaimAsync(answer, cancellationToken).ConfigureAwait(false);
 
@@ -453,7 +454,7 @@ internal sealed class WorkflowResponseGate(
         {
             // Every answer opens its own run. The record claims nothing.
             await AuditAsync(answer, answer.NewRunId, redrive: false, actor, cancellationToken).ConfigureAwait(false);
-            await OpenRunAsync(answer, answer.NewRunId).ConfigureAwait(false);
+            await OpenRunAsync(answer, answer.NewRunId, answer.NewRunIdChosen).ConfigureAwait(false);
             await RecordOrCloseAsync(
                     answer,
                     answer.NewRunId,
@@ -474,7 +475,7 @@ internal sealed class WorkflowResponseGate(
             if (existing is null)
             {
                 await AuditAsync(answer, answer.NewRunId, redrive: false, actor, cancellationToken).ConfigureAwait(false);
-                await OpenRunAsync(answer, answer.NewRunId).ConfigureAwait(false);
+                await OpenRunAsync(answer, answer.NewRunId, answer.NewRunIdChosen).ConfigureAwait(false);
 
                 var claim = await RecordOrCloseAsync(
                         answer,
@@ -499,7 +500,7 @@ internal sealed class WorkflowResponseGate(
                 {
                     // The claim changed hands between the write and the read; the next turn reads
                     // it again, with a fresh run id.
-                    answer = answer with { NewRunId = TraconId.NewId() };
+                    answer = answer with { NewRunId = TraconId.NewId(), NewRunIdChosen = false };
                     continue;
                 }
             }
@@ -528,7 +529,7 @@ internal sealed class WorkflowResponseGate(
             var redriveRunId = TraconId.NewId();
 
             await AuditAsync(answer, redriveRunId, redrive: true, actor, cancellationToken).ConfigureAwait(false);
-            await OpenRunAsync(answer, redriveRunId).ConfigureAwait(false);
+            await OpenRunAsync(answer, redriveRunId, idWasChosen: false).ConfigureAwait(false);
 
             var replaced = await RecordOrCloseAsync(
                     answer,
@@ -697,18 +698,47 @@ internal sealed class WorkflowResponseGate(
     /// <summary>
     /// Opens the row of the run an answer starts, before the record that names it is written.
     /// </summary>
-    private async ValueTask OpenRunAsync(Answer answer, Guid runId)
-        => await _runs.StartRunAsync(
+    /// <param name="answer">The answer.</param>
+    /// <param name="runId">The run the answer starts.</param>
+    /// <param name="idWasChosen">Whether the caller named <paramref name="runId"/>; a generated one cannot collide.</param>
+    /// <exception cref="TraconWorkflowQueueException">
+    /// <see cref="WorkflowQueueRefusal.Conflict"/> when a queued answer's chosen id is held by a run of another tenant.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// A queued answer's row is opened the way a queued run's and a queued resume's are
+    /// (<see cref="WorkflowRunJobWriter.OpenRowOrConflictAsync"/>): the promotion writes only a missing or still queued row, so
+    /// a second answer that names the same run id after the first one's worker took the row does not write it back to
+    /// <see cref="RunStatus.Queued"/>. The audit entry is written before the row (a refused audit leaves no row), and the
+    /// store gives no way to ask whether another tenant holds an id without writing, so that refusal comes after the entry; the
+    /// entry names the run as the answer that was tried, as for an answer that loses the claim.
+    /// </para>
+    /// </remarks>
+    private async ValueTask OpenRunAsync(Answer answer, Guid runId, bool idWasChosen)
+    {
+        if (answer.Queued)
+        {
+            await jobWriter.OpenRowOrConflictAsync(
+                idWasChosen,
+                runId,
+                answer.Source.WorkflowName!,
+                answer.Source.SessionId,
+                answer.TenantId,
+                (answer.UserId, answer.Labels),
+                CancellationToken.None).ConfigureAwait(false);
+
+            return;
+        }
+
+        // A streamed answer's run starts on this request, and its id is never the caller's.
+        await _runs.StartRunAsync(
             new RunStartInfo
             {
                 RunId = runId,
                 AgentName = answer.Source.WorkflowName!,
                 Kind = RunKind.Workflow,
                 WorkflowName = answer.Source.WorkflowName,
-
-                // A queued run stays Queued until the worker starts it (a run cancelled from the
-                // queue closes like any queued run); a streamed one starts on this request.
-                Status = answer.Queued ? RunStatus.Queued : RunStatus.Running,
+                Status = RunStatus.Running,
                 StartedAt = Now(),
                 TenantId = answer.TenantId,
                 UserId = answer.UserId,
@@ -717,6 +747,7 @@ internal sealed class WorkflowResponseGate(
                 IsStreaming = true,
             },
             CancellationToken.None).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Writes the record of an answer whose run is already open; when the write fails, closes that
@@ -730,15 +761,20 @@ internal sealed class WorkflowResponseGate(
         }
         catch (Exception exception)
         {
-            await CloseAsync(
-                answer,
-                runId,
-                RunStatus.Failed,
-                new RunError
-                {
-                    Type = NotRecordedErrorType,
-                    Message = $"The answer to request '{answer.RequestId}' could not be recorded, so this run never started.",
-                }).ConfigureAwait(false);
+            // A record that already names the run is another answer's, written under the same chosen id: that run is not
+            // this answer's to close.
+            if (!await IsNamedByARecordAsync(answer, runId).ConfigureAwait(false))
+            {
+                await CloseAsync(
+                    answer,
+                    runId,
+                    RunStatus.Failed,
+                    new RunError
+                    {
+                        Type = NotRecordedErrorType,
+                        Message = $"The answer to request '{answer.RequestId}' could not be recorded, so this run never started.",
+                    }).ConfigureAwait(false);
+            }
 
             throw new TraconException(
                 $"The answer to request '{answer.RequestId}' of run '{answer.Source.Id}' was not applied because it could not be recorded.",
@@ -783,8 +819,18 @@ internal sealed class WorkflowResponseGate(
     }
 
     /// <summary>Closes the run of an answer that lost the request to another answer.</summary>
-    private ValueTask CloseLostRunAsync(Answer answer, Guid runId)
-        => CloseAsync(
+    /// <remarks>
+    /// Two answers that name the same run id share one row. The one that won the claim has a record that names the run, and the
+    /// loser leaves the row to it: closing it would cancel the winner's run, and a worker that finds it closed skips the job.
+    /// </remarks>
+    private async ValueTask CloseLostRunAsync(Answer answer, Guid runId)
+    {
+        if (await IsNamedByARecordAsync(answer, runId).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        await CloseAsync(
             answer,
             runId,
             RunStatus.Canceled,
@@ -792,7 +838,37 @@ internal sealed class WorkflowResponseGate(
             {
                 Type = AlreadyAnsweredErrorType,
                 Message = $"Request '{answer.RequestId}' was already answered by another call, so this run never started.",
-            });
+            }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether an answer's record already names the run: the row is that answer's, and the one asking did not open it alone.
+    /// </summary>
+    /// <param name="answer">The answer that is about to close the run.</param>
+    /// <param name="runId">The run.</param>
+    /// <returns>
+    /// <see langword="true"/> when a record of the waiting run names <paramref name="runId"/>. <see langword="false"/> when none
+    /// does, or when the records cannot be read: the close is best-effort and went ahead before this check existed.
+    /// </returns>
+    private async ValueTask<bool> IsNamedByARecordAsync(Answer answer, Guid runId)
+    {
+        try
+        {
+            var records = await _responses.ListBySourceRunAsync(answer.Source.Id, CancellationToken.None).ConfigureAwait(false);
+
+            return records.Any(record => record.ResponseRunId == runId);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            _logger.LogWarning(
+                exception,
+                "The records of run {SourceRunId} could not be read to tell whether run {RunId} belongs to another answer; it is closed as it would have been.",
+                answer.Source.Id,
+                runId);
+
+            return false;
+        }
+    }
 
     /// <summary>
     /// Closes a run the engine never started. Best-effort: the decision is already made, and a
@@ -932,6 +1008,7 @@ internal sealed class WorkflowResponseGate(
     /// <param name="UserId">The caller's user, read once through <c>RunAttributionReader</c>.</param>
     /// <param name="Labels">The labels the new run carries.</param>
     /// <param name="ToolApproval">What the answer decides about a tool call; <see langword="null"/> for any other request.</param>
+    /// <param name="NewRunIdChosen">Whether the caller chose <paramref name="NewRunId"/>.</param>
     private sealed record Answer(
         RunRecord Source,
         string RequestId,
@@ -942,7 +1019,8 @@ internal sealed class WorkflowResponseGate(
         bool Queued,
         string? UserId,
         IReadOnlyDictionary<string, string>? Labels,
-        ToolApprovalAnswer? ToolApproval = null);
+        ToolApprovalAnswer? ToolApproval = null,
+        bool NewRunIdChosen = false);
 
     /// <summary>The decision an answer makes about the tool call a request waits for.</summary>
     /// <param name="Facts">The call the request waits for, as the request recorded it.</param>
@@ -1032,6 +1110,12 @@ internal sealed record WorkflowAnswerInput
 
     /// <summary>Gets the run id a fresh answer starts.</summary>
     public required Guid NewRunId { get; init; }
+
+    /// <summary>
+    /// Gets whether the caller chose <see cref="NewRunId"/>. A generated id cannot collide with another run's; a chosen one can,
+    /// with a run of another tenant and with a second answer that named the same id.
+    /// </summary>
+    public bool NewRunIdChosen { get; init; }
 
     /// <summary>
     /// Gets the caller's user, read once through <c>RunAttributionReader</c>: the run row the gate opens, the job payload

@@ -48,7 +48,17 @@ public sealed class TraconWorkflowQueueException : TraconException
     /// <param name="message">The error message.</param>
     /// <param name="title">The short label; <see langword="null"/> uses the reason's own.</param>
     internal TraconWorkflowQueueException(WorkflowQueueRefusal reason, string message, string? title)
-        : base(message)
+        : this(reason, message, title, innerException: null)
+    {
+    }
+
+    /// <summary>Creates a new error that carries the failure it was made from, for the log and a debugger, never for the caller's answer.</summary>
+    /// <param name="reason">Which kind of refusal it is.</param>
+    /// <param name="message">The error message.</param>
+    /// <param name="title">The short label; <see langword="null"/> uses the reason's own.</param>
+    /// <param name="innerException">The store failure the refusal was read from; <see langword="null"/> when there is none.</param>
+    internal TraconWorkflowQueueException(WorkflowQueueRefusal reason, string message, string? title, Exception? innerException)
+        : base(message, innerException)
     {
         Reason = reason;
         Title = title ?? DefaultTitle(reason);
