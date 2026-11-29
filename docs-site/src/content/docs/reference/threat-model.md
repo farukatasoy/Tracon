@@ -65,6 +65,7 @@ the complementary question — which boundaries exist, and what each one refuses
 |---|---|
 | Endpoint access | An unauthenticated or unauthorized caller |
 | Tenant isolation | Reading or writing another tenant's rows |
+| Cross-tenant access | A target tenant header while the feature is off, outside the management API, without platform authority, outside the allow list, or with a write in read-only mode; a tenant context that ignores the target |
 | Session ownership | Continuing a conversation the caller does not own |
 | Tool authorization | A tool call the caller is not entitled to make |
 | Tool approval | An unapproved tool call, until a human decides |
@@ -80,7 +81,7 @@ the complementary question — which boundaries exist, and what each one refuses
 | Production profile | A host starting with a security decision never made |
 
 Most of these boundaries run inside the ASP.NET Core request pipeline. Someone with
-direct database read access never enters that pipeline, so only two of the fifteen —
+direct database read access never enters that pipeline, so only two of the sixteen —
 secret handling and at-rest protection — reach them at all.
 
 ## Accepted risks

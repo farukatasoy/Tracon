@@ -11,6 +11,7 @@ export type Schemas = components['schemas'];
 export { TraconError } from './error.js';
 export {
   createTraconClient,
+  TARGET_TENANT_HEADER,
   type TraconClient,
   type TraconClientOptions,
   type UnauthorizedContext,

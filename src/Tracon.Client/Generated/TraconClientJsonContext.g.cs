@@ -145,6 +145,7 @@ namespace Tracon.Client.Generated;
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<SkillScriptGrant>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<SpeechProviderDescriptor>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<TenantDescriptor>))]
+[JsonSerializable(typeof(System.Collections.Generic.ICollection<TenantDirectoryEntry>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<TenantProviderBindingResponse>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<TimeSeriesPoint>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<ToolApprovalRule>))]

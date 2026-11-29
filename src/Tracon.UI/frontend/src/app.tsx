@@ -1,6 +1,8 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { AccessGate } from './components/access-gate';
 import { Layout } from './components/layout';
+import { effectiveMeta, useReadOnlyTarget } from './components/tenant-switcher';
+import { useTargetTenant } from './lib/tenant';
 import { Empty, LinkButton, Panel } from './components/ui';
 import { useT } from './lib/i18n';
 import { useRoute, type RouteDefinition } from './lib/router';
@@ -42,7 +44,7 @@ import type { TraconMetaResponse as Meta } from '@tracon/client';
  * Order matters: a literal segment must come before the dynamic pattern that
  * would also match it, so `agents/new` is registered above `agents/:name`.
  */
-export const routes = (meta: Meta): RouteDefinition[] => [
+export const routes = (meta: Meta, readingMeta: Meta = meta, visitingTenant = false): RouteDefinition[] => [
   { pattern: '', render: () => <DashboardScreen meta={meta} /> },
   { pattern: 'dashboard', render: () => <DashboardScreen meta={meta} /> },
   { pattern: 'agents', render: () => <AgentsScreen meta={meta} /> },
@@ -55,8 +57,17 @@ export const routes = (meta: Meta): RouteDefinition[] => [
   { pattern: 'skills', render: () => <SkillsScreen meta={meta} /> },
   { pattern: 'skills/new', render: () => <SkillEditorScreen /> },
   { pattern: 'skills/:name/edit', render: (params) => <SkillEditorScreen name={params['name'] ?? ''} /> },
-  { pattern: 'playground', render: () => <PlaygroundScreen /> },
-  { pattern: 'playground/:name', render: (params) => <PlaygroundScreen name={params['name'] ?? ''} /> },
+  // The playground talks through the OpenAI-compatible conversation route and the voice socket, which run in the
+  // caller's own tenant and refuse the target tenant header; while another tenant is shown it would start nothing,
+  // or start it in the wrong tenant.
+  {
+    pattern: 'playground',
+    render: () => (visitingTenant ? <PlaygroundUnavailable /> : <PlaygroundScreen />),
+  },
+  {
+    pattern: 'playground/:name',
+    render: (params) => (visitingTenant ? <PlaygroundUnavailable /> : <PlaygroundScreen name={params['name'] ?? ''} />),
+  },
   { pattern: 'sessions', render: () => <SessionsScreen meta={meta} /> },
   { pattern: 'sessions/:id', render: (params) => <SessionDetailScreen id={params['id'] ?? ''} /> },
   { pattern: 'workflows', render: () => <WorkflowsScreen meta={meta} /> },
@@ -101,7 +112,8 @@ export const routes = (meta: Meta): RouteDefinition[] => [
     render: (params) => <TriggerEditorScreen name={params['name'] ?? ''} meta={meta} />,
   },
   { pattern: 'approvals', render: () => <ApprovalsScreen meta={meta} /> },
-  { pattern: 'audit', render: () => <AuditScreen meta={meta} /> },
+  // The audit trail is only read, so a read-only view of another tenant keeps the operator's roles for it.
+  { pattern: 'audit', render: () => <AuditScreen meta={readingMeta} /> },
   { pattern: 'diagnostics', render: () => <DiagnosticsScreen meta={meta} /> },
   { pattern: 'settings', render: () => <SettingsScreen meta={meta} /> },
 ];
@@ -112,10 +124,17 @@ export function App(): ReactNode {
 
 function Shell({ meta }: { meta: Meta }): ReactNode {
   const t = useT();
-  const screen = useRoute(routes(meta));
+  const target = useTargetTenant();
+
+  // Another tenant shown read-only: the screens hide what would write. The navigation keeps the operator's roles,
+  // because every screen it leads to can still be read.
+  const screen = useRoute(routes(effectiveMeta(meta, useReadOnlyTarget()), meta, target !== null));
 
   return (
     <Layout meta={meta}>
+      {/* Keyed by the tenant: a screen's own state (an open stream, a selected row) belongs to the tenant it was
+          opened in and must not carry over. */}
+      <Fragment key={target ?? ''}>
       {screen ?? (
         <Panel>
           {/* The one screen whose primary action is not "create" but "get back
@@ -132,6 +151,17 @@ function Shell({ meta }: { meta: Meta }): ReactNode {
           </Empty>
         </Panel>
       )}
+      </Fragment>
     </Layout>
+  );
+}
+
+function PlaygroundUnavailable(): ReactNode {
+  const t = useT();
+
+  return (
+    <Panel>
+      <Empty title={t('tenant.playground.title')}>{t('tenant.playground.body')}</Empty>
+    </Panel>
   );
 }

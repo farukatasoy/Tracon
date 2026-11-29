@@ -7159,7 +7159,7 @@
           "Governance"
         ],
         "summary": "Returns the current request\u0027s tenant.",
-        "description": "The tenant is resolved from the request. In a single-tenant setup, it always returns the default tenant. This endpoint is in the protected group; /api/meta does not carry tenant information.",
+        "description": "The tenant is resolved from the request. In a single-tenant setup, it always returns the default tenant. This endpoint is in the protected group; /api/meta does not carry tenant information. \u0027ownTenantId\u0027 is the caller\u0027s own tenant and differs from \u0027tenantId\u0027 only while the request targets another tenant with the X-Tracon-Target-Tenant header. \u0027canSwitchTenant\u0027 says whether this caller may do so; \u0027crossTenantAccess\u0027 is the mode in effect for it (Off when it may not).",
         "operationId": "TraconCurrentTenant",
         "responses": {
           "200": {
@@ -7168,6 +7168,32 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentTenantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tracon/api/tenants/directory": {
+      "get": {
+        "tags": [
+          "Tracon",
+          "Governance"
+        ],
+        "summary": "Lists the tenants a platform operator can target.",
+        "description": "Reads ITenantDirectory: by default the registered tenants with their display names joined with the tenants the retention source names. Identifiers are canonical, unique and sorted; with an allow list set only allowed tenants are listed. Answers 403 while cross-tenant access is off, in a single-tenant installation, or to a caller without platform authority. A failing directory answers 500 without its message.",
+        "operationId": "TraconTenantDirectory",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TenantDirectoryEntry"
+                  }
                 }
               }
             }
@@ -12021,15 +12047,38 @@
         },
         "description": "A conversation of the Conversations API."
       },
+      "CrossTenantAccessMode": {
+        "enum": [
+          "Off",
+          "ReadOnly",
+          "ReadWrite"
+        ],
+        "description": "Says whether a caller with platform authority may point the management API at a tenant other than its own."
+      },
       "CurrentTenantResponse": {
         "required": [
-          "tenantId"
+          "tenantId",
+          "ownTenantId",
+          "canSwitchTenant",
+          "crossTenantAccess"
         ],
         "type": "object",
         "properties": {
           "tenantId": {
             "type": "string",
-            "description": "Tenant identifier."
+            "description": "Tenant identifier: the tenant this request acts on. While a platform operator targets another tenant this is the target."
+          },
+          "ownTenantId": {
+            "type": "string",
+            "description": "The caller\u0027s own tenant. Differs from tenantId only while the request targets another tenant."
+          },
+          "canSwitchTenant": {
+            "type": "boolean",
+            "description": "Whether this caller may target another tenant with the X-Tracon-Target-Tenant header: cross-tenant access is on, tenants are separated and the caller has platform authority."
+          },
+          "crossTenantAccess": {
+            "description": "The cross-tenant access mode in effect for this caller: the installation\u0027s mode when canSwitchTenant is true, Off otherwise.",
+            "$ref": "#/components/schemas/CrossTenantAccessMode"
           }
         },
         "description": "Tenant of the current request."
@@ -19046,6 +19095,26 @@
           }
         },
         "description": "A registered tenant."
+      },
+      "TenantDirectoryEntry": {
+        "required": [
+          "tenantId"
+        ],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "description": "The tenant identifier, the same value the tenant context returns for the tenant."
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name shown in the user interface, or \u0060null\u0060 when none is known."
+          }
+        },
+        "description": "A tenant that ITenantDirectory lists for the platform operators of the installation."
       },
       "TenantEgressPolicyRequest": {
         "type": "object",

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -16,14 +17,15 @@ namespace Tracon;
 /// All endpoints are in the protected group. In particular, adding an MCP server
 /// means accepting tool definitions from an external source; this endpoint is a security boundary.
 /// </remarks>
-internal static class GovernanceEndpoints
+internal static partial class GovernanceEndpoints
 {
     /// <summary>Maps the governance endpoints.</summary>
     /// <param name="builder">The endpoint group.</param>
     /// <param name="roles">The resolved role policies.</param>
-    public static void Map(IEndpointRouteBuilder builder, TraconRolePolicies roles)
+    /// <param name="crossTenantAccess">Whether a platform operator may target another tenant (read at map time).</param>
+    public static void Map(IEndpointRouteBuilder builder, TraconRolePolicies roles, CrossTenantAccessMode crossTenantAccess)
     {
-        MapTenants(builder, roles);
+        MapTenants(builder, roles, crossTenantAccess);
         MapMcpServers(builder, roles);
         MapMcpPrompts(builder, roles);
         MapMcpResources(builder, roles);
@@ -103,17 +105,91 @@ internal static class GovernanceEndpoints
             """,
             "text/html; charset=utf-8");
 
-    private static void MapTenants(IEndpointRouteBuilder builder, TraconRolePolicies roles)
+    private static void MapTenants(IEndpointRouteBuilder builder, TraconRolePolicies roles, CrossTenantAccessMode crossTenantAccess)
     {
-        builder.MapGet("/api/tenants/current", Ok<CurrentTenantResponse> (ITenantContext tenants)
-                => TypedResults.Ok(new CurrentTenantResponse { TenantId = tenants.TenantId }))
+        builder.MapGet("/api/tenants/current", async Task<Ok<CurrentTenantResponse>> (
+                HttpContext httpContext,
+                ITenantContext tenants) =>
+            {
+                var tenantId = tenants.TenantId;
+                var canSwitch = await CanSwitchTenantAsync(httpContext, crossTenantAccess).ConfigureAwait(false);
+
+                return TypedResults.Ok(new CurrentTenantResponse
+                {
+                    TenantId = tenantId,
+                    OwnTenantId = TargetTenantRequestContext.GetOwnTenant(httpContext) ?? tenantId,
+                    CanSwitchTenant = canSwitch,
+
+                    // A caller without platform authority does not learn the installation's setting.
+                    CrossTenantAccess = canSwitch ? crossTenantAccess : CrossTenantAccessMode.Off,
+                });
+            })
             .RequireRole(roles.Reader)
             .WithName("TraconCurrentTenant")
             .WithTags("Tracon", "Governance")
             .WithSummary("Returns the current request's tenant.")
             .WithDescription(
                 "The tenant is resolved from the request. In a single-tenant setup, it always " +
-                "returns the default tenant. This endpoint is in the protected group; /api/meta does not carry tenant information.");
+                "returns the default tenant. This endpoint is in the protected group; /api/meta does not carry tenant information. " +
+                "'ownTenantId' is the caller's own tenant and differs from 'tenantId' only while the request targets another " +
+                "tenant with the X-Tracon-Target-Tenant header. 'canSwitchTenant' says whether this caller may do so; " +
+                "'crossTenantAccess' is the mode in effect for it (Off when it may not).");
+
+        builder.MapGet("/api/tenants/directory", async Task<Results<Ok<IReadOnlyList<TenantDirectoryEntry>>, ProblemHttpResult>> (
+                HttpContext httpContext,
+                ITenantDirectory directory,
+                ILoggerFactory loggerFactory,
+                CancellationToken cancellationToken) =>
+            {
+                // The list of tenants is the installation's customer list: with the feature off it is not handed out,
+                // whatever authority the caller has.
+                if (crossTenantAccess == CrossTenantAccessMode.Off || !TenantSeparation.IsSeparated(httpContext.RequestServices))
+                {
+                    return TypedResults.Problem(
+                        title: "Cross-tenant access disabled",
+                        detail: "The tenant directory is available only while cross-tenant access is on and tenants are separated.",
+                        statusCode: StatusCodes.Status403Forbidden);
+                }
+
+                var logger = loggerFactory.CreateLogger(typeof(GovernanceEndpoints).FullName!);
+                IReadOnlyList<TenantDirectoryEntry> entries;
+
+                try
+                {
+                    entries = await directory.ListAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    // The directory is the host's code and its message can name anything (a connection string, a
+                    // server address): it goes to the log under a reference, never into the answer.
+                    var reference = Guid.NewGuid().ToString("N");
+                    LogDirectoryFailed(logger, exception, reference);
+
+                    return TypedResults.Problem(
+                        title: "Tenant directory unavailable",
+                        detail: $"The tenant directory could not be read. A tenant can still be targeted by its identifier. Reference: {reference}.",
+                        statusCode: StatusCodes.Status500InternalServerError);
+                }
+
+                var listed = TenantDirectoryEntries.Canonicalize(entries ?? [], logger);
+                var tenancyOptions = httpContext.RequestServices.GetService<IOptions<TraconTenancyOptions>>()?.Value;
+
+                // A tenant the allow list keeps out cannot be targeted, so it is not offered.
+                return TypedResults.Ok<IReadOnlyList<TenantDirectoryEntry>>(tenancyOptions is { AllowedTenants.Count: > 0 }
+                    ? [.. listed.Where(entry => HttpTenantContext.IsAllowed(entry.TenantId, tenancyOptions))]
+                    : listed);
+            })
+            .RequireRole(roles.Reader)
+            .RequireApiKeyScope(ApiKeyScope.PlatformAdmin)
+            .RequirePlatformAuthority()
+            .WithName("TraconTenantDirectory")
+            .WithTags("Tracon", "Governance")
+            .WithSummary("Lists the tenants a platform operator can target.")
+            .WithDescription(
+                "Reads ITenantDirectory: by default the registered tenants with their display names joined with the tenants the " +
+                "retention source names. Identifiers are canonical, unique and sorted; with an allow list set only allowed tenants " +
+                "are listed. Answers 403 while cross-tenant access is off, in a single-tenant installation, or to a caller " +
+                "without platform authority. A failing directory answers 500 without its message.");
 
         builder.MapGet("/api/tenants", async Task<Ok<IReadOnlyList<TenantDescriptor>>> (
                 ITenantStore tenants,
@@ -902,4 +978,18 @@ internal static class GovernanceEndpoints
                 string.Join(", ", kept));
         }
     }
+
+    /// <summary>Says whether the caller may target another tenant through the management API.</summary>
+    /// <param name="httpContext">The request.</param>
+    /// <param name="crossTenantAccess">The installation's mode.</param>
+    /// <returns><see langword="true"/> when the mode is on, tenants are separated and the caller has platform authority.</returns>
+    private static async ValueTask<bool> CanSwitchTenantAsync(HttpContext httpContext, CrossTenantAccessMode crossTenantAccess)
+        => crossTenantAccess != CrossTenantAccessMode.Off
+           && TenantSeparation.IsSeparated(httpContext.RequestServices)
+           && await CrossTenantAuthority.CheckAsync(httpContext, targetTenantId: null).ConfigureAwait(false) is null;
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "The tenant directory failed; reference {Reference}.")]
+    private static partial void LogDirectoryFailed(ILogger logger, Exception exception, string reference);
 }

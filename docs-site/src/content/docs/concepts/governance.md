@@ -230,6 +230,34 @@ policy. A binding names its key inside the tenant's own segment,
 See [Per-tenant credentials](/guides/model-providers/#per-tenant-credentials-byok)
 for the full HTTP contract.
 
+## Acting as a platform operator
+
+A caller with platform authority can point the management API at another tenant by sending the
+`X-Tracon-Target-Tenant` header (`TraconEndpointOptions.TargetTenantHeaderName`) while
+`TraconEndpointOptions.CrossTenantAccess` is `ReadOnly` or `ReadWrite`. It is off by default, and
+the header is refused with `403` on every surface other than the management API. The rules, in the
+order they are applied, are on [Securing the endpoints](/getting-started/security/#looking-at-another-tenant).
+
+The request runs inside `AmbientTenantScope` for the target tenant, so every store, quota and
+policy sees that tenant, and the scope is reopened while a streamed answer is written. The built-in
+tenant contexts read the ambient tenant first. **An application that binds its own
+`ITenantContext` must return `AmbientTenantScope.Current` when it is set**; a context that does not
+is detected and the request is refused, never run in the caller's own tenant.
+
+Two endpoints serve the console's tenant switcher:
+
+| Endpoint | Answers |
+|---|---|
+| `GET /api/tenants/current` | `tenantId` (the tenant the request acts on), `ownTenantId`, `canSwitchTenant`, `crossTenantAccess` (`Off` for a caller without platform authority) |
+| `GET /api/tenants/directory` | The tenants a platform operator can choose from, as `TenantDirectoryEntry` items (`tenantId`, `displayName`). `403` while the feature is off, in a single-tenant installation, or to a caller without platform authority |
+
+The list comes from `ITenantDirectory`. The built-in directory joins the registered tenants
+(`ITenantStore`, with their display names) with the tenants the retention source names; the endpoint
+folds every id to its canonical form, drops an invalid one, merges duplicates, sorts the result, and
+keeps only allowed tenants when `AllowedTenants` is set. A tenant missing from the list can still be
+chosen by its id: the list is a convenience, not the boundary. Register your own directory to list
+the tenants your host keeps elsewhere; see [Embedding Tracon](/guides/embedding/#listing-your-tenants-for-platform-operators).
+
 ## The audit trail
 
 Who changed what, when, and from what to what. Agent definitions, skills, MCP

@@ -31,6 +31,12 @@ const client = createTraconClient({
 const { data: agents } = await client.GET('/api/agents');
 ```
 
+A platform operator of a multi-tenant installation can act on another tenant with
+`targetTenant: 'acme'` (or a function called per request); the client sends it as the
+`X-Tracon-Target-Tenant` header (`TARGET_TENANT_HEADER`). The server honours it only on the
+management API, only while `CrossTenantAccess` is switched on, and only for a caller with platform
+authority; otherwise it answers `403`.
+
 Every call is typed against the OpenAPI document: the path, its parameters,
 its request body, and its response are all checked at compile time. A schema
 type is also exported by name for every schema in the document, so a

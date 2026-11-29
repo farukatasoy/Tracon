@@ -1,6 +1,7 @@
-import { TraconError, createTraconClient } from '@tracon/client';
+import { TARGET_TENANT_HEADER, TraconError, createTraconClient } from '@tracon/client';
 import { apiBase, apiUrl } from './base';
 import { authHeaders, getToken, rejectToken } from './auth';
+import { getTargetTenant } from './tenant';
 
 /**
  * The single typed client instance the console shares.
@@ -14,6 +15,8 @@ export const client = createTraconClient({
   baseUrl: apiBase,
   token: getToken,
   onUnauthorized: ({ token }) => rejectToken(token),
+  // The tenant a platform operator chose in the switcher; `null` sends no header (lib/tenant.ts).
+  targetTenant: getTargetTenant,
 });
 
 /**
@@ -84,6 +87,14 @@ export async function openStream(
 
   if (init?.lastEventId !== undefined) {
     headers['Last-Event-ID'] = init.lastEventId;
+  }
+
+  // A stream is a request like any other: without the header it would follow the operator's own tenant while the
+  // screen above it shows another one.
+  const targetTenant = getTargetTenant();
+
+  if (targetTenant !== null && headers[TARGET_TENANT_HEADER] === undefined) {
+    headers[TARGET_TENANT_HEADER] = targetTenant;
   }
 
   const response = await fetch(apiUrl(path), { ...init, headers });

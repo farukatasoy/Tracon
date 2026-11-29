@@ -494,6 +494,13 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<IRetentionPolicyStore>(),
             provider.GetRequiredService<IOptionsMonitor<TraconOptions>>()));
 
+        // The tenants a platform operator picks from in the console's tenant switcher. The default joins the
+        // registered tenants with the retention source; a host that keeps its tenants elsewhere registers its own.
+        services.TryAddSingleton<ITenantDirectory>(static provider => new DefaultTenantDirectory(
+            provider.GetRequiredService<ITenantStore>(),
+            provider.GetService<IRetentionTenantSource>(),
+            provider.GetService<Microsoft.Extensions.Logging.ILogger<DefaultTenantDirectory>>()));
+
         services.AddBuiltInJobHandler(
             JobHandlerKeys.RetentionFanOut,
             static provider => new RetentionFanOutJobHandler(

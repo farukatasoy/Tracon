@@ -294,3 +294,6 @@ override Tracon.ToolInputResponse.GetHashCode() -> int
 override Tracon.ToolInputResponse.ToString() -> string!
 static Tracon.ToolInputResponse.operator !=(Tracon.ToolInputResponse? left, Tracon.ToolInputResponse? right) -> bool
 static Tracon.ToolInputResponse.operator ==(Tracon.ToolInputResponse? left, Tracon.ToolInputResponse? right) -> bool
+const Tracon.TraconEndpointOptions.TargetTenantHeaderName = "X-Tracon-Target-Tenant" -> string!
+Tracon.TraconEndpointOptions.CrossTenantAccess.get -> Tracon.CrossTenantAccessMode
+Tracon.TraconEndpointOptions.CrossTenantAccess.set -> void

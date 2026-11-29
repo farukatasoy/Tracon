@@ -346,6 +346,63 @@ public sealed class TraconEndpointOptions
     public bool IgnoreChatCompletionsTuningSettings { get; set; }
 
     /// <summary>
+    /// The request header a caller with platform authority uses to name the tenant a management API request acts on.
+    /// Value: <c>X-Tracon-Target-Tenant</c>.
+    /// </summary>
+    /// <remarks>
+    /// Distinct from the tenant resolution header (<c>X-Tracon-Tenant</c>) on purpose. That header is the caller's own
+    /// tenant when tenancy reads it; this one asks to act on another tenant and is judged by
+    /// <see cref="CrossTenantAccess"/>. A request that sends it more than once, or with a value outside the tenant
+    /// alphabet, is refused with <c>400</c> and the value is not repeated in the answer.
+    /// </remarks>
+    public const string TargetTenantHeaderName = "X-Tracon-Target-Tenant";
+
+    /// <summary>
+    /// Whether a caller with platform authority may act on another tenant through the management API, named in the
+    /// <see cref="TargetTenantHeaderName"/> header. Default <see cref="CrossTenantAccessMode.Off"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// While <see cref="CrossTenantAccessMode.Off"/>, a header that names a tenant other than the caller's own is refused
+    /// with <c>403</c>. <see cref="CrossTenantAccessMode.ReadOnly"/> admits <c>GET</c> and <c>HEAD</c> and refuses every
+    /// other method with <c>403</c>; <see cref="CrossTenantAccessMode.ReadWrite"/> admits every method, and each endpoint
+    /// still applies its own role policy and API key scope. The audit trail records the operator who made a change, not
+    /// the tenant.
+    /// </para>
+    /// <para>
+    /// The header is accepted only when tenants are separated (a single-tenant installation refuses it), the tenant is
+    /// on <c>TraconTenancyOptions.AllowedTenants</c> when that list is set, and the caller has platform authority: an
+    /// API key with the <see cref="ApiKeyScope.PlatformAdmin"/> scope, the static <see cref="AuthToken"/>, a claims
+    /// principal that satisfies the <see cref="TraconPolicies.PlatformAdmin"/> policy (a policy that is not registered
+    /// denies), or the anonymous local operator. Only the management API honours it; the OpenAI-compatible routes,
+    /// AG-UI, A2A, MCP, the voice socket and the inbound triggers refuse it with <c>403</c>.
+    /// </para>
+    /// <para>
+    /// The target tenant is carried in <see cref="AmbientTenantScope"/> for the whole request, streamed answers
+    /// included. The built-in tenant contexts read it first. <strong>An application that registers its own
+    /// <see cref="ITenantContext"/> must return <see cref="AmbientTenantScope.Current"/> when it is set</strong>, the
+    /// rule background jobs already depend on; a context that ignores it is detected and the request is refused with
+    /// <c>403</c> rather than run in the caller's own tenant.
+    /// </para>
+    /// <para>
+    /// The setting is read once, when <c>MapTracon</c> maps the endpoints.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAuthorizationBuilder()
+    ///     .AddPolicy(TraconPolicies.PlatformAdmin, policy => policy.RequireRole("platform-operator"));
+    ///
+    /// app.MapTracon(options =>
+    /// {
+    ///     options.RequireAuthorization("TraconOperators");
+    ///     options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly;
+    /// });
+    /// </code>
+    /// </example>
+    public CrossTenantAccessMode CrossTenantAccess { get; set; }
+
+    /// <summary>
     /// Origins allowed to call the Tracon endpoints from a browser. Empty
     /// by default — no <c>Access-Control-Allow-Origin</c> header is ever
     /// sent, so a cross-origin browser request is blocked by the browser

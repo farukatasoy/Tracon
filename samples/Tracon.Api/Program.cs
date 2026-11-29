@@ -2011,6 +2011,13 @@ app.MapTracon("/tracon", options =>
         options.IgnoreChatCompletionsTuningSettings = ignoreTuning;
     }
 
+    // Cross-tenant access for platform operators: off unless the key says ReadOnly or ReadWrite. It only has an
+    // effect together with Tracon:Tenancy:Enabled, because a single-tenant installation has no other tenant.
+    if (builder.Configuration.GetValue<CrossTenantAccessMode?>("Tracon:Demo:CrossTenantAccess") is { } crossTenantAccess)
+    {
+        options.CrossTenantAccess = crossTenantAccess;
+    }
+
     // CORS: empty by default. Enables the embeddable chat
     // widget to be hosted on a different origin than this API.
     foreach (string origin in builder.Configuration.GetSection("Tracon:Ui:AllowedOrigins").Get<string[]>() ?? [])

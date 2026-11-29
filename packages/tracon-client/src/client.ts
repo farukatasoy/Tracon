@@ -16,9 +16,21 @@ export interface TraconClientOptions {
    * about the token that is current now, so drop a stored token only when it equals `token`.
    */
   onUnauthorized?: (context: UnauthorizedContext) => void;
+  /**
+   * The tenant a platform operator acts on, or a function that supplies it per request; sent as the
+   * `X-Tracon-Target-Tenant` header ({@link TARGET_TENANT_HEADER}).
+   *
+   * Leave it unset (or return `null` or an empty string) to act on the caller's own tenant. The server honours the
+   * header only on the management API, only while the installation's `CrossTenantAccess` is on, and only for a caller
+   * with platform authority; otherwise it answers 403. A request that already sets the header keeps its own value.
+   */
+  targetTenant?: string | (() => string | null);
   /** Custom fetch, defaults to `globalThis.fetch`. */
   fetch?: typeof globalThis.fetch;
 }
+
+/** The request header that names the tenant a platform operator acts on. */
+export const TARGET_TENANT_HEADER = 'X-Tracon-Target-Tenant';
 
 /** What {@link TraconClientOptions.onUnauthorized} is told about the request that was refused. */
 export interface UnauthorizedContext {
@@ -55,6 +67,13 @@ export function createTraconClient(options: TraconClientOptions): TraconClient {
 
       if (token) {
         request.headers.set('Authorization', `Bearer ${token}`);
+      }
+
+      const targetTenant =
+        typeof options.targetTenant === 'function' ? options.targetTenant() : options.targetTenant;
+
+      if (targetTenant && !request.headers.has(TARGET_TENANT_HEADER)) {
+        request.headers.set(TARGET_TENANT_HEADER, targetTenant);
       }
 
       return request;

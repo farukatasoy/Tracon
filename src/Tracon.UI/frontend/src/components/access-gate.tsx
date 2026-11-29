@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { TARGET_TENANT_HEADER } from '@tracon/client';
 import { TraconError, client, unwrap } from '../lib/api';
 import { setToken, useToken, useTokenRejected } from '../lib/auth';
 import { useT } from '../lib/i18n';
@@ -15,6 +16,9 @@ import type { AgentDescriptor } from '../lib/server-types';
  * this screen can exist: the console has no other way to learn which of the
  * three access layers is switched on.
  */
+/** Sends a request as the operator's own tenant: the target tenant header present and empty. */
+const OWN_TENANT = { headers: { [TARGET_TENANT_HEADER]: '' } };
+
 export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }): ReactNode {
   const t = useT();
   const token = useToken();
@@ -34,7 +38,9 @@ export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }
   // failure this cannot reach — see `.md`.
   const meta = useQuery({
     queryKey: ['meta'],
-    queryFn: () => unwrap(client.GET('/api/meta')) as Promise<Meta>,
+    // Asked as the operator's own tenant (an empty header is no header): a target tenant the server refuses must
+    // not lock the whole console, because the banner that leads back is inside it.
+    queryFn: () => unwrap(client.GET('/api/meta', OWN_TENANT)) as Promise<Meta>,
     retry: false,
     refetchInterval: 30_000,
   });
@@ -43,7 +49,7 @@ export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }
   // says nothing about whether data endpoints will answer. One cheap probe does.
   const probe = useQuery({
     queryKey: ['probe', token],
-    queryFn: () => unwrap(client.GET('/api/agents')) as Promise<AgentDescriptor[]>,
+    queryFn: () => unwrap(client.GET('/api/agents', OWN_TENANT)) as Promise<AgentDescriptor[]>,
     enabled: meta.isSuccess,
     retry: false,
   });

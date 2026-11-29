@@ -6432,3 +6432,22 @@ override Tracon.RunCancellationResult.GetHashCode() -> int
 override Tracon.RunCancellationResult.ToString() -> string!
 static Tracon.RunCancellationResult.operator !=(Tracon.RunCancellationResult? left, Tracon.RunCancellationResult? right) -> bool
 static Tracon.RunCancellationResult.operator ==(Tracon.RunCancellationResult? left, Tracon.RunCancellationResult? right) -> bool
+Tracon.CrossTenantAccessMode
+Tracon.CrossTenantAccessMode.Off = 0 -> Tracon.CrossTenantAccessMode
+Tracon.CrossTenantAccessMode.ReadOnly = 1 -> Tracon.CrossTenantAccessMode
+Tracon.CrossTenantAccessMode.ReadWrite = 2 -> Tracon.CrossTenantAccessMode
+Tracon.ITenantDirectory
+Tracon.ITenantDirectory.ListAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.TenantDirectoryEntry!>!>
+Tracon.TenantDirectoryEntry
+Tracon.TenantDirectoryEntry.<Clone>$() -> Tracon.TenantDirectoryEntry!
+Tracon.TenantDirectoryEntry.DisplayName.get -> string?
+Tracon.TenantDirectoryEntry.DisplayName.init -> void
+Tracon.TenantDirectoryEntry.Equals(Tracon.TenantDirectoryEntry? other) -> bool
+Tracon.TenantDirectoryEntry.TenantDirectoryEntry() -> void
+Tracon.TenantDirectoryEntry.TenantId.get -> string!
+Tracon.TenantDirectoryEntry.TenantId.init -> void
+override Tracon.TenantDirectoryEntry.Equals(object? obj) -> bool
+override Tracon.TenantDirectoryEntry.GetHashCode() -> int
+override Tracon.TenantDirectoryEntry.ToString() -> string!
+static Tracon.TenantDirectoryEntry.operator !=(Tracon.TenantDirectoryEntry? left, Tracon.TenantDirectoryEntry? right) -> bool
+static Tracon.TenantDirectoryEntry.operator ==(Tracon.TenantDirectoryEntry? left, Tracon.TenantDirectoryEntry? right) -> bool

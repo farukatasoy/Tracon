@@ -75,7 +75,8 @@ it. The provider and store calls that follow take their own sections, as above.
 ```csharp
 public sealed class YourTenantContext(IYourIdentityService identity) : ITenantContext
 {
-    public string TenantId => identity.CurrentTenantId;
+    // The ambient tenant first: a queued job and a platform operator's target tenant both arrive through it.
+    public string TenantId => AmbientTenantScope.Current ?? identity.CurrentTenantId;
 }
 ```
 
@@ -119,6 +120,40 @@ using (AmbientRunAttributionScope.Begin(job.RequestedByUserId, labels: null))
     await agent.RunAsync(job.Message);
 }
 ```
+
+The same ambient scope carries the tenant a platform operator chose with the
+`X-Tracon-Target-Tenant` header ([cross-tenant access](/getting-started/security/#looking-at-another-tenant)).
+That is why `YourTenantContext` above returns `AmbientTenantScope.Current` before anything else. A context that ignores the scope is detected and the request is refused with `403`: Tracon never
+runs a platform operator's request in the operator's own tenant by mistake. Binding your own
+`ITenantContext` also makes Tracon treat tenants as separated, so the
+`TraconPolicies.PlatformAdmin` policy is required before a claims-authenticated caller reaches
+another tenant.
+
+#### Listing your tenants for platform operators
+
+The console's tenant switcher reads `ITenantDirectory`. The built-in one knows only the tenants
+registered in `ITenantStore` and the tenants the retention source names; a host that keeps its
+tenants elsewhere registers its own, before `AddTracon()`:
+
+```csharp
+public sealed class HostTenantDirectory(IHostTenantCatalog catalog) : ITenantDirectory
+{
+    public async ValueTask<IReadOnlyList<TenantDirectoryEntry>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        var tenants = await catalog.ListAsync(cancellationToken);
+
+        return tenants
+            .Select(tenant => new TenantDirectoryEntry { TenantId = tenant.Key, DisplayName = tenant.Name })
+            .ToList();
+    }
+}
+
+builder.Services.AddSingleton<ITenantDirectory, HostTenantDirectory>();
+```
+
+The directory is read only while cross-tenant access is on and only for a caller with platform
+authority, so it does not judge the caller itself. An exception becomes a `500` whose body does not
+carry its message; the switcher then still accepts a typed tenant id.
 
 **Open the scope inside the method that starts the run**, in that method's own
 body — not in a helper it calls — and reopen it before every `MoveNextAsync` on a
