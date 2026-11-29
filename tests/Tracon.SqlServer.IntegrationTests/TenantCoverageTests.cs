@@ -93,12 +93,15 @@ public sealed class TenantCoverageTests
         // right tenant's group is written.
         // PromoteQueuedRunAsync is the write of StartRunAsync with a guard on the status: RunStoreContract asserts that it stamps
         // the tenant of the start (the ambient one, or the one the call names) and that another tenant does not see the row.
+        // ListLatestByLabelAsync filters by the ambient tenant (or the one its query names) like QueryRunsAsync:
+        // RunStoreContract.ListLatestByLabelAsync_never_returns_the_runs_of_another_tenant puts a newer run of the same label
+        // under another tenant and asserts that it neither replaces the newest run nor appears.
         ["SqlRunStore"] =
             ["StartRunAsync", "GetRunAsync", "QueryRunsAsync", "ReadEventsAsync", "ListToolInvocationsAsync",
              "GetToolUsageAsync", "GetStatisticsAsync", "GetTimeSeriesAsync", "GetExperimentResultsAsync",
              "AppendEventAsync", "AppendEventsAsync", "CompleteRunAsync", "UpdateRunCostAsync", "RecordToolInvocationAsync",
              "CompleteLateToolInvocationAsync", "RecordNonTokenUsageAsync", "ListNonTokenUsageAsync",
-             "RequestCancellationAsync", "PromoteQueuedRunAsync"],
+             "RequestCancellationAsync", "PromoteQueuedRunAsync", "ListLatestByLabelAsync"],
         ["SqlSessionStore"] =
             ["SaveAsync", "GetAsync", "DeleteAsync", "QueryAsync", "TryCreateAsync", "TryUpdateAsync"],
         ["SqlSkillScriptGrantStore"] = ["ListAsync", "FindActiveAsync", "GrantAsync", "RevokeAsync"],

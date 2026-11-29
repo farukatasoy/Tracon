@@ -65,6 +65,7 @@ public sealed class EvalJobHandlerFinalWriteTests
 
         var retry = new JobContext
         {
+            MaxAttempts = context.MaxAttempts,
             Job = context.Job with { Attempt = context.Job.Attempt + 1 },
             Items = [.. context.Items.Select(item => item with { Status = reported.Single(result => result.Seq == item.Seq).Status })],
             ReportItemAsync = (_, _) => default,
@@ -122,7 +123,40 @@ public sealed class EvalJobHandlerFinalWriteTests
         closed.CompletedAt.ShouldNotBeNull().Year.ShouldBe(2000);
     }
 
-    private static async Task<(JobContext Context, EvalRun Run, List<JobItemResult> Reported)> ArrangeAsync(IEvalStore store)
+    /// <summary>
+    /// The eval's closing event goes out on the attempt the worker fails the job on, by the limit the worker applied: the one in
+    /// the context. The setting can have moved since the job was leased (a reload), and a handler that read it would publish a
+    /// terminal failure for an attempt the worker retries, or none for the attempt it fails the job on.
+    /// </summary>
+    [Fact]
+    public async Task The_closing_event_goes_out_on_the_attempt_the_workers_limit_ends_the_job_on_whatever_the_setting_says_now()
+    {
+        var store = new InMemoryEvalStore();
+        var publisher = new RecordingPublisher();
+        var chat = new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "a long enough answer")));
+        var handler = CreateHandler(store, chat, publisher, TimeSpan.FromMinutes(5), new UnavailableJudgeFactory(), settingMaxAttempts: 5);
+        var (context, _, _) = await ArrangeAsync(store, attempt: 3, maxAttempts: 3);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => handler.ExecuteAsync(context).AsTask());
+
+        publisher.Statuses.Count.ShouldBe(1, "attempt 3 of 3 is the one the worker fails the job on");
+    }
+
+    [Fact]
+    public async Task No_closing_event_goes_out_before_the_attempt_the_workers_limit_ends_the_job_on_whatever_the_setting_says_now()
+    {
+        var store = new InMemoryEvalStore();
+        var publisher = new RecordingPublisher();
+        var chat = new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "a long enough answer")));
+        var handler = CreateHandler(store, chat, publisher, TimeSpan.FromMinutes(5), new UnavailableJudgeFactory(), settingMaxAttempts: 3);
+        var (context, _, _) = await ArrangeAsync(store, attempt: 3, maxAttempts: 5);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => handler.ExecuteAsync(context).AsTask());
+
+        publisher.Statuses.ShouldBeEmpty("attempt 3 of 5 is retried, and a retry that completes overwrites the row");
+    }
+
+    private static async Task<(JobContext Context, EvalRun Run, List<JobItemResult> Reported)> ArrangeAsync(IEvalStore store, int attempt = 1, int maxAttempts = 3)
     {
         var suite = await store.SaveSuiteAsync(new EvalSuite
         {
@@ -167,6 +201,7 @@ public sealed class EvalJobHandlerFinalWriteTests
 
         var context = new JobContext
         {
+            MaxAttempts = maxAttempts,
             Job = new JobRecord
             {
                 Id = jobId,
@@ -176,7 +211,7 @@ public sealed class EvalJobHandlerFinalWriteTests
                 Status = JobStatus.Running,
                 Payload = JsonSerializer.SerializeToElement(new { suiteName = suite.Name }),
                 TotalItems = items.Length,
-                Attempt = 1,
+                Attempt = attempt,
                 ScheduledFor = DateTimeOffset.UtcNow,
                 CreatedAt = DateTimeOffset.UtcNow,
             },
@@ -198,7 +233,8 @@ public sealed class EvalJobHandlerFinalWriteTests
         IWebhookPublisher? publisher,
         TimeSpan leaseDuration,
         IEvalEvaluatorFactory? evaluators = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        int settingMaxAttempts = 3)
         => new(
             store,
             new SingleAgentCatalog(new ChatClientAgent(chat, new ChatClientAgentOptions { Name = AgentName })),
@@ -212,7 +248,7 @@ public sealed class EvalJobHandlerFinalWriteTests
             NullLogger<EvalJobHandler>.Instance,
             webhookPublisher: publisher,
             schedulingOptions: new StaticOptionsMonitor<TraconSchedulingOptions>(
-                new TraconSchedulingOptions { LeaseDuration = leaseDuration, MaxAttempts = 3 }),
+                new TraconSchedulingOptions { LeaseDuration = leaseDuration, MaxAttempts = settingMaxAttempts }),
             timeProvider: clock);
 
     /// <summary>
@@ -321,6 +357,20 @@ public sealed class EvalJobHandlerFinalWriteTests
             string evalName = "Agent Framework Eval",
             CancellationToken cancellationToken = default)
             => throw new TraconOutputTruncatedException("The judge stopped at its output token limit.");
+    }
+
+    /// <summary>Grades with a judge that is down: an ordinary failure, one a later attempt may not meet.</summary>
+    private sealed class UnavailableJudgeFactory : IEvalEvaluatorFactory, IAgentEvaluator
+    {
+        public string Name => "unavailable-judge";
+
+        public IAgentEvaluator Create(IReadOnlyList<EvalCheck> checks) => this;
+
+        public Task<AgentEvaluationResults> EvaluateAsync(
+            IReadOnlyList<EvalItem> items,
+            string evalName = "Agent Framework Eval",
+            CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("The judge is unavailable.");
     }
 
     private sealed class SingleAgentCatalog(AIAgent agent) : IAgentCatalog

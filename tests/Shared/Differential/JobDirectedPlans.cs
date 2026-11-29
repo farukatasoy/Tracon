@@ -31,12 +31,12 @@ internal static class JobDirectedPlans
         Universe,
         [
             Enqueue(slot: 0, dueSeconds: -1),
-            new LeaseJobStep(Owner: 0, LeaseMs, Lanes: null, Cap: null),
+            new LeaseJobStep(Owner: 0, LeaseMs, Lanes: null, Caps: null),
             new AdvanceClockStep(LeaseSeconds),
-            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Cap: null),
+            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Caps: null),
             new GetJobStep(Tenant: -1, Slot: 0),
             new AdvanceClockStep(1),
-            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Cap: null),
+            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Caps: null),
             new GetJobStep(Tenant: -1, Slot: 0),
         ]);
 
@@ -51,11 +51,11 @@ internal static class JobDirectedPlans
             Enqueue(slot: 0, dueSeconds: -2),
             Enqueue(slot: 1, dueSeconds: -1),
             Enqueue(slot: 2, dueSeconds: 0, tenant: 1),
-            new LeaseJobStep(Owner: 0, LeaseMs, Lanes: null, Cap: null),
+            new LeaseJobStep(Owner: 0, LeaseMs, Lanes: null, Caps: null),
             new AdvanceClockStep(LeaseSeconds),
-            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Cap: new CapSpec([0], Max: 1)),
+            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Caps: [new CapSpec([0], Max: 1)]),
             new AdvanceClockStep(1),
-            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Cap: new CapSpec([0], Max: 1)),
+            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Caps: [new CapSpec([0], Max: 1)]),
         ]);
 
     /// <summary>
@@ -66,11 +66,11 @@ internal static class JobDirectedPlans
         [
             Enqueue(slot: 0, dueSeconds: -2),
             Enqueue(slot: 1, dueSeconds: -1),
-            new LeaseJobStep(Owner: 0, LeaseMs, Lanes: null, Cap: null),
+            new LeaseJobStep(Owner: 0, LeaseMs, Lanes: null, Caps: null),
             new GetJobStep(Tenant: -1, Slot: 0),
             new CancelJobStep(Tenant: 0, Slot: 0),
             new GetJobStep(Tenant: -1, Slot: 0),
-            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Cap: null),
+            new LeaseJobStep(Owner: 1, LeaseMs, Lanes: null, Caps: null),
             new MarkRunningJobStep(Slot: 1, LeaseHint.Current, Owner: 1, Attempt: 1),
             new GetJobStep(Tenant: -1, Slot: 1),
             new CancelJobStep(Tenant: 0, Slot: 1),

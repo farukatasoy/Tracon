@@ -525,6 +525,9 @@ public sealed class StructuredResponseValidatingAgentTests
         public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken cancellationToken = default)
             => _inner.QueryRunsAsync(query, cancellationToken);
 
+        public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken cancellationToken = default)
+            => _inner.ListLatestByLabelAsync(query, cancellationToken);
+
         public ValueTask<RunStatistics> GetStatisticsAsync(
             RunStatisticsQuery query, CancellationToken cancellationToken = default)
             => _inner.GetStatisticsAsync(query, cancellationToken);

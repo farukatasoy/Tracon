@@ -31,6 +31,8 @@ public sealed class TraconWorkflowOptionsBindingTests
             ["Tracon:Workflows:MaxResumeAttempts"] = "4",
             ["Tracon:Workflows:RequestExpirationScanInterval"] = "00:02:30",
             ["Tracon:Workflows:MaxRequestExpirationsPerScan"] = "17",
+            ["Tracon:Workflows:LaneByWorkflow:render-episode"] = "media-generation",
+            ["Tracon:Workflows:LaneByWorkflow:check-session"] = "pipeline",
         };
 
         var options = SectionBinding.BindWithoutValidation<TraconWorkflowOptions>(
@@ -49,6 +51,9 @@ public sealed class TraconWorkflowOptionsBindingTests
         options.MaxResumeAttempts.ShouldBe(4);
         options.RequestExpirationScanInterval.ShouldBe(TimeSpan.FromSeconds(150));
         options.MaxRequestExpirationsPerScan.ShouldBe(17);
+        options.LaneByWorkflow.Count.ShouldBe(2);
+        options.LaneByWorkflow["render-episode"].ShouldBe("media-generation");
+        options.LaneByWorkflow["check-session"].ShouldBe("pipeline");
         OptionsKeyCoverage.ShouldCoverEveryMember(values, "Tracon:Workflows", options);
     }
 }

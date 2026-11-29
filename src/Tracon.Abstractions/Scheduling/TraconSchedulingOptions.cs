@@ -49,6 +49,54 @@ public sealed class TraconSchedulingOptions
     /// </summary>
     public int MaxAttempts { get; set; } = 3;
 
+    /// <summary>
+    /// How long a job cannot be leased after an attempt fails without asking for a delay. The time doubles with each failed
+    /// attempt. <see langword="null"/> — the default — adds none: the job can be leased again at the worker's next poll.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With the setting off, an exception a handler did not classify runs again at the next poll
+    /// (<see cref="PollInterval"/>), and the attempts of a job can be spent within seconds on a failure that lasts a minute,
+    /// such as a database restart. With it on, the job cannot be leased until <c>RetryDelay * 2^(n-1)</c> has passed after
+    /// failed attempt <c>n</c>, at most <see cref="MaxRetryDelay"/>: 2 seconds, 4, 8, 16 for a value of 2 seconds. There is
+    /// no jitter, so the time is the same on every worker.
+    /// </para>
+    /// <para>
+    /// <strong>It is a floor, not an exact wait.</strong> A job whose time has passed is leased at the first poll after it, so
+    /// the real wait is the time plus up to one <see cref="PollInterval"/> (ten seconds by default): with the default, a
+    /// <c>RetryDelay</c> of 2 seconds retries about 10 seconds after a failure, not 2, because no poll falls in between.
+    /// Set it well above <see cref="PollInterval"/>, or lower <see cref="PollInterval"/>; the worker logs a warning at start
+    /// when it is below.
+    /// </para>
+    /// <para>
+    /// A delay the handler asks for wins: <see cref="JobRetryException.RetryAfter"/> is used as given, whatever this
+    /// setting says. The setting does not apply to a job whose lease ran out (a worker that crashed): that job is leased
+    /// again once the lease has lapsed, and the lease counts as an attempt. Must be greater than zero when set.
+    /// </para>
+    /// <example>
+    /// <code language="json">
+    /// "Tracon": {
+    ///   "Scheduling": {
+    ///     "RetryDelay": "00:00:30",
+    ///     "MaxRetryDelay": "00:05:00"
+    ///   }
+    /// }
+    /// </code>
+    /// </example>
+    /// </remarks>
+    public TimeSpan? RetryDelay { get; set; }
+
+    /// <summary>
+    /// The longest wait <see cref="RetryDelay"/> grows to. Defaults to 5 minutes. <see langword="null"/> sets no ceiling of
+    /// its own: only the longest delay a store accepts (a little over 68 years) applies.
+    /// </summary>
+    /// <remarks>
+    /// Has no effect while <see cref="RetryDelay"/> is <see langword="null"/>. Must be at least <see cref="RetryDelay"/>
+    /// when both are set: a <see cref="RetryDelay"/> above the default of 5 minutes needs a <see cref="MaxRetryDelay"/> of
+    /// its own.
+    /// </remarks>
+    public TimeSpan? MaxRetryDelay { get; set; } = TimeSpan.FromMinutes(5);
+
     /// <summary>The maximum number of items allowed in a single job. Defaults to 1000.</summary>
     public int MaxItemsPerJob { get; set; } = 1000;
 
@@ -184,49 +232,44 @@ public sealed class TraconSchedulingOptions
     public IList<string> HttpSchedulableHandlerKeys { get; } = [];
 
     /// <summary>
-    /// The handler keys <see cref="MaxLeasedPerTenant"/> applies to. Empty — the default — means no tenant ceiling.
-    /// Every key must belong to a registered handler: one added with <c>AddJobHandler</c>, or one of
-    /// <see cref="JobHandlerKeys.BuiltIn"/>.
-    /// </summary>
-    /// <remarks>
-    /// Set it together with <see cref="MaxLeasedPerTenant"/>: one without the other is a startup error, so a
-    /// mistyped ceiling does not go unnoticed.
-    /// </remarks>
-    public IList<string> TenantCapHandlerKeys { get; } = [];
-
-    /// <summary>
-    /// The most jobs of <see cref="TenantCapHandlerKeys"/> one tenant may hold leased at the same time, so that one
-    /// tenant's burst of work does not fill every worker slot of a lane and delay the other tenants' jobs.
-    /// <see langword="null"/> — the default — sets no ceiling: the oldest ready job is leased whichever tenant it belongs to.
-    /// At least 1.
+    /// The per-tenant ceilings on how many jobs one tenant may hold leased at the same time, so that one tenant's burst
+    /// of work does not fill every worker slot of a lane and delay the other tenants' jobs. Empty — the default — sets
+    /// no ceiling: the oldest ready job is leased whichever tenant it belongs to.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A tenant at the ceiling has its jobs of those keys skipped, and the oldest job that is still eligible is leased
-    /// instead; a job of another key, or of another tenant, is never affected. The count is shared by every worker that
-    /// uses the same store.
+    /// Each entry names a set of handler keys (<see cref="JobTenantCap.HandlerKeys"/>) and the most jobs of those keys one
+    /// tenant may hold leased (<see cref="JobTenantCap.MaxLeasedPerTenant"/>, at least 1). Every key must belong to a
+    /// registered handler: one added with <c>AddJobHandler</c>, or one of <see cref="JobHandlerKeys.BuiltIn"/>. A tenant
+    /// at a ceiling has its jobs of those keys skipped, and the oldest job that is still eligible is leased instead; a job
+    /// of another key, or of another tenant, is never affected. The count is shared by every worker that uses the same
+    /// store.
     /// </para>
     /// <para>
-    /// <strong>The ceiling is soft.</strong> Workers that lease at the same moment can each read a count below the
-    /// ceiling, so a tenant can exceed it by up to the number of workers leasing at once. It is a fairness limit, not a
-    /// quota.
+    /// <strong>Ceilings are counted one by one.</strong> Two entries answer two separate questions (how many media jobs
+    /// of a tenant, how many of its report jobs), and a tenant at one of them is still served under the other. The key
+    /// sets must not overlap: a job belongs to at most one ceiling, and a key named twice stops the host at start. The
+    /// workflow engine's own ceiling (<c>Tracon:Workflows:MaxConcurrentRunsPerTenant</c>, over the keys that carry a
+    /// workflow run) is one more ceiling of the same list at run time, so an entry here must not name
+    /// <see cref="JobHandlerKeys.Workflow"/> or <see cref="JobHandlerKeys.WorkflowRun"/> while that setting is on.
     /// </para>
     /// <para>
-    /// One ceiling covers one set of keys. It cannot be combined with the workflow engine's
-    /// <c>Tracon:Workflows:MaxConcurrentRunsPerTenant</c>, which uses the same mechanism for its own keys: a process that
-    /// runs the job worker with both set fails at startup (a process with <see cref="RunWorker"/> set to
-    /// <see langword="false"/> builds no worker and never leases). The ceiling is read once, when the process starts.
+    /// <strong>A ceiling is soft.</strong> Workers that lease at the same moment can each read a count below the ceiling,
+    /// so a tenant can exceed it by up to the number of workers leasing at once. It is a fairness limit, not a quota. The
+    /// ceilings are read once, when the process starts.
     /// </para>
     /// <example>
     /// <code language="json">
     /// "Tracon": {
     ///   "Scheduling": {
-    ///     "TenantCapHandlerKeys": [ "contoso.podcast" ],
-    ///     "MaxLeasedPerTenant": 2
+    ///     "TenantCaps": [
+    ///       { "HandlerKeys": [ "contoso.podcast" ], "MaxLeasedPerTenant": 2 },
+    ///       { "HandlerKeys": [ "contoso.report", "contoso.export" ], "MaxLeasedPerTenant": 5 }
+    ///     ]
     ///   }
     /// }
     /// </code>
     /// </example>
     /// </remarks>
-    public int? MaxLeasedPerTenant { get; set; }
+    public IList<JobTenantCap> TenantCaps { get; } = [];
 }

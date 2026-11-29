@@ -117,9 +117,15 @@ public abstract class JobHandlerContract : IAsyncLifetime
     private JobContext BuildContext(
         IReadOnlyList<JobItemRecord> items,
         Func<CancellationToken, ValueTask<bool>>? isCancelledAsync = null)
-        => new()
+    {
+        var job = CreateJob(items);
+
+        return new JobContext
         {
-            Job = CreateJob(items),
+            Job = job,
+
+            // What the worker would hand the handler: the job's own limit, else the setting's default.
+            MaxAttempts = job.MaxAttempts ?? new TraconSchedulingOptions().MaxAttempts,
             Items = items,
             ReportItemAsync = (result, _) =>
             {
@@ -128,4 +134,5 @@ public abstract class JobHandlerContract : IAsyncLifetime
             },
             IsCancelledAsync = isCancelledAsync ?? (_ => new ValueTask<bool>(false)),
         };
+    }
 }

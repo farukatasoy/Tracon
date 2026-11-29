@@ -110,7 +110,7 @@ internal sealed class WorkflowRunJobHandler(
         // writes are ordered so that the next attempt's plan reads whatever they
         // left: the continuation's row is written before the closed run names it.
         var plan = recovery.IsOn
-            ? await recovery.PlanAsync(request.RunId, context.Job, cancellationToken).ConfigureAwait(false)
+            ? await recovery.PlanAsync(request.RunId, context, cancellationToken).ConfigureAwait(false)
             : null;
         var current = request.RunId;
 

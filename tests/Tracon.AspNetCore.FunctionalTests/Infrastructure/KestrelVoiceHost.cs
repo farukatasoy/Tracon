@@ -61,13 +61,15 @@ internal sealed class KestrelVoiceHost : IAsyncDisposable
     /// <param name="agentEnds">Whether the model calls the tool that ends the conversation on every turn.</param>
     /// <param name="configureServices">Changes the registrations after the conversation was added: a store that throws, a handler.</param>
     /// <param name="configureEndpoints">Changes the endpoint settings, such as the authorization policy that guards them.</param>
+    /// <param name="configureApp">Changes the application after the endpoints are mapped, such as a middleware that logs what the server sends.</param>
     /// <returns>The running host.</returns>
     public static async Task<KestrelVoiceHost> StartAsync(
         Action<VoiceConversationOptions>? configure = null,
         Func<VoiceConnectionRequest, CancellationToken, ValueTask<VoiceConnectionSettings?>>? resolve = null,
         bool agentEnds = false,
         Action<IServiceCollection>? configureServices = null,
-        Action<TraconEndpointOptions>? configureEndpoints = null)
+        Action<TraconEndpointOptions>? configureEndpoints = null,
+        Action<WebApplication>? configureApp = null)
     {
         var voice = new StubVoiceProvider();
         var clock = new ManualClock();
@@ -105,6 +107,7 @@ internal sealed class KestrelVoiceHost : IAsyncDisposable
 
         var app = builder.Build();
         app.MapTracon("/tracon", configureEndpoints);
+        configureApp?.Invoke(app);
 
         await app.StartAsync();
 

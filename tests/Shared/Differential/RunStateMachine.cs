@@ -97,8 +97,17 @@ internal sealed record CompleteRunStep(int Ambient, int Run, RunCompleteSpec Spe
 /// <summary>A read of one run.</summary>
 internal sealed record GetRunStep(int Ambient, int Run) : RunStep(Ambient);
 
-/// <summary>A run listing.</summary>
-internal sealed record QueryRunsStep(int Ambient, int? Agent, RunStatus? Status, int? QueryTenant, int? User, int? Session, int? LabelSet, bool LabelValueToo, DateTimeOffset? After, int Skip, int Take) : RunStep(Ambient);
+/// <summary>
+/// A run listing. The label filter asks for every pair of the label set (all of them must match); with <c>LabelValueToo</c>
+/// each filter also lists the value, and the first value of <c>AltLabelSet</c> is a second alternative of it.
+/// </summary>
+internal sealed record QueryRunsStep(int Ambient, int? Agent, RunStatus[] Statuses, int? QueryTenant, int? User, int? Session, int? LabelSet, bool LabelValueToo, int? AltLabelSet, DateTimeOffset? After, int Skip, int Take) : RunStep(Ambient);
+
+/// <summary>
+/// The newest run of each value of one label key: the key of the first pair of the label set, with its value (and the first
+/// value of <c>AltLabelSet</c>) when <c>LabelValueToo</c>.
+/// </summary>
+internal sealed record LatestRunsStep(int Ambient, int? Agent, RunStatus[] Statuses, int? QueryTenant, int? User, int LabelSet, bool LabelValueToo, int? AltLabelSet, int Skip, int Take) : RunStep(Ambient);
 
 /// <summary>
 /// The run store state machine: start (the upsert and its attribution rule), event append and read, completion, read and
@@ -123,8 +132,8 @@ internal sealed class RunStateMachine : StateMachine<RunPlan, RunStep>
         // Label keys and values come from small pools that contain twins of each other, so a filter on one key meets
         // another that differs only in a way a lenient comparison ignores.
         var labelSet =
-            from keys in BoundaryValues.Pool(3, BoundaryValues.Trimmed(64), 64)
-            from values in BoundaryValues.Pool(3, BoundaryValues.Text(256), 256)
+            from keys in BoundaryValues.Pool(3, BoundaryValues.Trimmed(64), 64, trailingSpace: true)
+            from values in BoundaryValues.Pool(3, BoundaryValues.Text(256), 256, trailingSpace: true)
             from count in Gen.Int[1, 2]
             from picks in Gen.Int[0, 2].Array[count]
             from valuePicks in Gen.Int[0, 2].Array[count]
@@ -176,7 +185,7 @@ internal sealed class RunStateMachine : StateMachine<RunPlan, RunStep>
         // events, complete, read and list, each under an ambient tenant of its own. A start that races a completion of the
         // same run is left out: what a start does to a finished run is open, and the order of the two is what a race decides.
         var racing = plan.Steps
-            .Where(static step => step is not (NoopStep or QueryRunsStep))
+            .Where(static step => step is not (NoopStep or QueryRunsStep or LatestRunsStep))
             .Take(6)
             .Select(static step => step switch
             {
@@ -215,7 +224,8 @@ internal sealed class RunStateMachine : StateMachine<RunPlan, RunStep>
         ReadEventsStep s => $"ReadEvents ambient={s.Ambient} run={s.Run} from={s.From}",
         CompleteRunStep s => $"Complete ambient={s.Ambient} run={s.Run} {s.Spec.Status} at={BoundaryValues.Show(s.Spec.CompletedAt)} events={s.Spec.EventCount} usage={(s.Spec.Usage is { } u ? string.Join("/", u.Select(static v => v?.ToString(CultureInfo.InvariantCulture) ?? "-")) : "-")} error={(s.Spec.Error is { } e ? BoundaryValues.Show(e[0]) + ":" + BoundaryValues.Show(e[1]) : "-")} model={s.Spec.Model?.ToString(CultureInfo.InvariantCulture) ?? "-"} expectedTenant={s.Spec.ExpectedTenant}",
         GetRunStep s => $"Get ambient={s.Ambient} run={s.Run}",
-        QueryRunsStep s => $"Query ambient={s.Ambient} agent={s.Agent?.ToString(CultureInfo.InvariantCulture) ?? "-"} status={s.Status?.ToString() ?? "-"} tenant={s.QueryTenant?.ToString(CultureInfo.InvariantCulture) ?? "-"} user={s.User?.ToString(CultureInfo.InvariantCulture) ?? "-"} session={s.Session?.ToString(CultureInfo.InvariantCulture) ?? "-"} labelSet={s.LabelSet?.ToString(CultureInfo.InvariantCulture) ?? "-"}(value={s.LabelValueToo}) after={(s.After is { } at ? BoundaryValues.Show(at) : "-")} skip={s.Skip} take={s.Take}",
+        QueryRunsStep s => $"Query ambient={s.Ambient} agent={s.Agent?.ToString(CultureInfo.InvariantCulture) ?? "-"} statuses={(s.Statuses.Length == 0 ? "-" : string.Join("|", s.Statuses))} tenant={s.QueryTenant?.ToString(CultureInfo.InvariantCulture) ?? "-"} user={s.User?.ToString(CultureInfo.InvariantCulture) ?? "-"} session={s.Session?.ToString(CultureInfo.InvariantCulture) ?? "-"} labelSet={s.LabelSet?.ToString(CultureInfo.InvariantCulture) ?? "-"}(value={s.LabelValueToo} alt={s.AltLabelSet?.ToString(CultureInfo.InvariantCulture) ?? "-"}) after={(s.After is { } at ? BoundaryValues.Show(at) : "-")} skip={s.Skip} take={s.Take}",
+        LatestRunsStep s => $"Latest ambient={s.Ambient} agent={s.Agent?.ToString(CultureInfo.InvariantCulture) ?? "-"} statuses={(s.Statuses.Length == 0 ? "-" : string.Join("|", s.Statuses))} tenant={s.QueryTenant?.ToString(CultureInfo.InvariantCulture) ?? "-"} user={s.User?.ToString(CultureInfo.InvariantCulture) ?? "-"} labelSet={s.LabelSet}(value={s.LabelValueToo} alt={s.AltLabelSet?.ToString(CultureInfo.InvariantCulture) ?? "-"}) skip={s.Skip} take={s.Take}",
         _ => step.ToString() ?? string.Empty,
     };
 
@@ -250,8 +260,11 @@ internal sealed class RunStateMachine : StateMachine<RunPlan, RunStep>
         var tenant = Gen.Int[0, u.Tenants.Length - 1];
         var optional = (int count) => Gen.Frequency((1, Gen.Const((int?)null)), (2, Gen.Int[0, count - 1].Select(static value => (int?)value)));
         var limit = Gen.Frequency((3, Gen.OneOf(Limits)), (2, Gen.Int[0, 6]));
+        // The same instant for several runs is common on purpose: the newest run of a label value breaks a tie of start times
+        // with the run identifier, and only runs that start together reach that rule.
         var startedAt = Gen.Frequency(
             (8, Gen.Int[0, 3_000].Select(static ms => Origin.AddMilliseconds(ms))),
+            (6, Gen.Const(Origin)),
             (3, Gen.Int[0, 3].Select(static ms => Origin.AddMilliseconds(ms))),
             (1, BoundaryValues.Instant));
         var usage = Gen.Frequency(
@@ -299,16 +312,30 @@ internal sealed class RunStateMachine : StateMachine<RunPlan, RunStep>
         var query =
             from ambient in tenant
             from agent in optional(u.Agents.Length)
-            from status in Gen.Frequency((3, Gen.Const((RunStatus?)null)), (2, Gen.OneOf(RunStatus.Running, RunStatus.Queued, RunStatus.Completed, RunStatus.Failed).Select(static value => (RunStatus?)value)))
+            from statuses in Gen.Frequency((3, Gen.Const(Array.Empty<RunStatus>())), (2, Gen.OneOf(RunStatus.Running, RunStatus.Queued, RunStatus.Completed, RunStatus.Failed).Array[1, 2]))
             from queryTenant in Gen.Frequency((8, Gen.Const((int?)null)), (2, tenant.Select(static value => (int?)value)))
             from user in optional(u.Users.Length)
             from session in optional(u.Sessions.Length)
             from labelSet in optional(u.LabelSets.Length)
             from valueToo in Gen.Bool
+            from altLabelSet in optional(u.LabelSets.Length)
             from after in Gen.Frequency((6, Gen.Const((DateTimeOffset?)null)), (2, Gen.Int[0, 3_000].Select(static ms => (DateTimeOffset?)Origin.AddMilliseconds(ms + 0.5))))
             from skip in limit
             from take in limit
-            select (RunStep)new QueryRunsStep(ambient, agent, status, queryTenant, user, session, labelSet, valueToo, after, skip, take);
+            select (RunStep)new QueryRunsStep(ambient, agent, statuses, queryTenant, user, session, labelSet, valueToo, altLabelSet, after, skip, take);
+
+        var latest =
+            from ambient in tenant
+            from agent in optional(u.Agents.Length)
+            from statuses in Gen.Frequency((3, Gen.Const(Array.Empty<RunStatus>())), (2, Gen.OneOf(RunStatus.Running, RunStatus.Queued, RunStatus.Completed, RunStatus.Failed).Array[1, 2]))
+            from queryTenant in Gen.Frequency((8, Gen.Const((int?)null)), (2, tenant.Select(static value => (int?)value)))
+            from user in optional(u.Users.Length)
+            from labelSet in Gen.Int[0, u.LabelSets.Length - 1]
+            from valueToo in Gen.Bool
+            from altLabelSet in optional(u.LabelSets.Length)
+            from skip in limit
+            from take in limit
+            select (RunStep)new LatestRunsStep(ambient, agent, statuses, queryTenant, user, labelSet, valueToo, altLabelSet, skip, take);
 
         return Gen.Frequency(
             (22, start),
@@ -317,7 +344,8 @@ internal sealed class RunStateMachine : StateMachine<RunPlan, RunStep>
             (12, tenant.SelectMany(t => run.SelectMany(r => Gen.OneOf(0L, 0L, 1L, 3L, -1L).Select(from => (RunStep)new ReadEventsStep(t, r, from))))),
             (12, complete),
             (10, tenant.SelectMany(t => run.Select(r => (RunStep)new GetRunStep(t, r)))),
-            (18, query));
+            (18, query),
+            (10, latest));
     }
 }
 
@@ -370,6 +398,7 @@ internal sealed class RunModel(RunUniverse universe, ProviderTraits traits) : IS
                 CompleteRunStep s => Complete(s),
                 GetRunStep s => Get(s),
                 QueryRunsStep s => Query(s),
+                LatestRunsStep s => Latest(s),
                 _ => throw new InvalidOperationException(step.GetType().Name),
             };
         }
@@ -571,7 +600,7 @@ internal sealed class RunModel(RunUniverse universe, ProviderTraits traits) : IS
         var sorted = _runs
             .Where(pair => string.Equals(pair.Value.Tenant, tenant, StringComparison.Ordinal))
             .Where(pair => agent is null || string.Equals(pair.Value.Agent, agent, StringComparison.Ordinal))
-            .Where(pair => s.Status is null || pair.Value.Status == s.Status)
+            .Where(pair => s.Statuses.Length == 0 || s.Statuses.Contains(pair.Value.Status))
             .Where(pair => user is null || string.Equals(pair.Value.User, user, StringComparison.Ordinal))
             .Where(pair => session is null || string.Equals(pair.Value.Session, session, StringComparison.Ordinal))
             .Where(pair => after is null || pair.Value.Started > after)
@@ -583,6 +612,54 @@ internal sealed class RunModel(RunUniverse universe, ProviderTraits traits) : IS
         return TiedPage.Cut("runs", sorted, Math.Max(s.Skip, 0), Math.Max(s.Take, 0));
     }
 
+    /// <summary>
+    /// The newest run of each value of the key, then the status of that run, newest first. The run slots stand in the order
+    /// of their identifiers (the driver sorts the identifiers it makes), so the larger slot wins a tie of start times.
+    /// </summary>
+    private Observation Latest(LatestRunsStep s)
+    {
+        var tenant = s.QueryTenant is { } q ? TenantOf(q) : TenantOf(s.Ambient);
+        var agent = s.Agent is { } a ? traits.Text(universe.Agents[a]) : null;
+        var user = s.User is { } u ? traits.Text(universe.Users[u]) : null;
+        var pair = universe.LabelSets[s.LabelSet][0];
+        var key = traits.Text(pair.Key);
+        var alternative = s.AltLabelSet is { } alt && universe.LabelSets[alt].Length > 0 ? universe.LabelSets[alt][0].Value : null;
+        var wanted = s.LabelValueToo
+            ? new HashSet<string>(alternative is null ? [traits.Text(pair.Value)] : [traits.Text(pair.Value), traits.Text(alternative)], StringComparer.Ordinal)
+            : null;
+
+        var newest = new Dictionary<string, (int Slot, Run Run)>(StringComparer.Ordinal);
+
+        foreach (var (slot, run) in _runs)
+        {
+            if (!string.Equals(run.Tenant, tenant, StringComparison.Ordinal)
+                || (agent is not null && !string.Equals(run.Agent, agent, StringComparison.Ordinal))
+                || (user is not null && !string.Equals(run.User, user, StringComparison.Ordinal))
+                || run.Labels is null
+                || !run.Labels.TryGetValue(key, out var value)
+                || (wanted is not null && !wanted.Contains(value)))
+            {
+                continue;
+            }
+
+            if (!newest.TryGetValue(value, out var kept) || run.Started > kept.Run.Started || (run.Started == kept.Run.Started && slot > kept.Slot))
+            {
+                newest[value] = (slot, run);
+            }
+        }
+
+        var chosen = newest.Values
+            .Where(entry => s.Statuses.Length == 0 || s.Statuses.Contains(entry.Run.Status))
+            .OrderByDescending(static entry => entry.Run.Started)
+            .ThenByDescending(static entry => entry.Slot)
+            .ToList();
+
+        var start = Math.Clamp(s.Skip, 0, chosen.Count);
+        var count = Math.Clamp(s.Take, 0, chosen.Count - start);
+
+        return Observation.List("latest", [.. chosen.Skip(start).Take(count).Select(entry => Render(entry.Slot, entry.Run))]);
+    }
+
     private bool LabelMatches(SortedDictionary<string, string>? labels, QueryRunsStep s)
     {
         if (s.LabelSet is not { } set)
@@ -590,16 +667,26 @@ internal sealed class RunModel(RunUniverse universe, ProviderTraits traits) : IS
             return true;
         }
 
-        // The filter asks for the first pair of the set: its key, and its value too when asked.
-        var pair = universe.LabelSets[set][0];
-        var key = traits.Text(pair.Key);
+        // The filter asks for every pair of the set (they are combined with AND): its key, and its value too when asked.
+        // The first value of the alternative set is a second value the same key may have.
+        var alternative = s.AltLabelSet is { } alt && universe.LabelSets[alt].Length > 0 ? universe.LabelSets[alt][0].Value : null;
 
-        if (labels is null || !labels.TryGetValue(key, out var value))
+        foreach (var pair in universe.LabelSets[set])
         {
-            return false;
+            if (labels is null || !labels.TryGetValue(traits.Text(pair.Key), out var value))
+            {
+                return false;
+            }
+
+            if (s.LabelValueToo
+                && !string.Equals(value, traits.Text(pair.Value), StringComparison.Ordinal)
+                && (alternative is null || !string.Equals(value, traits.Text(alternative), StringComparison.Ordinal)))
+            {
+                return false;
+            }
         }
 
-        return !s.LabelValueToo || string.Equals(value, traits.Text(pair.Value), StringComparison.Ordinal);
+        return true;
     }
 
     private sealed class Run
@@ -641,7 +728,12 @@ internal sealed class RunDriver(IRunStore store, Action<string> setAmbientTenant
 {
     // A run identifier belongs to the run of one sequence in one tenant namespace: the same plan replays (while a failure
     // shrinks, and once per repeat of a race) must not meet the runs an earlier replay left under another tenant.
-    private readonly Guid[] _runIds = [.. universe.RunIds.Select(static _ => Guid.NewGuid())];
+    //
+    // The identifiers are sorted in the canonical order of a Guid, so slot N is below slot N+1 in every store that orders
+    // identifiers by their text (PostgreSQL, SQLite, the in-memory store). The model's tie rule for the newest run of a
+    // label value ("the larger identifier wins") is then "the larger slot wins", and a store that orders them another way
+    // (SQL Server compares the last six bytes first) answers differently and is caught.
+    private readonly Guid[] _runIds = [.. universe.RunIds.Select(static _ => Guid.NewGuid()).Order()];
 
     /// <inheritdoc />
     public async ValueTask<Observation> ApplyAsync(RunStep step)
@@ -710,22 +802,46 @@ internal sealed class RunDriver(IRunStore store, Action<string> setAmbientTenant
             case GetRunStep s:
                 return Observation.Of(await store.GetRunAsync(_runIds[s.Run]) is { } found ? Render(found) : "null");
             case QueryRunsStep s:
-                var wanted = s.LabelSet is { } set && universe.LabelSets[set].Length > 0 ? universe.LabelSets[set][0] : (KeyValuePair<string, string>?)null;
+                var alternative = s.AltLabelSet is { } alt && universe.LabelSets[alt].Length > 0 ? universe.LabelSets[alt][0].Value : null;
+                var filters = s.LabelSet is { } set && universe.LabelSets[set].Length > 0
+                    ? universe.LabelSets[set]
+                        .Select(pair => new RunLabelFilter
+                        {
+                            Key = pair.Key,
+                            Values = s.LabelValueToo ? (alternative is null ? [pair.Value] : [pair.Value, alternative]) : null,
+                        })
+                        .ToArray()
+                    : null;
                 var list = await store.QueryRunsAsync(new RunQuery
                 {
                     AgentName = s.Agent is { } a ? universe.Agents[a] : null,
-                    Status = s.Status,
+                    Statuses = s.Statuses,
                     TenantId = s.QueryTenant is { } q ? scope.Wrap(universe.Tenants[q]) : null,
                     UserId = s.User is { } us ? universe.Users[us] : null,
                     SessionId = s.Session is { } ss ? universe.Sessions[ss] : null,
-                    LabelKey = wanted?.Key,
-                    LabelValue = wanted is not null && s.LabelValueToo ? wanted.Value.Value : null,
+                    Labels = filters,
                     StartedAfter = s.After,
                     Skip = s.Skip,
                     Take = s.Take,
                 });
 
                 return Observation.List("runs", [.. list.Select(Render)]);
+            case LatestRunsStep s:
+                var latestPair = universe.LabelSets[s.LabelSet][0];
+                var latestAlternative = s.AltLabelSet is { } latestAlt && universe.LabelSets[latestAlt].Length > 0 ? universe.LabelSets[latestAlt][0].Value : null;
+                var latest = await store.ListLatestByLabelAsync(new LatestRunQuery
+                {
+                    LabelKey = latestPair.Key,
+                    LabelValues = s.LabelValueToo ? (latestAlternative is null ? [latestPair.Value] : [latestPair.Value, latestAlternative]) : null,
+                    AgentName = s.Agent is { } la ? universe.Agents[la] : null,
+                    LatestStatuses = s.Statuses,
+                    TenantId = s.QueryTenant is { } lq ? scope.Wrap(universe.Tenants[lq]) : null,
+                    UserId = s.User is { } lu ? universe.Users[lu] : null,
+                    Skip = s.Skip,
+                    Take = s.Take,
+                });
+
+                return Observation.List("latest", [.. latest.Select(Render)]);
             default:
                 throw new InvalidOperationException(step.GetType().Name);
         }

@@ -24,6 +24,7 @@ internal sealed class LiveVoiceSessionRegistry : IAsyncDisposable
     private readonly TenantSlotCounter _slots = new();
     private readonly IOptionsMonitor<VoiceLiveOptions> _options;
     private readonly ILogger<LiveVoiceSessionRegistry> _logger;
+    private readonly VoiceSessionRecorder _recorder;
     private readonly TimeProvider _timeProvider;
     private readonly CancellationTokenSource _stopping = new();
 
@@ -32,17 +33,21 @@ internal sealed class LiveVoiceSessionRegistry : IAsyncDisposable
     /// <summary>Creates a registry.</summary>
     /// <param name="options">The live layer's options.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="recorder">Whose queued notices a stopping host waits for.</param>
     /// <param name="timeProvider">The time source.</param>
     public LiveVoiceSessionRegistry(
         IOptionsMonitor<VoiceLiveOptions> options,
         ILogger<LiveVoiceSessionRegistry> logger,
+        VoiceSessionRecorder recorder,
         TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(recorder);
 
         _options = options;
         _logger = logger;
+        _recorder = recorder;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -136,6 +141,10 @@ internal sealed class LiveVoiceSessionRegistry : IAsyncDisposable
                 _logger.LogWarning(exception, "The live voice session {Id} could not be closed at shutdown.", host.Id);
             }
         }
+
+        // Every closing record is written by now. The observers were told as each record was written, together, so the
+        // wait is the budget once: not once for each session, which a shutdown timeout shorter than that would cut short.
+        await _recorder.DrainQueuedAsync().ConfigureAwait(false);
     }
 
     /// <inheritdoc />

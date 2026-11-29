@@ -140,7 +140,8 @@ tracon.UseScheduling(options =>
 once: a thrown exception is retried up to the job's attempt limit
 (`JobRetryException.RetryAfter` controls the delay, from zero to a little over 68 years: the
 worker brings a negative delay to "at once" and a longer one to the maximum, and writes a
-warning to the log), and a worker that
+warning to the log; an exception that names no delay waits as
+[`Scheduling:RetryDelay`](#wait-before-the-next-attempt) says), and a worker that
 crashes, or whose lease lapses, lets another worker (or the same one, on its
 next poll) re-lease the job and call `ExecuteAsync` again from scratch.
 Neither path resets item progress. A store error after `ExecuteAsync` has
@@ -296,6 +297,69 @@ public interface IOrderLookup
 `JobRetryException` is the opposite request (try again, after a delay), and an ordinary exception stays
 what it was: retried until the attempt limit.
 
+## Wait before the next attempt
+
+When an attempt fails and the handler said nothing about timing, what happens next depends on one
+setting:
+
+| `Scheduling:RetryDelay` | The next attempt |
+|---|---|
+| Not set (the default) | The job is leased again at the worker's next poll, `PollInterval` later (ten seconds by default). There is no wait |
+| Set, for example `00:00:30` | The job cannot be leased until `RetryDelay` times `2^(n-1)` has passed after failed attempt `n`, at most `Scheduling:MaxRetryDelay` (5 minutes by default): 30 seconds, 60, 120 and so on. It is leased at the first poll after that time, so the real wait is the time plus up to one `PollInterval`. There is no jitter |
+
+The time is a floor. With the default poll of ten seconds, a `RetryDelay` of 2 seconds retries about ten seconds after the failure, not two: no poll falls in between. Keep `RetryDelay` well above `PollInterval`, or lower `PollInterval`. The same floor applies to a delay your handler asks for with `RetryAfter`.
+
+A failure that lasts a minute, such as a database restart, spends every attempt of a job within
+seconds when there is no wait. Set `RetryDelay` for the whole host, or throw `JobRetryException` where you
+know how long to wait. The delay your handler asks for always wins over the setting, and a delay of zero
+is a delay too:
+
+```csharp
+public sealed class ReportJobHandler(IReportClient reports) : IJobHandler
+{
+    public async ValueTask ExecuteAsync(JobContext context, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await reports.SendAsync(context.Job.TargetName, cancellationToken);
+        }
+        catch (TimeoutException) when (context.Job.Attempt >= context.MaxAttempts)
+        {
+            // No attempt is left after this one: tell the owner before the job fails.
+            await reports.AlertAsync(context.Job.TargetName, cancellationToken);
+
+            throw;
+        }
+        catch (TimeoutException exception)
+        {
+            throw new JobRetryException("The report service is unavailable.", exception) { RetryAfter = TimeSpan.FromMinutes(1) };
+        }
+    }
+}
+
+// Your own service.
+public interface IReportClient
+{
+    ValueTask SendAsync(string reportName, CancellationToken cancellationToken);
+
+    ValueTask AlertAsync(string reportName, CancellationToken cancellationToken);
+}
+```
+
+- **Read the attempt limit from `JobContext.MaxAttempts`.** `JobRecord.MaxAttempts` is `null` for a job
+  nobody gave a limit: one a schedule queues, one queued over HTTP without `maxAttempts`, one written
+  straight to the store. `JobContext.MaxAttempts` is the limit the worker applies to this job, the job's own
+  or `Scheduling:MaxAttempts`, so `context.Job.Attempt >= context.MaxAttempts` is true on the last attempt. Do
+  not copy the default of `3` into your handler: it moves with the setting.
+- **A `JobContext` you build in a unit test must set `MaxAttempts`.** The property is `required`, so a test
+  that does not choose a limit does not compile.
+- **A job whose lease ran out does not wait.** A worker that died leaves its job to the lease, and the job
+  is leased again once the lease has lapsed; that lease counts as an attempt.
+- **The last attempt is not released.** A job that reached its limit becomes `Failed`, so no wait is written.
+- **`RetryDelay` must be greater than zero, and `MaxRetryDelay` at least as long.** A `RetryDelay` above 5
+  minutes needs a `MaxRetryDelay` of its own. Either mistake stops the host at startup and names the
+  setting.
+
 ## Keep one tenant from taking every slot
 
 The worker leases the oldest ready job. When one tenant queues a burst of your jobs, its first few fill
@@ -306,8 +370,9 @@ most a few slots of one handler, name the handler key and the ceiling:
 {
   "Tracon": {
     "Scheduling": {
-      "TenantCapHandlerKeys": [ "contoso.nightly-report" ],
-      "MaxLeasedPerTenant": 2
+      "TenantCaps": [
+        { "HandlerKeys": [ "contoso.nightly-report" ], "MaxLeasedPerTenant": 2 }
+      ]
     }
   }
 }
@@ -315,9 +380,11 @@ most a few slots of one handler, name the handler key and the ceiling:
 
 A tenant at the ceiling has its jobs of those keys skipped, and the oldest job that is still eligible is
 leased instead. Its held-back jobs stay `Pending` and run as its other jobs end. The setting is off by
-default, and one ceiling covers one set of keys. Every key must belong to a registered handler, and the
-ceiling must be at least `1`: anything else stops the host at startup. The ceiling is soft and shared by
-every process that uses the same store; [Keep one tenant from filling a lane](/guides/background-work/#keep-one-tenant-from-filling-a-lane)
+default. Each entry is one ceiling over its own set of keys, and the entries are counted apart: add a second
+entry for a second kind of work and a tenant at one ceiling is still served under the other. Every key must
+belong to a registered handler, the key sets must not overlap, and each ceiling must be at least `1`: anything
+else stops the host at startup. The ceiling is soft and shared by every process that uses the same store;
+[Keep one tenant from filling a lane](/guides/background-work/#keep-one-tenant-from-filling-a-lane)
 says how exact it is and how it relates to the workflow engine's own limit.
 
 ## Verify your implementation

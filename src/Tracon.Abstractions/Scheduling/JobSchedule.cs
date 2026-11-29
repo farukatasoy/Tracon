@@ -40,6 +40,9 @@ public sealed record JobSchedule
     /// The five-field cron expression (<c>minute hour day-of-month month
     /// day-of-week</c>). If <see langword="null"/>, the schedule is triggered only manually.
     /// </summary>
+    /// <remarks>
+    /// <see cref="CronExpression"/> says which syntax is supported and computes the times the expression matches.
+    /// </remarks>
     public string? Cron { get; init; }
 
     /// <summary>The time zone the <c>Cron</c> expression is interpreted in.</summary>
@@ -70,6 +73,28 @@ public sealed record JobSchedule
     /// with <see langword="null"/>, it never runs. A time at or before now runs it on
     /// the worker's next pass. The scheduling API sets it for you.
     /// </remarks>
+    /// <example>
+    /// <code>
+    /// var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
+    /// var now = TimeProvider.System.GetUtcNow();
+    /// var cron = "30 0,6,12,18 * * *";
+    ///
+    /// // Pass this record to IJobScheduleStore.SaveAsync.
+    /// var schedule = new JobSchedule
+    /// {
+    ///     TenantId = "default",
+    ///     Name = "nightly-report",
+    ///     HandlerKey = "contoso.nightly-report",
+    ///     TargetName = "reports",
+    ///     Cron = cron,
+    ///     TimeZone = zone.Id,
+    ///     Enabled = true,
+    ///     NextRunAt = CronExpression.Parse(cron).GetNextOccurrence(now, zone),
+    ///     CreatedAt = now,
+    ///     UpdatedAt = now,
+    /// };
+    /// </code>
+    /// </example>
     public DateTimeOffset? NextRunAt { get; init; }
 
     /// <summary>The last run time (UTC). <see langword="null"/> if it never ran.</summary>

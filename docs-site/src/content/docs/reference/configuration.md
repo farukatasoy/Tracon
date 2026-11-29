@@ -544,14 +544,15 @@ in code and this key in configuration for the same provider.
 | `Scheduling:PollInterval` | 10 seconds |
 | `Scheduling:LeaseDuration` | 5 minutes |
 | `Scheduling:MaxAttempts` | `3` |
+| `Scheduling:RetryDelay` | `null`; no wait. Otherwise how long a job cannot be leased after a failed attempt that asked for no delay, doubling with each failure up to `Scheduling:MaxRetryDelay`; a delay a handler asks for with `JobRetryException.RetryAfter` wins. It is a floor: the job is leased at the first `PollInterval` poll after it, so keep it well above the poll interval. Greater than zero when set |
+| `Scheduling:MaxRetryDelay` | 5 minutes; the longest wait `Scheduling:RetryDelay` grows to. At least `RetryDelay` when both are set, so a `RetryDelay` above 5 minutes needs its own value here |
 | `Scheduling:MaxDurationByHandlerKey` | empty; each attempt's time limit per handler key, 1 ms to about 49.7 days. A job's own `maxDuration` wins; a key not listed has no limit. A value out of range fails at startup |
 | `Scheduling:MaxItemsPerJob` | `1000` |
 | `Scheduling:Lanes` | `null`; leases from every lane |
 | `Scheduling:MaxConcurrentJobsPerLane` | empty; a lane not listed shares `MaxConcurrentJobs`. A value that is not a number fails at startup |
 | `Scheduling:LaneByHandlerKey` | empty; maps a handler key to a lane when the caller left it unset |
 | `Scheduling:HttpSchedulableHandlerKeys` | empty; the handler keys `PUT /api/schedules/{name}` accepts. Empty means the built-in keys; a non-empty list replaces that default rather than extending it |
-| `Scheduling:TenantCapHandlerKeys` | empty; the handler keys the per-tenant lease ceiling covers. Each must belong to a registered handler, and the list is set together with `Scheduling:MaxLeasedPerTenant`; any other combination fails at startup |
-| `Scheduling:MaxLeasedPerTenant` | `null`; no ceiling. Otherwise the most jobs of `Scheduling:TenantCapHandlerKeys` one tenant may hold leased at once, at least `1`. Soft, and it cannot be set together with `Workflows:MaxConcurrentRunsPerTenant`: a process that runs the job worker with both set fails at startup |
+| `Scheduling:TenantCaps` | empty; one entry for each per-tenant lease ceiling, written `TenantCaps:0:HandlerKeys:0` and `TenantCaps:0:MaxLeasedPerTenant`. `HandlerKeys` are the handler keys the ceiling covers; each must belong to a registered handler. `MaxLeasedPerTenant` is the most jobs of those keys one tenant may hold leased at once, at least `1`. The entries are counted apart and their key sets must not overlap, with each other or with `Workflows:MaxConcurrentRunsPerTenant`'s keys (`tracon.workflow`, `tracon.workflow-run`); an entry with no key, a number below `1`, a number that is not a number or an overlap fails at startup. Soft |
 | `AsyncRun:Enabled` | `true` |
 | `AsyncRun:MaxAttempts` | `1` |
 | `SingletonExecution:Enabled` | `false` |

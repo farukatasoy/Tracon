@@ -366,7 +366,7 @@ internal sealed class WorkflowJobHandler(
             return () => runner!.RunStreamingAsync(Request(context, input, input.SessionId, runId), cancellationToken);
         }
 
-        var plan = await recovery.PlanAsync(marked, context.Job, cancellationToken).ConfigureAwait(false);
+        var plan = await recovery.PlanAsync(marked, context, cancellationToken).ConfigureAwait(false);
         run.RunId = marked;
 
         switch (plan.Step)

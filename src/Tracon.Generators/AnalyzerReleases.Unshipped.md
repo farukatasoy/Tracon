@@ -11,7 +11,7 @@ TRC0003 | Tracon.Tools | Error | Unsupported parameter type
 TRC0004 | Tracon.Tools | Error | A generic method cannot be a tool
 TRC0005 | Tracon.Tools | Error | No marked tool method
 TRC0006 | Tracon.Tools | Warning | Tool description missing
-TRC0007 | Tracon.Tools | Error | An instance method cannot be a tool
+TRC0007 | Tracon.Tools | Error | The target type of an instance tool method cannot be created
 TRC0008 | Tracon.Tools | Error | A complex tool result needs a source-generated JSON context
 TRC0009 | Tracon.Tools | Warning | A tool parameter has no description
 TRC0010 | Tracon.Tools | Warning | A parameter constraint attribute does not apply to its type or shape

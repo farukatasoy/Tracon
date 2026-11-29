@@ -235,6 +235,7 @@ public sealed class WebhookDeliveryFinalWriteTests
     private static JobContext BuildContext(WebhookDelivery delivery, int attempt, List<JobItemResult> reported)
         => new()
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = TraconId.NewId(),

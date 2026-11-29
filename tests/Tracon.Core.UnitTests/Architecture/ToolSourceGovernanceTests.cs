@@ -51,7 +51,8 @@ public sealed partial class ToolSourceGovernanceTests
     {
         // Registered in code (AddTool, AddToolsFrom, AddScopedTool) and composed by the registry when it is built.
         ["src/Tracon.Core/TraconBuilderExtensions.Tools.cs :: AIFunctionFactory.Create ×2"] = "src/Tracon.Core/Tools/ToolRegistry.cs",
-        ["src/Tracon.Core/Tools/ToolMethodScanner.cs :: AIFunctionFactory.Create"] = "src/Tracon.Core/Tools/ToolRegistry.cs",
+        ["src/Tracon.Core/Tools/ToolMethodScanner.cs :: AIFunctionFactory.Create ×2"] = "src/Tracon.Core/Tools/ToolRegistry.cs",
+        ["src/Tracon.Core/Tools/InstanceMethodAIFunction.cs :: AIFunctionFactory.Create"] = "src/Tracon.Core/Tools/ToolRegistry.cs",
 
         // The built-in tools (generate_image; speak, transcribe and list_voices; end_conversation), registered like a tool of your own.
         ["src/Tracon.Core/Images/GenerateImageTool.cs :: AIFunction subclass:GenerateImageTool"] = "src/Tracon.Core/Tools/ToolRegistry.cs",

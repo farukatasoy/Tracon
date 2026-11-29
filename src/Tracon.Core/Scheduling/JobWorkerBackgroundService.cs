@@ -111,6 +111,7 @@ internal sealed class JobWorkerBackgroundService(
         using var timer = new PeriodicTimer(options.PollInterval, _clock);
         var slots = new JobWorkerSlots(options.MaxConcurrentJobs);
 
+        WarnWhenRetryDelayIsBelowPollInterval(options);
         LogStarted(options);
 
         try
@@ -154,6 +155,35 @@ internal sealed class JobWorkerBackgroundService(
             "The job worker runs in this process: it leases jobs of every tenant from {Lanes}, and looks for work every {PollInterval}. " +
             "Set Tracon:Scheduling:RunWorker to false to keep this process out of the job queue.",
             DescribeLanes(options),
+            options.PollInterval);
+    }
+
+    /// <summary>
+    /// Says once that a retry wait shorter than the poll interval is rounded up to it. A job whose wait has passed is leased at
+    /// the next poll, so the wait is a floor and the poll interval is the grain: a host that sets
+    /// <see cref="TraconSchedulingOptions.RetryDelay"/> below it gets the poll interval for the first attempts.
+    /// </summary>
+    /// <param name="options">The settings the worker started with.</param>
+    /// <remarks>
+    /// A warning and not a startup error: the setting does what it says, the wait is only coarser than written, and a host
+    /// may set the poll interval higher on purpose.
+    /// </remarks>
+    private void WarnWhenRetryDelayIsBelowPollInterval(TraconSchedulingOptions options)
+    {
+        if (logger is null
+            || options.RetryDelay is not { } retryDelay
+            || retryDelay <= TimeSpan.Zero
+            || retryDelay >= options.PollInterval
+            || !logger.IsEnabled(LogLevel.Warning))
+        {
+            return;
+        }
+
+        logger.LogWarning(
+            "Tracon:Scheduling:RetryDelay is {RetryDelay}, which is shorter than the poll interval of {PollInterval}. A failed job is " +
+            "leased again at the first poll after its wait, so the wait is rounded up to the poll interval. Lower " +
+            "Tracon:Scheduling:PollInterval for a finer wait.",
+            retryDelay,
             options.PollInterval);
     }
 
@@ -325,7 +355,7 @@ internal sealed class JobWorkerBackgroundService(
                             Owner = _ownerId,
                             LeaseDuration = options.LeaseDuration,
                             Lanes = lanes,
-                            TenantCap = tenancy?.CapSource?.Current,
+                            TenantCaps = tenancy?.CapSource?.Current,
                         },
                         ct),
                     CallBudgetOf(options.LeaseDuration),
@@ -498,7 +528,7 @@ internal sealed class JobWorkerBackgroundService(
         // The check sits here, in the worker, not in each store's lease query:
         // the global default is not in the database, and a third-party store
         // gets the same guarantee.
-        var maxAttempts = job.MaxAttempts ?? options.MaxAttempts;
+        var maxAttempts = EffectiveMaxAttempts(job, options);
 
         if (job.Attempt > maxAttempts)
         {
@@ -787,9 +817,13 @@ internal sealed class JobWorkerBackgroundService(
             leaseRenewal.LostToken);
         var signals = new JobAttemptSignals(maxDuration, stoppingToken, cancelled.Token, deadline.Token, leaseRenewal.LostToken);
 
+        // The limit the failure path below applies too, so a handler's view of "the last attempt" is the worker's.
+        var maxAttempts = EffectiveMaxAttempts(job, options);
+
         var context = new JobContext
         {
             Job = job,
+            MaxAttempts = maxAttempts,
             Items = items,
 
             // The handler's own store calls are bounded the same way: the renewal keeps the lease alive for as long as the
@@ -891,20 +925,30 @@ internal sealed class JobWorkerBackgroundService(
         }
         else
         {
-            // The job may carry its own attempt limit (webhook delivery uses a
-            // different ladder than the global setting); if not, the global setting.
-            var maxAttempts = job.MaxAttempts ?? options.MaxAttempts;
-
             await FinalizeFailedAsync(
                 job,
                 failure,
                 maxAttempts,
+                options,
                 window,
                 startedAt,
                 reason == JobStopReason.MaxDurationExceeded ? maxDuration : null,
                 stoppingToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Resolves the attempt limit a job runs under: the job's own, else the setting's.
+    /// </summary>
+    /// <param name="job">The leased job.</param>
+    /// <param name="options">The worker's settings.</param>
+    /// <returns>The limit.</returns>
+    /// <remarks>
+    /// A job may carry its own limit (webhook delivery uses a different ladder than the global setting). The lease check,
+    /// the failure path and the <see cref="JobContext.MaxAttempts"/> a handler reads all come from here, so they cannot
+    /// disagree.
+    /// </remarks>
+    private static int EffectiveMaxAttempts(JobRecord job, TraconSchedulingOptions options) => job.MaxAttempts ?? options.MaxAttempts;
 
     /// <summary>
     /// Resolves an attempt's time limit: the job's own, else the one its key is mapped
@@ -1225,6 +1269,7 @@ internal sealed class JobWorkerBackgroundService(
     /// <param name="job">The leased job.</param>
     /// <param name="exception">What the handler threw.</param>
     /// <param name="maxAttempts">The job's attempt limit.</param>
+    /// <param name="options">The worker's settings, read for the wait before the next attempt.</param>
     /// <param name="window">How long a store error may be retried.</param>
     /// <param name="startedAt">The monotonic timestamp taken when the attempt started.</param>
     /// <param name="maxDurationExceeded">
@@ -1265,6 +1310,7 @@ internal sealed class JobWorkerBackgroundService(
         JobRecord job,
         Exception exception,
         int maxAttempts,
+        TraconSchedulingOptions options,
         FinalizationWindow window,
         long startedAt,
         TimeSpan? maxDurationExceeded,
@@ -1405,12 +1451,17 @@ internal sealed class JobWorkerBackgroundService(
             return;
         }
 
-        // The handler may request a delay; if not, the old behavior
-        // (immediately re-leasable) is preserved. What a handler asks for is a request, and a store refuses a call whose
-        // delay is outside its range: the worker brings the request into range and says so, instead of handing the store a
-        // value it throws on, which would leave the job Running until its lease ran out.
+        // The handler may request a delay; if not, the setting's growing wait applies, and with that off the job is
+        // immediately re-leasable. The handler's value always wins. What a handler asks for is a request, and a store
+        // refuses a call whose delay is outside its range: the worker brings the request into range and says so, instead
+        // of handing the store a value it throws on, which would leave the job Running until its lease ran out.
         var requestedRetryAfter = (exception as JobRetryException)?.RetryAfter;
         var retryAfter = LeaseTimeRange.ClampRetryDelay(requestedRetryAfter, out var retryAfterChanged);
+
+        if (requestedRetryAfter is null)
+        {
+            retryAfter = JobRetryBackoff.DelayAfter(job.Attempt, options);
+        }
 
         if (retryAfterChanged && logger is not null && logger.IsEnabled(LogLevel.Warning))
         {
@@ -2088,7 +2139,7 @@ internal sealed class JobWorkerBackgroundService(
             TenantId = schedule.TenantId,
             ScheduleId = schedule.Id,
             HandlerKey = schedule.HandlerKey,
-            Lane = schedule.Lane,
+            Lane = LaneOf(schedule),
             TargetName = schedule.TargetName,
             Status = JobStatus.Pending,
             Payload = schedule.Payload,
@@ -2100,6 +2151,28 @@ internal sealed class JobWorkerBackgroundService(
         var items = JobPayload.Read(schedule.HandlerKey, schedule.Payload).Items;
 
         _ = await CallWithinAsync(job: null, "schedule enqueue", ct => jobStore.EnqueueAsync(queued, items, ct), budget, stoppingToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The lane a schedule's job is queued under (<see cref="ScheduledJobLane"/>): the schedule's own when it names one, and for
+    /// a workflow schedule left in the default lane, the lane the host mapped the workflow to.
+    /// </summary>
+    /// <param name="schedule">The schedule that fired.</param>
+    /// <returns>The lane to write on the job.</returns>
+    /// <remarks>
+    /// The map is reached through the container: the worker's constructor does not take it. The scope is built only for a
+    /// schedule the map can change.
+    /// </remarks>
+    private string LaneOf(JobSchedule schedule)
+    {
+        if (!ScheduledJobLane.UsesWorkflowMap(schedule))
+        {
+            return schedule.Lane;
+        }
+
+        using var scope = scopeFactory.CreateScope();
+
+        return ScheduledJobLane.Of(schedule, scope.ServiceProvider.GetService<IWorkflowLaneSource>());
     }
 
     private LeaseRenewal StartLeaseRenewal(

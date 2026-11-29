@@ -382,6 +382,10 @@ internal sealed class SqliteDialect : SqlDialect, IDisposable
                     TraconJsonContext.Default.StringArray));
 
     /// <inheritdoc />
+    public override void AddTenantCaps(DbCommand command, IReadOnlyList<JobTenantCapRules.KeyCeiling> ceilings)
+        => AddTyped(command, "cap_rows", DbType.String, TenantCapRows(ceilings));
+
+    /// <inheritdoc />
     /// <remarks>
     /// SQLite has no <c>interval</c> type. The time-series query derives bucket width from
     /// the <c>@bucket_unit</c> text; this parameter is only sent in minutes to satisfy the
@@ -393,6 +397,46 @@ internal sealed class SqliteDialect : SqlDialect, IDisposable
     /// <inheritdoc />
     public override string ArrayContains(string column, string paramName)
         => $"EXISTS (SELECT 1 FROM json_each(@{paramName}) WHERE value = {column})";
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The labels column is JSON text with no index. <c>json_each</c> lists its entries and the key is compared with a
+    /// parameter, so no JSON path is built from the key and nothing needs escaping. <c>json_each</c> is a built-in table-valued function and carries no schema prefix.
+    /// </remarks>
+    public override string LabelFilterCondition(string column, int index, int valueCount)
+    {
+        var prefix = $"@label_{index.ToString(CultureInfo.InvariantCulture)}_";
+
+        if (valueCount <= 0)
+        {
+            return $"({column} IS NOT NULL AND EXISTS (SELECT 1 FROM json_each({column}) AS kv WHERE kv.key = {prefix}key))";
+        }
+
+        var names = new string[valueCount];
+
+        for (var position = 0; position < valueCount; position++)
+        {
+            names[position] = prefix + "v" + position.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return $"({column} IS NOT NULL AND EXISTS (SELECT 1 FROM json_each({column}) AS kv WHERE kv.key = {prefix}key AND kv.value IN ({string.Join(", ", names)})))";
+    }
+
+    /// <inheritdoc />
+    public override void AddLabelFilter(DbCommand command, int index, string key, IReadOnlyList<string>? values)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(key);
+
+        var prefix = $"label_{index.ToString(CultureInfo.InvariantCulture)}_";
+
+        AddText(command, prefix + "key", key);
+
+        for (var position = 0; values is not null && position < values.Count; position++)
+        {
+            AddText(command, prefix + "v" + position.ToString(CultureInfo.InvariantCulture), values[position]);
+        }
+    }
 
     /// <inheritdoc />
     public override IReadOnlyList<string> ReadTextArray(DbDataReader reader, int ordinal)

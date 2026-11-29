@@ -2,6 +2,16 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Tracon.Testing/Tracon.Testing.csproj" />
+    <!--
+      GeneratedScopedToolTests runs tools the source generator wrote, through a real agent run. A reference to the
+      generator is an analyzer reference: it does not flow through a chain of project references (Testing -> Core
+      -> Generators), so this project takes it directly, as the sample hosts do. Nothing else in this project is
+      marked [TraconTool], so what the generator reads here is that one test file.
+    -->
+    <ProjectReference Include="../../src/Tracon.Generators/Tracon.Generators.csproj"
+                       PrivateAssets="all"
+                       ReferenceOutputAssembly="false"
+                       OutputItemType="Analyzer" />
   </ItemGroup>
 
 </Project>

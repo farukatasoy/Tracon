@@ -248,6 +248,7 @@ internal static class StrictConsumerProject
                 yield return ("OrderTools.cs", ToolsInternal.Replace("internal static class", "public static class", StringComparison.Ordinal));
                 yield return ("ContosoToolsExtensions.cs", LibraryExtension);
                 yield return ("ImageUsage.cs", UsageRecord);
+                yield return ("ScheduleTimes.cs", ScheduleTimeSource);
                 break;
             case ConsumerShape.TrimmableConsole:
                 yield return ("OrderTools.cs", ToolsInternal);
@@ -276,6 +277,36 @@ internal static class StrictConsumerProject
             [TraconTool("get_order_status", "Returns the shipping status of an order.")]
             public static string GetOrderStatus([Description("The order number.")] string orderId)
                 => string.Concat("Order ", orderId, " has shipped.");
+        }
+
+        /// <summary>Tells where an order ships from.</summary>
+        internal interface IOrderRegions
+        {
+            /// <summary>Returns the region an order ships from.</summary>
+            /// <param name="orderId">The order number.</param>
+            /// <returns>The region.</returns>
+            string RegionOf(string orderId);
+        }
+
+        /// <summary>
+        /// An instance-method tool: every call builds a new object of this class inside a scope of its own, so the
+        /// constructor can take a scoped dependency. The explicit constructor keeps the file at the oldest language
+        /// version the packages accept.
+        /// </summary>
+        internal sealed class OrderRegionTools
+        {
+            private readonly IOrderRegions _regions;
+
+            /// <summary>Creates the tool object of one call.</summary>
+            /// <param name="regions">The regions of the call's scope.</param>
+            public OrderRegionTools(IOrderRegions regions) => _regions = regions;
+
+            /// <summary>Returns the region an order ships from.</summary>
+            /// <param name="orderId">The order number.</param>
+            /// <returns>The region text.</returns>
+            [TraconTool("get_order_region", "Returns the region an order ships from.")]
+            public string GetOrderRegion([Description("The order number.")] string orderId)
+                => string.Concat("Order ", orderId, " ships from ", _regions.RegionOf(orderId), ".");
         }
         """;
 
@@ -470,6 +501,27 @@ internal static class StrictConsumerProject
                 Provider = "openai",
                 Model = "gpt-image-1",
             };
+        }
+        """;
+
+    /// <summary>
+    /// A library that writes a schedule from code takes the first run time from the parser the worker uses, and a job handler
+    /// reads its last attempt from the context. Both are public types of the abstractions package, reached from a project that
+    /// references only the core package.
+    /// </summary>
+    private const string ScheduleTimeSource = """
+        using System;
+        using Tracon;
+
+        namespace Consumer;
+
+        internal static class ScheduleTimes
+        {
+            public static DateTimeOffset FirstRun(DateTimeOffset now)
+                => CronExpression.Parse("30 0,6,12,18 * * *").GetNextOccurrence(now, TimeZoneInfo.Utc);
+
+            public static bool IsLastAttempt(JobContext context)
+                => context.Job.Attempt >= context.MaxAttempts;
         }
         """;
 

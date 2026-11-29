@@ -43,7 +43,7 @@ stateDiagram-v2
     Leased --> Running: handler resolved
     Running --> Completed: every item finished
     Running --> Failed: attempt limit reached, or no handler
-    Running --> Queued: retryable failure, JobRetryException.RetryAfter
+    Running --> Queued: retryable failure, after RetryAfter or RetryDelay
     Leased --> Queued: lease expires after the worker dies
     note right of Running
         A store error while the outcome is written
@@ -328,20 +328,80 @@ never closed this way.
 A value outside `1` to `MaxConcurrentRuns`, or one that is not a number, stops the host
 at startup. The limit is read once, when the process starts.
 
+## Give a workflow its own lane
+
+Every queued workflow run is a job of one handler key, `tracon.workflow-run`, so
+`LaneByHandlerKey` can send all of them to one lane and no further. A host that runs a heavy
+workflow (media generation, minutes of model calls) next to a light one (a check on a session)
+puts both in that lane, and the light one waits behind the heavy one.
+`Tracon:Workflows:LaneByWorkflow` maps a workflow's name to a lane instead:
+
+```json
+{
+  "Tracon": {
+    "Workflows": {
+      "LaneByWorkflow": { "render-episode": "media-generation", "check-session": "pipeline" }
+    },
+    "Scheduling": {
+      "MaxConcurrentJobsPerLane": { "media-generation": 1, "pipeline": 4 }
+    }
+  }
+}
+```
+
+With that, one `render-episode` run holds the `media-generation` lane while up to four
+`check-session` runs go on in `pipeline`; a second `render-episode` run stays `Queued` until
+the first one ends. The map covers a workflow defined in code and one saved through the API in
+the same way. A saved definition has no lane field: the lane is the host's capacity decision.
+The map is by name and the same for every tenant: a tenant that saves a definition under a
+mapped name runs it in that lane, with that lane's budget, so map a name tenants can save only
+when every workflow of that name should be held to it.
+
+The lane of a queued job is decided in this order, and the first answer wins:
+
+1. The lane the call names. Only host code can name one on these three operations:
+   `WorkflowEnqueueRunRequest.Lane`, `WorkflowEnqueueResumeRequest.Lane` and
+   `WorkflowEnqueueRespondRequest.Lane`. The workflow run, resume and respond endpoints take
+   none, so a caller cannot move its run into a lane whose budget it was not given through
+   them. Naming `default` is the same as naming none.
+2. For a resume and an answer, the lane of the job of the run being continued, when that job
+   exists and is not in `default`. A run a restart cut off is continued by its own job,
+   which is still in its lane.
+3. `Tracon:Workflows:LaneByWorkflow` for the workflow's name.
+4. `Tracon:Scheduling:LaneByHandlerKey` for `tracon.workflow-run`.
+5. `default`.
+
+A workflow that an [inbound trigger](/guides/inbound-triggers/) queues takes the map too. A
+schedule that runs a workflow takes it when the schedule's own `lane` is left at `default`, on
+its cron and on `POST /api/schedules/{name}/trigger` alike; a lane the schedule names wins.
+**A schedule is the one HTTP surface that names a lane:** `PUT /api/schedules/{name}` accepts a
+`lane`, a workflow schedule included, so whoever may write schedules may place a workflow in any
+lane. Treat that permission as a capacity decision.
+
+A job waits in its lane until a worker leases that lane. Name every lane you map to in
+`Tracon:Scheduling:Lanes` or `MaxConcurrentJobsPerLane` of at least one worker. A process that
+runs a worker and does not lease a lane the map names logs one warning at startup that lists
+the workflows sent to it; a process that runs no worker says nothing, because another process
+serves its lanes. A lane name that is not valid (1 to 64 characters: lowercase letters, digits,
+`.`, `_`, `-`) stops the host at startup. A workflow name is not checked against the catalog,
+because a saved definition may come later. The map is read once, when the process starts.
+
 ## Keep one tenant from filling a lane
 
 The worker leases the oldest ready job whichever tenant owns it. A tenant that queues a
 burst of jobs of one handler fills the slots of the lane, and another tenant's job waits
 behind the burst. A separate lane does not fix that: it splits the slots between kinds of
 work, not between tenants. Name the handler keys and the most jobs of them one tenant may
-hold leased at once:
+hold leased at once, one entry for each ceiling:
 
 ```json
 {
   "Tracon": {
     "Scheduling": {
-      "TenantCapHandlerKeys": [ "contoso.podcast" ],
-      "MaxLeasedPerTenant": 2
+      "TenantCaps": [
+        { "HandlerKeys": [ "contoso.podcast" ], "MaxLeasedPerTenant": 2 },
+        { "HandlerKeys": [ "contoso.report", "contoso.export" ], "MaxLeasedPerTenant": 5 }
+      ]
     }
   }
 }
@@ -351,19 +411,24 @@ With four slots, a tenant that queued six `contoso.podcast` jobs holds two of th
 two slots go to the oldest eligible jobs of anyone else, so a second tenant's job starts at
 once. The six jobs run as the tenant's own jobs end: held-back jobs stay `Pending`.
 
-- **Off by default.** Leave `MaxLeasedPerTenant` out and the worker leases in age order.
+- **Off by default.** Leave `TenantCaps` out and the worker leases in age order.
 - **Soft, not a quota.** The count covers every process that shares the store, but it is read,
   not locked. Workers that lease at the same moment can take a tenant past the ceiling by up
   to their own number.
-- **One set of keys, one number.** Every key must belong to a registered handler, and the
-  number must be at least `1`; a key nobody registered, a ceiling without keys, or keys without
-  a ceiling stops the host at startup.
+- **Each ceiling counts by itself.** A tenant at the `contoso.podcast` ceiling is still served its
+  `contoso.report` jobs, and the reverse. Two ceilings answer two questions, so they do not
+  share one number. A key that no entry names is never held back.
+- **The key sets must not overlap.** A job belongs to at most one ceiling. Every key must belong to
+  a registered handler, and each number must be at least `1`; a key nobody registered, an entry
+  with no key, a number below `1` or a key two entries name stops the host at startup, and the
+  error names the entry.
 - **Read once, when the process starts.** A change to the settings applies at the next start.
-- **Not together with the workflow ceiling.** `Tracon:Workflows:MaxConcurrentRunsPerTenant`
-  (above) uses the same mechanism for the workflow handler keys, and one lease request carries
-  one ceiling. A process that runs the job worker with both set stops at startup and the error
-  names both settings; turn one of them off. A process that only takes requests
-  (`Scheduling:RunWorker` set to `false`) builds no worker and never leases, so it does not stop.
+- **It works beside the workflow ceiling.** `Tracon:Workflows:MaxConcurrentRunsPerTenant` (above)
+  is one more ceiling, over `tracon.workflow` and `tracon.workflow-run`, counted apart from the
+  entries here. An entry here must not name either of those two keys while that setting is on: a
+  process that runs the job worker with both stops at startup and the error names both settings. A
+  process that only takes requests (`Scheduling:RunWorker` set to `false`) builds no worker and
+  never leases, so it does not stop.
 
 ## Create a recurring schedule
 
@@ -509,6 +574,42 @@ day-of-week are restricted, either field can match. An expression whose days nev
 in its months, such as `0 0 30 2 *`, is refused as invalid. Time-zone identifiers are
 validated by `TimeZoneInfo` on the host.
 
+### Write a schedule from code
+
+A host with no HTTP surface, such as a migrator or a seed step, saves its schedules to
+`IJobScheduleStore`. The worker picks a due schedule by `NextRunAt` and computes every later
+time itself, so a schedule saved without a first `NextRunAt` never runs. Take that time from
+`CronExpression`, the parser the worker and `PUT /api/schedules/{name}` use, and the time is the
+one the worker would compute:
+
+```csharp
+var schedules = provider.GetRequiredService<IJobScheduleStore>();
+var now = TimeProvider.System.GetUtcNow();
+var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
+var cron = CronExpression.Parse("30 0,6,12,18 * * *");
+
+await schedules.SaveAsync(
+    new JobSchedule
+    {
+        TenantId = "default",
+        Name = "nightly-report",
+        HandlerKey = "contoso.nightly-report",
+        TargetName = "reports",
+        Cron = "30 0,6,12,18 * * *",
+        TimeZone = zone.Id,
+        Enabled = true,
+        NextRunAt = cron.GetNextOccurrence(now, zone),
+        CreatedAt = now,
+        UpdatedAt = now,
+    });
+```
+
+`CronExpression.Parse` throws `FormatException` for an expression outside the subset above, and
+`CronExpression.TryParse` answers `false` instead. `GetNextOccurrence` takes the instant to search
+after and the time zone the expression is read in, and answers a UTC time. The checks of
+`PUT /api/schedules/{name}`, such as the handler-key allow-list, do not apply to a schedule you
+write yourself.
+
 Useful operations are:
 
 | Operation | Endpoint |
@@ -575,7 +676,11 @@ Set a job's lane explicitly, or let it inherit one:
 - A queued agent run (`Prefer: respond-async`) accepts an optional `lane` field
   next to `message`.
 - A schedule accepts an optional `lane` field; every job it produces — on its
-  cron, or from a manual trigger — inherits that value.
+  cron, or from a manual trigger — inherits that value. A workflow schedule left in `default`
+  takes the lane `Workflows.LaneByWorkflow` maps its workflow to.
+- A queued workflow run (`Prefer: respond-async`, or `IWorkflowRunQueue` from your own code)
+  takes the lane `Workflows.LaneByWorkflow` maps its workflow to, so a heavy workflow and a
+  light one do not share a budget ([Give a workflow its own lane](#give-a-workflow-its-own-lane)).
 - Any other job (evaluation, retention, webhook delivery, and so on) uses
   `Scheduling.LaneByHandlerKey` if the operator configured one for its handler
   key, otherwise `"default"`.
@@ -713,15 +818,17 @@ too. A store having lease semantics is not a cluster-support guarantee.
 | `Scheduling.MaxConcurrentJobs` | `2` | Must be at least `1`; applies per process |
 | `Scheduling.PollInterval` | 10 seconds | 1 ms to about 49.7 days; checked at startup |
 | `Scheduling.LeaseDuration` | 5 minutes | Must be positive and at most about 149 days; renewal runs at a third of the lease |
-| `Scheduling.MaxAttempts` | `3` | Must be at least `1`; jobs can override it |
+| `Scheduling.MaxAttempts` | `3` | Must be at least `1`; jobs can override it. A handler reads the limit that applies to its job from `JobContext.MaxAttempts` |
+| `Scheduling.RetryDelay` | `null` | How long a job cannot be leased after a failed attempt that asked for no delay, doubling with each failure; a floor, since the job is leased at the first poll after it. `null` adds none. Must be greater than zero when set; see [Wait between attempts](#wait-between-attempts) |
+| `Scheduling.MaxRetryDelay` | 5 minutes | The longest wait `RetryDelay` grows to. Must be at least `RetryDelay` when both are set |
 | `Scheduling.MaxDurationByHandlerKey` | empty | Each attempt's time limit per handler key, 1 ms to about 49.7 days; a job's own `maxDuration` wins, and a key not listed has no limit |
 | `Scheduling.MaxItemsPerJob` | `1,000` | Must be at least `1` |
 | `Scheduling.Lanes` | `null` | `null` leases from every lane; a list scopes the worker to only those lanes |
 | `Scheduling.MaxConcurrentJobsPerLane` | empty | Per-lane concurrency; a lane not listed shares `MaxConcurrentJobs` |
 | `Scheduling.LaneByHandlerKey` | empty | Maps a handler key to a lane when the caller left it unset |
 | `Scheduling.HttpSchedulableHandlerKeys` | empty | Handler keys `PUT /api/schedules/{name}` accepts; empty means the built-in keys, and a non-empty list replaces that default. `tracon.workflow-run` is never accepted, and `tracon.retention.fanout` is accepted only when named here, from the default tenant |
-| `Scheduling.TenantCapHandlerKeys` | empty | Handler keys the per-tenant ceiling below covers; every key must belong to a registered handler, and it is set together with `MaxLeasedPerTenant` |
-| `Scheduling.MaxLeasedPerTenant` | `null` | The most jobs of `TenantCapHandlerKeys` one tenant may hold leased at once, at least `1`; `null` sets no ceiling. Soft, and not combinable with `Workflows.MaxConcurrentRunsPerTenant` |
+| `Scheduling.TenantCaps` | empty | One entry for each per-tenant ceiling: `HandlerKeys` (every key belongs to a registered handler) and `MaxLeasedPerTenant` (the most jobs of those keys one tenant may hold leased at once, at least `1`). Each ceiling counts by itself; the key sets must not overlap, with each other or with the workflow ceiling. Soft |
+| `Workflows.LaneByWorkflow` | empty | Maps a workflow's name to the lane its queued jobs are written to; a lane name that is not valid stops the host, and a lane no worker of the process leases is logged once at startup |
 | `AsyncRun.Enabled` | `true` | A queued run request returns `501` when disabled |
 | `AsyncRun.MaxAttempts` | `1` | Controls queued agent-run retries, and queued workflow runs while workflow recovery is off |
 | Job list page | 50 records | `skip` defaults to `0`; `take` defaults to `50` |
@@ -810,8 +917,9 @@ whose status is no longer `Pending`; see
   way; a write the store committed but reported as failed is not written twice. If
   it still fails, the job fails with `tracon.job.approval-save-failed`, the run
   closes `Failed`, and the model and the tools are not run again.
-- `JobRetryException.RetryAfter` asks the queue to delay the next attempt. Other
-  failures can be retried immediately.
+- `JobRetryException.RetryAfter` asks the queue to delay the next attempt. Any other
+  failure is leased again at the worker's next poll (`PollInterval`) unless you set
+  `Scheduling.RetryDelay`; see [Wait between attempts](#wait-between-attempts).
 - A missing handler marks the job as failed.
 - Lease-renewal, polling, and dispatch errors are logged; later ticks continue. A
   failed renewal is retried on the next tick, a third of the lease later.
@@ -848,6 +956,44 @@ normal operation between cancellation checks, and make all external side effects
 idempotent.
 :::
 
+### Wait between attempts
+
+A failed attempt that asks for no delay lets its job be leased again at the worker's next
+poll, ten seconds by default. A failure that lasts a minute, such as a database restart, can
+spend all three attempts of a job before it ends. There are two ways to make the job wait:
+
+- The handler throws `JobRetryException` with `RetryAfter` when it knows how long to wait.
+  That value is used as given, whatever the setting below says.
+- `Scheduling.RetryDelay` holds back every attempt that names no delay. After failed attempt
+  `n` the job cannot be leased until `RetryDelay` times `2^(n-1)` has passed, at most
+  `Scheduling.MaxRetryDelay` (5 minutes by default). With `RetryDelay` set to 2 seconds the times
+  are 2, 4, 8 and 16 seconds. There is no jitter, so the times are the same on every worker.
+
+The time is a floor, not an exact wait. A job whose time has passed is leased at the first poll
+after it, so the real wait is the time plus up to one `PollInterval`, and the same holds for a
+delay a handler asks for with `RetryAfter`. With the default poll of ten seconds, a `RetryDelay`
+of 2 seconds retries about ten seconds after the failure, not two, because no poll falls in
+between. Set `RetryDelay` well above `PollInterval`, or lower `PollInterval`; the worker writes a
+warning when it starts with a `RetryDelay` below the poll interval.
+
+```json
+{
+  "Tracon": {
+    "Scheduling": {
+      "RetryDelay": "00:00:30",
+      "MaxRetryDelay": "00:05:00"
+    }
+  }
+}
+```
+
+`RetryDelay` is off by default: a job that fails is leased again at the next poll, and the
+behavior of an existing host does not change. It must be greater than zero, and `MaxRetryDelay`
+must be at least `RetryDelay`: a `RetryDelay` above 5 minutes needs a `MaxRetryDelay` of its own,
+or the host stops at startup and names both settings. A job whose lease ran out (its worker
+died) does not wait: it is leased again as soon as the lease has lapsed, and the lease counts as
+an attempt. A job on its last attempt fails and is not released.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -859,6 +1005,7 @@ idempotent.
 | A job is `Completed` but work is missing | Inspect `failedItems` and the individual item records; mixed-result batches still complete |
 | A schedule never fires | Validate the five-field cron, host time-zone identifier, enabled flag, and next occurrence; remember that daylight-saving gaps are skipped |
 | More jobs run than expected | Multiply `MaxConcurrentJobs` by the number of worker processes |
+| A failing job burns all its attempts within seconds | The failure is leased again at the next poll. Set `Scheduling.RetryDelay`, or throw `JobRetryException` with `RetryAfter` ([Wait between attempts](#wait-between-attempts)) |
 | Cancellation takes time | It is a request, not a forced thread abort. The handler's token falls at the worker's next status read, within one `PollInterval`; a handler that does not pass its token on runs until it calls `JobContext.IsCancelledAsync` |
 | A job fails with `tracon.job.max-duration-exceeded` | An attempt ran past the job's `maxDuration` or the limit `Scheduling.MaxDurationByHandlerKey` maps its key to; raise the limit or shorten the work |
 | `POST /api/runs/{id}/cancel` returns `409` for a `Running` run | The run executes on another instance and `RunReconciliation` is off on the instance that took the request. Enable it on the instances; the run then stops within one `HeartbeatInterval` |

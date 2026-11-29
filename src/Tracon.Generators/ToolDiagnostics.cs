@@ -70,8 +70,8 @@ internal static class ToolDiagnostics
 
     public static readonly DiagnosticDescriptor InstanceMethod = new(
         "TRC0007",
-        "An instance method cannot be a tool",
-        "'{0}' is an instance method and cannot be a tool. MAF passes an empty provider as AIFunctionArguments.Services, so an instance method cannot resolve its target. Make the method 'static', take the dependency at setup time and register the tool with 'AddTool(provider => AIFunctionFactory.Create(...))', or use 'AddScopedTool(...)' if the dependency must be resolved per call.",
+        "The target type of an instance tool method cannot be created",
+        "'{0}' is an instance method, but its target object cannot be created: {1}. Every call resolves the target from its own service scope, or builds it from the scope when the container does not hold it, so its type must be a concrete, non-generic class with exactly one public constructor. Fix the type, make the method 'static', or register the tool by hand with 'AddScopedTool(AIFunctionFactory.Create(...))'.",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,

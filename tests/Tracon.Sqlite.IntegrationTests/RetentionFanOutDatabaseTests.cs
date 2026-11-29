@@ -120,6 +120,7 @@ public sealed class RetentionFanOutDatabaseTests(SqliteSchemaFixture schema)
     private static JobContext ContextOf(JobRecord job)
         => new()
         {
+            MaxAttempts = 3,
             Job = job,
             Items = [],
             ReportItemAsync = static (_, _) => default,

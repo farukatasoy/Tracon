@@ -318,6 +318,7 @@ public sealed class WorkflowJobHandlerTests
 
         return new JobContext
         {
+            MaxAttempts = 3,
             Job = new JobRecord
             {
                 Id = Guid.NewGuid(),

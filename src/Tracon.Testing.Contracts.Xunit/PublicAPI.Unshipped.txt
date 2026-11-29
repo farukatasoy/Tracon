@@ -365,6 +365,21 @@ Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_does_n
 Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_does_not_count_the_leases_of_another_tenant() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_still_honors_the_lane_filter() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_that_names_no_handler_key_or_no_room_is_refused() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_holds_a_tenant_to_each_cap_on_its_own() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_does_not_count_one_caps_leases_against_the_other() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_counts_the_keys_of_one_cap_together_and_not_with_the_other_cap() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_three_tenant_caps_holds_each_key_set_to_its_own_number() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_serves_a_tenant_at_a_cap_a_job_of_a_key_no_cap_names() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_does_not_count_the_leases_of_another_tenant_under_either_cap() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_counts_a_key_it_names_twice_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_counts_a_key_it_names_twice_in_another_letter_case_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_tenant_caps_that_name_one_key_in_two_letter_cases_is_refused() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_that_names_a_blank_handler_key_is_refused(string! blank) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_an_empty_list_of_tenant_caps_applies_none() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_tenant_caps_that_share_a_handler_key_is_refused() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_list_that_holds_a_null_or_a_broken_cap_is_refused() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_does_not_count_a_lease_that_has_expired_under_either_cap() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_still_honors_the_lane_filter() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.Retry_preserves_the_jobs_lane() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.McpServerStoreContract
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.Deleting_a_nonexistent_record_returns_false() -> System.Threading.Tasks.Task!
@@ -1292,6 +1307,7 @@ Tracon.Testing.Contracts.Storage.JobStoreContract.A_refused_duration_is_reported
 Tracon.Testing.Contracts.Storage.JobStoreContract.LeaseAsync_refuses_a_duration_outside_the_lease_range_and_spends_no_attempt(System.TimeSpan duration) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.ReleaseForRetryAsync_accepts_every_delay_in_the_retry_range(long milliseconds) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.ReleaseForRetryAsync_refuses_a_delay_outside_the_retry_range_and_keeps_the_job_leased(System.TimeSpan delay) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.ReleaseForRetryAsync_with_a_delay_holds_the_job_back_until_the_delay_has_passed() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.RenewLeaseAsync_refuses_a_duration_outside_the_lease_range_and_keeps_the_lease(System.TimeSpan duration) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.The_two_ends_of_the_lease_range_are_accepted() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobScheduleStoreContract.A_schedule_whose_payload_holds_a_NUL_character_is_stored() -> System.Threading.Tasks.Task!
@@ -1413,3 +1429,26 @@ Tracon.Testing.Contracts.Storage.PendingApprovalStoreContract.The_requests_of_a_
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Closing_a_run_closes_every_open_row_of_it_answered_or_not_and_no_other_run() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Closing_a_run_twice_changes_nothing_the_second_time_and_expiry_does_not_find_the_rows_again() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Another_tenant_cannot_close_the_rows_of_a_run() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_applies_the_status_to_the_newest_run_and_not_before_the_grouping() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_breaks_a_tie_on_the_start_time_with_the_larger_run_id() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_counts_root_runs_unless_asked_for_every_run() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_narrows_by_values_agent_kind_and_user_before_it_chooses_the_newest_run() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_never_returns_the_runs_of_another_tenant() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_pages_the_values_without_repeating_or_skipping_one() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_returns_the_newest_run_of_each_value() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_treats_characters_of_the_key_and_values_as_text() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_treats_values_that_differ_in_letter_case_as_two_values() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_combines_label_filters_with_and() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_combines_statuses_and_label_values_in_one_call() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_filters_by_a_list_of_values_of_one_label_key() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_filters_by_several_statuses() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_label_filters_are_read_with_the_same_paging_as_every_other_filter() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_label_filters_never_return_the_runs_of_another_tenant() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_label_filters_treat_characters_of_a_key_or_value_as_text() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_label_values_are_compared_exactly() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Query_with_an_empty_status_list_applies_no_status_filter_and_a_repeated_status_counts_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Label_keys_that_differ_only_in_a_trailing_space_are_two_keys() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.Label_values_that_differ_only_in_unicode_normalization_are_two_values() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_breaks_a_tie_with_the_identifier_in_its_text_order_in_every_store() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_keeps_values_that_differ_only_in_a_trailing_space_in_two_groups() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_reads_the_value_of_the_exact_key_when_a_run_carries_two_keys_that_differ_in_a_trailing_space() -> System.Threading.Tasks.Task!

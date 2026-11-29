@@ -51,7 +51,7 @@ internal static class WorkflowWaitingSteps
     {
         var steps = await runs
             .QueryRunsAsync(
-                new RunQuery { ParentRunId = runId, Status = RunStatus.AwaitingApproval, Take = StepLimit },
+                new RunQuery { ParentRunId = runId, Statuses = [RunStatus.AwaitingApproval], Take = StepLimit },
                 cancellationToken)
             .ConfigureAwait(false);
 

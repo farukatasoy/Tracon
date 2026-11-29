@@ -117,9 +117,9 @@ internal sealed class EvalJobHandler(
             // The job is retried after this throw while attempts remain, and a
             // retry that completes overwrites the row: only the last attempt's
             // failure is the eval's outcome. A final failure is the last
-            // attempt whatever attempts are left: the worker does not run it again.
-            if (FinalFailure.IsFinal(exception)
-                || context.Job.Attempt >= (context.Job.MaxAttempts ?? schedulingOptions?.CurrentValue.MaxAttempts ?? 1))
+            // attempt whatever attempts are left: the worker does not run it again. The limit is the one the worker
+            // applies to this job (the context carries it): a setting read here could differ from it after a reload.
+            if (FinalFailure.IsFinal(exception) || context.Job.Attempt >= context.MaxAttempts)
             {
                 await PublishCompletedAsync(
                     context.Job.TenantId,

@@ -98,8 +98,11 @@ Both are filters on the run list and breakdowns in the summary:
 ```bash
 curl "http://localhost:5081/tracon/api/runs?userId=user-42"
 curl "http://localhost:5081/tracon/api/runs?label=team:payments"
+curl "http://localhost:5081/tracon/api/runs?label=team:payments&label=team:billing&status=Failed&status=Running"
 curl "http://localhost:5081/tracon/api/stats" | jq '.byUser, .byLabel'
 ```
+
+Repeat `label` and `status` to ask for several values; [Find runs](/concepts/runs/#find-runs) has the rules.
 
 `byLabel` rows do **not** sum to `totalRuns`: a run carrying three labels appears
 in three of them. A label set is not a partition of the runs.

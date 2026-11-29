@@ -43,27 +43,33 @@ internal static class RunEndpoints
         TraconRolePolicies roles,
         string prefix)
     {
+        // 🚨 Every query parameter of this list has a default value, and the injected parameters come first so that it can.
+        // Measured on this endpoint: written as `string[]? label` and `RunStatus[]? status` without a default, ASP.NET
+        // Core reports both array parameters as REQUIRED, the OpenAPI document says `required: true`, and the generated
+        // clients turn them into mandatory arguments, although the endpoint answers a request that has neither. The same
+        // `?` on a string or a nullable value type is read as optional. A default value is the one signal that both
+        // readers honor.
         builder.MapGet("/api/runs", async Task<Results<Ok<IReadOnlyList<RunRecord>>, ProblemHttpResult>> (
                 IRunStore runs,
                 [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
                 [FromServices] IRunAttributionContext? attributionContext,
                 ITenantContext tenants,
-                [FromQuery] string? agentName,
-                [FromQuery] RunStatus? status,
-                [FromQuery] RunKind? kind,
-                [FromQuery] string? sessionId,
-                [FromQuery] string? errorType,
-                [FromQuery] string? userId,
-                [FromQuery] string? label,
-                [FromQuery] DateTimeOffset? startedAfter,
-                [FromQuery] bool? includeChildren,
-                [FromQuery] Guid? parentRunId,
-                [FromQuery] Guid? rootRunId,
-                [FromQuery] Guid? continuedFromRunId,
-                [FromQuery] int? skip,
-                [FromQuery] int? take,
                 HttpContext httpContext,
-                CancellationToken cancellationToken) =>
+                CancellationToken cancellationToken,
+                [FromQuery] string? agentName = null,
+                [FromQuery] RunStatus[]? status = null,
+                [FromQuery] RunKind? kind = null,
+                [FromQuery] string? sessionId = null,
+                [FromQuery] string? errorType = null,
+                [FromQuery] string? userId = null,
+                [FromQuery] string[]? label = null,
+                [FromQuery] DateTimeOffset? startedAfter = null,
+                [FromQuery] bool? includeChildren = null,
+                [FromQuery] Guid? parentRunId = null,
+                [FromQuery] Guid? rootRunId = null,
+                [FromQuery] Guid? continuedFromRunId = null,
+                [FromQuery] int? skip = null,
+                [FromQuery] int? take = null) =>
             {
                 // 🚨 A denied list is REJECTED (403), never silently filtered:
                 // there is no single run identity to hide, and filtering rows
@@ -92,19 +98,26 @@ internal static class RunEndpoints
                     return sessionIdProblem;
                 }
 
-                var (labelKey, labelValue) = RunAttributionGate.ParseLabelFilter(label);
+                var (labelFilters, labelProblem) = RunAttributionGate.ParseLabelFilters(label);
+
+                if (labelProblem is not null)
+                {
+                    return TypedResults.Problem(
+                        title: "Invalid label filter",
+                        detail: labelProblem,
+                        statusCode: StatusCodes.Status400BadRequest);
+                }
 
                 var records = await runs.QueryRunsAsync(
                     new RunQuery
                     {
                         AgentName = agentName,
-                        Status = status,
+                        Statuses = status is { Length: > 0 } ? status : null,
                         Kind = kind,
                         SessionId = sessionId,
                         ErrorType = errorType,
                         UserId = userId,
-                        LabelKey = labelKey,
-                        LabelValue = labelValue,
+                        Labels = labelFilters,
                         StartedAfter = startedAfter,
 
                         // The default is root runs only: when an agent calls other
@@ -128,9 +141,14 @@ internal static class RunEndpoints
             .WithDescription(
                 "By default, ONLY root runs are returned. To also see child runs, use " +
                 "'includeChildren=true'; pass 'rootRunId' for an entire tree, or 'parentRunId' for " +
-                "the direct children of a run. 'userId' narrows the list to one user's runs, and " +
+                "the direct children of a run. 'status' may be repeated ('status=Failed&status=Running') " +
+                "and matches a run with ANY of the statuses. 'userId' narrows the list to one user's runs, and " +
                 "'label' takes a 'key:value' pair ('label=team:payments'); a bare 'label=team' " +
-                "matches any value of that key. Both dimensions are recorded from the server-side " +
+                "matches any value of that key. 'label' may be repeated: the same key again adds an " +
+                "alternative value ('label=team:payments&label=team:billing' is team IN (payments, billing)), " +
+                "and a different key is an extra condition every run must meet (AND). At most 8 different " +
+                "keys, 100 values for a key, keys of 64 characters and values of 256 are accepted; more " +
+                "returns 400. Both dimensions are recorded from the server-side " +
                 "IRunAttributionContext, never from the run request body. 'continuedFromRunId' returns " +
                 "the runs that continue a given run after an interruption (each continuation names the " +
                 "run it continues in 'continuedFromRunId'); ask again with the newest one to walk the " +

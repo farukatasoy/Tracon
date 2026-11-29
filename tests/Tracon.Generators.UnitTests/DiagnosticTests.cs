@@ -216,7 +216,7 @@ public sealed class DiagnosticTests
     }
 
     [Fact]
-    public void TRC0007_an_instance_method_is_rejected_and_the_message_points_to_K218()
+    public void TRC0007_a_target_type_that_cannot_be_built_from_a_scope_is_rejected_and_the_message_names_the_way_out()
     {
         const string Source = """
             using Tracon;
@@ -225,6 +225,9 @@ public sealed class DiagnosticTests
 
             internal sealed class Tools
             {
+                public Tools() { }
+                public Tools(int count) { }
+
                 [TraconTool("get", "Gets.")]
                 public string Get() => "x";
             }
@@ -234,18 +237,19 @@ public sealed class DiagnosticTests
 
         var diagnostics = result.DiagnosticsWithId("TRC0007");
         diagnostics.Count.ShouldBe(1);
-        var message = diagnostics[0].GetMessage(CultureInfo.InvariantCulture);
-        message.ShouldContain("empty provider");
+        diagnostics[0].Severity.ShouldBe(Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
 
-        // The runtime scanner rejects the same mistake with the same three
-        // escapes (ToolRegistrationTests.AddToolsFrom_rejects_the_sample_method_at_scan_time).
-        // This message is the one a developer actually reads: the analyzer fails
-        // the BUILD, so the runtime path never runs. It offered only two of the
-        // three, and the missing one is the answer for the case that brings a
-        // developer here — a tool with a dependency that must be resolved per call.
+        var message = diagnostics[0].GetMessage(CultureInfo.InvariantCulture);
+        message.ShouldContain("2 public constructors");
+
+        // The analyzer fails the BUILD, so this is the text a developer reads: what the rule is, and
+        // the two ways out - make the method static, or register the tool by hand.
+        message.ShouldContain("exactly one public constructor");
         message.ShouldContain("static");
-        message.ShouldContain("AddTool(");
         message.ShouldContain("AddScopedTool(");
+
+        // The one fact the message used to teach is no longer true: an instance method is a tool.
+        message.ShouldNotContain("empty provider");
     }
 
     [Fact]
@@ -286,7 +290,7 @@ public sealed class DiagnosticTests
 
             namespace MyApp;
 
-            internal sealed class BrokenTool
+            internal abstract class BrokenTool
             {
                 [TraconTool("bad")]
                 public string Get(string id) => id;

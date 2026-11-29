@@ -44,15 +44,20 @@ public static partial class TraconServiceCollectionExtensions
             static o => o.MaxAttempts,
             static (o, v) => o.MaxAttempts = v);
 
+        read.TimeSpan(
+            nameof(TraconSchedulingOptions.RetryDelay),
+            static o => o.RetryDelay,
+            static (o, v) => o.RetryDelay = v);
+
+        read.TimeSpan(
+            nameof(TraconSchedulingOptions.MaxRetryDelay),
+            static o => o.MaxRetryDelay,
+            static (o, v) => o.MaxRetryDelay = v);
+
         read.Int32(
             nameof(TraconSchedulingOptions.MaxItemsPerJob),
             static o => o.MaxItemsPerJob,
             static (o, v) => o.MaxItemsPerJob = v);
-
-        read.Int32(
-            nameof(TraconSchedulingOptions.MaxLeasedPerTenant),
-            static o => o.MaxLeasedPerTenant,
-            static (o, v) => o.MaxLeasedPerTenant = v);
 
         BindSchedulingCollections(section, options);
     }
@@ -89,7 +94,87 @@ public static partial class TraconServiceCollectionExtensions
 
         read.TimeSpanMap(nameof(TraconSchedulingOptions.MaxDurationByHandlerKey), options.MaxDurationByHandlerKey);
 
-        read.StringList(nameof(TraconSchedulingOptions.TenantCapHandlerKeys), options.TenantCapHandlerKeys);
+        BindTenantCaps(section, options);
+    }
+
+    /// <summary>The two <c>Tracon:Scheduling</c> keys the <c>TenantCaps</c> list replaced; neither is bound.</summary>
+    private static readonly string[] RemovedTenantCapKeys = ["MaxLeasedPerTenant", "TenantCapHandlerKeys"];
+
+    /// <summary>Binds the <c>Tracon:Scheduling:TenantCaps</c> list: one entry for each ceiling.</summary>
+    /// <remarks>
+    /// <para>
+    /// An entry is <c>{ "HandlerKeys": [ ... ], "MaxLeasedPerTenant": n }</c>. A list that is present REPLACES the default,
+    /// the rule of every list here. An entry is bound as written, even when it names no key or no readable number: the
+    /// options validator names an entry that would cap nothing, instead of the ceiling silently vanishing. A number
+    /// that cannot be read is bound as zero and named at startup with its text by
+    /// <see cref="UnreadableConfigurationValidator{TOptions}"/>.
+    /// </para>
+    /// </remarks>
+    private static void BindTenantCaps(IConfigurationSection section, TraconSchedulingOptions options)
+    {
+        var path = ConfigurationValueReader.PathOf(section, nameof(TraconSchedulingOptions.TenantCaps));
+        var capsSection = section.GetSection(nameof(TraconSchedulingOptions.TenantCaps));
+        var report = UnreadableConfigurationReport.For(options);
+
+        report.Clear(path);
+
+        // The two keys the list replaced are no longer read. A host that still sets one would lose its ceiling without a
+        // word, so the key is named at startup together with the one that takes its place.
+        foreach (var removed in RemovedTenantCapKeys)
+        {
+            var removedPath = ConfigurationValueReader.PathOf(section, removed);
+            var removedSection = section.GetSection(removed);
+
+            report.Clear(removedPath);
+
+            if (removedSection.Exists() && (!string.IsNullOrWhiteSpace(removedSection.Value) || removedSection.GetChildren().Any()))
+            {
+                report.RecordMessage(
+                    removedPath,
+                    $"{removedPath} is no longer read. Write each per-tenant lease ceiling as an entry of {path}: " +
+                    $"{path}{ConfigurationPath.KeyDelimiter}0{ConfigurationPath.KeyDelimiter}HandlerKeys{ConfigurationPath.KeyDelimiter}0 and " +
+                    $"{path}{ConfigurationPath.KeyDelimiter}0{ConfigurationPath.KeyDelimiter}MaxLeasedPerTenant.",
+                    static () => true);
+            }
+        }
+
+        var entries = capsSection.GetChildren().ToList();
+
+        if (entries.Count == 0)
+        {
+            // One value and no entries (TenantCaps=2): the binder reads entries and would ignore it without a word.
+            if (!string.IsNullOrWhiteSpace(capsSection.Value))
+            {
+                report.RecordMessage(
+                    path,
+                    $"{path} is {UnreadableConfigurationReport.Quote(capsSection.Value)}, a single value. A list of ceilings is written as one " +
+                    $"entry per key: write it as {path}{ConfigurationPath.KeyDelimiter}0{ConfigurationPath.KeyDelimiter}HandlerKeys and " +
+                    $"{path}{ConfigurationPath.KeyDelimiter}0{ConfigurationPath.KeyDelimiter}MaxLeasedPerTenant.",
+                    () => options.TenantCaps.Count == 0);
+            }
+
+            return;
+        }
+
+        options.TenantCaps.Clear();
+
+        foreach (var entry in entries)
+        {
+            var handlerKeys = new List<string>();
+            var read = ConfigurationValueReader.For(entry, options);
+
+            read.StringList(nameof(JobTenantCap.HandlerKeys), handlerKeys);
+
+            var batch = read.Batch();
+            var cap = new JobTenantCap
+            {
+                HandlerKeys = handlerKeys,
+                MaxLeasedPerTenant = batch.Int32(entry, nameof(JobTenantCap.MaxLeasedPerTenant)) ?? 0,
+            };
+
+            options.TenantCaps.Add(cap);
+            batch.Commit(() => options.TenantCaps.Any(held => ReferenceEquals(held, cap)));
+        }
     }
 
     /// <summary>Binds single-executor selection settings from configuration.</summary>

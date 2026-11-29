@@ -184,7 +184,9 @@ or AOT warning and runs. The following do not:
 
 In `Tracon.Core` the only reflection is in `AddTool(Delegate)` and
 `AddToolsFrom<T>()`, both annotated so the warning reaches you. `AddGeneratedTools()`
-is the recommended path — filled in at compile time, no reflection at all.
+is the recommended path — filled in at compile time, no reflection at all, for an
+instance method (the class is built by a `new` expression the generator writes) as much
+as for a static one.
 
 ## Pre-release dependencies
 

@@ -119,11 +119,12 @@ export function RunsScreen(): ReactNode {
           params: {
             query: {
               agentName: agentName.length > 0 ? agentName : undefined,
-              status: status.length > 0 ? (status as RunStatus) : undefined,
+              // The list takes several statuses and several labels; the screen filters by one of each.
+              status: status.length > 0 ? [status as RunStatus] : undefined,
               includeChildren: includeChildren ? true : undefined,
               sessionId: sessionId ?? undefined,
               userId: userId.length > 0 ? userId : undefined,
-              label: label.length > 0 ? label : undefined,
+              label: label.length > 0 ? [label] : undefined,
               skip: page * PAGE_SIZE,
               take: PAGE_SIZE,
             },

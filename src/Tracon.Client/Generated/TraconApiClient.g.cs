@@ -2891,11 +2891,11 @@ namespace Tracon.Client.Generated
         /// Lists runs from newest to oldest.
         /// </summary>
         /// <remarks>
-        /// By default, ONLY root runs are returned. To also see child runs, use 'includeChildren=true'; pass 'rootRunId' for an entire tree, or 'parentRunId' for the direct children of a run. 'userId' narrows the list to one user's runs, and 'label' takes a 'key:value' pair ('label=team:payments'); a bare 'label=team' matches any value of that key. Both dimensions are recorded from the server-side IRunAttributionContext, never from the run request body. 'continuedFromRunId' returns the runs that continue a given run after an interruption (each continuation names the run it continues in 'continuedFromRunId'); ask again with the newest one to walk the chain forward. If a registered IRunAuthorizationHandler denies the caller, the response is 403 — the list is REJECTED, never silently filtered. A 'sessionId' longer than 200 characters, or one that starts or ends with whitespace, returns 400.
+        /// By default, ONLY root runs are returned. To also see child runs, use 'includeChildren=true'; pass 'rootRunId' for an entire tree, or 'parentRunId' for the direct children of a run. 'status' may be repeated ('status=Failed&amp;status=Running') and matches a run with ANY of the statuses. 'userId' narrows the list to one user's runs, and 'label' takes a 'key:value' pair ('label=team:payments'); a bare 'label=team' matches any value of that key. 'label' may be repeated: the same key again adds an alternative value ('label=team:payments&amp;label=team:billing' is team IN (payments, billing)), and a different key is an extra condition every run must meet (AND). At most 8 different keys, 100 values for a key, keys of 64 characters and values of 256 are accepted; more returns 400. Both dimensions are recorded from the server-side IRunAttributionContext, never from the run request body. 'continuedFromRunId' returns the runs that continue a given run after an interruption (each continuation names the run it continues in 'continuedFromRunId'); ask again with the newest one to walk the chain forward. If a registered IRunAuthorizationHandler denies the caller, the response is 403 — the list is REJECTED, never silently filtered. A 'sessionId' longer than 200 characters, or one that starts or ends with whitespace, returns 400.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
-        public virtual async System.Threading.Tasks.Task<System.Collections.Generic.ICollection<RunRecord>> TraconListRunsAsync(string? agentName = null, RunStatus? status = null, RunKind? kind = null, string? sessionId = null, string? errorType = null, string? userId = null, string? label = null, System.DateTimeOffset? startedAfter = null, bool? includeChildren = null, System.Guid? parentRunId = null, System.Guid? rootRunId = null, System.Guid? continuedFromRunId = null, int? skip = null, int? take = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        public virtual async System.Threading.Tasks.Task<System.Collections.Generic.ICollection<RunRecord>> TraconListRunsAsync(string? agentName = null, System.Collections.Generic.IEnumerable<RunStatus>? status = null, RunKind? kind = null, string? sessionId = null, string? errorType = null, string? userId = null, System.Collections.Generic.IEnumerable<string>? label = null, System.DateTimeOffset? startedAfter = null, bool? includeChildren = null, System.Guid? parentRunId = null, System.Guid? rootRunId = null, System.Guid? continuedFromRunId = null, int? skip = null, int? take = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
         {
             var client_ = _httpClient;
             var disposeClient_ = false;
@@ -2917,7 +2917,7 @@ namespace Tracon.Client.Generated
                     }
                     if (status != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("status")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(status, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                            foreach (var item_ in status) { urlBuilder_.Append(System.Uri.EscapeDataString("status")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(item_, System.Globalization.CultureInfo.InvariantCulture))).Append('&'); }
                     }
                     if (kind != null)
                     {
@@ -2937,7 +2937,7 @@ namespace Tracon.Client.Generated
                     }
                     if (label != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("label")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(label, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                            foreach (var item_ in label) { urlBuilder_.Append(System.Uri.EscapeDataString("label")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(item_, System.Globalization.CultureInfo.InvariantCulture))).Append('&'); }
                     }
                     if (startedAfter != null)
                     {

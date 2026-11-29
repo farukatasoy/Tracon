@@ -524,13 +524,40 @@ public sealed record RunCompletion
 }
 
 /// <summary>Query used to filter the run list.</summary>
+/// <remarks>
+/// Every filter is optional and the filters are combined with AND. <see cref="Statuses"/> and the values of a
+/// <see cref="RunLabelFilter"/> are alternatives of one condition (<c>IN</c>); the filters of <see cref="Labels"/> are
+/// conditions of their own. To ask for the newest run of each value of a label instead of every matching run, see
+/// <see cref="IRunStore.ListLatestByLabelAsync"/>.
+/// </remarks>
+/// <example>
+/// The queued, running or failed runs of four content items, in one call:
+/// <code>
+/// public sealed class ContentRunQueries(IRunStore store)
+/// {
+///     public ValueTask&lt;IReadOnlyList&lt;RunRecord&gt;&gt; ListAsync(CancellationToken cancellationToken)
+///         =&gt; store.QueryRunsAsync(
+///             new RunQuery
+///             {
+///                 Statuses = [RunStatus.Queued, RunStatus.Running, RunStatus.Failed],
+///                 Labels = [new RunLabelFilter { Key = "contentId", Values = ["c-1", "c-2", "c-3", "c-4"] }],
+///             },
+///             cancellationToken);
+/// }
+/// </code>
+/// </example>
 public sealed record RunQuery
 {
     /// <summary>Gets the agent whose runs are returned.</summary>
     public string? AgentName { get; init; }
 
-    /// <summary>Gets the status whose runs are returned.</summary>
-    public RunStatus? Status { get; init; }
+    /// <summary>
+    /// Gets the statuses whose runs are returned. <see langword="null"/> or an empty list applies no status filter.
+    /// </summary>
+    /// <remarks>
+    /// A run matches when its status is any one of the listed ones (<c>status IN (...)</c>). A repeated entry is harmless.
+    /// </remarks>
+    public IReadOnlyList<RunStatus>? Statuses { get; init; }
 
     /// <summary>Gets the tenant whose runs are returned.</summary>
     public string? TenantId { get; init; }
@@ -542,27 +569,41 @@ public sealed record RunQuery
     public string? UserId { get; init; }
 
     /// <summary>
-    /// Gets the label a returned run must carry, or <see langword="null"/> to
-    /// apply no label filter.
+    /// Gets the label conditions a returned run must satisfy, or <see langword="null"/> or an empty list to apply no
+    /// label filter.
     /// </summary>
+    /// <exception cref="ArgumentException">The list holds more than <see cref="RunLabels.MaxCount"/> filters.</exception>
     /// <remarks>
-    /// The filter matches a key AND a value together: asking for
-    /// <c>team=payments</c> must not also return <c>team=billing</c>. Give
-    /// <see cref="LabelValue"/> alongside it; a key on its own matches any
-    /// value of that key.
+    /// <para>
+    /// The filters are combined with AND: a run must satisfy every one of them. One filter asks for a key
+    /// (<see cref="RunLabelFilter.Values"/> empty), or for a key with one of several values
+    /// (<c>key IN (values)</c>). To ask for <c>team=payments</c> and <c>team=billing</c> as alternatives, list both
+    /// values in ONE filter; two filters on the same key are an AND and no run satisfies both values.
+    /// </para>
+    /// <para>
+    /// The condition is a key AND a value together: asking for <c>team=payments</c> must not also return
+    /// <c>team=billing</c>.
+    /// </para>
     /// </remarks>
-    public string? LabelKey { get; init; }
+    public IReadOnlyList<RunLabelFilter>? Labels
+    {
+        get;
+        init
+        {
+            if (value is null)
+            {
+                field = null;
+                return;
+            }
 
-    /// <summary>
-    /// Gets the value <see cref="LabelKey"/> must have.
-    /// <see langword="null"/> matches any value of that key.
-    /// </summary>
-    /// <remarks>
-    /// The field is ignored when <see cref="LabelKey"/> is
-    /// <see langword="null"/>: a value with no key names no dimension, and
-    /// silently returning an empty list is hard to debug.
-    /// </remarks>
-    public string? LabelValue { get; init; }
+            if (RunLabelFilter.CheckList(value) is { } problem)
+            {
+                throw new ArgumentException(problem, nameof(value));
+            }
+
+            field = value.ToArray();
+        }
+    }
 
     /// <summary>Gets the session whose runs are returned.</summary>
     public string? SessionId { get; init; }

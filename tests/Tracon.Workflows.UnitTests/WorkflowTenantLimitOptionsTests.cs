@@ -25,7 +25,7 @@ public sealed class WorkflowTenantLimitOptionsTests
         provider.GetRequiredService<IStartupValidator>().Validate();
 
         provider.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value.MaxConcurrentRunsPerTenant.ShouldBeNull();
-        provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldBeNull();
+        provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldBeEmpty();
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class WorkflowTenantLimitOptionsTests
 
         provider.GetRequiredService<IStartupValidator>().Validate();
 
-        var cap = provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldNotBeNull();
+        var cap = provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldHaveSingleItem();
 
         cap.MaxLeasedPerTenant.ShouldBe(2);
         cap.HandlerKeys.ShouldBe([JobHandlerKeys.Workflow, JobHandlerKeys.WorkflowRun], ignoreOrder: true);
@@ -50,7 +50,7 @@ public sealed class WorkflowTenantLimitOptionsTests
 
         provider.GetRequiredService<IStartupValidator>().Validate();
 
-        provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldNotBeNull().MaxLeasedPerTenant.ShouldBe(6);
+        provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldHaveSingleItem().MaxLeasedPerTenant.ShouldBe(6);
     }
 
     [Theory]
@@ -78,18 +78,35 @@ public sealed class WorkflowTenantLimitOptionsTests
     }
 
     [Fact]
-    public void The_engines_ceiling_and_the_scheduling_ceiling_together_stop_the_worker_and_name_both_settings()
+    public void The_engines_ceiling_and_a_scheduling_ceiling_over_other_keys_are_joined_into_one_list()
     {
-        // One lease request carries one ceiling; the engine's source stays the only registered one, so the scheduling
-        // setting is checked where the worker's bindings are built.
+        // A host that wants both a workflow ceiling and a ceiling over its own handler keys gets both: the engine's
+        // keys and the scheduling entry's keys do not overlap, and a job belongs to at most one of them.
         using var provider = Build(
             SchedulingCeiling,
             ("Tracon:Workflows:MaxConcurrentRunsPerTenant", "2"));
 
+        var caps = provider.GetRequiredService<JobTenantBindings>().CapSource.ShouldNotBeNull().Current;
+
+        caps.Count.ShouldBe(2);
+        caps[0].HandlerKeys.ShouldBe([JobHandlerKeys.Workflow, JobHandlerKeys.WorkflowRun], ignoreOrder: true);
+        caps[0].MaxLeasedPerTenant.ShouldBe(2);
+        caps[1].HandlerKeys.ShouldBe([JobHandlerKeys.AgentBatch]);
+        caps[1].MaxLeasedPerTenant.ShouldBe(3);
+    }
+
+    [Fact]
+    public void A_scheduling_ceiling_over_a_key_of_the_engines_ceiling_stops_the_worker_and_names_both_settings()
+    {
+        using var provider = Build(
+            static options => options.TenantCaps.Add(new JobTenantCap { HandlerKeys = [JobHandlerKeys.WorkflowRun], MaxLeasedPerTenant = 3 }),
+            ("Tracon:Workflows:MaxConcurrentRunsPerTenant", "2"));
+
         var message = Should.Throw<InvalidOperationException>(() => provider.GetRequiredService<JobTenantBindings>()).Message;
 
-        message.ShouldContain("Tracon:Scheduling:MaxLeasedPerTenant");
+        message.ShouldContain("Tracon:Scheduling:TenantCaps:0");
         message.ShouldContain("Tracon:Workflows:MaxConcurrentRunsPerTenant");
+        message.ShouldContain(JobHandlerKeys.WorkflowRun);
     }
 
     [Fact]
@@ -97,7 +114,7 @@ public sealed class WorkflowTenantLimitOptionsTests
     {
         using var provider = Build(SchedulingCeiling);
 
-        var cap = provider.GetRequiredService<JobTenantBindings>().CapSource.ShouldNotBeNull().Current.ShouldNotBeNull();
+        var cap = provider.GetRequiredService<JobTenantBindings>().CapSource.ShouldNotBeNull().Current.ShouldHaveSingleItem();
 
         cap.HandlerKeys.ShouldBe([JobHandlerKeys.AgentBatch]);
         cap.MaxLeasedPerTenant.ShouldBe(3);
@@ -110,14 +127,11 @@ public sealed class WorkflowTenantLimitOptionsTests
             ("Tracon:Workflows:Enabled", "false"),
             ("Tracon:Workflows:MaxConcurrentRunsPerTenant", "2"));
 
-        provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldBeNull();
+        provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldBeEmpty();
     }
 
     private static void SchedulingCeiling(TraconSchedulingOptions options)
-    {
-        options.TenantCapHandlerKeys.Add(JobHandlerKeys.AgentBatch);
-        options.MaxLeasedPerTenant = 3;
-    }
+        => options.TenantCaps.Add(new JobTenantCap { HandlerKeys = [JobHandlerKeys.AgentBatch], MaxLeasedPerTenant = 3 });
 
     private static ServiceProvider Build(params (string Key, string Value)[] settings)
         => Build(configureScheduling: null, settings);
