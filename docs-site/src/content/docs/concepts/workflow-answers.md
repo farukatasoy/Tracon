@@ -196,6 +196,30 @@ first, as above, so your handler sees the run that waits (see
 (`TraconWorkflowQueueException`) comes before the audit entry, so a refused answer leaves
 nothing behind.
 
+### Which labels and user the answer's run gets
+
+The run an answer starts (and the run `EnqueueResumeAsync` starts) is a root run of its own:
+its `parentRunId` is `null`, and it is linked to the run it continues, not nested under it.
+
+| Field | The caller's attribution (`IRunAttributionContext`) has it | It does not |
+|---|---|---|
+| `labels` | the caller's labels | the labels of the run that waits |
+| `userId` | the caller's user | empty: the user is never taken from the run that waits |
+
+The two label sets are not merged. A host that maps runs to its own record by label finds the
+answer's run under the same record when it names no labels of its own; the user is the person
+who answered, so a background service that answers leaves it empty.
+
+### The run that waits keeps waiting
+
+An answer never rewrites the run that asked, in either response mode. That run stays
+`AwaitingInput` until a request's time limit closes it or until it is cancelled; a workflow with no
+time limit keeps it waiting. To follow
+the work, read the run the call returned, or the newest run under the chain's label
+(`IRunStore.ListLatestByLabelAsync`, see [the newest run of each label
+value](/concepts/runs/#the-newest-run-of-each-label-value)); the request itself says whether it
+was answered.
+
 ## Read next
 
 - [Workflows](/concepts/workflows/#asking-a-human) — how a workflow asks and how an answer resumes it.

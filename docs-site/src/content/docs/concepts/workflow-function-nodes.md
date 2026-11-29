@@ -74,6 +74,16 @@ fails before its first node runs. Declare `List<ChatMessage>` or `IEnumerable<Ch
 instead. A graph you build in code (`AddWorkflow`) gets the same token on its start
 executor; give that executor a `List<ChatMessage>` handler, not an `object` one.
 
+:::caution[An executor you write declares what it yields]
+An `Executor<T>` you write for a graph built in code must declare every output type it passes to
+`YieldOutputAsync`: in its protocol (`ConfigureProtocol`), or as the return type of its handler.
+Microsoft Agent Framework refuses an undeclared output with a plain `InvalidOperationException`.
+Tracon does not copy the message of an exception it does not own into the run's record (it can carry
+a caller's data), so the run fails with the exception's type and a `ref:` identifier; the full
+message is in the application log under that identifier. A function node registered with
+`AddWorkflowFunction` declares its output type for you.
+:::
+
 The console builds such a chain too: **Workflows → New workflow**, then *Add an agent*
 and *Add a function*, which picks from the functions registered in code. The arrows
 reorder the steps and ✕ removes one. The function picker appears only for `Sequential`,
