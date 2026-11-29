@@ -37,7 +37,8 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// A call the pre-check refused is not decided a second time: the refusal the pre-check held for the call
-/// (<see cref="ToolGateRefusals"/>) is the answer, so the handler is asked once for it.
+/// (<see cref="ToolGateRefusals"/>) is the answer, so the handler is asked once for it. A call the validator rejected is
+/// different: the handler allowed it, so this layer asks the handler again on the call's way to the validation layer.
 /// </para>
 /// </remarks>
 internal sealed class AuthorizingAIFunction : DelegatingAIFunction

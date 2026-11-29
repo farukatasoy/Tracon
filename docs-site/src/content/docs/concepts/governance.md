@@ -515,8 +515,10 @@ runs may call, as data an administrator changes without a deployment, checked in
 
 Both checks, and the argument validator, run **before an approval request is opened**. A call
 that a tenant's policy or your handler refuses never reaches a person: the approver is not asked
-to approve something that cannot run, and the approval trail never says "approved" for it.
-After a request is approved the checks run again before the body. [A tool that waits for
+to approve something that cannot run, and neither the approval inbox nor the audit log says
+"approved" for it. (The session's message history does keep the framework's own "auto-approved"
+entry for such a call; [the tools page](/concepts/tools/#a-tool-that-waits-for-approval-is-checked-before-anyone-is-asked)
+says what that means.) After a request is approved the checks run again before the body. [A tool that waits for
 approval is checked before anyone is
 asked](/concepts/tools/#a-tool-that-waits-for-approval-is-checked-before-anyone-is-asked) has the
 detail, including what it means for a handler that writes an audit row.

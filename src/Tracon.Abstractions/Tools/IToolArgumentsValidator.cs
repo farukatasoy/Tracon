@@ -32,7 +32,8 @@ namespace Tracon;
 /// that a call whose arguments are rejected asks no one to approve it (the model reads the reason as the tool's
 /// result and the run goes on), and asked <strong>again</strong> after the approval, right before the body. A call
 /// that is approved therefore reaches the validator twice: the decision should depend on the arguments only, not
-/// on how often it was asked. A call this validator rejected before the request is not validated a second time.
+/// on how often it was asked. A call this validator rejected before the request is not validated a second time, and
+/// reaches the authorization handler twice (the handler allowed it before the request and is asked again in the chain).
 /// </para>
 /// <para>
 /// <strong>Tenant mode:</strong> <see cref="ValidateAsync"/> carries no

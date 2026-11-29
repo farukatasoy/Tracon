@@ -141,15 +141,21 @@ the body does not run for a call that is refused then. Two things follow for you
 - **A handler and a validator see an approved call twice**, once before the request and once
   before the body. Make the decision idempotent: a handler that writes an audit row on every call
   writes two rows for a call that was approved.
-- **A refusal is final for its call.** When the check before the request refuses a call, the
-  chain does not ask your handler again for that call, whatever it would answer a moment later.
-  A refused call is asked once.
+- **A refusal is final for its call, and only the gate that refused is spared the second
+  question.** A call your handler (or the tenant policy) refused is asked once, and your
+  validator is not asked about it at all. A call your validator rejected reaches your handler
+  **twice**, because the handler allowed it before the request and the chain asks it again on
+  the way to the validator; the validator is asked once, and the chain does not ask it again for
+  that call, whatever it would answer a moment later.
 
 A call that is refused still goes through the approval step on the server, because the
 framework's approval agent has one way to let a tool call go on without a person: it approves.
 The tool chain then refuses the call with its own text, so the run record shows a denied call
-(or a rejected one) and never an approval. The session's message history carries the
-framework's own "auto-approved" entry for such a call, next to the refusal the model read.
+(or a rejected one) and never an approval; the approval inbox and the audit log never say
+"approved" for it. The session's message history does carry the framework's own
+"auto-approved" entry for such a call, next to the refusal the model read, and a screen that
+draws its approval cards from that history (the console's transcript does) draws that card as
+approved.
 
 `[TraconTool]` also carries an effect class and a per-tool timeout:
 

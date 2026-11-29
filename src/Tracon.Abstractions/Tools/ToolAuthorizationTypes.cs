@@ -16,7 +16,8 @@ namespace Tracon;
 /// <para>
 /// <strong>An approved call reaches the handler twice.</strong> It is asked once before the approval request is
 /// opened, and once more after the approval, right before the tool's body, because a permission can be taken away
-/// while a request waits. A call the handler denied before the request is not asked about a second time. The decision
+/// while a request waits. A call the handler (or the tenant's tool policy) denied before the request is not asked about a
+/// second time; a call the argument validator rejected is, because the handler allowed it first. The decision
 /// should therefore be idempotent: a handler that writes an audit row on every call writes two rows for a call that was
 /// approved, and a handler that counts calls against a limit counts it twice.
 /// </para>

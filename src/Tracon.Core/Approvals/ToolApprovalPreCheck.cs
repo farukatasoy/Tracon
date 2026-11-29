@@ -29,7 +29,8 @@ namespace Tracon;
 /// the answer changed, the body would run with no person having approved it. The refusal is therefore held in the session
 /// (<see cref="ToolGateRefusals"/>) and the layer of the chain that made it reads it back and does not ask again. A call
 /// that passes is asked again by the chain after the approval, because a permission can be taken away while a request
-/// waits. A handler therefore sees an approved call twice and a refused call once.
+/// waits. A handler therefore sees an approved call twice, a call it refused once, and a call the validator rejected twice
+/// (it allowed the call before the request, and the chain asks it again on the way to the validation layer).
 /// </para>
 /// <para>
 /// <strong>What it asks.</strong> The layers of the tool named by the call, found through the tool's own chain
