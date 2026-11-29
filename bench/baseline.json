@@ -25,6 +25,18 @@
       "allocatedBytes": 50008,
       "meanNanoseconds": 438403.6257672991
     },
+    "Tracon.Benchmarks.JobLeaseBenchmarks.LeaseWithNoCeiling": {
+      "allocatedBytes": 10816,
+      "meanNanoseconds": 615475.3612304687
+    },
+    "Tracon.Benchmarks.JobLeaseBenchmarks.LeaseWithOneCeiling": {
+      "allocatedBytes": 13688,
+      "meanNanoseconds": 1918822.696434508
+    },
+    "Tracon.Benchmarks.JobLeaseBenchmarks.LeaseWithTwoCeilings": {
+      "allocatedBytes": 14120,
+      "meanNanoseconds": 2191404.4827008927
+    },
     "Tracon.Benchmarks.RunEventWriterBenchmarks.AppendEvent": {
       "allocatedBytes": 112,
       "meanNanoseconds": 468.4953605333964

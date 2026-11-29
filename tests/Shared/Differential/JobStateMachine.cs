@@ -67,7 +67,7 @@ internal enum TimeFlavor
     OtherOffset,
 }
 
-/// <summary>The tenant ceiling of a lease request.</summary>
+/// <summary>One tenant ceiling of a lease request.</summary>
 /// <param name="Handlers">The handler keys it counts (indexes).</param>
 /// <param name="Max">The number of live leases a tenant may hold on them.</param>
 internal sealed record CapSpec(int[] Handlers, int Max);
@@ -76,8 +76,8 @@ internal sealed record CapSpec(int[] Handlers, int Max);
 /// <param name="Owner">The worker.</param>
 /// <param name="DurationMs">The lease duration in milliseconds.</param>
 /// <param name="Lanes">The lanes the worker serves; <see langword="null"/> or empty applies no filter.</param>
-/// <param name="Cap">The tenant ceiling, or <see langword="null"/>.</param>
-internal sealed record LeaseJobStep(int Owner, long DurationMs, string[]? Lanes, CapSpec? Cap) : JobStep;
+/// <param name="Caps">The tenant ceilings (key sets that do not overlap), or <see langword="null"/> for none.</param>
+internal sealed record LeaseJobStep(int Owner, long DurationMs, string[]? Lanes, CapSpec[]? Caps) : JobStep;
 
 /// <summary>A step that names a lease.</summary>
 internal abstract record LeaseHolderStep(int Slot, LeaseHint Hint, int Owner, int Attempt) : JobStep;
@@ -145,6 +145,14 @@ internal sealed class JobStateMachine : StateMachine<JobPlan, JobStep>
     internal const int SlotCount = 6;
 
     internal static readonly string[] Handlers = ["tracon.agent-batch", "tracon.workflow", "tracon.workflow-run", "tracon.webhook-delivery", "contoso.report"];
+
+    /// <summary>Turns the group each handler was given (-1: none) into the ceilings of the groups that have a handler.</summary>
+    private static CapSpec[] Partition(int[] assignment, int[] maxes)
+        => Enumerable.Range(0, maxes.Length)
+            .Select(group => (Group: group, Handlers: Enumerable.Range(0, assignment.Length).Where(handler => assignment[handler] == group).ToArray()))
+            .Where(static pair => pair.Handlers.Length > 0)
+            .Select(pair => new CapSpec(pair.Handlers, maxes[pair.Group]))
+            .ToArray();
 
     internal static readonly string[] ValidLanes = ["default", "media", "a.b-c_1"];
 
@@ -228,7 +236,7 @@ internal sealed class JobStateMachine : StateMachine<JobPlan, JobStep>
     public override string Describe(JobStep step) => step switch
     {
         EnqueueJobStep s => $"Enqueue slot={s.Slot} tenant={s.Tenant} handler={s.Handler} lane={BoundaryValues.Show(s.Lane)} due={s.ScheduledSeconds}s/{s.ScheduledFlavor} created={s.CreatedSeconds}s/{s.CreatedFlavor} maxDuration={s.MaxDurationMs?.ToString(CultureInfo.InvariantCulture) ?? "-"}ms maxAttempts={s.MaxAttempts?.ToString(CultureInfo.InvariantCulture) ?? "-"} payload={s.Payload} items=[{string.Join(",", s.Inputs)}]",
-        LeaseJobStep s => $"Lease owner={s.Owner} for={s.DurationMs}ms lanes={(s.Lanes is null ? "null" : "[" + string.Join(",", s.Lanes.Select(BoundaryValues.Show)) + "]")} cap={(s.Cap is null ? "-" : $"{s.Cap.Max} on [{string.Join(",", s.Cap.Handlers)}]")}",
+        LeaseJobStep s => $"Lease owner={s.Owner} for={s.DurationMs}ms lanes={(s.Lanes is null ? "null" : "[" + string.Join(",", s.Lanes.Select(BoundaryValues.Show)) + "]")} caps={(s.Caps is null ? "-" : string.Join(" ", s.Caps.Select(static cap => $"{cap.Max} on [{string.Join(",", cap.Handlers)}]")))}",
         RenewJobStep s => $"Renew slot={s.Slot} lease={s.Hint}(owner={s.Owner} attempt={s.Attempt}) for={s.DurationMs}ms",
         MarkRunningJobStep s => $"MarkRunning slot={s.Slot} lease={s.Hint}(owner={s.Owner} attempt={s.Attempt})",
         CompleteJobStep s => $"Complete slot={s.Slot} lease={s.Hint}(owner={s.Owner} attempt={s.Attempt}) status={s.Status} at={s.CompletedSeconds}s error={s.Error?.ToString(CultureInfo.InvariantCulture) ?? "-"}",
@@ -280,11 +288,16 @@ internal sealed class JobStateMachine : StateMachine<JobPlan, JobStep>
             (1, Gen.Const((string[]?)[])),
             (4, Gen.OneOf(ValidLanes).Array[1, 2].Select(static lanes => (string[]?)lanes)),
             (1, Gen.Const((string[]?)["unused"])));
+        // A request carries a list of ceilings whose key sets do not overlap: a handler is given to at most one of three
+        // groups (or to none), and each group that has a handler becomes a ceiling of its own size. The refused shapes
+        // are an empty key set, no room for a job, and two ceilings that name the same key.
         var cap = Gen.Frequency(
-            (6, Gen.Const((CapSpec?)null)),
-            (3, Gen.Int[0, Handlers.Length - 1].Array[1, 3].SelectMany(handlers => Gen.Int[1, 3].Select(max => (CapSpec?)new CapSpec(handlers, max)))),
-            (1, Gen.Int[0, 0].Select(static _ => (CapSpec?)new CapSpec([], 1))),
-            (1, Gen.Int[0, 2].Select(static handler => (CapSpec?)new CapSpec([handler], 0))));
+            (5, Gen.Const((CapSpec[]?)null)),
+            (3, Gen.Int[0, Handlers.Length - 1].Array[1, 3].SelectMany(handlers => Gen.Int[1, 3].Select(max => (CapSpec[]?)[new CapSpec(handlers, max)]))),
+            (5, Gen.Int[-1, 2].Array[Handlers.Length].SelectMany(assignment => Gen.Int[1, 3].Array[3].Select(maxes => (CapSpec[]?)Partition(assignment, maxes)))),
+            (1, Gen.Int[0, 0].Select(static _ => (CapSpec[]?)[new CapSpec([], 1)])),
+            (1, Gen.Int[0, 2].Select(static handler => (CapSpec[]?)[new CapSpec([handler], 0)])),
+            (1, Gen.Int[0, Handlers.Length - 2].Select(static handler => (CapSpec[]?)[new CapSpec([handler], 1), new CapSpec([handler, handler + 1], 2)])));
         // A duration of zero is not a short lease: the range starts at one millisecond, so the step is a refused input and
         // every store has to say so in the same words.
         var duration = Gen.Frequency(
@@ -591,7 +604,7 @@ internal sealed class JobModel(JobUniverse universe, ProviderTraits traits) : IS
         return Observation.Of("enqueued " + Render(job));
     }
 
-    private string Handler(int handler) => JobStateMachine.Handlers[handler];
+    private static string Handler(int handler) => JobStateMachine.Handlers[handler];
 
     /// <summary>
     /// The range a store accepts comes before anything else: a duration under one millisecond is refused whether or
@@ -617,32 +630,49 @@ internal sealed class JobModel(JobUniverse universe, ProviderTraits traits) : IS
     {
         RequireLeaseRange(s.DurationMs);
 
-        if (s.Cap is { } capCheck && (capCheck.Handlers.Length == 0 || capCheck.Max < 1))
+        // The ceilings a job can be held to, by handler key: a key belongs to at most one ceiling.
+        var groupOfKey = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        for (var group = 0; s.Caps is { } caps && group < caps.Length; group++)
         {
-            throw new ArgumentException("a tenant cap names a handler key and a room", nameof(s));
+            if (caps[group].Handlers.Length == 0 || caps[group].Max < 1)
+            {
+                throw new ArgumentException("a tenant cap names a handler key and a room", nameof(s));
+            }
+
+            foreach (var handler in caps[group].Handlers)
+            {
+                if (groupOfKey.TryGetValue(Handler(handler), out var owner) && owner != group)
+                {
+                    throw new ArgumentException("a handler key belongs to one tenant cap", nameof(s));
+                }
+
+                groupOfKey[Handler(handler)] = group;
+            }
         }
 
         var now = Stamp(_now);
-        HashSet<string>? tenantsAtCap = null;
+        HashSet<(string Tenant, int Group)>? tenantsAtCap = null;
 
-        if (s.Cap is { } cap)
+        if (groupOfKey.Count > 0)
         {
-            var keys = cap.Handlers.Select(Handler).ToHashSet(StringComparer.Ordinal);
-            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var counts = new Dictionary<(string Tenant, int Group), int>();
 
             foreach (var held in _jobs.Where(static job => job is not null).Select(static job => job!))
             {
                 // A live lease counts: one that has not run out (a lease that ends at this very instant is still live).
-                if (held.Status is JobStatus.Leased or JobStatus.Running && held.LeaseUntil is { } until && until >= now && keys.Contains(held.Handler))
+                // Each ceiling counts by itself: a lease is counted for the ceiling its key belongs to and no other.
+                if (held.Status is JobStatus.Leased or JobStatus.Running && held.LeaseUntil is { } until && until >= now
+                    && groupOfKey.TryGetValue(held.Handler, out var heldGroup))
                 {
-                    counts[held.Tenant] = counts.GetValueOrDefault(held.Tenant) + 1;
+                    var key = (held.Tenant, heldGroup);
+                    counts[key] = counts.GetValueOrDefault(key) + 1;
                 }
             }
 
-            tenantsAtCap = counts.Where(pair => pair.Value >= cap.Max).Select(static pair => pair.Key).ToHashSet(StringComparer.Ordinal);
+            tenantsAtCap = counts.Where(pair => pair.Value >= s.Caps![pair.Key.Group].Max).Select(static pair => pair.Key).ToHashSet();
         }
 
-        var capKeys = s.Cap?.Handlers.Select(Handler).ToHashSet(StringComparer.Ordinal);
         Job? best = null;
 
         for (var slot = 0; slot < _jobs.Length; slot++)
@@ -668,7 +698,7 @@ internal sealed class JobModel(JobUniverse universe, ProviderTraits traits) : IS
                 continue;
             }
 
-            if (capKeys is not null && capKeys.Contains(job.Handler) && tenantsAtCap!.Contains(job.Tenant))
+            if (tenantsAtCap is not null && groupOfKey.TryGetValue(job.Handler, out var jobGroup) && tenantsAtCap.Contains((job.Tenant, jobGroup)))
             {
                 continue;
             }
@@ -950,9 +980,9 @@ internal sealed class JobDriver : IStepDriver<JobStep>, IAsyncDisposable
                     Owner = _universe.Owners[s.Owner],
                     LeaseDuration = TimeSpan.FromMilliseconds(s.DurationMs),
                     Lanes = s.Lanes,
-                    TenantCap = s.Cap is { } cap
-                        ? new JobTenantCap { HandlerKeys = [.. cap.Handlers.Select(index => _scope.Wrap(JobStateMachine.Handlers[index]))], MaxLeasedPerTenant = cap.Max }
-                        : null,
+                    TenantCaps = s.Caps?
+                        .Select(cap => new JobTenantCap { HandlerKeys = [.. cap.Handlers.Select(index => _scope.Wrap(JobStateMachine.Handlers[index]))], MaxLeasedPerTenant = cap.Max })
+                        .ToArray(),
                 });
 
                 return Observation.Of(leased is null ? "null" : "leased " + Render(leased));

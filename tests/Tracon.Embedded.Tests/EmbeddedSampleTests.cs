@@ -234,7 +234,7 @@ public sealed class EmbeddedSampleTests
         dropped.ShouldBeGreaterThan(0);
 
         var runStore = host.Services.GetRequiredService<IRunStore>();
-        var runs = await runStore.QueryRunsAsync(new RunQuery { TenantId = "acme", Status = RunStatus.Completed });
+        var runs = await runStore.QueryRunsAsync(new RunQuery { TenantId = "acme", Statuses = [RunStatus.Completed] });
 
         runs.ShouldNotBeEmpty();
         runs.ShouldAllBe(static run =>
@@ -246,7 +246,7 @@ public sealed class EmbeddedSampleTests
         var runStore = host.Services.GetRequiredService<IRunStore>();
 
         var runs = await WaitUntil.ValueAsync(
-            () => runStore.QueryRunsAsync(new RunQuery { TenantId = tenantId, Status = RunStatus.Completed }).AsTask(),
+            () => runStore.QueryRunsAsync(new RunQuery { TenantId = tenantId, Statuses = [RunStatus.Completed] }).AsTask(),
             static runs => runs.Count > 0,
             $"a completed run for tenant '{tenantId}'");
 

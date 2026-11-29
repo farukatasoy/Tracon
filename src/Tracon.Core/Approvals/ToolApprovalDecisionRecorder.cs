@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Tracon;
@@ -9,7 +8,7 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// Two surfaces carry a decision to a tool call that waits for approval: the next run's request body
-/// (<see cref="ToolApprovalResolver"/>) and the answer to a workflow's pending request
+/// (<c>ToolApprovalResolver</c>) and the answer to a workflow's pending request
 /// (<c>POST /api/workflows/runs/{runId}/respond</c>). Both write the SAME audit row and the
 /// SAME rule, so the two writes live here once; a decision does not mean something different because of the
 /// way it arrived.
@@ -76,9 +75,26 @@ internal static class ToolApprovalDecisionRecorder
             action: AuditAction,
             entity: $"tool:{toolName}",
             before: null,
-            after: surface is null
-                ? JsonSerializer.Serialize(new { approved, reason })
-                : JsonSerializer.Serialize(new { approved, reason, surface }),
+            // Written by hand: the library is AOT-checked, and the row has always been exactly these members in this order
+            // (`approved`, `reason`, and `surface` only for a surface that names itself).
+            after: AuditPayload.Write(writer =>
+            {
+                writer.WriteBoolean("approved", approved);
+
+                if (reason is null)
+                {
+                    writer.WriteNull("reason");
+                }
+                else
+                {
+                    writer.WriteString("reason", reason);
+                }
+
+                if (surface is not null)
+                {
+                    writer.WriteString("surface", surface);
+                }
+            }),
             refusal: $"The approval decision for tool '{toolName}' was not applied",
             timeProvider: timeProvider,
             cancellationToken);

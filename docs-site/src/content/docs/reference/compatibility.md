@@ -143,6 +143,7 @@ On SQL Server the names of definitions (agents, workflows, skills, schedules and
 every store, and a request that spells a name differently from the definition answers `404`. A query of your own that joins one of these
 columns to a column of another collation fails with "Cannot resolve the collation conflict"; write `COLLATE Latin1_General_BIN2` on your side.
 SQL Server ignores trailing spaces in any collation, so `Support` and `Support ` are one name there.
+Label keys and values are the exception: the run list and `ListLatestByLabelAsync` compare them as exact text on every store, so `Payments`, `payments` and `payments ` are three values.
 
 On SQL Server the list of runs (`GET /api/runs`, `IRunStore.QueryRunsAsync`) reads at `READ COMMITTED` and holds no
 snapshot. When a queued run starts, its row moves to the front of the list, and a list that is being read in that same

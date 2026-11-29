@@ -156,6 +156,7 @@ tracon.UseMcp(
 | `MaxConcurrentRuns` | `4` |
 | `MaxConcurrentRunsPerTenant` | `null`; no per-tenant limit. When set, from `1` to `MaxConcurrentRuns` |
 | `RunTimeout` | 10 minutes |
+| `LaneByWorkflow` | empty; maps a workflow's name to the lane its queued jobs are written to, written `LaneByWorkflow:render-episode=media-generation`. A lane name that is not valid fails at startup |
 | `MaxRunTimeout` | `null`; a definition's `runTimeout` may then only shorten `RunTimeout` |
 | `MaxSuperSteps` | `100`; a sequential chain that needs more super-steps than this is refused when it is saved |
 | `MaxNodeSettingsLength` | `16384` bytes |
@@ -168,6 +169,11 @@ tracon.UseMcp(
 `MaxConcurrentRunsPerTenant` limits how many runs one tenant has going at the same time,
 in each process and, for queued workflow jobs, in the job queue (a soft count across
 processes). See [How many runs go at once](/guides/background-work/#limit-workflow-runs-per-tenant).
+
+`LaneByWorkflow` sends the queued jobs of a workflow to a lane of its own, so a heavy workflow does not
+queue a light one behind it. It covers a workflow defined in code and a saved one the same way, and the
+lane the host's own call names wins over it. See
+[Give a workflow its own lane](/guides/background-work/#give-a-workflow-its-own-lane).
 
 The section does not register the execution engine. Call `UseWorkflows()`; that call
 binds this section and then applies its optional code override. A change to the section needs a

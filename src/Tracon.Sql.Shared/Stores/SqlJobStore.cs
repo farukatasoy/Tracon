@@ -133,29 +133,22 @@ internal sealed class SqlJobStore : IJobStore
 
         var owner = request.Owner;
 
-        var cap = request.TenantCap;
+        var ceilings = JobTenantCapRules.Flatten(request.TenantCaps, nameof(request));
 
-        if (cap is not null && (cap.HandlerKeys is not { Count: > 0 } || cap.MaxLeasedPerTenant < 1))
-        {
-            throw new ArgumentException(
-                "A tenant cap names at least one handler key and allows at least one leased job per tenant.",
-                nameof(request));
-        }
-
-        // Without a cap the statement is the one that has always run; the capped statement is a
+        // Without a ceiling the statement is the one that has always run; the statement with ceilings is a
         // separate text, so the common path pays nothing for the count.
 
         return await _context.ExecuteStatementAsync(
-            cap is null ? _sql.LeaseJob : _sql.LeaseJobWithTenantCap,
+            ceilings.Count == 0 ? _sql.LeaseJob : _sql.LeaseJobWithTenantCaps,
             command =>
             {
                 DbHelpers.Add(command, "owner", owner);
                 Dialect.AddLeaseWindow(command, _timeProvider, request.LeaseDuration);
                 Dialect.AddTextArray(command, "lanes", request.Lanes is { Count: > 0 } ? request.Lanes : null);
-                if (cap is not null)
+
+                if (ceilings.Count > 0)
                 {
-                    Dialect.AddTextArray(command, "cap_keys", cap.HandlerKeys);
-                    DbHelpers.Add(command, "cap_max", cap.MaxLeasedPerTenant);
+                    Dialect.AddTenantCaps(command, ceilings);
                 }
             },
             (command, token) => DbHelpers.ReadSingleAsync(command, ReadJob, token),

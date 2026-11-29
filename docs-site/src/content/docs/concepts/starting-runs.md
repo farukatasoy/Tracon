@@ -98,8 +98,11 @@ Both are filters on the run list and breakdowns in the summary:
 ```bash
 curl "http://localhost:5081/tracon/api/runs?userId=user-42"
 curl "http://localhost:5081/tracon/api/runs?label=team:payments"
+curl "http://localhost:5081/tracon/api/runs?label=team:payments&label=team:billing&status=Failed&status=Running"
 curl "http://localhost:5081/tracon/api/stats" | jq '.byUser, .byLabel'
 ```
+
+Repeat `label` and `status` to ask for several values; [Find runs](/concepts/runs/#find-runs) has the rules.
 
 `byLabel` rows do **not** sum to `totalRuns`: a run carrying three labels appears
 in three of them. A label set is not a partition of the runs.
@@ -224,6 +227,14 @@ and respond endpoints, take `Prefer: respond-async` and answer `202 Accepted`. O
 those three endpoints `Idempotency-Key` is accepted only together with the
 preference, because their synchronous answer is a stream. See
 [Queue a run instead of streaming it](/concepts/workflows/#queue-a-run-instead-of-streaming-it).
+
+Your own code queues the same run with no HTTP request: `IWorkflowRunQueue` writes the row and
+the job the endpoint writes, with the domain labels and the user of the record the run is made for
+(`WorkflowEnqueueRunRequest.Labels`), an optional check that the session has no open run, and a run
+id you choose to make the call idempotent. See
+[Queue a run from your own code](/concepts/workflows/#queue-a-run-from-your-own-code). A workflow run
+you stream in process takes `WorkflowRunRequest.Labels` the same way: the labels you name win over
+the ambient ones.
 
 :::caution[A closed run is never rewritten]
 A run that ended `AwaitingApproval` stays that way forever. Deciding the approval

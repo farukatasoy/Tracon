@@ -355,7 +355,7 @@ internal sealed class JobWorkerBackgroundService(
                             Owner = _ownerId,
                             LeaseDuration = options.LeaseDuration,
                             Lanes = lanes,
-                            TenantCap = tenancy?.CapSource?.Current,
+                            TenantCaps = tenancy?.CapSource?.Current,
                         },
                         ct),
                     CallBudgetOf(options.LeaseDuration),
@@ -2135,7 +2135,7 @@ internal sealed class JobWorkerBackgroundService(
             TenantId = schedule.TenantId,
             ScheduleId = schedule.Id,
             HandlerKey = schedule.HandlerKey,
-            Lane = schedule.Lane,
+            Lane = LaneOf(schedule),
             TargetName = schedule.TargetName,
             Status = JobStatus.Pending,
             Payload = schedule.Payload,
@@ -2147,6 +2147,28 @@ internal sealed class JobWorkerBackgroundService(
         var items = JobPayload.Read(schedule.HandlerKey, schedule.Payload).Items;
 
         _ = await CallWithinAsync(job: null, "schedule enqueue", ct => jobStore.EnqueueAsync(queued, items, ct), budget, stoppingToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The lane a schedule's job is queued under (<see cref="ScheduledJobLane"/>): the schedule's own when it names one, and for
+    /// a workflow schedule left in the default lane, the lane the host mapped the workflow to.
+    /// </summary>
+    /// <param name="schedule">The schedule that fired.</param>
+    /// <returns>The lane to write on the job.</returns>
+    /// <remarks>
+    /// The map is reached through the container: the worker's constructor does not take it. The scope is built only for a
+    /// schedule the map can change.
+    /// </remarks>
+    private string LaneOf(JobSchedule schedule)
+    {
+        if (!ScheduledJobLane.UsesWorkflowMap(schedule))
+        {
+            return schedule.Lane;
+        }
+
+        using var scope = scopeFactory.CreateScope();
+
+        return ScheduledJobLane.Of(schedule, scope.ServiceProvider.GetService<IWorkflowLaneSource>());
     }
 
     private LeaseRenewal StartLeaseRenewal(

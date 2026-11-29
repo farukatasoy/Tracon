@@ -51,10 +51,6 @@ public sealed class TraconSchedulingOptionsBindingTests
             ["Tracon:Scheduling:RetryDelay"] = "00:00:02",
             ["Tracon:Scheduling:MaxRetryDelay"] = "00:01:00",
             ["Tracon:Scheduling:MaxItemsPerJob"] = "250",
-
-            // A ceiling comes with the keys it covers, or startup refuses it; a built-in key is always registered.
-            ["Tracon:Scheduling:MaxLeasedPerTenant"] = "4",
-            ["Tracon:Scheduling:TenantCapHandlerKeys:0"] = JobHandlerKeys.AgentBatch,
         };
 
         var options = Bind(values);
@@ -68,14 +64,34 @@ public sealed class TraconSchedulingOptionsBindingTests
         options.RetryDelay.ShouldBe(TimeSpan.FromSeconds(2));
         options.MaxRetryDelay.ShouldBe(TimeSpan.FromMinutes(1));
         options.MaxItemsPerJob.ShouldBe(250);
-        options.MaxLeasedPerTenant.ShouldBe(4);
-        options.TenantCapHandlerKeys.ShouldBe([JobHandlerKeys.AgentBatch]);
 
         // The other collections are bound and asserted in The_lane_collections_are_bound, and the duration limits in the
         // test that names MaxDurationByHandlerKey.
         OptionsKeyCoverage.ShouldCoverEveryMember(
             values, "Tracon:Scheduling", options,
-            "Lanes", "MaxConcurrentJobsPerLane", "LaneByHandlerKey", "HttpSchedulableHandlerKeys", "MaxDurationByHandlerKey");
+            "Lanes", "MaxConcurrentJobsPerLane", "LaneByHandlerKey", "HttpSchedulableHandlerKeys", "MaxDurationByHandlerKey", "TenantCaps");
+    }
+
+    [Fact]
+    public void The_tenant_caps_are_bound_one_entry_for_each_ceiling()
+    {
+        // An entry names the keys it covers and its number, or startup refuses it; a built-in key is always registered.
+        var values = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["Tracon:Scheduling:TenantCaps:0:HandlerKeys:0"] = JobHandlerKeys.AgentBatch,
+            ["Tracon:Scheduling:TenantCaps:0:MaxLeasedPerTenant"] = "4",
+            ["Tracon:Scheduling:TenantCaps:1:HandlerKeys:0"] = JobHandlerKeys.Workflow,
+            ["Tracon:Scheduling:TenantCaps:1:HandlerKeys:1"] = JobHandlerKeys.WorkflowRun,
+            ["Tracon:Scheduling:TenantCaps:1:MaxLeasedPerTenant"] = "2",
+        };
+
+        var options = Bind(values);
+
+        options.TenantCaps.Count.ShouldBe(2);
+        options.TenantCaps[0].HandlerKeys.ShouldBe([JobHandlerKeys.AgentBatch]);
+        options.TenantCaps[0].MaxLeasedPerTenant.ShouldBe(4);
+        options.TenantCaps[1].HandlerKeys.ShouldBe([JobHandlerKeys.Workflow, JobHandlerKeys.WorkflowRun]);
+        options.TenantCaps[1].MaxLeasedPerTenant.ShouldBe(2);
     }
 
     [Fact]

@@ -77,13 +77,17 @@ public interface IJobStore
     /// <param name="request">
     /// The lease request: the worker, the lease duration, the lanes
     /// (<see cref="JobLeaseRequest.Lanes"/>, <see langword="null"/> or empty applies no
-    /// filter) and an optional per-tenant ceiling (<see cref="JobLeaseRequest.TenantCap"/>).
+    /// filter) and optional per-tenant ceilings (<see cref="JobLeaseRequest.TenantCaps"/>).
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The leased job; <see langword="null"/> if none exists.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <see cref="JobLeaseRequest.LeaseDuration"/> is outside one millisecond to <c>2147483647000</c> milliseconds (a little
     /// over 68 years). The call checks it before anything else and leases nothing, so no attempt is spent.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// A ceiling of <see cref="JobLeaseRequest.TenantCaps"/> names no handler key or allows fewer than one leased job per
+    /// tenant, or two ceilings name the same handler key. Nothing is leased.
     /// </exception>
     /// <remarks>
     /// <para>
@@ -94,10 +98,11 @@ public interface IJobStore
     /// are used by one process and read the clock they were given (<see cref="TimeProvider"/>).
     /// </para>
     /// <para>
-    /// With <see cref="JobLeaseRequest.TenantCap"/> set, a ready job whose handler key is in
-    /// the cap's keys is skipped while its tenant already holds the cap's number of live
-    /// leases on those keys; the oldest job that is still eligible is leased instead. A job
-    /// with an expired lease is not counted, and it can be leased again. With no cap the
+    /// With <see cref="JobLeaseRequest.TenantCaps"/> set, a ready job whose handler key is in
+    /// one ceiling's keys is skipped while its tenant already holds that ceiling's number of live
+    /// leases on those keys; the oldest job that is still eligible is leased instead. Each
+    /// ceiling is counted by itself, and a job whose key no ceiling names is never skipped. A job
+    /// with an expired lease is not counted, and it can be leased again. With no ceiling the
     /// oldest ready job is leased, whichever tenant owns it.
     /// </para>
     /// <para>

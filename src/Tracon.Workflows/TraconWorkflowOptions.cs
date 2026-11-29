@@ -96,6 +96,56 @@ public sealed class TraconWorkflowOptions
     /// </remarks>
     public int? MaxConcurrentRunsPerTenant { get; set; }
 
+    /// <summary>
+    /// Gets the lane the queued jobs of a workflow are written to, by the workflow's name. Empty — the default — leaves every
+    /// queued workflow job to <c>Tracon:Scheduling:LaneByHandlerKey</c>, and then to the default lane.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Every queued workflow run carries one handler key (<see cref="JobHandlerKeys.WorkflowRun"/>), so
+    /// <c>LaneByHandlerKey</c> can move all of them into one lane and no further. This map is how a host separates a heavy
+    /// workflow (media generation) from a light one (a session check): the heavy one takes a lane with a small budget
+    /// (<c>Tracon:Scheduling:MaxConcurrentJobsPerLane</c>), and the light one is not queued behind it. It covers a
+    /// workflow defined in code and one stored in the database the same way, because it is the host's decision about
+    /// capacity: a stored definition has no lane field of its own.
+    /// </para>
+    /// <para>
+    /// <strong>The map is by name, and the same for every tenant.</strong> A tenant that saves a definition under a mapped
+    /// name runs it in that lane, with that lane's budget. Map a name that tenants can save only when every workflow of that
+    /// name should be held to the lane's budget.
+    /// </para>
+    /// <para>
+    /// The lane of a queued job is decided in this order: the lane the host's call names
+    /// (<see cref="WorkflowEnqueueRunRequest.Lane"/>), this map, <c>LaneByHandlerKey</c> for the workflow-run key, then
+    /// <see cref="JobLanes.Default"/>. A resume or an answer, with no lane of its own, keeps the lane of the job of the run it
+    /// continues; a run that a restart cut off is continued by the same job, in the same lane. A workflow queued by an inbound
+    /// trigger or by a schedule (its cron firing and <c>POST /api/schedules/{name}/trigger</c> alike) takes this map too,
+    /// unless the schedule names a lane of its own. The workflow run, resume and respond HTTP endpoints take no lane from
+    /// the caller. The schedule is the other surface that can: <c>PUT /api/schedules/{name}</c> accepts a <c>lane</c>, a
+    /// workflow schedule included, and that lane wins over this map.
+    /// </para>
+    /// <para>
+    /// A workflow name is not checked against the catalog (a stored definition may be added later); a lane that is not a
+    /// valid name stops the host. A job waits in its lane until a worker serves it: a lane that no worker of this process
+    /// leases (<c>Tracon:Scheduling:Lanes</c>, <c>MaxConcurrentJobsPerLane</c>) is logged once when the host starts,
+    /// because the jobs sent to it would wait for a worker that may not exist. Read once, when the host starts.
+    /// </para>
+    /// <example>
+    /// <code language="json">
+    /// "Tracon": {
+    ///   "Workflows": {
+    ///     "LaneByWorkflow": { "render-episode": "media-generation", "check-session": "pipeline" }
+    ///   },
+    ///   "Scheduling": {
+    ///     "MaxConcurrentJobsPerLane": { "media-generation": 1, "pipeline": 4 }
+    ///   }
+    /// }
+    /// </code>
+    /// </example>
+    /// </remarks>
+    public IDictionary<string, string> LaneByWorkflow { get; }
+        = new Dictionary<string, string>(StringComparer.Ordinal);
+
     /// <summary>Gets or sets the maximum duration of a single workflow run.</summary>
     /// <remarks>
     /// <para>

@@ -516,6 +516,13 @@ internal sealed class SqliteQueries : SqlQueriesBase
             """;
 
         var runListAttributionFilter = AttributionFilter("r.");
+
+        // The run list takes any number of statuses and label filters, so those conditions are written per call at the
+        // two markers (SqlDialect.LabelFilterCondition). The statistics queries keep the one-label shape above.
+        var runListFilters = $"""
+                      AND (@user_id IS NULL OR r.user_id = @user_id)
+                      {RunLabelFiltersMarker}
+            """;
         var statisticsAttributionFilter = AttributionFilter(string.Empty);
 
         // 🚨 SQLite has no LATERAL JOIN. Tree aggregates are computed with
@@ -594,7 +601,7 @@ internal sealed class SqliteQueries : SqlQueriesBase
             FROM {Schema}runs AS r
             WHERE r.tenant_id = @tenant_id
               AND (@agent_name IS NULL OR r.agent_name = @agent_name)
-              AND (@status     IS NULL OR r.status     = @status)
+              {RunStatusFilterMarker}
               AND (@kind       IS NULL OR r.kind       = @kind)
               AND (@error_type IS NULL OR r.error_type = @error_type)
               AND (
@@ -613,7 +620,7 @@ internal sealed class SqliteQueries : SqlQueriesBase
                     )
               )
               AND (@started_after IS NULL OR r.started_at > @started_after)
-            {runListAttributionFilter}
+            {runListFilters}
               AND (@root_run_id IS NULL OR r.root_run_id = @root_run_id OR r.id = @root_run_id)
               AND (@continued_from_run_id IS NULL OR r.continued_from_run_id = @continued_from_run_id)
               AND (
@@ -622,6 +629,39 @@ internal sealed class SqliteQueries : SqlQueriesBase
               )
             ORDER BY r.started_at DESC, r.id DESC
             LIMIT @take OFFSET @skip
+            ) AS r
+            ORDER BY r.started_at DESC, r.id DESC;
+            """;
+
+        // The newest run of every value of one label key. ROW_NUMBER ranks the runs of one value by start (the larger id
+        // wins a tie; window functions need SQLite 3.25). The value is read with json_each and the key is a parameter, so
+        // no JSON path is built from it. The status condition looks at the run ranked first and only then is the page cut,
+        // before the correlated subqueries of the column list run (see SelectRuns).
+        SelectLatestRunsByLabel = $"""
+            SELECT {runColumns}
+            FROM (
+                SELECT latest.*
+                FROM (
+                    SELECT cand.*,
+                           ROW_NUMBER() OVER (PARTITION BY cand.label_value ORDER BY cand.started_at DESC, cand.id DESC) AS latest_rank
+                    FROM (
+                        SELECT r.*,
+                               (SELECT kv.value FROM json_each(r.labels) AS kv WHERE kv.key = @group_key) AS label_value
+                        FROM {Schema}runs AS r
+                        WHERE r.tenant_id = @tenant_id
+                          AND r.labels IS NOT NULL
+                          AND {LatestRunLabelFilterMarker}
+                          AND (@agent_name IS NULL OR r.agent_name = @agent_name)
+                          AND (@kind       IS NULL OR r.kind       = @kind)
+                          AND (@user_id    IS NULL OR r.user_id    = @user_id)
+                          AND (@only_root_runs = 0 OR r.parent_run_id IS NULL)
+                    ) AS cand
+                    WHERE cand.label_value IS NOT NULL
+                ) AS latest
+                WHERE latest.latest_rank = 1
+                  {LatestRunStatusFilterMarker}
+                ORDER BY latest.started_at DESC, latest.id DESC
+                LIMIT @take OFFSET @skip
             ) AS r
             ORDER BY r.started_at DESC, r.id DESC;
             """;
@@ -1352,11 +1392,11 @@ internal sealed class SqliteQueries : SqlQueriesBase
             RETURNING {JobColumns};
             """;
 
-        // The same statement with a per-tenant ceiling; the rule, and the single uncorrelated
-        // subquery that finds the tenants at the ceiling, are the PostgreSQL text's. SQLite is a single
-        // writer, so the count and the lease cannot interleave with another worker's: the ceiling holds
-        // exactly here.
-        LeaseJobWithTenantCap = $"""
+        // The same statement with per-tenant ceilings; the rule, and the single uncorrelated subquery that finds the
+        // (tenant, key) pairs at a ceiling, are the PostgreSQL text's. @cap_rows is one JSON array, a row of
+        // {"k": handler key, "g": ceiling number, "m": ceiling size} for each handler key. SQLite is a single writer, so
+        // the count and the lease cannot interleave with another worker's: a ceiling holds exactly here.
+        LeaseJobWithTenantCaps = $"""
             UPDATE {Schema}jobs
                SET status = 1, lease_owner = @owner, lease_until = @lease_until, attempt = attempt + 1,
                    started_at = COALESCE(started_at, @now)
@@ -1365,15 +1405,21 @@ internal sealed class SqliteQueries : SqlQueriesBase
                     WHERE ((j.status = 0 AND j.scheduled_for <= @now)
                        OR (j.status IN (1, 2) AND j.lease_until < @lease_now))
                       AND (@lanes IS NULL OR EXISTS (SELECT 1 FROM json_each(@lanes) WHERE value = j.lane))
-                      AND NOT (EXISTS (SELECT 1 FROM json_each(@cap_keys) WHERE value = j.handler_key)
-                           AND j.tenant_id IN (
-                                SELECT held.tenant_id
-                                  FROM {Schema}jobs AS held
-                                 WHERE held.status IN (1, 2)
-                                   AND held.lease_until >= @lease_now
-                                   AND EXISTS (SELECT 1 FROM json_each(@cap_keys) WHERE value = held.handler_key)
-                                 GROUP BY held.tenant_id
-                                HAVING COUNT(*) >= @cap_max))
+                      AND NOT (EXISTS (SELECT 1 FROM json_each(@cap_rows) WHERE json_extract(value, '$.k') = j.handler_key)
+                           AND (j.tenant_id, j.handler_key) IN (
+                                SELECT counted.tenant_id, json_extract(member.value, '$.k')
+                                  FROM (SELECT held.tenant_id,
+                                               json_extract(own.value, '$.g') AS grp,
+                                               json_extract(own.value, '$.m') AS max_leased
+                                          FROM {Schema}jobs AS held
+                                          JOIN json_each(@cap_rows) AS own
+                                            ON json_extract(own.value, '$.k') = held.handler_key
+                                         WHERE held.status IN (1, 2)
+                                           AND held.lease_until >= @lease_now
+                                         GROUP BY held.tenant_id, grp, max_leased
+                                        HAVING COUNT(*) >= max_leased) AS counted
+                                  JOIN json_each(@cap_rows) AS member
+                                    ON json_extract(member.value, '$.g') = counted.grp))
                     ORDER BY j.scheduled_for
                     LIMIT 1)
             RETURNING {JobColumns};
