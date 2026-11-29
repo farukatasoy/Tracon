@@ -576,7 +576,8 @@ public interface IRunStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Records that cancellation was requested for a run another instance may own.
+    /// Records on a run's row that its cancellation was requested: for a run another instance may own, and for every run
+    /// <see cref="IRunCancellationService"/> cancels, before the cancel reaches it.
     /// </summary>
     /// <param name="runId">The id of the run to cancel.</param>
     /// <param name="tenantId">
@@ -586,8 +587,8 @@ public interface IRunStore
     /// <param name="at">The request time (UTC).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// <see langword="true"/> when the run is <c>Running</c> or <c>Queued</c> and belongs to
-    /// <paramref name="tenantId"/>, so a request is now on the row.
+    /// <see langword="true"/> when the run is <c>Running</c>, <c>Queued</c>, <c>AwaitingInput</c> or
+    /// <c>AwaitingApproval</c> and belongs to <paramref name="tenantId"/>, so a request is now on the row.
     /// <see langword="false"/> when the run does not exist, belongs to another tenant, or
     /// has already ended.
     /// </returns>
@@ -602,6 +603,12 @@ public interface IRunStore
     /// in <see cref="TouchHeartbeatAsync"/> and cancels the run itself, so the run ends
     /// within one heartbeat interval. A request on a row that ends first stays on the row
     /// as it was.
+    /// </para>
+    /// <para>
+    /// A run that waits for a person (<c>AwaitingInput</c>, <c>AwaitingApproval</c>) has no
+    /// owner that beats, and the heartbeat does not return it: the cancellation closes it
+    /// itself, and the request on its row is what tells a reader of the closed run that
+    /// somebody asked. Closing the row (<see cref="CompleteRunAsync"/>) keeps the request.
     /// </para>
     /// <para>
     /// <strong>Tenant behavior — EXPECTED tenant.</strong> The ambient tenant

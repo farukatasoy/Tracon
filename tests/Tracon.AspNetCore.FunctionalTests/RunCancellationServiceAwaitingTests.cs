@@ -436,6 +436,11 @@ public sealed class RunCancellationServiceAwaitingTests
         (await runs.GetRunAsync(resumeRun)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
         (await runs.GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
 
+        // Both rows say somebody asked: the stop is not one nobody asked for.
+        (await runs.GetRunAsync(resumeRun)).ShouldNotBeNull().CancelRequestedAt.ShouldNotBeNull();
+        (await runs.GetRunAsync(runId)).ShouldNotBeNull().CancelRequestedAt.ShouldNotBeNull();
+        result.Run.CancelRequestedAt.ShouldNotBeNull();
+
         // The client repeats the decision, as it was told to; the job is written and a worker takes it.
         using (var repeated = await host.Client.PostAsJsonAsync(decide, new ApprovalDecisionRequest { Approved = true }))
         {

@@ -184,6 +184,24 @@ public sealed class BudgetLineageTests
     }
 
     [Fact]
+    public async Task A_run_its_own_process_closed_as_interrupted_is_counted_to_its_closing()
+    {
+        // The host stopping closed the run Canceled with the interrupted type, from its own process: the closing event is
+        // the run's own last write and its time is the moment it stopped. Read as a row someone else closed, the event
+        // before it would cut the run short by the time the last step ran.
+        var (store, clock) = Setup();
+        var run = Guid.NewGuid();
+
+        await OpenAsync(store, run, minutesAgo: 200);
+        await AppendAsync(store, run, 0, RunEventType.RunStarted, minutesAfterStart: 0, startedMinutesAgo: 200);
+        await AppendAsync(store, run, 1, RunEventType.ExecutorInvoked, minutesAfterStart: 10, startedMinutesAgo: 200);
+        await AppendAsync(store, run, 2, RunEventType.RunFailed, minutesAfterStart: 40, startedMinutesAgo: 200);
+        await CloseAsync(store, run, minutes: 40, status: RunStatus.Canceled, errorType: "interrupted", startedMinutesAgo: 200);
+
+        (await ReadAsync(store, clock, run)).ActiveDuration.ShouldBe(TimeSpan.FromMinutes(40));
+    }
+
+    [Fact]
     public async Task A_run_closed_by_someone_else_that_wrote_nothing_but_the_closing_event_executed_for_no_time()
     {
         var (store, clock) = Setup();

@@ -1582,7 +1582,8 @@ internal abstract class SqlQueriesBase
         RequestRunCancellation = $"""
             UPDATE {Table("runs")}
                SET cancel_requested_at = COALESCE(cancel_requested_at, @at)
-             WHERE id = @id AND tenant_id = @tenant_id AND status IN (@status_running, @status_queued);
+             WHERE id = @id AND tenant_id = @tenant_id
+               AND status IN (@status_running, @status_queued, @status_awaiting_input, @status_awaiting_approval);
             """;
 
         InsertAgentDefinitionVersion = $"""

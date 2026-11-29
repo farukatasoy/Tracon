@@ -26695,7 +26695,7 @@ namespace Tracon.Client.Generated
         public RunUsage? Usage { get; set; } = default!;
 
         /// <summary>
-        /// Gets the error information. Populated only for RunStatus.Failed.
+        /// Gets the error information, or `null` when the run ended without one.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("error")]
         public RunError? Error { get; set; } = default!;

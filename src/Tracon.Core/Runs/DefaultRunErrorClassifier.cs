@@ -54,6 +54,10 @@ public sealed partial class DefaultRunErrorClassifier : IRunErrorClassifier
         // the run's own, never a provider fault.
         [JobAttemptSignals.MaxDurationExceededRunErrorType] = RunErrorClass.Timeout,
 
+        // A workflow run its host stopping or a lost lease cut short: the class the recovery writes
+        // when it closes such a run, so both ends of an interruption sit in the same bucket.
+        [TraconErrorTypes.Interrupted] = RunErrorClass.Infrastructure,
+
         // A workflow run closed because the human request it waited on expired:
         // the deadline an operator set for an answer, not a fault of the workflow.
         [WorkflowRequestExpiry.ErrorType] = RunErrorClass.Timeout,

@@ -145,17 +145,30 @@ internal sealed class RunCancellationService(
                 runId);
         }
 
+        var now = Now();
+
+        // 🚨 The request goes onto the row BEFORE the local source is cancelled: the run closes within moments of that, and
+        // a sink that reads the closed run back must find who stopped it. Only for a run this call reaches (its job, or its
+        // registration here); a run nothing here holds gets the request below, where the instance that owns it reads it.
+        var stamped = (jobCanceled || HeldHere(runId, tenantId))
+            && await TryStampCancelRequestedAsync(runId, tenantId, now, cancellationToken).ConfigureAwait(false);
+
         // Registered here means this process is executing the run, whatever its status shows: a workflow run that waits
         // for a concurrency slot is Queued and its runner holds the registration.
         var registered = cancellations.TryCancel(runId, tenantId);
+
+        // A registry of the host's own cannot be asked without cancelling: the request follows the cancel, and a run that
+        // closes in between carries it a moment after its sinks heard the end.
+        if (registered && !stamped)
+        {
+            stamped = await TryStampCancelRequestedAsync(runId, tenantId, now, cancellationToken).ConfigureAwait(false);
+        }
 
         if (jobStoreFailure is not null && !registered && run.Status == RunStatus.Queued)
         {
             // The job may be the only thing that holds this run, and it could not be cancelled.
             ExceptionDispatchInfo.Capture(jobStoreFailure).Throw();
         }
-
-        var now = Now();
 
         if (jobCanceled && !registered && run.Status == RunStatus.Queued)
         {
@@ -176,7 +189,7 @@ internal sealed class RunCancellationService(
             return new RunCancellationResult
             {
                 Outcome = RunCancellationOutcome.Canceled,
-                Run = run with { Status = RunStatus.Canceled, CompletedAt = now },
+                Run = run with { Status = RunStatus.Canceled, CompletedAt = now, CancelRequestedAt = run.CancelRequestedAt ?? now },
             };
         }
 
@@ -186,7 +199,11 @@ internal sealed class RunCancellationService(
 
             // Cancellation was only REQUESTED: the source's cancel is not a guarantee, and the run sees the token at its
             // next check point. The final status is read from the store.
-            return new RunCancellationResult { Outcome = RunCancellationOutcome.Requested, Run = run };
+            return new RunCancellationResult
+            {
+                Outcome = RunCancellationOutcome.Requested,
+                Run = run with { CancelRequestedAt = run.CancelRequestedAt ?? now },
+            };
         }
 
         // Neither this process nor a queued job holds the run: it executes on another instance, or it ended a moment ago.
@@ -252,6 +269,9 @@ internal sealed class RunCancellationService(
         }
 
         // The requests and approvals are closed already, so a caller that goes away now must not leave the run waiting for them.
+        // The request is stamped first, so the sinks that hear the end read who stopped the run.
+        await TryStampCancelRequestedAsync(current.Id, tenantId, now, CancellationToken.None).ConfigureAwait(false);
+
         await closure.CloseAsync(
             new RunClosureRequest
             {
@@ -272,7 +292,7 @@ internal sealed class RunCancellationService(
         return new RunCancellationResult
         {
             Outcome = RunCancellationOutcome.Canceled,
-            Run = current with { Status = RunStatus.Canceled, CompletedAt = now },
+            Run = current with { Status = RunStatus.Canceled, CompletedAt = now, CancelRequestedAt = current.CancelRequestedAt ?? now },
         };
     }
 
@@ -351,6 +371,8 @@ internal sealed class RunCancellationService(
 
         if (asking is { Status: RunStatus.AwaitingInput or RunStatus.AwaitingApproval })
         {
+            await TryStampCancelRequestedAsync(asking.Id, tenantId, Now(), CancellationToken.None).ConfigureAwait(false);
+
             await closure.CloseAsync(
                 new RunClosureRequest { RunId = asking.Id, TenantId = asking.TenantId, Status = RunStatus.Canceled, Row = asking },
                 CancellationToken.None).ConfigureAwait(false);
@@ -372,6 +394,10 @@ internal sealed class RunCancellationService(
             return new RunCancellationResult { Outcome = RunCancellationOutcome.AlreadyEnded, Run = current ?? carrying };
         }
 
+        var now = Now();
+
+        await TryStampCancelRequestedAsync(current.Id, tenantId, now, CancellationToken.None).ConfigureAwait(false);
+
         await closure.CloseAsync(
             new RunClosureRequest { RunId = current.Id, TenantId = current.TenantId, Status = RunStatus.Canceled, Row = current },
             CancellationToken.None).ConfigureAwait(false);
@@ -381,7 +407,7 @@ internal sealed class RunCancellationService(
         return new RunCancellationResult
         {
             Outcome = RunCancellationOutcome.Canceled,
-            Run = current with { Status = RunStatus.Canceled, CompletedAt = Now() },
+            Run = current with { Status = RunStatus.Canceled, CompletedAt = now, CancelRequestedAt = current.CancelRequestedAt ?? now },
         };
     }
 
@@ -413,7 +439,7 @@ internal sealed class RunCancellationService(
         // A step whose approval nobody answered would stay AwaitingApproval for good, though the workflow that waited for it
         // is over. It is closed before the run, so that a close that fails is tried again while the run still waits.
         await WorkflowWaitingSteps
-            .CloseAsync(_runs, closure, tenantId, run.Id, rows, RunStatus.Canceled, error: null, cancellationToken)
+            .CloseAsync(_runs, closure, tenantId, run.Id, rows, RunStatus.Canceled, error: null, cancelRequestedAt: now, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -467,6 +493,36 @@ internal sealed class RunCancellationService(
     private TimeProvider Clock => timeProvider ?? TimeProvider.System;
 
     private DateTimeOffset Now() => Clock.GetUtcNow();
+
+    /// <summary>Whether this process executes the run, asked without cancelling it; <see langword="false"/> when the registry cannot say.</summary>
+    private bool HeldHere(Guid runId, string tenantId)
+        => cancellations is RunCancellationRegistry registry && registry.Holds(runId, tenantId);
+
+    /// <summary>
+    /// Writes on the run's row that somebody asked for the cancellation, so that a sink or a reader of the closed run can tell
+    /// it from a stop nobody asked for. The store keeps the first time.
+    /// </summary>
+    /// <returns><see langword="true"/> when the row carries the request.</returns>
+    /// <remarks>
+    /// The stamp is a record, not the cancellation: a store that cannot write it is logged and the cancel goes on. A store
+    /// that answers <see langword="false"/> holds a run that has ended already; the close that follows finds that out itself.
+    /// </remarks>
+    private async ValueTask<bool> TryStampCancelRequestedAsync(Guid runId, string tenantId, DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _runs.RequestCancellationAsync(runId, tenantId, at, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            _logger.LogWarning(
+                exception,
+                "Could not record on run {RunId} that its cancellation was requested; the run is canceled anyway.",
+                runId);
+
+            return false;
+        }
+    }
 
     /// <summary>Writes the audit entry on the budget of what follows a close, not on the caller's token: the run is cancelled already.</summary>
     private async ValueTask WriteAuditAsync(string tenantId, Guid runId, string? reason)

@@ -49,8 +49,9 @@ namespace Tracon;
 /// <strong>Attribution:</strong> the run's user and labels come from the request when it names them, otherwise from
 /// <see cref="IRunAttributionContext"/> (which reports <see cref="AmbientRunAttributionScope"/> while one is open),
 /// the way a queued run started by an inbound trigger does. A label set over its limits
-/// (<see cref="RunLabels"/>) is refused, never trimmed. A resume or an answer takes the caller's attribution when
-/// there is one and otherwise the run it continues, so the whole chain stays under one domain record.
+/// (<see cref="RunLabels"/>) is refused, never trimmed. A resume or an answer takes the caller's labels when there
+/// are any and otherwise the labels of the run it continues, so the whole chain stays under one domain record; its
+/// user is always the caller's, never inherited.
 /// </para>
 /// <para>
 /// <strong>Delivery:</strong> at-least-once. The job is durable: a process that stops after the call returned does not
@@ -132,9 +133,20 @@ public interface IWorkflowRunQueue
     /// draining.
     /// </exception>
     /// <remarks>
+    /// <para>
     /// Resuming opens a NEW run in the source run's session; the source run is never rewritten
     /// (<see cref="IWorkflowRunner.ResumeStreamingAsync"/>). A resume of a run that is still working would do its
     /// work twice, so it is refused: wait for the run to end, or cancel it, and call again.
+    /// </para>
+    /// <para>
+    /// <strong>The new run is a root of its own and inherits the source's labels.</strong> Its
+    /// <see cref="RunRecord.ParentRunId"/> is <see langword="null"/>; it is linked to the source run as a
+    /// continuation, not as a child. Its <see cref="RunRecord.Labels"/> are the caller's
+    /// (<see cref="IRunAttributionContext"/>) when the caller has any, and the source run's otherwise, so a host that
+    /// maps runs to its own records by label finds the resume under the same record. The two sets are not merged. Its
+    /// <see cref="RunRecord.UserId"/> is the caller's only, never the source run's: the person who resumes is the one
+    /// the run is attributed to, and a call with no user leaves it empty.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>
@@ -191,6 +203,26 @@ public interface IWorkflowRunQueue
     /// <see cref="WorkflowEnqueueRespondRequest.Remember"/> saves an approved tool call as a standing rule, so it
     /// needs the same trust as writing a tool approval rule: the HTTP endpoint asks the operator role first, a host
     /// asks its own rule.
+    /// </para>
+    /// <para>
+    /// <strong>The answer's run is a root of its own and inherits the waiting run's labels.</strong> Its
+    /// <see cref="RunRecord.ParentRunId"/> is <see langword="null"/>. Its <see cref="RunRecord.Labels"/> are the
+    /// caller's (<see cref="IRunAttributionContext"/>) when the caller has any, and the waiting run's otherwise; the two
+    /// sets are not merged. Its <see cref="RunRecord.UserId"/> is the caller's only, never the waiting run's: the person
+    /// who answers is the one the run is attributed to.
+    /// </para>
+    /// <para>
+    /// <strong>The waiting run stays <see cref="RunStatus.AwaitingInput"/>.</strong> An answer starts a new run and
+    /// never rewrites the run that asked, even in <see cref="WorkflowResponseMode.SingleAnswer"/> mode: that run stays
+    /// <see cref="RunStatus.AwaitingInput"/> until its requests expire or it is cancelled. To follow the work the answer
+    /// started, read the returned run, or the latest run under the chain's label (<see cref="IRunStore.ListLatestByLabelAsync"/>);
+    /// the request itself says whether it was answered.
+    /// </para>
+    /// <para>
+    /// A host may call this from an <see cref="IRunEventSink"/> that just received the waiting run's
+    /// <see cref="RunEventType.RunAwaitingInput"/> event: by then the run is <see cref="RunStatus.AwaitingInput"/> in
+    /// the store and its requests are pending. Call it from a task the sink starts, not inline, as with any work that is
+    /// not quick.
     /// </para>
     /// </remarks>
     ValueTask<WorkflowQueuedRun> EnqueueRespondAsync(
@@ -304,7 +336,10 @@ public sealed record WorkflowEnqueueRunRequest
 /// <summary>A resume from a checkpoint, for <see cref="IWorkflowRunQueue.EnqueueResumeAsync"/>.</summary>
 public sealed record WorkflowEnqueueResumeRequest
 {
-    /// <summary>Gets the run to resume: the source run, which is never rewritten.</summary>
+    /// <summary>
+    /// Gets the run to resume: the source run, which is never rewritten. The new run takes its labels when the caller
+    /// has none (see <see cref="IWorkflowRunQueue.EnqueueResumeAsync"/>).
+    /// </summary>
     public required Guid RunId { get; init; }
 
     /// <summary>
@@ -348,7 +383,11 @@ public sealed record WorkflowEnqueueResumeRequest
 /// </remarks>
 public sealed record WorkflowEnqueueRespondRequest
 {
-    /// <summary>Gets the run that waits: the source run, which keeps waiting. Its status is <see cref="RunStatus.AwaitingInput"/>.</summary>
+    /// <summary>
+    /// Gets the run that waits: the source run, which keeps waiting. Its status is <see cref="RunStatus.AwaitingInput"/>,
+    /// and it stays so after the answer, until its requests expire or it is cancelled. The answer's run takes its labels
+    /// when the caller has none (see <see cref="IWorkflowRunQueue.EnqueueRespondAsync"/>).
+    /// </summary>
     public required Guid RunId { get; init; }
 
     /// <summary>Gets the identifier of the pending request being answered.</summary>

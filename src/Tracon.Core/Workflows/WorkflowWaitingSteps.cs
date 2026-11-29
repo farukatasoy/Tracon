@@ -37,6 +37,10 @@ internal static class WorkflowWaitingSteps
     /// <param name="rows">The request rows of the workflow run, answered or not.</param>
     /// <param name="status">How the steps end: the status the workflow run closes with.</param>
     /// <param name="error">The error the steps carry: the one the workflow run closes with; <see langword="null"/> when it closes with none.</param>
+    /// <param name="cancelRequestedAt">
+    /// When somebody asked for the cancellation that closes the steps: written on each step's row before it closes, as on the
+    /// workflow run's own. <see langword="null"/> for a close nobody asked for (an expiry).
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The completion task. A store that refuses fails the call, and the caller tries again.</returns>
     public static async ValueTask CloseAsync(
@@ -47,6 +51,7 @@ internal static class WorkflowWaitingSteps
         IReadOnlyList<WorkflowRequestRecord> rows,
         RunStatus status,
         RunError? error,
+        DateTimeOffset? cancelRequestedAt,
         CancellationToken cancellationToken)
     {
         var steps = await runs
@@ -62,6 +67,13 @@ internal static class WorkflowWaitingSteps
             if (!await WaitsOnAsync(runs, step.Id, unanswered, cancellationToken).ConfigureAwait(false))
             {
                 continue;
+            }
+
+            // A record of who asked, not the close: the store keeps the first time, and a step that ended meanwhile is left
+            // to the close below, which finds that out itself.
+            if (cancelRequestedAt is { } requestedAt)
+            {
+                await runs.RequestCancellationAsync(step.Id, tenantId, requestedAt, cancellationToken).ConfigureAwait(false);
             }
 
             // The closer writes the step's usage and cost back from the row: the closing write replaces them.

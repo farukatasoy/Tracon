@@ -54,6 +54,17 @@ internal sealed class RunCancellationRegistry : IRunCancellationRegistry
         return reached;
     }
 
+    /// <summary>Whether a run of the tenant is registered here, without cancelling it.</summary>
+    /// <param name="runId">The run.</param>
+    /// <param name="tenantId">The tenant the caller expects the run to belong to.</param>
+    /// <returns><see langword="true"/> when this process executes the run.</returns>
+    /// <remarks>
+    /// Asked before a cancellation reaches the run's token: the row is told that somebody asked before the run can
+    /// close, so whoever reads the closed run finds the request on it.
+    /// </remarks>
+    internal bool Holds(Guid runId, string? tenantId)
+        => _entries.TryGetValue(runId, out var entry) && TenantMatches(entry.TenantId, tenantId);
+
     private void Release(Guid runId) => _entries.TryRemove(runId, out _);
 
     private static bool TenantMatches(string? registered, string? requested)

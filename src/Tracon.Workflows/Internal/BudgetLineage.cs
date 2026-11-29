@@ -224,7 +224,9 @@ internal static class BudgetLineage
 
             end = timeProvider.GetUtcNow();
         }
-        else if (run.Error?.Type is WorkflowRecovery.InterruptedErrorType or OrphanedErrorType)
+        // Only a row someone else closed as Failed: a run its own process closed Canceled with the interrupted type (the
+        // host stopping, the lease lost) ended when it says it did, and its closing event is its own last write.
+        else if (run.Status == RunStatus.Failed && run.Error?.Type is WorkflowRecovery.InterruptedErrorType or OrphanedErrorType)
         {
             end = await LastOwnWriteAsync(runStore, run, cancellationToken).ConfigureAwait(false) ?? end;
         }

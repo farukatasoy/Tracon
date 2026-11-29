@@ -4568,6 +4568,49 @@ public abstract partial class RunStoreContract : TenantIsolationContract<IRunSto
         (await Store.TouchHeartbeatAsync([runId])).ShouldHaveSingleItem().RunId.ShouldBe(runId);
     }
 
+    [Theory]
+    [InlineData(RunStatus.AwaitingInput)]
+    [InlineData(RunStatus.AwaitingApproval)]
+    public async Task RequestCancellationAsync_works_on_a_run_that_waits_for_a_person(RunStatus waiting)
+    {
+        // A run that waits for an answer or an approval is closed by the cancellation itself, and the row
+        // says that somebody asked: the request is stamped before the close, and the close keeps it.
+        // No process beats for a waiting run, so the heartbeat does not hand it back.
+        AmbientTenant.TenantId = TenantA;
+
+        var runId = TraconId.NewId();
+        await Store.StartRunAsync(TestData.Run(runId));
+        await Store.CompleteRunAsync(new RunCompletion { RunId = runId, Status = waiting, CompletedAt = DateTimeOffset.UtcNow });
+        var requestedAt = DateTimeOffset.UtcNow;
+
+        (await Store.RequestCancellationAsync(runId, TenantA, requestedAt)).ShouldBeTrue();
+
+        var record = (await Store.GetRunAsync(runId))!;
+        record.Status.ShouldBe(waiting);
+        record.CancelRequestedAt!.Value.ShouldBe(requestedAt, CancelTimeTolerance);
+        (await Store.TouchHeartbeatAsync([runId])).ShouldBeEmpty();
+
+        await Store.CompleteRunAsync(new RunCompletion { RunId = runId, Status = RunStatus.Canceled, CompletedAt = DateTimeOffset.UtcNow });
+
+        var closed = (await Store.GetRunAsync(runId))!;
+        closed.Status.ShouldBe(RunStatus.Canceled);
+        closed.CancelRequestedAt!.Value.ShouldBe(requestedAt, CancelTimeTolerance);
+    }
+
+    [Fact]
+    public async Task RequestCancellationAsync_ignores_another_tenants_waiting_run()
+    {
+        AmbientTenant.TenantId = TenantA;
+
+        var runId = TraconId.NewId();
+        await Store.StartRunAsync(TestData.Run(runId));
+        await Store.CompleteRunAsync(new RunCompletion { RunId = runId, Status = RunStatus.AwaitingInput, CompletedAt = DateTimeOffset.UtcNow });
+
+        (await Store.RequestCancellationAsync(runId, TenantB, DateTimeOffset.UtcNow)).ShouldBeFalse();
+
+        (await Store.GetRunAsync(runId))!.CancelRequestedAt.ShouldBeNull();
+    }
+
     [Fact]
     public async Task RequestCancellationAsync_keeps_the_first_time_and_stays_true()
     {

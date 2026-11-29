@@ -620,23 +620,9 @@ public sealed class RunEventWriter
     {
         var runEvent = BuildEvent(draft, allowReserved);
 
-        if (toStore && !IsDisabled)
+        if (toStore && !await StoreAsync(runEvent, cancellationToken).ConfigureAwait(false))
         {
-            try
-            {
-                await _store.AppendEventAsync(runEvent, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (OperationCancellation.IsFailure(ex, cancellationToken))
-            {
-                // Another closer of the same run wrote its closing event under this number: the sinks heard that end, and a
-                // second one would tell them a run ended twice. Nothing failed, so the writer stays on.
-                if (ClosesFromOutside && await NumberIsTakenAsync(runEvent.Sequence).ConfigureAwait(false))
-                {
-                    return runEvent;
-                }
-
-                Disable(ex, RunRecordingStages.Event);
-            }
+            return runEvent;
         }
 
         // Sink dispatch is INDEPENDENT of the store: a sink failure never
@@ -645,6 +631,37 @@ public sealed class RunEventWriter
         await DispatchToSinksAsync(runEvent, cancellationToken).ConfigureAwait(false);
 
         return runEvent;
+    }
+
+    /// <summary>Writes one event to the store, unless the writer is off; a store failure turns the writer off.</summary>
+    /// <returns>
+    /// <see langword="false"/> only when another closer of the same run holds the number: the sinks heard that end, and the
+    /// event must not reach them a second time. <see langword="true"/> otherwise, whatever the store did.
+    /// </returns>
+    private async ValueTask<bool> StoreAsync(RunEvent runEvent, CancellationToken cancellationToken)
+    {
+        if (IsDisabled)
+        {
+            return true;
+        }
+
+        try
+        {
+            await _store.AppendEventAsync(runEvent, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (OperationCancellation.IsFailure(ex, cancellationToken))
+        {
+            // Another closer of the same run wrote its closing event under this number: the sinks heard that end, and a
+            // second one would tell them a run ended twice. Nothing failed, so the writer stays on.
+            if (ClosesFromOutside && await NumberIsTakenAsync(runEvent.Sequence).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            Disable(ex, RunRecordingStages.Event);
+        }
+
+        return true;
     }
 
     /// <summary>Whether the events that are not yet in the store - queued, and in the group being written - are at either bound.</summary>
@@ -1184,8 +1201,18 @@ public sealed class RunEventWriter
     /// <see cref="RunStatus.AwaitingInput"/> or <see cref="RunStatus.AwaitingApproval"/>.
     /// Ignored for every other status. See <see cref="RunEventType.RunAwaitingInput"/>.
     /// </param>
+    /// <param name="beforeClosingSinkDispatch">
+    /// Runs after the closing event and the closing state of the row are in the store and before the sinks hear the end:
+    /// the records that belong to the end (the inbox rows of a waiting workflow) are written here, so a sink that reads
+    /// them finds them. Its failure is logged and the sinks are still told. Ignored for a writer that closes from outside.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The completion task.</returns>
+    /// <remarks>
+    /// The runner's order is event, row, then sinks: a reader that reads the status before the events still finds the
+    /// closing event once the row says the run ended, and a sink that reads the run back from the store finds the state it
+    /// was told about. The sinks are told whatever the store did.
+    /// </remarks>
     internal async ValueTask CompleteAsync(
         RunStatus status,
         RunUsage? usage = null,
@@ -1195,6 +1222,7 @@ public sealed class RunEventWriter
         string? modelId = null,
         string? modelProvider = null,
         string? closingEventPayload = null,
+        Func<ValueTask>? beforeClosingSinkDispatch = null,
         CancellationToken cancellationToken = default)
     {
         // 🚨 NOT gated on IsDisabled here (unlike every other method on this
@@ -1217,7 +1245,10 @@ public sealed class RunEventWriter
             // approval-required run as canceled.
             RunStatus.AwaitingInput or RunStatus.AwaitingApproval
                 => new RunEventDraft(RunEventType.RunAwaitingInput) { Payload = closingEventPayload },
-            _ => new RunEventDraft(RunEventType.RunFailed) { Text = "The run was canceled." },
+
+            // A stop nobody asked for names itself (the run's deadline, the job's time limit, the host stopping); a stop
+            // the caller asked for carries no error and keeps the fixed sentence.
+            _ => new RunEventDraft(RunEventType.RunFailed) { Text = error?.Message ?? CanceledText },
         };
 
         // 🚨 A run whose row was never sent has no row to close. The closing event still goes to the sinks, which must
@@ -1235,36 +1266,107 @@ public sealed class RunEventWriter
             return;
         }
 
-        await AppendCoreAsync(closingEvent, allowReserved: false, toStore: rowSent, cancellationToken).ConfigureAwait(false);
+        await CloseInOrderAsync(
+                closingEvent,
+                rowSent,
+                () => new RunCompletion
+                {
+                    RunId = RunId,
+                    Status = status,
+                    CompletedAt = _timeProvider.GetUtcNow(),
+                    EventCount = EventCount,
+                    Usage = usage,
+                    Error = error,
+                    Cost = cost,
+                    NonTokenCost = nonTokenCost,
+                    ModelId = modelId,
+                    ModelProvider = modelProvider,
 
-        if (!rowSent)
+                    // Expected tenant stamp.
+                    TenantId = TenantId,
+                },
+                beforeClosingSinkDispatch,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The text of the closing event of a run that was canceled and carries no error of its own.</summary>
+    internal const string CanceledText = "The run was canceled.";
+
+    /// <summary>
+    /// Closes a run from its runner, under the append gate: the closing event goes to the store, then the closing state of
+    /// the row, then <paramref name="beforeSinks"/>, and only then the sinks.
+    /// </summary>
+    /// <remarks>
+    /// The gate is held from the number to the sinks, so an event a late writer of the same run appends after the end
+    /// still reaches the sinks after it, as every other event does. The sinks are told in a <see langword="finally"/>: a
+    /// store that fails or a token that is cancelled must not cost them the end.
+    /// </remarks>
+    private async ValueTask CloseInOrderAsync(
+        RunEventDraft closingEvent,
+        bool rowSent,
+        Func<RunCompletion> completion,
+        Func<ValueTask>? beforeSinks,
+        CancellationToken cancellationToken)
+    {
+        if (ReferenceEquals(DispatchingWriter.Value, this))
         {
-            return;
+            throw new InvalidOperationException(
+                "An IRunEventSink cannot close the run whose event it is handling: the run's events are " +
+                "written one at a time, and this close would wait for the event the sink is still handling.");
         }
 
-        // 🚨 NOT gated on IsDisabled either, and tried twice. Every other write gives up on the first
-        // failure, so one dropped connection costs the rest of a run's events; if the closing write went
-        // with them, the record would stay Running after the run ended while the caller got its answer,
-        // and only reconciliation (off by default, and five minutes late when on) would ever close it.
-        // The closing write is the one that must not be lost to an unrelated blip, so it asks again.
-        var completion = new RunCompletion
+        await _appendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
         {
-            RunId = RunId,
-            Status = status,
-            CompletedAt = _timeProvider.GetUtcNow(),
-            EventCount = EventCount,
-            Usage = usage,
-            Error = error,
-            Cost = cost,
-            NonTokenCost = nonTokenCost,
-            ModelId = modelId,
-            ModelProvider = modelProvider,
+            if (_draining && !IsDisabled)
+            {
+                await WaitForQueueAsync(cancellationToken).ConfigureAwait(false);
+            }
 
-            // Expected tenant stamp.
-            TenantId = TenantId,
-        };
+            var runEvent = BuildEvent(closingEvent, allowReserved: false);
 
-        await WriteClosingAsync(completion, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (rowSent)
+                {
+                    // A runner's writer never closes from outside, so no other closer can hold the number.
+                    await StoreAsync(runEvent, cancellationToken).ConfigureAwait(false);
+
+                    // 🚨 NOT gated on IsDisabled either, and tried twice. Every other write gives up on the first
+                    // failure, so one dropped connection costs the rest of a run's events; if the closing write went
+                    // with them, the record would stay Running after the run ended while the caller got its answer,
+                    // and only reconciliation (off by default, and five minutes late when on) would ever close it.
+                    // The closing write is the one that must not be lost to an unrelated blip, so it asks again.
+                    await WriteClosingAsync(completion(), cancellationToken).ConfigureAwait(false);
+                }
+
+                if (beforeSinks is not null)
+                {
+                    try
+                    {
+                        await beforeSinks().ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (OperationCancellation.IsFailure(ex, CancellationToken.None))
+                    {
+                        _logger.LogWarning(
+                            ex,
+                            "What run {RunId} records at its end could not be written; its sinks are told the end anyway.",
+                            RunId);
+                    }
+                }
+            }
+            finally
+            {
+                // The run is over: the sinks are owed the end even when the caller that closes it is stopping.
+                await DispatchToSinksAsync(runEvent, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _appendGate.Release();
+        }
     }
 
     /// <summary>

@@ -45,6 +45,23 @@ namespace Tracon;
 /// from the store therefore must not expect to find the chunk it was just given.
 /// </para>
 /// <para>
+/// <strong>When the closing event arrives, the run's row says it ended.</strong> A
+/// <see cref="RunEventType.RunCompleted"/>, <see cref="RunEventType.RunFailed"/> or
+/// <see cref="RunEventType.RunAwaitingInput"/> event is handed to the sinks after the run's final state is in the
+/// store: <see cref="IRunStore.GetRunAsync"/> returns the run's final <see cref="RunRecord.Status"/>, its
+/// <see cref="RunRecord.Error"/> and its <see cref="RunRecord.CancelRequestedAt"/>. For a workflow run that waits for an
+/// answer, the requests it waits on are written too: the sink can list them and queue an answer at once
+/// (<c>IWorkflowRunner.ListPendingRequestsAsync</c>, <c>IWorkflowRunQueue.EnqueueRespondAsync</c>), from a task it
+/// starts rather than inline, as with any work that is not quick. The one exception is a store that failed: the sinks
+/// are told the end whatever the store did, and the row then says what the store kept.
+/// </para>
+/// <para>
+/// <strong>A cancelled run says why it stopped.</strong> <see cref="RunRecord.CancelRequestedAt"/> is set when somebody
+/// asked (<see cref="IRunCancellationService"/>, the cancel endpoint); a queued workflow run that its host stopping or a
+/// lost job lease cut short carries <see cref="RunRecord.Error"/> with <see cref="TraconErrorTypes.Interrupted"/>
+/// instead, and its job may continue it; a run that ran out of time carries the type of the limit it reached.
+/// </para>
+/// <para>
 /// <strong>Every run that ends is told to the sink, however it ends.</strong> The runner writes the closing event of a run
 /// that finishes, fails or is cancelled in its own process. A run that something else closes gets the same closing event, to
 /// the sinks of the process that closed it: a workflow request that expired while the run waited, a tool approval that
@@ -52,8 +69,9 @@ namespace Tracon;
 /// queued run whose job the queue refused, an answer that lost the claim of a request to another one, a run that a restart
 /// interrupted, and a run whose process stopped answering and that run reconciliation closed. The closing event is
 /// <see cref="RunEventType.RunCompleted"/> or <see cref="RunEventType.RunFailed"/>: a cancelled run is
-/// <see cref="RunEventType.RunFailed"/> with the text <c>The run was canceled.</c>, as the runner writes it, and the run's
-/// own <see cref="RunStatus"/> says <see cref="RunStatus.Canceled"/>. A run that was never started (it was closed in the
+/// <see cref="RunEventType.RunFailed"/> with the text <c>The run was canceled.</c>, as the runner writes it, unless its
+/// error names the stop (a timeout, an interruption), and the run's own <see cref="RunStatus"/> says
+/// <see cref="RunStatus.Canceled"/>. A run that was never started (it was closed in the
 /// queue) has no <see cref="RunEventType.RunStarted"/> event: its closing event is the first event the sink sees for it.
 /// A sink that keeps a domain record in step with a run therefore needs no other signal for the end of a run.
 /// </para>

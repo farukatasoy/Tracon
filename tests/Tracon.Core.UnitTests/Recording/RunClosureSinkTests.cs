@@ -377,10 +377,13 @@ public sealed class RunClosureSinkTests
             rows,
             RunStatus.Canceled,
             error: null,
+            cancelRequestedAt: Now,
             CancellationToken.None);
 
         (await world.Runs.GetRunAsync(unanswered))!.Status.ShouldBe(RunStatus.Canceled);
+        (await world.Runs.GetRunAsync(unanswered))!.CancelRequestedAt.ShouldNotBeNull("the cancel was asked for, and the closed step says so");
         (await world.Runs.GetRunAsync(answered))!.Status.ShouldBe(RunStatus.AwaitingApproval, "its answer continued on another run");
+        (await world.Runs.GetRunAsync(answered))!.CancelRequestedAt.ShouldBeNull("a step that is left alone is not stamped");
 
         world.Sink.Events.ShouldHaveSingleItem().RunId.ShouldBe(unanswered);
 

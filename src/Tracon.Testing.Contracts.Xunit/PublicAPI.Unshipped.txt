@@ -1223,6 +1223,8 @@ Tracon.Testing.Contracts.Storage.NonTokenUsageContract.The_largest_quantity_and_
 Tracon.Testing.Contracts.Storage.RunStoreContract.The_largest_total_a_run_writes_fits_the_snapshot_column() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.RequestCancellationAsync_records_the_request_and_the_next_heartbeat_returns_it_with_the_tenant() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.RequestCancellationAsync_works_on_a_Queued_run() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.RequestCancellationAsync_works_on_a_run_that_waits_for_a_person(Tracon.RunStatus waiting) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.RequestCancellationAsync_ignores_another_tenants_waiting_run() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.RequestCancellationAsync_keeps_the_first_time_and_stays_true() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.RequestCancellationAsync_is_false_for_a_terminal_run_and_leaves_the_row_alone() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.RequestCancellationAsync_is_false_for_an_unknown_run() -> System.Threading.Tasks.Task!

@@ -17242,7 +17242,7 @@
                 "type": "null"
               },
               {
-                "description": "Gets the error information. Populated only for RunStatus.Failed.",
+                "description": "Gets the error information, or \u0060null\u0060 when the run ended without one.",
                 "$ref": "#/components/schemas/RunError"
               }
             ]

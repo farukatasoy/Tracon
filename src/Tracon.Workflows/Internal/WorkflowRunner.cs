@@ -778,7 +778,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
                 error = StopReason(deadline);
             }
 
-            await CompleteAsync(execution, scope, writer, status, error, activity, startedAt, requestTimeout)
+            var closingPayload = await CompleteAsync(execution, scope, writer, status, error, activity, startedAt, requestTimeout)
                 .ConfigureAwait(false);
 
             closed = true;
@@ -786,7 +786,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
             // The client must also see the closing event: if the stream cuts off
             // before saying "done", the client cannot tell a dropped connection
             // from a finished job.
-            yield return LastEvent(execution, writer, status, error);
+            yield return LastEvent(execution, writer, status, error, closingPayload);
         }
         finally
         {
@@ -1451,7 +1451,8 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
         return run;
     }
 
-    private async ValueTask CompleteAsync(
+    /// <returns>The payload of the closing event: the requests a waiting run names, or <see langword="null"/>.</returns>
+    private async ValueTask<string?> CompleteAsync(
         WorkflowExecution execution,
         AgentRunScope scope,
         RunEventWriter writer,
@@ -1483,6 +1484,17 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
         // the write is narrow and not shut; the counter is approximate and the other error is the worse one.
         var shareWritten = await ClosedByACloserAsync(execution, scope).ConfigureAwait(false);
 
+        // The requests the run waits on are read once, before the row closes: the closing event names them, the inbox rows
+        // are written from them, and the webhooks share them. Every one of them is in the store already: a request event is
+        // written in order as the engine publishes it, and only the streamed text is ever queued behind the stream.
+        var awaiting = status == RunStatus.AwaitingInput
+            ? await ReadAwaitingRequestsAsync(execution).ConfigureAwait(false)
+            : [];
+
+        var closingPayload = AwaitingPayload(awaiting);
+
+        // 🚨 The inbox rows are written after the row is AwaitingInput and before any sink hears the end: a sink that
+        // answers the request at once (lists it, queues the answer) must find the run waiting and its request open.
         await writer.CompleteAsync(
             status,
             usage: null,
@@ -1491,19 +1503,16 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
             nonTokenCost: nonTokenCost,
             modelId: null,
             modelProvider: null,
+            closingEventPayload: closingPayload,
+            beforeClosingSinkDispatch: awaiting.Count > 0
+                ? () => RecordRequestsAsync(execution, scope, awaiting, requestTimeout)
+                : null,
             cancellationToken: CancellationToken.None).ConfigureAwait(false);
 
         if (!shareWritten)
         {
             await RecordQuotaAsync(execution, scope, nonTokenCost, CancellationToken.None).ConfigureAwait(false);
         }
-
-        // The requests the run waits on are read once: the inbox rows and the webhooks share it.
-        var awaiting = status == RunStatus.AwaitingInput
-            ? await ReadAwaitingRequestsAsync(execution).ConfigureAwait(false)
-            : [];
-
-        await RecordRequestsAsync(execution, scope, awaiting, requestTimeout).ConfigureAwait(false);
 
         await PublishWebhooksAsync(execution, scope, status, error, startedAt, nonTokenCost, awaiting).ConfigureAwait(false);
 
@@ -1530,7 +1539,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
 
         if (activity is null)
         {
-            return;
+            return closingPayload;
         }
 
         activity.SetTag(TraconDiagnostics.Tags.Status, status.ToString());
@@ -1557,6 +1566,32 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
         }
 
         activity.Dispose();
+
+        return closingPayload;
+    }
+
+    /// <summary>
+    /// The payload of the closing event of a run that waits on requests: one entry per request, its id and its port, and
+    /// never its prompt, the same limit the request webhook keeps.
+    /// </summary>
+    /// <returns>The JSON array, or <see langword="null"/> when the run waits on none (or they could not be read).</returns>
+    internal static string? AwaitingPayload(IReadOnlyList<(WorkflowPendingRequest Request, long Sequence)> awaiting)
+    {
+        if (awaiting.Count == 0)
+        {
+            return null;
+        }
+
+        var items = new List<PendingWorkflowRequestEventItem>(awaiting.Count);
+
+        foreach (var (request, _) in awaiting)
+        {
+            items.Add(new PendingWorkflowRequestEventItem { RequestId = request.RequestId, PortId = request.PortId });
+        }
+
+        return JsonSerializer.Serialize(
+            (IReadOnlyList<PendingWorkflowRequestEventItem>)items,
+            TraconCoreJsonContext.Default.IReadOnlyListPendingWorkflowRequestEventItem);
     }
 
     /// <summary>
@@ -1980,7 +2015,8 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
         WorkflowExecution execution,
         RunEventWriter writer,
         RunStatus status,
-        RunError? error)
+        RunError? error,
+        string? closingPayload)
         => new()
         {
             RunId = execution.RunId,
@@ -1992,13 +2028,16 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
                 _ => RunEventType.RunFailed,
             },
             Timestamp = _services.TimeProvider.GetUtcNow(),
-            Text = error?.Message,
+
+            // The same text and payload the writer gave the stored closing event and the sinks.
+            Text = status == RunStatus.Canceled ? error?.Message ?? RunEventWriter.CanceledText : error?.Message,
+            Payload = status == RunStatus.AwaitingInput && _services.Recording.RecordToolPayloads ? closingPayload : null,
         };
 
     /// <summary>
     /// The reason a cancelled run carries when nobody asked for the stop: its own
-    /// deadline, or the time limit of the job running it. <see langword="null"/> for a
-    /// stop its caller asked for.
+    /// deadline, the time limit of the job running it, or the worker that runs the job
+    /// stopping or losing its lease. <see langword="null"/> for a stop its caller asked for.
     /// </summary>
     /// <param name="deadline">The run's own deadline, and the token the run was started with.</param>
     /// <returns>The reason, or <see langword="null"/>.</returns>
@@ -2010,25 +2049,44 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
     /// apart from a cancellation somebody asked for.
     /// </para>
     /// <para>
-    /// The job's time limit is read only when the run's own token was cancelled, and
-    /// only from the job attempt the worker opened around its handler: a run that a
-    /// job cancelled for another reason (its cancel, the worker stopping) gets no
-    /// reason, as before. Its error type is what keeps recovery from continuing it.
+    /// The job's reasons are read only when the run's own token was cancelled, and
+    /// only from the job attempt the worker opened around its handler. The time limit
+    /// gets its own type, which keeps recovery from continuing the run; the worker
+    /// stopping and a lost lease get <see cref="TraconErrorTypes.Interrupted"/>, which
+    /// does not; a job that was cancelled gets no reason, because somebody asked.
     /// </para>
     /// </remarks>
-    private static RunError? StopReason(RunDeadline deadline)
+    private RunError? StopReason(RunDeadline deadline)
     {
         if (deadline.Fired)
         {
             return deadline.ToRunError();
         }
 
-        // The job's time limit is a reason of its own, not an
-        // interruption; WorkflowRecovery never continues a run closed with it.
-        return deadline.CallerStopped &&
-               AmbientJobAttempt.Current is { Reason: JobStopReason.MaxDurationExceeded } attempt
-            ? attempt.ToRunError("Workflow run")
-            : null;
+        if (!deadline.CallerStopped)
+        {
+            return null;
+        }
+
+        return AmbientJobAttempt.Current?.Reason switch
+        {
+            // The job's time limit is a reason of its own, not an
+            // interruption; WorkflowRecovery never continues a run closed with it.
+            JobStopReason.MaxDurationExceeded => AmbientJobAttempt.Current.ToRunError("Workflow run"),
+
+            // 🚨 The host stopping and the lease going to another worker are not a cancel anybody asked for, and a host
+            // that maps its own records from the sink must tell them apart from one: the status stays Canceled (the run
+            // is left to its job, which may continue it), and the type says why. Recovery continues a run of this type;
+            // only the job's time limit stops it.
+            JobStopReason.WorkerStopping => Interrupted(_options.Value.ResumeInterruptedRuns
+                ? "The host stopped while this workflow run was executing; its job will continue it from the latest checkpoint."
+                : "The host stopped while this workflow run was executing."),
+            JobStopReason.LeaseLost => Interrupted("The worker lost the lease on this workflow run's job."),
+            _ => null,
+        };
+
+        static RunError Interrupted(string message)
+            => new() { Type = TraconErrorTypes.Interrupted, Message = message };
     }
 
     /// <summary>
