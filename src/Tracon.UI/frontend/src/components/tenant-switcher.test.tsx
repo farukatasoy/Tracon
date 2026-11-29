@@ -6,6 +6,8 @@ import { client, openStream, unwrap } from '../lib/api';
 import { getTargetTenant } from '../lib/tenant';
 import { fixture, installApiMock, testMeta, type FixtureRoute } from '../test/api-fixtures';
 import { act, renderScreen, screen, waitFor } from '../test/render';
+import { routes } from '../app';
+import { matchRoute } from '../lib/router';
 import { AccessGate } from './access-gate';
 import { ActiveTenantBanner, TenantSwitcher, effectiveMeta } from './tenant-switcher';
 
@@ -227,5 +229,22 @@ describe('effectiveMeta', () => {
   it('takes the write roles away only for a read-only target', () => {
     expect(effectiveMeta(testMeta, true).roles).toEqual({ canRead: true, canOperate: false, canAdminister: false });
     expect(effectiveMeta(testMeta, false)).toBe(testMeta);
+  });
+});
+
+describe('playground while another tenant is shown', () => {
+  it('is replaced by an explanation, because its routes never act on another tenant', async () => {
+    const restore = installApiMock([]);
+
+    for (const path of ['playground', 'playground/support']) {
+      const route = routes(testMeta, testMeta, true).find((candidate) => matchRoute(candidate.pattern, path) !== null);
+      const view = renderScreen(<>{route?.render(matchRoute(route.pattern, path)?.params ?? {})}</>);
+
+      expect(await screen.findByText('The playground runs in your own tenant')).toBeTruthy();
+      expect(screen.queryByTestId('playground-input')).toBeNull();
+      view.unmount();
+    }
+
+    restore();
   });
 });

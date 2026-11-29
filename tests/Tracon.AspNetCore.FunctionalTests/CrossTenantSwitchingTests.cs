@@ -245,6 +245,13 @@ public sealed class CrossTenantSwitchingTests
             read.Status.ShouldBe(HttpStatusCode.OK, $"{path}: {read.Body}");
         }
 
+        // The trace answers the visitor exactly what it answers a member of the tenant (the host keeps no trace here,
+        // so both get the same not-found); a filter that dropped the target would answer the visitor differently only
+        // when the run exists, which the next assertion shows for the run itself.
+        var traceAsMember = await SendAsync(host, As(HttpMethod.Get, $"/tracon/api/runs/{runB}/trace", "tenant-b"));
+        var traceAsVisitor = await SendAsync(host, As(HttpMethod.Get, $"/tracon/api/runs/{runB}/trace", "tenant-a", platform: true, target: "tenant-b"));
+        traceAsVisitor.Status.ShouldBe(traceAsMember.Status, traceAsVisitor.Body);
+
         // The same run is not the caller's: without the header it is not found.
         var withoutHeader = await SendAsync(host, As(HttpMethod.Get, $"/tracon/api/runs/{runB}", "tenant-a", platform: true));
         withoutHeader.Status.ShouldBe(HttpStatusCode.NotFound);

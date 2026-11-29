@@ -212,13 +212,58 @@ needs platform authority, and each identity proves it differently:
 |---|---|
 | API key | The key also carries the `PlatformAdmin` scope |
 | Static `AuthToken` | Always — it identifies the installation, not a tenant |
-| Claims principal, multi-tenancy on | The `TraconPolicies.PlatformAdmin` policy (`Tracon.PlatformAdmin`) passes |
+| Claims principal, tenants separated | The `TraconPolicies.PlatformAdmin` policy (`Tracon.PlatformAdmin`) passes |
 | Anonymous, same machine | Always — the zero-configuration local operator |
 
 Unlike the three role policies, a missing `Tracon.PlatformAdmin` registration
 **denies**: a claims-authenticated Admin of one tenant does not reach another tenant's
-secrets by default. With multi-tenancy off, a claim resolves no tenant, so a
-single-tenant installation needs no new policy.
+secrets by default. Tenants count as separated when `UseTenancy()` turns resolution on
+**or** when your application binds its own `ITenantContext`; a host that resolves tenants
+itself (ABP, Finbuckle, its own claim) is held to the same rule. A single-tenant
+installation needs no new policy.
+
+### Looking at another tenant
+
+A platform operator often has to look at a customer's failed run, its event stream or its
+pending approvals without going to the database. The management API lets that caller name
+the tenant a request acts on in the `X-Tracon-Target-Tenant` header, and the console puts a
+tenant switcher in its top bar for it. The feature is **off by default** and is switched on
+in `MapTracon`:
+
+```csharp
+app.MapTracon(options =>
+{
+    options.RequireAuthorization("TraconOperators");
+    options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly;
+});
+```
+
+| `CrossTenantAccess` | A header that names another tenant |
+|---|---|
+| `Off` (default) | `403` |
+| `ReadOnly` | `GET` and `HEAD` act on that tenant; every other method answers `403` |
+| `ReadWrite` | Every method acts on that tenant; the endpoint's own role policy and API key scope still apply |
+
+Each request is judged in this order, and every refusal except the first is a `403`:
+
+1. The value must be one tenant id, sent once (`400` otherwise; the value is never repeated in the answer or the log).
+2. A value that names the caller's own tenant is no switch at all.
+3. The mode must not be `Off`, and the installation must separate tenants.
+4. With `TraconTenancyOptions.AllowedTenants` set, the tenant must be on the list.
+5. The caller needs platform authority, the table above.
+6. In `ReadOnly`, the method must be `GET` or `HEAD`.
+
+Only the management API honours the header. The OpenAI-compatible routes (`/v1/*`), AG-UI, A2A,
+MCP, the voice socket and the inbound triggers refuse a request that names another tenant with
+`403` rather than run it in the caller's own tenant. The audit trail records the operator who made
+a change in `ReadWrite`, not the tenant. Streamed answers (the run and workflow event streams) stay
+in the target tenant for their whole life.
+
+`GET /api/tenants/current` answers `tenantId` (the tenant the request acts on), `ownTenantId`,
+`canSwitchTenant` and `crossTenantAccess`, so a misconfigured host shows at once. The console's
+tenant list comes from `GET /api/tenants/directory`, which answers only while the feature is on
+and only to a caller with platform authority; see
+[Governance](/concepts/governance/#acting-as-a-platform-operator).
 
 :::caution[Reverse proxies change the network boundary]
 The loopback rule sees the connection presented to ASP.NET Core. A proxy on the same
@@ -497,6 +542,7 @@ policy](/reference/security-policy/) for what is in and out of scope.
 |---|---|---|
 | Endpoint access | An unauthenticated or unauthorized caller | [The layers](#the-layers) |
 | Tenant isolation | Reading or writing another tenant's rows | [Multi-tenancy](/concepts/governance/#multi-tenancy) |
+| Cross-tenant access | A target tenant header while the feature is off, outside the management API, without platform authority, or with a write in read-only mode | [Looking at another tenant](#looking-at-another-tenant) |
 | Session ownership | Continuing a conversation the caller does not own | [Session ownership](/concepts/governance/#below-the-tenant-session-ownership) |
 | Tool authorization | A tool call the caller is not entitled to make, or a tool the tenant's tool policy does not name | [Tool authorization](/concepts/governance/#tool-authorization), [Per-tenant tool policy](/concepts/tools/#per-tenant-tool-policy) |
 | Tool approval | An unapproved tool call, until a human decides | [Approvals](/concepts/governance/#approvals) |

@@ -44,7 +44,7 @@ import type { TraconMetaResponse as Meta } from '@tracon/client';
  * Order matters: a literal segment must come before the dynamic pattern that
  * would also match it, so `agents/new` is registered above `agents/:name`.
  */
-export const routes = (meta: Meta, readingMeta: Meta = meta): RouteDefinition[] => [
+export const routes = (meta: Meta, readingMeta: Meta = meta, visitingTenant = false): RouteDefinition[] => [
   { pattern: '', render: () => <DashboardScreen meta={meta} /> },
   { pattern: 'dashboard', render: () => <DashboardScreen meta={meta} /> },
   { pattern: 'agents', render: () => <AgentsScreen meta={meta} /> },
@@ -57,8 +57,17 @@ export const routes = (meta: Meta, readingMeta: Meta = meta): RouteDefinition[] 
   { pattern: 'skills', render: () => <SkillsScreen meta={meta} /> },
   { pattern: 'skills/new', render: () => <SkillEditorScreen /> },
   { pattern: 'skills/:name/edit', render: (params) => <SkillEditorScreen name={params['name'] ?? ''} /> },
-  { pattern: 'playground', render: () => <PlaygroundScreen /> },
-  { pattern: 'playground/:name', render: (params) => <PlaygroundScreen name={params['name'] ?? ''} /> },
+  // The playground talks through the OpenAI-compatible conversation route and the voice socket, which run in the
+  // caller's own tenant and refuse the target tenant header; while another tenant is shown it would start nothing,
+  // or start it in the wrong tenant.
+  {
+    pattern: 'playground',
+    render: () => (visitingTenant ? <PlaygroundUnavailable /> : <PlaygroundScreen />),
+  },
+  {
+    pattern: 'playground/:name',
+    render: (params) => (visitingTenant ? <PlaygroundUnavailable /> : <PlaygroundScreen name={params['name'] ?? ''} />),
+  },
   { pattern: 'sessions', render: () => <SessionsScreen meta={meta} /> },
   { pattern: 'sessions/:id', render: (params) => <SessionDetailScreen id={params['id'] ?? ''} /> },
   { pattern: 'workflows', render: () => <WorkflowsScreen meta={meta} /> },
@@ -119,7 +128,7 @@ function Shell({ meta }: { meta: Meta }): ReactNode {
 
   // Another tenant shown read-only: the screens hide what would write. The navigation keeps the operator's roles,
   // because every screen it leads to can still be read.
-  const screen = useRoute(routes(effectiveMeta(meta, useReadOnlyTarget()), meta));
+  const screen = useRoute(routes(effectiveMeta(meta, useReadOnlyTarget()), meta, target !== null));
 
   return (
     <Layout meta={meta}>
@@ -144,5 +153,15 @@ function Shell({ meta }: { meta: Meta }): ReactNode {
       )}
       </Fragment>
     </Layout>
+  );
+}
+
+function PlaygroundUnavailable(): ReactNode {
+  const t = useT();
+
+  return (
+    <Panel>
+      <Empty title={t('tenant.playground.title')}>{t('tenant.playground.body')}</Empty>
+    </Panel>
   );
 }

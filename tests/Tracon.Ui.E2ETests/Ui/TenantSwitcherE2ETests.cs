@@ -64,6 +64,11 @@ public sealed class TenantSwitcherE2ETests(BrowserFixture browsers)
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Agents" })).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "New agent" })).ToHaveCountAsync(0);
 
+        // The playground talks through routes that always run in the caller's own tenant: not offered here.
+        await page.GotoAsync($"{host.UiAddress}/playground/support");
+        await Expect(page.GetByText("The playground runs in your own tenant")).ToBeVisibleAsync();
+        await Expect(page.GetByTestId("playground-input")).ToHaveCountAsync(0);
+
         // The visited tenant's run, and its event stream through the same header.
         await page.GotoAsync($"{host.UiAddress}/runs");
         // Only the visited tenant's run is listed; the operator's own is not.

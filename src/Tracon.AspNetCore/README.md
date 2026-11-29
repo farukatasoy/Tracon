@@ -19,7 +19,7 @@ app.MapTracon("/tracon");
 
 `UsePostgreSql` comes from the `Tracon.PostgreSql` package; add it with `dotnet add package Tracon.PostgreSql --prerelease`. Without a storage package every store is in memory.
 
-182 operations over 142 paths, all under the prefix you choose. The prefix appears in
+183 operations over 143 paths, all under the prefix you choose. The prefix appears in
 exactly one place; nothing else in your application has to know it.
 
 ## Two endpoint groups
@@ -66,6 +66,12 @@ A role or policy that refuses a request is answered by the ASP.NET Core authoriz
 and that answer has no body. Call `AddTracon().UseProblemDetailsOnDenial()` to give a refused
 role a `ProblemDetails` body like the refusals Tracon writes itself; the status code and the
 challenge header stay as your authentication scheme sets them.
+
+In a multi-tenant installation a platform operator can look at another tenant through the
+management API (and the console's tenant switcher) by sending the `X-Tracon-Target-Tenant`
+header. It is off by default; `options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly` admits
+`GET`/`HEAD` for a caller with platform authority, and `ReadWrite` admits every method under each
+endpoint's own role and scope. The OpenAI-compatible, AG-UI, A2A and MCP surfaces refuse the header.
 
 > The UI shell is exempt from the bearer layer — a browser cannot attach an
 > `Authorization` header to a script or stylesheet request. The loopback restriction

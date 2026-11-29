@@ -57,6 +57,22 @@ Every identifier — a run, a session, a tenant, a span, an API key prefix — i
 monospace at one size, so two of them can be compared by shape. The ones worth
 moving into a query or a ticket carry a copy control.
 
+### Looking at another tenant
+
+While [cross-tenant access](/getting-started/security/#looking-at-another-tenant) is on and you
+have platform authority, the top bar shows a **Tenant** switcher. It lists the tenants the server's
+tenant directory names, with your own first, filters by name or id, and accepts a typed id the list
+does not hold. Nothing changes in a single-tenant console or while the feature is off.
+
+Once you pick another tenant, every screen and every event stream shows that tenant, and an amber
+band above the screen names it, says whether the access is **Read-only** or **Read and write**, and
+offers **Return to my tenant**. In read-only mode the buttons that would write are hidden; the server
+refuses those writes anyway. The playground is not offered while you look at another tenant: it
+talks through routes that always run in your own tenant. The choice lives in the browser tab's
+session storage, so a reload keeps it and a new tab starts in your own tenant. If the server refuses
+the tenant (your authority was withdrawn, the tenant left the allow list), the band turns red with
+the server's reason and keeps the way back.
+
 ## Dashboard
 
 <a class="ui-shot" href="/screenshots/dashboard.png"><img src="/screenshots/dashboard.png" alt="The dashboard: run counts, error rate, tokens, cost, and a runs-over-time chart" width="2880" height="1800" loading="lazy" decoding="async" /></a>

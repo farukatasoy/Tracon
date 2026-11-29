@@ -140,6 +140,13 @@ records. A claims principal without it can manage only its own tenant. Unlike th
 role policies, leaving it unregistered denies rather than falls back. An API key proves
 the same authority with the `PlatformAdmin` scope.
 
+The same authority lets an operator look at another tenant through the management API and the
+console's tenant switcher, but only once you opt in with
+`options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly` (or `ReadWrite`) in `MapTracon`. Start
+with `ReadOnly`: an operator can read a customer's runs, events and audit trail, and every write is
+refused. The header is never honoured on the OpenAI-compatible, AG-UI, A2A or MCP surfaces. See
+[Looking at another tenant](/getting-started/security/#looking-at-another-tenant).
+
 After `UseAuthentication()` and `UseAuthorization()`, map the surface with both the
 base policy and strict role-policy validation:
 
@@ -788,6 +795,7 @@ Server) and sets its eviction there, or lowers the cap with
 - [ ] Run or verify migrations before readiness can pass.
 - [ ] Require a real authentication policy and all three role policies.
 - [ ] In a multi-tenant deployment, register `TraconPolicies.PlatformAdmin` for operators and keep each tenant's secrets under `{prefix}{tenant}:`.
+- [ ] Leave `CrossTenantAccess` at `Off` unless operators must look at other tenants; prefer `ReadOnly`, and make a custom `ITenantContext` return `AmbientTenantScope.Current` first.
 - [ ] Declare every embedding point the deployment depends on with `RequireCustomBinding<T>()`.
 - [ ] Answer every row of [Production-sensitive defaults](#production-sensitive-defaults) on
       purpose. Multi-tenancy, session ownership, rate limiting, at-rest encryption, and content
