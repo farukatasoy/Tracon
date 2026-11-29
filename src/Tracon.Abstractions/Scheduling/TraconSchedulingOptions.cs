@@ -50,17 +50,23 @@ public sealed class TraconSchedulingOptions
     public int MaxAttempts { get; set; } = 3;
 
     /// <summary>
-    /// How long a job waits before its next attempt after an attempt fails without asking for a delay. The wait doubles
-    /// with each failed attempt. <see langword="null"/> — the default — adds no wait: the job can be leased again at the
-    /// worker's next poll.
+    /// How long a job cannot be leased after an attempt fails without asking for a delay. The time doubles with each failed
+    /// attempt. <see langword="null"/> — the default — adds none: the job can be leased again at the worker's next poll.
     /// </summary>
     /// <remarks>
     /// <para>
     /// With the setting off, an exception a handler did not classify runs again at the next poll
     /// (<see cref="PollInterval"/>), and the attempts of a job can be spent within seconds on a failure that lasts a minute,
-    /// such as a database restart. With it on, the wait after failed attempt <c>n</c> is
-    /// <c>RetryDelay * 2^(n-1)</c>, at most <see cref="MaxRetryDelay"/>: 2 seconds, 4, 8, 16 for a value of 2 seconds.
-    /// There is no jitter, so the wait is the same on every worker.
+    /// such as a database restart. With it on, the job cannot be leased until <c>RetryDelay * 2^(n-1)</c> has passed after
+    /// failed attempt <c>n</c>, at most <see cref="MaxRetryDelay"/>: 2 seconds, 4, 8, 16 for a value of 2 seconds. There is
+    /// no jitter, so the time is the same on every worker.
+    /// </para>
+    /// <para>
+    /// <strong>It is a floor, not an exact wait.</strong> A job whose time has passed is leased at the first poll after it, so
+    /// the real wait is the time plus up to one <see cref="PollInterval"/> (ten seconds by default): with the default, a
+    /// <c>RetryDelay</c> of 2 seconds retries about 10 seconds after a failure, not 2, because no poll falls in between.
+    /// Set it well above <see cref="PollInterval"/>, or lower <see cref="PollInterval"/>; the worker logs a warning at start
+    /// when it is below.
     /// </para>
     /// <para>
     /// A delay the handler asks for wins: <see cref="JobRetryException.RetryAfter"/> is used as given, whatever this
@@ -71,7 +77,7 @@ public sealed class TraconSchedulingOptions
     /// <code language="json">
     /// "Tracon": {
     ///   "Scheduling": {
-    ///     "RetryDelay": "00:00:05",
+    ///     "RetryDelay": "00:00:30",
     ///     "MaxRetryDelay": "00:05:00"
     ///   }
     /// }

@@ -7,8 +7,8 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// An ordinary exception makes the job re-leasable at the worker's next poll, unless
-/// <see cref="TraconSchedulingOptions.RetryDelay"/> is set: then the job waits a time that doubles with each failed
-/// attempt. A handler that knows how long to wait throws this instead; the background worker passes the
+/// <see cref="TraconSchedulingOptions.RetryDelay"/> is set: then the job is held back for a time that doubles with each
+/// failed attempt, and leased at the first poll after it. A handler that knows how long to wait throws this instead; the background worker passes the
 /// <see cref="RetryAfter"/> value into the
 /// <see cref="IJobStore.ReleaseForRetryAsync"/> call, and it wins over <see cref="TraconSchedulingOptions.RetryDelay"/>.
 /// </para>

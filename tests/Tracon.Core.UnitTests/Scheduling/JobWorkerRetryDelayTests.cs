@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using static Tracon.Core.UnitTests.Scheduling.JobAttemptProbes;
 
 namespace Tracon.Core.UnitTests.Scheduling;
@@ -160,6 +161,78 @@ public sealed class JobWorkerRetryDelayTests
             job.Attempt.ShouldBe(3);
             job.ScheduledFor.ShouldBe(Start, "no wait was written to the job");
             handler.Calls.ShouldBe(3);
+        }
+    }
+
+    /// <summary>
+    /// A wait shorter than the poll interval is rounded up to it: the job is leased at the first poll after its wait. The worker
+    /// says so once at start, as a warning, because the setting does what it says and a longer poll may be on purpose.
+    /// </summary>
+    [Fact]
+    public async Task A_retry_delay_below_the_poll_interval_is_warned_about_once_at_start()
+    {
+        var logs = new WorkerLogCollector();
+        var clock = new ManualClock(Start);
+        var (worker, host) = Worker(
+            new InMemoryJobStore(clock),
+            new FailingHandler(static _ => new InvalidOperationException("unused")),
+            static options =>
+            {
+                options.PollInterval = TimeSpan.FromSeconds(10);
+                options.RetryDelay = TimeSpan.FromSeconds(2);
+            },
+            logger: logs,
+            clock: clock);
+
+        using (host)
+        using (worker)
+        {
+            await worker.StartAsync(TestContext.Current.CancellationToken);
+            await WaitUntil.TrueAsync(
+                () => logs.Entries.Any(static entry => entry.Message.Contains("The job worker runs in this process", StringComparison.Ordinal)),
+                "the worker to say it started");
+            await worker.StopAsync(TestContext.Current.CancellationToken);
+
+            var warnings = logs.Entries.Where(static entry => entry.Level == LogLevel.Warning).ToList();
+            var warning = warnings.ShouldHaveSingleItem();
+
+            warning.Message.ShouldContain("RetryDelay is 00:00:02", Case.Sensitive);
+            warning.Message.ShouldContain("poll interval of 00:00:10", Case.Sensitive);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(10)]
+    [InlineData(30)]
+    public async Task No_warning_is_written_when_the_retry_delay_is_off_or_not_below_the_poll_interval(int? retryDelaySeconds)
+    {
+        var logs = new WorkerLogCollector();
+        var clock = new ManualClock(Start);
+        var (worker, host) = Worker(
+            new InMemoryJobStore(clock),
+            new FailingHandler(static _ => new InvalidOperationException("unused")),
+            options =>
+            {
+                options.PollInterval = TimeSpan.FromSeconds(10);
+                options.RetryDelay = retryDelaySeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null;
+                options.MaxRetryDelay = TimeSpan.FromMinutes(5);
+            },
+            logger: logs,
+            clock: clock);
+
+        using (host)
+        using (worker)
+        {
+            await worker.StartAsync(TestContext.Current.CancellationToken);
+
+            // The warning is written before the start line, so the start line says the decision was made.
+            await WaitUntil.TrueAsync(
+                () => logs.Entries.Any(static entry => entry.Message.Contains("The job worker runs in this process", StringComparison.Ordinal)),
+                "the worker to say it started");
+            await worker.StopAsync(TestContext.Current.CancellationToken);
+
+            logs.Entries.ShouldNotContain(static entry => entry.Level == LogLevel.Warning);
         }
     }
 
