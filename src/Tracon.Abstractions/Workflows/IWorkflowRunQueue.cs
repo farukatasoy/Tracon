@@ -1,8 +1,10 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace Tracon;
 
+// The name is the service's job: it is the front door of the job queue for a workflow run. It is not a collection,
+// and "Queue" is the word every Tracon page uses for it (queued run, queued job, Prefer: respond-async).
+#pragma warning disable CA1711 // Identifiers should not have incorrect suffix
 /// <summary>
 /// Queues a workflow run, a resume or an answer from host code, with no HTTP request: the run is written as a
 /// <see cref="RunStatus.Queued"/> row, its job is queued under the same identifier, and the job worker carries it out.
@@ -47,9 +49,11 @@ namespace Tracon;
 /// there is one and otherwise the run it continues, so the whole chain stays under one domain record.
 /// </para>
 /// <para>
-/// <strong>Delivery:</strong> the job is durable: a process that stops after the call returned does not lose the run.
-/// A run the worker started is recorded and recovered like any queued run; a step that has a side effect must be
-/// idempotent (see <see cref="IWorkflowRunner"/>). The cancellation token of the call is honored until the run's row is
+/// <strong>Delivery:</strong> at-least-once. The job is durable: a process that stops after the call returned does not
+/// lose the run, and a run the worker started is recorded and recovered like any queued run. A recovery that
+/// continues an interrupted run repeats the step it was in, so a step that has a side effect must be idempotent (see
+/// <see cref="IWorkflowRunner"/>). A repeated call that names its <see cref="WorkflowEnqueueRunRequest.RunId"/>
+/// queues nothing the second time. The cancellation token of the call is honored until the run's row is
 /// open; every write after it ignores the token, so a call that is canceled leaves either nothing or a run that has
 /// its job, never a row that no worker will pick up.
 /// </para>
@@ -62,17 +66,17 @@ namespace Tracon;
 /// <code>
 /// public sealed class RenderOnAssetUploaded(IWorkflowRunQueue queue)
 /// {
-///     public async Task HandleAsync(AssetUploaded uploaded, CancellationToken cancellationToken)
+///     public async Task HandleAsync(Guid assetId, int episodeId, string title, CancellationToken cancellationToken)
 ///     {
 ///         // The run id is derived from the asset, so a redelivered event queues nothing twice.
 ///         var queued = await queue.EnqueueRunAsync(
 ///             new WorkflowEnqueueRunRequest
 ///             {
 ///                 WorkflowName = "render-episode",
-///                 Message = uploaded.Title,
-///                 RunId = uploaded.AssetId,
-///                 SessionId = $"episode-{uploaded.EpisodeId}",
-///                 Labels = new Dictionary&lt;string, string&gt; { ["episode"] = uploaded.EpisodeId.ToString() },
+///                 Message = title,
+///                 RunId = assetId,
+///                 SessionId = $"episode-{episodeId}",
+///                 Labels = new Dictionary&lt;string, string&gt; { ["episode"] = episodeId.ToString() },
 ///                 RejectIfSessionActive = true,
 ///             },
 ///             cancellationToken);
@@ -83,10 +87,6 @@ namespace Tracon;
 /// </code>
 /// </example>
 /// </remarks>
-[SuppressMessage(
-    "Naming",
-    "CA1711:Identifiers should not have incorrect suffix",
-    Justification = "The name is the service's job: it is the front door of the job queue for a workflow run. It is not a collection, and 'Queue' is the word every Tracon page uses for it (queued run, queued job, Prefer: respond-async).")]
 public interface IWorkflowRunQueue
 {
     /// <summary>Queues a new run of a workflow.</summary>
@@ -169,6 +169,8 @@ public interface IWorkflowRunQueue
         WorkflowEnqueueRespondRequest request,
         CancellationToken cancellationToken = default);
 }
+
+#pragma warning restore CA1711
 
 /// <summary>A new run of a workflow, for <see cref="IWorkflowRunQueue.EnqueueRunAsync"/>.</summary>
 public sealed record WorkflowEnqueueRunRequest

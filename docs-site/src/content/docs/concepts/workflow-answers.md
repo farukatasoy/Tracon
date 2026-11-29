@@ -168,14 +168,17 @@ refusal of a repeat that differs. A repeat of the same answer returns the run th
 started and queues nothing.
 
 ```csharp
+var queue = provider.GetRequiredService<IWorkflowRunQueue>();
+var waitingRunId = Guid.NewGuid();
+var requestId = "5082c7814c0245e884c7c70460b1ab7f";
+
 var answered = await queue.EnqueueRespondAsync(
     new WorkflowEnqueueRespondRequest
     {
         RunId = waitingRunId,        // the run that waits; it keeps waiting
         RequestId = requestId,
         Approved = true,
-    },
-    cancellationToken);
+    });
 ```
 
 The audit entry names the actor `IAuditActorResolver` reports. Code that runs outside a request

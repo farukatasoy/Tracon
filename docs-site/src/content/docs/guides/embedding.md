@@ -534,6 +534,13 @@ a job handler of its own (a hand-written job around `IJobStore.EnqueueAsync` has
 recovery chain and no checkpoint to resume from).
 
 ```csharp
+var queue = provider.GetRequiredService<IWorkflowRunQueue>();
+var admission = provider.GetRequiredService<RunAdmission>();
+var tenantId = "acme";
+var userId = "user-42";
+var sessionId = "episode-12";
+var assetId = Guid.NewGuid();
+
 // In the handler's own body: the ambient scopes belong to the method that opens them.
 using (AmbientTenantScope.Begin(tenantId))
 using (AmbientRunAttributionScope.Begin(userId, labels: null))
@@ -550,8 +557,7 @@ using (AmbientRunAttributionScope.Begin(userId, labels: null))
                 SessionId = sessionId,
                 Labels = new Dictionary<string, string> { ["asset"] = assetId.ToString() },
                 RejectIfSessionActive = true,
-            },
-            cancellationToken);
+            });
     }
 }
 ```

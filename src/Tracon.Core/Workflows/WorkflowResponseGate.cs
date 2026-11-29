@@ -57,21 +57,14 @@ namespace Tracon;
 /// </remarks>
 internal sealed class WorkflowResponseGate(
     IWorkflowRunner? runner,
-    IRunStore runs,
-    IJobStore jobs,
-    IWorkflowCheckpointStore checkpoints,
-    IWorkflowDefinitionStore definitions,
-    IWorkflowResponseStore store,
-    IWorkflowRequestStore? requests,
-    IAuditActorResolver actors,
-    IAuditLog auditLog,
+    WorkflowAnswerStores stores,
+    WorkflowAnswerAuditTrail audit,
     IToolApprovalRuleStore approvalRules,
     IToolRegistry tools,
     ITenantContext tenants,
     WorkflowContinuationChecks checks,
     WorkflowRunJobWriter jobWriter,
     ILoggerFactory loggers,
-    TraconMetrics? metrics = null,
     TimeProvider? timeProvider = null)
 {
     /// <summary>The audit action of an answer that starts a run.</summary>
@@ -92,6 +85,13 @@ internal sealed class WorkflowResponseGate(
 
     // The category operators filter this log by; it kept its name when the code moved out of the endpoints.
     private readonly ILogger _logger = loggers.CreateLogger("Tracon.WorkflowEndpoints");
+
+    private readonly IRunStore _runs = stores.Runs;
+    private readonly IJobStore _jobs = stores.Jobs;
+    private readonly IWorkflowCheckpointStore _checkpoints = stores.Checkpoints;
+    private readonly IWorkflowDefinitionStore _definitions = stores.Definitions;
+    private readonly IWorkflowResponseStore _responses = stores.Responses;
+    private readonly IWorkflowRequestStore? _requests = stores.Requests;
 
     /// <summary>
     /// Checks an answer, then decides, audits, opens the run and records it; when the answer is queued, also writes its
@@ -336,7 +336,7 @@ internal sealed class WorkflowResponseGate(
     /// </remarks>
     private async ValueTask WriteMissingJobAsync(Guid runId, WorkflowAnswerInput input, RunRecord source)
     {
-        var row = await runs.GetRunAsync(runId, CancellationToken.None).ConfigureAwait(false);
+        var row = await _runs.GetRunAsync(runId, CancellationToken.None).ConfigureAwait(false);
 
         _logger.LogWarning(
             "Queued run {RunId} had a recorded answer but no job; a repeat of the answer writes the job.",
@@ -363,7 +363,7 @@ internal sealed class WorkflowResponseGate(
     /// </returns>
     private async ValueTask<RecordedApproval> ReadToolApprovalAsync(WorkflowAnswerInput input, CancellationToken cancellationToken)
     {
-        await foreach (var runEvent in runs.ReadEventsAsync(input.RunId, 0, cancellationToken).ConfigureAwait(false))
+        await foreach (var runEvent in _runs.ReadEventsAsync(input.RunId, 0, cancellationToken).ConfigureAwait(false))
         {
             if (runEvent.Type == RunEventType.WorkflowRequest &&
                 string.Equals(runEvent.Text, input.RequestId, StringComparison.Ordinal))
@@ -408,7 +408,7 @@ internal sealed class WorkflowResponseGate(
 
         if (source.AgentVersion is { } recorded)
         {
-            var current = await definitions.GetAsync(tenantId, name, cancellationToken).ConfigureAwait(false);
+            var current = await _definitions.GetAsync(tenantId, name, cancellationToken).ConfigureAwait(false);
 
             if (current is not null && current.Version == recorded)
             {
@@ -416,7 +416,7 @@ internal sealed class WorkflowResponseGate(
             }
 
             if (current is not null &&
-                await definitions.GetVersionAsync(tenantId, name, recorded, cancellationToken).ConfigureAwait(false) is { } version)
+                await _definitions.GetVersionAsync(tenantId, name, recorded, cancellationToken).ConfigureAwait(false) is { } version)
             {
                 return version.ResponseMode;
             }
@@ -433,7 +433,7 @@ internal sealed class WorkflowResponseGate(
     /// <exception cref="TraconException">The audit entry could not be written; nothing was opened or recorded.</exception>
     private async ValueTask<Decision> ClaimAsync(Answer answer, CancellationToken cancellationToken)
     {
-        var actor = actors.Resolve();
+        var actor = audit.Actors.Resolve();
 
         // The claim is the record of which answer a request took, and it does not depend on the mode the version of the
         // answering run names. A request is published again under the same session and request id when a run is resumed,
@@ -444,7 +444,7 @@ internal sealed class WorkflowResponseGate(
 
         if (mode == WorkflowResponseMode.Branch
             && answer.Source.SessionId is { } sessionOfClaim
-            && await store.FindClaimAsync(sessionOfClaim, answer.RequestId, cancellationToken).ConfigureAwait(false) is not null)
+            && await _responses.FindClaimAsync(sessionOfClaim, answer.RequestId, cancellationToken).ConfigureAwait(false) is not null)
         {
             mode = WorkflowResponseMode.SingleAnswer;
         }
@@ -457,7 +457,7 @@ internal sealed class WorkflowResponseGate(
             await RecordOrCloseAsync(
                     answer,
                     answer.NewRunId,
-                    () => store.AddAsync(Record(answer, answer.NewRunId, claimScope: null, actor, Now()), CancellationToken.None).AsTask())
+                    () => _responses.AddAsync(Record(answer, answer.NewRunId, claimScope: null, actor, Now()), CancellationToken.None).AsTask())
                 .ConfigureAwait(false);
 
             await MarkAnsweredAsync(answer, answer.NewRunId).ConfigureAwait(false);
@@ -469,7 +469,7 @@ internal sealed class WorkflowResponseGate(
 
         for (var attempt = 1; attempt <= DecisionAttempts; attempt++)
         {
-            var existing = await store.FindClaimAsync(scope, answer.RequestId, cancellationToken).ConfigureAwait(false);
+            var existing = await _responses.FindClaimAsync(scope, answer.RequestId, cancellationToken).ConfigureAwait(false);
 
             if (existing is null)
             {
@@ -479,7 +479,7 @@ internal sealed class WorkflowResponseGate(
                 var claim = await RecordOrCloseAsync(
                         answer,
                         answer.NewRunId,
-                        () => store.AddAsync(Record(answer, answer.NewRunId, scope, actor, Now()), CancellationToken.None).AsTask())
+                        () => _responses.AddAsync(Record(answer, answer.NewRunId, scope, actor, Now()), CancellationToken.None).AsTask())
                     .ConfigureAwait(false);
 
                 if (claim.Claimed)
@@ -533,7 +533,7 @@ internal sealed class WorkflowResponseGate(
             var replaced = await RecordOrCloseAsync(
                     answer,
                     redriveRunId,
-                    () => store.ReplaceAsync(existing.ResponseRunId, Record(answer, redriveRunId, scope, actor, Now()), CancellationToken.None).AsTask())
+                    () => _responses.ReplaceAsync(existing.ResponseRunId, Record(answer, redriveRunId, scope, actor, Now()), CancellationToken.None).AsTask())
                 .ConfigureAwait(false);
 
             if (replaced)
@@ -601,7 +601,7 @@ internal sealed class WorkflowResponseGate(
         CancellationToken cancellationToken)
     {
         var chain = await WorkflowContinuationChain
-            .ReadAsync(runs, existing.ResponseRunId, tenantId, cancellationToken)
+            .ReadAsync(_runs, existing.ResponseRunId, tenantId, cancellationToken)
             .ConfigureAwait(false);
 
         if (chain.Count == 0)
@@ -616,7 +616,7 @@ internal sealed class WorkflowResponseGate(
         // that followed it would wait for ever. The row is closed here and the answer is judged as for any stopped run.
         var abandoned = last.Status == RunStatus.Queued
             && chain.Count == 1
-            && await jobs.GetAsync(tenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false)
+            && await _jobs.GetAsync(tenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false)
                 is { Status: JobStatus.Completed or JobStatus.Failed or JobStatus.Cancelled };
 
         if (abandoned)
@@ -637,13 +637,13 @@ internal sealed class WorkflowResponseGate(
             // none, so a row with an event is a run some process holds.
             var missingJob = chain.Count == 1
                 && last.Status == RunStatus.Queued
-                && await jobs.GetAsync(tenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false) is null
-                && !await WorkflowRunJobWriter.HasEventAsync(runs, last.Id, cancellationToken).ConfigureAwait(false);
+                && await _jobs.GetAsync(tenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false) is null
+                && !await WorkflowRunJobWriter.HasEventAsync(_runs, last.Id, cancellationToken).ConfigureAwait(false);
 
             return new RecordState(Gone: false, Stopped: false, last.Id, missingJob);
         }
 
-        if (await jobs.GetAsync(tenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false)
+        if (await _jobs.GetAsync(tenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false)
             is { Status: JobStatus.Pending or JobStatus.Leased or JobStatus.Running })
         {
             return new RecordState(Gone: false, Stopped: false, last.Id, MissingJob: false);
@@ -656,7 +656,7 @@ internal sealed class WorkflowResponseGate(
 
         foreach (var run in chain)
         {
-            if ((await checkpoints.ListByRunAsync(tenantId, run.Id, cancellationToken).ConfigureAwait(false)).Count > 0)
+            if ((await _checkpoints.ListByRunAsync(tenantId, run.Id, cancellationToken).ConfigureAwait(false)).Count > 0)
             {
                 return new RecordState(Gone: false, Stopped: false, last.Id, MissingJob: false);
             }
@@ -670,7 +670,7 @@ internal sealed class WorkflowResponseGate(
     {
         try
         {
-            await runs.CompleteRunAsync(
+            await _runs.CompleteRunAsync(
                 new RunCompletion
                 {
                     RunId = run.Id,
@@ -698,7 +698,7 @@ internal sealed class WorkflowResponseGate(
     /// Opens the row of the run an answer starts, before the record that names it is written.
     /// </summary>
     private async ValueTask OpenRunAsync(Answer answer, Guid runId)
-        => await runs.StartRunAsync(
+        => await _runs.StartRunAsync(
             new RunStartInfo
             {
                 RunId = runId,
@@ -758,14 +758,14 @@ internal sealed class WorkflowResponseGate(
     /// </remarks>
     private async ValueTask MarkAnsweredAsync(Answer answer, Guid responseRunId)
     {
-        if (requests is null)
+        if (_requests is null)
         {
             return;
         }
 
         try
         {
-            await requests.MarkAnsweredAsync(
+            await _requests.MarkAnsweredAsync(
                 answer.Source.SessionId!,
                 answer.RequestId,
                 responseRunId,
@@ -809,7 +809,7 @@ internal sealed class WorkflowResponseGate(
     {
         try
         {
-            await runs.CompleteRunAsync(
+            await _runs.CompleteRunAsync(
                 new RunCompletion
                 {
                     RunId = runId,
@@ -863,10 +863,10 @@ internal sealed class WorkflowResponseGate(
         if (answer.ToolApproval is { } approval)
         {
             await ToolApprovalDecisionRecorder.WriteAuditAsync(
-                    auditLog,
+                    audit.Log,
                     actor,
                     _logger,
-                    metrics,
+                    audit.Metrics,
                     answer.TenantId,
                     approval.Facts.ToolName,
                     approval.Approved,
@@ -877,10 +877,10 @@ internal sealed class WorkflowResponseGate(
         }
 
         await AuditRecorder.WriteOrThrowAsync(
-            auditLog,
+            audit.Log,
             actor,
             _logger,
-            metrics,
+            audit.Metrics,
             answer.TenantId,
             action: AuditAction,
             entity: $"workflow:{answer.Source.WorkflowName}",
@@ -981,6 +981,27 @@ internal sealed class WorkflowResponseGate(
     /// <param name="MissingJob">The record's run is a queued run with no job.</param>
     private readonly record struct RecordState(bool Gone, bool Stopped, Guid InFlight, bool MissingJob);
 }
+
+/// <summary>The stores <see cref="WorkflowResponseGate"/> reads and writes, as one dependency.</summary>
+/// <param name="Runs">The run store.</param>
+/// <param name="Jobs">The job queue.</param>
+/// <param name="Checkpoints">The checkpoint store.</param>
+/// <param name="Definitions">The definition store.</param>
+/// <param name="Responses">The answer records, where a single-answer request is claimed.</param>
+/// <param name="Requests">The inbox of pending requests; <see langword="null"/> when none is registered.</param>
+internal sealed record WorkflowAnswerStores(
+    IRunStore Runs,
+    IJobStore Jobs,
+    IWorkflowCheckpointStore Checkpoints,
+    IWorkflowDefinitionStore Definitions,
+    IWorkflowResponseStore Responses,
+    IWorkflowRequestStore? Requests);
+
+/// <summary>What <see cref="WorkflowResponseGate"/> needs to write the audit entries of an answer, as one dependency.</summary>
+/// <param name="Log">The audit log.</param>
+/// <param name="Actors">Names who answered; a call with no actor is the system.</param>
+/// <param name="Metrics">The metric set that counts a failed audit write; <see langword="null"/> when none is registered.</param>
+internal sealed record WorkflowAnswerAuditTrail(IAuditLog Log, IAuditActorResolver Actors, TraconMetrics? Metrics);
 
 /// <summary>An answer to a workflow's pending human request, as <see cref="WorkflowResponseGate"/> takes it.</summary>
 internal sealed record WorkflowAnswerInput

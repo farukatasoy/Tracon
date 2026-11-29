@@ -289,21 +289,23 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetService<IWorkflowRunner>()));
         services.TryAddScoped<WorkflowResponseGate>(static provider => new WorkflowResponseGate(
             provider.GetService<IWorkflowRunner>(),
-            provider.GetRequiredService<IRunStore>(),
-            provider.GetRequiredService<IJobStore>(),
-            provider.GetRequiredService<IWorkflowCheckpointStore>(),
-            provider.GetRequiredService<IWorkflowDefinitionStore>(),
-            provider.GetRequiredService<IWorkflowResponseStore>(),
-            provider.GetService<IWorkflowRequestStore>(),
-            provider.GetRequiredService<IAuditActorResolver>(),
-            provider.GetRequiredService<IAuditLog>(),
+            new WorkflowAnswerStores(
+                provider.GetRequiredService<IRunStore>(),
+                provider.GetRequiredService<IJobStore>(),
+                provider.GetRequiredService<IWorkflowCheckpointStore>(),
+                provider.GetRequiredService<IWorkflowDefinitionStore>(),
+                provider.GetRequiredService<IWorkflowResponseStore>(),
+                provider.GetService<IWorkflowRequestStore>()),
+            new WorkflowAnswerAuditTrail(
+                provider.GetRequiredService<IAuditLog>(),
+                provider.GetRequiredService<IAuditActorResolver>(),
+                provider.GetService<TraconMetrics>()),
             provider.GetRequiredService<IToolApprovalRuleStore>(),
             provider.GetRequiredService<IToolRegistry>(),
             provider.GetRequiredService<ITenantContext>(),
             provider.GetRequiredService<WorkflowContinuationChecks>(),
             provider.GetRequiredService<WorkflowRunJobWriter>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
-            provider.GetService<TraconMetrics>(),
             provider.GetService<TimeProvider>()));
         services.TryAddScoped<IWorkflowRunQueue>(static provider => new WorkflowRunQueue(
             provider.GetService<IWorkflowRunner>(),

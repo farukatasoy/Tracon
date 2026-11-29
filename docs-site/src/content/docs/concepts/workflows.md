@@ -484,10 +484,10 @@ that a restart cut off is continued from its latest checkpoint when
 ```csharp
 public sealed class RenderOnAssetUploaded(IWorkflowRunQueue queue, RunAdmission admission)
 {
-    public async Task HandleAsync(AssetUploaded uploaded, CancellationToken cancellationToken)
+    public async Task HandleAsync(Guid assetId, int episodeId, string title, CancellationToken cancellationToken)
     {
         // The queue asks no authorization, ownership or quota question: ask them first.
-        var decision = await admission.CheckAsync("render-episode", $"episode-{uploaded.EpisodeId}", cancellationToken);
+        var decision = await admission.CheckAsync("render-episode", $"episode-{episodeId}", cancellationToken);
 
         if (!decision.IsAllowed)
         {
@@ -498,12 +498,12 @@ public sealed class RenderOnAssetUploaded(IWorkflowRunQueue queue, RunAdmission 
             new WorkflowEnqueueRunRequest
             {
                 WorkflowName = "render-episode",
-                Message = uploaded.Title,
+                Message = title,
 
                 // A redelivered event names the same run: the second call queues nothing.
-                RunId = uploaded.AssetId,
-                SessionId = $"episode-{uploaded.EpisodeId}",
-                Labels = new Dictionary<string, string> { ["episode"] = uploaded.EpisodeId.ToString() },
+                RunId = assetId,
+                SessionId = $"episode-{episodeId}",
+                Labels = new Dictionary<string, string> { ["episode"] = episodeId.ToString() },
                 RejectIfSessionActive = true,
             },
             cancellationToken);
