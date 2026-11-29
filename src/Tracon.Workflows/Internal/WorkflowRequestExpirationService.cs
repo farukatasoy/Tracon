@@ -364,7 +364,7 @@ internal sealed class WorkflowRequestExpirationService(
     {
         var steps = await runStore
             .QueryRunsAsync(
-                new RunQuery { ParentRunId = runId, Status = RunStatus.AwaitingApproval, Take = StepLimit },
+                new RunQuery { ParentRunId = runId, Statuses = [RunStatus.AwaitingApproval], Take = StepLimit },
                 cancellationToken)
             .ConfigureAwait(false);
 

@@ -169,18 +169,9 @@ internal static class RunAuthorizationGate
 
         var userId = AuthorizationGateDiagnostics.ReadUserId(attributionContext, httpContext);
 
-        var request = new RunAuthorizationRequest
-        {
-            TenantId = tenants.TenantId,
-            AgentName = agentName,
-            SessionId = sessionId,
-            UserId = userId,
-            RunId = runId,
-            Access = access,
-
-            // A run that exists is reached through the management API, whatever surface started it.
-            Channel = RunChannel.HttpApi,
-        };
+        // A run that exists is reached through the management API, whatever surface started it. The shape of the
+        // question is the one RunAdmission asks for a host that continues a run in process.
+        var request = RunAdmissionRules.ResourceRequest(tenants.TenantId, runId, agentName, sessionId, userId, access, RunChannel.HttpApi);
 
         try
         {

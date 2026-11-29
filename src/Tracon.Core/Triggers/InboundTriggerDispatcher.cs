@@ -119,7 +119,7 @@ internal sealed class InboundTriggerDispatcher
     private readonly IRunStore _runStore;
     private readonly IOptionsMonitor<TraconInboundTriggerOptions> _options;
     private readonly TimeProvider _clock;
-    private readonly IRunAttributionContext? _attributionContext;
+    private readonly InboundTriggerJobStamps _stamps;
     private readonly ILogger _logger;
 
     /// <summary>Creates a new dispatcher.</summary>
@@ -131,9 +131,9 @@ internal sealed class InboundTriggerDispatcher
     /// <param name="runStore">The store of the agent run's placeholder row.</param>
     /// <param name="options">The inbound trigger options.</param>
     /// <param name="timeProvider">The clock; the system clock when <see langword="null"/>.</param>
-    /// <param name="attributionContext">
-    /// Resolves the accept request's user and labels, which the queued run
-    /// carries; <see langword="null"/> queues it unattributed.
+    /// <param name="stamps">
+    /// The accept request's attribution, which the queued run carries, and the lane the host maps a workflow to, which the
+    /// job of a workflow trigger is queued under; <see langword="null"/> queues the run unattributed, in the default lane.
     /// </param>
     /// <param name="logger">Logs a queue that refuses an agent run's job; a no-op logger when <see langword="null"/>.</param>
     public InboundTriggerDispatcher(
@@ -145,7 +145,7 @@ internal sealed class InboundTriggerDispatcher
         IRunStore runStore,
         IOptionsMonitor<TraconInboundTriggerOptions> options,
         TimeProvider? timeProvider = null,
-        IRunAttributionContext? attributionContext = null,
+        InboundTriggerJobStamps? stamps = null,
         ILogger<InboundTriggerDispatcher>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(triggerStore);
@@ -164,7 +164,7 @@ internal sealed class InboundTriggerDispatcher
         _runStore = runStore;
         _options = options;
         _clock = timeProvider ?? TimeProvider.System;
-        _attributionContext = attributionContext;
+        _stamps = stamps ?? new InboundTriggerJobStamps();
         _logger = logger ?? (ILogger)NullLogger.Instance;
     }
 
@@ -301,7 +301,7 @@ internal sealed class InboundTriggerDispatcher
 
         // The endpoint checked this attribution before queuing
         // and then dropped it; the queued run started with no user and no labels.
-        var (userId, labels) = RunAttributionReader.Read(_attributionContext);
+        var (userId, labels) = RunAttributionReader.Read(_stamps.Attribution);
 
         if (trigger.TargetKind == InboundTriggerTargetKind.Agent)
         {
@@ -369,6 +369,10 @@ internal sealed class InboundTriggerDispatcher
                 Id = TraconId.NewId(),
                 TenantId = trigger.TenantId,
                 HandlerKey = JobHandlerKeys.Workflow,
+
+                // The lane the host mapped the workflow to; the default lane, which the store maps through the handler key,
+                // when it mapped none.
+                Lane = _stamps.WorkflowLanes?.LaneOf(trigger.TargetName) ?? JobLanes.Default,
                 TargetName = trigger.TargetName,
                 Status = JobStatus.Pending,
                 Payload = workflowPayload,

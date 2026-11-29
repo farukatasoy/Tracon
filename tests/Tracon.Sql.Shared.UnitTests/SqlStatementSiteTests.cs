@@ -142,7 +142,7 @@ public sealed partial class SqlStatementSiteTests
         var queries = new SqlServerQueries("tracon");
 
         PersistentWrites(queries.ReportJobItem).ShouldBe(2, "the report writes the item row and the counters of the job");
-        PersistentWrites(queries.LeaseJobWithTenantCap).ShouldBe(1, "only the final UPDATE is durable; the INSERT goes into a table variable");
+        PersistentWrites(queries.LeaseJobWithTenantCaps).ShouldBe(1, "only the final UPDATE is durable; the INSERTs go into table variables");
         PersistentWrites(queries.SelectRunStatistics).ShouldBe(0);
     }
 

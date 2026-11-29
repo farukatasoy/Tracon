@@ -185,7 +185,7 @@ public sealed class JobStoreConcurrencyTests(PostgresFixture fixture)
         while (true)
         {
             var job = await store.LeaseAsync(
-                new JobLeaseRequest { Owner = $"{owner}-{Guid.NewGuid():N}", LeaseDuration = TimeSpan.FromMinutes(5), TenantCap = cap });
+                new JobLeaseRequest { Owner = $"{owner}-{Guid.NewGuid():N}", LeaseDuration = TimeSpan.FromMinutes(5), TenantCaps = [cap] });
 
             if (job is null)
             {

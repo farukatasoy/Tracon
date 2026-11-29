@@ -490,7 +490,7 @@ public sealed class JsonFileRunStore : IRunStore
                     return false;
                 }
 
-                if (query.Status is { } status && record.Status != status)
+                if (query.Statuses is { Count: > 0 } statuses && !statuses.Contains(record.Status))
                 {
                     return false;
                 }
@@ -505,7 +505,7 @@ public sealed class JsonFileRunStore : IRunStore
                     return false;
                 }
 
-                if (!MatchesLabel(record, query.LabelKey, query.LabelValue))
+                if (!MatchesLabelFilters(record, query.Labels))
                 {
                     return false;
                 }
@@ -565,6 +565,60 @@ public sealed class JsonFileRunStore : IRunStore
             return new ValueTask<IReadOnlyList<RunRecord>>(page);
         }
     }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            var effectiveTenantId = AmbientTenantScope.NormalizeOrNull(query.TenantId) ?? _tenantContext.TenantId;
+            var wanted = query.LabelValues is { Count: > 0 } values ? new HashSet<string>(values, StringComparer.Ordinal) : null;
+
+            // The filters narrow first, the newest run of each value is chosen next, and the status is checked on the run
+            // that was chosen. Checking the status first would bring back an old failure a newer run has replaced.
+            var newest = new Dictionary<string, RunRecord>(StringComparer.Ordinal);
+
+            foreach (var record in _runs.Values)
+            {
+                if (!string.Equals(record.TenantId, effectiveTenantId, StringComparison.Ordinal)
+                    || record.Labels is not { } labels
+                    || !labels.TryGetValue(query.LabelKey, out var labelValue)
+                    || (wanted is not null && !wanted.Contains(labelValue))
+                    || (query.AgentName is { } agentName && !string.Equals(record.AgentName, agentName, StringComparison.Ordinal))
+                    || (query.Kind is { } kind && record.Kind != kind)
+                    || (query.UserId is { } userId && !string.Equals(record.UserId, userId, StringComparison.Ordinal))
+                    || (query.OnlyRootRuns && record.ParentRunId is not null))
+                {
+                    continue;
+                }
+
+                if (!newest.TryGetValue(labelValue, out var kept) || IsNewer(record, kept))
+                {
+                    newest[labelValue] = record;
+                }
+            }
+
+            var chosen = newest.Values
+                .Where(record => query.LatestStatuses is not { Count: > 0 } statuses || statuses.Contains(record.Status))
+                .OrderByDescending(static record => record.StartedAt)
+                .ThenByDescending(static record => record.Id)
+                .ToList();
+
+            var start = Math.Clamp(query.Skip, 0, chosen.Count);
+            var count = Math.Clamp(query.Take, 0, chosen.Count - start);
+
+            IReadOnlyList<RunRecord> page = [.. chosen.Skip(start).Take(count).Select(WithTreeTotals)];
+
+            return new ValueTask<IReadOnlyList<RunRecord>>(page);
+        }
+    }
+
+    private static bool IsNewer(RunRecord candidate, RunRecord other)
+        => candidate.StartedAt > other.StartedAt
+           || (candidate.StartedAt == other.StartedAt && candidate.Id.CompareTo(other.Id) > 0);
 
     /// <inheritdoc />
     public async IAsyncEnumerable<RunEvent> ReadEventsAsync(
@@ -1260,6 +1314,29 @@ public sealed class JsonFileRunStore : IRunStore
         }
 
         return labelValue is null || string.Equals(actual, labelValue, StringComparison.Ordinal);
+    }
+
+    private static bool MatchesLabelFilters(RunRecord record, IReadOnlyList<RunLabelFilter>? filters)
+    {
+        if (filters is not { Count: > 0 })
+        {
+            return true;
+        }
+
+        foreach (var filter in filters)
+        {
+            if (record.Labels is not { } labels || !labels.TryGetValue(filter.Key, out var actual))
+            {
+                return false;
+            }
+
+            if (filter.Values is { Count: > 0 } values && !values.Contains(actual, StringComparer.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private RunRecord WithTreeTotals(RunRecord record)

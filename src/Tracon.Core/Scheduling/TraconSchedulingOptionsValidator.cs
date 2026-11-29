@@ -161,7 +161,7 @@ internal sealed class TraconSchedulingOptionsValidator(JobHandlerRegistry? regis
             }
         }
 
-        ValidateTenantCap(options, ref failures);
+        ValidateTenantCaps(options, ref failures);
 
         return failures is null
             ? ValidateOptionsResult.Success
@@ -169,45 +169,68 @@ internal sealed class TraconSchedulingOptionsValidator(JobHandlerRegistry? regis
     }
 
     /// <summary>
-    /// Checks the per-tenant ceiling: a ceiling and the keys it covers come together, every key belongs to a registered
-    /// handler, and the ceiling is at least one.
+    /// Checks the per-tenant ceilings: each names at least one key, every key belongs to a registered handler, each
+    /// ceiling is at least one, and no key is named by two ceilings.
     /// </summary>
     /// <remarks>
-    /// A key nobody registered caps nothing and says nothing, and a ceiling over no keys (or keys with no ceiling) is a
-    /// setting that does nothing. Each is a configuration mistake that would otherwise look like a working limit, so
-    /// each stops the host.
+    /// A key nobody registered caps nothing and says nothing, and a ceiling over no keys (or with no room for a job) is a
+    /// setting that does nothing or stops the queue. Each is a configuration mistake that would otherwise look like a
+    /// working limit, so each stops the host. Two ceilings over one key would leave the job with no single number to be
+    /// held to; the engine's own ceiling is compared with these where the worker is built (<see cref="JobTenantBindings"/>).
     /// </remarks>
-    private void ValidateTenantCap(TraconSchedulingOptions options, ref List<string>? failures)
+    private void ValidateTenantCaps(TraconSchedulingOptions options, ref List<string>? failures)
     {
-        const string KeysName = $"{nameof(TraconSchedulingOptions)}.{nameof(TraconSchedulingOptions.TenantCapHandlerKeys)}";
-        const string CeilingName = $"{nameof(TraconSchedulingOptions)}.{nameof(TraconSchedulingOptions.MaxLeasedPerTenant)}";
+        var owners = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-        if (options.MaxLeasedPerTenant is { } ceiling && ceiling < 1)
+        for (var index = 0; index < options.TenantCaps.Count; index++)
         {
-            (failures ??= []).Add($"{CeilingName} must be at least 1. Actual value: {ceiling}.");
-        }
+            var entry = $"{nameof(TraconSchedulingOptions)}.{nameof(TraconSchedulingOptions.TenantCaps)}[{index}]";
 
-        if (options.MaxLeasedPerTenant is not null && options.TenantCapHandlerKeys.Count == 0)
-        {
-            (failures ??= []).Add($"{CeilingName} is set but {KeysName} is empty, so the ceiling would apply to no job.");
-        }
-
-        if (options.MaxLeasedPerTenant is null && options.TenantCapHandlerKeys.Count > 0)
-        {
-            (failures ??= []).Add($"{KeysName} names handler keys but {CeilingName} is not set, so no ceiling would apply.");
-        }
-
-        foreach (var handlerKey in options.TenantCapHandlerKeys)
-        {
-            if (!JobHandlerKeys.IsValidKey(handlerKey))
+            if (options.TenantCaps[index] is not { } cap)
             {
-                (failures ??= []).Add($"{KeysName} contains '{handlerKey}', which is not a valid job handler key.");
+                (failures ??= []).Add($"{entry} is null.");
+
+                continue;
             }
-            else if (registry is not null && !registry.IsRegistered(handlerKey))
+
+            if (cap.MaxLeasedPerTenant < 1)
             {
-                (failures ??= []).Add(
-                    $"{KeysName} contains '{handlerKey}', but no job handler is registered for that key " +
-                    "(AddJobHandler). A ceiling over a key nothing is registered for would cap no job.");
+                (failures ??= []).Add($"{entry}.{nameof(JobTenantCap.MaxLeasedPerTenant)} must be at least 1. Actual value: {cap.MaxLeasedPerTenant}.");
+            }
+
+            if (cap.HandlerKeys is not { Count: > 0 })
+            {
+                (failures ??= []).Add($"{entry}.{nameof(JobTenantCap.HandlerKeys)} names no handler key, so the ceiling would apply to no job.");
+
+                continue;
+            }
+
+            foreach (var handlerKey in cap.HandlerKeys)
+            {
+                if (!JobHandlerKeys.IsValidKey(handlerKey))
+                {
+                    (failures ??= []).Add($"{entry}.{nameof(JobTenantCap.HandlerKeys)} contains '{handlerKey}', which is not a valid job handler key.");
+
+                    continue;
+                }
+
+                if (registry is not null && !registry.IsRegistered(handlerKey))
+                {
+                    (failures ??= []).Add(
+                        $"{entry}.{nameof(JobTenantCap.HandlerKeys)} contains '{handlerKey}', but no job handler is registered for that key " +
+                        "(AddJobHandler). A ceiling over a key nothing is registered for would cap no job.");
+                }
+
+                if (owners.TryGetValue(handlerKey, out var other) && other != index)
+                {
+                    (failures ??= []).Add(
+                        $"{nameof(TraconSchedulingOptions)}.{nameof(TraconSchedulingOptions.TenantCaps)}[{other}] and [{index}] both name '{handlerKey}'. " +
+                        "A job belongs to at most one ceiling, so the key sets must not overlap.");
+                }
+                else
+                {
+                    owners[handlerKey] = index;
+                }
             }
         }
     }

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -184,11 +185,75 @@ internal sealed class PostgresDialect : SqlDialect
         => AddNpgsql(command, name, NpgsqlDbType.Array | NpgsqlDbType.Uuid, values?.ToArray());
 
     /// <inheritdoc />
+    public override void AddTenantCaps(DbCommand command, IReadOnlyList<JobTenantCapRules.KeyCeiling> ceilings)
+    {
+        ArgumentNullException.ThrowIfNull(ceilings);
+
+        AddNpgsql(command, "cap_keys", NpgsqlDbType.Array | NpgsqlDbType.Text, ceilings.Select(static ceiling => SqlText.WithoutNul(ceiling.HandlerKey)!).ToArray());
+        AddNpgsql(command, "cap_groups", NpgsqlDbType.Array | NpgsqlDbType.Integer, ceilings.Select(static ceiling => ceiling.Group).ToArray());
+        AddNpgsql(command, "cap_maxes", NpgsqlDbType.Array | NpgsqlDbType.Integer, ceilings.Select(static ceiling => ceiling.Max).ToArray());
+    }
+
+    /// <inheritdoc />
     public override void AddInterval(DbCommand command, string name, TimeSpan value)
         => AddNpgsql(command, name, NpgsqlDbType.Interval, value);
 
     /// <inheritdoc />
     public override string ArrayContains(string column, string paramName) => $"{column} = ANY(@{paramName})";
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Both shapes are the OPERATORS of the <c>jsonb_ops</c> GIN index on the labels column: <c>?</c> for a key on its
+    /// own and <c>@&gt;</c> (containment) for a key with a value. A function call (<c>jsonb_exists(labels, key)</c>) or an
+    /// extraction (<c>labels-&gt;&gt;'k' IN (...)</c>) returns the same rows and leaves the index unused: the planner
+    /// matches an index to an operator, not to what it computes. A run with no labels holds NULL, which makes both
+    /// operators NULL, so it never matches.
+    /// </remarks>
+    public override string LabelFilterCondition(string column, int index, int valueCount)
+    {
+        var prefix = $"@label_{index.ToString(CultureInfo.InvariantCulture)}_";
+
+        if (valueCount <= 0)
+        {
+            return $"{column} ? {prefix}key";
+        }
+
+        var terms = new string[valueCount];
+
+        for (var position = 0; position < valueCount; position++)
+        {
+            terms[position] = $"{column} @> {prefix}v{position.ToString(CultureInfo.InvariantCulture)}";
+        }
+
+        return valueCount == 1 ? terms[0] : $"({string.Join(" OR ", terms)})";
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A value is bound as the one-entry object the labels column holds (<c>{"key":"value"}</c>), written by the codec
+    /// that writes the column, so the two meet byte for byte.
+    /// </remarks>
+    public override void AddLabelFilter(DbCommand command, int index, string key, IReadOnlyList<string>? values)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(key);
+
+        var prefix = $"label_{index.ToString(CultureInfo.InvariantCulture)}_";
+
+        if (values is not { Count: > 0 })
+        {
+            AddText(command, prefix + "key", key);
+            return;
+        }
+
+        for (var position = 0; position < values.Count; position++)
+        {
+            AddJsonb(
+                command,
+                prefix + "v" + position.ToString(CultureInfo.InvariantCulture),
+                JsonStringMapCodec.Serialize(new Dictionary<string, string>(1, StringComparer.Ordinal) { [key] = values[position] }));
+        }
+    }
 
     /// <inheritdoc />
     public override IReadOnlyList<string> ReadTextArray(DbDataReader reader, int ordinal)

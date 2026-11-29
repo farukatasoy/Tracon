@@ -15,7 +15,7 @@ public sealed class JobModelPassingOverTests
 {
     private static readonly JobUniverse Universe = new(["a"], ["worker-a", "worker-b"], ["target"], ["input"], ["{}"], ["failure"]);
 
-    private static readonly LeaseJobStep Lease = new(Owner: 0, DurationMs: 60_000, Lanes: null, Cap: null);
+    private static readonly LeaseJobStep Lease = new(Owner: 0, DurationMs: 60_000, Lanes: null, Caps: null);
 
     [Fact]
     public void A_lease_with_no_racing_step_on_a_job_takes_the_earliest_job_either_way()
