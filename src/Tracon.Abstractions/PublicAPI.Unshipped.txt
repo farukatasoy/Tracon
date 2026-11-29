@@ -1452,6 +1452,8 @@ Tracon.IVoicePricingReader.Currency.get -> string?
 Tracon.IVoicePricingReader.ForCharacters(decimal characters) -> decimal?
 Tracon.IVoicePricingReader.ForSynthesis(string! providerName, string? modelId, decimal characters) -> decimal?
 Tracon.IVoicePricingReader.ForTranscription(string! providerName, string? modelId, System.TimeSpan duration) -> decimal?
+Tracon.IVoiceSessionObserver
+Tracon.IVoiceSessionObserver.OnEndedAsync(Tracon.VoiceSessionEnded! ended, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Tracon.IVoiceSessionStore
 Tracon.IVoiceSessionStore.QueryAsync(string! tenantId, Tracon.VoiceSessionQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.VoiceSessionRecord!>!>
 Tracon.IVoiceSessionStore.SaveAsync(Tracon.VoiceSessionRecord! record, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
@@ -4221,6 +4223,14 @@ Tracon.VoiceSessionEndReason.Error = 3 -> Tracon.VoiceSessionEndReason
 Tracon.VoiceSessionEndReason.IdleTimeout = 1 -> Tracon.VoiceSessionEndReason
 Tracon.VoiceSessionEndReason.Provider = 6 -> Tracon.VoiceSessionEndReason
 Tracon.VoiceSessionEndReason.ServerShutdown = 4 -> Tracon.VoiceSessionEndReason
+Tracon.VoiceSessionEnded
+Tracon.VoiceSessionEnded.<Clone>$() -> Tracon.VoiceSessionEnded!
+Tracon.VoiceSessionEnded.Equals(Tracon.VoiceSessionEnded? other) -> bool
+Tracon.VoiceSessionEnded.Record.get -> Tracon.VoiceSessionRecord!
+Tracon.VoiceSessionEnded.Record.init -> void
+Tracon.VoiceSessionEnded.RecordSaved.get -> bool
+Tracon.VoiceSessionEnded.RecordSaved.init -> void
+Tracon.VoiceSessionEnded.VoiceSessionEnded() -> void
 Tracon.VoiceSessionQuery
 Tracon.VoiceSessionQuery.<Clone>$() -> Tracon.VoiceSessionQuery!
 Tracon.VoiceSessionQuery.AgentName.get -> string?
@@ -5265,6 +5275,9 @@ override Tracon.VoiceHealth.ToString() -> string!
 override Tracon.VoiceSessionCost.Equals(object? obj) -> bool
 override Tracon.VoiceSessionCost.GetHashCode() -> int
 override Tracon.VoiceSessionCost.ToString() -> string!
+override Tracon.VoiceSessionEnded.Equals(object? obj) -> bool
+override Tracon.VoiceSessionEnded.GetHashCode() -> int
+override Tracon.VoiceSessionEnded.ToString() -> string!
 override Tracon.VoiceSessionQuery.Equals(object? obj) -> bool
 override Tracon.VoiceSessionQuery.GetHashCode() -> int
 override Tracon.VoiceSessionQuery.ToString() -> string!
@@ -5729,6 +5742,8 @@ static Tracon.VoiceHealth.operator !=(Tracon.VoiceHealth? left, Tracon.VoiceHeal
 static Tracon.VoiceHealth.operator ==(Tracon.VoiceHealth? left, Tracon.VoiceHealth? right) -> bool
 static Tracon.VoiceSessionCost.operator !=(Tracon.VoiceSessionCost? left, Tracon.VoiceSessionCost? right) -> bool
 static Tracon.VoiceSessionCost.operator ==(Tracon.VoiceSessionCost? left, Tracon.VoiceSessionCost? right) -> bool
+static Tracon.VoiceSessionEnded.operator !=(Tracon.VoiceSessionEnded? left, Tracon.VoiceSessionEnded? right) -> bool
+static Tracon.VoiceSessionEnded.operator ==(Tracon.VoiceSessionEnded? left, Tracon.VoiceSessionEnded? right) -> bool
 static Tracon.VoiceSessionQuery.operator !=(Tracon.VoiceSessionQuery? left, Tracon.VoiceSessionQuery? right) -> bool
 static Tracon.VoiceSessionQuery.operator ==(Tracon.VoiceSessionQuery? left, Tracon.VoiceSessionQuery? right) -> bool
 static Tracon.VoiceSessionRecord.operator !=(Tracon.VoiceSessionRecord? left, Tracon.VoiceSessionRecord? right) -> bool

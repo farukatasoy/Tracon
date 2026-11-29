@@ -111,6 +111,7 @@ public static class VoiceConversationBuilderExtensions
             ServiceDescriptor.Singleton<IValidateOptions<VoiceConversationOptions>, VoiceConversationOptionsValidator>());
 
         services.TryAddTraconDefault<IVoiceSessionStore, InMemoryVoiceSessionStore>();
+        VoiceSessionRecorder.AddTo(services);
 
         services.TryAddSingleton<VoiceConversationEndRegistry>();
 
@@ -132,7 +133,7 @@ public static class VoiceConversationBuilderExtensions
             provider.GetRequiredService<IAgentCatalog>(),
             provider.GetRequiredService<AgentSessionManager>(),
             provider.GetRequiredService<ChatHistoryProvider>(),
-            provider.GetRequiredService<IVoiceSessionStore>(),
+            provider.GetRequiredService<VoiceSessionRecorder>(),
             provider.GetRequiredService<VoiceAudioArchive>(),
             provider.GetRequiredService<IOptions<VoiceConversationOptions>>(),
             provider.GetRequiredService<ILogger<VoiceConversationDriver>>(),

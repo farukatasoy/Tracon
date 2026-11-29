@@ -59,7 +59,7 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
     private readonly ILiveVoiceProvider _provider;
     private readonly LiveVoiceSessionRequest _request;
     private readonly VoiceLiveOptions _options;
-    private readonly IVoiceSessionStore _store;
+    private readonly VoiceSessionRecorder _recorder;
     private readonly VoiceHistoryWriter _history;
     private readonly VoiceDurationPricing _pricing;
     private readonly ContentGuardPipeline? _guard;
@@ -88,7 +88,7 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
         Func<CancellationToken, ValueTask<AIAgent?>> resolveAgent,
         AgentSession session,
         VoiceLiveOptions options,
-        IVoiceSessionStore store,
+        VoiceSessionRecorder recorder,
         VoiceHistoryWriter history,
         VoiceDurationPricing pricing,
         ContentGuardPipeline? guard,
@@ -101,7 +101,7 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
         _resolveAgent = resolveAgent;
         _session = session;
         _options = options;
-        _store = store;
+        _recorder = recorder;
         _history = history;
         _pricing = pricing;
         _guard = guard;
@@ -165,7 +165,8 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
         ProviderSessionId = handle.ProviderSessionId;
         Model = handle.Model ?? _provider.ModelId;
 
-        await SaveRecordAsync(endReason: null, CancellationToken.None).ConfigureAwait(false);
+        // The record that opens the session is not announced to the observers: they hear of the end.
+        _ = await SaveRecordAsync(endReason: null).ConfigureAwait(false);
 
         return handle;
     }
@@ -281,8 +282,11 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
             // 🚨 The record is written on EVERY path, a provider failure included.
             // A session that produced cost and left no trace is the worst outcome
             // available here.
-            await SaveRecordAsync(reason, CancellationToken.None).ConfigureAwait(false);
+            var (record, recordSaved) = await SaveRecordAsync(reason).ConfigureAwait(false);
 
+            // The host's observers hear of the end once, and after the record: the gate above lets one close through, and
+            // this is the only place a session ends.
+            await _recorder.NotifyEndedAsync(record, recordSaved).ConfigureAwait(false);
         }
         finally
         {
@@ -607,7 +611,10 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
         await _history.RecordTurnAsync(_agent, _session, messages).ConfigureAwait(false);
     }
 
-    private async Task SaveRecordAsync(VoiceSessionEndReason? endReason, CancellationToken cancellationToken)
+    /// <summary>Builds the record of the session's state and writes it.</summary>
+    /// <param name="endReason">Why the session ended; <see langword="null"/> for the record that opens it.</param>
+    /// <returns>The record and whether the store took it.</returns>
+    private async Task<(VoiceSessionRecord Record, bool Saved)> SaveRecordAsync(VoiceSessionEndReason? endReason)
     {
         var cost = _pricing.Price(_provider.ProviderName, Model, LiveSeconds);
 
@@ -630,18 +637,8 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
             Cost = cost,
         };
 
-        try
-        {
-            await _store.SaveAsync(record, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            // Observability does not break functionality: a store that refuses the
-            // write is logged and the session carries on.
-            _logger.LogWarning(
-                exception,
-                "The record of live voice session {SessionId} could not be written.",
-                _request.SessionId);
-        }
+        // Observability does not break functionality: a store that refuses the write is logged by the recorder and the
+        // session carries on.
+        return (record, await _recorder.TrySaveAsync(record).ConfigureAwait(false));
     }
 }
