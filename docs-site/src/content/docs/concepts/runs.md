@@ -467,9 +467,8 @@ tool of an agent run — places it by naming the run it is in as the parent:
 
 ```csharp
 var response = await agent.RunAsync(
-    messages,
-    options: new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId },
-    cancellationToken: cancellationToken);
+    "Summarize the article.",
+    options: new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId });
 ```
 
 When the parent is the run your code runs in, and that run belongs to the same tenant, the
