@@ -337,11 +337,17 @@ public interface IRunStore
     /// <example>
     /// The latest run of every content item whose latest run did not finish well:
     /// <code>
-    /// var latest = await store.ListLatestByLabelAsync(new LatestRunQuery
+    /// public sealed class ContentRunReport(IRunStore store)
     /// {
-    ///     LabelKey = "contentId",
-    ///     LatestStatuses = [RunStatus.Failed, RunStatus.Canceled],
-    /// });
+    ///     public ValueTask&lt;IReadOnlyList&lt;RunRecord&gt;&gt; ListUnfinishedAsync(CancellationToken cancellationToken)
+    ///         =&gt; store.ListLatestByLabelAsync(
+    ///             new LatestRunQuery
+    ///             {
+    ///                 LabelKey = "contentId",
+    ///                 LatestStatuses = [RunStatus.Failed, RunStatus.Canceled],
+    ///             },
+    ///             cancellationToken);
+    /// }
     /// </code>
     /// </example>
     ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken cancellationToken = default);

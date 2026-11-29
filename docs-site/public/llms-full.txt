@@ -3767,14 +3767,22 @@ a key longer than **64** characters or a value longer than **256**. These are th
 refusal names the one that was broken. Matching is exact on every store: letter case and trailing spaces count, and a key
 with a dot, a quote or a dollar sign in it means exactly that text.
 
-From .NET the same question is one `RunQuery`:
+From .NET the same question is one `RunQuery`. `RunStatus` is also the name of a type in
+`Microsoft.Agents.AI.Workflows`, so the examples write `Tracon.RunStatus`; the short name works in a file that imports
+only `Tracon`.
 
 ```csharp
-var runs = await store.QueryRunsAsync(new RunQuery
+public sealed class ContentRunQueries(IRunStore store)
 {
-    Statuses = [RunStatus.Queued, RunStatus.Running, RunStatus.Failed],
-    Labels = [new RunLabelFilter { Key = "contentId", Values = ["c-1", "c-2", "c-3", "c-4"] }],
-});
+    public ValueTask<IReadOnlyList<RunRecord>> ListAsync(CancellationToken cancellationToken)
+        => store.QueryRunsAsync(
+            new RunQuery
+            {
+                Statuses = [Tracon.RunStatus.Queued, Tracon.RunStatus.Running, Tracon.RunStatus.Failed],
+                Labels = [new RunLabelFilter { Key = "contentId", Values = ["c-1", "c-2", "c-3", "c-4"] }],
+            },
+            cancellationToken);
+}
 ```
 
 On PostgreSQL the label conditions read the GIN index on `runs.labels`. SQL Server and SQLite keep no index on labels: the
@@ -3787,12 +3795,18 @@ and "the records whose latest run failed". Paging the whole history and grouping
 the store answers it:
 
 ```csharp
-var failed = await store.ListLatestByLabelAsync(new LatestRunQuery
+public sealed class FailedContentReport(IRunStore store)
 {
-    LabelKey = "contentId",
-    LabelValues = ["c-1", "c-2", "c-3", "c-4"],   // leave out for every value
-    LatestStatuses = [RunStatus.Failed],
-});
+    public ValueTask<IReadOnlyList<RunRecord>> ListAsync(CancellationToken cancellationToken)
+        => store.ListLatestByLabelAsync(
+            new LatestRunQuery
+            {
+                LabelKey = "contentId",
+                LabelValues = ["c-1", "c-2", "c-3", "c-4"],   // leave out for every value
+                LatestStatuses = [Tracon.RunStatus.Failed],
+            },
+            cancellationToken);
+}
 ```
 
 The store narrows the runs by the filters of the query, keeps the run with the newest start for each value (the larger
