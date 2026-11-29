@@ -271,7 +271,7 @@ public sealed class JobWorkerActivityTests
     [Fact]
     public async Task A_job_whose_attempt_limit_is_used_up_fails_without_running_and_its_span_names_the_code()
     {
-        var clock = ManualClock.WithSystemTimers(systemTimestamp: false);
+        var clock = new ManualClock();
         using var spans = new JobSpans();
         var store = new InMemoryJobStore(clock);
         var handler = new CallbackHandler(static _ => ValueTask.CompletedTask);
@@ -287,7 +287,7 @@ public sealed class JobWorkerActivityTests
                 .ShouldNotBeNull();
             clock.Advance(TimeSpan.FromMinutes(2));
 
-            await worker.StartAsync(TestContext.Current.CancellationToken);
+            await StartOnClockAsync(worker, clock);
 
             var span = await spans.EndedAsync(id, attempt: 2);
 
