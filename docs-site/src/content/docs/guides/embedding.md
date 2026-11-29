@@ -136,15 +136,19 @@ registered in `ITenantStore` and the tenants the retention source names; a host 
 tenants elsewhere registers its own, before `AddTracon()`:
 
 ```csharp
-public sealed class HostTenantDirectory(IHostTenantCatalog catalog) : ITenantDirectory
+// appsettings.json: "Tenants": { "acme": "Acme Corp", "globex": "Globex" }
+public sealed class HostTenantDirectory(IConfiguration configuration) : ITenantDirectory
 {
-    public async ValueTask<IReadOnlyList<TenantDirectoryEntry>> ListAsync(CancellationToken cancellationToken = default)
+    public ValueTask<IReadOnlyList<TenantDirectoryEntry>> ListAsync(CancellationToken cancellationToken = default)
     {
-        var tenants = await catalog.ListAsync(cancellationToken);
+        var tenants = new List<TenantDirectoryEntry>();
 
-        return tenants
-            .Select(tenant => new TenantDirectoryEntry { TenantId = tenant.Key, DisplayName = tenant.Name })
-            .ToList();
+        foreach (var tenant in configuration.GetSection("Tenants").GetChildren())
+        {
+            tenants.Add(new TenantDirectoryEntry { TenantId = tenant.Key, DisplayName = tenant.Value });
+        }
+
+        return ValueTask.FromResult<IReadOnlyList<TenantDirectoryEntry>>(tenants);
     }
 }
 

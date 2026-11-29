@@ -34,17 +34,19 @@ namespace Tracon;
 /// {
 ///     public async ValueTask&lt;IReadOnlyList&lt;TenantDirectoryEntry&gt;&gt; ListAsync(CancellationToken cancellationToken = default)
 ///     {
-///         var tenants = await catalog.ListAsync(cancellationToken);
+///         var entries = new List&lt;TenantDirectoryEntry&gt;();
 ///
-///         return tenants
-///             .Select(tenant => new TenantDirectoryEntry { TenantId = tenant.Key, DisplayName = tenant.Name })
-///             .ToList();
+///         foreach (var tenant in await catalog.ListAsync(cancellationToken))
+///         {
+///             entries.Add(new TenantDirectoryEntry { TenantId = tenant.Key, DisplayName = tenant.Name });
+///         }
+///
+///         return entries;
 ///     }
 /// }
-///
-/// // Registered before AddTracon(), so it wins:
-/// builder.Services.AddSingleton&lt;ITenantDirectory, HostTenantDirectory&gt;();
 /// </code>
+/// Register it before <c>AddTracon()</c>, so it wins:
+/// <c>builder.Services.AddSingleton&lt;ITenantDirectory, HostTenantDirectory&gt;()</c>.
 /// </example>
 public interface ITenantDirectory
 {

@@ -231,7 +231,7 @@ tenant switcher in its top bar for it. The feature is **off by default** and is 
 in `MapTracon`:
 
 ```csharp
-app.MapTracon(options =>
+app.MapTracon("/tracon", options =>
 {
     options.RequireAuthorization("TraconOperators");
     options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly;

@@ -59,7 +59,7 @@ guides/context-and-memory.md#d00e8302 | CS0246: The type or namespace name 'Vect
 guides/ef-core.md#a6bc98a1 | CS0246: The type or namespace name 'NpgsqlDataSourceBuilder' could not be found (are you missing a using directive or an assembly reference?)
 guides/ef-core.md#52195625 | CS0103: The name 'modelBuilder' does not exist in the current context
 guides/embedding.md#463626aa | CS0246: The type or namespace name 'YourTenantContext' could not be found (are you missing a using directive or an assembly reference?)
-guides/embedding.md#6e8bbd00 | CS0246: The type or namespace name 'IYourIdentityService' could not be found (are you missing a using directive or an assembly reference?)
+guides/embedding.md#f96a1ae9 | CS0246: The type or namespace name 'IYourIdentityService' could not be found (are you missing a using directive or an assembly reference?)
 guides/embedding.md#8c3bc0e9 | CS0103: The name 'job' does not exist in the current context
 guides/embedding.md#375039d4 | CS0246: The type or namespace name 'IYourBlobClient' could not be found (are you missing a using directive or an assembly reference?)
 guides/embedding.md#5aac7889 | CS0246: The type or namespace name 'IYourOwnershipService' could not be found (are you missing a using directive or an assembly reference?)

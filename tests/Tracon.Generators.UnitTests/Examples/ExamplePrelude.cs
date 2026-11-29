@@ -22,7 +22,7 @@ namespace Tracon.Generators.UnitTests.Examples;
 /// <c>IOrderRepository</c>, <c>NightlyReportJobHandler</c>, <c>GitAgentSource</c>, <c>GitAgentDefinitionSource</c>,
 /// <c>ResponseQualityJudge</c>, <c>AuditingAgentDecorator</c>, <c>PolicyContextExtension</c>, <c>ModelCallLogChatClient</c>,
 /// <c>OrderDeskAuthorization</c>, <c>LoggingEvaluatorFactory</c>, <c>TtsSettings</c>,
-/// <c>StudioSpeechSynthesizer</c>, <c>OnPremiseTranscriber</c>, <c>StudioTextToSpeechClient</c>, <c>StudioSpeechToTextClient</c>, <c>NarrationSettings</c>, <c>ITenantDirectory</c>): "a
+/// <c>StudioSpeechSynthesizer</c>, <c>OnPremiseTranscriber</c>, <c>StudioTextToSpeechClient</c>, <c>StudioSpeechToTextClient</c>, <c>NarrationSettings</c>, <c>IHostTenantCatalog</c>): "a
 /// provider/tool/service/repository/handler/source/judge/decorator/authorization you wrote yourself". Those get a
 /// minimal stub here for the same reason - a real consumer would have written
 /// one, and the doc text stays untouched.
@@ -204,11 +204,16 @@ internal static class ExamplePrelude
             Task<string> GetAsync(string orderId);
         }
 
-        // Stands in for "your own tenant directory" (the multi-tenant framework's tenant repository), named in one <example> only.
-        public interface ITenantDirectory
+        // Stands in for "your own tenant catalog" (the multi-tenant framework's tenant repository), named in two <example>s.
+        public interface IHostTenantCatalog
         {
             IAsyncEnumerable<string> ListTenantKeysAsync(CancellationToken cancellationToken);
+
+            Task<IReadOnlyList<HostTenant>> ListAsync(CancellationToken cancellationToken);
         }
+
+        // One tenant of that catalog: its key and the name people know it by.
+        public sealed record HostTenant(string Key, string? Name);
 
         // Stands in for "your own scheduled job", named in one <example> only.
         internal sealed class NightlyReportJobHandler : IJobHandler

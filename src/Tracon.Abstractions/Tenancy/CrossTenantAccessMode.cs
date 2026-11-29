@@ -21,7 +21,7 @@ namespace Tracon;
 /// </remarks>
 /// <example>
 /// <code>
-/// app.MapTracon(options =>
+/// app.MapTracon("/tracon", options =>
 /// {
 ///     options.RequireAuthorization("TraconOperators");
 ///     options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly;

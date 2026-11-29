@@ -393,7 +393,7 @@ public sealed class TraconEndpointOptions
     /// builder.Services.AddAuthorizationBuilder()
     ///     .AddPolicy(TraconPolicies.PlatformAdmin, policy => policy.RequireRole("platform-operator"));
     ///
-    /// app.MapTracon(options =>
+    /// app.MapTracon("/tracon", options =>
     /// {
     ///     options.RequireAuthorization("TraconOperators");
     ///     options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly;
