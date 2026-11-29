@@ -350,9 +350,10 @@ public sealed class JsonFileRunStore : IRunStore
 
         lock (_gate)
         {
-            // Only an active run of the EXPECTED tenant takes a request; anything else is "no row".
+            // Only a run of the EXPECTED tenant that has not ended takes a request (a run that waits
+            // for a person included); anything else is "no row".
             if (!_runs.TryGetValue(runId, out var run)
-                || run.Status is not (RunStatus.Running or RunStatus.Queued)
+                || run.Status is not (RunStatus.Running or RunStatus.Queued or RunStatus.AwaitingInput or RunStatus.AwaitingApproval)
                 || !string.Equals(run.TenantId, tenantId, StringComparison.Ordinal))
             {
                 return new ValueTask<bool>(false);
