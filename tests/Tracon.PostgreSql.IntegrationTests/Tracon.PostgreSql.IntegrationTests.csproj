@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Tracon.PostgreSql/Tracon.PostgreSql.csproj" />
+    <!-- A code workflow whose node runs agents below it: the tree totals are read back through the SQL root query. -->
+    <ProjectReference Include="../../src/Tracon.Workflows/Tracon.Workflows.csproj" />
     <!-- Fake model provider (FakeModelProvider). -->
     <ProjectReference Include="../../src/Tracon.Testing/Tracon.Testing.csproj" />
     <!--

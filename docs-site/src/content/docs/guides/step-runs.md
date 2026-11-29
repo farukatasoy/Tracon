@@ -178,6 +178,12 @@ the parent makes the agent run a **child run**, with a child run's rules:
 The step's tenant is the agent's: an agent run that names a step of another tenant as its
 parent does not join that tree.
 
+A step is not needed only to attach an agent run. Code that already runs inside a run — a
+workflow executor, a tool — names that run as the parent the same way, and the agent run
+joins its tree with its budget ([Place a run in a tree](/concepts/runs/#place-a-run-in-a-tree)).
+Open a step when the work has a cost or a name of its own that belongs on a row: images,
+speech, or several agent calls you want to see as one unit.
+
 ## What a step does not do
 
 - **A step in a tool shares that run's ceiling.** A step that a tool of an agent run opens

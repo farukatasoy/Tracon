@@ -960,14 +960,45 @@ tracon.AddWorkflow(
     static services => AgentWorkflowBuilder.BuildSequential(
         "summarize-and-translate",
         [
-            // 🚨 Agents are attached with `GetWorkflowAgent`, never taken
-            // DIRECTLY from the catalog. An agent taken directly opens its own
-            // root `runs` row and the workflow tree appears empty. Measured:
-            // in the sample app the tree returned one row instead of three
+            // 🚨 Agents a ready-made pattern hosts are attached with `GetWorkflowAgent`,
+            // never taken DIRECTLY from the catalog. An agent taken directly and run
+            // without a parent opens its own root `runs` row and the workflow tree
+            // appears empty. Measured: in the sample app the tree returned one row
+            // instead of three. A custom node that runs a catalog agent itself names
+            // the workflow's run as the parent: see "summarize-in-parallel" below.
             services.GetWorkflowAgent("summarize-and-translate", "summarizer", "Summarizes incoming text in three bullet points."),
             services.GetWorkflowAgent("summarize-and-translate", "translator", "Translates incoming text into English."),
         ]),
     "Summarizes text, then translates it into English. Defined in code.");
+
+// A custom node that runs two catalog agents at once and joins their answers. The node
+// resolves the agents itself and passes the workflow's own run as the parent: each agent
+// run becomes a child of the workflow (its root, depth 1, the workflow's budget), so the
+// workflow's treeUsage and treeCost count both, the quota counter counts one run, and
+// cancelling the workflow cancels them.
+tracon.AddWorkflow(
+    "summarize-in-parallel",
+    static services =>
+    {
+        var both = new FunctionExecutor<List<ChatMessage>, string>(
+            "summarize-and-translate-at-once",
+            async (messages, _, cancellationToken) =>
+            {
+                var catalog = services.GetRequiredService<IAgentCatalog>();
+                var parent = new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId };
+                var summarizer = await catalog.ResolveAsync("summarizer", cancellationToken: cancellationToken).ConfigureAwait(false);
+                var translator = await catalog.ResolveAsync("translator", cancellationToken: cancellationToken).ConfigureAwait(false);
+
+                var answers = await Task.WhenAll(
+                    summarizer!.RunAsync(messages, options: parent, cancellationToken: cancellationToken),
+                    translator!.RunAsync(messages, options: parent, cancellationToken: cancellationToken)).ConfigureAwait(false);
+
+                return $"Summary: {answers[0].Text}{Environment.NewLine}English: {answers[1].Text}";
+            }).BindExecutor();
+
+        return new WorkflowBuilder(both).WithOutputFrom(both).WithName("summarize-in-parallel").Build();
+    },
+    "Summarizes and translates the same text at once in one custom node. Defined in code.");
 
 // A workflow that waits for human input. When the graph reaches an EXTERNAL
 // REQUEST PORT, execution pauses, the state is written to a checkpoint, and

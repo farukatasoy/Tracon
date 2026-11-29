@@ -459,6 +459,49 @@ off.
 
 Neither event reaches the live `POST /api/agents/{name}/run` stream; read them from `GET /api/runs/{runId}/events`.
 
+## Place a run in a tree
+
+When an agent calls another agent, Tracon places the child run itself. Code that runs an agent
+inside another run — an executor of a workflow built in code, a [step](/guides/step-runs/), a
+tool of an agent run — places it by naming the run it is in as the parent:
+
+```csharp
+var response = await agent.RunAsync(
+    messages,
+    options: new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId },
+    cancellationToken: cancellationToken);
+```
+
+When the parent is the run your code runs in, and that run belongs to the same tenant, the
+child takes from it everything a child needs:
+
+| Field | What the child gets |
+|---|---|
+| `rootRunId` | The parent's root |
+| `depth` | The parent's depth plus one |
+| Budget | The parent's budget, the same object: one ceiling for the whole tree |
+| Session | The parent's session, unless the child is given one of its own |
+| Culture | The parent's culture |
+
+A value you set on `TraconRunOptions` wins over the parent's. The parent's `treeUsage` and
+`treeCost` then count the child, `GET /api/runs/{runId}/tree` lists it, the quota counter counts
+its tokens and cost under the root's name and no second run, and cancelling the root cancels
+it. A run of another tenant is never joined: a child whose tenant is not the parent's starts a
+tree of its own.
+
+A parent named **outside** the run it belongs to (a background task, a job that runs later)
+still places the run below it: `depth` is 1 and `rootRunId` is the parent. Tracon does not read
+the store to find the parent, so for a run deeper in a tree pass the real `RootRunId` and
+`Depth` yourself. Such a run cannot reach the parent's budget, so it gets one of its own: its
+limits apply to it, and its tokens and cost go to the quota counter of its own name, with no
+run counted. Pass the root's `Budget` to keep one ceiling, or open the work as a
+[step](/guides/step-runs/) with the parent named there.
+
+A run below a parent is a **child run** with a child's rules. A tool that asks for approval
+fails the run instead of waiting, the run receives no parameter values, it publishes no
+`run.completed` webhook of its own, and online evaluation does not sample it. A run that names
+no parent and no root is a root, as before.
+
 ## Cancelling a run
 
 `POST /api/runs/{runId}/cancel` and `IRunCancellationService.CancelAsync` do the same thing: they stop a

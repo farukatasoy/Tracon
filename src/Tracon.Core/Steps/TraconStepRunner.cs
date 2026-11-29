@@ -255,7 +255,6 @@ internal sealed class TraconStepRunner : ITraconStepRunner
             Budget = budget,
             Writer = writer,
             NonTokenCost = new NonTokenCostAccumulator(_services.PricingCurrency, budget),
-            IsStep = true,
         };
 
         TraconRunContext.SetCurrent(scope);
