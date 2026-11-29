@@ -313,7 +313,7 @@ public static partial class TraconServiceCollectionExtensions
         services.TryAddScoped<IWorkflowRunQueue>(static provider => new WorkflowRunQueue(
             provider.GetService<IWorkflowRunner>(),
             provider.GetRequiredService<IRunStore>(),
-            provider.GetRequiredService<IJobStore>(),
+            provider.GetService<IWorkflowRequestStore>(),
             provider.GetRequiredService<ITenantContext>(),
             provider.GetService<IRunAttributionContext>(),
             provider.GetRequiredService<IOptionsMonitor<TraconOptions>>(),

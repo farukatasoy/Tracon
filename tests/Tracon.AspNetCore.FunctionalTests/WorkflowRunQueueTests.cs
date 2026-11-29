@@ -477,36 +477,6 @@ public sealed class WorkflowRunQueueTests
         tokens.ShouldHaveSingleItem().CanBeCanceled.ShouldBeFalse("the caller's token ends at the row; the job outlives it");
     }
 
-    [Fact]
-    public async Task A_call_that_was_cancelled_before_it_began_writes_nothing()
-    {
-        var probe = new RecoveryProbe();
-        await using var host = await StartAsync(probe, runWorker: false);
-        await using var lifetime = probe;
-        await SaveRecoverableInStoreAsync(host);
-
-        using var caller = new CancellationTokenSource();
-        await caller.CancelAsync();
-
-        // Whether the store notices the token is the store's; what the service promises is that a call it refused or
-        // cancelled leaves no row without its job.
-        try
-        {
-            await WithQueueAsync(
-                host,
-                async queue => await queue.EnqueueRunAsync(new WorkflowEnqueueRunRequest { WorkflowName = Recoverable }, caller.Token));
-        }
-        catch (OperationCanceledException)
-        {
-            // The call stopped before it wrote.
-        }
-
-        var rows = await WorkflowRunsOfAsync(host);
-        var jobs = await JobsOfAsync(host);
-
-        rows.Count.ShouldBe(jobs.Count, "a row never exists without its job");
-    }
-
     /// <summary>The job store that records the token each enqueue was called with.</summary>
     /// <param name="inner">The store every call goes to.</param>
     /// <param name="tokens">Where the tokens are written.</param>

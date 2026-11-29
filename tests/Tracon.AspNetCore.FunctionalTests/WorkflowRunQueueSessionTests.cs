@@ -87,6 +87,72 @@ public sealed class WorkflowRunQueueSessionTests
         busy.ActiveRunId.ShouldBe(waiting.RunId);
     }
 
+    /// <summary>
+    /// The engine leaves an answered run in <see cref="RunStatus.AwaitingInput"/> for ever and continues the work on the
+    /// answer's own run. Once that run has ended nothing is open, and the answered head must not hold the session shut.
+    /// </summary>
+    [Fact]
+    public async Task A_run_that_waits_with_every_request_answered_does_not_hold_the_session()
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await harness.StartAsync();
+
+        var waiting = await EnqueueRunAsync(host, new WorkflowEnqueueRunRequest { WorkflowName = WorkflowResponseHarness.BranchFlow, SessionId = Session });
+
+        await WaitForStatusAsync(host, waiting.RunId, RunStatus.AwaitingInput);
+
+        var pending = await host.Services.GetRequiredService<IWorkflowRunner>().ListPendingRequestsAsync(waiting.RunId);
+        var requestId = pending.ShouldHaveSingleItem().RequestId;
+
+        // Open, with a request nobody answered: the session is held.
+        await Should.ThrowAsync<TraconWorkflowSessionBusyException>(
+            () => EnqueueRunAsync(
+                host,
+                new WorkflowEnqueueRunRequest { WorkflowName = WorkflowResponseHarness.BranchFlow, SessionId = Session, RejectIfSessionActive = true }));
+
+        var answered = await WithQueueAsync(
+            host,
+            async queue => await queue.EnqueueRespondAsync(new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = true }));
+
+        await WaitForStatusAsync(host, answered.RunId, RunStatus.Completed);
+
+        (await RunAsync(host, waiting.RunId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.AwaitingInput, "the answered run keeps its status; that is the case");
+
+        var next = await EnqueueRunAsync(
+            host,
+            new WorkflowEnqueueRunRequest { WorkflowName = WorkflowResponseHarness.BranchFlow, SessionId = Session, RejectIfSessionActive = true });
+
+        next.SessionId.ShouldBe(Session);
+        next.RunId.ShouldNotBe(waiting.RunId);
+    }
+
+    /// <summary>The answer's own run holds the session while it works: the session is open until that run ends.</summary>
+    [Fact]
+    public async Task The_run_an_answer_started_holds_the_session_while_it_is_queued()
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await harness.StartAsync(runWorker: false);
+
+        var waiting = await EnqueueRunAsync(host, new WorkflowEnqueueRunRequest { WorkflowName = WorkflowResponseHarness.BranchFlow, SessionId = Session });
+        var job = await LeaseAsync(host, "worker", TimeSpan.FromMinutes(5));
+
+        await RunAttemptAsync(host, job, "worker");
+        await WaitForStatusAsync(host, waiting.RunId, RunStatus.AwaitingInput);
+
+        var requestId = (await host.Services.GetRequiredService<IWorkflowRunner>().ListPendingRequestsAsync(waiting.RunId)).ShouldHaveSingleItem().RequestId;
+
+        var answered = await WithQueueAsync(
+            host,
+            async queue => await queue.EnqueueRespondAsync(new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = true }));
+
+        var busy = await Should.ThrowAsync<TraconWorkflowSessionBusyException>(
+            () => EnqueueRunAsync(
+                host,
+                new WorkflowEnqueueRunRequest { WorkflowName = WorkflowResponseHarness.BranchFlow, SessionId = Session, RejectIfSessionActive = true }));
+
+        busy.ActiveRunId.ShouldBe(answered.RunId, "the answer's run is the open one; the answered head is not");
+    }
+
     /// <summary>A run that ended never blocks, whatever its status: the session is free again.</summary>
     [Fact]
     public async Task A_session_whose_run_has_ended_is_free_again()

@@ -382,6 +382,43 @@ public sealed class WorkflowToolApprovalTests
         calls[0].ShouldBe(2);
     }
 
+    /// <summary>
+    /// The service takes the same decision as the endpoint: an approval answered with <c>Remember</c> saves the rule once the
+    /// answer is accepted, and the next run asks nothing.
+    /// </summary>
+    [Fact]
+    public async Task Remembering_an_approval_through_the_queue_saves_the_rule_the_endpoint_would_save()
+    {
+        var calls = new int[1];
+
+        await using var host = await StartApprovalHostAsync(
+            PricedProvider()
+                .CallsTool(Tool, new { orderId = "ORD-7" })
+                .RespondsWith("The order is canceled.")
+                .CallsTool(Tool, new { orderId = "ORD-7" })
+                .EchoesLastToolResult(),
+            calls);
+        var waiting = await RunToApprovalAsync(host, StoredApproval);
+
+        var answered = await WorkflowQueueKit.WithQueueAsync(
+            host,
+            async queue => await queue.EnqueueRespondAsync(
+                new WorkflowEnqueueRespondRequest { RunId = waiting.Run.Id, RequestId = waiting.RequestId, Approved = true, Remember = true }));
+
+        var rule = (await host.Services.GetRequiredService<IToolApprovalRuleStore>().ListAsync(TenantId(host))).ShouldHaveSingleItem();
+
+        rule.AgentName.ShouldBe(Agent);
+        rule.ToolName.ShouldBe(Tool);
+
+        await WorkflowQueueKit.WaitForStatusAsync(host, answered.RunId, RunStatus.Completed);
+        calls[0].ShouldBe(1);
+
+        var second = await RunToApprovalAsync(host, StoredApproval);
+
+        second.Run.Status.ShouldBe(RunStatus.Completed, second.Run.Error?.Message);
+        calls[0].ShouldBe(2);
+    }
+
     [Fact]
     public async Task A_rule_is_saved_under_the_agents_real_name_though_the_framework_rewrites_a_hyphen_in_its_executor_id()
     {

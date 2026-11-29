@@ -114,17 +114,23 @@ public sealed class WorkflowRunQueueRespondTests
     /// Two answers at the same moment: the claim decides, one starts the run and the other conflicts. A run the loser
     /// opened before it lost the claim is closed Canceled and named as the answer that was tried.
     /// </summary>
+    /// <remarks>
+    /// Both answers are held after they read "no claim yet", so both reach the write of the claim: the loser does not win by
+    /// being late.
+    /// </remarks>
     [Fact]
     public async Task Two_different_answers_at_once_start_one_run_and_refuse_the_other()
     {
         var harness = new WorkflowResponseHarness();
-        await using var host = await harness.StartAsync(runWorker: false);
+        var meeting = CallGate.MeetingOf(2);
+        await using var host = await harness.StartAsync(runWorker: false, configureTracon: builder => AnswersMeetAtTheClaim(builder, meeting));
         var (waiting, requestId) = await RunToAwaitAsync(host, SingleFlow, runWorker: false);
 
         var answers = await Task.WhenAll(
             Attempt(host, new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = true }),
             Attempt(host, new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = false }));
 
+        meeting.Arrived.ShouldBeGreaterThanOrEqualTo(2, "both answers read the request as unclaimed before either claimed it");
         answers.Count(static answer => answer.Queued is not null).ShouldBe(1, "one answer takes the request");
         answers.Count(static answer => answer.Refusal?.Reason == WorkflowQueueRefusal.Conflict).ShouldBe(1, "the other is refused");
 
@@ -147,22 +153,24 @@ public sealed class WorkflowRunQueueRespondTests
     public async Task Two_identical_answers_at_once_start_one_run_and_both_name_it()
     {
         var harness = new WorkflowResponseHarness();
-        await using var host = await harness.StartAsync(runWorker: false);
+        var meeting = CallGate.MeetingOf(2);
+        await using var host = await harness.StartAsync(runWorker: false, configureTracon: builder => AnswersMeetAtTheClaim(builder, meeting));
         var (waiting, requestId) = await RunToAwaitAsync(host, SingleFlow, runWorker: false);
 
         var request = new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = true };
         var answers = await Task.WhenAll(Attempt(host, request), Attempt(host, request));
 
+        meeting.Arrived.ShouldBeGreaterThanOrEqualTo(2, "both answers read the request as unclaimed before either claimed it");
         answers.ShouldAllBe(static answer => answer.Queued != null, "an identical answer is never refused");
         answers.Select(static answer => answer.Queued!.RunId).Distinct().ShouldHaveSingleItem();
         (await RecordsAsync(host, waiting.RunId)).ShouldHaveSingleItem();
 
-        // Both answers may reach the claim together: the one that loses it has audited the run it opened, and that entry
-        // stays and names the run as the answer that was tried. Either way the run that started is audited once.
+        // Both answers reach the claim together: the one that loses it has audited the run it opened, and that entry
+        // stays and names the run as the answer that was tried. The run that started is audited once.
         var winner = answers[0].Queued!.RunId;
         var entries = await RespondEntriesAsync(host);
 
-        entries.Count.ShouldBeInRange(1, 2);
+        entries.Count.ShouldBe(2, "each answer audited the run it opened before the claim decided");
         entries.Count(entry => entry.After!.Contains(winner.ToString(), StringComparison.OrdinalIgnoreCase)).ShouldBe(1);
 
         foreach (var run in (await WorkflowRunsOfAsync(host)).Where(run => run.Id != waiting.RunId && run.Id != winner))
@@ -356,6 +364,12 @@ public sealed class WorkflowRunQueueRespondTests
         data.GetProperty("approved").GetBoolean().ShouldBeTrue();
         data.GetProperty("note").GetString().ShouldBe("ship it");
     }
+
+    /// <summary>Holds every read of a request's claim until <paramref name="meeting"/> is full, so both answers read "no claim" first.</summary>
+    /// <param name="builder">The Tracon chain.</param>
+    /// <param name="meeting">The gate the answers wait at.</param>
+    private static void AnswersMeetAtTheClaim(ITraconBuilder builder, CallGate.Meeting meeting)
+        => builder.Services.HoldAfter<IWorkflowResponseStore>(nameof(IWorkflowResponseStore.FindClaimAsync), _ => meeting.ArriveAsync());
 
     private static Task<WorkflowQueuedRun> AnswerAsync(TraconTestHost host, WorkflowEnqueueRespondRequest request, string? tenant = null)
         => WithQueueAsync(host, async queue => await queue.EnqueueRespondAsync(request), tenant);

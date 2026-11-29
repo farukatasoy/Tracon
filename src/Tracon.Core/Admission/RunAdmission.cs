@@ -38,6 +38,7 @@ public sealed class RunAdmission
     private readonly IRunAttributionContext? _attribution;
     private readonly IOptionsMonitor<TraconSessionOwnershipOptions>? _ownership;
     private readonly ISessionStore _sessions;
+    private readonly IRunStore _runs;
     private readonly QuotaEnforcer? _quota;
     private readonly ILogger _logger;
 
@@ -47,18 +48,21 @@ public sealed class RunAdmission
         IRunAttributionContext? attribution,
         IOptionsMonitor<TraconSessionOwnershipOptions>? ownership,
         ISessionStore sessions,
+        IRunStore runs,
         QuotaEnforcer? quota,
         ILogger<RunAdmission>? logger)
     {
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(tenants);
         ArgumentNullException.ThrowIfNull(sessions);
+        ArgumentNullException.ThrowIfNull(runs);
 
         _handler = handler;
         _tenants = tenants;
         _attribution = attribution;
         _ownership = ownership;
         _sessions = sessions;
+        _runs = runs;
         _quota = quota;
         _logger = logger ?? NullLogger<RunAdmission>.Instance;
     }
@@ -170,6 +174,76 @@ public sealed class RunAdmission
                 QuotaResetsAt = quota.ResetsAt,
                 QuotaAgentName = quota.AgentName,
             };
+    }
+
+    /// <summary>
+    /// Checks whether the current user may continue a run: resume it from a checkpoint, or answer a request it waits on.
+    /// </summary>
+    /// <param name="sourceRunId">The run that is resumed or answered: the source run, which is never rewritten.</param>
+    /// <param name="cancellationToken">The cancellation token of the caller.</param>
+    /// <returns>
+    /// The decision. A refusal is a value, not an exception. A run that does not exist for this tenant, or belongs to
+    /// another one, is <see cref="RunAdmissionDecision.Allowed"/>: the handler is never asked about another tenant's run,
+    /// and the workflow queue answers "not found" for it, as the HTTP endpoints do.
+    /// </returns>
+    /// <exception cref="ArgumentException"><paramref name="sourceRunId"/> is empty.</exception>
+    /// <exception cref="OperationCanceledException">The caller's own token was canceled.</exception>
+    /// <remarks>
+    /// <para>
+    /// Resuming or answering opens a NEW run from somebody's checkpoint, so the registered
+    /// <see cref="IRunAuthorizationHandler"/> is asked the question the HTTP resume and respond endpoints ask: a
+    /// <see cref="RunAccess.Start"/> that names the SOURCE run in <see cref="RunAuthorizationRequest.RunId"/> (with its agent
+    /// and session), on the channel <see cref="RunChannel.Embedded"/>. A rule such as "a user continues only their own
+    /// runs" is judged from that run id; <see cref="CheckAsync(string, string?, CancellationToken)"/> carries none, so a
+    /// handler that applies such a rule would allow what the HTTP endpoints refuse.
+    /// </para>
+    /// <para>
+    /// Only the handler is asked, as on the HTTP endpoints: a resume or an answer is not a new run for the tenant's quota,
+    /// and the session is the source run's own.
+    /// </para>
+    /// </remarks>
+    public async ValueTask<RunAdmissionDecision> CheckContinuationAsync(
+        Guid sourceRunId,
+        CancellationToken cancellationToken = default)
+    {
+        if (sourceRunId == Guid.Empty)
+        {
+            throw new ArgumentException("The source run identifier must not be empty.", nameof(sourceRunId));
+        }
+
+        var tenantId = _tenants.TenantId;
+
+        if (await _runs.GetRunAsync(sourceRunId, cancellationToken).ConfigureAwait(false) is not { } source ||
+            !string.Equals(source.TenantId, tenantId, StringComparison.Ordinal))
+        {
+            return RunAdmissionDecision.Allowed;
+        }
+
+        var request = RunAdmissionRules.ResourceRequest(
+            tenantId,
+            source.Id,
+            source.AgentName,
+            source.SessionId,
+            ReadUserId(),
+            RunAccess.Start,
+            RunChannel.Embedded);
+
+        var outcome = await RunAdmissionRules.AuthorizeStartAsync(_handler, request, cancellationToken).ConfigureAwait(false);
+
+        if (outcome.Failure is { } failure)
+        {
+            _logger.LogError(
+                failure,
+                "The registered run authorization handler threw while checking the continuation of run '{RunId}' for tenant '{TenantId}'; the run is denied.",
+                sourceRunId,
+                tenantId);
+
+            return Denied(RunAdmissionDenial.NotAuthorized, RunAdmissionRules.FailedCheckDetail);
+        }
+
+        return outcome.IsAllowed
+            ? RunAdmissionDecision.Allowed
+            : Denied(RunAdmissionDenial.NotAuthorized, outcome.Reason ?? RunAdmissionRules.HandlerDeniedDetail);
     }
 
     private static RunAdmissionDecision Denied(RunAdmissionDenial denial, string reason)

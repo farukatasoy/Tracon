@@ -64,22 +64,31 @@ internal sealed class WorkflowRunJobWriter(
         }
     }
 
-    /// <summary>Opens the <see cref="RunStatus.Queued"/> row of a queued operation's run.</summary>
+    /// <summary>Opens the <see cref="RunStatus.Queued"/> row of a queued operation's run, unless it has left the queue.</summary>
     /// <param name="runId">The run's identifier, which names the row.</param>
     /// <param name="workflowName">The workflow the run belongs to.</param>
     /// <param name="sessionId">The execution session the run uses.</param>
     /// <param name="tenantId">The tenant of the run.</param>
     /// <param name="attribution">The user and labels the row carries; the worker's own write keeps them.</param>
     /// <param name="cancellationToken">The cancellation token; the caller's until the row is open.</param>
-    /// <returns>A task that completes when the row is written.</returns>
-    public async ValueTask OpenRowAsync(
+    /// <returns>
+    /// <see langword="true"/> when the row was written: it read <see cref="RunStatus.Queued"/>, or there was none.
+    /// <see langword="false"/> when the row exists and reads anything else (a worker took the run, or it ended) and was
+    /// left as it is.
+    /// </returns>
+    /// <remarks>
+    /// Written with <see cref="IRunStore.PromoteQueuedRunAsync"/>, not <see cref="IRunStore.StartRunAsync"/>: a second call
+    /// under the same run id that arrives late (a redelivered event, two callers that read "no such run" together) must
+    /// not write <see cref="RunStatus.Queued"/> back over a run the worker has already started or finished.
+    /// </remarks>
+    public async ValueTask<bool> OpenRowAsync(
         Guid runId,
         string workflowName,
         string? sessionId,
         string tenantId,
         (string? UserId, IReadOnlyDictionary<string, string>? Labels) attribution,
         CancellationToken cancellationToken)
-        => await runs.StartRunAsync(
+        => await runs.PromoteQueuedRunAsync(
             new RunStartInfo
             {
                 RunId = runId,
@@ -95,6 +104,14 @@ internal sealed class WorkflowRunJobWriter(
                 IsStreaming = true,
             },
             cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Reads the job a run id names, if one was written.</summary>
+    /// <param name="tenantId">The tenant of the job.</param>
+    /// <param name="runId">The run; its job carries the same id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The job; <see langword="null"/> when none exists.</returns>
+    public ValueTask<JobRecord?> GetJobAsync(string tenantId, Guid runId, CancellationToken cancellationToken)
+        => jobs.GetAsync(tenantId, runId, cancellationToken);
 
     /// <summary>
     /// Writes the job of a run whose <see cref="RunStatus.Queued"/> row is already open. A queue that refuses the job

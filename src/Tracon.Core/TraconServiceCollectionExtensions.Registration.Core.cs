@@ -586,6 +586,7 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetService<IRunAttributionContext>(),
             provider.GetService<Microsoft.Extensions.Options.IOptionsMonitor<TraconSessionOwnershipOptions>>(),
             provider.GetRequiredService<ISessionStore>(),
+            provider.GetRequiredService<IRunStore>(),
             provider.GetService<QuotaEnforcer>(),
             provider.GetService<Microsoft.Extensions.Logging.ILogger<RunAdmission>>()));
 
