@@ -96,8 +96,8 @@ public interface IWorkflowRunQueue
     /// <exception cref="ArgumentNullException"><paramref name="request"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
     /// The workflow name is blank, the run identifier is empty, <see cref="WorkflowEnqueueRunRequest.MaxDuration"/>
-    /// is outside one millisecond to about 49.7 days, or the user or the labels break a limit of
-    /// <see cref="RunLabels"/>.
+    /// is outside one millisecond to about 49.7 days, <see cref="WorkflowEnqueueRunRequest.Lane"/> is not a valid lane
+    /// name (<see cref="JobLanes.IsValidName"/>), or the user or the labels break a limit of <see cref="RunLabels"/>.
     /// </exception>
     /// <exception cref="TraconParameterException">The parameters do not fit the workflow's schema.</exception>
     /// <exception cref="TraconWorkflowSessionBusyException">
@@ -116,7 +116,10 @@ public interface IWorkflowRunQueue
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The new run and its job.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="request"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The run identifier is empty, or <see cref="WorkflowEnqueueResumeRequest.MaxDuration"/> is out of range.</exception>
+    /// <exception cref="ArgumentException">
+    /// The run identifier is empty, <see cref="WorkflowEnqueueResumeRequest.MaxDuration"/> is out of range, or
+    /// <see cref="WorkflowEnqueueResumeRequest.Lane"/> is not a valid lane name.
+    /// </exception>
     /// <exception cref="TraconWorkflowQueueException">
     /// The run does not exist for this tenant (<see cref="WorkflowQueueRefusal.NotFound"/>); it is not a workflow run
     /// with a session, has no such checkpoint, or the definition version does not exist
@@ -142,7 +145,10 @@ public interface IWorkflowRunQueue
     /// returns the run the first answer started.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="request"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The run identifier or the request identifier is empty, or <see cref="WorkflowEnqueueRespondRequest.MaxDuration"/> is out of range.</exception>
+    /// <exception cref="ArgumentException">
+    /// The run identifier or the request identifier is empty, <see cref="WorkflowEnqueueRespondRequest.MaxDuration"/> is
+    /// out of range, or <see cref="WorkflowEnqueueRespondRequest.Lane"/> is not a valid lane name.
+    /// </exception>
     /// <exception cref="TraconWorkflowQueueException">
     /// The run does not exist for this tenant; the run is not waiting, the request is not pending, the answer does
     /// not fit what the request expects, or the definition version does not exist
@@ -236,6 +242,26 @@ public sealed record WorkflowEnqueueRunRequest
     public TimeSpan? MaxDuration { get; init; }
 
     /// <summary>
+    /// Gets the lane the run's job is queued under (see <see cref="JobLanes"/>). <see langword="null"/> (the default)
+    /// leaves the choice to the host's settings.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The order is: this value, then <c>Tracon:Workflows:LaneByWorkflow</c> for the workflow's name, then
+    /// <c>Tracon:Scheduling:LaneByHandlerKey</c> for the key that carries a queued workflow run
+    /// (<see cref="JobHandlerKeys.WorkflowRun"/>), then <see cref="JobLanes.Default"/>. A request that names the default
+    /// lane is the same as one that names none: the settings' mapping applies to both.
+    /// </para>
+    /// <para>
+    /// Only host code names a lane: the HTTP endpoints take none, so a caller cannot move its run into a lane whose
+    /// budget it was not given. A job waits in its lane until a worker serves it (<c>Tracon:Scheduling:Lanes</c> and
+    /// <c>MaxConcurrentJobsPerLane</c>); a lane no worker serves leaves the job queued. A name that is not a valid lane
+    /// name (<see cref="JobLanes.IsValidName"/>) is refused with <see cref="ArgumentException"/> before anything is written.
+    /// </para>
+    /// </remarks>
+    public string? Lane { get; init; }
+
+    /// <summary>
     /// Gets whether the call is refused when the session already has an open workflow run of the same tenant:
     /// one that is <see cref="RunStatus.Queued"/>, <see cref="RunStatus.Running"/> or
     /// <see cref="RunStatus.AwaitingInput"/> (<see cref="TraconWorkflowSessionBusyException"/>). Defaults to
@@ -276,6 +302,17 @@ public sealed record WorkflowEnqueueResumeRequest
     /// Gets the longest time one attempt of the job may run. See <see cref="WorkflowEnqueueRunRequest.MaxDuration"/>.
     /// </summary>
     public TimeSpan? MaxDuration { get; init; }
+
+    /// <summary>
+    /// Gets the lane the resume's job is queued under. <see langword="null"/> (the default) takes the lane of the job of
+    /// the run being resumed, when that job exists and is not in <see cref="JobLanes.Default"/>, and otherwise decides as
+    /// for a new run. See <see cref="WorkflowEnqueueRunRequest.Lane"/>.
+    /// </summary>
+    /// <remarks>
+    /// A resume continues work the host already placed: leaving the lane out keeps it where its first run was. A run that
+    /// was streamed (it had no job), or whose job retention has removed, falls back to the settings' mapping.
+    /// </remarks>
+    public string? Lane { get; init; }
 }
 
 /// <summary>An answer to a pending human request, for <see cref="IWorkflowRunQueue.EnqueueRespondAsync"/>.</summary>
@@ -325,6 +362,13 @@ public sealed record WorkflowEnqueueRespondRequest
     /// Gets the longest time one attempt of the job may run. See <see cref="WorkflowEnqueueRunRequest.MaxDuration"/>.
     /// </summary>
     public TimeSpan? MaxDuration { get; init; }
+
+    /// <summary>
+    /// Gets the lane the answer's job is queued under. <see langword="null"/> (the default) takes the lane of the job of
+    /// the run that waits, as <see cref="WorkflowEnqueueResumeRequest.Lane"/> does. See
+    /// <see cref="WorkflowEnqueueRunRequest.Lane"/>.
+    /// </summary>
+    public string? Lane { get; init; }
 }
 
 /// <summary>The run and the job <see cref="IWorkflowRunQueue"/> wrote.</summary>

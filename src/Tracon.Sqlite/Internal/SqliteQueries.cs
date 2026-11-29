@@ -1352,11 +1352,11 @@ internal sealed class SqliteQueries : SqlQueriesBase
             RETURNING {JobColumns};
             """;
 
-        // The same statement with a per-tenant ceiling; the rule, and the single uncorrelated
-        // subquery that finds the tenants at the ceiling, are the PostgreSQL text's. SQLite is a single
-        // writer, so the count and the lease cannot interleave with another worker's: the ceiling holds
-        // exactly here.
-        LeaseJobWithTenantCap = $"""
+        // The same statement with per-tenant ceilings; the rule, and the single uncorrelated subquery that finds the
+        // (tenant, key) pairs at a ceiling, are the PostgreSQL text's. @cap_rows is one JSON array, a row of
+        // {"k": handler key, "g": ceiling number, "m": ceiling size} for each handler key. SQLite is a single writer, so
+        // the count and the lease cannot interleave with another worker's: a ceiling holds exactly here.
+        LeaseJobWithTenantCaps = $"""
             UPDATE {Schema}jobs
                SET status = 1, lease_owner = @owner, lease_until = @lease_until, attempt = attempt + 1,
                    started_at = COALESCE(started_at, @now)
@@ -1365,15 +1365,21 @@ internal sealed class SqliteQueries : SqlQueriesBase
                     WHERE ((j.status = 0 AND j.scheduled_for <= @now)
                        OR (j.status IN (1, 2) AND j.lease_until < @lease_now))
                       AND (@lanes IS NULL OR EXISTS (SELECT 1 FROM json_each(@lanes) WHERE value = j.lane))
-                      AND NOT (EXISTS (SELECT 1 FROM json_each(@cap_keys) WHERE value = j.handler_key)
-                           AND j.tenant_id IN (
-                                SELECT held.tenant_id
-                                  FROM {Schema}jobs AS held
-                                 WHERE held.status IN (1, 2)
-                                   AND held.lease_until >= @lease_now
-                                   AND EXISTS (SELECT 1 FROM json_each(@cap_keys) WHERE value = held.handler_key)
-                                 GROUP BY held.tenant_id
-                                HAVING COUNT(*) >= @cap_max))
+                      AND NOT (EXISTS (SELECT 1 FROM json_each(@cap_rows) WHERE json_extract(value, '$.k') = j.handler_key)
+                           AND (j.tenant_id, j.handler_key) IN (
+                                SELECT counted.tenant_id, json_extract(member.value, '$.k')
+                                  FROM (SELECT held.tenant_id,
+                                               json_extract(own.value, '$.g') AS grp,
+                                               json_extract(own.value, '$.m') AS max_leased
+                                          FROM {Schema}jobs AS held
+                                          JOIN json_each(@cap_rows) AS own
+                                            ON json_extract(own.value, '$.k') = held.handler_key
+                                         WHERE held.status IN (1, 2)
+                                           AND held.lease_until >= @lease_now
+                                         GROUP BY held.tenant_id, grp, max_leased
+                                        HAVING COUNT(*) >= max_leased) AS counted
+                                  JOIN json_each(@cap_rows) AS member
+                                    ON json_extract(member.value, '$.g') = counted.grp))
                     ORDER BY j.scheduled_for
                     LIMIT 1)
             RETURNING {JobColumns};

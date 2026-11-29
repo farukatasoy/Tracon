@@ -218,7 +218,8 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<IOptionsMonitor<TraconInboundTriggerOptions>>(),
             provider.GetService<TimeProvider>(),
             provider.GetService<IRunAttributionContext>(),
-            provider.GetService<ILogger<InboundTriggerDispatcher>>()));
+            provider.GetService<ILogger<InboundTriggerDispatcher>>(),
+            provider.GetService<IWorkflowLaneSource>()));
 
         // 🚨 Every handler -- built-in and consumer alike -- is registered
         // SCOPED and keyed. The worker resolves it from a fresh scope per
@@ -280,7 +281,8 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetService<IWorkflowRecoveryPolicy>(),
             provider.GetRequiredService<ITraconDrainState>(),
             provider.GetService<TimeProvider>(),
-            provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Tracon.WorkflowEndpoints")));
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Tracon.WorkflowEndpoints"),
+            provider.GetService<IWorkflowLaneSource>()));
         services.TryAddScoped<WorkflowContinuationChecks>(static provider => new WorkflowContinuationChecks(
             provider.GetRequiredService<IRunStore>(),
             provider.GetRequiredService<IWorkflowCheckpointStore>(),

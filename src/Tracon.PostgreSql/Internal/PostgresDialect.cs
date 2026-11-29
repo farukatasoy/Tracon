@@ -184,6 +184,16 @@ internal sealed class PostgresDialect : SqlDialect
         => AddNpgsql(command, name, NpgsqlDbType.Array | NpgsqlDbType.Uuid, values?.ToArray());
 
     /// <inheritdoc />
+    public override void AddTenantCaps(DbCommand command, IReadOnlyList<JobTenantCapRules.KeyCeiling> ceilings)
+    {
+        ArgumentNullException.ThrowIfNull(ceilings);
+
+        AddNpgsql(command, "cap_keys", NpgsqlDbType.Array | NpgsqlDbType.Text, ceilings.Select(static ceiling => SqlText.WithoutNul(ceiling.HandlerKey)!).ToArray());
+        AddNpgsql(command, "cap_groups", NpgsqlDbType.Array | NpgsqlDbType.Integer, ceilings.Select(static ceiling => ceiling.Group).ToArray());
+        AddNpgsql(command, "cap_maxes", NpgsqlDbType.Array | NpgsqlDbType.Integer, ceilings.Select(static ceiling => ceiling.Max).ToArray());
+    }
+
+    /// <inheritdoc />
     public override void AddInterval(DbCommand command, string name, TimeSpan value)
         => AddNpgsql(command, name, NpgsqlDbType.Interval, value);
 

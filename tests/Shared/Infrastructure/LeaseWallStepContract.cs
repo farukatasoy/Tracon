@@ -235,7 +235,7 @@ public abstract class LeaseWallStepContract
     }
 
     private static JobLeaseRequest Request(string owner, JobTenantCap? cap = null)
-        => new() { Owner = owner, LeaseDuration = JobLease, TenantCap = cap };
+        => new() { Owner = owner, LeaseDuration = JobLease, TenantCaps = cap is null ? null : [cap] };
 
     private static async Task<JobRecord?> LeaseAsync(IJobStore jobs, string owner)
         => await jobs.LeaseAsync(Request(owner), TestContext.Current.CancellationToken);

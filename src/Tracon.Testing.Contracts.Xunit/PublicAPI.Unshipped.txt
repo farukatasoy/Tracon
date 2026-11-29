@@ -365,6 +365,18 @@ Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_does_n
 Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_does_not_count_the_leases_of_another_tenant() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_still_honors_the_lane_filter() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_that_names_no_handler_key_or_no_room_is_refused() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_holds_a_tenant_to_each_cap_on_its_own() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_does_not_count_one_caps_leases_against_the_other() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_counts_the_keys_of_one_cap_together_and_not_with_the_other_cap() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_three_tenant_caps_holds_each_key_set_to_its_own_number() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_serves_a_tenant_at_a_cap_a_job_of_a_key_no_cap_names() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_does_not_count_the_leases_of_another_tenant_under_either_cap() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_counts_a_key_it_names_twice_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_an_empty_list_of_tenant_caps_applies_none() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_tenant_caps_that_share_a_handler_key_is_refused() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_a_tenant_cap_list_that_holds_a_null_or_a_broken_cap_is_refused() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_does_not_count_a_lease_that_has_expired_under_either_cap() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_still_honors_the_lane_filter() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.Retry_preserves_the_jobs_lane() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.McpServerStoreContract
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.Deleting_a_nonexistent_record_returns_false() -> System.Threading.Tasks.Task!

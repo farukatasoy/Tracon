@@ -325,7 +325,7 @@ internal sealed class JobWorkerBackgroundService(
                             Owner = _ownerId,
                             LeaseDuration = options.LeaseDuration,
                             Lanes = lanes,
-                            TenantCap = tenancy?.CapSource?.Current,
+                            TenantCaps = tenancy?.CapSource?.Current,
                         },
                         ct),
                     CallBudgetOf(options.LeaseDuration),
@@ -2084,7 +2084,7 @@ internal sealed class JobWorkerBackgroundService(
             TenantId = schedule.TenantId,
             ScheduleId = schedule.Id,
             HandlerKey = schedule.HandlerKey,
-            Lane = schedule.Lane,
+            Lane = LaneOf(schedule),
             TargetName = schedule.TargetName,
             Status = JobStatus.Pending,
             Payload = schedule.Payload,
@@ -2096,6 +2096,31 @@ internal sealed class JobWorkerBackgroundService(
         var items = JobPayload.Read(schedule.HandlerKey, schedule.Payload).Items;
 
         _ = await CallWithinAsync(job: null, "schedule enqueue", ct => jobStore.EnqueueAsync(queued, items, ct), budget, stoppingToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The lane a schedule's job is queued under: the schedule's own when it names one, and for a workflow schedule left in
+    /// the default lane, the lane the host mapped the workflow to.
+    /// </summary>
+    /// <param name="schedule">The schedule that fired.</param>
+    /// <returns>The lane to write on the job.</returns>
+    /// <remarks>
+    /// A lane the schedule names is an explicit choice and wins. The default lane is the "no choice" every job carries, so
+    /// it does not hide the host's mapping for the workflow (<c>Tracon:Workflows:LaneByWorkflow</c>), which the
+    /// worker reaches through the container: the worker's constructor does not take it.
+    /// </remarks>
+    private string LaneOf(JobSchedule schedule)
+    {
+        if (!string.Equals(schedule.Lane, JobLanes.Default, StringComparison.Ordinal)
+            || !string.Equals(schedule.HandlerKey, JobHandlerKeys.Workflow, StringComparison.Ordinal)
+            || string.IsNullOrEmpty(schedule.TargetName))
+        {
+            return schedule.Lane;
+        }
+
+        using var scope = scopeFactory.CreateScope();
+
+        return scope.ServiceProvider.GetService<IWorkflowLaneSource>()?.LaneOf(schedule.TargetName) ?? schedule.Lane;
     }
 
     private LeaseRenewal StartLeaseRenewal(

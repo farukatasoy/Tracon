@@ -114,23 +114,18 @@ internal sealed class InMemoryJobStore : IJobStore
         cancellationToken.ThrowIfCancellationRequested();
 
         var lanes = request.Lanes;
-        var cap = request.TenantCap;
-
-        if (cap is not null && (cap.HandlerKeys is not { Count: > 0 } || cap.MaxLeasedPerTenant < 1))
-        {
-            throw new ArgumentException(
-                "A tenant cap names at least one handler key and allows at least one leased job per tenant.",
-                nameof(request));
-        }
+        var ceilings = JobTenantCapRules.Flatten(request.TenantCaps, nameof(request));
+        var capOfKey = ceilings.Count == 0 ? null : ceilings.ToDictionary(static row => row.HandlerKey, StringComparer.Ordinal);
 
         var now = _clock.GetUtcNow();
         var leaseNow = _leaseClock.Now;
 
         lock (_jobs)
         {
-            // The tenants at the ceiling, counted once per call: a lease that is still alive counts, an
-            // expired one does not (the same rule as the SQL stores' lease_until >= now).
-            var tenantsAtCap = cap is null ? null : TenantsAtCap(cap, leaseNow);
+            // The tenants at a ceiling, counted once per call: a lease that is still alive counts, an
+            // expired one does not (the same rule as the SQL stores' lease_until >= now). Each ceiling is
+            // counted by itself; a tenant is skipped only for the keys of the ceiling it has reached.
+            var tenantsAtCap = capOfKey is null ? null : TenantsAtCap(capOfKey, leaseNow);
 
             JobRecord? candidate = null;
 
@@ -154,9 +149,9 @@ internal sealed class InMemoryJobStore : IJobStore
                     continue;
                 }
 
-                if (tenantsAtCap is not null
-                    && cap!.HandlerKeys.Contains(job.HandlerKey, StringComparer.Ordinal)
-                    && tenantsAtCap.Contains(job.TenantId))
+                if (capOfKey is not null
+                    && capOfKey.TryGetValue(job.HandlerKey, out var jobCeiling)
+                    && tenantsAtCap!.Contains((job.TenantId, jobCeiling.Group)))
                 {
                     continue;
                 }
@@ -187,26 +182,29 @@ internal sealed class InMemoryJobStore : IJobStore
         }
     }
 
-    private HashSet<string> TenantsAtCap(JobTenantCap cap, DateTimeOffset leaseNow)
+    private HashSet<(string TenantId, int Group)> TenantsAtCap(
+        Dictionary<string, JobTenantCapRules.KeyCeiling> capOfKey,
+        DateTimeOffset leaseNow)
     {
         // A job's tenant is stored in its canonical form (EnqueueAsync folds it), so an ordinal comparison already
         // counts "Acme" and "acme" as one tenant, as the SQL stores do.
-        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        var atCap = new HashSet<string>(StringComparer.Ordinal);
+        var counts = new Dictionary<(string TenantId, int Group), int>();
+        var atCap = new HashSet<(string TenantId, int Group)>();
 
         foreach (var job in _jobs.Values)
         {
             if (job.Status is JobStatus.Leased or JobStatus.Running
                 && job.LeaseUntil is { } leaseUntil
                 && leaseUntil >= leaseNow
-                && cap.HandlerKeys.Contains(job.HandlerKey, StringComparer.Ordinal))
+                && capOfKey.TryGetValue(job.HandlerKey, out var ceiling))
             {
-                var count = counts.GetValueOrDefault(job.TenantId) + 1;
-                counts[job.TenantId] = count;
+                var held = (job.TenantId, ceiling.Group);
+                var count = counts.GetValueOrDefault(held) + 1;
+                counts[held] = count;
 
-                if (count >= cap.MaxLeasedPerTenant)
+                if (count >= ceiling.Max)
                 {
-                    atCap.Add(job.TenantId);
+                    atCap.Add(held);
                 }
             }
         }

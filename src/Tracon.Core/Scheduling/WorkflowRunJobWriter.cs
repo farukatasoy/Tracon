@@ -32,7 +32,8 @@ internal sealed class WorkflowRunJobWriter(
     IWorkflowRecoveryPolicy? recoveryPolicy,
     ITraconDrainState drainState,
     TimeProvider? timeProvider,
-    ILogger logger)
+    ILogger logger,
+    IWorkflowLaneSource? workflowLanes = null)
 {
     /// <summary>
     /// Refuses a new queued operation when queuing is turned off or the process is draining.
@@ -96,6 +97,54 @@ internal sealed class WorkflowRunJobWriter(
             cancellationToken).ConfigureAwait(false);
 
     /// <summary>
+    /// Decides the lane a queued workflow job is written under.
+    /// </summary>
+    /// <param name="workflowName">The workflow the run belongs to.</param>
+    /// <param name="tenantId">The tenant of the job.</param>
+    /// <param name="requestedLane">The lane the host's call named; <see langword="null"/> or empty when it named none.</param>
+    /// <param name="sourceRunId">
+    /// The run a resume or an answer continues; <see langword="null"/> for a new run.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// The lane to write: the call's own; for a continuation, the lane of the continued run's job when it has one outside
+    /// <see cref="JobLanes.Default"/>; then <c>Tracon:Workflows:LaneByWorkflow</c> for the workflow; then
+    /// <see cref="JobLanes.Default"/>, which the job store maps through <c>Tracon:Scheduling:LaneByHandlerKey</c>.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// Asked BEFORE the run's row is opened: a store that cannot answer must refuse the call while nothing is written.
+    /// </para>
+    /// <para>
+    /// A lane of <see cref="JobLanes.Default"/> means "no lane chosen" here and in the job store alike, so a continued
+    /// job in the default lane does not pin the continuation to it: the mapping that applies today decides. A run whose job
+    /// is gone (it was streamed and never had one, or retention removed it) has no lane to keep and takes the same way.
+    /// </para>
+    /// </remarks>
+    public async ValueTask<string> ResolveLaneAsync(
+        string workflowName,
+        string tenantId,
+        string? requestedLane,
+        Guid? sourceRunId,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrEmpty(requestedLane) && !string.Equals(requestedLane, JobLanes.Default, StringComparison.Ordinal))
+        {
+            return requestedLane;
+        }
+
+        if (sourceRunId is { } source
+            && await jobs.GetAsync(tenantId, source, cancellationToken).ConfigureAwait(false) is { } sourceJob
+            && string.Equals(sourceJob.HandlerKey, JobHandlerKeys.WorkflowRun, StringComparison.Ordinal)
+            && !string.Equals(sourceJob.Lane, JobLanes.Default, StringComparison.Ordinal))
+        {
+            return sourceJob.Lane;
+        }
+
+        return workflowLanes?.LaneOf(workflowName) ?? JobLanes.Default;
+    }
+
+    /// <summary>
     /// Writes the job of a run whose <see cref="RunStatus.Queued"/> row is already open. A queue that refuses the job
     /// closes the row as <see cref="RunStatus.Failed"/>; a job another call already wrote is returned as written.
     /// </summary>
@@ -104,6 +153,7 @@ internal sealed class WorkflowRunJobWriter(
     /// <param name="tenantId">The tenant of the job.</param>
     /// <param name="attribution">The user and labels the payload carries; the worker runs the job under them.</param>
     /// <param name="maxDuration">The job's own time limit; <see langword="null"/> applies the handler key's.</param>
+    /// <param name="lane">The lane the job is queued under (<see cref="ResolveLaneAsync"/>).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The stored job. Its identifier is the run's.</returns>
     public async ValueTask<JobRecord> WriteJobAsync(
@@ -112,6 +162,7 @@ internal sealed class WorkflowRunJobWriter(
         string tenantId,
         (string? UserId, IReadOnlyDictionary<string, string>? Labels) attribution,
         TimeSpan? maxDuration,
+        string lane,
         CancellationToken cancellationToken)
     {
         // The job store decides whether the job is ready on the registered clock, so the time it is scheduled for is read from it.
@@ -125,7 +176,7 @@ internal sealed class WorkflowRunJobWriter(
                 Id = operation.RunId,
                 TenantId = tenantId,
                 HandlerKey = JobHandlerKeys.WorkflowRun,
-                Lane = JobLanes.Default,
+                Lane = lane,
                 TargetName = workflowName,
                 Status = JobStatus.Pending,
                 Payload = WorkflowRunJobPayload.Write(operation with { UserId = attribution.UserId, Labels = attribution.Labels }),

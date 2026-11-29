@@ -120,6 +120,7 @@ internal sealed class InboundTriggerDispatcher
     private readonly IOptionsMonitor<TraconInboundTriggerOptions> _options;
     private readonly TimeProvider _clock;
     private readonly IRunAttributionContext? _attributionContext;
+    private readonly IWorkflowLaneSource? _workflowLanes;
     private readonly ILogger _logger;
 
     /// <summary>Creates a new dispatcher.</summary>
@@ -136,6 +137,10 @@ internal sealed class InboundTriggerDispatcher
     /// carries; <see langword="null"/> queues it unattributed.
     /// </param>
     /// <param name="logger">Logs a queue that refuses an agent run's job; a no-op logger when <see langword="null"/>.</param>
+    /// <param name="workflowLanes">
+    /// Names the lane the host maps a workflow to, which the job of a workflow trigger is queued under;
+    /// <see langword="null"/> queues it in the default lane.
+    /// </param>
     public InboundTriggerDispatcher(
         IInboundTriggerStore triggerStore,
         InboundTriggerSecretResolver secretResolver,
@@ -146,7 +151,8 @@ internal sealed class InboundTriggerDispatcher
         IOptionsMonitor<TraconInboundTriggerOptions> options,
         TimeProvider? timeProvider = null,
         IRunAttributionContext? attributionContext = null,
-        ILogger<InboundTriggerDispatcher>? logger = null)
+        ILogger<InboundTriggerDispatcher>? logger = null,
+        IWorkflowLaneSource? workflowLanes = null)
     {
         ArgumentNullException.ThrowIfNull(triggerStore);
         ArgumentNullException.ThrowIfNull(secretResolver);
@@ -165,6 +171,7 @@ internal sealed class InboundTriggerDispatcher
         _options = options;
         _clock = timeProvider ?? TimeProvider.System;
         _attributionContext = attributionContext;
+        _workflowLanes = workflowLanes;
         _logger = logger ?? (ILogger)NullLogger.Instance;
     }
 
@@ -369,6 +376,10 @@ internal sealed class InboundTriggerDispatcher
                 Id = TraconId.NewId(),
                 TenantId = trigger.TenantId,
                 HandlerKey = JobHandlerKeys.Workflow,
+
+                // The lane the host mapped the workflow to; the default lane, which the store maps through the handler key,
+                // when it mapped none.
+                Lane = _workflowLanes?.LaneOf(trigger.TargetName) ?? JobLanes.Default,
                 TargetName = trigger.TargetName,
                 Status = JobStatus.Pending,
                 Payload = workflowPayload,

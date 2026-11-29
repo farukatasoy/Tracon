@@ -306,6 +306,56 @@ public sealed class InboundTriggerDispatcherTests
         BatchItemInput.Parse(items[0].Input).Message.ShouldBe(Body);
     }
 
+    [Fact]
+    public async Task A_workflow_trigger_queues_its_job_in_the_lane_the_host_mapped_the_workflow_to()
+    {
+        var store = new InMemoryInboundTriggerStore();
+        await store.UpsertAsync(NewTrigger() with
+        {
+            TargetKind = InboundTriggerTargetKind.Workflow,
+            TargetName = "render-episode",
+        });
+
+        var jobStore = new InMemoryJobStore();
+        var (dispatcher, clock) = CreateDispatcher(
+            triggerStore: store,
+            jobStore: jobStore,
+            workflowLanes: new FixedLanes(("render-episode", "media-generation")));
+
+        var timestamp = clock.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var signature = WebhookSigner.Sign(Body, clock.GetUtcNow(), Secret);
+
+        var validation = await dispatcher.ValidateAsync(TenantId, TriggerName, Body, timestamp, signature);
+        var dispatched = await dispatcher.EnqueueAsync(validation.Validated!);
+
+        (await jobStore.GetAsync(TenantId, dispatched.JobId)).ShouldNotBeNull().Lane.ShouldBe("media-generation");
+    }
+
+    [Fact]
+    public async Task A_workflow_trigger_for_a_workflow_the_host_did_not_map_keeps_the_default_lane()
+    {
+        var store = new InMemoryInboundTriggerStore();
+        await store.UpsertAsync(NewTrigger() with
+        {
+            TargetKind = InboundTriggerTargetKind.Workflow,
+            TargetName = "check-session",
+        });
+
+        var jobStore = new InMemoryJobStore();
+        var (dispatcher, clock) = CreateDispatcher(
+            triggerStore: store,
+            jobStore: jobStore,
+            workflowLanes: new FixedLanes(("render-episode", "media-generation")));
+
+        var timestamp = clock.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var signature = WebhookSigner.Sign(Body, clock.GetUtcNow(), Secret);
+
+        var validation = await dispatcher.ValidateAsync(TenantId, TriggerName, Body, timestamp, signature);
+        var dispatched = await dispatcher.EnqueueAsync(validation.Validated!);
+
+        (await jobStore.GetAsync(TenantId, dispatched.JobId)).ShouldNotBeNull().Lane.ShouldBe(JobLanes.Default);
+    }
+
     [Theory]
     [InlineData("""{"message":"hi","parameters":{"tone":"injected"}}""")]
     [InlineData("""{"message":"hello","user":"bob"}""")]
@@ -444,7 +494,8 @@ public sealed class InboundTriggerDispatcherTests
         InMemoryJobStore? jobStore = null,
         InMemoryRunStore? runStore = null,
         TraconInboundTriggerOptions? options = null,
-        ManualClock? clock = null)
+        ManualClock? clock = null,
+        IWorkflowLaneSource? workflowLanes = null)
     {
         clock ??= new ManualClock(Now);
 
@@ -465,8 +516,14 @@ public sealed class InboundTriggerDispatcherTests
             jobStore ?? new InMemoryJobStore(clock),
             runStore ?? new InMemoryRunStore(),
             new StaticOptionsMonitor<TraconInboundTriggerOptions>(options ?? new TraconInboundTriggerOptions()),
-            clock);
+            clock,
+            workflowLanes: workflowLanes);
 
         return (dispatcher, clock);
+    }
+
+    private sealed class FixedLanes(params (string Workflow, string Lane)[] map) : IWorkflowLaneSource
+    {
+        public string? LaneOf(string workflowName) => map.FirstOrDefault(pair => string.Equals(pair.Workflow, workflowName, StringComparison.Ordinal)).Lane;
     }
 }

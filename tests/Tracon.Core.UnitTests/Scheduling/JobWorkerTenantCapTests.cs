@@ -57,7 +57,7 @@ public sealed class JobWorkerTenantCapTests
         await WaitUntil.TrueAsync(() => jobs.Requests.Count >= 3, "the worker to poll a few times");
         await worker.StopAsync(TestContext.Current.CancellationToken);
 
-        jobs.Requests.ShouldAllBe(request => ReferenceEquals(request.TenantCap, cap));
+        jobs.Requests.ShouldAllBe(request => request.TenantCaps != null && request.TenantCaps.Count == 1 && ReferenceEquals(request.TenantCaps[0], cap));
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class JobWorkerTenantCapTests
         await WaitUntil.TrueAsync(() => handler.Started.Count >= 2, "both jobs of the tenant to start");
 
         handler.Started.ToArray().ShouldBe([first, second], ignoreOrder: true);
-        jobs.Requests.ShouldAllBe(static request => request.TenantCap == null);
+        jobs.Requests.ShouldAllBe(static request => request.TenantCaps == null);
 
         handler.ReleaseAll();
         await worker.StopAsync(TestContext.Current.CancellationToken);
@@ -91,8 +91,8 @@ public sealed class JobWorkerTenantCapTests
         var jobs = new RecordingJobStore();
         var handler = new HoldingHandler();
         using var host = TestJobHandlerHost.For((JobHandlerKeys.AgentBatch, handler));
-        var options = new TraconSchedulingOptions { MaxLeasedPerTenant = 2 };
-        options.TenantCapHandlerKeys.Add(JobHandlerKeys.AgentBatch);
+        var options = new TraconSchedulingOptions();
+        options.TenantCaps.Add(new JobTenantCap { HandlerKeys = [JobHandlerKeys.AgentBatch], MaxLeasedPerTenant = 2 });
 
         var now = DateTimeOffset.UtcNow;
         var burst = new List<Guid>();
@@ -114,7 +114,7 @@ public sealed class JobWorkerTenantCapTests
 
         handler.Started.ShouldContain(other);
         handler.Started.Count(burst.Contains).ShouldBe(2, "tenant A held more jobs than its ceiling while a slot stood free");
-        jobs.Requests.ShouldAllBe(static request => request.TenantCap != null && request.TenantCap.MaxLeasedPerTenant == 2);
+        jobs.Requests.ShouldAllBe(static request => request.TenantCaps != null && request.TenantCaps.Single().MaxLeasedPerTenant == 2);
 
         // The ceiling holds jobs back; it does not drop them.
         handler.ReleaseAll();
@@ -148,7 +148,42 @@ public sealed class JobWorkerTenantCapTests
         // The pre-existing order: nothing asks for a ceiling, and B waits behind A's four.
         handler.Started.ToArray().ShouldBe(burst.Take(4), ignoreOrder: true);
         handler.Started.ShouldNotContain(other);
-        jobs.Requests.ShouldAllBe(static request => request.TenantCap == null);
+        jobs.Requests.ShouldAllBe(static request => request.TenantCaps == null);
+
+        handler.ReleaseAll();
+        await worker.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Two_ceilings_over_separate_keys_are_counted_apart_so_a_tenant_at_one_is_still_served_under_the_other()
+    {
+        // Tenant A holds one job of each key and is at both of its ceilings, so its older jobs wait. Tenant B holds none under
+        // either ceiling, and its job is leased although it is younger.
+        var jobs = new RecordingJobStore();
+        var handler = new HoldingHandler();
+        using var host = TestJobHandlerHost.For((JobHandlerKeys.AgentBatch, handler), (JobHandlerKeys.AgentRun, handler));
+        var options = new TraconSchedulingOptions();
+        options.TenantCaps.Add(new JobTenantCap { HandlerKeys = [JobHandlerKeys.AgentBatch], MaxLeasedPerTenant = 1 });
+        options.TenantCaps.Add(new JobTenantCap { HandlerKeys = [JobHandlerKeys.AgentRun], MaxLeasedPerTenant = 1 });
+
+        var now = DateTimeOffset.UtcNow;
+        var batchOfA = await EnqueueAsync(jobs, "tenant-a", now.AddMinutes(-60));
+        var runOfA = await EnqueueAsync(jobs, "tenant-a", now.AddMinutes(-59), JobHandlerKeys.AgentRun);
+        var waitingBatch = await EnqueueAsync(jobs, "tenant-a", now.AddMinutes(-58));
+        var waitingRun = await EnqueueAsync(jobs, "tenant-a", now.AddMinutes(-57), JobHandlerKeys.AgentRun);
+        var batchOfB = await EnqueueAsync(jobs, "tenant-b", now.AddMinutes(-10));
+
+        using var worker = CreateWorker(jobs, host, options);
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await WaitUntil.TrueAsync(() => handler.Started.Count >= 3, "the three eligible jobs to start");
+
+        // A lease that found nothing is the positive signal that the loop passed over the two held jobs (a fourth slot stood free).
+        await WaitUntil.TrueAsync(() => jobs.EmptyLeases >= 1, "the worker to ask again and find nothing eligible");
+
+        handler.Started.ToArray().ShouldBe([batchOfA, runOfA, batchOfB], ignoreOrder: true);
+        handler.Started.ShouldNotContain(waitingBatch);
+        handler.Started.ShouldNotContain(waitingRun);
 
         handler.ReleaseAll();
         await worker.StopAsync(TestContext.Current.CancellationToken);
@@ -178,7 +213,7 @@ public sealed class JobWorkerTenantCapTests
             logger: NullLogger<JobWorkerBackgroundService>.Instance,
             tenancy: tenancy);
 
-    private static async Task<Guid> EnqueueAsync(IJobStore jobs, string tenantId, DateTimeOffset scheduledFor)
+    private static async Task<Guid> EnqueueAsync(IJobStore jobs, string tenantId, DateTimeOffset scheduledFor, string handlerKey = JobHandlerKeys.AgentBatch)
     {
         var id = Guid.NewGuid();
 
@@ -187,7 +222,7 @@ public sealed class JobWorkerTenantCapTests
             {
                 Id = id,
                 TenantId = tenantId,
-                HandlerKey = JobHandlerKeys.AgentBatch,
+                HandlerKey = handlerKey,
                 TargetName = "tenant-cap",
                 Status = JobStatus.Pending,
                 ScheduledFor = scheduledFor,
@@ -201,7 +236,7 @@ public sealed class JobWorkerTenantCapTests
 
     private sealed class FixedCap(JobTenantCap cap) : IJobTenantCapSource
     {
-        public JobTenantCap? Current => cap;
+        public IReadOnlyList<JobTenantCap> Current => [cap];
     }
 
     private sealed class NotDraining : ITraconDrainState

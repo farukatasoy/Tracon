@@ -1558,29 +1558,39 @@ internal sealed class SqlServerQueries : SqlQueriesBase
              OUTPUT {InsertedJobColumns};
             """;
 
-        // The same statement with a per-tenant ceiling; the rule is the PostgreSQL text's. The
-        // tenants at the ceiling are collected into a table variable FIRST, then probed by key.
+        // The same statement with per-tenant ceilings; the rule is the PostgreSQL text's. @cap_rows is one JSON array, a row
+        // of {"k": handler key, "g": ceiling number, "m": ceiling size} for each handler key: it is opened ONCE into a table
+        // variable, and the (tenant, key) pairs at a ceiling are collected into a second one FIRST, then probed by key.
         //
-        // 🚨 Measured on SQL Server 2022 with 100,000 ready jobs: the same set written as an uncorrelated
-        // `tenant_id IN (SELECT ... GROUP BY ... HAVING)` was NOT evaluated once. The optimizer ran it per
-        // candidate row (100,011 scans of `jobs`, 76.9 million reads, 177 s) where PostgreSQL hashes it.
-        // The table variable costs one pass over the live leases and a key seek per candidate (152 ms
-        // against 79 ms for the uncapped statement, which already sorts every ready job).
+        // 🚨 Measured on SQL Server 2022 with 100,000 ready jobs, for the single ceiling this statement replaces: the same
+        // set written as an uncorrelated `tenant_id IN (SELECT ... GROUP BY ... HAVING)` was NOT evaluated once. The
+        // optimizer ran it per candidate row (100,011 scans of `jobs`, 76.9 million reads, 177 s) where PostgreSQL hashes it.
+        // The table variable costs one pass over the live leases and a key seek per candidate (152 ms against 79 ms for the
+        // uncapped statement, which already sorts every ready job).
         //
         // The count reads the table under the default isolation, so it waits for a lease another worker is
         // writing at that instant instead of skipping it (READPAST would undercount); only the row being
-        // leased takes the UPDLOCK/READPAST hints. The ceiling stays soft for the reason given there.
-        LeaseJobWithTenantCap = $"""
-            DECLARE @at_cap TABLE (tenant_id nvarchar(200) NOT NULL PRIMARY KEY);
+        // leased takes the UPDLOCK/READPAST hints. A ceiling stays soft for the reason given there.
+        LeaseJobWithTenantCaps = $"""
+            DECLARE @caps TABLE (handler_key nvarchar(200) NOT NULL, grp int NOT NULL, max_leased int NOT NULL);
 
-            INSERT INTO @at_cap (tenant_id)
-            SELECT held.tenant_id
-              FROM {Schema}.jobs AS held
-             WHERE held.status IN (1, 2)
-               AND held.lease_until >= {LeaseNow}
-               AND EXISTS (SELECT 1 FROM OPENJSON(@cap_keys) WHERE value = held.handler_key)
-             GROUP BY held.tenant_id
-            HAVING COUNT(*) >= @cap_max;
+            INSERT INTO @caps (handler_key, grp, max_leased)
+            SELECT handler_key, grp, max_leased
+              FROM OPENJSON(@cap_rows)
+                   WITH (handler_key nvarchar(200) '$.k', grp int '$.g', max_leased int '$.m');
+
+            DECLARE @at_cap TABLE (tenant_id nvarchar(200) NOT NULL, handler_key nvarchar(200) NOT NULL, PRIMARY KEY (tenant_id, handler_key));
+
+            INSERT INTO @at_cap (tenant_id, handler_key)
+            SELECT counted.tenant_id, member.handler_key
+              FROM (SELECT held.tenant_id, own.grp, own.max_leased
+                      FROM {Schema}.jobs AS held
+                      JOIN @caps AS own ON own.handler_key = held.handler_key
+                     WHERE held.status IN (1, 2)
+                       AND held.lease_until >= {LeaseNow}
+                     GROUP BY held.tenant_id, own.grp, own.max_leased
+                    HAVING COUNT(*) >= own.max_leased) AS counted
+              JOIN @caps AS member ON member.grp = counted.grp;
 
             WITH next_job AS (
                 SELECT TOP (1) j.*
@@ -1588,8 +1598,8 @@ internal sealed class SqlServerQueries : SqlQueriesBase
                 WHERE ((j.status = 0 AND j.scheduled_for <= {LeaseNow})
                    OR (j.status IN (1, 2) AND j.lease_until < {LeaseNow}))
                   AND (@lanes IS NULL OR EXISTS (SELECT 1 FROM OPENJSON(@lanes) WHERE value = j.lane))
-                  AND NOT (EXISTS (SELECT 1 FROM OPENJSON(@cap_keys) WHERE value = j.handler_key)
-                       AND j.tenant_id IN (SELECT tenant_id FROM @at_cap))
+                  AND NOT EXISTS (SELECT 1 FROM @at_cap AS capped
+                                   WHERE capped.tenant_id = j.tenant_id AND capped.handler_key = j.handler_key)
                 ORDER BY j.scheduled_for
             )
             UPDATE next_job

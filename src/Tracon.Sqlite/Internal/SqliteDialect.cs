@@ -382,6 +382,10 @@ internal sealed class SqliteDialect : SqlDialect, IDisposable
                     TraconJsonContext.Default.StringArray));
 
     /// <inheritdoc />
+    public override void AddTenantCaps(DbCommand command, IReadOnlyList<JobTenantCapRules.KeyCeiling> ceilings)
+        => AddTyped(command, "cap_rows", DbType.String, TenantCapRows(ceilings));
+
+    /// <inheritdoc />
     /// <remarks>
     /// SQLite has no <c>interval</c> type. The time-series query derives bucket width from
     /// the <c>@bucket_unit</c> text; this parameter is only sent in minutes to satisfy the

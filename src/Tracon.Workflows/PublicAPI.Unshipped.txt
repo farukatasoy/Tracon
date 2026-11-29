@@ -7,6 +7,7 @@ Tracon.TraconWorkflowOptions.Enabled.get -> bool
 Tracon.TraconWorkflowOptions.Enabled.set -> void
 Tracon.TraconWorkflowOptions.KeepCheckpointsAfterCompletion.get -> bool
 Tracon.TraconWorkflowOptions.KeepCheckpointsAfterCompletion.set -> void
+Tracon.TraconWorkflowOptions.LaneByWorkflow.get -> System.Collections.Generic.IDictionary<string!, string!>!
 Tracon.TraconWorkflowOptions.MaxConcurrentRuns.get -> int
 Tracon.TraconWorkflowOptions.MaxConcurrentRuns.set -> void
 Tracon.TraconWorkflowOptions.MaxConcurrentRunsPerTenant.get -> int?

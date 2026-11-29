@@ -75,6 +75,7 @@ internal sealed class WorkflowRunQueue(
         }
 
         ValidateMaxDuration(request.MaxDuration, nameof(request));
+        ValidateLane(request.Lane, nameof(request));
 
         var (userId, labels) = ReadRunAttribution(request);
 
@@ -142,6 +143,9 @@ internal sealed class WorkflowRunQueue(
 
         jobWriter.EnsureAvailable();
 
+        var lane = await jobWriter.ResolveLaneAsync(request.WorkflowName, tenantId, request.Lane, sourceRunId: null, cancellationToken)
+            .ConfigureAwait(false);
+
         var runId = request.RunId ?? TraconId.NewId();
         var caller = (UserId: userId, Labels: labels);
 
@@ -164,6 +168,7 @@ internal sealed class WorkflowRunQueue(
             tenantId,
             caller,
             request.MaxDuration,
+            lane,
             CancellationToken.None).ConfigureAwait(false);
 
         return new WorkflowQueuedRun { RunId = runId, JobId = job.Id, SessionId = sessionId };
@@ -187,6 +192,7 @@ internal sealed class WorkflowRunQueue(
         }
 
         ValidateMaxDuration(request.MaxDuration, nameof(request));
+        ValidateLane(request.Lane, nameof(request));
 
         _ = runner ?? throw EngineNotRegistered();
         var tenantId = tenants.TenantId;
@@ -211,6 +217,9 @@ internal sealed class WorkflowRunQueue(
 
         jobWriter.EnsureAvailable();
 
+        var lane = await jobWriter.ResolveLaneAsync(source.WorkflowName!, tenantId, request.Lane, request.RunId, cancellationToken)
+            .ConfigureAwait(false);
+
         var runId = request.NewRunId ?? TraconId.NewId();
         var caller = ReadCallerAttribution(source);
 
@@ -234,6 +243,7 @@ internal sealed class WorkflowRunQueue(
             tenantId,
             caller,
             request.MaxDuration,
+            lane,
             CancellationToken.None).ConfigureAwait(false);
 
         return new WorkflowQueuedRun { RunId = runId, JobId = job.Id, SessionId = source.SessionId! };
@@ -262,6 +272,7 @@ internal sealed class WorkflowRunQueue(
         }
 
         ValidateMaxDuration(request.MaxDuration, nameof(request));
+        ValidateLane(request.Lane, nameof(request));
 
         _ = runner ?? throw EngineNotRegistered();
 
@@ -299,6 +310,7 @@ internal sealed class WorkflowRunQueue(
                 UserId = userId,
                 Labels = labels,
                 MaxDuration = request.MaxDuration,
+                Lane = request.Lane,
             },
             queued: true,
             cancellationToken).ConfigureAwait(false);
@@ -306,6 +318,20 @@ internal sealed class WorkflowRunQueue(
         // The job carries the run's id. An answer that repeats one the workflow already took gets the identity its first
         // answer got.
         return new WorkflowQueuedRun { RunId = decision.RunId, JobId = decision.RunId, SessionId = decision.Source.SessionId! };
+    }
+
+    /// <summary>Refuses a lane name the job store would refuse, before anything is written.</summary>
+    /// <param name="lane">The lane the caller named; <see langword="null"/> or empty when it named none.</param>
+    /// <param name="parameterName">The parameter the caller is told about.</param>
+    private static void ValidateLane(string? lane, string parameterName)
+    {
+        if (!string.IsNullOrEmpty(lane) && !JobLanes.IsValidName(lane))
+        {
+            throw new ArgumentException(
+                $"'{lane}' is not a valid lane name. A lane name is 1-64 characters: lowercase ASCII letters, digits, '.', '_' or '-', " +
+                "starting with a letter or digit. The run was not queued.",
+                parameterName);
+        }
     }
 
     /// <summary>Refuses a time limit the job's timer cannot take.</summary>

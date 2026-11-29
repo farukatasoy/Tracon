@@ -71,6 +71,31 @@ internal sealed class TraconWorkflowOptionsValidator(IEnumerable<CodeWorkflowReg
             }
         }
 
+        // Checked whether or not the engine is on: another process's worker reads the same section, and the map names
+        // jobs, not runs. A name the lane store would refuse makes every job of the workflow fail at its enqueue.
+        List<string>? laneFailures = null;
+
+        foreach (var (workflowName, lane) in options.LaneByWorkflow)
+        {
+            if (string.IsNullOrWhiteSpace(workflowName))
+            {
+                (laneFailures ??= []).Add(
+                    $"{nameof(TraconWorkflowOptions)}.{nameof(TraconWorkflowOptions.LaneByWorkflow)} contains an entry with no workflow name.");
+            }
+
+            if (!JobLanes.IsValidName(lane))
+            {
+                (laneFailures ??= []).Add(
+                    $"{nameof(TraconWorkflowOptions)}.{nameof(TraconWorkflowOptions.LaneByWorkflow)}['{workflowName}'] is '{lane}', " +
+                    "which is not a valid lane name (1-64 characters: lowercase ASCII letters, digits, '.', '_' or '-', starting with a letter or digit).");
+            }
+        }
+
+        if (laneFailures is not null)
+        {
+            return ValidateOptionsResult.Fail(laneFailures);
+        }
+
         // Checked whether or not the engine is on: the cap guards a definition SAVE,
         // which does not need the engine.
         if (options.MaxNodeSettingsLength < 1)

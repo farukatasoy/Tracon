@@ -1337,16 +1337,17 @@ internal sealed class PostgresQueries : SqlQueriesBase
             RETURNING {JobColumns};
             """;
 
-        // The same statement with a per-tenant ceiling. A job whose handler key is one of
-        // @cap_keys is skipped while its tenant holds @cap_max or more LIVE leases on those keys
-        // (status IN (1, 2) AND lease_until >= the lease clock); an expired lease does not count. The tenants at the
-        // ceiling come from ONE uncorrelated subquery, which the planner hashes and evaluates once per
-        // call; a per-row correlated count was measured at 70x the cost with 3,000 ready jobs (37.8 ms
-        // against 0.54 ms) and the single subquery at 0.57 ms, on the existing jobs_claim_idx. The count
-        // is a plain read, not a lock: SKIP LOCKED protects the row being leased, not the tenant's total,
-        // so workers that lease at the same moment can take a tenant past the ceiling by up to their own
-        // number.
-        LeaseJobWithTenantCap = $"""
+        // The same statement with per-tenant ceilings. @cap_keys, @cap_groups and @cap_maxes are three arrays of one length: a
+        // row for each handler key, with the number of the ceiling it belongs to and that ceiling's size. A job whose key
+        // is named is skipped while its tenant holds the ceiling's number of LIVE leases on the keys of ITS ceiling
+        // (status IN (1, 2) AND lease_until >= the lease clock); an expired lease does not count, and a ceiling is
+        // counted without regard to the others. The pairs (tenant, key) at a ceiling come from ONE uncorrelated subquery,
+        // which the planner hashes and evaluates once per call: a tenant that has reached a ceiling is listed with
+        // every key of that ceiling, so the check on a candidate is one probe. A per-row correlated count was measured
+        // at 70x the cost with 3,000 ready jobs (37.8 ms against 0.54 ms) for the single ceiling this statement
+        // replaces. The count is a plain read, not a lock: SKIP LOCKED protects the row being leased, not the tenant's
+        // total, so workers that lease at the same moment can take a tenant past a ceiling by up to their own number.
+        LeaseJobWithTenantCaps = $"""
             UPDATE {Schema}.jobs
                SET status = 1, lease_owner = @owner, lease_until = {LeaseInstant("lease_until")}, attempt = attempt + 1,
                    started_at = COALESCE(started_at, {LeaseNow})
@@ -1355,13 +1356,18 @@ internal sealed class PostgresQueries : SqlQueriesBase
                     WHERE ((j.status = 0 AND j.scheduled_for <= {LeaseNow})
                        OR (j.status IN (1, 2) AND j.lease_until < {LeaseNow}))
                       AND (@lanes IS NULL OR j.lane = ANY(@lanes))
-                      AND NOT (j.handler_key = ANY(@cap_keys) AND j.tenant_id IN (
-                            SELECT held.tenant_id FROM {Schema}.jobs AS held
-                             WHERE held.handler_key = ANY(@cap_keys)
-                               AND held.status IN (1, 2)
-                               AND held.lease_until >= {LeaseNow}
-                             GROUP BY held.tenant_id
-                            HAVING COUNT(*) >= @cap_max))
+                      AND NOT (j.handler_key = ANY(@cap_keys) AND (j.tenant_id, j.handler_key) IN (
+                            SELECT counted.tenant_id, member.handler_key
+                              FROM (SELECT held.tenant_id, own.grp, own.max_leased
+                                      FROM {Schema}.jobs AS held
+                                      JOIN UNNEST(@cap_keys, @cap_groups, @cap_maxes) AS own(handler_key, grp, max_leased)
+                                        ON own.handler_key = held.handler_key
+                                     WHERE held.status IN (1, 2)
+                                       AND held.lease_until >= {LeaseNow}
+                                     GROUP BY held.tenant_id, own.grp, own.max_leased
+                                    HAVING COUNT(*) >= own.max_leased) AS counted
+                              JOIN UNNEST(@cap_keys, @cap_groups) AS member(handler_key, grp)
+                                ON member.grp = counted.grp))
                     ORDER BY j.scheduled_for
                     FOR UPDATE OF j SKIP LOCKED
                     LIMIT 1)
