@@ -74,6 +74,23 @@ public sealed class WorkflowLaneTests
     }
 
     [Fact]
+    public async Task A_second_call_with_the_same_run_id_and_another_lane_keeps_the_lane_the_first_call_wrote()
+    {
+        var probe = new RecoveryProbe();
+        await using var host = await StartAsync(probe, runWorker: false);
+        await using var lifetime = probe;
+        await SaveRecoverableInStoreAsync(host);
+
+        var runId = Guid.NewGuid();
+
+        await EnqueueRunAsync(host, new WorkflowEnqueueRunRequest { WorkflowName = Recoverable, RunId = runId, Lane = "batch" });
+        await EnqueueRunAsync(host, new WorkflowEnqueueRunRequest { WorkflowName = Recoverable, RunId = runId, Lane = "other" });
+
+        // The job is the first call's, whatever the repeat asked for: the id is the key.
+        (await JobsOfAsync(host)).ShouldHaveSingleItem().Lane.ShouldBe("batch");
+    }
+
+    [Fact]
     public async Task A_lane_that_is_not_a_valid_name_is_refused_before_anything_is_written()
     {
         var probe = new RecoveryProbe();
