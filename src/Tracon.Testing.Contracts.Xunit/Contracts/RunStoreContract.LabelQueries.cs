@@ -196,7 +196,7 @@ public abstract partial class RunStoreContract
             "a\\b",
             "100%",
             "snake_case",
-            "ünïcödé",
+            "café-naïve",
             "key'; DROP TABLE runs; --",
             "{\"a\":1}",
             "$.team",

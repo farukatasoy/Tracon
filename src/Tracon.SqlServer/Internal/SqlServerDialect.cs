@@ -330,7 +330,7 @@ internal sealed class SqlServerDialect : SqlDialect
     /// that tenant's rows.
     /// </para>
     /// <para>
-    /// 🚨 A label is an exact text. SQL Server compares case insensitively under the default collation and ignores
+    /// A label is an exact text. SQL Server compares case insensitively under the default collation and ignores
     /// trailing spaces under every collation, so the entry side is written with a binary collation and a closing mark
     /// (<see cref="SqlServerQueries.ExactText"/>) and the parameter side carries the mark.
     /// </para>

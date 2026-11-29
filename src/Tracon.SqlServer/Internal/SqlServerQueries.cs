@@ -114,7 +114,7 @@ internal sealed class SqlServerQueries : SqlQueriesBase
     /// <returns>The expression with a binary collation and the closing mark; the other side of a comparison needs the mark only.</returns>
     /// <remarks>
     /// <para>
-    /// 🚨 The <c>key</c> and <c>value</c> columns of <c>OPENJSON</c> carry the collation of the database, which is case
+    /// The <c>key</c> and <c>value</c> columns of <c>OPENJSON</c> carry the collation of the database, which is case
     /// insensitive by default, so <c>N'Payments' = N'payments'</c> is true. SQL Server also pads the shorter text with
     /// spaces before it compares, so <c>N'a' = N'a '</c> is true in every collation, and grouping treats the two as one
     /// group. A label key or value is an exact text. The collation is explicit, which wins over the collation of the

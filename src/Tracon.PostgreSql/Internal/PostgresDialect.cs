@@ -193,7 +193,7 @@ internal sealed class PostgresDialect : SqlDialect
 
     /// <inheritdoc />
     /// <remarks>
-    /// 🚨 Both shapes are the OPERATORS of the <c>jsonb_ops</c> GIN index on the labels column: <c>?</c> for a key on its
+    /// Both shapes are the OPERATORS of the <c>jsonb_ops</c> GIN index on the labels column: <c>?</c> for a key on its
     /// own and <c>@&gt;</c> (containment) for a key with a value. A function call (<c>jsonb_exists(labels, key)</c>) or an
     /// extraction (<c>labels-&gt;&gt;'k' IN (...)</c>) returns the same rows and leaves the index unused: the planner
     /// matches an index to an operator, not to what it computes. A run with no labels holds NULL, which makes both
