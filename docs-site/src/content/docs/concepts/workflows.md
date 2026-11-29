@@ -473,6 +473,89 @@ refuses to start. What a function node
 run that continues an earlier one starts from what the earlier runs spent. The tenant's cost quota
 [stops a node that has not started](/concepts/governance/#a-quota-also-stops-work-that-has-not-started) too.
 
+### Queue a run from your own code
+
+A domain event handler, a background service or an application service starts the same
+queued run without an HTTP request. Inject `IWorkflowRunQueue` and call it: it writes the
+`Queued` row and the job the endpoint writes, the job worker carries it out, and a run
+that a restart cut off is continued from its latest checkpoint when
+`Tracon:Workflows:ResumeInterruptedRuns` is on, exactly as one queued over HTTP.
+
+```csharp
+public sealed class RenderOnAssetUploaded(IWorkflowRunQueue queue, RunAdmission admission)
+{
+    public async Task HandleAsync(Guid assetId, int episodeId, string title, CancellationToken cancellationToken)
+    {
+        // The queue asks no authorization, ownership or quota question: ask them first.
+        var decision = await admission.CheckAsync("render-episode", $"episode-{episodeId}", cancellationToken);
+
+        if (!decision.IsAllowed)
+        {
+            return;
+        }
+
+        var queued = await queue.EnqueueRunAsync(
+            new WorkflowEnqueueRunRequest
+            {
+                WorkflowName = "render-episode",
+                Message = title,
+
+                // A redelivered event names the same run: the second call queues nothing.
+                RunId = assetId,
+                SessionId = $"episode-{episodeId}",
+                Labels = new Dictionary<string, string> { ["episode"] = episodeId.ToString() },
+                RejectIfSessionActive = true,
+            },
+            cancellationToken);
+
+        // queued.RunId reads Queued at once: GET /api/runs/{id}, or IRunStore.GetRunAsync.
+    }
+}
+```
+
+What the service decides, and what stays yours:
+
+- **The tenant is the ambient one.** There is no tenant parameter. Outside a request the
+  tenant is the default tenant; a host that serves several tenants opens
+  `AmbientTenantScope.Begin(tenantId)` around the call. A run of another tenant is *not
+  found*, never *forbidden*.
+- **The gates are yours.** The service asks no `IRunAuthorizationHandler`, no session
+  ownership rule and no quota, because the work has no caller of its own to check; the
+  HTTP endpoints ask them before they call it. A host that queues a run for a user calls
+  `RunAdmission.CheckAsync` first, as above. For a resume or an answer it calls
+  `RunAdmission.CheckContinuationAsync(sourceRunId)`: that puts the source run's identifier
+  in the question your `IRunAuthorizationHandler` is asked, as the endpoints do, so a rule
+  such as "a user continues only their own runs" applies. `CheckAsync` carries no run id, and
+  a handler that judges by it would let the call through.
+- **What the service refuses** comes before the first write, so a refused call leaves no
+  row and no job: a workflow that does not exist, parameters that do not fit the schema
+  (`TraconParameterException`, which names the parameters and never a value), a malformed
+  session id, a label set over its limits, queuing turned off or a draining process
+  (`TraconWorkflowQueueException`, whose `Reason` is the same kind the HTTP status says).
+- **`RunId` makes the call idempotent.** A call that names an id a job already carries
+  returns that job and writes nothing, whatever else it asks for. Derive the id from your
+  domain record. An id that names a run that is not this queued run is refused.
+- **`Labels` and `UserId`** name the domain record the run is made for. They default to
+  the ambient `IRunAttributionContext`, and a set over the limits is refused, never
+  trimmed. The labels are written to the queued row and to the job, so the worker's own
+  write and a recovery's continuation keep them.
+- **`RejectIfSessionActive` is soft.** The call is refused with
+  `TraconWorkflowSessionBusyException` (it names the open run) when the session already has
+  a `Queued`, `Running` or `AwaitingInput` workflow run of the same tenant. A run that waits
+  counts only while a request of it is unanswered: the engine leaves an answered run
+  `AwaitingInput` for ever, and the work continues on the answer's own run. The check reads,
+  then writes: two calls at the same moment can both pass. It stops the ordinary double
+  event, not a race. A host that needs a hard guarantee serializes its own calls.
+- **`MaxDuration`** is the job's own time limit, `Tracon:Scheduling:MaxDurationByHandlerKey`
+  for the key when you leave it out.
+
+`EnqueueResumeAsync` and `EnqueueRespondAsync` queue a resume and an answer the way the
+resume and respond endpoints do, with the same refusals: a run of another tenant, a run
+that is still working, a checkpoint or a definition version that does not exist, a request
+that is not pending and an answer of the wrong shape each end the call with
+`TraconWorkflowQueueException` before anything is written. A resume or an answer takes
+the labels of the run it continues when the caller has none of its own.
+
 ## Checkpoints
 
 A workflow writes checkpoints as it goes, controlled by

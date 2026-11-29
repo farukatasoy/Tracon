@@ -150,6 +150,107 @@ public sealed class TwoProcessWorkflowResumeTests(PostgresFixture fixture) : IAs
         }
     }
 
+    /// <summary>
+    /// The same crash, for a run an API process queued from its own code: no HTTP request, no job handler of the host's own,
+    /// only <c>IWorkflowRunQueue</c>. The process that queued the run leases nothing; the worker that took the job is killed
+    /// in the second step; the other worker continues the run from the first step's checkpoint.
+    /// </summary>
+    [Fact]
+    public async Task A_run_queued_from_code_by_an_api_process_and_killed_in_its_second_step_is_continued_from_the_first_steps_checkpoint()
+    {
+        var schemaName = PostgresTestContext.NewSchemaName();
+        var context = PostgresTestContext.Create(fixture, schemaName);
+
+        await using (context)
+        {
+            await context.Migrations.ApplyAsync();
+
+            await context.Workflows.SaveAsync("default", new WorkflowDefinition
+            {
+                Name = WorkflowName,
+                Kind = WorkflowKind.Sequential,
+                Nodes =
+                [
+                    new WorkflowNodeReference { Name = WorkerHarnessContract.FirstStep, Kind = WorkflowNodeKind.Function },
+                    new WorkflowNodeReference { Name = WorkerHarnessContract.SecondStep, Kind = WorkflowNodeKind.Function },
+                ],
+            });
+
+            await using var workerA = await StartWorkerAsync(schemaName, "worker-a");
+            await using var workerB = await StartWorkerAsync(schemaName, "worker-b");
+
+            // The API node: the same stores and no worker. It queues the run itself, from code, once it is up.
+            await using var producer = await WorkerProcessHost.StartAsync(new WorkerProcessOptions
+            {
+                Name = "producer",
+                ConnectionString = fixture.ConnectionString,
+                SchemaName = schemaName,
+                ExecutionLogPath = LogPath,
+                LeaseDuration = LeaseDuration,
+                PollInterval = PollInterval,
+                WorkDuration = WorkDuration,
+                RunWorker = false,
+                Workflow = true,
+                QueueRunWorkflow = WorkflowName,
+            });
+
+            await producer.WaitForOutputAsync(WorkerHarnessContract.QueuedLine, TimeSpan.FromSeconds(60));
+
+            var queuedLine = producer.Output
+                .Split(Environment.NewLine)
+                .Single(line => line.Contains(WorkerHarnessContract.QueuedLine, StringComparison.Ordinal));
+            var runId = Guid.Parse(queuedLine[(queuedLine.IndexOf(WorkerHarnessContract.QueuedLine, StringComparison.Ordinal) + WorkerHarnessContract.QueuedLine.Length)..].Trim());
+
+            (await context.Runs.GetRunAsync(runId)).ShouldNotBeNull();
+            var queuedJob = (await context.Jobs.GetAsync("default", runId)).ShouldNotBeNull();
+
+            queuedJob.HandlerKey.ShouldBe(JobHandlerKeys.WorkflowRun);
+            queuedJob.Id.ShouldBe(runId, "the job id is the run id");
+
+            await WaitUntil.TrueAsync(
+                () => Entries(WorkerHarnessContract.SecondStepStage).Count >= 1,
+                "a worker to enter the second step",
+                TimeSpan.FromSeconds(60));
+
+            var doomedName = Entries(WorkerHarnessContract.SecondStepStage)[0].WorkerName;
+            var doomed = string.Equals(doomedName, "worker-a", StringComparison.Ordinal) ? workerA : workerB;
+            var survivor = string.Equals(doomedName, "worker-a", StringComparison.Ordinal) ? "worker-b" : "worker-a";
+
+            await doomed.KillAsync();
+
+            var finished = (await WaitUntil.ValueAsync(
+                () => context.Jobs.GetAsync("default", runId).AsTask(),
+                static current => current is { Status: JobStatus.Completed or JobStatus.Failed },
+                $"job {runId} to finish",
+                LeaseDuration + WorkDuration + TimeSpan.FromSeconds(90)))!;
+
+            finished.Status.ShouldBe(JobStatus.Completed, finished.ErrorMessage);
+            finished.Attempt.ShouldBe(2);
+
+            var firstSteps = Entries(WorkerHarnessContract.FirstStepStage);
+            var secondSteps = Entries(WorkerHarnessContract.SecondStepStage);
+
+            firstSteps.Count.ShouldBe(1, "the first step finished before the kill; its checkpoint covers it");
+            firstSteps[0].JobId.ShouldBe(runId);
+            secondSteps.Count.ShouldBe(2, "the step the worker died in runs again, once");
+            secondSteps[1].WorkerName.ShouldBe(survivor);
+
+            var continuationRunId = secondSteps[1].JobId;
+
+            continuationRunId.ShouldNotBe(runId);
+
+            var head = (await context.Runs.GetRunAsync(runId)).ShouldNotBeNull();
+            var continuation = (await context.Runs.GetRunAsync(continuationRunId)).ShouldNotBeNull();
+
+            head.Status.ShouldBe(RunStatus.Failed);
+            head.Error.ShouldNotBeNull().Type.ShouldBe("interrupted");
+            continuation.Status.ShouldBe(RunStatus.Completed, continuation.Error?.Message);
+            continuation.ContinuedFromRunId.ShouldBe(runId);
+            continuation.SessionId.ShouldBe(head.SessionId);
+            head.SessionId.ShouldNotBeNullOrWhiteSpace();
+        }
+    }
+
     private List<HarnessExecutionEntry> Entries(string stage)
         => [.. HarnessExecutionLog.Read(LogPath).Where(entry => string.Equals(entry.Stage, stage, StringComparison.Ordinal))];
 

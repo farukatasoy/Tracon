@@ -294,14 +294,13 @@ internal static class WorkflowEndpoints
                     HttpContext httpContext,
                     [FromServices] IWorkflowRunner? runner,
                     [FromServices] IRunStore runs,
-                    [FromServices] IWorkflowDefinitionStore definitions,
                     [FromServices] ITenantContext tenants,
                     [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
                     [FromServices] IRunAttributionContext? attributionContext,
                     [FromServices] ITraconDrainState drainState,
                     CancellationToken cancellationToken)
                 => ResumeAsync(
-                    runId, httpContext, runner, runs, definitions, tenants, runAuthorizationHandler, attributionContext,
+                    runId, httpContext, runner, runs, tenants, runAuthorizationHandler, attributionContext,
                     drainState, prefix, cancellationToken))
             .RequireRole(roles.Operator)
             .RequireApiKeyScope(ApiKeyScope.RunsWrite)
@@ -386,14 +385,13 @@ internal static class WorkflowEndpoints
                     HttpContext httpContext,
                     [FromServices] IWorkflowRunner? runner,
                     [FromServices] IRunStore runs,
-                    [FromServices] IWorkflowDefinitionStore definitions,
                     [FromServices] ITenantContext tenants,
                     [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
                     [FromServices] IRunAttributionContext? attributionContext,
                     [FromServices] ITraconDrainState drainState,
                     CancellationToken cancellationToken)
                 => RespondAsync(
-                    runId, httpContext, runner, runs, definitions, tenants, runAuthorizationHandler, attributionContext,
+                    runId, httpContext, runner, runs, tenants, runAuthorizationHandler, attributionContext,
                     drainState, prefix, runEventPollInterval, cancellationToken))
             .RequireRole(roles.Operator)
             .RequireApiKeyScope(ApiKeyScope.RunsWrite)
@@ -842,32 +840,38 @@ internal static class WorkflowEndpoints
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
-        var runId = TraconId.NewId();
-
         if (RespondAsyncPreference.IsRequested(httpContext))
         {
-            // The session is fixed now, not by the worker: the queued row names
-            // it from the start, and a run that resumes this one after a restart
-            // must find its checkpoints under the same id.
-            var sessionId = request?.SessionId is { Length: > 0 } given ? given : WorkflowSessionId.NewId();
+            // The queued decision is the service's: the same one a host's own code calls. What is HTTP's stays here: the
+            // gates above, the 202 and its Location, the Idempotency-Key filter. The attribution is read once, through the
+            // reader that survives a throwing identity pipeline, so the queued row and the job payload carry the same values.
+            var (userId, labels) = ReadAttribution(attributionContext, httpContext);
 
-            return await QueueAsync(
-                new WorkflowRunJobRequest
-                {
-                    Operation = WorkflowRunJobPayload.RunOperation,
-                    RunId = runId,
-                    SessionId = sessionId,
-                    Message = request?.Message,
-                    Parameters = request?.Parameters,
-                },
-                name,
-                sessionId,
-                tenantContext,
-                ReadAttribution(attributionContext, httpContext),
-                prefix,
-                httpContext,
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var queued = await httpContext.RequestServices.GetRequiredService<IWorkflowRunQueue>()
+                    .EnqueueRunAsync(
+                        new WorkflowEnqueueRunRequest
+                        {
+                            WorkflowName = name,
+                            Message = request?.Message,
+                            SessionId = request?.SessionId,
+                            Parameters = request?.Parameters,
+                            UserId = userId,
+                            Labels = labels,
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                return Accepted(queued.RunId, queued.JobId, prefix, httpContext);
+            }
+            catch (TraconWorkflowQueueException refusal)
+            {
+                return refusal.ToProblem();
+            }
         }
+
+        var runId = TraconId.NewId();
 
         return new WorkflowEventStream(
             runner.RunStreamingAsync(
@@ -926,7 +930,6 @@ internal static class WorkflowEndpoints
         HttpContext httpContext,
         IWorkflowRunner? runner,
         IRunStore runs,
-        IWorkflowDefinitionStore definitions,
         ITenantContext tenants,
         IRunAuthorizationHandler? runAuthorizationHandler,
         IRunAttributionContext? attributionContext,
@@ -974,58 +977,44 @@ internal static class WorkflowEndpoints
             return authorizationProblem;
         }
 
-        var newRunId = TraconId.NewId();
-
-        // The source run and its checkpoint are checked before the
-        // 202 and before the stream opens. The streamed path used to answer 200
-        // with an SSE error frame, and a checkpoint id that does not exist opened
-        // a Failed run row. No quota gate: a resume is not a new run for quota
-        var checkedSource = await CheckSourceAsync(runId, runs, tenants, "resumed", cancellationToken).ConfigureAwait(false);
-
-        if (checkedSource.Problem is { } sourceProblem)
-        {
-            return sourceProblem;
-        }
-
-        var source = checkedSource.Source!;
-
-        if (await CheckChainIsIdleAsync(source, runs, tenants, cancellationToken).ConfigureAwait(false) is { } busyProblem)
-        {
-            return busyProblem;
-        }
-
-        if (await CheckCheckpointAsync(source, request?.CheckpointId, tenants, httpContext, cancellationToken)
-                .ConfigureAwait(false) is { } checkpointProblem)
-        {
-            return checkpointProblem;
-        }
-
-        if (await CheckDefinitionVersionAsync(source, request?.DefinitionVersion, runner, definitions, tenants, cancellationToken)
-                .ConfigureAwait(false) is { } versionProblem)
-        {
-            return versionProblem;
-        }
-
+        // The source run, its chain and its checkpoint are checked before the 202 and before the stream opens, by the same
+        // checks the queue runs. The streamed path used to answer 200 with an SSE error frame, and a checkpoint id that does
+        // not exist opened a Failed run row. No quota gate: a resume is not a new run for quota
         if (RespondAsyncPreference.IsRequested(httpContext))
         {
-            return await QueueAsync(
-                new WorkflowRunJobRequest
-                {
-                    Operation = WorkflowRunJobPayload.ResumeOperation,
-                    RunId = newRunId,
-                    SessionId = source.SessionId,
-                    SourceRunId = runId,
-                    CheckpointId = request?.CheckpointId,
-                    DefinitionVersion = request?.DefinitionVersion,
-                },
-                source.WorkflowName!,
-                source.SessionId,
-                tenants,
-                ReadAttribution(attributionContext, httpContext),
-                prefix,
-                httpContext,
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var queued = await httpContext.RequestServices.GetRequiredService<IWorkflowRunQueue>()
+                    .EnqueueResumeAsync(
+                        new WorkflowEnqueueResumeRequest
+                        {
+                            RunId = runId,
+                            CheckpointId = request?.CheckpointId,
+                            DefinitionVersion = request?.DefinitionVersion,
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                return Accepted(queued.RunId, queued.JobId, prefix, httpContext);
+            }
+            catch (TraconWorkflowQueueException refusal)
+            {
+                return refusal.ToProblem();
+            }
         }
+
+        try
+        {
+            await httpContext.RequestServices.GetRequiredService<WorkflowContinuationChecks>()
+                .CheckResumeAsync(runId, request?.CheckpointId, request?.DefinitionVersion, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (TraconWorkflowQueueException refusal)
+        {
+            return refusal.ToProblem();
+        }
+
+        var newRunId = TraconId.NewId();
 
         return new WorkflowEventStream(
             runner.ResumeStreamingAsync(
@@ -1168,7 +1157,6 @@ internal static class WorkflowEndpoints
         HttpContext httpContext,
         IWorkflowRunner? runner,
         IRunStore runs,
-        IWorkflowDefinitionStore definitions,
         ITenantContext tenants,
         IRunAuthorizationHandler? runAuthorizationHandler,
         IRunAttributionContext? attributionContext,
@@ -1224,322 +1212,97 @@ internal static class WorkflowEndpoints
             return authorizationProblem;
         }
 
-        var newRunId = TraconId.NewId();
-
-        var respondRequest = new WorkflowRespondRequest
-        {
-            RunId = runId,
-            RequestId = request.RequestId,
-            Approved = request.Approved,
-            Text = request.Text,
-            Remember = request.Remember,
-
-            // The raw JSON text is carried: the response type is resolved by
-            // the workflow engine, according to the type the port reports.
-            Json = request.Data?.GetRawText(),
-            CheckpointId = request.CheckpointId,
-            NewRunId = newRunId,
-            DefinitionVersion = request.DefinitionVersion,
-        };
-
-        // The response is checked against the pending request BEFORE the
-        // stream opens, so the contract's 400 is possible at all and no run row
-        // is opened for an answer of the wrong shape. Last in the order, like
-        // the parameter check on the run endpoint: attribution, authorization,
-        // then the body. The engine checks again when the request is
-        // republished; it is the authority, this gate only answers early.
-        if (await runner.ValidateResponseAsync(respondRequest, cancellationToken).ConfigureAwait(false) is { } responseProblem)
-        {
-            return TypedResults.Problem(
-                title: "Response invalid",
-                detail: responseProblem,
-                statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        // ValidateResponseAsync judges the answer's shape but says
-        // nothing about a run that is not waiting or a request id that is not
-        // pending. Both are checked here, before the 202 and before the stream
-        // opens; the streamed path used to answer 200 with an SSE error frame.
-        var checkedSource = await CheckSourceAsync(runId, runs, tenants, "answered", cancellationToken).ConfigureAwait(false);
-
-        if (checkedSource.Problem is { } sourceProblem)
-        {
-            return sourceProblem;
-        }
-
-        var source = checkedSource.Source!;
-
-        if (source.Status != RunStatus.AwaitingInput)
-        {
-            return TypedResults.Problem(
-                title: "Response invalid",
-                detail: $"Run '{runId}' is not awaiting human input (status: {source.Status}). Only a run in " +
-                        "'AwaitingInput' status can be responded to.",
-                statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        if (await CheckDefinitionVersionAsync(source, request.DefinitionVersion, runner, definitions, tenants, cancellationToken)
-                .ConfigureAwait(false) is { } versionProblem)
-        {
-            return versionProblem;
-        }
-
-        var pending = await runner.ListPendingRequestsAsync(runId, cancellationToken).ConfigureAwait(false);
-
-        if (!pending.Any(candidate => string.Equals(candidate.RequestId, request.RequestId, StringComparison.Ordinal)))
-        {
-            return TypedResults.Problem(
-                title: "Response invalid",
-                detail: $"There is no pending request with id '{request.RequestId}' on run '{runId}'. Refresh " +
-                        "the request list with GET /api/workflows/runs/{runId}/requests.",
-                statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        // A tool approval is read from the request the workflow recorded, never from the answer: the answer
-        // names no tool call. Read before the gate so its audit row can name the tool.
-        var recordedApproval = await ReadToolApprovalAsync(runs, runId, request, cancellationToken).ConfigureAwait(false);
-
-        if (recordedApproval.Unreadable)
-        {
-            // A decision that cannot be audited is not applied. The record was cut before it named the
-            // tool, so there is nothing to put in the audit row; answering anyway would run the tool unrecorded.
-            return TypedResults.Problem(
-                title: "Request cannot be audited",
-                detail: $"Request '{request.RequestId}' waits for a tool approval, but its record was cut by " +
-                        "'Tracon:RunRecording:MaxPayloadLength' before it named the tool, so the decision cannot be " +
-                        "recorded and was not applied. Raise the limit.",
-                statusCode: StatusCodes.Status500InternalServerError);
-        }
-
-        var toolApproval = recordedApproval.Answer;
-
-        if (toolApproval is { Remember: true } && (toolApproval.Facts.AgentName is null || toolApproval.Facts.ArgumentsHash is null))
-        {
-            return TypedResults.Problem(
-                title: "Response invalid",
-                detail: $"Request '{request.RequestId}' does not name the agent that asked, or the tool it asks for, " +
-                        "so an approval cannot be remembered as a rule. Answer without 'remember'.",
-                statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        var queued = RespondAsyncPreference.IsRequested(httpContext);
-
-        // Refused BEFORE the answer is decided. Deciding writes the audit entry, opens
-        // the run and writes the answer's record; a 501 after them would leave all three behind.
-        if (queued && QueuingDisabled(httpContext) is { } queuingProblem)
-        {
-            return queuingProblem;
-        }
-
         // Read ONCE, here, through the reader that survives a throwing identity pipeline: the
         // run row the gate opens, the job payload and the record all carry these values. A getter
         // read after the claim threw there and left a claim with no run behind it (audit 🔴1).
-        var attribution = ReadAttribution(attributionContext, httpContext);
+        var (userId, labels) = ReadAttribution(attributionContext, httpContext);
 
-        // The answer is audited, its run row opened and its record written -
-        // for a SingleAnswer workflow, claimed - after every other check and before the stream or
-        // the queue. A repeat of the same answer follows the run the first one started; a
-        // different one conflicts.
-        // A tool approval is answered ONCE whatever the workflow's mode: in the default mode every answer opens a
-        // branch, and a second "approve" would run the tool a second time. An approval is a decision about one
-        // call, the same as the approval inbox, which refuses a second decision.
-        var mode = toolApproval is not null
-            ? WorkflowResponseMode.SingleAnswer
-            : await WorkflowResponseGate
-                .ResolveModeAsync(source, runner, definitions, tenants.TenantId, cancellationToken)
-                .ConfigureAwait(false);
-
-        var decision = await WorkflowResponseGate
-            .DecideAsync(
-                new WorkflowResponseGate.Answer(
-                    source,
-                    request.RequestId,
-                    WorkflowAnswerDigest.Compute(request.RequestId, request.Approved, request.Text, respondRequest.Json, request.Remember is true),
-                    mode,
-                    newRunId,
-                    tenants.TenantId,
-                    queued,
-                    attribution.UserId,
-                    attribution.Labels,
-                    toolApproval),
-                httpContext.RequestServices,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        if (decision is { Outcome: WorkflowResponseGate.Outcome.Follow, MissingJob: true })
+        // A queued answer is the service's whole decision, the one a host's own code calls. A streamed one runs the same
+        // checks and the same claim (the gate) and then opens the stream. Every check - the answer's shape, the run, its
+        // status, the version, the pending request, the tool approval, the queue - comes first, so a refusal is a status
+        // code and no run row is opened for it.
+        if (RespondAsyncPreference.IsRequested(httpContext))
         {
-            // The first answer's row and record were written and its job never was: the process
-            // stopped between them, or the queue refused the job and the row could not be closed.
-            // Nothing else moves that run, so this repeat writes the job (the approval inbox's
-            // "repeating the decision writes the missing job"). The queue refuses a second job with
-            // the run's id, so two repeats doing this at once queue it once.
-            await WriteMissingJobAsync(
-                    decision.RunId,
-                    new WorkflowRunJobRequest
+            try
+            {
+                var queued = await httpContext.RequestServices.GetRequiredService<IWorkflowRunQueue>()
+                    .EnqueueRespondAsync(
+                        new WorkflowEnqueueRespondRequest
+                        {
+                            RunId = runId,
+                            RequestId = request.RequestId,
+                            Approved = request.Approved,
+                            Text = request.Text,
+                            Data = request.Data,
+                            Remember = request.Remember,
+                            CheckpointId = request.CheckpointId,
+                            DefinitionVersion = request.DefinitionVersion,
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                // The job of a queued answer carries the run's id, so the 202 its first answer got is rebuilt from the
+                // run id alone.
+                return Accepted(queued.RunId, queued.JobId, prefix, httpContext);
+            }
+            catch (TraconWorkflowQueueException refusal)
+            {
+                return refusal.ToProblem();
+            }
+        }
+
+        WorkflowAnswerDecision decision;
+
+        try
+        {
+            decision = await httpContext.RequestServices.GetRequiredService<WorkflowResponseGate>()
+                .DecideAsync(
+                    new WorkflowAnswerInput
                     {
-                        Operation = WorkflowRunJobPayload.RespondOperation,
-                        RunId = decision.RunId,
-                        SessionId = source.SessionId,
-                        SourceRunId = runId,
-                        CheckpointId = request.CheckpointId,
-                        DefinitionVersion = request.DefinitionVersion,
+                        RunId = runId,
                         RequestId = request.RequestId,
                         Approved = request.Approved,
                         Text = request.Text,
-                        Json = respondRequest.Json,
+
+                        // The raw JSON text is carried: the response type is resolved by
+                        // the workflow engine, according to the type the port reports.
+                        Json = request.Data?.GetRawText(),
+                        Remember = request.Remember,
+                        CheckpointId = request.CheckpointId,
+                        DefinitionVersion = request.DefinitionVersion,
+                        NewRunId = TraconId.NewId(),
+                        UserId = userId,
+                        Labels = labels,
                     },
-                    source.WorkflowName!,
-                    runs,
-                    tenants,
-                    httpContext)
+                    queued: false,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
-
-        switch (decision.Outcome)
+        catch (TraconWorkflowQueueException refusal)
         {
-            case WorkflowResponseGate.Outcome.Conflict:
-                // Neither the run the other answer started nor that answer is named: the
-                // caller that gave the same answer learns the run from its own follow.
-                return TypedResults.Problem(
-                    title: "Request already answered",
-                    detail: $"Request '{request.RequestId}' of run '{runId}' was already answered with a different " +
-                            "answer, and this workflow takes one answer per request.",
-                    statusCode: StatusCodes.Status409Conflict);
-
-            case WorkflowResponseGate.Outcome.Gone:
-                return TypedResults.Problem(
-                    title: "Request already answered",
-                    detail: $"Request '{request.RequestId}' of run '{runId}' was already answered with this answer, " +
-                            "but the run it started no longer exists, so there is nothing to follow.",
-                    statusCode: StatusCodes.Status409Conflict);
-
-            // The job of a queued answer carries the run's id, so the 202 its first answer
-            // got is rebuilt from the run id alone. An answer first given on a stream has no job;
-            // the id then names the run only.
-            case WorkflowResponseGate.Outcome.Follow when queued:
-                return Accepted(decision.RunId, decision.RunId, prefix, httpContext);
-
-            case WorkflowResponseGate.Outcome.Follow:
-                return new WorkflowFollowStream(
-                    decision.FollowRunId,
-                    decision.RunId,
-                    tenants.TenantId,
-                    runs,
-                    httpContext.RequestServices.GetRequiredService<IJobStore>(),
-                    runEventPollInterval);
+            return refusal.ToProblem();
         }
 
-        // The gate opened the run's row (Queued or Running) before it wrote the record that names it.
-        var startedRunId = decision.RunId;
-
-        // The answer was accepted and its audit row written: only now is the approval saved as a rule. A
-        // repeat that follows, and a conflicting answer, returned above and save nothing.
-        if (toolApproval is { Approved: true, Remember: true } remembered)
+        // A repeat of the same answer follows the run the first one started.
+        if (decision.Follows)
         {
-            await RememberToolApprovalAsync(httpContext.RequestServices, tenants, remembered.Facts).ConfigureAwait(false);
-        }
-
-        if (queued)
-        {
-            // After the record: never on the request's token. A caller who goes away now must not
-            // leave a queued row with no job behind the record.
-            return await EnqueueAsync(
-                new WorkflowRunJobRequest
-                {
-                    Operation = WorkflowRunJobPayload.RespondOperation,
-                    RunId = startedRunId,
-                    SessionId = source.SessionId,
-                    SourceRunId = runId,
-                    CheckpointId = request.CheckpointId,
-                    DefinitionVersion = request.DefinitionVersion,
-                    RequestId = request.RequestId,
-                    Approved = request.Approved,
-                    Text = request.Text,
-                    Json = respondRequest.Json,
-                },
-                source.WorkflowName!,
-                tenants,
-                attribution,
-                prefix,
-                httpContext,
-                CancellationToken.None).ConfigureAwait(false);
+            return new WorkflowFollowStream(
+                decision.FollowRunId,
+                decision.RunId,
+                tenants.TenantId,
+                runs,
+                httpContext.RequestServices.GetRequiredService<IJobStore>(),
+                runEventPollInterval);
         }
 
         // The engine upserts the row the gate opened when it starts; WorkflowEventStream closes it
         // if the engine never does (it failed before its first event, or the caller went away).
         return new WorkflowEventStream(
-            runner.RespondStreamingAsync(respondRequest with { NewRunId = startedRunId }, cancellationToken),
-            startedRunId,
+            runner.RespondStreamingAsync(decision.Request, cancellationToken),
+            decision.RunId,
             preOpened: runs,
             tenants.TenantId);
     }
-
-    /// <summary>
-    /// Reads what the waiting run recorded about the tool call the request waits for.
-    /// </summary>
-    /// <param name="runs">The run store.</param>
-    /// <param name="runId">The run that waits.</param>
-    /// <param name="request">The answer.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>
-    /// The decision the answer makes about the call; no decision when the request is not a tool approval, and
-    /// <c>Unreadable</c> when it is one whose record was cut before it named the tool.
-    /// </returns>
-    private static async Task<RecordedApproval> ReadToolApprovalAsync(
-        IRunStore runs,
-        Guid runId,
-        WorkflowRespondHttpRequest request,
-        CancellationToken cancellationToken)
-    {
-        await foreach (var runEvent in runs.ReadEventsAsync(runId, 0, cancellationToken).ConfigureAwait(false))
-        {
-            if (runEvent.Type == RunEventType.WorkflowRequest &&
-                string.Equals(runEvent.Text, request.RequestId, StringComparison.Ordinal))
-            {
-                var (isToolApproval, facts) = WorkflowToolApprovalFacts.Read(runEvent.Payload);
-
-                if (!isToolApproval)
-                {
-                    return default;
-                }
-
-                return facts is null
-                    ? new RecordedApproval(null, Unreadable: true)
-                    : new RecordedApproval(
-                        new WorkflowResponseGate.ToolApprovalAnswer(facts, request.Approved is true, request.Text, request.Remember is true),
-                        Unreadable: false);
-            }
-        }
-
-        return default;
-    }
-
-    /// <summary>What the waiting run recorded about the request being answered.</summary>
-    /// <param name="Answer">The decision; <see langword="null"/> for a request that is not a tool approval.</param>
-    /// <param name="Unreadable">Whether the request is a tool approval whose record names no tool.</param>
-    private readonly record struct RecordedApproval(WorkflowResponseGate.ToolApprovalAnswer? Answer, bool Unreadable);
-
-    /// <summary>Saves an approved tool call as a standing rule for the agent that made it.</summary>
-    /// <param name="services">The request's services.</param>
-    /// <param name="tenants">The tenant context.</param>
-    /// <param name="facts">The call, as the request recorded it; it names the agent.</param>
-    private static ValueTask RememberToolApprovalAsync(
-        IServiceProvider services,
-        ITenantContext tenants,
-        WorkflowToolApprovalFacts facts)
-        => ToolApprovalDecisionRecorder.RememberAsync(
-            services.GetRequiredService<IToolApprovalRuleStore>(),
-            tenants,
-            services.GetRequiredService<IToolRegistry>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.WorkflowEndpoints"),
-            facts.AgentName!,
-            facts.ToolName,
-            facts.ArgumentsHash,
-            rememberArgumentsOnly: false,
-            services.GetService<TimeProvider>(),
-
-            // After the answer is accepted: the caller going away must not leave the rule half written.
-            CancellationToken.None);
 
     /// <summary>
     /// Reads the caller's attribution once, through <c>RunAttributionReader</c>: a throwing or
@@ -1598,16 +1361,6 @@ internal static class WorkflowEndpoints
         return TypedResults.Ok(await responses.ListBySourceRunAsync(runId, cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>The <c>501</c> of a host with queuing turned off; <see langword="null"/> when it is on.</summary>
-    private static ProblemHttpResult? QueuingDisabled(HttpContext httpContext)
-        => httpContext.RequestServices.GetRequiredService<IOptionsMonitor<TraconAsyncRunOptions>>().CurrentValue.Enabled
-            ? null
-            : TypedResults.Problem(
-                title: "Queuing not enabled",
-                detail: "The 'Prefer: respond-async' header was sent, but queuing support is disabled " +
-                        "in this setup (TraconAsyncRunOptions.Enabled = false).",
-                statusCode: StatusCodes.Status501NotImplemented);
-
     /// <summary>
     /// The <c>202</c> of a queued run: the run id, the job id and the two addresses. A repeated
     /// answer that follows a run gets the one its first answer got.
@@ -1626,384 +1379,6 @@ internal static class WorkflowEndpoints
             Location = location,
             EventsLocation = $"{location}/events",
         });
-    }
-
-    /// <summary>
-    /// Queues one workflow operation: writes its <see cref="RunStatus.Queued"/> row,
-    /// queues the job under the same id, and answers <c>202</c>.
-    /// </summary>
-    /// <param name="operation">The operation, without the caller's attribution.</param>
-    /// <param name="workflowName">The workflow the run belongs to.</param>
-    /// <param name="sessionId">The execution session the run uses.</param>
-    /// <param name="tenants">The tenant context.</param>
-    /// <param name="attribution">
-    /// The caller's user and labels, read once through <c>RunAttributionReader</c> (already checked
-    /// by the gate), so the queued row and the job payload carry the same values and a throwing
-    /// identity pipeline records the run with no attribution instead of failing it.
-    /// </param>
-    /// <param name="prefix">The path prefix of the <c>Location</c>.</param>
-    /// <param name="httpContext">The request's context.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The <c>202</c>, or the <c>501</c> of a host with queuing turned off.</returns>
-    /// <remarks>
-    /// <para>
-    /// The row comes first, as for a queued agent run: a client that
-    /// reads <c>GET /api/runs/{id}</c> before the worker leases the job sees
-    /// <c>Queued</c>, not <c>404</c>, and the run can be cancelled from the queue.
-    /// The worker's write upserts the row; the attribution written here survives it.
-    /// </para>
-    /// <para>
-    /// If the job cannot be queued, the row is closed as <see cref="RunStatus.Failed"/>
-    /// before the error is returned: a row left <see cref="RunStatus.Queued"/> with no job
-    /// behind it would never move, and run reconciliation does not touch queued rows.
-    /// </para>
-    /// <para>
-    /// The services are read from the request here, only on the queued path: a
-    /// streamed request pays nothing for them, and none of them can be mistaken for a
-    /// body parameter by minimal API inference.
-    /// </para>
-    /// </remarks>
-    private static async Task<IResult> QueueAsync(
-        WorkflowRunJobRequest operation,
-        string workflowName,
-        string? sessionId,
-        ITenantContext tenants,
-        (string? UserId, IReadOnlyDictionary<string, string>? Labels) attribution,
-        string prefix,
-        HttpContext httpContext,
-        CancellationToken cancellationToken)
-    {
-        if (QueuingDisabled(httpContext) is { } queuingProblem)
-        {
-            return queuingProblem;
-        }
-
-        await httpContext.RequestServices.GetRequiredService<IRunStore>().StartRunAsync(
-            new RunStartInfo
-            {
-                RunId = operation.RunId,
-                AgentName = workflowName,
-                Kind = RunKind.Workflow,
-                WorkflowName = workflowName,
-                Status = RunStatus.Queued,
-                StartedAt = (httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow(),
-                TenantId = tenants.TenantId,
-                UserId = attribution.UserId,
-                Labels = attribution.Labels,
-                SessionId = sessionId,
-                IsStreaming = true,
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        return await EnqueueAsync(operation, workflowName, tenants, attribution, prefix, httpContext, cancellationToken)
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Queues the job of a run whose <see cref="RunStatus.Queued"/> row is already open, and
-    /// answers <c>202</c>.
-    /// </summary>
-    /// <param name="operation">The operation, without the caller's attribution.</param>
-    /// <param name="workflowName">The workflow the run belongs to.</param>
-    /// <param name="tenants">The tenant context.</param>
-    /// <param name="attribution">The caller's user and labels, read once.</param>
-    /// <param name="prefix">The path prefix of the <c>Location</c>.</param>
-    /// <param name="httpContext">The request's context.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The <c>202</c>.</returns>
-    /// <remarks>
-    /// A queue that refuses the job closes the queued row as <see cref="RunStatus.Failed"/>, so
-    /// the row never waits for a job that does not exist.
-    /// </remarks>
-    private static async Task<IResult> EnqueueAsync(
-        WorkflowRunJobRequest operation,
-        string workflowName,
-        ITenantContext tenants,
-        (string? UserId, IReadOnlyDictionary<string, string>? Labels) attribution,
-        string prefix,
-        HttpContext httpContext,
-        CancellationToken cancellationToken)
-    {
-        var job = await WriteJobAsync(operation, workflowName, tenants, attribution, httpContext, cancellationToken)
-            .ConfigureAwait(false);
-
-        return Accepted(operation.RunId, job.Id, prefix, httpContext);
-    }
-
-    /// <summary>
-    /// Writes the job of a run whose <see cref="RunStatus.Queued"/> row is already open. A queue
-    /// that refuses the job closes the row as <see cref="RunStatus.Failed"/>; a job another call
-    /// already wrote is returned as written (<c>QueuedRunPlaceholder</c>).
-    /// </summary>
-    private static async Task<JobRecord> WriteJobAsync(
-        WorkflowRunJobRequest operation,
-        string workflowName,
-        ITenantContext tenants,
-        (string? UserId, IReadOnlyDictionary<string, string>? Labels) attribution,
-        HttpContext httpContext,
-        CancellationToken cancellationToken)
-    {
-        var services = httpContext.RequestServices;
-        var asyncOptions = services.GetRequiredService<IOptionsMonitor<TraconAsyncRunOptions>>().CurrentValue;
-        var recoveryPolicy = services.GetService<IWorkflowRecoveryPolicy>();
-        // The job store decides whether the job is ready on the registered clock, so the time it is scheduled for is read from it.
-        var now = (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
-
-        return await QueuedRunPlaceholder.EnqueueAsync(
-            services.GetRequiredService<IJobStore>(),
-            services.GetRequiredService<IRunStore>(),
-            new JobRecord
-            {
-                Id = operation.RunId,
-                TenantId = tenants.TenantId,
-                HandlerKey = JobHandlerKeys.WorkflowRun,
-                Lane = JobLanes.Default,
-                TargetName = workflowName,
-                Status = JobStatus.Pending,
-                Payload = WorkflowRunJobPayload.Write(operation with { UserId = attribution.UserId, Labels = attribution.Labels }),
-
-                // 4-A: one lease for the run and one for each continuation while
-                // recovery is on; otherwise the limit a queued agent run gets.
-                MaxAttempts = WorkflowRecoveryPolicy.JobAttempts(recoveryPolicy, asyncOptions.MaxAttempts),
-                ScheduledFor = now,
-                CreatedAt = now,
-            },
-            [],
-            services.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.WorkflowEndpoints"),
-            services.GetService<TimeProvider>(),
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Writes the job of a single-answer run whose <see cref="RunStatus.Queued"/> row and record
-    /// exist but whose job was never written, so the repeat of the answer moves the request again.
-    /// </summary>
-    /// <param name="runId">The queued run; its job carries the same id.</param>
-    /// <param name="operation">The answer, as the repeat gave it.</param>
-    /// <param name="workflowName">The workflow.</param>
-    /// <param name="runs">The run store.</param>
-    /// <param name="tenants">The tenant context.</param>
-    /// <param name="httpContext">The request's context.</param>
-    /// <returns>A task that completes when the job is written.</returns>
-    /// <remarks>
-    /// <para>
-    /// The attribution comes from the run's row, not from the repeat: the row is the first
-    /// answer's, and its user is the one the run is counted for (the approval inbox's resume
-    /// inherits it the same way). The checkpoint and the definition version are the repeat's:
-    /// the first answer's were never stored, and they are not part of what makes two answers the
-    /// same (<c>WorkflowAnswerDigest</c>).
-    /// </para>
-    /// <para>
-    /// No audit entry is written: the first answer's <c>workflow.respond</c> entry already names
-    /// this run, and the job only hands that run over. Every write uses
-    /// <see cref="CancellationToken.None"/>; a caller who goes away must not leave it half done.
-    /// </para>
-    /// </remarks>
-    private static async Task WriteMissingJobAsync(
-        Guid runId,
-        WorkflowRunJobRequest operation,
-        string workflowName,
-        IRunStore runs,
-        ITenantContext tenants,
-        HttpContext httpContext)
-    {
-        var row = await runs.GetRunAsync(runId, CancellationToken.None).ConfigureAwait(false);
-
-        httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
-            .CreateLogger("Tracon.WorkflowEndpoints")
-            .LogWarning(
-                "Queued run {RunId} had a recorded answer but no job; a repeat of the answer writes the job.",
-                runId);
-
-        await WriteJobAsync(
-                operation,
-                workflowName,
-                tenants,
-                (row?.UserId, row?.Labels),
-                httpContext,
-                CancellationToken.None)
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Reads the run a resume or a response continues, queued or streamed, with the
-    /// checks the engine would otherwise make inside the stream.
-    /// </summary>
-    /// <param name="runId">The source run.</param>
-    /// <param name="runs">The run store.</param>
-    /// <param name="tenants">The tenant context.</param>
-    /// <param name="verb">"resumed" or "answered", for the refusal text.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The source run, or the problem: 404 for a run this tenant does not have, 400 for one that is not a workflow run.</returns>
-    private static async ValueTask<(RunRecord? Source, ProblemHttpResult? Problem)> CheckSourceAsync(
-        Guid runId,
-        IRunStore runs,
-        ITenantContext tenants,
-        string verb,
-        CancellationToken cancellationToken)
-    {
-        var source = await runs.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
-
-        // Another tenant's run is "not found": its existence is not leaked.
-        if (source is null || !string.Equals(source.TenantId, tenants.TenantId, StringComparison.Ordinal))
-        {
-            return (null, RunNotFound(runId));
-        }
-
-        if (source.Kind != RunKind.Workflow || source.WorkflowName is not { Length: > 0 } || source.SessionId is not { Length: > 0 })
-        {
-            return (null, TypedResults.Problem(
-                title: "Run cannot be continued",
-                detail: $"Run '{runId}' is not a workflow run with an execution session; it cannot be {verb}.",
-                statusCode: StatusCodes.Status400BadRequest));
-        }
-
-        return (source, null);
-    }
-
-    /// <summary>Checks that nothing is still working on the run an operator resumes.</summary>
-    /// <param name="source">The source run.</param>
-    /// <param name="runs">The run store.</param>
-    /// <param name="tenants">The tenant context.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>
-    /// A <c>409</c> problem when the source, or the last run of the chain of continuations that starts at it, is
-    /// <see cref="RunStatus.Running"/> or <see cref="RunStatus.Queued"/>; otherwise <see langword="null"/>.
-    /// </returns>
-    /// <remarks>
-    /// A queued run that an interruption stopped is continued by its job, which closes the interrupted run and opens a
-    /// continuation. A resume started from the interrupted run meanwhile was taken for the newest link of that chain: the
-    /// recovery closed it as interrupted while it ran and counted it against the attempts the chain has left. A run that is
-    /// really running cannot be resumed either: the two would do the same work. A run that stopped without anyone closing it
-    /// is cancelled first (<c>POST /api/runs/{id}/cancel</c>), or closed by run reconciliation.
-    /// </remarks>
-    private static async ValueTask<ProblemHttpResult?> CheckChainIsIdleAsync(
-        RunRecord source,
-        IRunStore runs,
-        ITenantContext tenants,
-        CancellationToken cancellationToken)
-    {
-        var chain = await WorkflowContinuationChain.ReadAsync(runs, source.Id, tenants.TenantId, cancellationToken).ConfigureAwait(false);
-        var last = chain.Count > 0 ? chain[^1] : source;
-
-        if (last.Status is not (RunStatus.Running or RunStatus.Queued))
-        {
-            return null;
-        }
-
-        var detail = last.Id == source.Id
-            ? $"Run '{source.Id}' is still {last.Status.ToString().ToLowerInvariant()}; a resume now would do its work twice. "
-            : $"Run '{last.Id}' continues run '{source.Id}' and is still {last.Status.ToString().ToLowerInvariant()}; a resume now would join work that is in progress. ";
-
-        return TypedResults.Problem(
-            title: "Run is in progress",
-            detail: detail + $"Wait for run '{last.Id}' to end, or cancel it with POST /api/runs/{last.Id}/cancel, and resume again.",
-            statusCode: StatusCodes.Status409Conflict);
-    }
-
-    /// <summary>Checks that a resume, queued or streamed, has a checkpoint to resume from.</summary>
-    /// <param name="source">The source run.</param>
-    /// <param name="checkpointId">The checkpoint the request names; the latest when <see langword="null"/>.</param>
-    /// <param name="tenants">The tenant context.</param>
-    /// <param name="httpContext">The request's context.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns><c>400</c> when the run wrote no checkpoint or does not have the one named; otherwise <see langword="null"/>.</returns>
-    private static async ValueTask<ProblemHttpResult?> CheckCheckpointAsync(
-        RunRecord source,
-        string? checkpointId,
-        ITenantContext tenants,
-        HttpContext httpContext,
-        CancellationToken cancellationToken)
-    {
-        var checkpoints = await httpContext.RequestServices
-            .GetRequiredService<IWorkflowCheckpointStore>()
-            .ListByRunAsync(tenants.TenantId, source.Id, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (checkpointId is { Length: > 0 }
-                ? checkpoints.Any(candidate => string.Equals(candidate.CheckpointId, checkpointId, StringComparison.Ordinal))
-                : checkpoints.Count > 0)
-        {
-            return null;
-        }
-
-        return TypedResults.Problem(
-            title: "Checkpoint not found",
-            detail: checkpointId is { Length: > 0 }
-                ? $"Run '{source.Id}' has no checkpoint with id '{checkpointId}'. GET /api/workflows/runs/{source.Id}/checkpoints lists the ones it wrote."
-                : $"Run '{source.Id}' has no checkpoint. A run started while checkpoint writing was disabled cannot be resumed.",
-            statusCode: StatusCodes.Status400BadRequest);
-    }
-
-    /// <summary>
-    /// Checks, before the 202 and before the stream opens, that the definition version a
-    /// resume or a response will run with exists.
-    /// </summary>
-    /// <param name="source">The run being continued.</param>
-    /// <param name="requested">The version the request names; <see langword="null"/> for the one the run recorded.</param>
-    /// <param name="runner">The workflow engine, which knows a workflow defined in code.</param>
-    /// <param name="definitions">The definition store.</param>
-    /// <param name="tenants">The tenant context.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns><c>400</c> when the version is not one the workflow has; otherwise <see langword="null"/>.</returns>
-    /// <remarks>
-    /// The engine makes the same judgement when the run starts and fails the run with it, but by
-    /// then the answer is a <c>200</c> and an error frame. A workflow that is gone
-    /// is not judged here: the engine answers that as it always did.
-    /// </remarks>
-    private static async ValueTask<ProblemHttpResult?> CheckDefinitionVersionAsync(
-        RunRecord source,
-        int? requested,
-        IWorkflowRunner? runner,
-        IWorkflowDefinitionStore definitions,
-        ITenantContext tenants,
-        CancellationToken cancellationToken)
-    {
-        if (requested is < 1)
-        {
-            return TypedResults.Problem(
-                title: "Definition version invalid",
-                detail: $"'definitionVersion' is {requested}. Versions are numbered from 1; leave it out to continue " +
-                        "with the version the run recorded.",
-                statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        if ((requested ?? source.AgentVersion) is not { } version)
-        {
-            return null;
-        }
-
-        var name = source.WorkflowName!;
-
-        if (await definitions.GetAsync(tenants.TenantId, name, cancellationToken).ConfigureAwait(false) is not { } current)
-        {
-            // Code-defined, or gone. A version was NAMED for a workflow that keeps none: say so,
-            // instead of letting the run ignore it.
-            return requested is not null &&
-                   runner is not null &&
-                   await runner.GetAsync(name, cancellationToken).ConfigureAwait(false) is not null
-                ? TypedResults.Problem(
-                    title: "Definition version invalid",
-                    detail: $"'{name}' is a workflow defined in code. It has no stored versions, so 'definitionVersion' " +
-                            "cannot name one.",
-                    statusCode: StatusCodes.Status400BadRequest)
-                : null;
-        }
-
-        if (version == current.Version ||
-            await definitions.GetVersionAsync(tenants.TenantId, name, version, cancellationToken).ConfigureAwait(false) is not null)
-        {
-            return null;
-        }
-
-        return TypedResults.Problem(
-            title: "Definition version not found",
-            detail: requested is not null
-                ? $"Workflow '{name}' has no version {version}. GET /api/workflows/{name}/versions lists the ones it has."
-                : $"Run '{source.Id}' recorded version {version} of workflow '{name}', which the workflow no longer " +
-                  "has, and a run is never resumed with a different definition than the one it recorded. Name a " +
-                  "version with 'definitionVersion' to resume it with that one.",
-            statusCode: StatusCodes.Status400BadRequest);
     }
 
     private static WorkflowDescriptor Describe(WorkflowDefinition definition)

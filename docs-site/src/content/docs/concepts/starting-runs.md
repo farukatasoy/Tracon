@@ -228,6 +228,14 @@ those three endpoints `Idempotency-Key` is accepted only together with the
 preference, because their synchronous answer is a stream. See
 [Queue a run instead of streaming it](/concepts/workflows/#queue-a-run-instead-of-streaming-it).
 
+Your own code queues the same run with no HTTP request: `IWorkflowRunQueue` writes the row and
+the job the endpoint writes, with the domain labels and the user of the record the run is made for
+(`WorkflowEnqueueRunRequest.Labels`), an optional check that the session has no open run, and a run
+id you choose to make the call idempotent. See
+[Queue a run from your own code](/concepts/workflows/#queue-a-run-from-your-own-code). A workflow run
+you stream in process takes `WorkflowRunRequest.Labels` the same way: the labels you name win over
+the ambient ones.
+
 :::caution[A closed run is never rewritten]
 A run that ended `AwaitingApproval` stays that way forever. Deciding the approval
 opens a **new** run with the same session and a new run id. History is append-only,

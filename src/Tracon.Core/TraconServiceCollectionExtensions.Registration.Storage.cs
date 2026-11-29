@@ -268,6 +268,57 @@ public static partial class TraconServiceCollectionExtensions
                 CreateWorkflowRecovery(provider),
                 provider.GetService<Microsoft.Extensions.Logging.ILogger<WorkflowRunJobHandler>>()));
 
+        // The public face of the queued workflow operation (IWorkflowRunQueue) and the three parts it shares with the HTTP
+        // endpoints: the job writer, the checks a resume and an answer pass, and the answer's decision. Scoped, like the
+        // handlers: an HTTP request and an embedded caller's scope take the same path. Explicit factories for the same reason
+        // as above: IWorkflowRunner is not registered unless UseWorkflows() is called, and the built-in container does not
+        // fill in a constructor parameter that has a default value.
+        services.TryAddScoped<WorkflowRunJobWriter>(static provider => new WorkflowRunJobWriter(
+            provider.GetRequiredService<IJobStore>(),
+            provider.GetRequiredService<IRunStore>(),
+            provider.GetRequiredService<IOptionsMonitor<TraconAsyncRunOptions>>(),
+            provider.GetService<IWorkflowRecoveryPolicy>(),
+            provider.GetRequiredService<ITraconDrainState>(),
+            provider.GetService<TimeProvider>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Tracon.WorkflowEndpoints")));
+        services.TryAddScoped<WorkflowContinuationChecks>(static provider => new WorkflowContinuationChecks(
+            provider.GetRequiredService<IRunStore>(),
+            provider.GetRequiredService<IWorkflowCheckpointStore>(),
+            provider.GetRequiredService<IWorkflowDefinitionStore>(),
+            provider.GetRequiredService<ITenantContext>(),
+            provider.GetService<IWorkflowRunner>()));
+        services.TryAddScoped<WorkflowResponseGate>(static provider => new WorkflowResponseGate(
+            provider.GetService<IWorkflowRunner>(),
+            new WorkflowAnswerStores(
+                provider.GetRequiredService<IRunStore>(),
+                provider.GetRequiredService<IJobStore>(),
+                provider.GetRequiredService<IWorkflowCheckpointStore>(),
+                provider.GetRequiredService<IWorkflowDefinitionStore>(),
+                provider.GetRequiredService<IWorkflowResponseStore>(),
+                provider.GetService<IWorkflowRequestStore>()),
+            new WorkflowAnswerAuditTrail(
+                provider.GetRequiredService<IAuditLog>(),
+                provider.GetRequiredService<IAuditActorResolver>(),
+                provider.GetService<TraconMetrics>()),
+            provider.GetRequiredService<IToolApprovalRuleStore>(),
+            provider.GetRequiredService<IToolRegistry>(),
+            provider.GetRequiredService<ITenantContext>(),
+            provider.GetRequiredService<WorkflowContinuationChecks>(),
+            provider.GetRequiredService<WorkflowRunJobWriter>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
+            provider.GetService<TimeProvider>()));
+        services.TryAddScoped<IWorkflowRunQueue>(static provider => new WorkflowRunQueue(
+            provider.GetService<IWorkflowRunner>(),
+            provider.GetRequiredService<IRunStore>(),
+            provider.GetService<IWorkflowRequestStore>(),
+            provider.GetRequiredService<ITenantContext>(),
+            provider.GetService<IRunAttributionContext>(),
+            provider.GetRequiredService<IOptionsMonitor<TraconOptions>>(),
+            provider.GetRequiredService<WorkflowRunJobWriter>(),
+            provider.GetRequiredService<WorkflowContinuationChecks>(),
+            provider.GetRequiredService<WorkflowResponseGate>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>()));
+
         // Evaluation (eval) infrastructure. The suite/case/run store
         // is always registered; runs execute through the same job queue
         // (JobHandlerKeys.Eval). The check registry is built from custom records

@@ -53,6 +53,9 @@ namespace Tracon;
 // The identities of the calls a suspended run left without a result, kept in the session.
 [JsonSerializable(typeof(List<string>))]
 
+// The refusal of a call to an approval-required tool, held in the session until the tool chain reads it.
+[JsonSerializable(typeof(HeldToolRefusal))]
+
 // The ChildRunTimedOut run-event payload.
 [JsonSerializable(typeof(ChildRunTimedOutEventPayload))]
 

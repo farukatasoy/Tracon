@@ -719,6 +719,11 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
                 })
             .Build();
 
+        // The tools the model is offered are written to the run here, above the loop: the loop is what turns a call to an
+        // approval-required tool into an approval request, and the check that runs before the request is opened finds the
+        // tool in this list (ToolApprovalPreCheck). It changes neither the request nor the answer.
+        chatClient = new ToolOfferChatClient(chatClient);
+
         // An extension's Turn ring sits right above the loop: one call per agent
         // turn, with the loop inside it. Attachment resolution, the circuit, the
         // fallback chain and normalization stay above it, so the ring receives

@@ -6264,3 +6264,118 @@ override Tracon.RetentionPreview.GetHashCode() -> int
 override Tracon.RetentionPreview.ToString() -> string!
 static Tracon.RetentionPreview.operator !=(Tracon.RetentionPreview? left, Tracon.RetentionPreview? right) -> bool
 static Tracon.RetentionPreview.operator ==(Tracon.RetentionPreview? left, Tracon.RetentionPreview? right) -> bool
+Tracon.IWorkflowRunQueue
+Tracon.IWorkflowRunQueue.EnqueueRespondAsync(Tracon.WorkflowEnqueueRespondRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.WorkflowQueuedRun!>
+Tracon.IWorkflowRunQueue.EnqueueResumeAsync(Tracon.WorkflowEnqueueResumeRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.WorkflowQueuedRun!>
+Tracon.IWorkflowRunQueue.EnqueueRunAsync(Tracon.WorkflowEnqueueRunRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.WorkflowQueuedRun!>
+Tracon.TraconWorkflowQueueException
+Tracon.TraconWorkflowQueueException.Reason.get -> Tracon.WorkflowQueueRefusal
+Tracon.TraconWorkflowQueueException.TraconWorkflowQueueException(Tracon.WorkflowQueueRefusal reason, string! message) -> void
+Tracon.TraconWorkflowSessionBusyException
+Tracon.TraconWorkflowSessionBusyException.ActiveRunId.get -> System.Guid
+Tracon.TraconWorkflowSessionBusyException.TraconWorkflowSessionBusyException(string! message, System.Guid activeRunId) -> void
+Tracon.WorkflowEnqueueRespondRequest
+Tracon.WorkflowEnqueueRespondRequest.<Clone>$() -> Tracon.WorkflowEnqueueRespondRequest!
+Tracon.WorkflowEnqueueRespondRequest.Approved.get -> bool?
+Tracon.WorkflowEnqueueRespondRequest.Approved.init -> void
+Tracon.WorkflowEnqueueRespondRequest.CheckpointId.get -> string?
+Tracon.WorkflowEnqueueRespondRequest.CheckpointId.init -> void
+Tracon.WorkflowEnqueueRespondRequest.Data.get -> System.Text.Json.JsonElement?
+Tracon.WorkflowEnqueueRespondRequest.Data.init -> void
+Tracon.WorkflowEnqueueRespondRequest.DefinitionVersion.get -> int?
+Tracon.WorkflowEnqueueRespondRequest.DefinitionVersion.init -> void
+Tracon.WorkflowEnqueueRespondRequest.Equals(Tracon.WorkflowEnqueueRespondRequest? other) -> bool
+Tracon.WorkflowEnqueueRespondRequest.MaxDuration.get -> System.TimeSpan?
+Tracon.WorkflowEnqueueRespondRequest.MaxDuration.init -> void
+Tracon.WorkflowEnqueueRespondRequest.NewRunId.get -> System.Guid?
+Tracon.WorkflowEnqueueRespondRequest.NewRunId.init -> void
+Tracon.WorkflowEnqueueRespondRequest.Remember.get -> bool?
+Tracon.WorkflowEnqueueRespondRequest.Remember.init -> void
+Tracon.WorkflowEnqueueRespondRequest.RequestId.get -> string!
+Tracon.WorkflowEnqueueRespondRequest.RequestId.init -> void
+Tracon.WorkflowEnqueueRespondRequest.RunId.get -> System.Guid
+Tracon.WorkflowEnqueueRespondRequest.RunId.init -> void
+Tracon.WorkflowEnqueueRespondRequest.Text.get -> string?
+Tracon.WorkflowEnqueueRespondRequest.Text.init -> void
+Tracon.WorkflowEnqueueRespondRequest.WorkflowEnqueueRespondRequest() -> void
+Tracon.WorkflowEnqueueResumeRequest
+Tracon.WorkflowEnqueueResumeRequest.<Clone>$() -> Tracon.WorkflowEnqueueResumeRequest!
+Tracon.WorkflowEnqueueResumeRequest.CheckpointId.get -> string?
+Tracon.WorkflowEnqueueResumeRequest.CheckpointId.init -> void
+Tracon.WorkflowEnqueueResumeRequest.DefinitionVersion.get -> int?
+Tracon.WorkflowEnqueueResumeRequest.DefinitionVersion.init -> void
+Tracon.WorkflowEnqueueResumeRequest.Equals(Tracon.WorkflowEnqueueResumeRequest? other) -> bool
+Tracon.WorkflowEnqueueResumeRequest.MaxDuration.get -> System.TimeSpan?
+Tracon.WorkflowEnqueueResumeRequest.MaxDuration.init -> void
+Tracon.WorkflowEnqueueResumeRequest.NewRunId.get -> System.Guid?
+Tracon.WorkflowEnqueueResumeRequest.NewRunId.init -> void
+Tracon.WorkflowEnqueueResumeRequest.RunId.get -> System.Guid
+Tracon.WorkflowEnqueueResumeRequest.RunId.init -> void
+Tracon.WorkflowEnqueueResumeRequest.WorkflowEnqueueResumeRequest() -> void
+Tracon.WorkflowEnqueueRunRequest
+Tracon.WorkflowEnqueueRunRequest.<Clone>$() -> Tracon.WorkflowEnqueueRunRequest!
+Tracon.WorkflowEnqueueRunRequest.Equals(Tracon.WorkflowEnqueueRunRequest? other) -> bool
+Tracon.WorkflowEnqueueRunRequest.Labels.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+Tracon.WorkflowEnqueueRunRequest.Labels.init -> void
+Tracon.WorkflowEnqueueRunRequest.MaxDuration.get -> System.TimeSpan?
+Tracon.WorkflowEnqueueRunRequest.MaxDuration.init -> void
+Tracon.WorkflowEnqueueRunRequest.Message.get -> string?
+Tracon.WorkflowEnqueueRunRequest.Message.init -> void
+Tracon.WorkflowEnqueueRunRequest.Parameters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+Tracon.WorkflowEnqueueRunRequest.Parameters.init -> void
+Tracon.WorkflowEnqueueRunRequest.RejectIfSessionActive.get -> bool
+Tracon.WorkflowEnqueueRunRequest.RejectIfSessionActive.init -> void
+Tracon.WorkflowEnqueueRunRequest.RunId.get -> System.Guid?
+Tracon.WorkflowEnqueueRunRequest.RunId.init -> void
+Tracon.WorkflowEnqueueRunRequest.SessionId.get -> string?
+Tracon.WorkflowEnqueueRunRequest.SessionId.init -> void
+Tracon.WorkflowEnqueueRunRequest.UserId.get -> string?
+Tracon.WorkflowEnqueueRunRequest.UserId.init -> void
+Tracon.WorkflowEnqueueRunRequest.WorkflowEnqueueRunRequest() -> void
+Tracon.WorkflowEnqueueRunRequest.WorkflowName.get -> string!
+Tracon.WorkflowEnqueueRunRequest.WorkflowName.init -> void
+Tracon.WorkflowQueueRefusal
+Tracon.WorkflowQueueRefusal.Conflict = 2 -> Tracon.WorkflowQueueRefusal
+Tracon.WorkflowQueueRefusal.Draining = 4 -> Tracon.WorkflowQueueRefusal
+Tracon.WorkflowQueueRefusal.Invalid = 1 -> Tracon.WorkflowQueueRefusal
+Tracon.WorkflowQueueRefusal.Misconfigured = 5 -> Tracon.WorkflowQueueRefusal
+Tracon.WorkflowQueueRefusal.NotFound = 0 -> Tracon.WorkflowQueueRefusal
+Tracon.WorkflowQueueRefusal.NotSupported = 3 -> Tracon.WorkflowQueueRefusal
+Tracon.WorkflowQueuedRun
+Tracon.WorkflowQueuedRun.<Clone>$() -> Tracon.WorkflowQueuedRun!
+Tracon.WorkflowQueuedRun.Equals(Tracon.WorkflowQueuedRun? other) -> bool
+Tracon.WorkflowQueuedRun.JobId.get -> System.Guid
+Tracon.WorkflowQueuedRun.JobId.init -> void
+Tracon.WorkflowQueuedRun.RunId.get -> System.Guid
+Tracon.WorkflowQueuedRun.RunId.init -> void
+Tracon.WorkflowQueuedRun.SessionId.get -> string!
+Tracon.WorkflowQueuedRun.SessionId.init -> void
+Tracon.WorkflowQueuedRun.WorkflowQueuedRun() -> void
+Tracon.WorkflowRunRequest.Labels.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+Tracon.WorkflowRunRequest.Labels.init -> void
+const Tracon.TraconErrorTypes.WorkflowQueueRefused = "workflow_queue_refused" -> string!
+const Tracon.TraconErrorTypes.WorkflowSessionBusy = "workflow_session_busy" -> string!
+const Tracon.TraconWorkflowQueueException.QueueRefusedErrorType = "workflow_queue_refused" -> string!
+const Tracon.TraconWorkflowSessionBusyException.SessionBusyErrorType = "workflow_session_busy" -> string!
+override Tracon.TraconWorkflowQueueException.ErrorType.get -> string!
+override Tracon.TraconWorkflowSessionBusyException.ErrorType.get -> string!
+override Tracon.WorkflowEnqueueRespondRequest.Equals(object? obj) -> bool
+override Tracon.WorkflowEnqueueRespondRequest.GetHashCode() -> int
+override Tracon.WorkflowEnqueueRespondRequest.ToString() -> string!
+override Tracon.WorkflowEnqueueResumeRequest.Equals(object? obj) -> bool
+override Tracon.WorkflowEnqueueResumeRequest.GetHashCode() -> int
+override Tracon.WorkflowEnqueueResumeRequest.ToString() -> string!
+override Tracon.WorkflowEnqueueRunRequest.Equals(object? obj) -> bool
+override Tracon.WorkflowEnqueueRunRequest.GetHashCode() -> int
+override Tracon.WorkflowEnqueueRunRequest.ToString() -> string!
+override Tracon.WorkflowQueuedRun.Equals(object? obj) -> bool
+override Tracon.WorkflowQueuedRun.GetHashCode() -> int
+override Tracon.WorkflowQueuedRun.ToString() -> string!
+static Tracon.WorkflowEnqueueRespondRequest.operator !=(Tracon.WorkflowEnqueueRespondRequest? left, Tracon.WorkflowEnqueueRespondRequest? right) -> bool
+static Tracon.WorkflowEnqueueRespondRequest.operator ==(Tracon.WorkflowEnqueueRespondRequest? left, Tracon.WorkflowEnqueueRespondRequest? right) -> bool
+static Tracon.WorkflowEnqueueResumeRequest.operator !=(Tracon.WorkflowEnqueueResumeRequest? left, Tracon.WorkflowEnqueueResumeRequest? right) -> bool
+static Tracon.WorkflowEnqueueResumeRequest.operator ==(Tracon.WorkflowEnqueueResumeRequest? left, Tracon.WorkflowEnqueueResumeRequest? right) -> bool
+static Tracon.WorkflowEnqueueRunRequest.operator !=(Tracon.WorkflowEnqueueRunRequest? left, Tracon.WorkflowEnqueueRunRequest? right) -> bool
+static Tracon.WorkflowEnqueueRunRequest.operator ==(Tracon.WorkflowEnqueueRunRequest? left, Tracon.WorkflowEnqueueRunRequest? right) -> bool
+static Tracon.WorkflowQueuedRun.operator !=(Tracon.WorkflowQueuedRun? left, Tracon.WorkflowQueuedRun? right) -> bool
+static Tracon.WorkflowQueuedRun.operator ==(Tracon.WorkflowQueuedRun? left, Tracon.WorkflowQueuedRun? right) -> bool
