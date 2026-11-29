@@ -107,15 +107,22 @@ public sealed class TraconWorkflowOptions
     /// workflow (media generation) from a light one (a session check): the heavy one takes a lane with a small budget
     /// (<c>Tracon:Scheduling:MaxConcurrentJobsPerLane</c>), and the light one is not queued behind it. It covers a
     /// workflow defined in code and one stored in the database the same way, because it is the host's decision about
-    /// capacity: a stored definition has no lane of its own, and whoever writes it does not choose one.
+    /// capacity: a stored definition has no lane field of its own.
+    /// </para>
+    /// <para>
+    /// <strong>The map is by name, and the same for every tenant.</strong> A tenant that saves a definition under a mapped
+    /// name runs it in that lane, with that lane's budget. Map a name that tenants can save only when every workflow of that
+    /// name should be held to the lane's budget.
     /// </para>
     /// <para>
     /// The lane of a queued job is decided in this order: the lane the host's call names
     /// (<see cref="WorkflowEnqueueRunRequest.Lane"/>), this map, <c>LaneByHandlerKey</c> for the workflow-run key, then
     /// <see cref="JobLanes.Default"/>. A resume or an answer, with no lane of its own, keeps the lane of the job of the run it
     /// continues; a run that a restart cut off is continued by the same job, in the same lane. A workflow queued by an inbound
-    /// trigger or by a schedule takes this map too, unless the schedule names a lane of its own. The HTTP endpoints take
-    /// no lane from the caller: only the host chooses where a run waits.
+    /// trigger or by a schedule (its cron firing and <c>POST /api/schedules/{name}/trigger</c> alike) takes this map too,
+    /// unless the schedule names a lane of its own. The workflow run, resume and respond HTTP endpoints take no lane from
+    /// the caller. The schedule is the other surface that can: <c>PUT /api/schedules/{name}</c> accepts a <c>lane</c>, a
+    /// workflow schedule included, and that lane wins over this map.
     /// </para>
     /// <para>
     /// A workflow name is not checked against the catalog (a stored definition may be added later); a lane that is not a

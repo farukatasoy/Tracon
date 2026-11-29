@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 using static Tracon.AspNetCore.FunctionalTests.Infrastructure.QueuedWorkflowHarness;
 using static Tracon.AspNetCore.FunctionalTests.Infrastructure.WorkflowQueueKit;
@@ -264,6 +265,92 @@ public sealed class WorkflowLaneTests
         var resumedId = await AcceptedRunIdAsync(response);
 
         (await JobAsync(host, resumedId)).ShouldNotBeNull().Lane.ShouldBe("batch");
+    }
+
+    /// <summary>
+    /// A schedule of a workflow makes a job two ways, its cron firing and a manual trigger, and both take the lane by one rule:
+    /// the schedule's own lane when it names one, the host's map for the workflow when it does not.
+    /// </summary>
+    [Fact]
+    public async Task A_triggered_workflow_schedule_takes_the_map_and_a_lane_the_schedule_names_wins()
+    {
+        var probe = new RecoveryProbe();
+        await using var host = await StartAsync(probe, runWorker: false, configureServices: services => MapWorkflows(services, (Recoverable, Media)));
+        await using var lifetime = probe;
+        await SaveRecoverableInStoreAsync(host);
+
+        using var plain = await host.Client.PutAsJsonAsync(
+            "/tracon/api/schedules/nightly",
+            new { handlerKey = JobHandlerKeys.Workflow, targetName = Recoverable, cron = "0 0 1 1 *", timeZone = "UTC", enabled = false, payload = new[] { "episode 7" } });
+        using var named = await host.Client.PutAsJsonAsync(
+            "/tracon/api/schedules/nightly-batch",
+            new { handlerKey = JobHandlerKeys.Workflow, targetName = Recoverable, lane = "batch", cron = "0 0 1 1 *", timeZone = "UTC", enabled = false, payload = new[] { "episode 8" } });
+
+        plain.StatusCode.ShouldBe(HttpStatusCode.OK, await plain.Content.ReadAsStringAsync());
+        named.StatusCode.ShouldBe(HttpStatusCode.OK, await named.Content.ReadAsStringAsync());
+
+        using var first = await PostAsync(host, "/api/schedules/nightly/trigger", new { }, preferAsync: false);
+        using var second = await PostAsync(host, "/api/schedules/nightly-batch/trigger", new { }, preferAsync: false);
+
+        first.StatusCode.ShouldBe(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        second.StatusCode.ShouldBe(HttpStatusCode.OK, await second.Content.ReadAsStringAsync());
+
+        var jobs = await JobsOfAsync(host);
+
+        jobs.Single(static job => job.Payload.GetRawText().Contains("episode 7", StringComparison.Ordinal)).Lane.ShouldBe(Media, "left in the default lane, the schedule takes the map");
+        jobs.Single(static job => job.Payload.GetRawText().Contains("episode 8", StringComparison.Ordinal)).Lane.ShouldBe("batch", "a lane the schedule names wins");
+    }
+
+    /// <summary>
+    /// The lane of a continuation is read from the job of the run it continues, before anything is written. A store that cannot
+    /// answer refuses the call and leaves no row, no job and no audit entry behind.
+    /// </summary>
+    [Fact]
+    public async Task A_resume_whose_source_job_cannot_be_read_writes_nothing()
+    {
+        var probe = new RecoveryProbe();
+        var store = new SourceJobReadFailingJobStore(new InMemoryJobStore());
+        await using var host = await StartAsync(probe, configureServices: services => services.Replace(ServiceDescriptor.Singleton<IJobStore>(store)));
+        await using var lifetime = probe;
+        await SaveRecoverableInStoreAsync(host);
+
+        var source = await EnqueueRunAsync(host, new WorkflowEnqueueRunRequest { WorkflowName = Recoverable, Lane = "batch" });
+        await WaitForStatusAsync(host, source.RunId, RunStatus.Completed);
+        await WaitForJobAsync(host, source.RunId);
+
+        store.FailReadOf(source.RunId);
+
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => WithQueueAsync(host, async queue => await queue.EnqueueResumeAsync(new WorkflowEnqueueResumeRequest { RunId = source.RunId })));
+
+        (await WorkflowRunsOfAsync(host)).ShouldHaveSingleItem().Id.ShouldBe(source.RunId, "no row was opened for the resume");
+        (await JobsOfAsync(host)).ShouldHaveSingleItem().Id.ShouldBe(source.RunId, "no job was written for the resume");
+    }
+
+    [Fact]
+    public async Task An_answer_whose_waiting_runs_job_cannot_be_read_writes_nothing()
+    {
+        var store = new SourceJobReadFailingJobStore(new InMemoryJobStore());
+        var harness = new WorkflowResponseHarness();
+        await using var host = await harness.StartAsync(configureServices: services => services.Replace(ServiceDescriptor.Singleton<IJobStore>(store)));
+
+        var waiting = await EnqueueRunAsync(host, new WorkflowEnqueueRunRequest { WorkflowName = BranchFlow, Lane = "batch" });
+        await WaitForStatusAsync(host, waiting.RunId, RunStatus.AwaitingInput);
+        await WaitForJobAsync(host, waiting.RunId);
+
+        var requestId = (await RequestsAsync(host, waiting.RunId)).ShouldHaveSingleItem();
+
+        store.FailReadOf(waiting.RunId);
+
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => WithQueueAsync(
+                host,
+                async queue => await queue.EnqueueRespondAsync(new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = true })));
+
+        (await WorkflowRunsOfAsync(host)).ShouldHaveSingleItem().Id.ShouldBe(waiting.RunId, "no row was opened for the answer");
+        (await JobsOfAsync(host)).ShouldHaveSingleItem().Id.ShouldBe(waiting.RunId, "no job was written for the answer");
+        (await RespondEntriesAsync(host)).ShouldBeEmpty("the answer was not audited: it never started");
+        (await RecordsAsync(host, waiting.RunId)).ShouldBeEmpty("no answer was recorded against the request");
     }
 
     private static void MapWorkflows(IServiceCollection services, params (string Workflow, string Lane)[] map)

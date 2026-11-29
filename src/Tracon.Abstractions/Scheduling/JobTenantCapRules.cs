@@ -33,8 +33,9 @@ internal static class JobTenantCapRules
     /// (<see cref="JobHandlerKeys.IsValidKey"/>), so no valid key is affected.
     /// </para>
     /// <para>
-    /// A key a ceiling names twice is kept once: the SQL statements join the held jobs to this list, and a repeated key
-    /// would count each held job twice.
+    /// A key a ceiling names twice is kept once, in the first spelling and whatever the letter case of the repeat: the SQL
+    /// statements join the held jobs to this list, a case-insensitive database finds a job under both spellings, and a
+    /// repeated key would count each held job twice (and give its table two rows of one key).
     /// </para>
     /// </remarks>
     public static IReadOnlyList<KeyCeiling> Flatten(IReadOnlyList<JobTenantCap>? caps, string parameterName)

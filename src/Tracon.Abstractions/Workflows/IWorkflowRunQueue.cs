@@ -275,8 +275,10 @@ public sealed record WorkflowEnqueueRunRequest
     /// lane is the same as one that names none: the settings' mapping applies to both.
     /// </para>
     /// <para>
-    /// Only host code names a lane: the HTTP endpoints take none, so a caller cannot move its run into a lane whose
-    /// budget it was not given. A job waits in its lane until a worker serves it (<c>Tracon:Scheduling:Lanes</c> and
+    /// Only host code names a lane on these three operations: the workflow run, resume and respond HTTP endpoints take
+    /// none, so a caller cannot move its run into a lane whose budget it was not given through them. A schedule is the
+    /// other way a lane is named over HTTP: <c>PUT /api/schedules/{name}</c> takes a <c>lane</c>, a workflow schedule
+    /// included. A job waits in its lane until a worker serves it (<c>Tracon:Scheduling:Lanes</c> and
     /// <c>MaxConcurrentJobsPerLane</c>); a lane no worker serves leaves the job queued. A name that is not a valid lane
     /// name (<see cref="JobLanes.IsValidName"/>) is refused with <see cref="ArgumentException"/> before anything is written.
     /// </para>

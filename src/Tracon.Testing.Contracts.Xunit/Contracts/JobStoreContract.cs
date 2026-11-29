@@ -1196,6 +1196,54 @@ public abstract class JobStoreContract : TenantIsolationContract<IJobStore>
     }
 
     [Fact]
+    public async Task Lease_with_a_tenant_cap_counts_a_key_it_names_twice_in_another_letter_case_once()
+    {
+        await Store.EnqueueAsync(WorkflowJob("tenant-a", age: 60), ["a"]);
+        await Store.EnqueueAsync(WorkflowJob("tenant-a", age: 50), ["a"]);
+        var twice = new JobTenantCap { HandlerKeys = [JobHandlerKeys.Workflow, JobHandlerKeys.Workflow.ToUpperInvariant()], MaxLeasedPerTenant = 2 };
+
+        // A database that ignores letter case finds each held job under both spellings; counted twice, one lease would
+        // already stand for the ceiling of two and the second job would wait.
+        (await LeaseAsync(Owner(), TimeSpan.FromMinutes(5), tenantCaps: [twice])).ShouldNotBeNull();
+        (await LeaseAsync(Owner(), TimeSpan.FromMinutes(5), tenantCaps: [twice])).ShouldNotBeNull();
+        (await LeaseAsync(Owner(), TimeSpan.FromMinutes(5), tenantCaps: [twice])).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Lease_with_tenant_caps_that_name_one_key_in_two_letter_cases_is_refused()
+    {
+        await Store.EnqueueAsync(WorkflowJob("tenant-a", age: 30), ["a"]);
+
+        // One key to a database that ignores letter case, so two numbers for one job. Every store refuses it alike.
+        var spelledTwice = new[]
+        {
+            new JobTenantCap { HandlerKeys = [JobHandlerKeys.Workflow], MaxLeasedPerTenant = 1 },
+            new JobTenantCap { HandlerKeys = [JobHandlerKeys.Workflow.ToUpperInvariant()], MaxLeasedPerTenant = 2 },
+        };
+
+        await Should.ThrowAsync<ArgumentException>(
+            async () => await LeaseAsync(Owner(), TimeSpan.FromMinutes(5), tenantCaps: spelledTwice));
+
+        (await LeaseAsync(Owner(), TimeSpan.FromMinutes(5))).ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Lease_with_a_tenant_cap_that_names_a_blank_handler_key_is_refused(string blank)
+    {
+        await Store.EnqueueAsync(WorkflowJob("tenant-a", age: 30), ["a"]);
+
+        await Should.ThrowAsync<ArgumentException>(
+            async () => await LeaseAsync(
+                Owner(),
+                TimeSpan.FromMinutes(5),
+                tenantCaps: [new JobTenantCap { HandlerKeys = [JobHandlerKeys.Workflow, blank], MaxLeasedPerTenant = 1 }]));
+
+        (await LeaseAsync(Owner(), TimeSpan.FromMinutes(5))).ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task Lease_with_an_empty_list_of_tenant_caps_applies_none()
     {
         await Store.EnqueueAsync(WorkflowJob("tenant-a", age: 60), ["a"]);

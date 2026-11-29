@@ -2099,28 +2099,25 @@ internal sealed class JobWorkerBackgroundService(
     }
 
     /// <summary>
-    /// The lane a schedule's job is queued under: the schedule's own when it names one, and for a workflow schedule left in
-    /// the default lane, the lane the host mapped the workflow to.
+    /// The lane a schedule's job is queued under (<see cref="ScheduledJobLane"/>): the schedule's own when it names one, and for
+    /// a workflow schedule left in the default lane, the lane the host mapped the workflow to.
     /// </summary>
     /// <param name="schedule">The schedule that fired.</param>
     /// <returns>The lane to write on the job.</returns>
     /// <remarks>
-    /// A lane the schedule names is an explicit choice and wins. The default lane is the "no choice" every job carries, so
-    /// it does not hide the host's mapping for the workflow (<c>Tracon:Workflows:LaneByWorkflow</c>), which the
-    /// worker reaches through the container: the worker's constructor does not take it.
+    /// The map is reached through the container: the worker's constructor does not take it. The scope is built only for a
+    /// schedule the map can change.
     /// </remarks>
     private string LaneOf(JobSchedule schedule)
     {
-        if (!string.Equals(schedule.Lane, JobLanes.Default, StringComparison.Ordinal)
-            || !string.Equals(schedule.HandlerKey, JobHandlerKeys.Workflow, StringComparison.Ordinal)
-            || string.IsNullOrEmpty(schedule.TargetName))
+        if (!ScheduledJobLane.UsesWorkflowMap(schedule))
         {
             return schedule.Lane;
         }
 
         using var scope = scopeFactory.CreateScope();
 
-        return scope.ServiceProvider.GetService<IWorkflowLaneSource>()?.LaneOf(schedule.TargetName) ?? schedule.Lane;
+        return ScheduledJobLane.Of(schedule, scope.ServiceProvider.GetService<IWorkflowLaneSource>());
     }
 
     private LeaseRenewal StartLeaseRenewal(
