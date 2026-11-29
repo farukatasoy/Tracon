@@ -34,8 +34,14 @@ internal static class SourceWriter
           .Append(";\n\n");
         sb.Append("    public override global::System.Text.Json.JsonElement JsonSchema => SchemaDocument.RootElement;\n\n");
 
+        var target = model.Target;
+
+        // A target the generated code builds and must release asynchronously turns even a synchronous
+        // method into an async body: the release is an await.
+        var isAsync = RequiresAwait(model.Return) || target is { Disposal: TargetDisposal.Async };
+
         sb.Append("    protected override ");
-        sb.Append(RequiresAwait(model.Return) ? "async " : string.Empty);
+        sb.Append(isAsync ? "async " : string.Empty);
         sb.Append("global::System.Threading.Tasks.ValueTask<object?> InvokeCoreAsync(\n")
           .Append("        global::Microsoft.Extensions.AI.AIFunctionArguments arguments,\n")
           .Append("        global::System.Threading.CancellationToken cancellationToken)\n    {\n");
@@ -55,33 +61,97 @@ internal static class SourceWriter
             callArguments.Add(variableName);
         }
 
+        if (target is not null)
+        {
+            WriteTargetResolution(sb, model, target);
+        }
+
         // ContainingTypeDisplay already starts with "global::..." (FullyQualifiedFormat).
-        var invocation = $"{model.ContainingTypeDisplay}.{model.MethodName}({string.Join(", ", callArguments)})";
+        var receiver = target is null ? model.ContainingTypeDisplay : "traconTarget";
+        var invocation = $"{receiver}.{model.MethodName}({string.Join(", ", callArguments)})";
+
+        // Only a target the generated code built itself is released here; one the container holds
+        // belongs to the scope that resolved it, and the scope releases it.
+        var releasesTarget = target is { Disposal: not TargetDisposal.None };
+        var indent = releasesTarget ? "            " : "        ";
+
+        if (releasesTarget)
+        {
+            sb.Append("        try\n        {\n");
+        }
 
         switch (model.Return)
         {
             case ReturnKind.None:
-                sb.Append("        ").Append(invocation).Append(";\n");
-                sb.Append("        return new global::System.Threading.Tasks.ValueTask<object?>(result: null);\n");
+                sb.Append(indent).Append(invocation).Append(";\n");
+                sb.Append(indent).Append(isAsync
+                    ? "return null;\n"
+                    : "return new global::System.Threading.Tasks.ValueTask<object?>(result: null);\n");
                 break;
             case ReturnKind.Value:
-                sb.Append("        var result = ").Append(invocation).Append(";\n");
-                sb.Append("        return new global::System.Threading.Tasks.ValueTask<object?>(")
-                  .Append(WriteResult(model, "result")).Append(");\n");
+                sb.Append(indent).Append("var result = ").Append(invocation).Append(";\n");
+                sb.Append(indent).Append(isAsync
+                    ? "return " + WriteResult(model, "result") + ";\n"
+                    : "return new global::System.Threading.Tasks.ValueTask<object?>(" + WriteResult(model, "result") + ");\n");
                 break;
             case ReturnKind.AsyncNone:
-                sb.Append("        await ").Append(invocation).Append(".ConfigureAwait(false);\n");
-                sb.Append("        return null;\n");
+                sb.Append(indent).Append("await ").Append(invocation).Append(".ConfigureAwait(false);\n");
+                sb.Append(indent).Append("return null;\n");
                 break;
             case ReturnKind.AsyncValue:
-                sb.Append("        var result = await ").Append(invocation).Append(".ConfigureAwait(false);\n");
-                sb.Append("        return ").Append(WriteResult(model, "result")).Append(";\n");
+                sb.Append(indent).Append("var result = await ").Append(invocation).Append(".ConfigureAwait(false);\n");
+                sb.Append(indent).Append("return ").Append(WriteResult(model, "result")).Append(";\n");
                 break;
+        }
+
+        if (releasesTarget)
+        {
+            sb.Append("        }\n        finally\n        {\n            if (traconOwnsTarget)\n            {\n");
+            sb.Append(target!.Disposal == TargetDisposal.Async
+                ? "                await ((global::System.IAsyncDisposable)traconTarget).DisposeAsync().ConfigureAwait(false);\n"
+                : "                ((global::System.IDisposable)traconTarget).Dispose();\n");
+            sb.Append("            }\n        }\n");
         }
 
         sb.Append("    }\n}\n");
 
         return InBlockNamespace("Tracon.Generated", sb.ToString());
+    }
+
+    /// <summary>
+    /// Writes the lines that find the object an instance tool method is called on: the container's own
+    /// when it holds one, otherwise a new one whose constructor parameters the container supplies.
+    /// </summary>
+    /// <remarks>
+    /// The scope is the one the registration's own scope wrapper opened around this call; the generated
+    /// code never opens a second one, because two scopes in one call are two <c>DbContext</c> instances.
+    /// </remarks>
+    private static void WriteTargetResolution(StringBuilder sb, ToolEmitModel model, ToolTargetModel target)
+    {
+        const string Extensions = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions";
+
+        sb.Append("        var traconServices = arguments.Services ?? throw new global::System.InvalidOperationException(")
+          .Append(ToStringLiteral($"The tool '{model.ToolName}' resolves its target object from the call's service scope, and the call carried none."))
+          .Append(");\n");
+        sb.Append("        var traconTarget = ").Append(Extensions).Append(".GetService<").Append(target.TypeDisplay).Append(">(traconServices);\n");
+
+        if (target.Disposal != TargetDisposal.None)
+        {
+            sb.Append("        var traconOwnsTarget = traconTarget is null;\n");
+        }
+
+        var constructorArguments = new List<string>();
+
+        for (var i = 0; i < target.Parameters.Count; i++)
+        {
+            var parameter = target.Parameters[i];
+
+            constructorArguments.Add(parameter.IsOptional
+                ? $"traconServices.GetService(typeof({parameter.TypeDisplay})) is {parameter.TypeDisplay} traconArgument{i} ? traconArgument{i} : {parameter.DefaultLiteral}"
+                : $"{Extensions}.GetRequiredService<{parameter.TypeDisplay}>(traconServices)");
+        }
+
+        sb.Append("        traconTarget ??= new ").Append(target.TypeDisplay).Append('(').Append(string.Join(", ", constructorArguments)).Append(");\n");
     }
 
     /// <summary>
@@ -128,7 +198,9 @@ internal static class SourceWriter
         sb.Append("        public static global::System.Collections.Generic.IReadOnlyList<global::Tracon.TraconToolRegistration> Create()\n");
         sb.Append("            => new global::Tracon.TraconToolRegistration[]\n            {\n");
 
-        foreach (var model in tools)
+        // A tool whose method is an instance method is not listed here: its registration needs the
+        // container's scope factory, which only the registration through the builder can reach.
+        foreach (var model in tools.Where(static tool => tool.Target is null))
         {
             // An object initializer, not named constructor arguments: every
             // setting is an init property, so a registration compiled into the
@@ -168,9 +240,39 @@ internal static class SourceWriter
         sb.Append("            foreach (var registration in global::Tracon.Generated.TraconGeneratedTools.Create())\n            {\n");
         sb.Append("                builder.Services.AddSingleton(registration);\n");
         sb.Append("            }\n\n");
+
+        // An instance method runs inside a scope of its own on every call, so its tool goes through
+        // AddScopedTool: that wrapper opens the scope, and the generated tool resolves its target from it.
+        foreach (var model in tools.Where(static tool => tool.Target is not null))
+        {
+            WriteScopedRegistration(sb, model);
+        }
+
         sb.Append("            return builder;\n        }\n    }\n}\n");
 
         return sb.ToString();
+    }
+
+    /// <summary>Writes the <c>AddScopedTool</c> call that registers one instance-method tool.</summary>
+    /// <remarks>
+    /// Every setting is written every time, as in the static registration, so the output stays deterministic
+    /// and a setting the generator forgot cannot fall back to a default silently.
+    /// </remarks>
+    private static void WriteScopedRegistration(StringBuilder sb, ToolEmitModel model)
+    {
+        sb.Append("            global::Tracon.TraconBuilderExtensions.AddScopedTool(\n")
+          .Append("                builder,\n")
+          .Append("                new global::Tracon.Generated.").Append(model.GeneratedClassName).Append("(),\n")
+          .Append("                static options =>\n                {\n")
+          .Append("                    options.RequiresApproval = ").Append(model.RequiresApproval ? "true" : "false").Append(";\n")
+          .Append("                    options.Effect = (global::Tracon.ToolEffect)").Append(model.Effect).Append(";\n")
+          .Append("                    options.RequiredPermission = ").Append(model.RequiredPermission is null ? "null" : ToStringLiteral(model.RequiredPermission)).Append(";\n")
+          .Append("                    options.Timeout = ").Append(model.TimeoutSeconds > 0
+              ? $"global::System.TimeSpan.FromSeconds({model.TimeoutSeconds})"
+              : "null").Append(";\n")
+          .Append("                    options.SafeToRepeat = ").Append(model.SafeToRepeat ? "true" : "false").Append(";\n")
+          .Append("                    options.MaxOutputBytes = ").Append(model.MaxOutputBytes > 0 ? model.MaxOutputBytes.ToString(System.Globalization.CultureInfo.InvariantCulture) : "null").Append(";\n")
+          .Append("                });\n\n");
     }
 
     private static bool RequiresAwait(ReturnKind kind) => kind is ReturnKind.AsyncNone or ReturnKind.AsyncValue;
