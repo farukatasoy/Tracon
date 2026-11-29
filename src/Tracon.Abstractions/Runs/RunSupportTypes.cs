@@ -533,11 +533,17 @@ public sealed record RunCompletion
 /// <example>
 /// The queued, running or failed runs of four content items, in one call:
 /// <code>
-/// var runs = await store.QueryRunsAsync(new RunQuery
+/// public sealed class ContentRunQueries(IRunStore store)
 /// {
-///     Statuses = [RunStatus.Queued, RunStatus.Running, RunStatus.Failed],
-///     Labels = [new RunLabelFilter { Key = "contentId", Values = ["c-1", "c-2", "c-3", "c-4"] }],
-/// });
+///     public ValueTask&lt;IReadOnlyList&lt;RunRecord&gt;&gt; ListAsync(CancellationToken cancellationToken)
+///         =&gt; store.QueryRunsAsync(
+///             new RunQuery
+///             {
+///                 Statuses = [RunStatus.Queued, RunStatus.Running, RunStatus.Failed],
+///                 Labels = [new RunLabelFilter { Key = "contentId", Values = ["c-1", "c-2", "c-3", "c-4"] }],
+///             },
+///             cancellationToken);
+/// }
 /// </code>
 /// </example>
 public sealed record RunQuery
