@@ -552,15 +552,14 @@ public static partial class TraconServiceCollectionExtensions
     /// </summary>
     /// <remarks>
     /// Every dependency is passed by hand: the built-in container does not fill in a
-    /// constructor parameter that has a default value, and a policy or a scheduling
-    /// option left out here would change recovery with no error.
+    /// constructor parameter that has a default value, and a policy left out here
+    /// would change recovery with no error.
     /// </remarks>
     private static WorkflowRecovery CreateWorkflowRecovery(IServiceProvider provider)
         => new(
             provider.GetRequiredService<IRunStore>(),
             provider.GetRequiredService<IWorkflowCheckpointStore>(),
             provider.GetService<IWorkflowRecoveryPolicy>(),
-            provider.GetService<IOptionsMonitor<TraconSchedulingOptions>>(),
             provider.GetService<TimeProvider>(),
             provider.GetService<Microsoft.Extensions.Logging.ILogger<WorkflowRecovery>>(),
             provider.GetService<InterruptedRunQuotaWriter>());

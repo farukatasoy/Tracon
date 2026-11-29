@@ -114,6 +114,7 @@ internal sealed class JobWorkerBackgroundService(
         using var timer = new PeriodicTimer(options.PollInterval, _clock);
         var slots = new JobWorkerSlots(options.MaxConcurrentJobs);
 
+        WarnWhenRetryDelayIsBelowPollInterval(options);
         LogStarted(options);
 
         try
@@ -157,6 +158,35 @@ internal sealed class JobWorkerBackgroundService(
             "The job worker runs in this process: it leases jobs of every tenant from {Lanes}, and looks for work every {PollInterval}. " +
             "Set Tracon:Scheduling:RunWorker to false to keep this process out of the job queue.",
             DescribeLanes(options),
+            options.PollInterval);
+    }
+
+    /// <summary>
+    /// Says once that a retry wait shorter than the poll interval is rounded up to it. A job whose wait has passed is leased at
+    /// the next poll, so the wait is a floor and the poll interval is the grain: a host that sets
+    /// <see cref="TraconSchedulingOptions.RetryDelay"/> below it gets the poll interval for the first attempts.
+    /// </summary>
+    /// <param name="options">The settings the worker started with.</param>
+    /// <remarks>
+    /// A warning and not a startup error: the setting does what it says, the wait is only coarser than written, and a host
+    /// may set the poll interval higher on purpose.
+    /// </remarks>
+    private void WarnWhenRetryDelayIsBelowPollInterval(TraconSchedulingOptions options)
+    {
+        if (logger is null
+            || options.RetryDelay is not { } retryDelay
+            || retryDelay <= TimeSpan.Zero
+            || retryDelay >= options.PollInterval
+            || !logger.IsEnabled(LogLevel.Warning))
+        {
+            return;
+        }
+
+        logger.LogWarning(
+            "Tracon:Scheduling:RetryDelay is {RetryDelay}, which is shorter than the poll interval of {PollInterval}. A failed job is " +
+            "leased again at the first poll after its wait, so the wait is rounded up to the poll interval. Lower " +
+            "Tracon:Scheduling:PollInterval for a finer wait.",
+            retryDelay,
             options.PollInterval);
     }
 

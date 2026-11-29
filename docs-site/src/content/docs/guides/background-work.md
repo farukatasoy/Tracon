@@ -750,7 +750,7 @@ too. A store having lease semantics is not a cluster-support guarantee.
 | `Scheduling.PollInterval` | 10 seconds | 1 ms to about 49.7 days; checked at startup |
 | `Scheduling.LeaseDuration` | 5 minutes | Must be positive and at most about 149 days; renewal runs at a third of the lease |
 | `Scheduling.MaxAttempts` | `3` | Must be at least `1`; jobs can override it. A handler reads the limit that applies to its job from `JobContext.MaxAttempts` |
-| `Scheduling.RetryDelay` | `null` | The wait after a failed attempt that asked for none, doubling with each failure. `null` adds no wait. Must be greater than zero when set; see [Wait between attempts](#wait-between-attempts) |
+| `Scheduling.RetryDelay` | `null` | How long a job cannot be leased after a failed attempt that asked for no delay, doubling with each failure; a floor, since the job is leased at the first poll after it. `null` adds none. Must be greater than zero when set; see [Wait between attempts](#wait-between-attempts) |
 | `Scheduling.MaxRetryDelay` | 5 minutes | The longest wait `RetryDelay` grows to. Must be at least `RetryDelay` when both are set |
 | `Scheduling.MaxDurationByHandlerKey` | empty | Each attempt's time limit per handler key, 1 ms to about 49.7 days; a job's own `maxDuration` wins, and a key not listed has no limit |
 | `Scheduling.MaxItemsPerJob` | `1,000` | Must be at least `1` |
@@ -895,16 +895,23 @@ spend all three attempts of a job before it ends. There are two ways to make the
 
 - The handler throws `JobRetryException` with `RetryAfter` when it knows how long to wait.
   That value is used as given, whatever the setting below says.
-- `Scheduling.RetryDelay` makes every attempt that names no delay wait. The wait after failed
-  attempt `n` is `RetryDelay` times `2^(n-1)`, at most `Scheduling.MaxRetryDelay` (5 minutes by
-  default). With `RetryDelay` set to 2 seconds the waits are 2, 4, 8 and 16 seconds. There is no
-  jitter, so the wait is the same on every worker.
+- `Scheduling.RetryDelay` holds back every attempt that names no delay. After failed attempt
+  `n` the job cannot be leased until `RetryDelay` times `2^(n-1)` has passed, at most
+  `Scheduling.MaxRetryDelay` (5 minutes by default). With `RetryDelay` set to 2 seconds the times
+  are 2, 4, 8 and 16 seconds. There is no jitter, so the times are the same on every worker.
+
+The time is a floor, not an exact wait. A job whose time has passed is leased at the first poll
+after it, so the real wait is the time plus up to one `PollInterval`, and the same holds for a
+delay a handler asks for with `RetryAfter`. With the default poll of ten seconds, a `RetryDelay`
+of 2 seconds retries about ten seconds after the failure, not two, because no poll falls in
+between. Set `RetryDelay` well above `PollInterval`, or lower `PollInterval`; the worker writes a
+warning when it starts with a `RetryDelay` below the poll interval.
 
 ```json
 {
   "Tracon": {
     "Scheduling": {
-      "RetryDelay": "00:00:05",
+      "RetryDelay": "00:00:30",
       "MaxRetryDelay": "00:05:00"
     }
   }

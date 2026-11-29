@@ -120,8 +120,8 @@ public interface IJobHandler
     /// the worker's next poll (<c>TraconSchedulingOptions.PollInterval</c>). A short failure that lasts a minute, such as a
     /// database restart, can therefore spend every attempt within seconds. Throw <see cref="JobRetryException"/> with
     /// <see cref="JobRetryException.RetryAfter"/> when you know how long to wait, or set
-    /// <c>TraconSchedulingOptions.RetryDelay</c> to make every attempt that names no delay wait a time that doubles with
-    /// each failure. The handler's own delay always wins.
+    /// <c>TraconSchedulingOptions.RetryDelay</c> to hold back every attempt that names no delay for a time that doubles with
+    /// each failure; the job is leased at the first poll after that time. The handler's own delay always wins.
     /// </para>
     /// <para>
     /// <strong>A running handler is never interrupted by its own lease running
