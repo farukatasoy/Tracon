@@ -24,7 +24,8 @@ builder.AddTracon()
     })
     .UseOpenAIImages(o => o.Model = "image-smoke")
     .UseAzureOpenAI(baseAddress, "smoke-key")
-    .UseAzureOpenAIImages()
+    // Each image provider keeps its own model: the Azure deployment is not the OpenAI model.
+    .UseAzureOpenAIImages(o => o.Model = "image-smoke")
     .UseVoice(o =>
     {
         o.ApiKey = "smoke-key";
