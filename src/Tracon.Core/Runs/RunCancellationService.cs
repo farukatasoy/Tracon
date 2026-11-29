@@ -151,7 +151,7 @@ internal sealed class RunCancellationService(
         // a sink that reads the closed run back must find who stopped it. Only for a run this call reaches (its job, or its
         // registration here); a run nothing here holds gets the request below, where the instance that owns it reads it.
         var stamped = (jobCanceled || HeldHere(runId, tenantId))
-            && await TryStampCancelRequestedAsync(runId, tenantId, now, cancellationToken).ConfigureAwait(false);
+            && await TryStampCancelRequestedAsync(runId, tenantId, now).ConfigureAwait(false);
 
         // Registered here means this process is executing the run, whatever its status shows: a workflow run that waits
         // for a concurrency slot is Queued and its runner holds the registration.
@@ -161,7 +161,7 @@ internal sealed class RunCancellationService(
         // closes in between carries it a moment after its sinks heard the end.
         if (registered && !stamped)
         {
-            stamped = await TryStampCancelRequestedAsync(runId, tenantId, now, cancellationToken).ConfigureAwait(false);
+            stamped = await TryStampCancelRequestedAsync(runId, tenantId, now).ConfigureAwait(false);
         }
 
         if (jobStoreFailure is not null && !registered && run.Status == RunStatus.Queued)
@@ -270,7 +270,7 @@ internal sealed class RunCancellationService(
 
         // The requests and approvals are closed already, so a caller that goes away now must not leave the run waiting for them.
         // The request is stamped first, so the sinks that hear the end read who stopped the run.
-        await TryStampCancelRequestedAsync(current.Id, tenantId, now, CancellationToken.None).ConfigureAwait(false);
+        await TryStampCancelRequestedAsync(current.Id, tenantId, now).ConfigureAwait(false);
 
         await closure.CloseAsync(
             new RunClosureRequest
@@ -371,7 +371,7 @@ internal sealed class RunCancellationService(
 
         if (asking is { Status: RunStatus.AwaitingInput or RunStatus.AwaitingApproval })
         {
-            await TryStampCancelRequestedAsync(asking.Id, tenantId, Now(), CancellationToken.None).ConfigureAwait(false);
+            await TryStampCancelRequestedAsync(asking.Id, tenantId, Now()).ConfigureAwait(false);
 
             await closure.CloseAsync(
                 new RunClosureRequest { RunId = asking.Id, TenantId = asking.TenantId, Status = RunStatus.Canceled, Row = asking },
@@ -396,7 +396,7 @@ internal sealed class RunCancellationService(
 
         var now = Now();
 
-        await TryStampCancelRequestedAsync(current.Id, tenantId, now, CancellationToken.None).ConfigureAwait(false);
+        await TryStampCancelRequestedAsync(current.Id, tenantId, now).ConfigureAwait(false);
 
         await closure.CloseAsync(
             new RunClosureRequest { RunId = current.Id, TenantId = current.TenantId, Status = RunStatus.Canceled, Row = current },
@@ -506,14 +506,18 @@ internal sealed class RunCancellationService(
     /// <remarks>
     /// The stamp is a record, not the cancellation: a store that cannot write it is logged and the cancel goes on. A store
     /// that answers <see langword="false"/> holds a run that has ended already; the close that follows finds that out itself.
+    /// It runs on a budget of its own and not on the caller's token: it comes after the job may be cancelled and before the
+    /// row is closed, and a caller that goes away in between must not leave a cancelled job beside a row that stays open.
     /// </remarks>
-    private async ValueTask<bool> TryStampCancelRequestedAsync(Guid runId, string tenantId, DateTimeOffset at, CancellationToken cancellationToken)
+    private async ValueTask<bool> TryStampCancelRequestedAsync(Guid runId, string tenantId, DateTimeOffset at)
     {
+        using var budget = new CancellationTokenSource(AfterCloseBudget, Clock);
+
         try
         {
-            return await _runs.RequestCancellationAsync(runId, tenantId, at, cancellationToken).ConfigureAwait(false);
+            return await _runs.RequestCancellationAsync(runId, tenantId, at, budget.Token).ConfigureAwait(false);
         }
-        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, budget.Token) || budget.IsCancellationRequested)
         {
             _logger.LogWarning(
                 exception,

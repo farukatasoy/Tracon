@@ -46,6 +46,43 @@ public sealed class RunCancellationStampTests
     }
 
     [Fact]
+    public async Task A_caller_that_goes_away_while_the_request_is_stamped_still_leaves_the_queued_run_closed_and_audited()
+    {
+        // The job is cancelled before the stamp, the row is closed after it: a caller that goes away in between must not leave
+        // a cancelled job beside a row that stays Queued for good, with no audit entry.
+        using var caller = new CancellationTokenSource();
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: builder =>
+            {
+                builder.AddAgent(TestData.Definition());
+                builder.UseScheduling(static options => options.RunWorker = false);
+                builder.Services.RunBefore<IRunStore>(
+                    nameof(IRunStore.RequestCancellationAsync),
+                    () =>
+                    {
+                        caller.Cancel();
+
+                        return Task.CompletedTask;
+                    },
+                    times: int.MaxValue);
+            });
+
+        var runId = await QueueAsync(host);
+
+        await using var scope = host.Services.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<IRunCancellationService>().CancelAsync(runId, "the user went away", caller.Token);
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        caller.IsCancellationRequested.ShouldBeTrue("the hook ran before the request was stamped");
+
+        var run = (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull();
+
+        run.Status.ShouldBe(RunStatus.Canceled);
+        run.CancelRequestedAt.ShouldNotBeNull();
+        (await RunCancellationServiceTests.AuditAsync(host, runId)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task A_run_this_process_executes_without_a_job_says_who_stopped_it_when_the_sink_hears_the_end()
     {
         var sink = new StoreReadingSink();
