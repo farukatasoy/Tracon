@@ -220,6 +220,37 @@ public sealed class InstanceToolGenerationTests
             """
         },
         {
+            "optional constructor parameter of a nullable value type",
+            """
+            using System;
+            using Tracon;
+            namespace MyApp;
+            internal sealed class Tools(TimeSpan? timeout = null, int? max = null, long? cap = 5)
+            {
+                [TraconTool("t", "Tool.")]
+                public string Get() => (timeout, max, cap).ToString() ?? "x";
+            }
+            """
+        },
+        {
+            "required member set by the constructor",
+            """
+            using System.Diagnostics.CodeAnalysis;
+            using Tracon;
+            namespace MyApp;
+            internal sealed class Tools
+            {
+                [SetsRequiredMembers]
+                public Tools() => Name = "x";
+
+                public required string Name { get; init; }
+
+                [TraconTool("t", "Tool.")]
+                public string Get() => Name;
+            }
+            """
+        },
+        {
             "disposable target",
             """
             using System;
@@ -393,6 +424,38 @@ public sealed class InstanceToolGenerationTests
             }
             """,
             "constructor parameter 'count' is passed by reference"
+        },
+        {
+            "required member the constructor does not set",
+            """
+            using Tracon;
+            namespace MyApp;
+            internal sealed class Tools
+            {
+                public required string Name { get; init; }
+
+                [TraconTool("t", "Tool.")]
+                public string Get() => Name;
+            }
+            """,
+            "the type has a required member that its constructor does not set"
+        },
+        {
+            "required member inherited from a base class",
+            """
+            using Tracon;
+            namespace MyApp;
+            internal abstract class Base
+            {
+                public required string Name { get; init; }
+            }
+            internal sealed class Tools : Base
+            {
+                [TraconTool("t", "Tool.")]
+                public string Get() => Name;
+            }
+            """,
+            "the type has a required member that its constructor does not set"
         },
         {
             "ref struct constructor parameter",

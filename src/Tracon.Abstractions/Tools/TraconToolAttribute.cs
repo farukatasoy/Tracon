@@ -20,7 +20,7 @@ namespace Tracon;
 /// own object when it holds one, otherwise a new one built from the class's single public constructor, whose
 /// parameters come from the same scope. A scoped dependency such as a repository or a <c>DbContext</c> is
 /// therefore fresh for each call and released when the call ends. The class must be concrete and
-/// non-generic, with exactly one public constructor; the source generator reports a class that is not as
+/// non-generic, with exactly one public constructor and no required member that constructor leaves unset; the source generator reports a class that is not as
 /// <c>TRC0007</c> when you build.
 /// </para>
 /// <example>

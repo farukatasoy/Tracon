@@ -169,10 +169,52 @@ public sealed class InstanceMethodToolTests
     }
 
     [Fact]
+    public async Task A_target_built_by_the_tool_is_disposed_when_the_arguments_do_not_bind()
+    {
+        // The framework function factory binds the arguments inside the call, so this path builds the target first
+        // (the generated code binds first). What it must not do is leak the target when the binding fails.
+        await using var host = Host(builder => builder.AddToolsFrom<ArgumentDisposableTools>());
+
+        await Should.ThrowAsync<Exception>(async () => await host.InvokeAsync("needs_argument"));
+
+        host.Log.TargetsCreated.ShouldBe(1);
+        host.Log.TargetsDisposed.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_target_that_releases_both_ways_is_released_asynchronously()
+    {
+        await using var host = Host(builder => builder.AddToolsFrom<BothReleasesTools>());
+
+        (await host.InvokeAsync("both_releases_ping")).ShouldBe("pong");
+
+        host.Log.TargetsCreated.ShouldBe(1);
+        host.Log.TargetsDisposed.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_required_member_the_constructor_sets_does_not_stop_the_type_from_being_a_target()
+    {
+        await using var host = Host(builder => builder.AddToolsFrom<SetsRequiredTools>());
+
+        (await host.InvokeAsync("sets_required_tool")).ShouldBe("set by the constructor");
+    }
+
+    [Fact]
+    public async Task A_permitted_call_builds_the_target_the_denied_call_below_never_does()
+    {
+        await using var host = Host(builder => builder.AddToolsFrom<GuardedTools>());
+
+        (await host.InvokeAsync("guarded")).ShouldBe("ran");
+
+        host.Log.TargetsCreated.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_denied_call_is_answered_before_a_scope_is_opened_or_a_target_is_built()
     {
         // Authorization sits outside the scope wrapper: a call the caller may not make costs no target
-        // and no connection.
+        // and no connection. The constructor counts, so zero means the target was never built.
         await using var host = Host(
             builder => builder.AddToolsFrom<GuardedTools>(),
             static services => services.AddSingleton<IToolAuthorizationHandler>(new DenyingHandler("not for you")));
@@ -181,7 +223,6 @@ public sealed class InstanceMethodToolTests
 
         result.ShouldBe("not for you");
         host.Log.TargetsCreated.ShouldBe(0);
-        host.Log.Probes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -204,6 +245,8 @@ public sealed class InstanceMethodToolTests
     [InlineData(typeof(TwoConstructorTools), "2 public constructors, and exactly one is required")]
     [InlineData(typeof(NoPublicConstructorTools), "the type has no public constructor")]
     [InlineData(typeof(ByReferenceTools), "constructor parameter 'count' is passed by reference")]
+    [InlineData(typeof(RequiredMemberTools), "the type has a required member that its constructor does not set")]
+    [InlineData(typeof(RequiredFromBaseTools), "the type has a required member that its constructor does not set")]
     public void A_type_that_cannot_be_built_from_a_scope_is_refused_at_registration(Type type, string reason)
     {
 #pragma warning disable CA2263 // The type is data of the theory: a type argument cannot carry it.
@@ -435,14 +478,81 @@ public sealed class InstanceMethodToolTests
         }
     }
 
-    private sealed class GuardedTools(ProbeLog log)
+    private sealed class GuardedTools
     {
+        public GuardedTools(ProbeLog log) => log.TargetCreated();
+
         [TraconTool("guarded", "Needs a permission.", RequiredPermission = "orders.read", Effect = ToolEffect.Write, TimeoutSeconds = 7)]
-        public string Get()
+        public string Get() => "ran";
+    }
+
+    private sealed class ArgumentDisposableTools : IDisposable
+    {
+        private readonly ProbeLog _log;
+
+        public ArgumentDisposableTools(ProbeLog log)
         {
+            _log = log;
             log.TargetCreated();
-            return "ran";
         }
+
+        public void Dispose() => _log.TargetDisposed();
+
+        [TraconTool("needs_argument", "Needs an argument.")]
+        public string Get(string text) => text;
+    }
+
+    private sealed class BothReleasesTools : IDisposable, IAsyncDisposable
+    {
+        private readonly ProbeLog _log;
+
+        public BothReleasesTools(ProbeLog log)
+        {
+            _log = log;
+            log.TargetCreated();
+        }
+
+        // A caller that awaits the target releases it asynchronously; the synchronous release must not run.
+        public void Dispose() => throw new NotSupportedException("The synchronous release ran for a type that releases asynchronously.");
+
+        public ValueTask DisposeAsync()
+        {
+            _log.TargetDisposed();
+            return default;
+        }
+
+        [TraconTool("both_releases_ping", "Answers pong.")]
+        public string Ping() => "pong";
+    }
+
+    private sealed class RequiredMemberTools
+    {
+        public required string Name { get; init; }
+
+        [TraconTool("required_member_tool", "A required member the constructor does not set.")]
+        public string Get() => Name;
+    }
+
+    private abstract class RequiredBase
+    {
+        public required string Name { get; init; }
+    }
+
+    private sealed class RequiredFromBaseTools : RequiredBase
+    {
+        [TraconTool("required_from_base_tool", "A required member of the base class.")]
+        public string Get() => Name;
+    }
+
+    private sealed class SetsRequiredTools
+    {
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public SetsRequiredTools() => Name = "set by the constructor";
+
+        public required string Name { get; init; }
+
+        [TraconTool("sets_required_tool", "A required member the constructor sets.")]
+        public string Get() => Name;
     }
 
     private abstract class AbstractTools

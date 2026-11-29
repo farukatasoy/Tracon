@@ -146,9 +146,13 @@ internal static class SourceWriter
         {
             var parameter = target.Parameters[i];
 
-            constructorArguments.Add(parameter.IsOptional
-                ? $"traconServices.GetService(typeof({parameter.TypeDisplay})) is {parameter.TypeDisplay} traconArgument{i} ? traconArgument{i} : {parameter.DefaultLiteral}"
-                : $"{Extensions}.GetRequiredService<{parameter.TypeDisplay}>(traconServices)");
+            // A type pattern cannot name Nullable<T> (`is int? x` does not parse), so a nullable value type is cast:
+            // a boxed value, or null, converts to it either way.
+            constructorArguments.Add(!parameter.IsOptional
+                ? $"{Extensions}.GetRequiredService<{parameter.TypeDisplay}>(traconServices)"
+                : parameter.IsNullableValueType
+                    ? $"({parameter.TypeDisplay})traconServices.GetService(typeof({parameter.TypeDisplay})) ?? {parameter.DefaultLiteral}"
+                    : $"traconServices.GetService(typeof({parameter.TypeDisplay})) is {parameter.TypeDisplay} traconArgument{i} ? traconArgument{i} : {parameter.DefaultLiteral}");
         }
 
         sb.Append("        traconTarget ??= new ").Append(target.TypeDisplay).Append('(').Append(string.Join(", ", constructorArguments)).Append(");\n");

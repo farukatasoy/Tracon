@@ -110,6 +110,29 @@ internal static class ToolMethodScanner
     }
 
     /// <summary>
+    /// A <c>required</c> member (declared on the type or on a base class) has to be set by an object initializer or by a
+    /// constructor marked <c>[SetsRequiredMembers]</c>. Reflection would build the object without setting it and
+    /// run the tool on a half-made one, so the type is refused as the source generator refuses it.
+    /// </summary>
+    private static bool HasRequiredMemberLeftUnset(Type type, ConstructorInfo constructor)
+    {
+        if (constructor.IsDefined(typeof(System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute), inherit: false))
+        {
+            return false;
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), inherit: false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Why <paramref name="type"/> cannot be the target of an instance tool method, or
     /// <see langword="null"/> when it can. The source generator applies the same rule at build time and
     /// the reasons are worded the same.
@@ -145,6 +168,11 @@ internal static class ToolMethodScanner
         if (constructors.Length > 1)
         {
             return $"the type has {constructors.Length} public constructors, and exactly one is required";
+        }
+
+        if (HasRequiredMemberLeftUnset(type, constructors[0]))
+        {
+            return "the type has a required member that its constructor does not set";
         }
 
         foreach (var parameter in constructors[0].GetParameters())

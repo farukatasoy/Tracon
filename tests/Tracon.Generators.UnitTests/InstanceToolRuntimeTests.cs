@@ -99,10 +99,41 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
             public string Fail() => throw new InvalidOperationException("the tool failed");
         }
 
-        internal sealed class OptionalTools(ScopedProbe probe, IOptionalThing? thing = null, int retries = 3)
+        internal sealed class OptionalTools(ScopedProbe probe, IOptionalThing? thing = null, int retries = 3, TimeSpan? timeout = null, int? max = 5)
         {
             [TraconTool("optional_state", "Reports the optional parameters it received.")]
-            public string State() => (thing is null ? "none" : "thing") + "|" + retries + "|" + (probe is null ? "-" : "probe");
+            public string State() => (thing is null ? "none" : "thing") + "|" + retries + "|" + (probe is null ? "-" : "probe")
+                + "|" + (timeout is null ? "-" : timeout.Value.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                + "|" + (max is null ? "-" : max.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        internal sealed class StrictTools(ScopedProbe probe)
+        {
+            [TraconTool("strict_echo", "Echoes its text with the probe of its call.")]
+            public string Echo([System.ComponentModel.Description("The text.")] string text) => text + "|" + probe.Id;
+        }
+
+        internal sealed class BothReleasesTools : IDisposable, IAsyncDisposable
+        {
+            public BothReleasesTools(ProbeLog log)
+            {
+                Log = log;
+                log.TargetCreated();
+            }
+
+            private ProbeLog Log { get; }
+
+            // A caller that awaits the target releases it asynchronously; the synchronous release must not run.
+            public void Dispose() => throw new NotSupportedException("The synchronous release ran for a type that releases asynchronously.");
+
+            public ValueTask DisposeAsync()
+            {
+                Log.TargetDisposed();
+                return default;
+            }
+
+            [TraconTool("both_releases_ping", "Answers pong.")]
+            public string Ping() => "pong";
         }
 
         internal sealed class MissingTools(IMissingThing missing)
@@ -180,12 +211,18 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     [Fact]
     public async Task A_missing_required_argument_fails_before_a_target_is_built()
     {
+        // StrictTools asks for a scoped probe in its constructor: building the target would leave a probe in the log.
         await using var provider = _tools.BuildProvider();
         var log = provider.GetRequiredService<ProbeLog>();
 
-        await Should.ThrowAsync<Exception>(async () => await InvokeAsync(provider, "echo"));
+        await Should.ThrowAsync<Exception>(async () => await InvokeAsync(provider, "strict_echo"));
 
         log.Probes.ShouldBeEmpty("no scoped dependency was resolved for a call whose arguments did not bind");
+
+        // The same tool with its argument builds exactly one target, so the empty log above can fail.
+        await InvokeAsync(provider, "strict_echo", new AIFunctionArguments(StringComparer.Ordinal) { ["text"] = "hello" });
+
+        log.Probes.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -247,7 +284,7 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     {
         await using var provider = _tools.BuildProvider();
 
-        (await InvokeAsync(provider, "optional_state")).ShouldBe("none|3|probe");
+        (await InvokeAsync(provider, "optional_state")).ShouldBe("none|3|probe|-|5");
     }
 
     [Fact]
@@ -255,7 +292,33 @@ public sealed class InstanceToolRuntimeTests(InstanceToolRuntimeTests.SubjectFix
     {
         await using var provider = _tools.BuildProvider(static services => services.AddSingleton<IOptionalThing, OptionalThing>());
 
-        (await InvokeAsync(provider, "optional_state")).ShouldBe("thing|3|probe");
+        (await InvokeAsync(provider, "optional_state")).ShouldBe("thing|3|probe|-|5");
+    }
+
+    [Fact]
+    public async Task An_optional_nullable_value_type_parameter_the_container_holds_is_supplied()
+    {
+        // int? and TimeSpan? are asked of the container as the nullable type itself, and an instance of the
+        // underlying value type is what a container holds for it.
+        await using var provider = _tools.BuildProvider(static services =>
+        {
+            services.AddSingleton(typeof(int?), 9);
+            services.AddSingleton(typeof(TimeSpan?), TimeSpan.FromSeconds(2));
+        });
+
+        (await InvokeAsync(provider, "optional_state")).ShouldBe("none|3|probe|2|9");
+    }
+
+    [Fact]
+    public async Task A_target_that_releases_both_ways_is_released_asynchronously()
+    {
+        await using var provider = _tools.BuildProvider();
+        var log = provider.GetRequiredService<ProbeLog>();
+
+        (await InvokeAsync(provider, "both_releases_ping")).ShouldBe("pong");
+
+        log.TargetsCreated.ShouldBe(1);
+        log.TargetsDisposed.ShouldBe(1);
     }
 
     [Fact]

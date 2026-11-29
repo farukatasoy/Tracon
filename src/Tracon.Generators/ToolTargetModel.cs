@@ -20,7 +20,10 @@ internal enum TargetDisposal
 /// <param name="TypeDisplay">The fully qualified type the container is asked for.</param>
 /// <param name="IsOptional">The parameter has a default value, so a missing registration is not an error.</param>
 /// <param name="DefaultLiteral">The source text of the default value; set only when <paramref name="IsOptional"/> is true.</param>
-internal sealed record TargetConstructorParameter(string TypeDisplay, bool IsOptional, string? DefaultLiteral);
+/// <param name="IsNullableValueType">
+/// The type is <c>Nullable&lt;T&gt;</c> (<c>int?</c>): a type pattern cannot name it, so the generated code casts instead.
+/// </param>
+internal sealed record TargetConstructorParameter(string TypeDisplay, bool IsOptional, string? DefaultLiteral, bool IsNullableValueType = false);
 
 /// <summary>
 /// The type an instance tool method belongs to: what the generated code needs to resolve it from the
@@ -35,7 +38,8 @@ internal sealed record ToolTargetModel(
 /// <summary>Decides whether a type can be the target of an instance tool method.</summary>
 /// <remarks>
 /// The rule is the one the reflection path applies (<c>AddToolsFrom</c>) with the same reason text:
-/// a concrete, non-generic class with exactly one public constructor whose parameters a container can supply.
+/// a concrete, non-generic class with exactly one public constructor whose parameters a container can supply,
+/// and no required member the constructor leaves unset (a <c>new</c> expression cannot set one).
 /// </remarks>
 internal static class ToolTargetAnalyzer
 {
@@ -87,6 +91,12 @@ internal static class ToolTargetAnalyzer
             return null;
         }
 
+        if (HasRequiredMemberLeftUnset(type, constructors[0]))
+        {
+            problem = "the type has a required member that its constructor does not set";
+            return null;
+        }
+
         var parameters = ImmutableArray.CreateBuilder<TargetConstructorParameter>();
 
         foreach (var parameter in constructors[0].Parameters)
@@ -106,9 +116,14 @@ internal static class ToolTargetAnalyzer
             }
 
             var typeDisplay = parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var nullableUnderlying = NullableUnderlyingType(parameter.Type);
 
             parameters.Add(parameter.HasExplicitDefaultValue
-                ? new TargetConstructorParameter(typeDisplay, IsOptional: true, DefaultLiteral: DefaultLiteral(parameter, typeDisplay))
+                ? new TargetConstructorParameter(
+                    typeDisplay,
+                    IsOptional: true,
+                    DefaultLiteral: DefaultLiteral(parameter, typeDisplay, nullableUnderlying),
+                    IsNullableValueType: nullableUnderlying is not null)
                 : new TargetConstructorParameter(typeDisplay, IsOptional: false, DefaultLiteral: null));
         }
 
@@ -118,10 +133,45 @@ internal static class ToolTargetAnalyzer
             ClassifyDisposal(type));
     }
 
-    private static string DefaultLiteral(IParameterSymbol parameter, string typeDisplay)
+    // The default of `MyEnum? e = MyEnum.A` arrives as the enum's underlying number, so it is rendered against the
+    // enum, not against the Nullable that wraps it.
+    private static string DefaultLiteral(IParameterSymbol parameter, string typeDisplay, ITypeSymbol? nullableUnderlying)
         => parameter.ExplicitDefaultValue is null
             ? $"default({typeDisplay})"
-            : ParameterTypeValidator.RenderDefaultValueLiteral(parameter.ExplicitDefaultValue, parameter.Type);
+            : ParameterTypeValidator.RenderDefaultValueLiteral(parameter.ExplicitDefaultValue, nullableUnderlying ?? parameter.Type);
+
+    private static ITypeSymbol? NullableUnderlyingType(ITypeSymbol type)
+        => type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0]
+            : null;
+
+    /// <summary>
+    /// A <c>required</c> member (declared here or in a base class) has to be set by an object initializer or by a
+    /// constructor marked <c>[SetsRequiredMembers]</c>; the generated <c>new</c> expression does neither.
+    /// </summary>
+    private static bool HasRequiredMemberLeftUnset(INamedTypeSymbol type, IMethodSymbol constructor)
+    {
+        foreach (var attribute in constructor.GetAttributes())
+        {
+            if (string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute", StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     private static TargetDisposal ClassifyDisposal(INamedTypeSymbol type)
     {

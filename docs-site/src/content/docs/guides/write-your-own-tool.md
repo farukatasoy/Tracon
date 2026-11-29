@@ -302,10 +302,10 @@ Register the class yourself when its constructor needs something the container c
 supply, or when you want to choose its lifetime. Register it as scoped or transient, not
 as a singleton: a singleton would keep the scoped dependencies of the first call.
 
-The class must be concrete and non-generic, with exactly one public constructor;
+The class must be concrete and non-generic, with exactly one public constructor and no `required` member that constructor leaves unset;
 [TRC0007](/guides/build-diagnostics/#the-class-of-an-instance-tool-method-cannot-be-built-trc0007)
 reports one that is not when you build. A static method needs none of this: it has no
-object to build, and a class may mix static and instance tool methods. Authorization,
+object to build, and a class may mix static and instance tool methods. An instance method whose body reads no instance state is flagged by the `CA1822` analyzer in a strict build; make such a method `static`. Authorization,
 argument validation and the approval wait sit outside the scope, so a call a caller may
 not make, or a person has not approved, builds no object.
 

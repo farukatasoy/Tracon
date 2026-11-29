@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.Testing;
 
@@ -193,6 +194,37 @@ public sealed class GeneratedScopedToolTests
     }
 
     [Fact]
+    public async Task A_call_the_argument_validator_refuses_never_builds_the_target()
+    {
+        // Validation sits outside the scope wrapper, like authorization: a refused call costs no target. The
+        // control below runs the same tool with a validator that accepts, so a zero here can fail.
+        var refused = new FakeModelProvider("scoped-model")
+            .CallsTool("validated")
+            .RespondsWith("done");
+
+        var (refusedRun, refusedObserved) = await RunAsync(
+            refused,
+            ["validated"],
+            services => services.AddSingleton<IToolArgumentsValidator>(new RefusingValidator(accept: false)));
+
+        refusedRun.ShouldHaveCompleted();
+        refusedObserved.TargetsBuilt.ShouldBe(0);
+        refusedRun.ToolInvocations.ShouldHaveSingleItem().Succeeded.ShouldBeFalse();
+
+        var accepted = new FakeModelProvider("scoped-model")
+            .CallsTool("validated")
+            .RespondsWith("done");
+
+        var (acceptedRun, acceptedObserved) = await RunAsync(
+            accepted,
+            ["validated"],
+            services => services.AddSingleton<IToolArgumentsValidator>(new RefusingValidator(accept: true)));
+
+        acceptedRun.ShouldHaveCompleted();
+        acceptedObserved.TargetsBuilt.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_call_that_needs_approval_stops_at_the_approval_layer_before_the_target_is_built()
     {
         var model = new FakeModelProvider("scoped-model")
@@ -254,6 +286,13 @@ public sealed class GeneratedScopedToolTests
     }
 
     internal interface IUnregisteredService;
+
+    private sealed class RefusingValidator(bool accept) : IToolArgumentsValidator
+    {
+        public ValueTask<ToolArgumentsValidationResult> ValidateAsync(
+            ToolDescriptor tool, AIFunctionArguments arguments, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(accept ? ToolArgumentsValidationResult.Valid : ToolArgumentsValidationResult.Invalid("not these arguments"));
+    }
 
     private sealed class DenyingHandler(string reason) : IToolAuthorizationHandler
     {
@@ -321,6 +360,15 @@ internal sealed class GuardedTools
     public GuardedTools(GeneratedScopedToolTests.Observed observed) => observed.Built();
 
     [TraconTool("guarded", "Needs a permission.", RequiredPermission = "ledger.read")]
+    public string Get() => "ran";
+}
+
+/// <summary>A tool an argument validator can refuse; the target is not built for a refused call.</summary>
+internal sealed class ValidatedTools
+{
+    public ValidatedTools(GeneratedScopedToolTests.Observed observed) => observed.Built();
+
+    [TraconTool("validated", "Has its arguments validated.")]
     public string Get() => "ran";
 }
 

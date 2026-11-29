@@ -159,6 +159,8 @@ expression for. The diagnostic names what stops it:
 - the class is generic, or nested in a generic class;
 - the class is a struct;
 - the class has no public constructor, or more than one;
+- the class has a `required` member that its constructor does not set (a constructor marked
+  `[SetsRequiredMembers]` does, and is fine);
 - a constructor parameter is passed by reference, or has a type a container cannot
   supply (a pointer or a `ref struct`).
 
