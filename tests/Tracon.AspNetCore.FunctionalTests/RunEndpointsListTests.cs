@@ -35,14 +35,27 @@ public sealed class RunEndpointsListTests
         (await IdsAsync(host, string.Empty)).Count.ShouldBe(4);
     }
 
-    [Fact]
-    public async Task A_status_that_is_not_a_status_is_a_bad_request()
+    [Theory]
+    [InlineData("?status=Failed&status=Nonsense", "Nonsense")]
+    [InlineData("?status=failed", "failed")]
+    [InlineData("?status=Failed&status=completed", "completed")]
+    [InlineData("?status=99", "99")]
+    [InlineData("?status=Failed&status=99", "99")]
+    public async Task A_status_that_is_not_a_status_is_a_bad_request_that_names_the_parameter_and_the_members(string query, string offender)
     {
+        // Every one of the repeated values is checked, not only the first: a miscased or numeric value among valid ones
+        // must not be answered with a page that silently leaves it out.
         await using var host = await StartAsync();
 
-        using var response = await host.Client.GetAsync(new Uri("/tracon/api/runs?status=Failed&status=Nonsense", UriKind.Relative));
+        using var response = await host.Client.GetAsync(new Uri("/tracon/api/runs" + query, UriKind.Relative));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, offender);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("application/problem+json");
+
+        var json = await TraconTestHost.ReadJsonAsync(response);
+
+        json.GetProperty("title").GetString().ShouldBe("Invalid request parameter");
+        (json.GetProperty("detail").GetString() ?? string.Empty).ShouldContain("'status' must be one of");
     }
 
     [Fact]
