@@ -332,7 +332,7 @@ internal static class RunEndpoints
                 "AwaitingApproval) is closed as Canceled by this call and the 202 carries it that way: the open " +
                 "requests of a workflow and the pending tool approvals of an agent are closed first, so an answer " +
                 "that comes later is refused. An agent run whose tool approval was decided is not changed: the run that " +
-                "carries the decision out is canceled, and the 202 is that run's. Returns 409 when the run has already ended. Canceling a root run also " +
+                "carries the decision out is canceled, and the 202 carries that run. Returns 409 when the run has already ended. Canceling a root run also " +
                 "stops every child run in the tree; canceling a child run on its own does not affect the root.");
 
         builder.MapPost("/api/runs/{runId:guid}/feedback", SaveFeedbackAsync)
