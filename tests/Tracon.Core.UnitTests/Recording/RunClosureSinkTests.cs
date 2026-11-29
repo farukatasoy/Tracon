@@ -226,14 +226,16 @@ public sealed class RunClosureSinkTests
 
         // Both closers read the last event number before either of them writes its event, so each numbers its closing event
         // the same. The store refuses the second of them: it is told nothing of the sinks, and the sinks hear one end.
+        // The two meet just before their first write, after both reads: a meeting before the read let one closer read,
+        // number and write while the other waited to be scheduled, and the second then read the first one's event.
         using var both = new Barrier(2);
-        var reads = 0;
+        var writes = 0;
         var plan = new FaultPlan
         {
             OnCall = call =>
             {
-                if (string.Equals(call.Method, nameof(IRunStore.GetLastEventSequenceAsync), StringComparison.Ordinal)
-                    && Interlocked.Increment(ref reads) <= 2)
+                if (string.Equals(call.Method, nameof(IRunStore.AppendEventAsync), StringComparison.Ordinal)
+                    && Interlocked.Increment(ref writes) <= 2)
                 {
                     both.SignalAndWait(TimeSpan.FromSeconds(30)).ShouldBeTrue("the two closers to meet before they write");
                 }
