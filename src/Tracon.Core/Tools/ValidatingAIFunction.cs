@@ -13,7 +13,10 @@ namespace Tracon;
 /// <strong>inside</strong> the authorization wrapper and <strong>outside</strong>
 /// the timeout wrapper: a caller who cannot make the call at all is turned
 /// away before its arguments are even inspected, and a malformed call never
-/// consumes a timeout budget or waits on a human approval.
+/// consumes a timeout budget or waits on a human approval. For a tool that waits for approval
+/// the framework's tool-call loop never invokes this layer for the call that asks, so the same check is also taken
+/// <strong>before the request is opened</strong> (<see cref="ToolApprovalPreCheck"/> calls <see cref="ValidateAsync"/>
+/// on this layer) and again here after the approval.
 /// </para>
 /// <para>
 /// A rejection <strong>throws</strong> <see cref="TraconException"/> with
@@ -30,9 +33,16 @@ namespace Tracon;
 /// rejected (fail-closed) with a generic reason. A gate that fails open on an
 /// exception is not a gate.
 /// </para>
+/// <para>
+/// A call the pre-check rejected is not validated a second time: the rejection the pre-check held for the call
+/// (<see cref="ToolGateRefusals"/>) is the answer.
+/// </para>
 /// </remarks>
 internal sealed class ValidatingAIFunction : DelegatingAIFunction
 {
+    /// <summary>The text of a rejection whose validator gave none.</summary>
+    internal const string DefaultReason = "This tool call's arguments were rejected.";
+
     private readonly ToolDescriptor _descriptor;
     private readonly IToolArgumentsValidator _validator;
     private readonly ILogger<ValidatingAIFunction> _logger;
@@ -58,16 +68,23 @@ internal sealed class ValidatingAIFunction : DelegatingAIFunction
         _logger = logger;
     }
 
-    /// <inheritdoc />
-    protected override async ValueTask<object?> InvokeCoreAsync(
+    /// <summary>Takes the decision of this layer for the arguments of a call.</summary>
+    /// <param name="arguments">The call's bound arguments.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// The decision. A failure of the validator is a rejection, not an exception; a cancellation is neither and is thrown.
+    /// </returns>
+    /// <remarks>
+    /// The only place this decision is taken: <see cref="InvokeCoreAsync"/> asks it before the body runs and
+    /// <see cref="ToolApprovalPreCheck"/> asks it before an approval request is opened.
+    /// </remarks>
+    internal async ValueTask<ToolArgumentsValidationResult> ValidateAsync(
         AIFunctionArguments arguments,
         CancellationToken cancellationToken)
     {
-        ToolArgumentsValidationResult result;
-
         try
         {
-            result = await _validator.ValidateAsync(_descriptor, arguments, cancellationToken).ConfigureAwait(false);
+            return await _validator.ValidateAsync(_descriptor, arguments, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (OperationCancellation.IsFailure(ex, cancellationToken))
         {
@@ -76,13 +93,30 @@ internal sealed class ValidatingAIFunction : DelegatingAIFunction
                 "The tool arguments validator threw while checking '{ToolName}'; the call was rejected (fail-closed).",
                 Name);
 
-            result = ToolArgumentsValidationResult.Invalid(
+            return ToolArgumentsValidationResult.Invalid(
                 "The argument validation check failed. This call was rejected and can be retried.");
         }
+    }
+
+    /// <inheritdoc />
+    protected override async ValueTask<object?> InvokeCoreAsync(
+        AIFunctionArguments arguments,
+        CancellationToken cancellationToken)
+    {
+        var callId = FunctionInvokingChatClient.CurrentContext?.CallContent.CallId;
+
+        // The rejection the pre-check made is the answer: validating again could accept what was rejected, and the body
+        // would run with no one having approved it.
+        if (callId is { Length: > 0 } && ToolGateRefusals.Take(callId, ToolGate.Validation) is { } held)
+        {
+            throw new TraconException(held);
+        }
+
+        var result = await ValidateAsync(arguments, cancellationToken).ConfigureAwait(false);
 
         if (!result.IsValid)
         {
-            throw new TraconException(result.Reason ?? "This tool call's arguments were rejected.");
+            throw new TraconException(result.Reason ?? DefaultReason);
         }
 
         return await base.InvokeCoreAsync(arguments, cancellationToken).ConfigureAwait(false);

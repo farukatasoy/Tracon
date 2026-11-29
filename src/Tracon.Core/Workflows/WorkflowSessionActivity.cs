@@ -6,10 +6,9 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// A run is open while it is <see cref="RunStatus.Queued"/>, <see cref="RunStatus.Running"/> or
-/// <see cref="RunStatus.AwaitingInput"/>. The three are read together here so that the list of open statuses exists
-/// once: <see cref="WorkflowRunQueue"/> asks it for <see cref="WorkflowEnqueueRunRequest.RejectIfSessionActive"/>. They
-/// are asked in the order of a run's life (queued, running, waiting), so a run that is promoted while the three reads go
-/// on is found by the read that comes after its old status, not missed between two of them.
+/// <see cref="RunStatus.AwaitingInput"/>. The three are read in one query here, so that the list of open statuses exists
+/// once and a run that is promoted while the read goes on is one row of one statement, not missed between two of them:
+/// <see cref="WorkflowRunQueue"/> asks it for <see cref="WorkflowEnqueueRunRequest.RejectIfSessionActive"/>.
 /// </para>
 /// <para>
 /// <strong>A run that waits is open only while a request is unanswered.</strong> The engine leaves an answered run
@@ -25,10 +24,10 @@ namespace Tracon;
 /// </remarks>
 internal static class WorkflowSessionActivity
 {
-    /// <summary>The statuses of a run that still owns its session, in the order of a run's life.</summary>
+    /// <summary>The statuses of a run that still owns its session.</summary>
     private static readonly RunStatus[] OpenStatuses = [RunStatus.Queued, RunStatus.Running, RunStatus.AwaitingInput];
 
-    /// <summary>The runs of one status read at a time; a session rarely holds more than a handful.</summary>
+    /// <summary>The runs read at a time; a session rarely holds more than a handful.</summary>
     private const int PageSize = 20;
 
     /// <summary>Finds an open workflow run of the session.</summary>
@@ -47,37 +46,36 @@ internal static class WorkflowSessionActivity
     {
         ArgumentNullException.ThrowIfNull(runs);
 
-        foreach (var status in OpenStatuses)
+        // One page of the open runs, newest first. A page can be full of waiting runs whose requests are all answered (they
+        // stay AwaitingInput for ever), so an open run behind them is found by reading the next page, not by stopping here.
+        for (var skip = 0; ; skip += PageSize)
         {
-            for (var skip = 0; ; skip += PageSize)
-            {
-                var page = await runs
-                    .QueryRunsAsync(
-                        new RunQuery
-                        {
-                            TenantId = tenantId,
-                            SessionId = sessionId,
-                            Kind = RunKind.Workflow,
-                            Status = status,
-                            Skip = skip,
-                            Take = PageSize,
-                        },
-                        cancellationToken)
-                    .ConfigureAwait(false);
-
-                foreach (var run in page)
-                {
-                    if (status != RunStatus.AwaitingInput ||
-                        !await IsAnsweredAsync(requests, run.Id, cancellationToken).ConfigureAwait(false))
+            var page = await runs
+                .QueryRunsAsync(
+                    new RunQuery
                     {
-                        return run;
-                    }
-                }
+                        TenantId = tenantId,
+                        SessionId = sessionId,
+                        Kind = RunKind.Workflow,
+                        Statuses = OpenStatuses,
+                        Skip = skip,
+                        Take = PageSize,
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false);
 
-                if (page.Count < PageSize)
+            foreach (var run in page)
+            {
+                if (run.Status != RunStatus.AwaitingInput ||
+                    !await IsAnsweredAsync(requests, run.Id, cancellationToken).ConfigureAwait(false))
                 {
-                    break;
+                    return run;
                 }
+            }
+
+            if (page.Count < PageSize)
+            {
+                break;
             }
         }
 

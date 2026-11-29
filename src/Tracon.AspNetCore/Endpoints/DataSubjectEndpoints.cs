@@ -267,7 +267,7 @@ internal static class DataSubjectEndpoints
             {
                 var found = await runs
                     .QueryRunsAsync(
-                        new RunQuery { SessionId = sessionId, Status = status, TenantId = tenantId, OnlyRootRuns = false, Take = 200 },
+                        new RunQuery { SessionId = sessionId, Statuses = [status], TenantId = tenantId, OnlyRootRuns = false, Take = 200 },
                         cancellationToken)
                     .ConfigureAwait(false);
 

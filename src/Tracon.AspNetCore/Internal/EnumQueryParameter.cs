@@ -38,11 +38,17 @@ internal static class EnumQueryParameter
         ArgumentNullException.ThrowIfNull(next);
 
         var parameters = context.MethodInfo.GetParameters();
-        List<(int Index, Type Type, string Name)>? enums = null;
+        List<(int Index, Type Type, string Name, bool IsArray)>? enums = null;
 
         for (var index = 0; index < parameters.Length; index++)
         {
-            var type = Nullable.GetUnderlyingType(parameters[index].ParameterType) ?? parameters[index].ParameterType;
+            var parameterType = parameters[index].ParameterType;
+
+            // A repeated query parameter binds to an array of the enum (`status=Failed&status=Running`).
+            var isArray = parameterType.IsArray && parameterType.GetElementType()!.IsEnum;
+            var type = isArray
+                ? parameterType.GetElementType()!
+                : Nullable.GetUnderlyingType(parameterType) ?? parameterType;
 
             if (!type.IsEnum)
             {
@@ -53,7 +59,7 @@ internal static class EnumQueryParameter
 
             if (name is { Length: > 0 })
             {
-                (enums ??= []).Add((index, type, name));
+                (enums ??= []).Add((index, type, name, isArray));
             }
         }
 
@@ -69,16 +75,30 @@ internal static class EnumQueryParameter
             var httpContext = invocationContext.HttpContext;
             var bindingFailed = httpContext.Response.StatusCode == StatusCodes.Status400BadRequest && !httpContext.Response.HasStarted;
 
-            foreach (var (index, type, name) in checks)
+            foreach (var (index, type, name, isArray) in checks)
             {
-                if (bindingFailed
-                    && RawText(httpContext, name) is { Length: > 0 } text
-                    && !Enum.TryParse(type, text, ignoreCase: false, out _))
+                // `Enum.TryParse` reads `Failed,Completed` as the two members OR-ed together, which names a third member or
+                // none: the binder accepts it and the request is answered with the wrong set. Only a flags enum is written
+                // as a list.
+                if (!type.IsDefined(typeof(FlagsAttribute), inherit: false) && ContainsComma(httpContext, name))
+                {
+                    return ValueTask.FromResult<object?>(Problem(name, type, commaSeparated: true));
+                }
+
+                if (bindingFailed && NamesNoMember(httpContext, type, name, isArray))
                 {
                     return ValueTask.FromResult<object?>(Problem(name, type));
                 }
 
-                if (invocationContext.Arguments[index] is { } value && !IsMember(type, value))
+                if (isArray)
+                {
+                    // Each element of a repeated parameter is a member, or the request names a number the binder accepted.
+                    if (invocationContext.Arguments[index] is Array values && values.Cast<object>().Any(value => !IsMember(type, value)))
+                    {
+                        return ValueTask.FromResult<object?>(Problem(name, type));
+                    }
+                }
+                else if (invocationContext.Arguments[index] is { } value && !IsMember(type, value))
                 {
                     return ValueTask.FromResult<object?>(Problem(name, type));
                 }
@@ -86,6 +106,57 @@ internal static class EnumQueryParameter
 
             return next(invocationContext);
         };
+    }
+
+    /// <summary>Says whether any text the caller sent for the parameter holds a comma.</summary>
+    /// <param name="httpContext">The current request.</param>
+    /// <param name="name">The parameter name.</param>
+    /// <returns><see langword="true"/> when a query value or the route value holds a comma.</returns>
+    private static bool ContainsComma(HttpContext httpContext, string name)
+    {
+        if (httpContext.Request.Query.TryGetValue(name, out var values))
+        {
+            foreach (var text in values)
+            {
+                if (text is not null && text.Contains(',', StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return httpContext.Request.RouteValues.TryGetValue(name, out var route)
+            && Convert.ToString(route, CultureInfo.InvariantCulture) is { } routeText
+            && routeText.Contains(',', StringComparison.Ordinal);
+    }
+
+    /// <summary>Says whether the caller sent a text for the parameter that names no member of its enum.</summary>
+    /// <param name="httpContext">The current request.</param>
+    /// <param name="type">The enum.</param>
+    /// <param name="name">The parameter name.</param>
+    /// <param name="isArray">Whether the parameter takes every value the query repeats, not the first.</param>
+    /// <returns><see langword="true"/> when a text names no member.</returns>
+    private static bool NamesNoMember(HttpContext httpContext, Type type, string name, bool isArray)
+    {
+        if (!isArray)
+        {
+            return RawText(httpContext, name) is { Length: > 0 } text && !Enum.TryParse(type, text, ignoreCase: false, out _);
+        }
+
+        if (!httpContext.Request.Query.TryGetValue(name, out var values))
+        {
+            return false;
+        }
+
+        foreach (var text in values)
+        {
+            if (text is { Length: > 0 } && !Enum.TryParse(type, text, ignoreCase: false, out _))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Gets the text the caller sent for a parameter: the first query value, or the route value of that name.</summary>
@@ -129,9 +200,10 @@ internal static class EnumQueryParameter
         return (bits & ~all) == 0;
     }
 
-    private static ProblemHttpResult Problem(string name, Type type)
+    private static ProblemHttpResult Problem(string name, Type type, bool commaSeparated = false)
         => TypedResults.Problem(
             title: JsonBindingProblemMiddleware.ParameterProblemTitle,
-            detail: $"'{name}' must be one of: {string.Join(", ", Enum.GetNames(type))}.",
+            detail: $"'{name}' must be one of: {string.Join(", ", Enum.GetNames(type))}."
+                + (commaSeparated ? $" Send one value for each '{name}' parameter; a comma does not separate values." : string.Empty),
             statusCode: StatusCodes.Status400BadRequest);
 }

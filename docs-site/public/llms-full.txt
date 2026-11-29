@@ -171,7 +171,7 @@ is the list.
 | Human input | Workflow request and response endpoints, `WorkflowResponseMode` | A waiting workflow resumes from its checkpoint as a new execution step; an agent's tool call that needs approval is a request of the form `ToolApproval` (approve or refuse it, give a reason, optionally save a rule), where a pattern hosts the agent; every answer that starts a run is audited first, and a `SingleAnswer` workflow takes one answer per request (a repeat follows the first run, a different answer gets `409`); `GET /api/workflows/requests` lists the tenant's waiting requests, and a `RequestTimeout` closes a run nobody answered (`run.failed`) so retention can release what it kept |
 | Job queue | Registered by `AddTracon()` | Leases, retries, items, status, cancellation, and handler dispatch |
 | Custom jobs | `AddJobHandler<THandler>(handlerKey)` | A string handler key adds a new job type without changing the core queue; dispatch is an exact key match, so registration order never decides the winner, and execution is at-least-once. `JobPermanentFailureException` fails a job on the attempt that threw; `JobInterruptedException` gives the attempt back when the host stops before the handler began; a handler that returns while the host stops completes its job. See [Write your own job handler](/guides/write-your-own-job-handler/) |
-| Queue work from code | `IJobDispatcher.EnqueueAsync()` | Queues a job for a registered handler key and refuses one nobody serves |
+| Queue work from code | `IJobDispatcher`, `IWorkflowRunQueue` | Queues a job for a handler key (refused if nobody serves it), or a recoverable workflow run, resume or answer |
 | Workflow functions | `AddWorkflowFunction<TInput, TOutput[, TSettings]>()` | A typed function runs as a graph node without an agent of its own; with a settings type, each workflow's node carries values for it, checked when the workflow is saved; `MaxConcurrency` limits parallel calls per process; `GetWorkflowFunction()` and `GetWorkflowAgentStep()` give a graph built in code the same time limit, retry, budget gate, cost line and version pin (fixed in the graph, or read from a run parameter), and `WorkflowRegistrationOptions.RunTimeout`/`Parameters` add a run limit and a schema |
 | Non-token usage | `context.ReportUsageAsync()` | A function node reports what it spent that is not tokens (speech characters, render seconds) and a tool reports with `TraconToolUsage.Report`; amounts in `Tracon:Pricing:Currency` add into a total beside the token cost that the call-tree budget, the tenant's cost quota and `run.completed` count; a spent cost or time ceiling stops the next function node from starting, and a spent cost quota of the tenant does too (`tenant_quota_exceeded`), and `WorkflowFunctionOptions.StartsWhenBudgetIsSpent` exempts one from both; the ceiling is the logical run's, so a run that continues an earlier one (an answer, a resume, a recovery) starts from what the earlier runs spent; an amount a tool reports after its run closed reaches the quota counter only. A unit is never added to another unit, and an item with no amount is unpriced, not free; `GET /api/runs/{runId}/usage` lists the items |
 | Step runs | `ITraconStepRunner` | Work your code does without a model call (an image, a voiced dialogue through `IImageGenerationService` and `ISpeechSynthesisService`) is a run of kind `Step` with its measured spend. See [Step runs](/guides/step-runs/) |
@@ -2397,6 +2397,16 @@ for the interface and an example.
 A tenant can also have its own [tool policy](/concepts/tools/#per-tenant-tool-policy): the tools its
 runs may call, as data an administrator changes without a deployment, checked in front of your handler.
 
+Both checks, and the argument validator, run **before an approval request is opened**. A call
+that a tenant's policy or your handler refuses never reaches a person: the approver is not asked
+to approve something that cannot run, and neither the approval inbox nor the audit log says
+"approved" for it. (The session's message history does keep the framework's own "auto-approved"
+entry for such a call; [the tools page](/concepts/tools/#a-tool-that-waits-for-approval-is-checked-before-anyone-is-asked)
+says what that means.) After a request is approved the checks run again before the body. [A tool that waits for
+approval is checked before anyone is
+asked](/concepts/tools/#a-tool-that-waits-for-approval-is-checked-before-anyone-is-asked) has the
+detail, including what it means for a handler that writes an audit row.
+
 ## Quotas and rate limits
 
 Two different mechanisms, deliberately not merged. Rate limits work at second and
@@ -3729,6 +3739,71 @@ A failed run carries an error class, a fingerprint and a message that is safe to
 grouped and counted. The classes, the fingerprint, the message, and the two cases where an answer ends early
 (truncated and filtered output) are on [Run errors](/concepts/run-errors/).
 
+## Find runs
+
+`GET /api/runs` lists runs newest first. Every filter is optional, and the filters combine with AND.
+
+| Filter | What it asks for |
+|---|---|
+| `status` | A run with **any** of the statuses. Repeat it: `status=Failed&status=Running`. A comma does not separate values: `status=Failed,Completed` is a `400`. |
+| `label` | `key:value` asks for that value of the key; a bare `key` asks for any value of it. |
+| `userId`, `agentName`, `kind`, `sessionId`, `errorType`, `startedAfter` | The run's own fields. |
+
+The same label key again adds an **alternative value**; a different key is an **extra condition** the run must also meet.
+`label=team:payments&label=team:billing&label=env:prod` is `team IN (payments, billing) AND env = prod`. A bare key among
+the values of one key matches any value of it, because "carries the key" already contains every value. A value is split on
+the first colon only and never on a comma, so a value may contain either.
+
+```bash
+# The queued, running or failed runs of four content items, in one call
+curl -G "http://localhost:5081/tracon/api/runs" \
+  --data-urlencode "status=Queued" --data-urlencode "status=Running" --data-urlencode "status=Failed" \
+  --data-urlencode "label=contentId:c-1" --data-urlencode "label=contentId:c-2" \
+  --data-urlencode "label=contentId:c-3" --data-urlencode "label=contentId:c-4"
+```
+
+A request is refused with `400` when it names more than **8** different label keys, more than **100** values for one key,
+a key longer than **64** characters or a value longer than **256**. These are the limits a run's own labels have, and the
+refusal names the one that was broken. Matching is exact on every store: letter case and trailing spaces count, and a key
+with a dot, a quote or a dollar sign in it means exactly that text.
+
+From .NET the same question is one `RunQuery`:
+
+```csharp
+var runs = await store.QueryRunsAsync(new RunQuery
+{
+    Statuses = [RunStatus.Queued, RunStatus.Running, RunStatus.Failed],
+    Labels = [new RunLabelFilter { Key = "contentId", Values = ["c-1", "c-2", "c-3", "c-4"] }],
+});
+```
+
+On PostgreSQL the label conditions read the GIN index on `runs.labels`. SQL Server and SQLite keep no index on labels: the
+store narrows by tenant first and reads that tenant's rows, so a label filter on a very large tenant is a scan there.
+
+### The newest run of each label value
+
+An application that keeps its own records and stores the record's id as a label wants "the latest run of each record"
+and "the records whose latest run failed". Paging the whole history and grouping it in memory is the cost to avoid, so
+the store answers it:
+
+```csharp
+var failed = await store.ListLatestByLabelAsync(new LatestRunQuery
+{
+    LabelKey = "contentId",
+    LabelValues = ["c-1", "c-2", "c-3", "c-4"],   // leave out for every value
+    LatestStatuses = [RunStatus.Failed],
+});
+```
+
+The store narrows the runs by the filters of the query, keeps the run with the newest start for each value (the larger
+run id wins a tie, compared as the text of the id), and **then** applies `LatestStatuses` to the run it kept. A record whose failure was followed by a run
+that completed is therefore not in the answer; a status filter applied before the grouping would list it. The result is
+ordered by the start of the kept run, newest first, and `Skip` and `Take` page it. Only root runs count unless
+`OnlyRootRuns` is `false`: a child call carries its root's labels and starts after it.
+
+This is a method of `IRunStore` and has no HTTP endpoint. A store of your own implements it
+([write your own store](/guides/write-your-own-store/)).
+
 ## Replay and comparison
 
 - `GET /api/runs/{runId}/input` — the recorded input, when input recording is on
@@ -4336,8 +4411,11 @@ Both are filters on the run list and breakdowns in the summary:
 ```bash
 curl "http://localhost:5081/tracon/api/runs?userId=user-42"
 curl "http://localhost:5081/tracon/api/runs?label=team:payments"
+curl "http://localhost:5081/tracon/api/runs?label=team:payments&label=team:billing&status=Failed&status=Running"
 curl "http://localhost:5081/tracon/api/stats" | jq '.byUser, .byLabel'
 ```
+
+Repeat `label` and `status` to ask for several values; [Find runs](/concepts/runs/#find-runs) has the rules.
 
 `byLabel` rows do **not** sum to `totalRuns`: a run carrying three labels appears
 in three of them. A label set is not a partition of the runs.
@@ -4463,6 +4541,14 @@ those three endpoints `Idempotency-Key` is accepted only together with the
 preference, because their synchronous answer is a stream. See
 [Queue a run instead of streaming it](/concepts/workflows/#queue-a-run-instead-of-streaming-it).
 
+Your own code queues the same run with no HTTP request: `IWorkflowRunQueue` writes the row and
+the job the endpoint writes, with the domain labels and the user of the record the run is made for
+(`WorkflowEnqueueRunRequest.Labels`), an optional check that the session has no open run, and a run
+id you choose to make the call idempotent. See
+[Queue a run from your own code](/concepts/workflows/#queue-a-run-from-your-own-code). A workflow run
+you stream in process takes `WorkflowRunRequest.Labels` the same way: the labels you name win over
+the ambient ones.
+
 :::caution[A closed run is never rewritten]
 A run that ended `AwaitingApproval` stays that way forever. Deciding the approval
 opens a **new** run with the same session and a new run id. History is append-only,
@@ -4557,7 +4643,8 @@ instance state handles both cases for free.
 Three more wrappers apply next to approval, in a fixed order: **authorization**
 (outermost), **validation**, **timeout**, then **approval** (innermost), then the real
 method. The same order applies whether the tool is code-defined or MCP-sourced — one
-composition point builds both.
+composition point builds both. For a call that waits for approval, authorization and
+validation also run [before the request is opened](#a-tool-that-waits-for-approval-is-checked-before-anyone-is-asked).
 
 Authorization asks a different question than approval. Approval asks "is this call okay
 this time" and stops to wait for a person. Authorization asks "can this caller call this
@@ -4607,6 +4694,39 @@ enforce one reads `tool.JsonSchema`.
 Unlike a denial, a **rejected** call is recorded as `ToolFailed`, not as an ordinary
 result — see [argument validation](/guides/write-your-own-tool/#argument-validation)
 for the full mechanism, including the fail-closed behavior on a throwing validator.
+
+#### A tool that waits for approval is checked before anyone is asked
+
+A call to a tool that waits for approval goes through the tenant's tool policy, your
+`IToolAuthorizationHandler` and your `IToolArgumentsValidator` **before** the approval request
+is opened, not after a person has answered it. A call one of them refuses opens no request: no
+approval card, no AG-UI interrupt, no row in the approval inbox of a queued run, no request in a
+workflow. The model reads the same text it reads for a tool with no approval (the reason of your
+handler, the sentence of the tenant policy, or the reason of your validator), and the run goes
+on in the same turn.
+
+A call that passes opens the request as it always did. The same checks run **again** after the
+approval, right before the body, because a permission can be taken away while a request waits;
+the body does not run for a call that is refused then. Two things follow for your code:
+
+- **A handler and a validator see an approved call twice**, once before the request and once
+  before the body. Make the decision idempotent: a handler that writes an audit row on every call
+  writes two rows for a call that was approved.
+- **A refusal is final for its call, and only the gate that refused is spared the second
+  question.** A call your handler (or the tenant policy) refused is asked once, and your
+  validator is not asked about it at all. A call your validator rejected reaches your handler
+  **twice**, because the handler allowed it before the request and the chain asks it again on
+  the way to the validator; the validator is asked once, and the chain does not ask it again for
+  that call, whatever it would answer a moment later.
+
+A call that is refused still goes through the approval step on the server, because the
+framework's approval agent has one way to let a tool call go on without a person: it approves.
+The tool chain then refuses the call with its own text, so the run record shows a denied call
+(or a rejected one) and never an approval; the approval inbox and the audit log never say
+"approved" for it. The session's message history does carry the framework's own
+"auto-approved" entry for such a call, next to the refusal the model read, and a screen that
+draws its approval cards from that history (the console's transcript does) draws that card as
+approved.
 
 `[TraconTool]` also carries an effect class and a per-tool timeout:
 
@@ -5412,6 +5532,43 @@ answer with `500`, and the run does not start.
   second event, right after `run.started`, naming the run it answered and the request id,
   even with `RecordToolPayloads` off.
 
+## An answer from your own code
+
+`IWorkflowRunQueue.EnqueueRespondAsync` queues an answer the way `respond` with
+`Prefer: respond-async` does, and both make the same decisions: the claim of a
+single-answer request, the audit entry before the run, the record that names the run, the
+refusal of a repeat that differs. A repeat of the same answer returns the run the first one
+started and queues nothing.
+
+```csharp
+var queue = provider.GetRequiredService<IWorkflowRunQueue>();
+var admission = provider.GetRequiredService<RunAdmission>();
+var waitingRunId = Guid.NewGuid();
+var requestId = "5082c7814c0245e884c7c70460b1ab7f";
+
+// Ask about the run that waits, as the respond endpoint does: the handler judges "may this user continue this run".
+var decision = await admission.CheckContinuationAsync(waitingRunId);
+
+if (decision.IsAllowed)
+{
+    var answered = await queue.EnqueueRespondAsync(
+        new WorkflowEnqueueRespondRequest
+        {
+            RunId = waitingRunId,        // the run that waits; it keeps waiting
+            RequestId = requestId,
+            Approved = true,
+        });
+}
+```
+
+The audit entry names the actor `IAuditActorResolver` reports. Code that runs outside a request
+has no actor, so the entry is written as the system, and the record's `respondedBy` is empty.
+The service asks no authorization and no session ownership question: ask `RunAdmission.CheckContinuationAsync`
+first, as above, so your handler sees the run that waits (see
+[a run queued from code](/concepts/workflows/#queue-a-run-from-your-own-code)). A refusal
+(`TraconWorkflowQueueException`) comes before the audit entry, so a refused answer leaves
+nothing behind.
+
 ## Read next
 
 - [Workflows](/concepts/workflows/#asking-a-human) — how a workflow asks and how an answer resumes it.
@@ -6142,6 +6299,15 @@ The request and the run are two writes, so an answer can arrive between them.
 
 The window is the time between two writes, usually milliseconds.
 
+## Answering from a background service
+
+A service that answers a request when its own work finishes (a render that ends, a review a
+reviewer system closes) needs no HTTP call and no open connection: `IWorkflowRunQueue.EnqueueRespondAsync`
+queues the answer and returns the run that carries it out. The call is refused before anything
+is written when the run is not waiting, the request is not pending, the answer does not fit what the
+request expects, or the time limit above already closed the run. See
+[an answer from your own code](/concepts/workflow-answers/#an-answer-from-your-own-code).
+
 ## Read next
 
 - [Asking a human](/concepts/workflows/#asking-a-human) — how a workflow asks and how an answer resumes it.
@@ -6621,6 +6787,89 @@ refuses to start. What a function node
 `MaxTotalCost` too. The budget is [the logical run's](/guides/reliability/#the-ceiling-of-a-workflow-is-the-logical-run): a
 run that continues an earlier one starts from what the earlier runs spent. The tenant's cost quota
 [stops a node that has not started](/concepts/governance/#a-quota-also-stops-work-that-has-not-started) too.
+
+### Queue a run from your own code
+
+A domain event handler, a background service or an application service starts the same
+queued run without an HTTP request. Inject `IWorkflowRunQueue` and call it: it writes the
+`Queued` row and the job the endpoint writes, the job worker carries it out, and a run
+that a restart cut off is continued from its latest checkpoint when
+`Tracon:Workflows:ResumeInterruptedRuns` is on, exactly as one queued over HTTP.
+
+```csharp
+public sealed class RenderOnAssetUploaded(IWorkflowRunQueue queue, RunAdmission admission)
+{
+    public async Task HandleAsync(Guid assetId, int episodeId, string title, CancellationToken cancellationToken)
+    {
+        // The queue asks no authorization, ownership or quota question: ask them first.
+        var decision = await admission.CheckAsync("render-episode", $"episode-{episodeId}", cancellationToken);
+
+        if (!decision.IsAllowed)
+        {
+            return;
+        }
+
+        var queued = await queue.EnqueueRunAsync(
+            new WorkflowEnqueueRunRequest
+            {
+                WorkflowName = "render-episode",
+                Message = title,
+
+                // A redelivered event names the same run: the second call queues nothing.
+                RunId = assetId,
+                SessionId = $"episode-{episodeId}",
+                Labels = new Dictionary<string, string> { ["episode"] = episodeId.ToString() },
+                RejectIfSessionActive = true,
+            },
+            cancellationToken);
+
+        // queued.RunId reads Queued at once: GET /api/runs/{id}, or IRunStore.GetRunAsync.
+    }
+}
+```
+
+What the service decides, and what stays yours:
+
+- **The tenant is the ambient one.** There is no tenant parameter. Outside a request the
+  tenant is the default tenant; a host that serves several tenants opens
+  `AmbientTenantScope.Begin(tenantId)` around the call. A run of another tenant is *not
+  found*, never *forbidden*.
+- **The gates are yours.** The service asks no `IRunAuthorizationHandler`, no session
+  ownership rule and no quota, because the work has no caller of its own to check; the
+  HTTP endpoints ask them before they call it. A host that queues a run for a user calls
+  `RunAdmission.CheckAsync` first, as above. For a resume or an answer it calls
+  `RunAdmission.CheckContinuationAsync(sourceRunId)`: that puts the source run's identifier
+  in the question your `IRunAuthorizationHandler` is asked, as the endpoints do, so a rule
+  such as "a user continues only their own runs" applies. `CheckAsync` carries no run id, and
+  a handler that judges by it would let the call through.
+- **What the service refuses** comes before the first write, so a refused call leaves no
+  row and no job: a workflow that does not exist, parameters that do not fit the schema
+  (`TraconParameterException`, which names the parameters and never a value), a malformed
+  session id, a label set over its limits, queuing turned off or a draining process
+  (`TraconWorkflowQueueException`, whose `Reason` is the same kind the HTTP status says).
+- **`RunId` makes the call idempotent.** A call that names an id a job already carries
+  returns that job and writes nothing, whatever else it asks for. Derive the id from your
+  domain record. An id that names a run that is not this queued run is refused.
+- **`Labels` and `UserId`** name the domain record the run is made for. They default to
+  the ambient `IRunAttributionContext`, and a set over the limits is refused, never
+  trimmed. The labels are written to the queued row and to the job, so the worker's own
+  write and a recovery's continuation keep them.
+- **`RejectIfSessionActive` is soft.** The call is refused with
+  `TraconWorkflowSessionBusyException` (it names the open run) when the session already has
+  a `Queued`, `Running` or `AwaitingInput` workflow run of the same tenant. A run that waits
+  counts only while a request of it is unanswered: the engine leaves an answered run
+  `AwaitingInput` for ever, and the work continues on the answer's own run. The check reads,
+  then writes: two calls at the same moment can both pass. It stops the ordinary double
+  event, not a race. A host that needs a hard guarantee serializes its own calls.
+- **`MaxDuration`** is the job's own time limit, `Tracon:Scheduling:MaxDurationByHandlerKey`
+  for the key when you leave it out.
+
+`EnqueueResumeAsync` and `EnqueueRespondAsync` queue a resume and an answer the way the
+resume and respond endpoints do, with the same refusals: a run of another tenant, a run
+that is still working, a checkpoint or a definition version that does not exist, a request
+that is not pending and an answer of the wrong shape each end the call with
+`TraconWorkflowQueueException` before anything is written. A resume or an answer takes
+the labels of the run it continues when the caller has none of its own.
 
 ## Checkpoints
 
@@ -7513,6 +7762,12 @@ row), so a comparison of the two never stops with "Cannot resolve the collation 
 rewritten. Measured in an emulated container on Apple Silicon over a million checkpoints and half a million pending
 approvals (2.3 GB): 10 ms, because the statement changes the comparison and not the stored text. It takes a schema lock on
 the two tables, so apply it before you start the new nodes.
+
+The labels of a run are JSON text on SQL Server and SQLite and `jsonb` on PostgreSQL, and a label condition of the run list
+(`RunQuery.Labels`, `ListLatestByLabelAsync`) compares a key and a value as exact text on every store. SQL Server reads the
+labels with `OPENJSON` under a binary collation, with no migration, so `Payments` no longer matches `payments` there and
+`payments ` no longer matches `payments`. Only PostgreSQL keeps an index on the labels (`runs_labels_idx`, GIN), and its
+conditions are written as the operators that index serves; SQL Server and SQLite read the rows of the tenant.
 
 On SQL Server a store call that is one statement (an event append, a read, a delete) that the server picks as a
 deadlock victim is sent again, up to five attempts in all, as a transaction has been; an error that is not a
@@ -8953,6 +9208,12 @@ the rule covers every call of the tool:
 - For a request for input (`reason: input_required`) the interrupt carries the server's own field schema, and
   the `payload` is an object of those fields. A value that does not fit is refused with `400` before anything
   runs again.
+- A call the tool chain would refuse is **not an interrupt**. The tenant's tool policy, your
+  `IToolAuthorizationHandler` and your `IToolArgumentsValidator` run before the request is opened, so
+  a call that cannot run ends no run and asks the front end nothing: the model reads the refusal as the
+  tool's result and the same request goes on to `RUN_FINISHED`. A call that passes is an interrupt, and
+  the same checks run again after the `resume`, right before the tool body
+  ([the order](/concepts/tools/#a-tool-that-waits-for-approval-is-checked-before-anyone-is-asked)).
 - An interrupt id that is not pending in the thread — unknown, already answered, or another tenant's — is a `400`.
 - The decision is written to the audit trail before it is applied, with `"surface": "ag-ui"`. A decision that
   cannot be recorded is not applied.
@@ -13341,6 +13602,53 @@ counter resets.
 
 `CheckAsync` runs no model, opens no session and spends no quota; you start the run. The quota is read at
 the door and counts runs that already ended, so simultaneous callers can pass it together.
+
+### Queue a workflow run from your own code
+
+A workflow run that a restart must not lose is a queued run: the row and the job the HTTP endpoint writes
+for `Prefer: respond-async`. `IWorkflowRunQueue` writes both from host code, so a domain event handler or a
+background service starts, resumes and answers a recoverable workflow without a loopback request and without
+a job handler of its own (a hand-written job around `IJobStore.EnqueueAsync` has no queued row, no
+recovery chain and no checkpoint to resume from).
+
+```csharp
+var queue = provider.GetRequiredService<IWorkflowRunQueue>();
+var admission = provider.GetRequiredService<RunAdmission>();
+var tenantId = "acme";
+var userId = "user-42";
+var sessionId = "episode-12";
+var assetId = Guid.NewGuid();
+
+// In the handler's own body: the ambient scopes belong to the method that opens them.
+using (AmbientTenantScope.Begin(tenantId))
+using (AmbientRunAttributionScope.Begin(userId, labels: null))
+{
+    var decision = await admission.CheckAsync("render-episode", sessionId);
+
+    if (decision.IsAllowed)
+    {
+        var queued = await queue.EnqueueRunAsync(
+            new WorkflowEnqueueRunRequest
+            {
+                WorkflowName = "render-episode",
+                RunId = assetId,
+                SessionId = sessionId,
+                Labels = new Dictionary<string, string> { ["asset"] = assetId.ToString() },
+                RejectIfSessionActive = true,
+            });
+    }
+}
+```
+
+The tenant is the ambient one, the gates are [yours to ask first](#check-the-run-gates-before-you-run-an-agent),
+and the call is idempotent when you name the `RunId`. The queue is scoped: a singleton background service
+creates a scope for each call. What it decides and what it refuses is in
+[Queue a run from your own code](/concepts/workflows/#queue-a-run-from-your-own-code).
+
+To resume or answer a run, ask `admission.CheckContinuationAsync(sourceRunId)` instead of `CheckAsync`: it
+puts the run you continue in the question your `IRunAuthorizationHandler` is asked, as the resume and
+respond endpoints do. `CheckAsync` carries no run id, so a rule such as "a user continues only their own
+runs" would let the call through.
 
 ### Check a definition before you save it
 
@@ -24703,6 +25011,7 @@ public sealed class MyRunStore : IRunStore
     public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken ct = default) { /* ... */ }
     public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken ct = default) { /* ... */ }
     public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken ct = default) { /* ... */ }
+    public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken ct = default) { /* ... */ }
     public ValueTask<RunStatistics> GetStatisticsAsync(RunStatisticsQuery query, CancellationToken ct = default) { /* ... */ }
     public IAsyncEnumerable<RunEvent> ReadEventsAsync(Guid runId, long fromSequence = 0, CancellationToken ct = default) { /* ... */ }
     public ValueTask RecordToolInvocationAsync(ToolInvocationRecord invocation, CancellationToken ct = default) { /* ... */ }
@@ -24720,7 +25029,7 @@ public sealed class MyRunStore : IRunStore
 }
 ```
 
-Twenty methods, and nine behavior axes the contract suite checks that a compiler
+Twenty-one methods, and nine behavior axes the contract suite checks that a compiler
 cannot:
 
 | Axis | Rule |
@@ -24927,6 +25236,18 @@ both contracts check them:
   again after a crash finds the run its item was processing.
 - **`RunQuery.ContinuedFromRunId` filters by the continued run**, within the query's
   tenant. Recovery walks a continuation chain forward with it.
+- **`RunQuery.Statuses` and `RunQuery.Labels` are lists the store honors whole.** A run matches `Statuses` when its
+  status is any one of them, and an empty list or `null` is no filter. Each `RunLabelFilter` is a key, with the values it
+  may have (`key IN (values)`; no values asks only for the key), and the filters are combined with AND. A key and a value
+  are compared as exact text: letter case counts, trailing spaces count, and a key with a quote, a dot or a dollar sign in
+  it is that text and not a path or a pattern. The limits (8 filters, 100 values, the label key and value lengths) are
+  checked when the query object is built, so the store never sees a list it cannot answer.
+- **`ListLatestByLabelAsync` has no default implementation, and the order of its steps is the contract.** Narrow the runs
+  by the query's filters (tenant, agent, kind, user, root runs, the listed values of the key), keep the run with the newest
+  `StartedAt` for each value of `LabelKey` (the larger `Id` wins a tie, compared as text: `Guid.ToString()` order, the first group of digits first; a database that orders its identifier type by its bytes, as SQL Server does, needs the text form in the `ORDER BY`), **then** apply `LatestStatuses` to the run you
+  kept, and order the result by that run's `StartedAt`, newest first, for `Skip` and `Take`. The only default that is
+  correct pages the whole history through `QueryRunsAsync` and groups it in memory, which is the cost the method exists to
+  remove, so a store that does not implement it does not compile.
 
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):
@@ -26435,6 +26756,7 @@ On SQL Server the names of definitions (agents, workflows, skills, schedules and
 every store, and a request that spells a name differently from the definition answers `404`. A query of your own that joins one of these
 columns to a column of another collation fails with "Cannot resolve the collation conflict"; write `COLLATE Latin1_General_BIN2` on your side.
 SQL Server ignores trailing spaces in any collation, so `Support` and `Support ` are one name there.
+Label keys and values are the exception: the run list and `ListLatestByLabelAsync` compare them as exact text on every store, so `Payments`, `payments` and `payments ` are three values.
 
 On SQL Server the list of runs (`GET /api/runs`, `IRunStore.QueryRunsAsync`) reads at `READ COMMITTED` and holds no
 snapshot. When a queued run starts, its row moves to the front of the list, and a list that is being read in that same

@@ -123,4 +123,83 @@ internal static class RunAttributionGate
 
         return key.Length == 0 ? (null, null) : (key, label[(separator + 1)..]);
     }
+
+    /// <summary>
+    /// Turns the <c>label</c> query parameters of a run list into label filters.
+    /// </summary>
+    /// <param name="labels">The raw values, one for each <c>label=</c> in the query string; <see langword="null"/> when there are none.</param>
+    /// <returns>
+    /// The filters, or <see langword="null"/> when no usable <c>label</c> was given; and the sentence a <c>400</c>
+    /// carries when a limit is broken, otherwise <see langword="null"/>.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// Each value is split like <see cref="ParseLabelFilter"/> does. Values of the same key are alternatives
+    /// (<c>label=team:payments&amp;label=team:billing</c> is <c>team IN (payments, billing)</c>), and different keys are
+    /// all required. A bare key among the values of one key matches any value of it: the alternatives are an OR, and
+    /// "carries the key" already contains every value.
+    /// </para>
+    /// <para>
+    /// A value is never split on a comma, so a value may hold one. An entry with no key (<c>label=</c> or
+    /// <c>label=:x</c>) names no label and is ignored, as it was for the single-value form.
+    /// </para>
+    /// </remarks>
+    public static (IReadOnlyList<RunLabelFilter>? Filters, string? Problem) ParseLabelFilters(IEnumerable<string>? labels)
+    {
+        if (labels is null)
+        {
+            return (null, null);
+        }
+
+        var order = new List<string>();
+        var wanted = new Dictionary<string, List<string>?>(StringComparer.Ordinal);
+
+        foreach (var raw in labels)
+        {
+            var (key, value) = ParseLabelFilter(raw);
+
+            if (key is null)
+            {
+                continue;
+            }
+
+            if (!wanted.TryGetValue(key, out var values))
+            {
+                order.Add(key);
+                wanted[key] = value is null ? null : [value];
+            }
+            else if (value is null)
+            {
+                // The key on its own contains every value of it.
+                wanted[key] = null;
+            }
+            else if (values is not null && !values.Contains(value, StringComparer.Ordinal))
+            {
+                values.Add(value);
+            }
+        }
+
+        if (order.Count == 0)
+        {
+            return (null, null);
+        }
+
+        var filters = new List<RunLabelFilter>(order.Count);
+
+        foreach (var key in order)
+        {
+            var values = wanted[key];
+
+            var problem = RunLabelFilter.CheckKey(key) ?? (values is null ? null : RunLabelFilter.CheckValues(values));
+
+            if (problem is not null)
+            {
+                return (null, problem);
+            }
+
+            filters.Add(new RunLabelFilter { Key = key, Values = values });
+        }
+
+        return RunLabelFilter.CheckList(filters) is { } listProblem ? (null, listProblem) : (filters, null);
+    }
 }

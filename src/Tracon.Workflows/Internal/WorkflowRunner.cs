@@ -1851,7 +1851,17 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
     /// Reads the labels of the run a resume or an answer continues, for a caller that named none.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A read that fails costs the run its inherited labels and nothing else: attribution never fails a run.
+    /// </para>
+    /// <para>
+    /// <strong>A cancelled read does not end the run here either.</strong> It is called with the root span open and the run's
+    /// row not yet open, and only the setup block of <see cref="RunGuardedAsync"/> stops the span. A cancellation that left
+    /// this method would skip it and leave a span that is never stopped. So a stop is answered with no labels, as a failure
+    /// is, and the next awaited call of the run sees the stop and takes the run to the setup block (the reads of the
+    /// definition and of the chain do the same). A store that honors the token never opens the row of a run that is stopped,
+    /// so the labels of such a run are recorded nowhere.
+    /// </para>
     /// </remarks>
     private async ValueTask<IReadOnlyDictionary<string, string>?> ReadSourceLabelsAsync(
         Guid sourceRunId,
@@ -1863,6 +1873,10 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
             var source = await _services.RunStore.GetRunAsync(sourceRunId, cancellationToken).ConfigureAwait(false);
 
             return WorkflowRunLabels.Inherit(caller: null, source?.Labels);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
         {
@@ -1880,24 +1894,23 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
     {
         try
         {
-            foreach (var open in SessionOpenStatuses)
-            {
-                var runs = await _services.RunStore
-                    .QueryRunsAsync(
-                        new RunQuery
-                        {
-                            TenantId = _services.TenantContext.TenantId,
-                            SessionId = execution.SessionId,
-                            Status = open,
-                            Take = 2,
-                        },
-                        CancellationToken.None)
-                    .ConfigureAwait(false);
+            // One query over the three open statuses: this run is at most one of the two rows read, so a second row is another
+            // open run of the session.
+            var runs = await _services.RunStore
+                .QueryRunsAsync(
+                    new RunQuery
+                    {
+                        TenantId = _services.TenantContext.TenantId,
+                        SessionId = execution.SessionId,
+                        Statuses = SessionOpenStatuses,
+                        Take = 2,
+                    },
+                    CancellationToken.None)
+                .ConfigureAwait(false);
 
-                if (runs.Any(run => run.Id != execution.RunId))
-                {
-                    return true;
-                }
+            if (runs.Any(run => run.Id != execution.RunId))
+            {
+                return true;
             }
 
             return false;

@@ -44,6 +44,10 @@ internal sealed class FaultyReadRunStore(IRunStore inner, Func<CancellationToken
         => inner.QueryRunsAsync(query, cancellationToken);
 
     /// <inheritdoc />
+    public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken cancellationToken = default)
+        => inner.ListLatestByLabelAsync(query, cancellationToken);
+
+    /// <inheritdoc />
     public ValueTask<RunStatistics> GetStatisticsAsync(RunStatisticsQuery query, CancellationToken cancellationToken = default)
         => inner.GetStatisticsAsync(query, cancellationToken);
 

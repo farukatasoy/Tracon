@@ -246,12 +246,18 @@ public sealed class UndefinedEnumParameterTests
         return route;
     }
 
-    /// <summary>Whether the schema is an enum, directly or through a reference or a nullable union.</summary>
+    /// <summary>Whether the schema is an enum, directly, through a reference or a nullable union, or as the items of an array.</summary>
     private static bool IsEnum(JsonElement schema, JsonElement components)
     {
         if (schema.TryGetProperty("enum", out _))
         {
             return true;
+        }
+
+        // A repeated query parameter (`status=Failed&status=Running`) is an array of the enum.
+        if (schema.TryGetProperty("items", out var items))
+        {
+            return IsEnum(items, components);
         }
 
         if (schema.TryGetProperty("$ref", out var reference))

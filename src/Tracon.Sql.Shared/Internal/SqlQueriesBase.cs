@@ -833,8 +833,34 @@ internal abstract class SqlQueriesBase
     /// <summary>Gets the query that reads a run.</summary>
     public string SelectRun { get; protected set; } = string.Empty;
 
-    /// <summary>Gets the query that reads the runs with a filter.</summary>
+    /// <summary>The marker inside <see cref="SelectRuns"/> where the status condition (<c>AND r.status IN (...)</c>) is written.</summary>
+    /// <remarks>
+    /// The marker is not valid SQL on purpose: a statement that reaches a server with the marker still in it fails
+    /// loudly instead of running without the filter.
+    /// </remarks>
+    public const string RunStatusFilterMarker = "{{run_status_filter}}";
+
+    /// <summary>The marker inside <see cref="SelectRuns"/> where the label conditions (one <c>AND (...)</c> per filter) are written.</summary>
+    public const string RunLabelFiltersMarker = "{{run_label_filters}}";
+
+    /// <summary>The marker inside <see cref="SelectLatestRunsByLabel"/> where the condition on the label key and values is written.</summary>
+    public const string LatestRunLabelFilterMarker = "{{latest_run_label_filter}}";
+
+    /// <summary>The marker inside <see cref="SelectLatestRunsByLabel"/> where the status condition on the newest run is written.</summary>
+    public const string LatestRunStatusFilterMarker = "{{latest_run_status_filter}}";
+
+    /// <summary>
+    /// Gets the query that reads the runs with a filter. The text carries <see cref="RunStatusFilterMarker"/> and
+    /// <see cref="RunLabelFiltersMarker"/>; the store replaces them before it sends the statement.
+    /// </summary>
     public string SelectRuns { get; protected set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the query that reads the newest run of every value of one label key. The text carries
+    /// <see cref="LatestRunLabelFilterMarker"/> and <see cref="LatestRunStatusFilterMarker"/>; the store replaces them
+    /// before it sends the statement.
+    /// </summary>
+    public string SelectLatestRunsByLabel { get; protected set; } = string.Empty;
 
     /// <summary>Gets the query that returns the run summary and the per-agent breakdown as two result sets.</summary>
     public string SelectRunStatistics { get; protected set; } = string.Empty;

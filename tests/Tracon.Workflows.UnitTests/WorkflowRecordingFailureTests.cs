@@ -79,6 +79,9 @@ public sealed class WorkflowRecordingFailureTests
         public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken cancellationToken = default)
             => ValueTask.FromResult<IReadOnlyList<RunRecord>>([]);
 
+        public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<IReadOnlyList<RunRecord>>([]);
+
         public ValueTask<RunStatistics> GetStatisticsAsync(RunStatisticsQuery query, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 

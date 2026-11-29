@@ -10,7 +10,7 @@ namespace Tracon.Testing.Contracts.Storage;
 /// class, because the test runner finds them by inheritance, so this page grows with every rule of the run store: read the
 /// source of the contract for what a scenario asks, and the protected virtual properties for the rules a store opts into.
 /// </remarks>
-public abstract class RunStoreContract : TenantIsolationContract<IRunStore>
+public abstract partial class RunStoreContract : TenantIsolationContract<IRunStore>
 {
     /// <inheritdoc />
     /// <remarks>
@@ -1410,7 +1410,7 @@ public abstract class RunStoreContract : TenantIsolationContract<IRunStore>
 
         await Store.StartRunAsync(TestData.Run(TraconId.NewId()));
 
-        var records = await Store.QueryRunsAsync(new RunQuery { LabelKey = "team", LabelValue = "payments" });
+        var records = await Store.QueryRunsAsync(new RunQuery { Labels = [new RunLabelFilter { Key = "team", Values = ["payments"] }] });
 
         records.Count.ShouldBe(1);
         records[0].Labels!["team"].ShouldBe("payments");
@@ -1434,7 +1434,7 @@ public abstract class RunStoreContract : TenantIsolationContract<IRunStore>
             Labels = new Dictionary<string, string>(StringComparer.Ordinal) { ["env"] = "prod" },
         });
 
-        var records = await Store.QueryRunsAsync(new RunQuery { LabelKey = "team" });
+        var records = await Store.QueryRunsAsync(new RunQuery { Labels = [new RunLabelFilter { Key = "team" }] });
 
         records.Count.ShouldBe(2);
     }
@@ -2724,7 +2724,7 @@ public abstract class RunStoreContract : TenantIsolationContract<IRunStore>
             CompletedAt = DateTimeOffset.UtcNow,
         });
 
-        var results = await Store.QueryRunsAsync(new RunQuery { Status = RunStatus.Completed });
+        var results = await Store.QueryRunsAsync(new RunQuery { Statuses = [RunStatus.Completed] });
 
         results.ShouldHaveSingleItem().Id.ShouldBe(completed);
     }
