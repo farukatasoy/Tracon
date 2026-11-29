@@ -66,6 +66,14 @@ public sealed class RunQueryValidationTests
     }
 
     [Fact]
+    public void A_list_with_a_null_filter_is_refused_before_a_store_reads_it()
+    {
+        var problem = Should.Throw<ArgumentException>(() => new RunQuery { Labels = [new RunLabelFilter { Key = "team" }, null!] });
+
+        problem.Message.ShouldContain("null");
+    }
+
+    [Fact]
     public void A_filter_keeps_the_values_it_was_given_when_the_callers_list_changes_later()
     {
         var values = new List<string> { "payments" };

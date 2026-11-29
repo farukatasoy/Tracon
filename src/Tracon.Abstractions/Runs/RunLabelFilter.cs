@@ -136,7 +136,13 @@ public sealed record RunLabelFilter
     /// <param name="filters">The filters.</param>
     /// <returns><see langword="null"/> when the list is acceptable, otherwise a message naming the limit that was broken.</returns>
     internal static string? CheckList(IReadOnlyList<RunLabelFilter> filters)
-        => filters.Count > RunLabels.MaxCount
-            ? $"The query lists {filters.Count} label filters; at most {RunLabels.MaxCount} are allowed."
-            : null;
+    {
+        if (filters.Count > RunLabels.MaxCount)
+        {
+            return $"The query lists {filters.Count} label filters; at most {RunLabels.MaxCount} are allowed.";
+        }
+
+        // A null entry would reach a store as a filter it cannot read, and fail there with a NullReferenceException.
+        return filters.Any(static filter => filter is null) ? "A label filter in the list is null." : null;
+    }
 }

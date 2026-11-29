@@ -77,6 +77,14 @@ internal static class EnumQueryParameter
 
             foreach (var (index, type, name, isArray) in checks)
             {
+                // `Enum.TryParse` reads `Failed,Completed` as the two members OR-ed together, which names a third member or
+                // none: the binder accepts it and the request is answered with the wrong set. Only a flags enum is written
+                // as a list.
+                if (!type.IsDefined(typeof(FlagsAttribute), inherit: false) && ContainsComma(httpContext, name))
+                {
+                    return ValueTask.FromResult<object?>(Problem(name, type, commaSeparated: true));
+                }
+
                 if (bindingFailed && NamesNoMember(httpContext, type, name, isArray))
                 {
                     return ValueTask.FromResult<object?>(Problem(name, type));
@@ -98,6 +106,28 @@ internal static class EnumQueryParameter
 
             return next(invocationContext);
         };
+    }
+
+    /// <summary>Says whether any text the caller sent for the parameter holds a comma.</summary>
+    /// <param name="httpContext">The current request.</param>
+    /// <param name="name">The parameter name.</param>
+    /// <returns><see langword="true"/> when a query value or the route value holds a comma.</returns>
+    private static bool ContainsComma(HttpContext httpContext, string name)
+    {
+        if (httpContext.Request.Query.TryGetValue(name, out var values))
+        {
+            foreach (var text in values)
+            {
+                if (text is not null && text.Contains(',', StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return httpContext.Request.RouteValues.TryGetValue(name, out var route)
+            && Convert.ToString(route, CultureInfo.InvariantCulture) is { } routeText
+            && routeText.Contains(',', StringComparison.Ordinal);
     }
 
     /// <summary>Says whether the caller sent a text for the parameter that names no member of its enum.</summary>
@@ -170,9 +200,10 @@ internal static class EnumQueryParameter
         return (bits & ~all) == 0;
     }
 
-    private static ProblemHttpResult Problem(string name, Type type)
+    private static ProblemHttpResult Problem(string name, Type type, bool commaSeparated = false)
         => TypedResults.Problem(
             title: JsonBindingProblemMiddleware.ParameterProblemTitle,
-            detail: $"'{name}' must be one of: {string.Join(", ", Enum.GetNames(type))}.",
+            detail: $"'{name}' must be one of: {string.Join(", ", Enum.GetNames(type))}."
+                + (commaSeparated ? $" Send one value for each '{name}' parameter; a comma does not separate values." : string.Empty),
             statusCode: StatusCodes.Status400BadRequest);
 }

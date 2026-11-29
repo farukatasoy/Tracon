@@ -41,6 +41,11 @@ public sealed class RunEndpointsListTests
     [InlineData("?status=Failed&status=completed", "completed")]
     [InlineData("?status=99", "99")]
     [InlineData("?status=Failed&status=99", "99")]
+    [InlineData("?status=Failed,Completed", "Failed,Completed")]
+    [InlineData("?status=failed,Completed", "failed,Completed")]
+    [InlineData("?status=Failed&status=Completed,Running", "Completed,Running")]
+    [InlineData("?status=Failed%2CCompleted", "Failed,Completed")]
+    [InlineData("?kind=Agent,Workflow", "Agent,Workflow")]
     public async Task A_status_that_is_not_a_status_is_a_bad_request_that_names_the_parameter_and_the_members(string query, string offender)
     {
         // Every one of the repeated values is checked, not only the first: a miscased or numeric value among valid ones
@@ -55,7 +60,26 @@ public sealed class RunEndpointsListTests
         var json = await TraconTestHost.ReadJsonAsync(response);
 
         json.GetProperty("title").GetString().ShouldBe("Invalid request parameter");
-        (json.GetProperty("detail").GetString() ?? string.Empty).ShouldContain("'status' must be one of");
+        var parameter = query.Contains("kind", StringComparison.Ordinal) ? "kind" : "status";
+
+        (json.GetProperty("detail").GetString() ?? string.Empty).ShouldContain($"'{parameter}' must be one of");
+    }
+
+    [Fact]
+    public async Task A_comma_is_never_a_separator_the_runs_of_a_listed_status_come_from_a_repeated_parameter()
+    {
+        // `Enum.TryParse` reads "Failed,Completed" as the two members OR-ed together, which is a third member (or none), so the
+        // binder accepts it and the list answers with the wrong set. The right way to ask for two statuses is two parameters.
+        await using var host = await StartAsync();
+
+        var failed = await StartRunAsync(host, RunStatus.Failed, minute: 1);
+        var completed = await StartRunAsync(host, RunStatus.Completed, minute: 2);
+        await StartRunAsync(host, RunStatus.Canceled, minute: 3);
+
+        using var commas = await host.Client.GetAsync(new Uri("/tracon/api/runs?status=Failed,Completed", UriKind.Relative));
+
+        commas.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await IdsAsync(host, "?status=Failed&status=Completed")).ShouldBe([completed, failed]);
     }
 
     [Fact]
