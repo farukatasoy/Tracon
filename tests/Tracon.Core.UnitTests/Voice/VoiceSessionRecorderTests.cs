@@ -132,6 +132,10 @@ public sealed class VoiceSessionRecorderTests
             // The bound only turns an observer that holds the others back into a failure instead of a hang.
             await blocking.Entered.WaitAsync(Bound, TestContext.Current.CancellationToken);
             await healthy.Entered.WaitAsync(Bound, TestContext.Current.CancellationToken);
+
+            // 🚨 Entered is set while the healthy call still runs on its pool thread: the clock moved before it returned
+            // and the recorder counted it as late too. Wait until it has returned.
+            await healthy.Returned.WaitAsync(Bound, TestContext.Current.CancellationToken);
             clock.Pending.ShouldContain(VoiceSessionRecorder.ObserverBudget);
 
             clock.Advance(VoiceSessionRecorder.ObserverBudget);
@@ -284,7 +288,11 @@ public sealed class VoiceSessionRecorderTests
     {
         private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool IgnoresToken { get; init; }
+
+        /// <summary>Completes when the call has returned, so a test advances the clock only after an observer is done.</summary>
+        public Task Returned => _returned.Task;
 
         public bool TokenWasCancelled { get; private set; }
 
@@ -297,6 +305,18 @@ public sealed class VoiceSessionRecorderTests
         public void Fail(Exception exception) => _released.TrySetException(exception);
 
         public async ValueTask OnEndedAsync(VoiceSessionEnded ended, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await OnEndedCoreAsync(ended, cancellationToken);
+            }
+            finally
+            {
+                _returned.TrySetResult();
+            }
+        }
+
+        private async ValueTask OnEndedCoreAsync(VoiceSessionEnded ended, CancellationToken cancellationToken)
         {
             Told.Enqueue(ended);
             _entered.TrySetResult();
