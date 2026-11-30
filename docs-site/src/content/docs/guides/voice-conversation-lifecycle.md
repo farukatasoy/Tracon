@@ -275,7 +275,7 @@ the end reason. What came before the close tells the client whether to come back
 | The host is stopping | none | `The server is shutting down.` | `ServerShutdown` |
 | The host's resolver failed or refused, or the run questions refused the `start` | `error` | `The conversation closed with an error.` | `Error` |
 | Any other failed `start` (no such agent, an unknown audio format, a second `start`) | `error` | `The conversation closed.` | `Client` |
-| A turn failed | `error`, then `done` | none: the conversation goes on | none |
+| A turn failed | `error`, then `done` | none: the conversation goes on | none; the record counts it in `FailedTurns` |
 
 The record is written **before** the client is told. For the two ends that send `ended`, the
 order is `done`, the record, `ended`, the close: a client that has read `ended` and then reads
@@ -332,7 +332,22 @@ builder.Services.AddSingleton<IVoiceSessionObserver>(provider => provider.GetReq
 ```
 
 The call carries a `VoiceSessionEnded`. Its `Record` is the closing record (end reason, turns,
-cost, and the tenant it belongs to) and `RecordSaved` says whether the store took it. A store
+cost, and the tenant it belongs to) and `RecordSaved` says whether the store took it.
+
+A failure on the way is in the record, not in the end reason. A turn that a provider, the model or
+the run fails (the opening greeting or prompt included) sends `error` and `done` and keeps the
+connection, so the user can speak again, and a conversation the failure cut short usually ends with
+`Client` when the user leaves. `Record.FailedTurns` counts those turns; a turn the run questions
+refused and a turn the client cut off are not failures. `Record.Turns` counts every turn the user
+spoke, the failed ones included. An evaluation that should not judge a spoiled conversation reads
+`FailedTurns` first:
+
+```csharp
+if (ended.Record.FailedTurns > 0)
+{
+    // A provider failed during the conversation: evaluate it as incomplete, or not at all.
+}
+``` A store
 that threw does not hide the end: the observer is called all the same, with `RecordSaved` set to
 `false`, and `Record` holds what the store would have kept. A conversation whose record could
 not even be built (a speech provider whose name throws) is the one case that is not announced.

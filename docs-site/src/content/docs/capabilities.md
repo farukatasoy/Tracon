@@ -211,7 +211,7 @@ experiment, and automatic rollback is off until you configure it.
 | API keys | HTTP API and stores | Hashed, revocable, expiring, tenant-bound, and narrowed by a closed scope enum |
 | Multi-tenancy | `UseTenancy()` | Single tenant by default; a verified key outranks a claim or header |
 | Session ownership | `Tracon:SessionOwnership` | A second boundary drawn under the tenant; off by default (`false`)<!-- claim:option TraconSessionOwnershipOptions.Enabled=false -->, and while off nothing changes. The owner comes from `IRunAttributionContext` and is never read from a request body. `RefuseUnownedSessions` extends it to the rows that predate it, while a session that does not exist yet is still opened by its first turn |
-| Quotas | Run admission at the HTTP endpoints; a host that runs agents in process asks `RunAdmission` | Enabled with an empty rule set, so no run is rejected until a rule exists; every run of a call tree adds its own tokens and cost when it ends, a background child after its root included; a crossed threshold can also be written into the triggering run's own event stream, off by default |
+| Quotas | Run admission at the HTTP endpoints; a host that runs agents in process asks `RunAdmission`; an agent run code starts below a tree asks the tree's token and cost limits itself | Enabled with an empty rule set, so no run is rejected until a rule exists; every run of a call tree adds its own tokens and cost when it ends, a background child after its root included; a platform operator manages a tenant's rules at `/api/tenants/{tenantId}/quotas`; a crossed threshold can also be written into the triggering run's own event stream, off by default |
 | Rate limiting | HTTP requests | Off by default; partition by tenant or globally; counted per instance, or for the whole deployment with `Tracon:RateLimit:Scope = Deployment` |
 | Approvals | Tool execution and queued resume | Expiring requests, explicit decisions, and revocable standing rules |
 | Audit trail | Administrative writes | Actor, action, entity, before/after data, secret masking, and a per-tenant hash chain that an HMAC key from `Tracon:Audit:ChainKeyId` signs; best-effort except for [eight fail-closed operations](/concepts/governance/#what-is-guaranteed-to-be-written) |
@@ -271,13 +271,13 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-183-operation HTTP reference.
+187-operation HTTP reference.
 
 ## Embedding points
 
 | Capability | What it gives you | Enable or bind it | Boundary |
 |---|---|---|---|
-| Tenant resolution | Resolves the current tenant from your own identity layer | `ITenantContext`, `IHostTenantScope`, `ITenantStore`, `ITenantDirectory` | `AmbientTenantScope` carries the tenant into background work outside an HTTP request; `IHostTenantScope` opens your own tenant scope around each queued job; with `TraconEndpointOptions.CrossTenantAccess` on (off by default) a platform operator reads another tenant and `ITenantDirectory` lists the tenants to pick from |
+| Tenant resolution | Resolves the current tenant from your own identity layer | `ITenantContext`, `IHostTenantScope`, `ITenantStore`, `ITenantDirectory` | `AmbientTenantScope` carries the tenant into background work outside an HTTP request; `IHostTenantScope` opens your own tenant scope around each queued job and each request a platform operator sends to another tenant; with `TraconEndpointOptions.CrossTenantAccess` on (off by default) a platform operator reads another tenant and `ITenantDirectory` lists the tenants to pick from |
 | Run attribution | Attributes a run to your own user and job labels | `IRunAttributionContext` | Unset by default; the columns stay `NULL` until you register one |
 | Tool authorization | Decides whether a caller may invoke a specific tool | `IToolAuthorizationHandler`; per tenant, a [tool policy](/concepts/tools/#per-tenant-tool-policy) in front of it | Allows every call by default; a thrown exception denies the call. A tenant with no policy passes the policy unless `Tracon:Tools:RequireTenantPolicy` is on |
 | Run and session authorization | Decides whether a caller may start a run, reach an existing run's resources, or read/list/delete/branch/speak into a session | `IRunAuthorizationHandler` | Allows every call by default; a thrown exception denies the call and is logged as an error. Called explicitly at every run-starting endpoint, at every message an A2A agent receives and every MCP tool call, and at every run-resource endpoint, not one shared filter |

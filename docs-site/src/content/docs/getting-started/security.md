@@ -253,6 +253,24 @@ Each request is judged in this order, and every refusal except the first is a `4
 5. The caller needs platform authority, the table above.
 6. In `ReadOnly`, the method must be `GET` or `HEAD`.
 
+The request runs in the target tenant twice over: Tracon opens `AmbientTenantScope`, and a registered
+`IHostTenantScope` (the one the job worker opens around a job) is called with the target too, in the
+endpoint and around a streamed answer, so your run gate, tools and run event sinks work in the tenant
+Tracon records the work in. Only then is your `ITenantContext` asked whether it answers the target, the
+order the job worker keeps, so a context that reads your framework's current tenant works; one that
+answers neither scope is refused, never run in the caller's own tenant. An application that binds its
+own `ITenantContext` and registers no `IHostTenantScope` can read another tenant but not change it: in
+`ReadWrite`, every request but `GET` and `HEAD` answers `403` (`Cross-tenant write unavailable`).
+`UseTenancy` keeps no scope besides the ambient one and is not affected. A `Begin` that throws answers
+`500`; the exception is logged and never returned.
+
+A tenant's **quota rules** are the platform's limit on that tenant, so they also have routes that name
+the tenant, like its providers and its tool policy: `GET`, `PUT` and `DELETE
+/api/tenants/{tenantId}/quotas` and `GET /api/tenants/{tenantId}/quotas/usage`. They answer as
+`/api/quotas` does, need platform authority for a tenant other than the caller's own, write the audit
+entry to that tenant's trail with the operator as the actor, and work in every mode, `Off` and
+`ReadOnly` included, because the tenant is in the route and not in the header.
+
 Only the management API honours the header. The OpenAI-compatible routes (`/v1/*`), AG-UI, A2A,
 MCP, the voice socket and the inbound triggers refuse a request that names another tenant with
 `403` rather than run it in the caller's own tenant. The audit trail records the operator who made

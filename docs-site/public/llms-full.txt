@@ -222,7 +222,7 @@ experiment, and automatic rollback is off until you configure it.
 | API keys | HTTP API and stores | Hashed, revocable, expiring, tenant-bound, and narrowed by a closed scope enum |
 | Multi-tenancy | `UseTenancy()` | Single tenant by default; a verified key outranks a claim or header |
 | Session ownership | `Tracon:SessionOwnership` | A second boundary drawn under the tenant; off by default (`false`)<!-- claim:option TraconSessionOwnershipOptions.Enabled=false -->, and while off nothing changes. The owner comes from `IRunAttributionContext` and is never read from a request body. `RefuseUnownedSessions` extends it to the rows that predate it, while a session that does not exist yet is still opened by its first turn |
-| Quotas | Run admission at the HTTP endpoints; a host that runs agents in process asks `RunAdmission` | Enabled with an empty rule set, so no run is rejected until a rule exists; every run of a call tree adds its own tokens and cost when it ends, a background child after its root included; a crossed threshold can also be written into the triggering run's own event stream, off by default |
+| Quotas | Run admission at the HTTP endpoints; a host that runs agents in process asks `RunAdmission`; an agent run code starts below a tree asks the tree's token and cost limits itself | Enabled with an empty rule set, so no run is rejected until a rule exists; every run of a call tree adds its own tokens and cost when it ends, a background child after its root included; a platform operator manages a tenant's rules at `/api/tenants/{tenantId}/quotas`; a crossed threshold can also be written into the triggering run's own event stream, off by default |
 | Rate limiting | HTTP requests | Off by default; partition by tenant or globally; counted per instance, or for the whole deployment with `Tracon:RateLimit:Scope = Deployment` |
 | Approvals | Tool execution and queued resume | Expiring requests, explicit decisions, and revocable standing rules |
 | Audit trail | Administrative writes | Actor, action, entity, before/after data, secret masking, and a per-tenant hash chain that an HMAC key from `Tracon:Audit:ChainKeyId` signs; best-effort except for [eight fail-closed operations](/concepts/governance/#what-is-guaranteed-to-be-written) |
@@ -282,13 +282,13 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-183-operation HTTP reference.
+187-operation HTTP reference.
 
 ## Embedding points
 
 | Capability | What it gives you | Enable or bind it | Boundary |
 |---|---|---|---|
-| Tenant resolution | Resolves the current tenant from your own identity layer | `ITenantContext`, `IHostTenantScope`, `ITenantStore`, `ITenantDirectory` | `AmbientTenantScope` carries the tenant into background work outside an HTTP request; `IHostTenantScope` opens your own tenant scope around each queued job; with `TraconEndpointOptions.CrossTenantAccess` on (off by default) a platform operator reads another tenant and `ITenantDirectory` lists the tenants to pick from |
+| Tenant resolution | Resolves the current tenant from your own identity layer | `ITenantContext`, `IHostTenantScope`, `ITenantStore`, `ITenantDirectory` | `AmbientTenantScope` carries the tenant into background work outside an HTTP request; `IHostTenantScope` opens your own tenant scope around each queued job and each request a platform operator sends to another tenant; with `TraconEndpointOptions.CrossTenantAccess` on (off by default) a platform operator reads another tenant and `ITenantDirectory` lists the tenants to pick from |
 | Run attribution | Attributes a run to your own user and job labels | `IRunAttributionContext` | Unset by default; the columns stay `NULL` until you register one |
 | Tool authorization | Decides whether a caller may invoke a specific tool | `IToolAuthorizationHandler`; per tenant, a [tool policy](/concepts/tools/#per-tenant-tool-policy) in front of it | Allows every call by default; a thrown exception denies the call. A tenant with no policy passes the policy unless `Tracon:Tools:RequireTenantPolicy` is on |
 | Run and session authorization | Decides whether a caller may start a run, reach an existing run's resources, or read/list/delete/branch/speak into a session | `IRunAuthorizationHandler` | Allows every call by default; a thrown exception denies the call and is logged as an error. Called explicitly at every run-starting endpoint, at every message an A2A agent receives and every MCP tool call, and at every run-resource endpoint, not one shared filter |
@@ -1478,6 +1478,14 @@ curl -X POST http://localhost:5081/tracon/api/evals/support/run
 curl http://localhost:5081/tracon/api/evals/support/runs
 ```
 
+An eval run's `Failed` is final. An attempt of the job that fails and will be retried (a store
+that dropped the connection, a judge that could not be reached) leaves the run `Running`, with the
+cases already reported; the next attempt runs only the cases left and closes it. The run is closed
+`Failed` only by the attempt the job ends on, and the job queue closes a run that is still open when
+it ends the job without the handler's own close (its attempts ran out before the handler was called,
+or a time limit cut the handler off). A client that polls `GET /api/evals/runs/{id}` can stop at
+`Completed`, `Failed` or `Cancelled`.
+
 The run's `inputTokens` and `outputTokens` add up what its cases' runs spent. A job that is
 picked up again after a worker stopped does not run the cases that were done, so it reads
 their tokens from the run each of them recorded; the total is the same as for a job that was
@@ -2123,10 +2131,9 @@ the header is refused with `403` on every surface other than the management API.
 order they are applied, are on [Securing the endpoints](/getting-started/security/#looking-at-another-tenant).
 
 The request runs inside `AmbientTenantScope` for the target tenant, so every store, quota and
-policy sees that tenant, and the scope is reopened while a streamed answer is written. The built-in
-tenant contexts read the ambient tenant first. **An application that binds its own
-`ITenantContext` must return `AmbientTenantScope.Current` when it is set**; a context that does not
-is detected and the request is refused, never run in the caller's own tenant.
+policy sees that tenant, and the scope is reopened while a streamed answer is written. A registered
+`IHostTenantScope` opens your own tenant scope for the target as well, and a tenant's quota rules have
+routes of their own; see [Looking at another tenant](/getting-started/security/#looking-at-another-tenant).
 
 Two endpoints serve the console's tenant switcher:
 
@@ -2525,9 +2532,10 @@ quota whether the tree may start one more thing:
 |---|---|
 | A workflow function node | The **cost** limit. A node spends no tokens, so a token limit does not stop it |
 | An agent step, or one agent's call to another | The **token** and **cost** limits. A child run adds no run to the counter, so the run limit does not stop it |
+| An agent run your code starts below a run of the tree (`TraconRunOptions.ParentRunId` inside a function node, a step run or a tool) | The **token** and **cost** limits, as an agent step. A refused run throws `TraconTenantQuotaExceededException` before it writes a row, so the node fails and the workflow ends `Failed` with `tenant_quota_exceeded` |
 
 The run limit stays at the door: it is the one limit that counts runs, and a tree that is already
-running is not a new run.
+running is not a new run. Code that queues a run asks it with `RunAdmission.CheckAsync` first.
 
 A refused node or step does not start. A workflow run ends `Failed` with error type
 `tenant_quota_exceeded` (`TraconTenantQuotaExceededException`, class `QuotaExceeded`, the same class a spent call-tree budget has, with a
@@ -7727,7 +7735,7 @@ pin the exact package version when reproducibility matters.
 |---|---|
 | **Definitions** | An agent as data: model, prompt, tools, skills, callable agents. Versioned, with rollback |
 | **Runs** | Default-on recording — status, timings, tokens, cost, tool calls, traces, and an ordered event stream |
-| **HTTP API** | 183 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
+| **HTTP API** | 187 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
 | **Console** | 31 screens embedded when you add `Tracon.UI` and call `UseUI()` |
 | **Workflows** | Multi-agent execution with checkpoints and human-in-the-loop |
 | **Evaluation** | Suites, cases, automatic judges, and A/B experiments between agent versions |
@@ -8676,6 +8684,24 @@ Each request is judged in this order, and every refusal except the first is a `4
 4. With `TraconTenancyOptions.AllowedTenants` set, the tenant must be on the list.
 5. The caller needs platform authority, the table above.
 6. In `ReadOnly`, the method must be `GET` or `HEAD`.
+
+The request runs in the target tenant twice over: Tracon opens `AmbientTenantScope`, and a registered
+`IHostTenantScope` (the one the job worker opens around a job) is called with the target too, in the
+endpoint and around a streamed answer, so your run gate, tools and run event sinks work in the tenant
+Tracon records the work in. Only then is your `ITenantContext` asked whether it answers the target, the
+order the job worker keeps, so a context that reads your framework's current tenant works; one that
+answers neither scope is refused, never run in the caller's own tenant. An application that binds its
+own `ITenantContext` and registers no `IHostTenantScope` can read another tenant but not change it: in
+`ReadWrite`, every request but `GET` and `HEAD` answers `403` (`Cross-tenant write unavailable`).
+`UseTenancy` keeps no scope besides the ambient one and is not affected. A `Begin` that throws answers
+`500`; the exception is logged and never returned.
+
+A tenant's **quota rules** are the platform's limit on that tenant, so they also have routes that name
+the tenant, like its providers and its tool policy: `GET`, `PUT` and `DELETE
+/api/tenants/{tenantId}/quotas` and `GET /api/tenants/{tenantId}/quotas/usage`. They answer as
+`/api/quotas` does, need platform authority for a tenant other than the caller's own, write the audit
+entry to that tenant's trail with the operator as the actor, and work in every mode, `Off` and
+`ReadOnly` included, because the tenant is in the route and not in the header.
 
 Only the management API honours the header. The OpenAI-compatible routes (`/v1/*`), AG-UI, A2A,
 MCP, the voice socket and the inbound triggers refuse a request that names another tenant with
@@ -14114,7 +14140,7 @@ repeat it:
 | `UnencryptedContentAtRest` | Prompts, responses and tool arguments are stored as clear text | `AddContentProtection(options => …)` with an active key, or `AddContentProtection()` with `Tracon:ContentProtection:Enabled` |
 | `UninspectedContent` | No prompt or response is inspected | `AddPatternContentGuard(...)` or `AddContentGuard<TGuard>()` |
 | `UnlimitedRequestRate` | One caller can take the whole model budget | `Tracon:RateLimit:Enabled` |
-| `UnboundedRetention` | Nothing is ever deleted | `Tracon:Retention:Enabled`, or a policy per target |
+| `UnboundedRetention` | Nothing is ever deleted | `Tracon:Retention:Enabled`, or an enabled tenant-wide (`"*"`) policy with an age or a row limit in `IRetentionPolicyStore` for every target whose configuration default carries an age. The store is read once while the host starts; a tenant's own policy does not count, and a store that cannot be read leaves the decision open |
 | `UnregisteredRolePolicies` | At least one of the `Tracon.Reader`, `Tracon.Operator` and `Tracon.Admin` policies is not registered, so the endpoints it guards get no role check | Define the three policies in `AddAuthorization(...)` with `TraconPolicies.Reader`, `Operator` and `Admin`, and set `TraconEndpointOptions.RequireRolePolicies` so a missing one stops `MapTracon` too |
 | `UncheckedToolCalls` | The built-in tool authorization handler allows every call for every caller | Register your own `IToolAuthorizationHandler`, or set `Tracon:Tools:RequireTenantPolicy` to `true` and save a [tool policy](/concepts/tools/#per-tenant-tool-policy) for each tenant, the default tenant included |
 | `UnrestrictedTenantEgress` | A tenant with no egress policy may call every provider | `Tracon:TenantProviders:RequireEgressPolicy`, then save a policy for each tenant |
@@ -22769,6 +22795,13 @@ Set `openai.strictJsonSchema` (or `azure-openai.strictJsonSchema`) to `true` in
 }
 ```
 
+To make strict mode the default of every definition a registration runs, set it once on the
+provider: `UseOpenAI(options => options.StrictJsonSchema = true)` (also
+`Tracon:Providers:OpenAI:StrictJsonSchema`, and `UseOpenAICompatible(...)` takes the same option),
+or `AzureOpenAIProviderOptions.StrictJsonSchema` for Azure. A definition that does not set the key
+then runs strict, and the validator describes its schema as strict; a definition that sets the key,
+`false` included, keeps its own value. A definition written later in the console cannot forget it.
+
 The request then carries `strict: true` on the response format. The provider enforces
 the schema above while the model writes, so a reply follows it on the first call.
 Strict mode does not change the rewrite: it enforces the schema in `responseSchemas`.
@@ -22821,7 +22854,7 @@ payload against your schema.
 | `IStructuredResponseValidator` | No-op by default (always valid); register your own to enforce a rule |
 | `Tracon:StructuredResponse:MaxRepairAttempts` | `0`; repair is off, an invalid response fails the run immediately |
 | Response stopped at the output limit | Fails the run as `output_truncated`; never repaired |
-| `openai.strictJsonSchema`, `azure-openai.strictJsonSchema` | `false`; no `strict` flag is sent |
+| `openai.strictJsonSchema`, `azure-openai.strictJsonSchema` | The provider's `StrictJsonSchema` option, `false` unless the host sets it; no `strict` flag is sent |
 | Schema sent by OpenAI and Azure OpenAI | Rewritten on every request, strict or not; `responseSchemas` in the validation report shows it |
 
 For a streamed run, assemble the complete response before parsing JSON. Individual
@@ -23104,6 +23137,38 @@ reach the real registration chain.
 the fake provider is registered. `ConfigureEndpoints` changes `MapTracon()`
 options. This order lets a test register its dependencies, then agents and tools,
 then endpoint behavior without replacing the host.
+
+## Test what a run does when the host stops
+
+`host.StopAsync()` stops the host the way a deployment stops a process: the hosted services stop
+and the job worker sees its stopping token. The stores stay readable until `DisposeAsync`. A queued
+workflow run the stop cuts off closes `Canceled`, with the error type `interrupted` and no
+cancellation request, which is the record a run event sink reads to tell a stopped host from a
+cancel somebody asked for:
+
+```csharp
+await using var host = await TraconTestHost.StartAsync(options => options.ConfigureTracon = tracon =>
+{
+    tracon.UseWorkflows();
+    tracon.AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("hold", _ => async (messages, _, ct) =>
+    {
+        await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        return messages;
+    });
+});
+
+// Save a workflow with the node, queue a run with `Prefer: respond-async`, wait until the node runs, then:
+await host.StopAsync();
+
+var run = await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId);
+// run.Status == RunStatus.Canceled
+// run.Error?.Type == TraconErrorTypes.Interrupted
+// run.CancelRequestedAt == null
+```
+
+Only the worker's own stop produces that record: a job handler called directly, with a
+`JobContext` a test builds itself, has none of the worker's stop signals. In a host of your own,
+start its hosted services, let the worker lease the job, and call `IHost.StopAsync`.
 
 ## Know what this test does not prove
 
@@ -23729,7 +23794,7 @@ the end reason. What came before the close tells the client whether to come back
 | The host is stopping | none | `The server is shutting down.` | `ServerShutdown` |
 | The host's resolver failed or refused, or the run questions refused the `start` | `error` | `The conversation closed with an error.` | `Error` |
 | Any other failed `start` (no such agent, an unknown audio format, a second `start`) | `error` | `The conversation closed.` | `Client` |
-| A turn failed | `error`, then `done` | none: the conversation goes on | none |
+| A turn failed | `error`, then `done` | none: the conversation goes on | none; the record counts it in `FailedTurns` |
 
 The record is written **before** the client is told. For the two ends that send `ended`, the
 order is `done`, the record, `ended`, the close: a client that has read `ended` and then reads
@@ -23786,7 +23851,22 @@ builder.Services.AddSingleton<IVoiceSessionObserver>(provider => provider.GetReq
 ```
 
 The call carries a `VoiceSessionEnded`. Its `Record` is the closing record (end reason, turns,
-cost, and the tenant it belongs to) and `RecordSaved` says whether the store took it. A store
+cost, and the tenant it belongs to) and `RecordSaved` says whether the store took it.
+
+A failure on the way is in the record, not in the end reason. A turn that a provider, the model or
+the run fails (the opening greeting or prompt included) sends `error` and `done` and keeps the
+connection, so the user can speak again, and a conversation the failure cut short usually ends with
+`Client` when the user leaves. `Record.FailedTurns` counts those turns; a turn the run questions
+refused and a turn the client cut off are not failures. `Record.Turns` counts every turn the user
+spoke, the failed ones included. An evaluation that should not judge a spoiled conversation reads
+`FailedTurns` first:
+
+```csharp
+if (ended.Record.FailedTurns > 0)
+{
+    // A provider failed during the conversation: evaluate it as incomplete, or not at all.
+}
+``` A store
 that threw does not hide the end: the observer is called all the same, with `RecordSaved` set to
 `false`, and `Record` holds what the store would have kept. A conversation whose record could
 not even be built (a speech provider whose name throws) is the one case that is not announced.
@@ -27059,7 +27139,7 @@ public void All_tool_contracts_are_covered()
 
 Source: https://tracon.dev/http-api/
 
-183 operations across 143 paths. This page is the shape they all share; the groups in
+187 operations across 146 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as
@@ -28269,7 +28349,7 @@ method exists to prevent.
 
 ## HTTP surface compatibility
 
-The generated HTTP reference contains 183 management and OpenAI-compatible
+The generated HTTP reference contains 187 management and OpenAI-compatible
 operations grouped under 23 domain tags.
 
 Being in the reference and being live in your process are different questions.
@@ -37912,8 +37992,11 @@ Quotas, retention policies, API keys, tenants, and tenant provider bindings and 
 policy (BYOK) have their own screens in the same area. The provider choices there are
 the model providers and the speech providers together, each by the provider name a
 policy uses; a name saved in a policy that no provider reports any more stays listed
-until you remove it. Skill script grants sit on the Skills screen, next to the content
-they allow.
+until you remove it. The tenant panel also edits the tenant's tool policy and its quota rules:
+the quota section reads and writes the rules of the tenant typed in the panel through
+`/api/tenants/{tenantId}/quotas`, as the operator's own tenant, so a platform operator sets another
+tenant's limit even while the console visits a tenant read-only. Skill script grants sit on the
+Skills screen, next to the content they allow.
 
 ### Triggers
 

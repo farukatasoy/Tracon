@@ -239,10 +239,9 @@ the header is refused with `403` on every surface other than the management API.
 order they are applied, are on [Securing the endpoints](/getting-started/security/#looking-at-another-tenant).
 
 The request runs inside `AmbientTenantScope` for the target tenant, so every store, quota and
-policy sees that tenant, and the scope is reopened while a streamed answer is written. The built-in
-tenant contexts read the ambient tenant first. **An application that binds its own
-`ITenantContext` must return `AmbientTenantScope.Current` when it is set**; a context that does not
-is detected and the request is refused, never run in the caller's own tenant.
+policy sees that tenant, and the scope is reopened while a streamed answer is written. A registered
+`IHostTenantScope` opens your own tenant scope for the target as well, and a tenant's quota rules have
+routes of their own; see [Looking at another tenant](/getting-started/security/#looking-at-another-tenant).
 
 Two endpoints serve the console's tenant switcher:
 
@@ -641,9 +640,10 @@ quota whether the tree may start one more thing:
 |---|---|
 | A workflow function node | The **cost** limit. A node spends no tokens, so a token limit does not stop it |
 | An agent step, or one agent's call to another | The **token** and **cost** limits. A child run adds no run to the counter, so the run limit does not stop it |
+| An agent run your code starts below a run of the tree (`TraconRunOptions.ParentRunId` inside a function node, a step run or a tool) | The **token** and **cost** limits, as an agent step. A refused run throws `TraconTenantQuotaExceededException` before it writes a row, so the node fails and the workflow ends `Failed` with `tenant_quota_exceeded` |
 
 The run limit stays at the door: it is the one limit that counts runs, and a tree that is already
-running is not a new run.
+running is not a new run. Code that queues a run asks it with `RunAdmission.CheckAsync` first.
 
 A refused node or step does not start. A workflow run ends `Failed` with error type
 `tenant_quota_exceeded` (`TraconTenantQuotaExceededException`, class `QuotaExceeded`, the same class a spent call-tree budget has, with a

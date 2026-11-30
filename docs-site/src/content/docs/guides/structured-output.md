@@ -348,6 +348,13 @@ Set `openai.strictJsonSchema` (or `azure-openai.strictJsonSchema`) to `true` in
 }
 ```
 
+To make strict mode the default of every definition a registration runs, set it once on the
+provider: `UseOpenAI(options => options.StrictJsonSchema = true)` (also
+`Tracon:Providers:OpenAI:StrictJsonSchema`, and `UseOpenAICompatible(...)` takes the same option),
+or `AzureOpenAIProviderOptions.StrictJsonSchema` for Azure. A definition that does not set the key
+then runs strict, and the validator describes its schema as strict; a definition that sets the key,
+`false` included, keeps its own value. A definition written later in the console cannot forget it.
+
 The request then carries `strict: true` on the response format. The provider enforces
 the schema above while the model writes, so a reply follows it on the first call.
 Strict mode does not change the rewrite: it enforces the schema in `responseSchemas`.
@@ -400,7 +407,7 @@ payload against your schema.
 | `IStructuredResponseValidator` | No-op by default (always valid); register your own to enforce a rule |
 | `Tracon:StructuredResponse:MaxRepairAttempts` | `0`; repair is off, an invalid response fails the run immediately |
 | Response stopped at the output limit | Fails the run as `output_truncated`; never repaired |
-| `openai.strictJsonSchema`, `azure-openai.strictJsonSchema` | `false`; no `strict` flag is sent |
+| `openai.strictJsonSchema`, `azure-openai.strictJsonSchema` | The provider's `StrictJsonSchema` option, `false` unless the host sets it; no `strict` flag is sent |
 | Schema sent by OpenAI and Azure OpenAI | Rewritten on every request, strict or not; `responseSchemas` in the validation report shows it |
 
 For a streamed run, assemble the complete response before parsing JSON. Individual

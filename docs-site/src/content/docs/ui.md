@@ -510,8 +510,11 @@ Quotas, retention policies, API keys, tenants, and tenant provider bindings and 
 policy (BYOK) have their own screens in the same area. The provider choices there are
 the model providers and the speech providers together, each by the provider name a
 policy uses; a name saved in a policy that no provider reports any more stays listed
-until you remove it. Skill script grants sit on the Skills screen, next to the content
-they allow.
+until you remove it. The tenant panel also edits the tenant's tool policy and its quota rules:
+the quota section reads and writes the rules of the tenant typed in the panel through
+`/api/tenants/{tenantId}/quotas`, as the operator's own tenant, so a platform operator sets another
+tenant's limit even while the console visits a tenant read-only. Skill script grants sit on the
+Skills screen, next to the content they allow.
 
 ### Triggers
 

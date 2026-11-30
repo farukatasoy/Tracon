@@ -225,6 +225,38 @@ the fake provider is registered. `ConfigureEndpoints` changes `MapTracon()`
 options. This order lets a test register its dependencies, then agents and tools,
 then endpoint behavior without replacing the host.
 
+## Test what a run does when the host stops
+
+`host.StopAsync()` stops the host the way a deployment stops a process: the hosted services stop
+and the job worker sees its stopping token. The stores stay readable until `DisposeAsync`. A queued
+workflow run the stop cuts off closes `Canceled`, with the error type `interrupted` and no
+cancellation request, which is the record a run event sink reads to tell a stopped host from a
+cancel somebody asked for:
+
+```csharp
+await using var host = await TraconTestHost.StartAsync(options => options.ConfigureTracon = tracon =>
+{
+    tracon.UseWorkflows();
+    tracon.AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("hold", _ => async (messages, _, ct) =>
+    {
+        await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        return messages;
+    });
+});
+
+// Save a workflow with the node, queue a run with `Prefer: respond-async`, wait until the node runs, then:
+await host.StopAsync();
+
+var run = await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId);
+// run.Status == RunStatus.Canceled
+// run.Error?.Type == TraconErrorTypes.Interrupted
+// run.CancelRequestedAt == null
+```
+
+Only the worker's own stop produces that record: a job handler called directly, with a
+`JobContext` a test builds itself, has none of the worker's stop signals. In a host of your own,
+start its hosted services, let the worker lease the job, and call `IHost.StopAsync`.
+
 ## Know what this test does not prove
 
 The host proves Tracon integration with your definitions and code tools. It does
