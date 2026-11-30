@@ -236,6 +236,82 @@ public sealed class WorkflowRunQueueRespondTests
         (await RecordsAsync(host, waiting.RunId)).ShouldHaveSingleItem().ResponseRunId.ShouldBe(chosen);
     }
 
+    [Fact]
+    public async Task Two_identical_answers_at_once_under_one_chosen_run_id_to_a_branching_request_share_the_run()
+    {
+        var harness = new WorkflowResponseHarness();
+        var meeting = CallGate.MeetingOf(2);
+        var closures = new ConcurrentQueue<RunCompletion>();
+        await using var host = await harness.StartAsync(configureTracon: builder => AnswersMeetAtTheClaim(builder, meeting, closures));
+        var (waiting, requestId) = await RunToAwaitAsync(host, BranchFlow);
+
+        var chosen = Guid.NewGuid();
+        var request = new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = true, NewRunId = chosen };
+        var answers = await Task.WhenAll(Attempt(host, request), Attempt(host, request));
+
+        meeting.Arrived.ShouldBeGreaterThanOrEqualTo(2, "both answers were past the claim read before either wrote its record");
+        answers.ShouldAllBe(static answer => answer.Queued != null, "an identical answer is never refused");
+        answers.Select(static answer => answer.Queued!.RunId).Distinct().ShouldHaveSingleItem().ShouldBe(chosen);
+
+        var finished = await WaitForStatusAsync(host, chosen, RunStatus.Completed);
+
+        finished.Error.ShouldBeNull("the answer that met the other's record did not close the run they share");
+        closures.Where(closure => closure.RunId == chosen).ShouldAllBe(static closure => closure.Status == RunStatus.Completed);
+        (await RecordsAsync(host, waiting.RunId)).ShouldHaveSingleItem();
+        (await JobsOfAsync(host)).Count(static job => job.Payload.TryGetProperty("operation", out var operation) && string.Equals(operation.GetString(), "respond", StringComparison.Ordinal))
+            .ShouldBe(1, "one job for the run the two answers share");
+    }
+
+    [Fact]
+    public async Task Two_different_answers_at_once_under_one_chosen_run_id_to_a_branching_request_refuse_one_and_leave_the_winners_run_alone()
+    {
+        var harness = new WorkflowResponseHarness();
+        var meeting = CallGate.MeetingOf(2);
+        var closures = new ConcurrentQueue<RunCompletion>();
+        await using var host = await harness.StartAsync(configureTracon: builder => AnswersMeetAtTheClaim(builder, meeting, closures));
+        var (waiting, requestId) = await RunToAwaitAsync(host, BranchFlow);
+
+        var chosen = Guid.NewGuid();
+        var answers = await Task.WhenAll(
+            Attempt(host, new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = true, NewRunId = chosen }),
+            Attempt(host, new WorkflowEnqueueRespondRequest { RunId = waiting.RunId, RequestId = requestId, Approved = false, NewRunId = chosen }));
+
+        answers.Count(static answer => answer.Queued is not null).ShouldBe(1, "one answer owns the id");
+        answers.Single(static answer => answer.Refusal is not null).Refusal!.Title.ShouldBe("Run identifier in use");
+
+        var finished = await WaitForStatusAsync(host, chosen, RunStatus.Completed);
+
+        finished.Error.ShouldBeNull("the refused answer did not close the run the winner started");
+        closures.Where(closure => closure.RunId == chosen).ShouldAllBe(static closure => closure.Status == RunStatus.Completed, "the refused answer closed nothing");
+        (await RecordsAsync(host, waiting.RunId)).ShouldHaveSingleItem().ResponseRunId.ShouldBe(chosen);
+    }
+
+    [Fact]
+    public async Task Answers_to_two_waiting_runs_at_once_under_one_chosen_run_id_refuse_one_and_close_nothing()
+    {
+        var harness = new WorkflowResponseHarness();
+        var meeting = CallGate.MeetingOf(2);
+        var closures = new ConcurrentQueue<RunCompletion>();
+        await using var host = await harness.StartAsync(configureTracon: builder => AnswersMeetAtTheClaim(builder, meeting, closures));
+        var (first, firstRequest) = await RunToAwaitAsync(host, BranchFlow);
+        var (second, secondRequest) = await RunToAwaitAsync(host, BranchFlow);
+
+        var shared = Guid.NewGuid();
+        var answers = await Task.WhenAll(
+            Attempt(host, new WorkflowEnqueueRespondRequest { RunId = first.RunId, RequestId = firstRequest, Approved = true, NewRunId = shared }),
+            Attempt(host, new WorkflowEnqueueRespondRequest { RunId = second.RunId, RequestId = secondRequest, Approved = true, NewRunId = shared }));
+
+        meeting.Arrived.ShouldBeGreaterThanOrEqualTo(2);
+        answers.Count(static answer => answer.Queued is not null).ShouldBe(1, "one answer owns the id");
+        answers.Single(static answer => answer.Refusal is not null).Refusal!.Reason.ShouldBe(WorkflowQueueRefusal.Conflict);
+
+        var finished = await WaitForStatusAsync(host, shared, RunStatus.Completed);
+
+        finished.Error.ShouldBeNull("the answer to the other run did not close the winner's run");
+        closures.Where(closure => closure.RunId == shared).ShouldAllBe(static closure => closure.Status == RunStatus.Completed, "the refused answer closed nothing");
+        ((await RecordsAsync(host, first.RunId)).Count + (await RecordsAsync(host, second.RunId)).Count).ShouldBe(1);
+    }
+
     /// <summary>
     /// A chosen run id that a run of another tenant holds is refused as a conflict that does not name that tenant, and the
     /// other tenant's run is left as it was. Nothing is written for the refused tenant but the audit entry, which is written

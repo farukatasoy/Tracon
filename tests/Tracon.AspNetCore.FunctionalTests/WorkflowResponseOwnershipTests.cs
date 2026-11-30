@@ -745,6 +745,73 @@ public sealed class WorkflowResponseOwnershipTests
     }
 
     [Theory]
+    [InlineData(SingleFlow)]
+    [InlineData(BranchFlow)]
+    public async Task A_queued_answer_left_without_its_job_is_finished_by_the_same_answer_under_its_chosen_run_id(string flow)
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await harness.StartAsync(runWorker: false, configureTracon: static builder => StopBeforeTheJob(builder.Services));
+        var (sourceId, requestId) = await RunToAwaitAsync(host, flow);
+        var chosen = Guid.NewGuid();
+
+        await LeaveWithoutJobAsync(host, sourceId, requestId, chosen);
+
+        // A different answer, or an answer to another request, under that id is not this answer's: refused, and no job.
+        var different = await Should.ThrowAsync<TraconWorkflowQueueException>(
+            () => AnswerFromHostAsync(host, new WorkflowEnqueueRespondRequest { RunId = sourceId, RequestId = requestId, Approved = false, NewRunId = chosen }));
+
+        different.Reason.ShouldBe(WorkflowQueueRefusal.Conflict);
+        (await QueuedWorkflowHarness.JobsAsync(host)).ShouldBeEmpty("a refused answer writes no job");
+
+        // The same answer under the same id writes the job the first one left out, and follows the run.
+        var repeat = await AnswerFromHostAsync(host, new WorkflowEnqueueRespondRequest { RunId = sourceId, RequestId = requestId, Approved = true, NewRunId = chosen });
+
+        repeat.RunId.ShouldBe(chosen);
+        (await QueuedWorkflowHarness.JobsAsync(host)).ShouldHaveSingleItem().Id.ShouldBe(chosen);
+        (await QueuedWorkflowHarness.FinishWithWorkerAsync(host, chosen)).Status.ShouldBe(JobStatus.Completed);
+        (await host.WaitForTerminalRunAsync(chosen)).Status.ShouldBe(RunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task A_row_an_answer_left_is_not_adopted_by_a_run_under_its_id()
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await harness.StartAsync(runWorker: false, configureTracon: static builder => StopBeforeTheJob(builder.Services));
+        var (sourceId, requestId) = await RunToAwaitAsync(host, SingleFlow);
+        var chosen = Guid.NewGuid();
+        var source = (await WorkflowQueueKit.RunAsync(host, sourceId)).ShouldNotBeNull();
+
+        await LeaveWithoutJobAsync(host, sourceId, requestId, chosen);
+
+        // The same workflow and session as the answer's row: only the record tells the row is an answer's.
+        var refused = await Should.ThrowAsync<TraconWorkflowQueueException>(
+            () => WorkflowQueueKit.EnqueueRunAsync(host, new WorkflowEnqueueRunRequest { WorkflowName = SingleFlow, Message = "again", SessionId = source.SessionId, RunId = chosen }));
+
+        refused.Reason.ShouldBe(WorkflowQueueRefusal.Conflict);
+        (await QueuedWorkflowHarness.JobsAsync(host)).ShouldBeEmpty();
+    }
+
+    private static Task<WorkflowQueuedRun> AnswerFromHostAsync(TraconTestHost host, WorkflowEnqueueRespondRequest request)
+        => WorkflowQueueKit.WithQueueAsync(host, async queue => await queue.EnqueueRespondAsync(request));
+
+    /// <summary>Queues an answer under <paramref name="chosen"/> that leaves its row and record and no job.</summary>
+    private static async Task LeaveWithoutJobAsync(TraconTestHost host, Guid sourceId, string requestId, Guid chosen)
+    {
+        try
+        {
+            await AnswerFromHostAsync(host, new WorkflowEnqueueRespondRequest { RunId = sourceId, RequestId = requestId, Approved = true, NewRunId = chosen });
+        }
+        catch (Exception exception) when (exception is not ShouldAssertException)
+        {
+            // The process "stopped" between the record and the job.
+        }
+
+        (await WorkflowQueueKit.RunAsync(host, chosen)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Queued);
+        (await RecordsAsync(host, sourceId)).ShouldHaveSingleItem().ResponseRunId.ShouldBe(chosen);
+        (await QueuedWorkflowHarness.JobsAsync(host)).ShouldBeEmpty();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Two_repeats_that_both_find_the_job_missing_write_it_once(bool sqlite)

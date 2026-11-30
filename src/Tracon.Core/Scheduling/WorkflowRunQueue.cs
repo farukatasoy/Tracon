@@ -49,6 +49,13 @@ internal sealed class WorkflowRunQueue(
     // The category operators filter this log by; it kept its name when the code moved out of the endpoints.
     private readonly ILogger _logger = loggers.CreateLogger("Tracon.WorkflowEndpoints");
 
+    /// <summary>
+    /// Whether a record of an answer names the row <paramref name="runId"/>: such a row is that answer's, and a run or a
+    /// resume under the same id would run its job for work nobody asked of it.
+    /// </summary>
+    private async ValueTask<bool> IsAnAnswersRowAsync(Guid runId)
+        => await gate.ReadRecordAsync(runId, CancellationToken.None).ConfigureAwait(false) is not null;
+
     /// <summary>The refusal of a host that has not registered the workflow engine.</summary>
     /// <returns>The exception to throw.</returns>
     internal static TraconWorkflowQueueException EngineNotRegistered()
@@ -128,7 +135,8 @@ internal sealed class WorkflowRunQueue(
         // key, and a different call under it would run work that was not asked for.
         if (orphan is not null &&
             (!string.Equals(orphan.WorkflowName, request.WorkflowName, StringComparison.Ordinal) ||
-             (request.SessionId is { Length: > 0 } named && !string.Equals(orphan.SessionId, named, StringComparison.Ordinal))))
+             (request.SessionId is { Length: > 0 } named && !string.Equals(orphan.SessionId, named, StringComparison.Ordinal)) ||
+             await IsAnAnswersRowAsync(orphan.Id).ConfigureAwait(false)))
         {
             throw WorkflowRunJobWriter.RunIdInUse(orphan.Id);
         }
@@ -227,7 +235,8 @@ internal sealed class WorkflowRunQueue(
         // The same rule as a run: a queued row nobody started is this resume's only when it is the source's workflow and session.
         if (orphan is not null &&
             (!string.Equals(orphan.WorkflowName, source.WorkflowName, StringComparison.Ordinal) ||
-             !string.Equals(orphan.SessionId, source.SessionId, StringComparison.Ordinal)))
+             !string.Equals(orphan.SessionId, source.SessionId, StringComparison.Ordinal) ||
+             await IsAnAnswersRowAsync(orphan.Id).ConfigureAwait(false)))
         {
             throw WorkflowRunJobWriter.RunIdInUse(orphan.Id);
         }
@@ -302,9 +311,14 @@ internal sealed class WorkflowRunQueue(
                 return queued;
             }
 
-            // A row with this id and no job: an answer is recorded before its job, so the answer's own repeat (in a
-            // single-answer workflow) writes the job. A different answer under the same id would join work that is not its own.
-            if (orphan is not null)
+            // A row with this id and no job: an answer is recorded before its job, so the process stopped between them. The
+            // record that names the id says whose row it is. A repeat to the same request of the same run goes on to the
+            // gate, which follows the record and writes the missing job when it is the same answer, and refuses it when it is
+            // not. A row no record names is a run's or a resume's, and a record of another request owns its own row.
+            if (orphan is not null &&
+                (await gate.ReadRecordAsync(chosen, cancellationToken).ConfigureAwait(false) is not { } record ||
+                 record.SourceRunId != request.RunId ||
+                 !string.Equals(record.RequestId, request.RequestId, StringComparison.Ordinal)))
             {
                 throw WorkflowRunJobWriter.RunIdInUse(chosen);
             }

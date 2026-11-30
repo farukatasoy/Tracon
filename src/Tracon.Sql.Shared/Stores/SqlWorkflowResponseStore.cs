@@ -77,6 +77,14 @@ internal sealed class SqlWorkflowResponseStore : IWorkflowResponseStore
                     return new WorkflowResponseClaim { Claimed = false, Existing = existing };
                 }
 
+                // The key that was violated is the record's own id, not the claim: another record already holds this
+                // response run id. No claim will ever be read for it, so asking again only repeats the same refusal; the
+                // store's own failure goes to the caller, as for a record that claims nothing.
+                if (await GetAsync(record.TenantId, record.ResponseRunId, cancellationToken).ConfigureAwait(false) is not null)
+                {
+                    throw;
+                }
+
                 if (attempt == ClaimAttempts)
                 {
                     throw new TraconException(
@@ -171,14 +179,17 @@ internal sealed class SqlWorkflowResponseStore : IWorkflowResponseStore
     }
 
     /// <inheritdoc />
-    public async ValueTask<WorkflowResponseRecord?> GetAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+    public ValueTask<WorkflowResponseRecord?> GetAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+        => GetAsync(_tenantContext.TenantId, responseRunId, cancellationToken);
+
+    private async ValueTask<WorkflowResponseRecord?> GetAsync(string tenantId, Guid responseRunId, CancellationToken cancellationToken)
     {
         return await _context.ExecuteStatementAsync(
             _sql.SelectWorkflowResponse,
             command =>
             {
                 DbHelpers.Add(command, "response_run_id", responseRunId);
-                DbHelpers.AddTenant(command, _tenantContext.TenantId);
+                DbHelpers.AddTenant(command, tenantId);
             },
             (command, token) => DbHelpers.ReadSingleAsync(command, Read, token),
             cancellationToken).ConfigureAwait(false);

@@ -58,7 +58,10 @@ public interface IWorkflowResponseStore
     /// </returns>
     /// <remarks>
     /// Two concurrent writes with the same claim are decided by the store, atomically: exactly
-    /// one of them is written. A record without a claim scope is always written.
+    /// one of them is written. A record without a claim scope is always written, unless its
+    /// <see cref="WorkflowResponseRecord.ResponseRunId"/> is taken: that id is the record's key, and a
+    /// second record under it, with a claim or without one, is refused with an exception and the first
+    /// record is left as it was. The gate reads the record that names an id to tell whose run it is.
     /// </remarks>
     ValueTask<WorkflowResponseClaim> AddAsync(WorkflowResponseRecord record, CancellationToken cancellationToken = default);
 

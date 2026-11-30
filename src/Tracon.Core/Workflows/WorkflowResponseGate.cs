@@ -243,6 +243,9 @@ internal sealed class WorkflowResponseGate(
                     "answer, and this workflow takes one answer per request.",
                     title: "Request already answered");
 
+            case Outcome.IdInUse:
+                throw WorkflowRunJobWriter.RunIdInUse(decision.RunId);
+
             case Outcome.Gone:
                 throw new TraconWorkflowQueueException(
                     WorkflowQueueRefusal.Conflict,
@@ -522,14 +525,30 @@ internal sealed class WorkflowResponseGate(
 
         if (mode == WorkflowResponseMode.Branch)
         {
+            // A run id the caller chose may already be named by a record: a repeat of this answer, or another answer under
+            // the same id. The record owns the id. Read first, so a repeat writes no audit entry and opens nothing; a made id
+            // is new, and has no record to read.
+            if (answer.NewRunIdChosen && await ReadRecordAsync(answer.NewRunId, cancellationToken).ConfigureAwait(false) is { } held)
+            {
+                return await FollowOrRefuseAsync(held, answer, cancellationToken).ConfigureAwait(false);
+            }
+
             // Every answer opens its own run. The record claims nothing.
             await AuditAsync(answer, answer.NewRunId, redrive: false, actor, cancellationToken).ConfigureAwait(false);
             await OpenRunAsync(answer, answer.NewRunId, answer.NewRunIdChosen).ConfigureAwait(false);
-            await RecordOrCloseAsync(
+
+            var (_, collided) = await TryRecordAsync(
                     answer,
                     answer.NewRunId,
                     () => _responses.AddAsync(Record(answer, answer.NewRunId, claimScope: null, actor, Now()), CancellationToken.None).AsTask())
                 .ConfigureAwait(false);
+
+            // Two answers under one chosen id met: the one whose record was written owns the run, and this one follows it
+            // when it is the same answer or is refused when it is not. Neither closes the row they share.
+            if (collided is not null)
+            {
+                return await FollowOrRefuseAsync(collided, answer, CancellationToken.None).ConfigureAwait(false);
+            }
 
             await MarkAnsweredAsync(answer, answer.NewRunId).ConfigureAwait(false);
 
@@ -547,13 +566,25 @@ internal sealed class WorkflowResponseGate(
                 await AuditAsync(answer, answer.NewRunId, redrive: false, actor, cancellationToken).ConfigureAwait(false);
                 await OpenRunAsync(answer, answer.NewRunId, answer.NewRunIdChosen).ConfigureAwait(false);
 
-                var claim = await RecordOrCloseAsync(
+                var (claim, collided) = await TryRecordAsync(
                         answer,
                         answer.NewRunId,
                         () => _responses.AddAsync(Record(answer, answer.NewRunId, scope, actor, Now()), CancellationToken.None).AsTask())
                     .ConfigureAwait(false);
 
-                if (claim.Claimed)
+                if (collided is not null)
+                {
+                    // The chosen id is named by another record. The same request's claim is the race this loop already
+                    // handles; any other record (another request, another run) owns the id, and its run is not closed.
+                    if (!IsSameRequest(collided, answer))
+                    {
+                        return new Decision(Outcome.IdInUse, answer.NewRunId, Guid.Empty, Redrive: false, MissingJob: false);
+                    }
+
+                    claim = new WorkflowResponseClaim { Claimed = false, Existing = collided };
+                }
+
+                if (claim!.Claimed)
                 {
                     await MarkAnsweredAsync(answer, answer.NewRunId).ConfigureAwait(false);
 
@@ -824,26 +855,59 @@ internal sealed class WorkflowResponseGate(
     /// </summary>
     private async ValueTask<T> RecordOrCloseAsync<T>(Answer answer, Guid runId, Func<Task<T>> write)
     {
+        var (written, collided) = await TryRecordAsync(answer, runId, write).ConfigureAwait(false);
+
+        if (collided is not null)
+        {
+            throw new TraconException(
+                $"The answer to request '{answer.RequestId}' of run '{answer.Source.Id}' was not applied because run '{runId}' is named by another answer.");
+        }
+
+        return written!;
+    }
+
+    /// <summary>
+    /// Writes the record of an answer whose run is already open. When the write fails and a record already names the run,
+    /// that record is returned and the run is left to it; when none does, the run is closed as
+    /// <see cref="RunStatus.Failed"/> and the failure goes through.
+    /// </summary>
+    /// <remarks>
+    /// A store refuses a second record under one response run id (the record's key). The decision reads the record, not the
+    /// type of the store's exception, so every store, a consumer's included, is judged the same way.
+    /// </remarks>
+    private async ValueTask<(T? Written, WorkflowResponseRecord? Collided)> TryRecordAsync<T>(Answer answer, Guid runId, Func<Task<T>> write)
+    {
         try
         {
-            return await write().ConfigureAwait(false);
+            return (await write().ConfigureAwait(false), null);
         }
         catch (Exception exception)
         {
             // A record that already names the run is another answer's, written under the same chosen id: that run is not
             // this answer's to close.
-            if (!await IsNamedByARecordAsync(answer, runId).ConfigureAwait(false))
+            if (await ReadRecordAsync(runId, CancellationToken.None).ConfigureAwait(false) is { } named)
             {
-                await CloseAsync(
-                    answer,
-                    runId,
-                    RunStatus.Failed,
-                    new RunError
-                    {
-                        Type = NotRecordedErrorType,
-                        Message = $"The answer to request '{answer.RequestId}' could not be recorded, so this run never started.",
-                    }).ConfigureAwait(false);
+                if (_logger.IsEnabled(LogLevel.Information))
+                {
+                    _logger.LogInformation(
+                        exception,
+                        "The record of the answer to request {RequestId} met another record under run {RunId}; the run is that answer's.",
+                        answer.RequestId,
+                        runId);
+                }
+
+                return (default, named);
             }
+
+            await CloseAsync(
+                answer,
+                runId,
+                RunStatus.Failed,
+                new RunError
+                {
+                    Type = NotRecordedErrorType,
+                    Message = $"The answer to request '{answer.RequestId}' could not be recorded, so this run never started.",
+                }).ConfigureAwait(false);
 
             throw new TraconException(
                 $"The answer to request '{answer.RequestId}' of run '{answer.Source.Id}' was not applied because it could not be recorded.",
@@ -910,34 +974,63 @@ internal sealed class WorkflowResponseGate(
             }).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Whether an answer's record already names the run: the row is that answer's, and the one asking did not open it alone.
-    /// </summary>
+    /// <summary>Whether a record already names the run: the row is that answer's, and the one asking did not open it alone.</summary>
     /// <param name="answer">The answer that is about to close the run.</param>
     /// <param name="runId">The run.</param>
     /// <returns>
-    /// <see langword="true"/> when a record of the waiting run names <paramref name="runId"/>. <see langword="false"/> when none
-    /// does, or when the records cannot be read: the close is best-effort and went ahead before this check existed.
+    /// <see langword="true"/> when a record names <paramref name="runId"/>, whichever run and request it answers.
+    /// <see langword="false"/> when none does, or when it cannot be read: the close is best-effort and went ahead before this
+    /// check existed.
     /// </returns>
     private async ValueTask<bool> IsNamedByARecordAsync(Answer answer, Guid runId)
+        => await ReadRecordAsync(runId, CancellationToken.None).ConfigureAwait(false) is not null;
+
+    /// <summary>Reads the record that names <paramref name="runId"/>, in the caller's tenant.</summary>
+    /// <returns>The record; <see langword="null"/> when none names it or the read failed (logged).</returns>
+    /// <remarks>
+    /// The record is the owner of the id: it is read by the id, not from the list of one waiting run's records, so the record
+    /// of an answer to another run under the same chosen id is found too.
+    /// </remarks>
+    internal async ValueTask<WorkflowResponseRecord?> ReadRecordAsync(Guid runId, CancellationToken cancellationToken)
     {
         try
         {
-            var records = await _responses.ListBySourceRunAsync(answer.Source.Id, CancellationToken.None).ConfigureAwait(false);
-
-            return records.Any(record => record.ResponseRunId == runId);
+            return await _responses.GetAsync(runId, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
         {
             _logger.LogWarning(
                 exception,
-                "The records of run {SourceRunId} could not be read to tell whether run {RunId} belongs to another answer; it is closed as it would have been.",
-                answer.Source.Id,
+                "The record that names run {RunId} could not be read; the answer is decided as if there were none.",
                 runId);
 
-            return false;
+            return null;
         }
     }
+
+    /// <summary>
+    /// Decides an answer whose chosen run id a record already names: the same answer follows that record's run, any other
+    /// answer is refused, and nothing is closed.
+    /// </summary>
+    private async ValueTask<Decision> FollowOrRefuseAsync(WorkflowResponseRecord existing, Answer answer, CancellationToken cancellationToken)
+    {
+        if (!IsSameRequest(existing, answer) || !string.Equals(existing.AnswerHash, answer.AnswerHash, StringComparison.Ordinal))
+        {
+            return new Decision(Outcome.IdInUse, answer.NewRunId, Guid.Empty, Redrive: false, MissingJob: false);
+        }
+
+        var state = await ReadStateAsync(existing, answer.TenantId, cancellationToken).ConfigureAwait(false);
+
+        // No re-drive here: a repeat that finds the job already written returns it whatever its state, and this is the same
+        // repeat, met earlier.
+        return state.Gone
+            ? new Decision(Outcome.Gone, existing.ResponseRunId, Guid.Empty, Redrive: false, MissingJob: false)
+            : new Decision(Outcome.Follow, existing.ResponseRunId, state.InFlight, Redrive: false, state.MissingJob);
+    }
+
+    /// <summary>Whether <paramref name="record"/> answers the same request of the same waiting run as <paramref name="answer"/>.</summary>
+    private static bool IsSameRequest(WorkflowResponseRecord record, Answer answer)
+        => record.SourceRunId == answer.Source.Id && string.Equals(record.RequestId, answer.RequestId, StringComparison.Ordinal);
 
     /// <summary>
     /// Closes a run the engine never started. Best-effort: the decision is already made, and a
@@ -1057,6 +1150,12 @@ internal sealed class WorkflowResponseGate(
 
         /// <summary>A different answer holds the request.</summary>
         Conflict,
+
+        /// <summary>
+        /// The run id this answer chose names another answer's run: a different answer, or the answer to another request or
+        /// another run. <see cref="Decision.RunId"/> is the id.
+        /// </summary>
+        IdInUse,
 
         /// <summary>
         /// An identical answer holds the request, but the run it started no longer exists (a data

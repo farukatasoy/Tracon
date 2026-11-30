@@ -1241,6 +1241,7 @@ Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_claim_is_found_
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_delivered_record_can_be_replaced_too() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_recorded_answer_is_read_back_with_every_field() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_second_answer_to_a_claimed_request_is_not_written_and_names_the_first() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_second_record_under_one_response_run_id_is_refused_and_the_first_is_kept() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.An_abandoned_record_cannot_be_replaced_again_and_nothing_is_written() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Another_tenant_cannot_mark_a_record_delivered() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Answers_without_a_claim_are_all_written() -> System.Threading.Tasks.Task!

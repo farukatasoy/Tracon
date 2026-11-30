@@ -421,6 +421,15 @@ public sealed record WorkflowEnqueueRespondRequest
     /// Gets the answer's run identifier, which is also its job's identifier. A new one is made when left empty. A job
     /// that already carries it is returned as written.
     /// </summary>
+    /// <remarks>
+    /// The record of the answer that names the identifier owns it. Two answers that name it at the same time are decided by
+    /// that record: the same answer to the same request returns the run the record names, and any other answer (a
+    /// different answer, or an answer to another request or another run) is refused with
+    /// <see cref="WorkflowQueueRefusal.Conflict"/> and closes nothing. A repeat of the same answer whose first call stopped
+    /// after its record and before its job writes the missing job and returns the run. Only the race and the missing job
+    /// compare the answer: a later call that finds the job already written gets that job back as written, whatever it
+    /// answers.
+    /// </remarks>
     public Guid? NewRunId { get; init; }
 
     /// <summary>

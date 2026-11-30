@@ -172,6 +172,31 @@ public abstract class WorkflowResponseStoreContract : TenantIsolationContract<IW
     }
 
     [Fact]
+    public async Task A_second_record_under_one_response_run_id_is_refused_and_the_first_is_kept()
+    {
+        // The response run id is the record's key: the gate reads the record that names an id to tell whose run it is, so a
+        // store must refuse a second record under it, with a claim or without one, and keep the first as it was.
+        var source = await SourceAsync(TenantA, "session-1");
+        var first = Record(TenantA, source, "session-1", "request-1", claimScope: null);
+
+        (await Store.AddAsync(first)).Claimed.ShouldBeTrue();
+
+        var unclaimed = Record(TenantA, source, "session-1", "request-1", claimScope: null, hash: Hash('b')) with { ResponseRunId = first.ResponseRunId };
+        var claimed = Record(TenantA, source, "session-1", "request-2", claimScope: "session-1", hash: Hash('c')) with { ResponseRunId = first.ResponseRunId };
+
+        await Should.ThrowAsync<Exception>(async () => await Store.AddAsync(unclaimed));
+        await Should.ThrowAsync<Exception>(async () => await Store.AddAsync(claimed));
+
+        AmbientTenant.TenantId = TenantA;
+
+        var kept = (await Store.GetAsync(first.ResponseRunId)).ShouldNotBeNull();
+
+        kept.AnswerHash.ShouldBe(first.AnswerHash);
+        kept.RequestId.ShouldBe("request-1");
+        (await Store.FindClaimAsync("session-1", "request-2")).ShouldBeNull("the refused record claimed nothing");
+    }
+
+    [Fact]
     public async Task Concurrent_answers_to_one_request_leave_exactly_one_claim()
     {
         // Rounds of answerers released together, each round on a session and a request of its own: answers started one

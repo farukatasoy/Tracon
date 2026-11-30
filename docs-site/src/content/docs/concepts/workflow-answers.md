@@ -167,6 +167,15 @@ single-answer request, the audit entry before the run, the record that names the
 refusal of a repeat that differs. A repeat of the same answer returns the run the first one
 started and queues nothing.
 
+`NewRunId` lets you choose the answer's run id, for a retry that must not answer twice. The
+record of the answer that names the id owns it. Two calls that name it at the same time (your
+retry racing the first try) are decided by that record: the same answer to the same request
+gets the run back, and anything else (a different answer, or an answer to another request or
+another waiting run) is refused with a conflict and closes no run. If the first call stopped
+after it recorded the answer and before it queued the job, the same answer under the same id
+queues the missing job. A later call that finds the job already queued gets it back as written,
+without comparing the answer.
+
 ```csharp
 var queue = provider.GetRequiredService<IWorkflowRunQueue>();
 var admission = provider.GetRequiredService<RunAdmission>();
