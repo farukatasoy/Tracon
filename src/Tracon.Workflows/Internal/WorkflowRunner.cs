@@ -615,17 +615,23 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
             // again: no start is written for it.
             if (stoppedBeforeStart)
             {
+                // A run id the caller gave may name a row opened ahead of the run, or no row at all (the run endpoint names
+                // the id and opens nothing). Only a row that is there is adopted: adopting none would send the close to a
+                // store that has no such run, count a lost record that never existed and wait out a retry pause.
                 if (execution.RowMayBeOpen && !writer.RowSent)
                 {
                     try
                     {
-                        await writer.AdoptAsync(startInfo.TenantId, CancellationToken.None).ConfigureAwait(false);
+                        if (await _services.RunStore.GetRunAsync(execution.RunId, CancellationToken.None).ConfigureAwait(false) is not null)
+                        {
+                            await writer.AdoptAsync(startInfo.TenantId, CancellationToken.None).ConfigureAwait(false);
+                        }
                     }
                     catch (Exception exception)
                     {
                         _logger.LogWarning(
                             exception,
-                            "Workflow run {RunId} was stopped before it started and its row could not be read; only its sinks hear the end.",
+                            "Workflow run {RunId} was stopped before it started and its row could not be read; its close may not reach the store.",
                             execution.RunId);
                     }
                 }

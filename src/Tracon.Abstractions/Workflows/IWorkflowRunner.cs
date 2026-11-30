@@ -151,9 +151,14 @@ public interface IWorkflowRunner
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The ordered event stream.</returns>
     /// <remarks>
-    /// The first event is always <see cref="RunEventType.RunStarted"/>, and
-    /// its <see cref="RunEvent.RunId"/> field carries the run identifier; the
-    /// caller learns the identifier from the stream's first frame.
+    /// The first event is <see cref="RunEventType.RunStarted"/>, and every
+    /// event's <see cref="RunEvent.RunId"/> field carries the run identifier; the
+    /// caller learns the identifier from the stream's first frame. A run stopped
+    /// before it started (its caller cancelled, or its time ran out, while it was
+    /// being set up) yields one event only: its closing
+    /// <see cref="RunEventType.RunFailed"/>, and the run is closed
+    /// <see cref="RunStatus.Canceled"/>. The last event is the closing event as the
+    /// store and the run event sinks have it.
     /// </remarks>
     IAsyncEnumerable<RunEvent> RunStreamingAsync(
         WorkflowRunRequest request,

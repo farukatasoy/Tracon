@@ -45,6 +45,25 @@ public sealed class WorkflowStopBeforeStartTests
     }
 
     [Fact]
+    public async Task A_run_under_a_given_id_with_no_row_is_told_to_its_sinks_and_writes_nothing()
+    {
+        var host = await HostAsync();
+        var sink = new CountingSink();
+        var runId = Guid.NewGuid();
+        var runner = Runner(host, host.RunStore, sink);
+
+        using var stopped = new CancellationTokenSource();
+        await stopped.CancelAsync();
+
+        var events = await ReadAsync(runner.RunStreamingAsync(Request(runId), stopped.Token));
+
+        events.ShouldHaveSingleItem().Type.ShouldBe(RunEventType.RunFailed);
+        (await host.RunStore.GetRunAsync(runId)).ShouldBeNull("a stop before the row opened opens no row");
+        (await StoredAsync(host, runId)).ShouldBeEmpty();
+        sink.Terminal(runId).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_run_whose_deadline_passes_before_its_row_opens_names_the_deadline()
     {
         var host = await HostAsync();

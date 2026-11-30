@@ -1563,8 +1563,9 @@ internal static class WorkflowEndpoints
 
                 await foreach (var runEvent in events.WithCancellation(cancellationToken).ConfigureAwait(false))
                 {
-                    // The engine yields its first event only after it opened the run's row;
-                    // from here on it closes the row itself, whatever happens.
+                    // The engine yields its first event only after it opened the run's row, or,
+                    // for a run stopped before that, after it closed the row itself; from here on
+                    // the engine closes the row, whatever happens.
                     if (!startedSeen)
                     {
                         startedSeen = true;
