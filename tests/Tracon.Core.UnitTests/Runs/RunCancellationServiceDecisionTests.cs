@@ -59,6 +59,49 @@ public sealed class RunCancellationServiceDecisionTests
     }
 
     [Fact]
+    public async Task The_result_of_a_cancelled_waiting_run_is_the_row_its_close_wrote_and_a_row_another_closer_wrote_last_is_returned_as_it_is()
+    {
+        var harness = new Harness();
+        var asking = await harness.OpenAskingRunAsync();
+        _ = await harness.ApprovalAsync(asking, approved: null);
+
+        var result = await harness.Service.CancelAsync(asking);
+        var stored = (await harness.Runs.GetRunAsync(asking)).ShouldNotBeNull();
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(asking);
+        result.Run.EventCount.ShouldBe(stored.EventCount, "the close adds its event to the count");
+        result.Run.CompletedAt.ShouldBe(stored.CompletedAt);
+
+        // Another closer that wrote the row last: the answer is the stored row, whatever it says.
+        var other = new Harness(runFaults: static runs => new FaultPlan
+        {
+            OnCall = call =>
+            {
+                if (string.Equals(call.Method, nameof(IRunStore.GetRunAsync), StringComparison.Ordinal)
+                    && runs.GetRunAsync((Guid)call.Arguments[0]!).AsTask().GetAwaiter().GetResult() is { Status: RunStatus.Canceled } closed)
+                {
+                    runs.CompleteRunAsync(new RunCompletion
+                    {
+                        RunId = closed.Id,
+                        Status = RunStatus.Failed,
+                        CompletedAt = closed.CompletedAt!.Value,
+                        EventCount = closed.EventCount,
+                        TenantId = closed.TenantId,
+                    }).AsTask().GetAwaiter().GetResult();
+                }
+            },
+        });
+        var waiting = await other.OpenAskingRunAsync();
+        _ = await other.ApprovalAsync(waiting, approved: null);
+
+        var raced = await other.Service.CancelAsync(waiting);
+
+        raced.Outcome.ShouldBe(RunCancellationOutcome.Canceled, "this call closed the run");
+        raced.Run.ShouldNotBeNull().Status.ShouldBe(RunStatus.Failed, "the stored row is the answer, even when another closer wrote it last");
+    }
+
+    [Fact]
     public async Task A_row_that_cannot_be_read_back_after_the_close_answers_with_the_expected_row_and_a_warning()
     {
         var harness = new Harness(runFaults: static runs => new FaultPlan

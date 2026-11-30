@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Tracon.Tests.Common;
@@ -193,7 +194,8 @@ public sealed class RunClosureSinkTests
 
         world.Clock.Advance(TimeSpan.FromMinutes(10));
 
-        var service = Scan(world.Closure, world);
+        var quota = new QuotaRecorder();
+        var service = Scan(world.Closure, world, quota);
 
         await service.StartAsync(TestContext.Current.CancellationToken);
 
@@ -202,7 +204,8 @@ public sealed class RunClosureSinkTests
             await world.Clock.AdvanceUntilAsync(WaitUntil.TrueAsync(
                 async () => (await world.Runs.GetRunAsync(silentJudge))?.Status == RunStatus.Failed
                     && (await world.Runs.GetRunAsync(startedJudge))?.Status == RunStatus.Failed
-                    && world.Sink.Events.Count > 0,
+                    && world.Sink.Events.Count > 0
+                    && quota.Agents.Count > 0,
                 "the scan to close the three orphans"));
         }
         finally
@@ -212,6 +215,7 @@ public sealed class RunClosureSinkTests
 
         (await world.Runs.GetRunAsync(caseRun))!.Status.ShouldBe(RunStatus.Failed);
         world.Sink.Events.ShouldHaveSingleItem().RunId.ShouldBe(caseRun, "a sink never saw a judge run start, so it does not hear one end");
+        quota.Agents.ShouldBe(["support"], "a judge's spend is the control plane's, not the tenant's; the case run's share is written");
     }
 
     [Fact]
@@ -245,13 +249,15 @@ public sealed class RunClosureSinkTests
             world.Clock,
             NullLogger.Instance,
             metrics: null);
-        service = Scan(closure, world);
+        var quota = new QuotaRecorder();
+        service = Scan(closure, world, quota);
 
         await service.StartAsync(TestContext.Current.CancellationToken);
         await world.Clock.AdvanceUntilAsync(WaitUntil.TrueAsync(() => stopping is not null, "the host to begin to stop during the announcement"));
         await stopping!;
 
         world.Sink.Events.Select(static e => e.RunId).Order().ShouldBe(new[] { first, second }.Order());
+        quota.Agents.Count.ShouldBe(2, "the quota share of each claimed run is written after the stop too");
     }
 
     [Fact]
@@ -276,7 +282,8 @@ public sealed class RunClosureSinkTests
             world.Clock,
             NullLogger.Instance,
             metrics: null);
-        var service = Scan(closure, world);
+        var log = new WarningLog();
+        var service = Scan(closure, world, log: log);
 
         await service.StartAsync(TestContext.Current.CancellationToken);
 
@@ -292,12 +299,15 @@ public sealed class RunClosureSinkTests
             await service.StopAsync(TestContext.Current.CancellationToken);
         }
 
-        world.Sink.Events.ShouldHaveSingleItem().RunId.ShouldBeOneOf(first, second);
+        var told = world.Sink.Events.ShouldHaveSingleItem().RunId;
+        told.ShouldBeOneOf(first, second);
+        var left = told == first ? second : first;
+        log.Warnings.ShouldContain(warning => warning.Contains(left.ToString(), StringComparison.Ordinal), "the warning names the run whose announcement was left");
         (await world.Runs.GetRunAsync(first))!.Status.ShouldBe(RunStatus.Failed);
         (await world.Runs.GetRunAsync(second))!.Status.ShouldBe(RunStatus.Failed);
     }
 
-    private static RunReconciliationService Scan(RunClosure closure, World world)
+    private static RunReconciliationService Scan(RunClosure closure, World world, QuotaRecorder? quota = null, WarningLog? log = null)
         => new(
             closure,
             new InMemorySingletonLeaseStore(world.Clock),
@@ -307,7 +317,81 @@ public sealed class RunClosureSinkTests
             Monitor(new SingletonExecutionOptions()),
             Monitor(new TraconRunContinuationOptions()),
             new SchemaReadyGate([]),
-            world.Clock);
+            world.Clock,
+            logger: log,
+            quotaShare: quota is null ? null : new InterruptedRunQuotaWriter(closure.Store, quota, currency: null, world.Clock, logger: null));
+
+    /// <summary>Remembers the agent of each quota entry written.</summary>
+    private sealed class QuotaRecorder : IQuotaRecorder
+    {
+        private readonly List<string> _agents = [];
+
+        public bool IsEnabled => true;
+
+        public IReadOnlyList<string> Agents
+        {
+            get
+            {
+                lock (_agents)
+                {
+                    return [.. _agents];
+                }
+            }
+        }
+
+        public ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(QuotaConsumption consumption, CancellationToken cancellationToken = default)
+        {
+            lock (_agents)
+            {
+                _agents.Add(consumption.AgentName);
+            }
+
+            return new([]);
+        }
+
+        public ValueTask<QuotaDecision> CheckTreeStartAsync(
+            TreeAccount account,
+            TreeStartKind kind,
+            Func<(long Tokens, decimal Cost)> unrecordedSpend,
+            CancellationToken cancellationToken = default)
+            => new(QuotaDecision.Allowed);
+    }
+
+    /// <summary>Keeps the warnings the scan writes.</summary>
+    private sealed class WarningLog : ILogger<RunReconciliationService>
+    {
+        private readonly List<string> _warnings = [];
+
+        public IReadOnlyList<string> Warnings
+        {
+            get
+            {
+                lock (_warnings)
+                {
+                    return [.. _warnings];
+                }
+            }
+        }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+            => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel != LogLevel.Warning)
+            {
+                return;
+            }
+
+            lock (_warnings)
+            {
+                _warnings.Add(formatter(state, exception));
+            }
+        }
+    }
 
     [Fact]
     public async Task A_close_the_store_refuses_leaves_no_event_and_tells_no_sink_and_a_second_try_starts_clean()

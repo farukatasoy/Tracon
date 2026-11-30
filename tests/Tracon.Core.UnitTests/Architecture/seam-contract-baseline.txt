@@ -83,7 +83,6 @@ IRetentionStore:tenant
 IRunAttributionContext:delivery
 IRunCancellationRegistry:delivery
 IRunErrorClassifier:delivery
-IRunEventSink:delivery
 IRunInputStore:delivery
 IRunInputStore:lifetime
 IRunJudge:delivery
