@@ -182,6 +182,7 @@ internal static partial class GovernanceEndpoints
             .RequireRole(roles.Reader)
             .RequireApiKeyScope(ApiKeyScope.PlatformAdmin)
             .RequirePlatformAuthority()
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
             .WithName("TraconTenantDirectory")
             .WithTags("Tracon", "Governance")
             .WithSummary("Lists the tenants a platform operator can target.")

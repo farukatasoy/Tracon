@@ -477,11 +477,16 @@ internal static class AgentTurnService
         // recording wrapper writes it from there: the set comes from the catalog's own read of the definition. The gate's
         // read above only answers the early 400. Two reads that disagree (a source that changes its definition between
         // them) would otherwise record a set the run was never bound with.
+        //
+        // A value-less run's agent was compiled from the catalog's cached read, and the guard the compiler put on it carries
+        // the defaults of that same read: the record takes them from there, not from the gate's read.
         var recordedValues = agent.GetService<BoundParameterValues>() is not null
             ? null
-            : parameterGate.Definition is { Parameters.Count: > 0 } declared
-                ? ParameterValueSet.Resolve(declared.Parameters, request.Parameters)
-                : null;
+            : request.Parameters is not { Count: > 0 } && agent.GetService<UnboundParameterGuard>() is { } unbound
+                ? unbound.Defaults
+                : parameterGate.Definition is { Parameters.Count: > 0 } declared
+                    ? ParameterValueSet.Resolve(declared.Parameters, request.Parameters)
+                    : null;
 
         return TurnPreparation.Ready(new PreparedTurn(agent, name, request, attachments, prefix, runId, assignment, recordedValues, surface, parameterSource));
     }

@@ -217,6 +217,32 @@ internal sealed class ParameterizedAgentFactory
             found.Source?.Name ?? AgentDefinitionLookup.BuiltInSourceName(found.Origin));
 
     /// <summary>
+    /// Binds a run that supplied no values to the agent the catalog compiled without them, from the guard the compiler put
+    /// on that agent: no second read of the definition.
+    /// </summary>
+    /// <param name="agentName">The agent's name, for the error.</param>
+    /// <param name="compiled">The guard of the agent the catalog resolved.</param>
+    /// <returns>The binding: the catalog's agent as it is, and the defaults it was compiled with.</returns>
+    /// <exception cref="TraconParameterException">A required parameter has no default.</exception>
+    /// <remarks>
+    /// A second read could see a definition that changed after the catalog compiled its agent, and the record would carry
+    /// defaults the run was never bound with. The guard's defaults come from the read the instructions were bound from.
+    /// </remarks>
+    public static ParameterBinding BindUnbound(string agentName, UnboundParameterGuard compiled)
+    {
+        ArgumentNullException.ThrowIfNull(compiled);
+
+        if (compiled.RequiresValues)
+        {
+            throw ParameterValueSet.Failure(
+                $"The run's parameters are invalid for agent '{agentName}'. {ParameterValueSet.Describe(compiled.Missing)}",
+                compiled.Missing);
+        }
+
+        return new ParameterBinding(null, compiled.Defaults);
+    }
+
+    /// <summary>
     /// Prepares an agent run for a name and the values a caller supplied.
     /// </summary>
     /// <param name="agentName">The agent name.</param>

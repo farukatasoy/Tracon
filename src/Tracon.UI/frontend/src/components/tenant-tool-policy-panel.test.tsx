@@ -1,5 +1,7 @@
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
+import { switchTenant } from '../lib/tenant';
 import { fixture, installApiMock, type FixtureRoute } from '../test/api-fixtures';
 import { renderScreen, screen, waitFor } from '../test/render';
 import { TenantToolPolicySection } from './tenant-tool-policy-panel';
@@ -27,6 +29,20 @@ function routes(
         : { tenantId: 'acme', ...policy, updatedAt: stamp, requirePolicy },
     ),
   ];
+}
+
+
+/** The requests sent to a tenant route, with the target tenant header each carried. */
+function tenantRouteTargets(): { method: string; path: string; target: string | null }[] {
+  return vi
+    .mocked(fetch)
+    .mock.calls.filter(([input]) => input instanceof Request && new URL(input.url).pathname.includes('/api/tenants/'))
+    .map(([input]) => {
+      const request = input as Request;
+
+      return { method: request.method, path: new URL(request.url).pathname, target: request.headers.get('X-Tracon-Target-Tenant') };
+    })
+    .filter((call) => !call.path.endsWith('/api/tenants/current'));
 }
 
 describe('TenantToolPolicySection', () => {
@@ -203,5 +219,27 @@ describe('TenantToolPolicySection', () => {
     await user.click(await screen.findByTestId('tenant-tool-clear'));
 
     await waitFor(() => expect(deleted).toBe(1));
+  });
+
+  it('sends the policy requests as the operator’s own tenant while the console visits another one', async () => {
+    await switchTenant(new QueryClient(), 'globex');
+
+    try {
+      restoreFetch = installApiMock(routes(null, false));
+
+      renderScreen(<TenantToolPolicySection tenantId="acme" />);
+
+      expect(await screen.findByTestId('tenant-tool-policy-state')).toBeTruthy();
+
+      const calls = tenantRouteTargets();
+
+      expect(calls.length).toBeGreaterThan(0);
+
+      for (const call of calls) {
+        expect(call.target).toBe('');
+      }
+    } finally {
+      await switchTenant(new QueryClient(), null);
+    }
   });
 });

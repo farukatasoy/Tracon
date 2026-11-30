@@ -32,12 +32,14 @@ public sealed class TraconTestHost : IAsyncDisposable
 
     private readonly WebApplication _app;
     private readonly string _prefix;
+    private readonly StoppedHostGuard _guard;
 
-    private TraconTestHost(WebApplication app, HttpClient client, string prefix)
+    private TraconTestHost(WebApplication app, StoppedHostGuard guard, string prefix)
     {
         _app = app;
         _prefix = prefix;
-        Client = client;
+        _guard = guard;
+        Client = new HttpClient(guard) { BaseAddress = app.GetTestServer().BaseAddress };
     }
 
     /// <summary>HTTP client bound to the host.</summary>
@@ -73,9 +75,12 @@ public sealed class TraconTestHost : IAsyncDisposable
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
 
-        var client = app.GetTestClient();
+        // The client goes through a guard that refuses a request once the host has stopped: the test server would still
+        // answer it, though a stopped deployment answers nothing, and a test that went on sending would pass for the wrong
+        // reason.
+        var guard = new StoppedHostGuard(app.GetTestServer().CreateHandler());
 
-        return new TraconTestHost(app, client, '/' + options.Prefix.Trim('/'));
+        return new TraconTestHost(app, guard, '/' + options.Prefix.Trim('/'));
     }
 
     /// <summary>
@@ -177,7 +182,12 @@ public sealed class TraconTestHost : IAsyncDisposable
     /// }
     /// </code>
     /// </example>
-    public Task StopAsync(CancellationToken cancellationToken = default) => _app.StopAsync(cancellationToken);
+    public Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        _guard.Stop();
+
+        return _app.StopAsync(cancellationToken);
+    }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -188,4 +198,17 @@ public sealed class TraconTestHost : IAsyncDisposable
     }
 
     private sealed record RunAcceptedFrame(Guid RunId, string? SessionId);
+
+    /// <summary>Passes requests to the test server until the host stops, and refuses them after.</summary>
+    private sealed class StoppedHostGuard(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private volatile bool _stopped;
+
+        public void Stop() => _stopped = true;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => _stopped
+                ? throw new InvalidOperationException("The test host has stopped; its endpoints no longer answer.")
+                : base.SendAsync(request, cancellationToken);
+    }
 }

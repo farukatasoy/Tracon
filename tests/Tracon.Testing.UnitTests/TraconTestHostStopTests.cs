@@ -78,4 +78,29 @@ public sealed class TraconTestHostStopTests
             await host.DisposeAsync();
         }
     }
+
+    [Fact]
+    public async Task The_client_no_longer_reaches_the_endpoints_once_the_host_has_stopped()
+    {
+        var host = await TraconTestHost.StartAsync();
+
+        try
+        {
+            using (var before = await host.Client.GetAsync("/tracon/api/agents"))
+            {
+                before.StatusCode.ShouldBe(HttpStatusCode.OK);
+            }
+
+            await host.StopAsync();
+
+            await Should.ThrowAsync<Exception>(async () =>
+            {
+                using var after = await host.Client.GetAsync("/tracon/api/agents");
+            });
+        }
+        finally
+        {
+            await host.DisposeAsync();
+        }
+    }
 }

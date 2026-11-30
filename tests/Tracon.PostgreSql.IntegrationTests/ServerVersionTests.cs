@@ -22,6 +22,7 @@ public sealed partial class ServerVersionTests(PostgresFixture fixture)
     [Theory]
     [InlineData("pgvector/pgvector:pg12", 12)]
     [InlineData("pgvector/pgvector:pg18", 18)]
+    [InlineData("pgvector/pgvector:pg19", 19)]
     [InlineData("pgvector/pgvector:0.8.0-pg17", 17)]
     [InlineData("registry.example/pgvector/pgvector:pg16-bookworm", 16)]
     public void The_major_version_is_read_from_the_image_tag(string image, int expected) =>

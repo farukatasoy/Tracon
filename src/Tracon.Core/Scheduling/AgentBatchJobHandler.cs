@@ -146,9 +146,12 @@ internal sealed class AgentBatchJobHandler(
                             "This host cannot bind run parameters: the parameter factory is not registered.");
                     }
 
-                    var binding = await parameterFactory
-                        .BindAsync(context.Job.TargetName, version: null, culture: null, input.Parameters, cancellationToken)
-                        .ConfigureAwait(false);
+                    // Without values the agent the catalog compiled carries its defaults: no second read of the definition.
+                    var binding = !input.HasParameterValues && agent.GetService<UnboundParameterGuard>() is { } compiledWithoutValues
+                        ? ParameterizedAgentFactory.BindUnbound(context.Job.TargetName, compiledWithoutValues)
+                        : await parameterFactory
+                            .BindAsync(context.Job.TargetName, version: null, culture: null, input.Parameters, cancellationToken)
+                            .ConfigureAwait(false);
 
                     agent = binding.Agent ?? agent;
                     recordedValues = binding.Values;

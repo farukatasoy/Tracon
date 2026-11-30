@@ -730,6 +730,10 @@ internal static class UpgradeProbes
             voice.EndReason.ShouldBe(VoiceSessionEndReason.Client);
             voice.Cost.ShouldNotBeNull().DurationCost.ShouldBe(0.01m);
             voice.Cost.Currency.ShouldBe("USD");
+
+            // The seed writes one failed turn. A release from before the column wrote the row without it, and the migration
+            // that adds it gives an old row the column's default.
+            voice.FailedTurns.ShouldBe(scope.Had("voice_sessions", "failed_turns") ? 1 : 0);
         }),
 
         Read("audit log", ["audit_log"], async scope =>

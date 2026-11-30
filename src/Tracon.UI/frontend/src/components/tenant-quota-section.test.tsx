@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixture, installApiMock } from '../test/api-fixtures';
 import { renderScreen, screen, waitFor } from '../test/render';
 import { switchTenant } from '../lib/tenant';
-import { TenantQuotaSection } from './quota-panel';
+import { QuotaPanel, TenantQuotaSection } from './quota-panel';
 import { QueryClient } from '@tanstack/react-query';
 
 const HEADER = 'X-Tracon-Target-Tenant';
@@ -113,5 +113,34 @@ describe('TenantQuotaSection', () => {
       expect(call.path).toContain('/api/tenants/globex/quotas');
       expect(call.target).toBe('');
     }
+  });
+
+  // The console's own usage list shows the tenant it looks at; a write to that tenant's quotas from the tenant section must
+  // not leave it stale on the same screen.
+  it('refetches the console’s own usage after a tenant quota is deleted', async () => {
+    const user = userEvent.setup();
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/quotas/usage', globexUsage),
+      fixture('GET', 'api/tenants/:tenantId/quotas/usage', globexUsage),
+      fixture('DELETE', 'api/tenants/:tenantId/quotas/:id', null, 204),
+    ]);
+
+    const ownUsageReads = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => input instanceof Request && new URL(input.url).pathname.endsWith('/api/quotas/usage')).length;
+
+    renderScreen(
+      <>
+        <QuotaPanel />
+        <TenantQuotaSection tenantId="globex" />
+      </>,
+    );
+
+    await waitFor(() => expect(ownUsageReads()).toBe(1));
+
+    const deletes = await screen.findAllByRole('button', { name: 'Delete' });
+    await user.click(deletes[deletes.length - 1]!);
+
+    await waitFor(() => expect(ownUsageReads()).toBe(2));
   });
 });

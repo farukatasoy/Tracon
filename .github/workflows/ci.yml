@@ -1500,6 +1500,10 @@ jobs:
           - name: '17'
             image: pgvector/pgvector:pg17
             icu: ''
+          # The newest major version the image is published for; the release job depends on this leg too.
+          - name: '19'
+            image: pgvector/pgvector:pg19
+            icu: ''
           # Default image (18) with a Turkish ICU locale: the behaviour of `lower()` and comparison
           # changes on this leg.
           - name: '18, ICU tr-TR'

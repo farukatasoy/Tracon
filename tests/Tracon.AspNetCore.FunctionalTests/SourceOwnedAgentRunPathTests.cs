@@ -168,6 +168,73 @@ public sealed class SourceOwnedAgentRunPathTests
             .ShouldBe(["customer=Ada", "tone=formal"]);
     }
 
+    [Fact]
+    public async Task A_run_without_values_records_the_defaults_the_catalog_compiled_when_the_source_changes_its_definition_on_every_read()
+    {
+        var provider = Provider();
+        await using var host = await StartAsync(provider, source: null, extra: static builder => builder.AddAgentDefinitionSource(new EveryReadChangingSource()));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/tracon/api/agents/{Agent}/run")
+        {
+            Content = JsonContent.Create(new AgentRunRequest { Message = "go" }),
+        };
+
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+
+        using var response = await host.Client.SendAsync(request);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+
+        var instructions = provider.Requests[^1].Options!.Instructions.ShouldNotBeNull();
+        var runId = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("runId").GetGuid();
+        var record = await host.Services.GetRequiredService<IRunInputStore>().GetAsync(
+            host.Services.GetRequiredService<ITenantContext>().TenantId,
+            runId,
+            TestContext.Current.CancellationToken);
+
+        var tone = record.ShouldNotBeNull().Parameters.ShouldNotBeNull()["tone"];
+
+        instructions.ShouldBe($"Answer in a {tone} tone.", "the record holds the default the run was bound with, from the same read");
+    }
+
+    [Fact]
+    public async Task A_queued_run_without_values_records_the_defaults_it_was_compiled_with_when_the_source_changes_its_definition_on_every_read()
+    {
+        var provider = Provider();
+        await using var host = await StartAsync(
+            provider,
+            source: null,
+            extra: static builder =>
+            {
+                builder.AddAgentDefinitionSource(new EveryReadChangingSource());
+                builder.UseScheduling(static options => options.PollInterval = TimeSpan.FromMilliseconds(20));
+            });
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/tracon/api/agents/{Agent}/run")
+        {
+            Content = JsonContent.Create(new AgentRunRequest { Message = "go" }),
+        };
+
+        request.Headers.Add("Prefer", "respond-async");
+
+        using var response = await host.Client.SendAsync(request);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
+
+        var runId = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("runId").GetGuid();
+        (await host.WaitForTerminalRunAsync(runId)).Status.ShouldBe(RunStatus.Completed);
+
+        var instructions = provider.Requests[^1].Options!.Instructions.ShouldNotBeNull();
+        var record = await host.Services.GetRequiredService<IRunInputStore>().GetAsync(
+            host.Services.GetRequiredService<ITenantContext>().TenantId,
+            runId,
+            TestContext.Current.CancellationToken);
+
+        var tone = record.ShouldNotBeNull().Parameters.ShouldNotBeNull()["tone"];
+
+        instructions.ShouldBe($"Answer in a {tone} tone.");
+    }
+
     private static AgentDefinition Definition(string instructions) => new()
     {
         Name = Agent,
@@ -291,6 +358,27 @@ public sealed class SourceOwnedAgentRunPathTests
             $"a continuation of run '{sourceRunId}' to settle");
 
         return continuation!;
+    }
+
+    /// <summary>A source whose definition gives "tone" a different default on every read: v1, v2, and so on.</summary>
+    private sealed class EveryReadChangingSource : IAgentDefinitionSource
+    {
+        private int _reads;
+
+        public string Name => "every-read-source";
+
+        public int Priority => AgentSourcePriority.Database - 50;
+
+        public ValueTask<IReadOnlyList<AgentDefinition>> ListAsync(CancellationToken cancellationToken = default)
+            => new((IReadOnlyList<AgentDefinition>)[Read(0)]);
+
+        public ValueTask<AgentDefinition?> GetAsync(string agentName, CancellationToken cancellationToken = default)
+            => new(string.Equals(agentName, Agent, StringComparison.Ordinal) ? Read(Interlocked.Increment(ref _reads)) : null);
+
+        private static AgentDefinition Read(int number) => Definition("Answer in a {{tone}} tone.") with
+        {
+            Parameters = [new AgentParameter { Name = "tone", Kind = AgentParameterKind.Text, DefaultValue = $"v{number}" }],
+        };
     }
 
     /// <summary>A source that hands out one definition on its first read and another on every later one.</summary>

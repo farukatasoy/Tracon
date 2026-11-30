@@ -1,5 +1,7 @@
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
+import { switchTenant } from '../lib/tenant';
 import { fixture, installApiMock, type FixtureRoute } from '../test/api-fixtures';
 import { renderScreen, screen, waitFor, within } from '../test/render';
 import { TenantProviderPanel } from './tenant-provider-panel';
@@ -29,6 +31,20 @@ function routes(allowedProviders: string[] | null, extra: FixtureRoute[] = []): 
       ? fixture('GET', 'api/tenants/:tenantId/egress', {}, 404)
       : fixture('GET', 'api/tenants/:tenantId/egress', { tenantId: 'acme', allowedProviders, updatedAt: stamp }),
   ];
+}
+
+
+/** The requests sent to a tenant route, with the target tenant header each carried. */
+function tenantRouteTargets(): { method: string; path: string; target: string | null }[] {
+  return vi
+    .mocked(fetch)
+    .mock.calls.filter(([input]) => input instanceof Request && new URL(input.url).pathname.includes('/api/tenants/'))
+    .map(([input]) => {
+      const request = input as Request;
+
+      return { method: request.method, path: new URL(request.url).pathname, target: request.headers.get('X-Tracon-Target-Tenant') };
+    })
+    .filter((call) => !call.path.endsWith('/api/tenants/current'));
 }
 
 describe('TenantProviderPanel', () => {
@@ -142,5 +158,26 @@ describe('TenantProviderPanel', () => {
 
     expect(await screen.findByTestId('tenant-egress-option-anthropic')).toBeTruthy();
     expect(screen.queryByTestId('tenant-egress-option-studio-engine')).toBeNull();
+  });
+
+  // A tenant route names its tenant. While the console visits another tenant read-only, the visit header would make the
+  // server refuse the write, so the panel sends the header empty: the operator's own tenant.
+  it('sends every tenant route request as the operator’s own tenant while the console visits another one', async () => {
+    await switchTenant(new QueryClient(), 'globex');
+
+    try {
+      restoreFetch = installApiMock(routes(['openai'], [fixture('GET', 'api/tenants/:tenantId/providers', [])]));
+
+      renderScreen(<TenantProviderPanel canAdminister />);
+
+      expect(await screen.findByTestId('tenant-egress-option-openai')).toBeTruthy();
+      await waitFor(() => expect(tenantRouteTargets().length).toBeGreaterThan(0));
+
+      for (const call of tenantRouteTargets()) {
+        expect(call.target).toBe('');
+      }
+    } finally {
+      await switchTenant(new QueryClient(), null);
+    }
   });
 });

@@ -151,6 +151,9 @@ internal static class CrossTenantAuthorityEndpointConventionBuilderExtensions
         builder.Add(endpoint => endpoint.Metadata.Add(new TenantRouteValidationMetadata(routeParameterName)));
         builder.ProducesProblem(StatusCodes.Status400BadRequest);
 
+        // The refusal of a caller without platform authority is a ProblemDetails body on every host, so the document says so.
+        builder.ProducesProblem(StatusCodes.Status403Forbidden);
+
         return builder.AddEndpointFilter(async (context, next) =>
         {
             var routeValue = context.HttpContext.Request.RouteValues[routeParameterName]?.ToString() ?? string.Empty;
@@ -172,10 +175,15 @@ internal static class CrossTenantAuthorityEndpointConventionBuilderExtensions
     /// <param name="builder">The endpoint builder.</param>
     /// <returns>The same builder, so calls can be chained.</returns>
     public static RouteHandlerBuilder RequirePlatformAuthority(this RouteHandlerBuilder builder)
-        => builder.AddEndpointFilter(async (context, next) =>
+    {
+        // The refusal is a ProblemDetails body on every host, so the document says so.
+        builder.ProducesProblem(StatusCodes.Status403Forbidden);
+
+        return builder.AddEndpointFilter(async (context, next) =>
         {
             var denied = await CrossTenantAuthority.CheckAsync(context.HttpContext, targetTenantId: null).ConfigureAwait(false);
 
             return denied ?? await next(context).ConfigureAwait(false);
         });
+    }
 }

@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { TARGET_TENANT_HEADER } from '@tracon/client';
-import { TraconError, client, unwrap } from '../lib/api';
+import { OWN_TENANT_HEADERS, TraconError, client, unwrap } from '../lib/api';
 import { setToken, useToken, useTokenRejected } from '../lib/auth';
 import { useT } from '../lib/i18n';
 import { Button, Field, Loading, Panel, TextInput } from './ui';
@@ -17,7 +16,7 @@ import type { AgentDescriptor } from '../lib/server-types';
  * three access layers is switched on.
  */
 /** Sends a request as the operator's own tenant: the target tenant header present and empty. */
-const OWN_TENANT = { headers: { [TARGET_TENANT_HEADER]: '' } };
+const OWN_TENANT = { headers: OWN_TENANT_HEADERS };
 
 export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }): ReactNode {
   const t = useT();

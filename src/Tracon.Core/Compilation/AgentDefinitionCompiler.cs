@@ -573,12 +573,17 @@ public sealed partial class AgentDefinitionCompiler
         // The result depends only on the definition and the culture, both part
         // of the compiled-agent cache key, so caching it stays correct.
         AgentParameterValidationResult? unbound = null;
+        IReadOnlyDictionary<string, string>? defaults = null;
 
         if (definition.Parameters.Count > 0)
         {
             // The guard marks EVERY such agent: replay refuses any of them,
             // the other entry points only those it cannot run (RequiresValues).
             unbound = AgentParameterValidator.ValidateValues(definition.Parameters, values: null);
+
+            // The values the instructions below are bound with, from this same read: the record of a value-less run
+            // takes them from the guard, never from a second read of a definition that may have changed.
+            defaults = ParameterValueSet.Resolve(definition.Parameters, supplied: null);
 
             definition = definition with
             {
@@ -635,7 +640,7 @@ public sealed partial class AgentDefinitionCompiler
             ? CompileChatAgent(definition, pendingClient, secondaryClients, chatOptions, backgroundAgents)
             : CompileHarnessAgent(definition, pendingClient, secondaryClients, chatOptions, backgroundAgents);
 
-        return unbound is null ? agent : new UnboundParameterGuard(agent, definition.Name, unbound);
+        return unbound is null ? agent : new UnboundParameterGuard(agent, definition.Name, unbound, defaults);
     }
 }
 

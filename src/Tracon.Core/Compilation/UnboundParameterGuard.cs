@@ -43,7 +43,12 @@ internal sealed class UnboundParameterGuard : DelegatingAIAgent
     /// <param name="innerAgent">The compiled agent.</param>
     /// <param name="agentName">The agent's name.</param>
     /// <param name="missing">The outcome that names the required parameters with no value.</param>
-    public UnboundParameterGuard(AIAgent innerAgent, string agentName, AgentParameterValidationResult missing)
+    /// <param name="defaults">The values the agent was compiled with; empty when none is given.</param>
+    public UnboundParameterGuard(
+        AIAgent innerAgent,
+        string agentName,
+        AgentParameterValidationResult missing,
+        IReadOnlyDictionary<string, string>? defaults = null)
         : base(innerAgent)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentName);
@@ -51,7 +56,15 @@ internal sealed class UnboundParameterGuard : DelegatingAIAgent
 
         _agentName = agentName;
         Missing = missing;
+        Defaults = defaults ?? new Dictionary<string, string>(StringComparer.Ordinal);
     }
+
+    /// <summary>
+    /// Gets the values the agent was compiled with: every declared parameter that has a default. They come from the same
+    /// read of the definition as the agent's instructions, so a run that records them records what it was bound with,
+    /// even when the definition changed a moment later.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Defaults { get; }
 
     /// <summary>Gets the outcome that names the required parameters with no value.</summary>
     public AgentParameterValidationResult Missing { get; }

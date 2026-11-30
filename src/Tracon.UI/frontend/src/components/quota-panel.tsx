@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { TARGET_TENANT_HEADER } from '@tracon/client';
-import { client, unwrap } from '../lib/api';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { OWN_TENANT_HEADERS, client, unwrap } from '../lib/api';
 import { count } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { isValidLimit, toLimit } from '../lib/limits';
@@ -89,26 +88,36 @@ const ownTenantQuotas: QuotaApi = {
   remove: (id) => unwrap(client.DELETE('/api/quotas/{id}', { params: { path: { id } } })),
 };
 
-/** Sends a request as the operator's own tenant: the target tenant header present and empty. The route names the tenant. */
-const OWN_TENANT = { [TARGET_TENANT_HEADER]: '' };
-
 function tenantQuotas(tenantId: string): QuotaApi {
   return {
     key: ['tenant-quota-usage', tenantId],
     usage: () =>
       unwrap(
-        client.GET('/api/tenants/{tenantId}/quotas/usage', { params: { path: { tenantId } }, headers: OWN_TENANT }),
+        client.GET('/api/tenants/{tenantId}/quotas/usage', { params: { path: { tenantId } }, headers: OWN_TENANT_HEADERS }),
       ) as Promise<QuotaUsage>,
     save: (body) =>
-      unwrap(client.PUT('/api/tenants/{tenantId}/quotas', { params: { path: { tenantId } }, body, headers: OWN_TENANT })),
+      unwrap(client.PUT('/api/tenants/{tenantId}/quotas', { params: { path: { tenantId } }, body, headers: OWN_TENANT_HEADERS })),
     remove: (id) =>
       unwrap(
         client.DELETE('/api/tenants/{tenantId}/quotas/{id}', {
           params: { path: { tenantId, id } },
-          headers: OWN_TENANT,
+          headers: OWN_TENANT_HEADERS,
         }),
       ),
   };
+}
+
+/**
+ * Refetches a rule list after a write. A write to a tenant's quotas also refetches the console's own usage: that list shows
+ * the tenant the console looks at (its own, or the one it visits), and the tenant written to may be that one.
+ */
+function invalidateUsage(queryClient: QueryClient, api: QuotaApi): Promise<void> {
+  const own = api.key[0] === 'quota-usage';
+
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: api.key }),
+    own ? Promise.resolve() : queryClient.invalidateQueries({ queryKey: ['quota-usage'] }),
+  ]).then(() => undefined);
 }
 
 function QuotaRules({
@@ -131,7 +140,7 @@ function QuotaRules({
 
   const remove = useMutation({
     mutationFn: (id: string) => api.remove(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: api.key }),
+    onSuccess: () => invalidateUsage(queryClient, api),
   });
 
   return (
@@ -151,7 +160,7 @@ function QuotaRules({
           onDone={() => {
             onAddingChange(false);
             setEditing(null);
-            void queryClient.invalidateQueries({ queryKey: api.key });
+            void invalidateUsage(queryClient, api);
           }}
         />
       )}
