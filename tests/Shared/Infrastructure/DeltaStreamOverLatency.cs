@@ -16,8 +16,9 @@ namespace Tracon.Tests.Common;
 /// </para>
 /// <para>
 /// Two things can be asked of it. <see cref="RunAsync"/> adds a round trip of real time and measures how long the stream
-/// takes, for the claim that a stream paced by a model in real time is not slowed by the connection: that is a real-time
-/// measurement and the one place here that keeps a stopwatch. <see cref="HoldAsync"/> does not measure anything: the
+/// takes. That is a measurement for a person to read (<see cref="Record"/>), and the one place here that keeps a
+/// stopwatch: a test asserts what was stored and never compares two of these durations, because two real-time runs on a
+/// loaded machine differ by more than the code does. <see cref="HoldAsync"/> does not measure anything: the
 /// connection answers nothing until the test lets it, so that "the stream does not wait for the connection" is a stream
 /// that ends while no write has been answered, and "each chunk pays its round trip" is one write for each chunk.
 /// </para>
