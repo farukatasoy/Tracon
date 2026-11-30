@@ -154,8 +154,8 @@ internal static class EvalEndpoints
                 "Each case runs in a new session on the agent being evaluated and produces " +
                 "its own 'runs' row. The run is queued as a job; results are processed in the background. " +
                 "The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and " +
-                "every way the job ends closes it. If the job cannot be queued, the call fails and the " +
-                "eval run is closed as Failed.");
+                "every way a worker ends the job closes it. If the job cannot be queued, the call fails and the " +
+                "eval run is closed as Failed. A job cancelled before a worker picks it up leaves its eval run open.");
 
         builder.MapGet("/api/evals/{name}/runs", ListRunsAsync)
             .RequireRole(roles.Reader)
@@ -678,18 +678,32 @@ internal static class EvalEndpoints
         // 🚨 The row is written BEFORE its job. A worker can lease the job the moment it is queued; written after it, the
         // row was missing for a job the worker failed before its handler (nothing to close, so it stayed Pending for ever)
         // and for a handler that read it. A row write that fails now leaves no job behind.
-        var run = await evalStore.CreateRunAsync(
-            new EvalRun
-            {
-                Id = TraconId.NewId(),
-                TenantId = tenants.TenantId,
-                SuiteId = suite.Id,
-                JobId = jobId,
-                Status = EvalRunStatus.Pending,
-                Total = items.Length,
-                StartedAt = now,
-            },
-            cancellationToken).ConfigureAwait(false);
+        var opened = new EvalRun
+        {
+            Id = TraconId.NewId(),
+            TenantId = tenants.TenantId,
+            SuiteId = suite.Id,
+            JobId = jobId,
+            Status = EvalRunStatus.Pending,
+            Total = items.Length,
+            StartedAt = now,
+        };
+
+        EvalRun run;
+
+        try
+        {
+            run = await evalStore.CreateRunAsync(opened, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // A write that failed after the store committed it (the reply was lost, the caller hung up) would leave a row no
+            // job will ever close. No job is queued: the row, if it is there, is closed as failed; if it is not, this does
+            // nothing. A failure here is logged and the write's own exception goes on.
+            await CloseUnqueuedRunAsync(evalStore, opened, clock, loggerFactory).ConfigureAwait(false);
+
+            throw;
+        }
 
         // A queue that refuses the job closes the row above as failed.
         _ = await EvalRunPlaceholder.EnqueueAsync(
@@ -713,6 +727,36 @@ internal static class EvalEndpoints
             cancellationToken).ConfigureAwait(false);
 
         return TypedResults.Ok(run);
+    }
+
+    private static async Task CloseUnqueuedRunAsync(IEvalStore evalStore, EvalRun run, TimeProvider clock, ILoggerFactory loggerFactory)
+    {
+        try
+        {
+            if (await evalStore.GetRunAsync(run.TenantId, run.Id, CancellationToken.None).ConfigureAwait(false) is not { Status: EvalRunStatus.Pending })
+            {
+                return;
+            }
+
+            await evalStore.CompleteRunAsync(
+                new EvalRunCompletion
+                {
+                    EvalRunId = run.Id,
+                    Status = EvalRunStatus.Failed,
+                    CompletedAt = clock.GetUtcNow(),
+                    Total = run.Total,
+                    Passed = 0,
+                    Failed = run.Total,
+                },
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception closeException)
+        {
+            loggerFactory.CreateLogger("Tracon.EvalEndpoints").LogWarning(
+                closeException,
+                "Eval run {EvalRunId} could not be checked or closed after its write failed; no job was queued for it.",
+                run.Id);
+        }
     }
 
     private static async Task<Results<Ok<IReadOnlyList<EvalRun>>, ProblemHttpResult>> ListRunsAsync(

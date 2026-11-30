@@ -110,6 +110,34 @@ public sealed class EvalRunOrderingTests
         jobs.ShouldBeEmpty("a job queued without its row fails on every attempt");
     }
 
+    [Fact]
+    public async Task A_row_the_store_wrote_before_its_write_failed_is_closed_as_failed()
+    {
+        var inner = new InMemoryEvalStore();
+
+        // The store commits the row and the call fails after it, the way a reply lost on the wire does.
+        await using var host = await StartAsync(services =>
+            services.AddSingleton<IEvalStore>(new HookedEvalStore(
+                inner,
+                async (run, cancellationToken) =>
+                {
+                    _ = await inner.CreateRunAsync(run, cancellationToken);
+
+                    throw new InvalidOperationException("the eval store dropped the reply");
+                })));
+
+        await SaveSuiteAsync(host);
+        await TriggerRefusedAsync(host, "the eval store dropped the reply");
+
+        using var listed = await host.Client.GetAsync(
+            new Uri($"/tracon/api/evals/{SuiteName}/runs", UriKind.Relative),
+            TestContext.Current.CancellationToken);
+        listed.EnsureSuccessStatusCode();
+
+        (await TraconTestHost.ReadJsonAsync(listed)).EnumerateArray().ShouldHaveSingleItem()
+            .GetProperty("status").GetString().ShouldBe("Failed", "no job was queued, so nothing else would close the row");
+    }
+
     private static Task<TraconTestHost> StartAsync(Action<IServiceCollection> configureServices)
         => TraconTestHost.StartAsync(
             configureTracon: static builder =>

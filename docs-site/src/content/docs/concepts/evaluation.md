@@ -112,7 +112,9 @@ cases already reported; the next attempt runs only the cases left and closes it.
 it ends the job without the handler's own close (its attempts ran out before the handler was called,
 the host could not open the job's tenant, or a time limit cut the handler off). A job cancelled
 while a worker runs it closes its run `Cancelled`. A client that polls `GET /api/evals/runs/{id}`
-can stop at `Completed`, `Failed` or `Cancelled`.
+can stop at `Completed`, `Failed` or `Cancelled`. One case does not close the run: a job cancelled
+before any worker picks it up (`POST /api/jobs/{id}/cancel` on a pending job) leaves its run open, so
+a client that cancels the job reads the job's status too.
 
 The run's `inputTokens` and `outputTokens` add up what its cases' runs spent. A job that is
 picked up again after a worker stopped does not run the cases that were done, so it reads
