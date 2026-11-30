@@ -10,6 +10,12 @@ namespace Tracon;
 /// starts from this call and not from a wait or a poll after the client read <c>ended</c>.
 /// </para>
 /// <para>
+/// <strong>A failure on the way is in the record, not in the end reason.</strong> A turn that a provider, the model or the
+/// run failed sends <c>error</c> and keeps the connection open, so a conversation the failure cut short usually ends with
+/// <see cref="VoiceSessionEndReason.Client"/> when the user leaves. <see cref="VoiceSessionRecord.FailedTurns"/> counts those
+/// turns: an evaluation that should not judge a conversation a failure spoiled reads it first.
+/// </para>
+/// <para>
 /// <strong>When it is called.</strong> Once for each conversation, after the socket was closed (the client is never kept
 /// waiting for it) and after the closing record was written. Both kinds of conversation call it: the conversation Tracon
 /// runs itself (<c>UseVoiceConversation</c>) and a provider-hosted live session (<c>UseLiveVoice</c>). Only the closing

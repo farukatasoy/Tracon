@@ -22,7 +22,9 @@ namespace Tracon;
 /// The management API calls it too. A request that names another tenant in the <c>X-Tracon-Target-Tenant</c> header
 /// (<c>TraconEndpointOptions.CrossTenantAccess</c>) runs in that tenant: Tracon opens <see cref="AmbientTenantScope"/>
 /// for it, then calls <see cref="Begin"/> with the same tenant, in the endpoint filter's body and again around a
-/// streamed result, and disposes the scope when the request ends. Your framework's scope otherwise stays the caller's
+/// streamed result, and disposes the scope when the request ends. Only then is your <see cref="ITenantContext"/> asked
+/// whether it answers the target, as on the job worker, so a tenant context that reads your framework's own scope
+/// works; one that answers neither scope refuses the request with <c>403</c>. Your framework's scope otherwise stays the caller's
 /// own, so a run that a platform operator starts in another tenant would run your run gate, tools and sinks in the
 /// operator's tenant. An application that binds its own <see cref="ITenantContext"/> and registers no implementation
 /// therefore cannot make changes in another tenant: in <c>ReadWrite</c> mode such a request is refused with <c>403</c>;
@@ -58,7 +60,9 @@ namespace Tracon;
 /// <para>
 /// A <see cref="Begin"/> that throws fails the job before it runs, with <see cref="JobErrorCodes.HostTenantScopeFailed"/>,
 /// and the job is not retried: an application that does not know the tenant will not know it on the next attempt either.
-/// On a cross-tenant request it answers <c>500</c> before the endpoint runs; the exception is logged, never returned.
+/// On a cross-tenant request it answers <c>500</c>, before the endpoint runs or, for the second call around a streamed
+/// result, before anything is written; the exception is logged, never returned. A <see cref="IDisposable.Dispose"/> that
+/// throws is logged there too and changes nothing about the answer.
 /// A run that was queued for the job keeps the status it was queued with; the failed job is the record.
 /// A <see cref="IDisposable.Dispose"/> that throws is logged and changes nothing about the job's result. No delivery
 /// guarantee applies to the scope itself: it is opened for each attempt of a job, so a job that is leased again opens it again.

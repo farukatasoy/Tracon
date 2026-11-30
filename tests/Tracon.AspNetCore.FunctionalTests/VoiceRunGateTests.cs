@@ -488,6 +488,10 @@ public sealed class VoiceRunGateTests
         frames.ShouldNotContain(static frame => frame.Type == "runStarted");
         model.Requests.ShouldBeEmpty();
 
+        // A refused opening is the host's answer, not a technical failure.
+        await client.SendControlAsync(new { type = "stop" });
+        (await WaitForRecordAsync(host)).FailedTurns.ShouldBe(0, "a refused opening is not a failed one");
+
         // A greeting is not a run: only the start asked.
         var greetingHandler = new RecordingHandler();
 

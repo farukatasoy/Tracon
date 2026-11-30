@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
@@ -617,6 +618,7 @@ public sealed class CrossTenantSwitchingTests
     public async Task Read_write_opens_the_applications_tenant_scope_for_the_endpoint_and_the_streamed_run()
     {
         var sink = new ApplicationTenantSink();
+        var gate = new ApplicationTenantGate();
         await using var host = await StartWithApplicationContextAsync(
             honoursAmbient: true,
             registerPlatformPolicy: true,
@@ -625,6 +627,7 @@ public sealed class CrossTenantSwitchingTests
             {
                 services.AddSingleton<IHostTenantScope>(new ApplicationTenantScope());
                 services.AddSingleton<IRunEventSink>(sink);
+                services.Replace(ServiceDescriptor.Singleton<IRunAuthorizationHandler>(gate));
             });
 
         using (var buffered = As(
@@ -646,6 +649,8 @@ public sealed class CrossTenantSwitchingTests
         streamed.Status.ShouldBe(HttpStatusCode.OK);
         streamed.Body.ShouldContain("event: done");
 
+        // The run gate is asked in the endpoint's own body, before any result is written: the filter's scope serves it.
+        gate.Seen.ShouldBe([("tenant-b", "tenant-b"), ("tenant-b", "tenant-b")]);
         sink.TenantsAtCompletion.ShouldBe(["tenant-b", "tenant-b"]);
         (await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-b"))).Count.ShouldBe(2);
         (await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a"))).ShouldBeEmpty();
@@ -687,6 +692,98 @@ public sealed class CrossTenantSwitchingTests
         failed.Status.ShouldBe(HttpStatusCode.InternalServerError);
         failed.Body.ShouldNotContain(ThrowingTenantScope.Detail);
         host.Logs.AllText.ShouldContain("The host tenant scope could not be opened for a cross-tenant request.");
+    }
+
+    [Fact]
+    public async Task Two_operators_in_two_target_tenants_at_once_each_run_in_their_own_application_tenant()
+    {
+        var gate = new ApplicationTenantGate();
+        await using var host = await StartWithApplicationContextAsync(
+            honoursAmbient: true,
+            registerPlatformPolicy: true,
+            CrossTenantAccessMode.ReadWrite,
+            services =>
+            {
+                services.AddSingleton<IHostTenantScope>(new ApplicationTenantScope());
+                services.Replace(ServiceDescriptor.Singleton<IRunAuthorizationHandler>(gate));
+            });
+
+        var runs = Enumerable.Range(0, 6)
+            .Select(index => index % 2 == 0 ? "tenant-b" : "tenant-c")
+            .Select(target => SendAsync(
+                host,
+                As(HttpMethod.Post, $"/tracon/api/agents/{Agent}/run", "tenant-a", platform: true, target: target,
+                    body: new AgentRunRequest { Message = target })));
+
+        foreach (var answer in await Task.WhenAll(runs))
+        {
+            answer.Status.ShouldBe(HttpStatusCode.OK);
+        }
+
+        gate.Seen.Count.ShouldBe(6);
+        gate.Seen.ShouldAllBe(static seen => seen.Tracon == seen.Application);
+    }
+
+    /// <summary>
+    /// 🚨 A tenant context that reads the application's own scope, not Tracon's ambient one (the framework's current
+    /// tenant), answers the target only once that scope is open. It is asked after the bridge opens, as on the job worker;
+    /// asked before, it was refused although the application had registered the bridge.
+    /// </summary>
+    [Fact]
+    public async Task A_tenant_context_that_reads_the_applications_own_scope_works_through_the_bridge()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            static builder => builder.AddAgent(TestData.Definition(Agent)),
+            static options => options.CrossTenantAccess = CrossTenantAccessMode.ReadWrite,
+            static services =>
+            {
+                services.AddHttpContextAccessor();
+                services.AddSingleton<IHostTenantScope>(new ApplicationTenantScope());
+                services.AddSingleton<ITenantContext>(provider =>
+                    new ApplicationScopeTenantContext(provider.GetRequiredService<IHttpContextAccessor>()));
+                AddClaimsAuthentication(services, registerPlatformPolicy: true, registerRolePolicies: false);
+            });
+        var runB = await RunInAsync(host, "tenant-b");
+
+        var runs = await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a", platform: true, target: "tenant-b"));
+
+        runs.ShouldHaveSingleItem().Id.ShouldBe(runB);
+    }
+
+    [Fact]
+    public async Task An_application_tenant_scope_that_cannot_be_closed_is_logged_and_the_answer_stands()
+    {
+        await using var host = await StartWithApplicationContextAsync(
+            honoursAmbient: true,
+            registerPlatformPolicy: true,
+            CrossTenantAccessMode.ReadOnly,
+            static services => services.AddSingleton<IHostTenantScope>(new UnclosableTenantScope()));
+        var runB = await RunInAsync(host, "tenant-b");
+
+        var runs = await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a", platform: true, target: "tenant-b"));
+
+        runs.ShouldHaveSingleItem().Id.ShouldBe(runB);
+        host.Logs.AllText.ShouldContain("The host tenant scope could not be closed after a cross-tenant request.");
+    }
+
+    [Fact]
+    public async Task A_streamed_result_whose_application_scope_cannot_be_opened_answers_500_and_runs_nothing()
+    {
+        var scope = new SecondCallFailingTenantScope();
+        await using var host = await StartWithApplicationContextAsync(
+            honoursAmbient: true,
+            registerPlatformPolicy: true,
+            CrossTenantAccessMode.ReadWrite,
+            services => services.AddSingleton<IHostTenantScope>(scope));
+
+        var failed = await SendAsync(
+            host,
+            As(HttpMethod.Post, $"/tracon/api/agents/{Agent}/run", "tenant-a", platform: true, target: "tenant-b",
+                body: new AgentRunRequest { Message = "streamed" }));
+
+        failed.Status.ShouldBe(HttpStatusCode.InternalServerError);
+        failed.Body.ShouldNotContain(SecondCallFailingTenantScope.Detail);
+        (await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-b"))).ShouldBeEmpty();
     }
 
     // ---- Quotas of another tenant -----------------------------------------------------------
@@ -782,6 +879,54 @@ public sealed class CrossTenantSwitchingTests
         public const string Detail = "application-scope-detail-not-for-the-client";
 
         public IDisposable? Begin(string tenantId) => throw new InvalidOperationException(Detail);
+    }
+
+    /// <summary>A run gate of the application: it notes Tracon's tenant and the application's tenant of every question.</summary>
+    private sealed class ApplicationTenantGate : IRunAuthorizationHandler
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(string Tracon, string Application)> _seen = new();
+
+        public IReadOnlyList<(string Tracon, string Application)> Seen => [.. _seen];
+
+        public ValueTask<RunAuthorizationResult> AuthorizeRunAsync(RunAuthorizationRequest request, CancellationToken cancellationToken = default)
+        {
+            _seen.Enqueue((request.TenantId, ApplicationTenantScope.Current ?? "(none)"));
+
+            return ValueTask.FromResult(RunAuthorizationResult.Allow());
+        }
+
+        public ValueTask<RunAuthorizationResult> AuthorizeSessionAsync(SessionAuthorizationRequest request, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(RunAuthorizationResult.Allow());
+    }
+
+    /// <summary>A tenant context that reads only the application's own scope, then the caller's claim, as a framework's does.</summary>
+    private sealed class ApplicationScopeTenantContext(IHttpContextAccessor accessor) : ITenantContext
+    {
+        public string TenantId
+            => ApplicationTenantScope.Current
+               ?? accessor.HttpContext?.User.FindFirst(HeaderClaimsHandler.TenantClaim)?.Value
+               ?? "default";
+    }
+
+    private sealed class UnclosableTenantScope : IHostTenantScope
+    {
+        public IDisposable? Begin(string tenantId) => new Unclosable();
+
+        private sealed class Unclosable : IDisposable
+        {
+            public void Dispose() => throw new InvalidOperationException("The application's scope cannot be closed.");
+        }
+    }
+
+    /// <summary>Opens for the endpoint and fails when the streamed result asks again.</summary>
+    private sealed class SecondCallFailingTenantScope : IHostTenantScope
+    {
+        public const string Detail = "second-call-detail-not-for-the-client";
+
+        private int _calls;
+
+        public IDisposable? Begin(string tenantId)
+            => Interlocked.Increment(ref _calls) > 1 ? throw new InvalidOperationException(Detail) : null;
     }
 
     /// <summary>The tenant context an application writes itself: the tenant is a claim of the caller.</summary>

@@ -2,7 +2,6 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Tracon;
@@ -371,17 +370,6 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
             var services = httpContext.RequestServices;
             var tenantContext = services.GetRequiredService<ITenantContext>();
 
-            // A tenant context the application wrote itself may not read the ambient scope. The request would then run
-            // in the caller's own tenant while the caller believes it is in another one; a change made in ReadWrite
-            // would land in the wrong tenant. Refuse instead.
-            if (!string.Equals(tenantContext.TenantId, targetTenantId, StringComparison.Ordinal))
-            {
-                return TargetTenantRefused(
-                    "Cross-tenant access unavailable",
-                    "The registered ITenantContext does not return AmbientTenantScope.Current while it is set, so " +
-                    "this request cannot act on another tenant. Make the tenant context return the ambient tenant first.");
-            }
-
             // The application's own tenant scope (the current tenant of its framework) is opened for the target too, so the
             // host code a request reaches (a run gate, a tool, a run event sink) works in the tenant Tracon writes to.
             var hostScopes = services.GetService<IHostTenantScope>();
@@ -398,30 +386,35 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
                     "IHostTenantScope that opens the application's tenant scope, or switch tenants read-only.");
             }
 
-            IDisposable? hostScope;
+            var logger = HostTenantScopeGuard.Logger(services);
+
+            // Opened in this body, before the tenant context is asked: the same order as the job worker's, so a tenant
+            // context that reads the application's own scope (not only the ambient one) answers the target as well.
+            if (!HostTenantScopeGuard.TryBegin(hostScopes, targetTenantId, logger, out var hostScope))
+            {
+                return HostTenantScopeGuard.Failed();
+            }
 
             try
             {
-                hostScope = hostScopes?.Begin(targetTenantId);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // The application's code failed; its text is not the client's to read.
-                services.GetService<ILoggerFactory>()?
-                    .CreateLogger("Tracon.CrossTenantAccess")
-                    .LogError(exception, "The host tenant scope could not be opened for a cross-tenant request.");
+                // A tenant context that reads neither scope would run the request in the caller's own tenant while the
+                // caller believes it is in another one; a change made in ReadWrite would land in the wrong tenant. Refuse.
+                if (!string.Equals(tenantContext.TenantId, targetTenantId, StringComparison.Ordinal))
+                {
+                    return TargetTenantRefused(
+                        "Cross-tenant access unavailable",
+                        "The registered ITenantContext does not return the target tenant while AmbientTenantScope.Current " +
+                        "(and the application's IHostTenantScope, if one is registered) is set, so this request cannot act " +
+                        "on another tenant. Make the tenant context return the ambient tenant first.");
+                }
 
-                return TypedResults.Problem(
-                    title: "Cross-tenant access failed",
-                    detail: "The application's tenant scope could not be opened for the target tenant.",
-                    statusCode: StatusCodes.Status500InternalServerError);
-            }
-
-            using (hostScope)
-            {
                 var result = await next(context).ConfigureAwait(false);
 
                 return result is IResult inner ? new TenantScopedResult(inner, targetTenantId, hostScopes) : result;
+            }
+            finally
+            {
+                HostTenantScopeGuard.Dispose(hostScope, logger);
             }
         }
     }
