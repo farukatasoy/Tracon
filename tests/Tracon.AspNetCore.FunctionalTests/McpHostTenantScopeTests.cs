@@ -162,13 +162,13 @@ public sealed class McpHostTenantScopeTests
     }
 
     [Fact]
-    public async Task A_synchronous_mcp_call_without_a_registered_host_scope_is_unchanged()
+    public async Task A_synchronous_mcp_call_opens_the_host_scope_inside_the_one_its_request_opened()
     {
-        var probe = new HostTenantProbe(HostTenantShape.RequestBound, TenantHeader);
+        var probe = new HostTenantProbe(HostTenantShape.AsyncLocal, TenantHeader);
         var model = new HostTenantReadingModelProvider(probe);
         model.Open();
 
-        await using var host = await StartAsync(probe: null, model, enableTasks: false);
+        await using var host = await StartAsync(probe, model, enableTasks: false);
         await using var client = await McpTaskTestClient.ConnectAsync(host.Client, "/tracon/mcp", tenantHeader: "acme");
 
         var outcome = await client.CallToolAsTaskAsync(
@@ -177,10 +177,30 @@ public sealed class McpHostTenantScopeTests
 
         outcome.IsTask.ShouldBeFalse();
         (outcome.Result.ShouldNotBeNull().IsError ?? false).ShouldBeFalse();
-        probe.Begins.ShouldBe(0);
+        model.Reads["from acme"].ShouldBe("acme");
+        await WaitUntil.TrueAsync(() => probe.Begins == 1 && probe.Disposes == 1, "the call to close the scope it opened");
     }
 
-    private static Task<TraconTestHost> StartAsync(HostTenantProbe? probe, HostTenantReadingModelProvider model, bool enableTasks = true)
+    [Fact]
+    public async Task A_synchronous_mcp_call_whose_host_scope_cannot_open_fails_without_running_the_agent()
+    {
+        var probe = new HostTenantProbe(HostTenantShape.AsyncLocal, TenantHeader) { ThrowOnBegin = true };
+        var model = new HostTenantReadingModelProvider(probe);
+        model.Open();
+
+        await using var host = await StartAsync(probe, model, enableTasks: false);
+        await using var client = await McpTaskTestClient.ConnectAsync(host.Client, "/tracon/mcp", tenantHeader: "acme");
+
+        var outcome = await client.CallToolAsTaskAsync(
+            new CallToolRequestParams { Name = ToolName, Arguments = Arguments("from acme") },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        outcome.IsTask.ShouldBeFalse();
+        outcome.Result.ShouldNotBeNull().IsError.ShouldBe(true);
+        model.Calls.ShouldBe(0);
+    }
+
+    private static Task<TraconTestHost> StartAsync(HostTenantProbe probe, HostTenantReadingModelProvider model, bool enableTasks = true)
         => TraconTestHost.StartAsync(
             configureTracon: builder => builder
                 .AddModelProvider(model)
@@ -201,13 +221,9 @@ public sealed class McpHostTenantScopeTests
             configureServices: services =>
             {
                 services.AddHttpContextAccessor();
-
-                if (probe is not null)
-                {
-                    services.AddSingleton<IHostTenantScope>(probe);
-                }
+                services.AddSingleton<IHostTenantScope>(probe);
             },
-            configureApp: app => probe?.Watch(app),
+            configureApp: probe.Watch,
             configureAfterMap: static app => app.MapTraconMcpServer());
 
     private static async Task<string> CallAsTaskAsync(McpClient client, string message)

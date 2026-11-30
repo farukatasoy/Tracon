@@ -5,7 +5,7 @@ namespace Tracon.Testing.Contracts.Tenancy;
 /// <para>
 /// Tracon calls <see cref="IHostTenantScope.Begin"/> from its own method body for every job, for a request that targets
 /// another tenant, and for work that outlives its request (a streamed A2A turn, an MCP tool call, a live voice
-/// delegation), and disposes the result when that work ends, so an implementation has to do three things that look alike and are not: make its tenant
+/// delegation), and disposes the result when that work ends (an A2A turn: when its response ends), so an implementation has to do three things that look alike and are not: make its tenant
 /// the current one for the work that follows, put the previous one back when it is disposed, and keep two jobs of two
 /// tenants that run at the same moment apart. This suite checks them against the host's own reading of its current
 /// tenant.

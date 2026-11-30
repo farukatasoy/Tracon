@@ -25,12 +25,16 @@ public sealed class LiveVoiceHostTenantScopeTests
     {
         var probe = new HostTenantProbe(HostTenantShape.RequestBound, TenantHeader);
         var model = new HostTenantReadingModelProvider(probe);
-        model.Open();
 
         await using var live = await FakeGptLiveServer.StartAsync();
         await using var host = await StartAsync(live, probe, model);
 
         await CreateAndDelegateAsync(host, live, "acme");
+
+        // The read is held until the request that created the session is gone from the delegation's own flow.
+        await WaitUntil.TrueAsync(() => model.Calls == 1, "the delegation to reach the model", LiveVoiceTests.Patience);
+        await model.RequestsGoneAsync();
+        model.Open();
 
         await WaitUntil.TrueAsync(() => !model.Reads.IsEmpty, "the delegated run to read its tenant", LiveVoiceTests.Patience);
         model.Reads.Values.ShouldHaveSingleItem().ShouldBe("acme");
@@ -56,6 +60,29 @@ public sealed class LiveVoiceHostTenantScopeTests
             LiveVoiceTests.Patience);
 
         model.Calls.ShouldBe(0, "no delegated run starts outside the application's tenant");
+    }
+
+    [Fact]
+    public async Task A_host_scope_that_cannot_close_is_logged_and_the_delegation_still_answers()
+    {
+        var probe = new HostTenantProbe(HostTenantShape.RequestBound, TenantHeader) { ThrowOnDispose = true };
+        var model = new HostTenantReadingModelProvider(probe);
+        model.Open();
+
+        await using var live = await FakeGptLiveServer.StartAsync();
+        await using var host = await StartAsync(live, probe, model);
+
+        await CreateAndDelegateAsync(host, live, "acme");
+
+        await WaitUntil.TrueAsync(
+            () => string.Join(' ', live.AppendsOf("session.commentary.append")).Contains("read:", StringComparison.Ordinal),
+            "the delegation to speak its answer",
+            LiveVoiceTests.Patience);
+        await WaitUntil.TrueAsync(
+            () => host.Logs.Entries.Any(static entry => entry.StartsWith("Error", StringComparison.Ordinal)
+                && entry.Contains("could not be closed after delegation", StringComparison.Ordinal)),
+            "the failed close to be logged",
+            LiveVoiceTests.Patience);
     }
 
     private static async Task CreateAndDelegateAsync(TraconTestHost host, FakeGptLiveServer live, string tenant)

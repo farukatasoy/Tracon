@@ -33,7 +33,8 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// Three paths run a tool after their request has returned, and Tracon calls it on each, in the body that starts the
-/// work: a streamed A2A turn that outlives the caller (around the turn), an MCP tool call (around the agent's run; a
+/// work: a streamed A2A turn that outlives the caller (around the response; the scope is disposed when the response
+/// ends, and the rest of a turn the caller left carries only the value <see cref="Begin"/> wrote), an MCP tool call (around the agent's run; a
 /// task-mode call runs on a background task with no request), and each delegated run of a live voice session (around the
 /// run; the session outlives the request that created it). On the first two it is called for every call, so it is also
 /// called inside the scope your request middleware already opened for the same tenant: <see cref="Begin"/> may be
