@@ -182,6 +182,134 @@ public sealed class RunClosureSinkTests
     }
 
     [Fact]
+    public async Task An_orphaned_judge_run_is_closed_and_told_to_no_sink_while_an_orphaned_eval_case_run_is_told()
+    {
+        var world = new World(timeProvider: new ManualClock(Now));
+
+        // A judge that records no events, a judge that records its start, and a case run of an eval suite.
+        var silentJudge = await world.OpenRunningAsync(JudgeRuns.AgentName("quality"), RunKind.Eval, withStart: false);
+        var startedJudge = await world.OpenRunningAsync(JudgeRuns.AgentName("model"), RunKind.Eval, withStart: true);
+        var caseRun = await world.OpenRunningAsync("support", RunKind.Eval, withStart: true);
+
+        world.Clock.Advance(TimeSpan.FromMinutes(10));
+
+        var service = Scan(world.Closure, world);
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+
+        try
+        {
+            await world.Clock.AdvanceUntilAsync(WaitUntil.TrueAsync(
+                async () => (await world.Runs.GetRunAsync(silentJudge))?.Status == RunStatus.Failed
+                    && (await world.Runs.GetRunAsync(startedJudge))?.Status == RunStatus.Failed
+                    && world.Sink.Events.Count > 0,
+                "the scan to close the three orphans"));
+        }
+        finally
+        {
+            await service.StopAsync(TestContext.Current.CancellationToken);
+        }
+
+        (await world.Runs.GetRunAsync(caseRun))!.Status.ShouldBe(RunStatus.Failed);
+        world.Sink.Events.ShouldHaveSingleItem().RunId.ShouldBe(caseRun, "a sink never saw a judge run start, so it does not hear one end");
+    }
+
+    [Fact]
+    public async Task A_host_that_stops_while_the_scan_tells_a_sink_still_tells_it_and_every_run_claimed_after_it()
+    {
+        var world = new World(timeProvider: new ManualClock(Now));
+        var first = await world.OpenRunningWorkflowAsync();
+        var second = await world.OpenRunningWorkflowAsync();
+
+        world.Clock.Advance(TimeSpan.FromMinutes(10));
+
+        // The host begins to stop during the first read the announcement makes; a store that honors its token, as a SQL store
+        // does, then sees the token the read was given.
+        RunReconciliationService? service = null;
+        Task? stopping = null;
+        var plan = new FaultPlan
+        {
+            HonorCancellation = true,
+            OnCall = call =>
+            {
+                if (string.Equals(call.Method, nameof(IRunStore.GetLastEventSequenceAsync), StringComparison.Ordinal) && stopping is null)
+                {
+                    stopping = service!.StopAsync(TestContext.Current.CancellationToken);
+                }
+            },
+        };
+        var closure = new RunClosure(
+            FaultProxy<IRunStore>.Create(world.Runs, plan),
+            [world.Sink],
+            new TraconRunRecordingOptions(),
+            world.Clock,
+            NullLogger.Instance,
+            metrics: null);
+        service = Scan(closure, world);
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+        await world.Clock.AdvanceUntilAsync(WaitUntil.TrueAsync(() => stopping is not null, "the host to begin to stop during the announcement"));
+        await stopping!;
+
+        world.Sink.Events.Select(static e => e.RunId).Order().ShouldBe(new[] { first, second }.Order());
+    }
+
+    [Fact]
+    public async Task A_store_that_never_answers_the_announcement_is_left_when_the_budget_runs_out_and_the_next_run_is_told()
+    {
+        var world = new World(timeProvider: new ManualClock(Now));
+        var first = await world.OpenRunningWorkflowAsync();
+        var second = await world.OpenRunningWorkflowAsync();
+
+        world.Clock.Advance(TimeSpan.FromMinutes(10));
+
+        var hung = 0;
+        var plan = new FaultPlan
+        {
+            Hang = call => string.Equals(call.Method, nameof(IRunStore.GetLastEventSequenceAsync), StringComparison.Ordinal)
+                && Interlocked.Exchange(ref hung, 1) == 0,
+        };
+        var closure = new RunClosure(
+            FaultProxy<IRunStore>.Create(world.Runs, plan),
+            [world.Sink],
+            new TraconRunRecordingOptions(),
+            world.Clock,
+            NullLogger.Instance,
+            metrics: null);
+        var service = Scan(closure, world);
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+
+        try
+        {
+            // The scan fires within a second; the hung read is let go when the run's own budget runs out, 30 seconds on.
+            await world.Clock.AdvanceUntilAsync(
+                WaitUntil.TrueAsync(() => world.Sink.Events.Count == 1, "the run after the hung one to be told"),
+                within: TimeSpan.FromMinutes(2));
+        }
+        finally
+        {
+            await service.StopAsync(TestContext.Current.CancellationToken);
+        }
+
+        world.Sink.Events.ShouldHaveSingleItem().RunId.ShouldBeOneOf(first, second);
+        (await world.Runs.GetRunAsync(first))!.Status.ShouldBe(RunStatus.Failed);
+        (await world.Runs.GetRunAsync(second))!.Status.ShouldBe(RunStatus.Failed);
+    }
+
+    private static RunReconciliationService Scan(RunClosure closure, World world)
+        => new(
+            closure,
+            new InMemorySingletonLeaseStore(world.Clock),
+            new InMemoryJobStore(world.Clock),
+            new NoTools(),
+            Monitor(new RunReconciliationOptions { Enabled = true, OrphanThreshold = TimeSpan.FromMinutes(5), ScanInterval = TimeSpan.FromSeconds(1) }),
+            Monitor(new SingletonExecutionOptions()),
+            Monitor(new TraconRunContinuationOptions()),
+            new SchemaReadyGate([]),
+            world.Clock);
+
+    [Fact]
     public async Task A_close_the_store_refuses_leaves_no_event_and_tells_no_sink_and_a_second_try_starts_clean()
     {
         // The row is closed first and the event follows: a store that refuses the row must not leave a closing event in the
@@ -509,6 +637,21 @@ public sealed class RunClosureSinkTests
                 Usage = new RunUsage { InputTokens = 200, OutputTokens = 100, TotalTokens = 300 },
                 TenantId = "default",
             });
+
+            return runId;
+        }
+
+        /// <summary>A run of <paramref name="kind"/> that was never closed, with or without its start event.</summary>
+        public async Task<Guid> OpenRunningAsync(string agentName, RunKind kind, bool withStart)
+        {
+            var runId = Guid.NewGuid();
+
+            await Runs.StartRunAsync(new RunStartInfo { RunId = runId, AgentName = agentName, Kind = kind, StartedAt = Now, TenantId = "default" });
+
+            if (withStart)
+            {
+                await Runs.AppendEventAsync(new RunEvent { RunId = runId, Sequence = 0, Type = RunEventType.RunStarted, Timestamp = Now, TenantId = "default" });
+            }
 
             return runId;
         }

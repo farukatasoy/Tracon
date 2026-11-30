@@ -94,7 +94,7 @@ internal sealed class ModelRunJudge(
                 schemaDescription: "The quality score for a run."),
         };
 
-        var judgeAgentId = $"judge:{Name}";
+        var judgeAgentId = JudgeRuns.AgentName(Name);
 
         var chatClient = await modelProviders
             .CreateSetupChatClientAsync(options.Model, cancellationToken)

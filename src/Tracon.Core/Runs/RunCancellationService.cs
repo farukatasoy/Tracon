@@ -189,7 +189,8 @@ internal sealed class RunCancellationService(
             return new RunCancellationResult
             {
                 Outcome = RunCancellationOutcome.Canceled,
-                Run = run with { Status = RunStatus.Canceled, CompletedAt = now, CancelRequestedAt = run.CancelRequestedAt ?? now },
+                Run = await ReadClosedAsync(run with { Status = RunStatus.Canceled, CompletedAt = now, CancelRequestedAt = run.CancelRequestedAt ?? now })
+                    .ConfigureAwait(false),
             };
         }
 
@@ -292,7 +293,8 @@ internal sealed class RunCancellationService(
         return new RunCancellationResult
         {
             Outcome = RunCancellationOutcome.Canceled,
-            Run = current with { Status = RunStatus.Canceled, CompletedAt = now, CancelRequestedAt = current.CancelRequestedAt ?? now },
+            Run = await ReadClosedAsync(current with { Status = RunStatus.Canceled, CompletedAt = now, CancelRequestedAt = current.CancelRequestedAt ?? now })
+                .ConfigureAwait(false),
         };
     }
 
@@ -407,8 +409,41 @@ internal sealed class RunCancellationService(
         return new RunCancellationResult
         {
             Outcome = RunCancellationOutcome.Canceled,
-            Run = current with { Status = RunStatus.Canceled, CompletedAt = now, CancelRequestedAt = current.CancelRequestedAt ?? now },
+            Run = await ReadClosedAsync(current with { Status = RunStatus.Canceled, CompletedAt = now, CancelRequestedAt = current.CancelRequestedAt ?? now })
+                .ConfigureAwait(false),
         };
+    }
+
+    /// <summary>Reads the row this call just closed, so the result is the run as the call left it.</summary>
+    /// <param name="expected">What the row is expected to hold; returned when the read fails or finds nothing.</param>
+    /// <returns>The stored row; <paramref name="expected"/> when it cannot be read.</returns>
+    /// <remarks>
+    /// The close adds its event to the run's count and stamps the end with its own clock, so a row built before it differs
+    /// from the stored one. The read has a budget of its own, not the caller's token: the run is closed, and a caller that
+    /// went away must not turn that into a failure (a repeat would read <see cref="RunCancellationOutcome.AlreadyEnded"/>).
+    /// A row another closer wrote last is what is returned: the stored row is the answer, whoever wrote it.
+    /// </remarks>
+    private async ValueTask<RunRecord> ReadClosedAsync(RunRecord expected)
+    {
+        using var budget = new CancellationTokenSource(AfterCloseBudget, Clock);
+
+        try
+        {
+            if (await _runs.GetRunAsync(expected.Id, budget.Token).ConfigureAwait(false) is { } stored)
+            {
+                return stored;
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Run {RunId} was cancelled, but its closed row could not be read back.", expected.Id);
+
+            return expected;
+        }
+
+        _logger.LogWarning("Run {RunId} was cancelled, but its closed row was not found when it was read back.", expected.Id);
+
+        return expected;
     }
 
     private static int Rank(RunCancellationOutcome outcome) => outcome switch

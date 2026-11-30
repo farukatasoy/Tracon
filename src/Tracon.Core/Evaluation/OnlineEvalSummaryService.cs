@@ -138,7 +138,7 @@ internal sealed class OnlineEvalSummaryService(
             }
         }
 
-        // 🚨 Judge runs are recorded as `AgentName = "judge:{name}"` (see
+        // 🚨 Judge runs are recorded under JudgeRuns.AgentName (see
         // ModelRunJudge). This prefix distinguishes them from evaluation-suite
         // case runs that share the Kind.Eval value. The existing RunQuery.Kind
         // filter is sufficient and does not require a second SQL query surface.
@@ -161,7 +161,7 @@ internal sealed class OnlineEvalSummaryService(
 
         foreach (var run in evalRuns)
         {
-            if (!run.AgentName.StartsWith("judge:", StringComparison.Ordinal) ||
+            if (!JudgeRuns.IsJudgeAgentName(run.AgentName) ||
                 run.Cost is not { Source: not PricingSource.Unknown } cost)
             {
                 continue;

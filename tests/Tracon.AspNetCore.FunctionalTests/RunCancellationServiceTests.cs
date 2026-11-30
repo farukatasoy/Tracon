@@ -61,6 +61,36 @@ public sealed class RunCancellationServiceTests
     }
 
     [Fact]
+    public async Task The_202_of_a_cancelled_queued_run_carries_the_row_a_read_returns_right_after()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: static builder =>
+            {
+                builder.AddAgent(TestData.Definition());
+                builder.UseScheduling(static options => options.RunWorker = false);
+            });
+
+        var runId = await QueueAsync(host);
+
+        using var cancelled = await host.Client.PostAsync(
+            new Uri($"/tracon/api/runs/{runId}/cancel", UriKind.Relative),
+            content: null,
+            TestContext.Current.CancellationToken);
+
+        cancelled.StatusCode.ShouldBe(HttpStatusCode.Accepted, await cancelled.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var answered = await TraconTestHost.ReadJsonAsync(cancelled);
+
+        using var read = await host.Client.GetAsync(new Uri($"/tracon/api/runs/{runId}", UriKind.Relative), TestContext.Current.CancellationToken);
+        var stored = await TraconTestHost.ReadJsonAsync(read);
+        var storedRun = stored.TryGetProperty("run", out var nested) ? nested : stored;
+
+        answered.GetProperty("status").GetString().ShouldBe("Canceled");
+        answered.GetProperty("eventCount").GetInt32().ShouldBe(storedRun.GetProperty("eventCount").GetInt32(), "the close adds its event to the count");
+        answered.GetProperty("eventCount").GetInt32().ShouldBe(1);
+        answered.GetProperty("completedAt").GetDateTimeOffset().ShouldBe(storedRun.GetProperty("completedAt").GetDateTimeOffset());
+    }
+
+    [Fact]
     public async Task A_caller_that_goes_away_after_the_run_is_closed_does_not_leave_the_audit_entry_unwritten()
     {
         using var caller = new CancellationTokenSource();

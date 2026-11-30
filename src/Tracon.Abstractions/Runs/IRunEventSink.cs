@@ -76,6 +76,12 @@ namespace Tracon;
 /// A sink that keeps a domain record in step with a run therefore needs no other signal for the end of a run.
 /// </para>
 /// <para>
+/// Two limits. The runs the control plane records for itself (an online evaluation's judge) never reach a sink, neither
+/// their start nor their end, even when run reconciliation closes one. And a run that reconciliation closes is told on a
+/// best-effort basis while the host stops: the telling has a budget of its own per run, and the host's own shutdown timeout
+/// ends it.
+/// </para>
+/// <para>
 /// A sink must not append to the run whose event it is
 /// handling — directly through <c>TraconRunContext.Current</c> or by starting work
 /// inline that writes into that run, such as running an agent: the append would

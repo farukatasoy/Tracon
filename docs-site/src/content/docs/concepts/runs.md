@@ -636,7 +636,10 @@ that reconciliation closed. The event is `RunCompleted` or `RunFailed`; a cancel
 text `The run was canceled.`, as the runner writes it, unless its error names the stop (see
 [why a cancelled run stopped](#why-a-cancelled-run-stopped)), and the run's own `status` says `Canceled`. A run that was
 closed in the queue never started, so its closing event is the first event a sink sees of it. A domain record
-kept in step with a run needs no other signal for the end of a run. A run an answered workflow request left
+kept in step with a run needs no other signal for the end of a run. Two limits: the runs the control plane
+records for itself (an online evaluation's judge) never reach a sink, neither their start nor their end, even
+when reconciliation closes one; and while the host stops, a run that reconciliation closed is told on a
+best-effort basis, with a budget of its own per run, within the host's shutdown timeout. A run an answered workflow request left
 `AwaitingInput` ends `Completed` when the request's time comes, and the sink hears that too: it is the first
 event for that run since the one that said it was waiting.
 

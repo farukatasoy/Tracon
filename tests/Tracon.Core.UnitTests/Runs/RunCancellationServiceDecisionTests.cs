@@ -43,6 +43,44 @@ public sealed class RunCancellationServiceDecisionTests
     }
 
     [Fact]
+    public async Task The_result_of_a_cancelled_decision_run_is_the_row_its_close_wrote()
+    {
+        var harness = new Harness();
+        var asking = await harness.OpenAskingRunAsync();
+        var approval = await harness.ApprovalAsync(asking, approved: true);
+        var carrying = await harness.OpenCarryingRunAsync(approval, RunStatus.Queued, withJob: false);
+
+        var result = await harness.Service.CancelAsync(asking);
+        var stored = (await harness.Runs.GetRunAsync(carrying)).ShouldNotBeNull();
+
+        result.Run.ShouldNotBeNull().EventCount.ShouldBe(stored.EventCount, "the close adds its event to the count");
+        result.Run.CompletedAt.ShouldBe(stored.CompletedAt);
+        result.Run.Status.ShouldBe(RunStatus.Canceled);
+    }
+
+    [Fact]
+    public async Task A_row_that_cannot_be_read_back_after_the_close_answers_with_the_expected_row_and_a_warning()
+    {
+        var harness = new Harness(runFaults: static runs => new FaultPlan
+        {
+            Fail = call => string.Equals(call.Method, nameof(IRunStore.GetRunAsync), StringComparison.Ordinal)
+                && runs.GetRunAsync((Guid)call.Arguments[0]!).AsTask().GetAwaiter().GetResult() is { Status: RunStatus.Canceled }
+                    ? new TimeoutException("the store went away after the close")
+                    : null,
+        });
+        var asking = await harness.OpenAskingRunAsync();
+        var approval = await harness.ApprovalAsync(asking, approved: true);
+        var carrying = await harness.OpenCarryingRunAsync(approval, RunStatus.Queued, withJob: false);
+
+        var result = await harness.Service.CancelAsync(asking);
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().Id.ShouldBe(carrying);
+        result.Run.Status.ShouldBe(RunStatus.Canceled);
+        harness.Loggers.Warnings.ShouldContain(static warning => warning.Contains("could not be read back", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_rejected_decision_is_cancelled_like_an_approved_one_and_the_run_that_asked_is_not_rewritten()
     {
         var harness = new Harness();
@@ -137,7 +175,7 @@ public sealed class RunCancellationServiceDecisionTests
 
     private sealed class Harness
     {
-        public Harness(IAuditLog? audit = null)
+        public Harness(IAuditLog? audit = null, Func<InMemoryRunStore, FaultPlan>? runFaults = null)
         {
             Clock = new ManualClock(Now);
             Runs = new InMemoryRunStore(timeProvider: Clock);
@@ -146,12 +184,14 @@ public sealed class RunCancellationServiceDecisionTests
             Audit = audit ?? new InMemoryAuditLog();
             Loggers = new CapturingLoggers();
 
+            IRunStore served = runFaults is null ? Runs : FaultProxy<IRunStore>.Create(Runs, runFaults(Runs));
+
             Service = new RunCancellationService(
-                new RunCancellationStores(Runs, Jobs, Approvals, new InMemoryWorkflowResponseStore(), Requests: null),
+                new RunCancellationStores(served, Jobs, Approvals, new InMemoryWorkflowResponseStore(), Requests: null),
                 new RunCancellationRegistry(),
                 new StaticOptionsMonitor<RunReconciliationOptions>(new RunReconciliationOptions()),
                 FixedTenantContext.Default,
-                new RunClosure(Runs, [], new TraconRunRecordingOptions(), Clock, NullLogger.Instance, metrics: null),
+                new RunClosure(served, [], new TraconRunRecordingOptions(), Clock, NullLogger.Instance, metrics: null),
                 new RunCancellationAudit(Audit, new FixedActor(), new TraconMetrics()),
                 Loggers,
                 Clock);

@@ -160,7 +160,7 @@ internal sealed class EvaluatorRunJudge(
                 new RunStartInfo
                 {
                     RunId = runId,
-                    AgentName = $"judge:{name}",
+                    AgentName = JudgeRuns.AgentName(name),
                     Kind = RunKind.Eval,
                     StartedAt = _clock.GetUtcNow(),
                     TenantId = tenantId,

@@ -48,6 +48,13 @@ internal sealed class RunReconciliationService(
     ParameterizedAgentFactory? parameterFactory = null,
     InterruptedRunQuotaWriter? quotaShare = null) : BackgroundService, ISwitchedLoop
 {
+    /// <summary>
+    /// How long the work that follows the claim of one run may take: its announcement, its quota share and the decision about
+    /// its continuation. The same reasoning as the cancel service's budget after a close: the row is closed, the work is the
+    /// closer's, and the host stopping is not a reason to drop it.
+    /// </summary>
+    internal static readonly TimeSpan AfterClaimBudget = RunCancellationService.AfterCloseBudget;
+
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
     // The closer is the one the container registers: it reaches the run event sinks. Its store is the run store of this
@@ -146,19 +153,33 @@ internal sealed class RunReconciliationService(
             // from one run's continuation must not decide the fate of the runs claimed after it.
             foreach (var record in claimed)
             {
+                // 🚨 What follows the claim is a debt of rows that are already closed, and no later scan looks at them: it
+                // runs under a budget of its own for each run, not under the host's stop. A stop that cancelled it here
+                // dropped the announcement, the quota share and the continuation decision of this run AND of every run
+                // claimed after it. The host's own shutdown timeout still bounds the whole pass.
+                // A judge run of the control plane never reached the sinks or the quota while it ran, and it has no
+                // session to continue in: the claim closing its row is all there is to do. Told to a sink, its end was the
+                // end of a run the sink never saw start; its share was spend that is not the tenant's.
+                if (JudgeRuns.IsJudgeRun(record))
+                {
+                    continue;
+                }
+
+                using var budget = new CancellationTokenSource(AfterClaimBudget, _clock);
+
                 // The store wrote the closing event in the statement that closed the row, so no writer handed it to the
                 // sinks: a sink that saw this run start hears that it ended.
-                await AnnounceClosedAsync(record, stoppingToken).ConfigureAwait(false);
+                await AnnounceClosedAsync(record, budget.Token).ConfigureAwait(false);
 
                 // A root run the claim closed never wrote its share to the quota counter: its process stopped before it ended.
                 // Written here, after the row is closed and before the decision about its continuation, which may return early.
-                await RecordQuotaShareAsync(record, stoppingToken).ConfigureAwait(false);
+                await RecordQuotaShareAsync(record, budget.Token).ConfigureAwait(false);
 
                 try
                 {
-                    await TryContinueAsync(record, continuation, stoppingToken).ConfigureAwait(false);
+                    await TryContinueAsync(record, continuation, budget.Token).ConfigureAwait(false);
                 }
-                catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
+                catch (Exception exception)
                 {
                     if (logger is not null && logger.IsEnabled(LogLevel.Warning))
                     {
@@ -178,16 +199,16 @@ internal sealed class RunReconciliationService(
         }
     }
 
-    /// <summary>Tells the sinks that a claimed run ended; a failure is logged and the pass goes on.</summary>
+    /// <summary>Tells the sinks that a claimed run ended; a failure, or a budget that ran out, is logged and the pass goes on.</summary>
     /// <param name="record">The run the claim closed.</param>
-    /// <param name="stoppingToken">The token of the pass.</param>
-    private async ValueTask AnnounceClosedAsync(RunRecord record, CancellationToken stoppingToken)
+    /// <param name="budget">The run's own budget for the work after the claim.</param>
+    private async ValueTask AnnounceClosedAsync(RunRecord record, CancellationToken budget)
     {
         try
         {
-            await _closure.AnnounceClosedAsync(record, stoppingToken).ConfigureAwait(false);
+            await _closure.AnnounceClosedAsync(record, budget).ConfigureAwait(false);
         }
-        catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
+        catch (Exception exception)
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Warning))
             {
@@ -196,10 +217,10 @@ internal sealed class RunReconciliationService(
         }
     }
 
-    /// <summary>Writes the quota share of a claimed root run, if it ran; a failure is logged and the pass goes on.</summary>
+    /// <summary>Writes the quota share of a claimed root run, if it ran; a failure, or a budget that ran out, is logged and the pass goes on.</summary>
     /// <param name="record">The run the claim closed.</param>
-    /// <param name="stoppingToken">The token of the pass.</param>
-    private async ValueTask RecordQuotaShareAsync(RunRecord record, CancellationToken stoppingToken)
+    /// <param name="budget">The run's own budget for the work after the claim.</param>
+    private async ValueTask RecordQuotaShareAsync(RunRecord record, CancellationToken budget)
     {
         if (quotaShare is null || record.ParentRunId is not null)
         {
@@ -208,9 +229,9 @@ internal sealed class RunReconciliationService(
 
         try
         {
-            await quotaShare.RecordAsync(record, ran: null, stoppingToken).ConfigureAwait(false);
+            await quotaShare.RecordAsync(record, ran: null, budget).ConfigureAwait(false);
         }
-        catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
+        catch (Exception exception)
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Warning))
             {
