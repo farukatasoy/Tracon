@@ -17,7 +17,7 @@ import type {
 } from '@tracon/client';
 import { fixture, installApiMock, testMeta, type FixtureRoute } from './test/api-fixtures';
 import { renderScreen, screen, waitFor } from './test/render';
-import { QuotaPanel } from './components/quota-panel';
+import { QuotaPanel, TenantQuotaSection } from './components/quota-panel';
 import { RetentionPanel } from './components/retention-panel';
 import { TenantProviderPanel } from './components/tenant-provider-panel';
 import { AgentEditorScreen } from './screens/agent-editor';
@@ -665,6 +665,47 @@ const ROUND_TRIPS: RoundTrip[] = [
       }),
     ],
     render: () => <QuotaPanel />,
+    save: async (user) => {
+      await user.click(await screen.findByRole('button', { name: 'Edit' }));
+      await clickWhenEnabled(user, screen.getByTestId('quota-save'));
+    },
+    expected: {
+      agentName: 'support',
+      period: 'Monthly',
+      maxRuns: 100,
+      maxTokens: 50000,
+      maxCost: 12.5,
+      enabled: false,
+    },
+  }),
+  roundTrip<QuotaSaveRequest>({
+    source: 'components/quota-panel.tsx',
+    path: '/api/tenants/{tenantId}/quotas',
+    title: 'disabled quota of another tenant',
+    routes: [
+      fixture('GET', 'api/tenants/:tenantId/quotas/usage', {
+        tenantId: 'globex',
+        timeZone: 'UTC',
+        usage: [],
+        definitions: [
+          {
+            id: '01a12790-0000-7000-8000-000000000015',
+            tenantId: 'globex',
+            agentName: 'support',
+            period: 'Monthly',
+            maxRuns: 100,
+            maxTokens: 50000,
+            maxCost: 12.5,
+            enabled: false,
+            createdAt: stamp,
+            updatedAt: stamp,
+          },
+        ],
+        dailyResetsAt: stamp,
+        monthlyResetsAt: stamp,
+      }),
+    ],
+    render: () => <TenantQuotaSection tenantId="globex" />,
     save: async (user) => {
       await user.click(await screen.findByRole('button', { name: 'Edit' }));
       await clickWhenEnabled(user, screen.getByTestId('quota-save'));
