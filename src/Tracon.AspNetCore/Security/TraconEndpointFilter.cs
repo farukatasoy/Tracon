@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Tracon;
@@ -367,13 +368,13 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
         // result (TenantScopedResult), because a streamed answer is written after this method has returned.
         using (AmbientTenantScope.Begin(targetTenantId))
         {
+            var services = httpContext.RequestServices;
+            var tenantContext = services.GetRequiredService<ITenantContext>();
+
             // A tenant context the application wrote itself may not read the ambient scope. The request would then run
             // in the caller's own tenant while the caller believes it is in another one; a change made in ReadWrite
             // would land in the wrong tenant. Refuse instead.
-            if (!string.Equals(
-                    httpContext.RequestServices.GetRequiredService<ITenantContext>().TenantId,
-                    targetTenantId,
-                    StringComparison.Ordinal))
+            if (!string.Equals(tenantContext.TenantId, targetTenantId, StringComparison.Ordinal))
             {
                 return TargetTenantRefused(
                     "Cross-tenant access unavailable",
@@ -381,11 +382,67 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
                     "this request cannot act on another tenant. Make the tenant context return the ambient tenant first.");
             }
 
-            var result = await next(context).ConfigureAwait(false);
+            // The application's own tenant scope (the current tenant of its framework) is opened for the target too, so the
+            // host code a request reaches (a run gate, a tool, a run event sink) works in the tenant Tracon writes to.
+            var hostScopes = services.GetService<IHostTenantScope>();
 
-            return result is IResult inner ? new TenantScopedResult(inner, targetTenantId) : result;
+            // Without the bridge, an application that keeps its own tenant scope would run that code in the operator's own
+            // tenant while Tracon records the work in the target: a write that crosses tenants. A read only reads Tracon's
+            // stores, so it goes on.
+            if (hostScopes is null && WritesThroughTheApplicationsTenant(httpContext, tenantContext))
+            {
+                return TargetTenantRefused(
+                    "Cross-tenant write unavailable",
+                    "This application binds its own ITenantContext and registers no IHostTenantScope, so a change made " +
+                    "in another tenant would run the application's code in the caller's own tenant. Register an " +
+                    "IHostTenantScope that opens the application's tenant scope, or switch tenants read-only.");
+            }
+
+            IDisposable? hostScope;
+
+            try
+            {
+                hostScope = hostScopes?.Begin(targetTenantId);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // The application's code failed; its text is not the client's to read.
+                services.GetService<ILoggerFactory>()?
+                    .CreateLogger("Tracon.CrossTenantAccess")
+                    .LogError(exception, "The host tenant scope could not be opened for a cross-tenant request.");
+
+                return TypedResults.Problem(
+                    title: "Cross-tenant access failed",
+                    detail: "The application's tenant scope could not be opened for the target tenant.",
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            using (hostScope)
+            {
+                var result = await next(context).ConfigureAwait(false);
+
+                return result is IResult inner ? new TenantScopedResult(inner, targetTenantId, hostScopes) : result;
+            }
         }
     }
+
+    /// <summary>
+    /// Says whether a request that targets another tenant would change it through code that reads the application's own
+    /// tenant: a request that is not a read, in <see cref="CrossTenantAccessMode.ReadWrite"/>, with a tenant context the
+    /// application bound itself.
+    /// </summary>
+    /// <param name="httpContext">The request.</param>
+    /// <param name="tenantContext">The registered tenant context.</param>
+    /// <returns><see langword="true"/> when the request needs the application's tenant scope to be correct.</returns>
+    /// <remarks>
+    /// Tracon's own tenant resolution (<c>UseTenancy</c>) keeps no tenant scope outside <see cref="AmbientTenantScope"/>,
+    /// so the ambient scope alone is the whole tenant there.
+    /// </remarks>
+    private bool WritesThroughTheApplicationsTenant(HttpContext httpContext, ITenantContext tenantContext)
+        => _crossTenantAccess == CrossTenantAccessMode.ReadWrite
+           && !HttpMethods.IsGet(httpContext.Request.Method)
+           && !HttpMethods.IsHead(httpContext.Request.Method)
+           && tenantContext is not HttpTenantContext;
 
     /// <summary>
     /// Judges the <see cref="TraconEndpointOptions.TargetTenantHeaderName"/> header of a request whose caller is known.

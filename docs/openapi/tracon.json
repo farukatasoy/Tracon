@@ -4825,6 +4825,215 @@
         }
       }
     },
+    "/tracon/api/tenants/{tenantId}/quotas": {
+      "get": {
+        "tags": [
+          "Tracon",
+          "Governance"
+        ],
+        "summary": "Lists the quota rules of the tenant in the route.",
+        "description": "The same answer as GET /api/quotas, for the tenant the route names. A tenant other than the caller\u0027s own requires platform authority (403 otherwise). The \u0027tenantId\u0027 route value is folded to lower case.",
+        "operationId": "TraconListTenantQuotas",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QuotaDefinition"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Tracon",
+          "Governance"
+        ],
+        "summary": "Creates or updates a quota rule of the tenant in the route.",
+        "description": "The same rule and the same validation as PUT /api/quotas, written to the tenant the route names. The audit entry is written to that tenant\u0027s trail and names the caller. A tenant other than the caller\u0027s own requires platform authority (403 otherwise); the call does not depend on the cross-tenant access mode, because the tenant is in the route, not in the target tenant header.",
+        "operationId": "TraconSaveTenantQuota",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotaSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaDefinition"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tracon/api/tenants/{tenantId}/quotas/{id}": {
+      "delete": {
+        "tags": [
+          "Tracon",
+          "Governance"
+        ],
+        "summary": "Deletes a quota rule of the tenant in the route.",
+        "description": "The same as DELETE /api/quotas/{id}, in the tenant the route names. A rule of another tenant is not found (404). A tenant other than the caller\u0027s own requires platform authority (403 otherwise).",
+        "operationId": "TraconDeleteTenantQuota",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tracon/api/tenants/{tenantId}/quotas/usage": {
+      "get": {
+        "tags": [
+          "Tracon",
+          "Governance"
+        ],
+        "summary": "Returns the current period\u0027s quota usage of the tenant in the route.",
+        "description": "The same answer as GET /api/quotas/usage, for the tenant the route names. A tenant other than the caller\u0027s own requires platform authority (403 otherwise).",
+        "operationId": "TraconGetTenantQuotaUsage",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agentName",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/QuotaPeriod"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaUsageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tracon/api/webhooks": {
       "get": {
         "tags": [

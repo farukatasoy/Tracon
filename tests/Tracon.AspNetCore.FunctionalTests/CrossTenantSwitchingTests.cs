@@ -605,17 +605,184 @@ public sealed class CrossTenantSwitchingTests
         refused.Body.ShouldNotContain("hello from tenant-a");
     }
 
-    private static Task<TraconTestHost> StartWithApplicationContextAsync(bool honoursAmbient, bool registerPlatformPolicy)
-        => TraconTestHost.StartAsync(
-            static builder => builder.AddAgent(TestData.Definition(Agent)),
-            options => options.CrossTenantAccess = CrossTenantAccessMode.ReadOnly,
+    // ---- The application's own tenant scope ----------------------------------------------
+
+    /// <summary>
+    /// 🚨 A run the operator starts in another tenant runs the application's code (here a run event sink) while it runs.
+    /// That code reads the application's own tenant scope, which Tracon's ambient scope does not change: without the bridge
+    /// it saw the operator's tenant while Tracon recorded the run in the target. The streamed run is the case the endpoint
+    /// filter alone cannot serve, because the run executes while the result is written.
+    /// </summary>
+    [Fact]
+    public async Task Read_write_opens_the_applications_tenant_scope_for_the_endpoint_and_the_streamed_run()
+    {
+        var sink = new ApplicationTenantSink();
+        await using var host = await StartWithApplicationContextAsync(
+            honoursAmbient: true,
+            registerPlatformPolicy: true,
+            CrossTenantAccessMode.ReadWrite,
             services =>
             {
-                services.AddHttpContextAccessor();
-                services.AddSingleton<ITenantContext>(provider =>
-                    new ClaimTenantContext(provider.GetRequiredService<IHttpContextAccessor>(), honoursAmbient));
-                AddClaimsAuthentication(services, registerPlatformPolicy, registerRolePolicies: false);
+                services.AddSingleton<IHostTenantScope>(new ApplicationTenantScope());
+                services.AddSingleton<IRunEventSink>(sink);
             });
+
+        using (var buffered = As(
+                   HttpMethod.Post,
+                   $"/tracon/api/agents/{Agent}/run",
+                   "tenant-a",
+                   platform: true,
+                   target: "tenant-b",
+                   body: new AgentRunRequest { Message = "buffered" }))
+        {
+            buffered.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+            (await SendAsync(host, buffered)).Status.ShouldBe(HttpStatusCode.OK);
+        }
+
+        var streamed = await SendAsync(
+            host,
+            As(HttpMethod.Post, $"/tracon/api/agents/{Agent}/run", "tenant-a", platform: true, target: "tenant-b",
+                body: new AgentRunRequest { Message = "streamed" }));
+        streamed.Status.ShouldBe(HttpStatusCode.OK);
+        streamed.Body.ShouldContain("event: done");
+
+        sink.TenantsAtCompletion.ShouldBe(["tenant-b", "tenant-b"]);
+        (await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-b"))).Count.ShouldBe(2);
+        (await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a"))).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Read_write_without_the_applications_tenant_scope_refuses_a_change_and_still_reads()
+    {
+        await using var host = await StartWithApplicationContextAsync(
+            honoursAmbient: true,
+            registerPlatformPolicy: true,
+            CrossTenantAccessMode.ReadWrite);
+        var runB = await RunInAsync(host, "tenant-b");
+
+        var refused = await SendAsync(
+            host,
+            As(HttpMethod.Post, $"/tracon/api/agents/{Agent}/run", "tenant-a", platform: true, target: "tenant-b",
+                body: new AgentRunRequest { Message = "change" }));
+
+        refused.Status.ShouldBe(HttpStatusCode.Forbidden);
+        TitleOf(refused.Body).ShouldBe("Cross-tenant write unavailable");
+        (await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a"))).ShouldBeEmpty();
+
+        var runs = await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a", platform: true, target: "tenant-b"));
+        runs.ShouldHaveSingleItem().Id.ShouldBe(runB);
+    }
+
+    [Fact]
+    public async Task An_application_tenant_scope_that_throws_answers_500_without_its_text()
+    {
+        await using var host = await StartWithApplicationContextAsync(
+            honoursAmbient: true,
+            registerPlatformPolicy: true,
+            CrossTenantAccessMode.ReadOnly,
+            static services => services.AddSingleton<IHostTenantScope>(new ThrowingTenantScope()));
+
+        var failed = await SendAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a", platform: true, target: "tenant-b"));
+
+        failed.Status.ShouldBe(HttpStatusCode.InternalServerError);
+        failed.Body.ShouldNotContain(ThrowingTenantScope.Detail);
+        host.Logs.AllText.ShouldContain("The host tenant scope could not be opened for a cross-tenant request.");
+    }
+
+    // ---- Quotas of another tenant -----------------------------------------------------------
+
+    /// <summary>
+    /// A quota is the limit the platform puts on a tenant. The route names the tenant, so a platform operator manages it
+    /// while the console visits read-only; the target tenant header still admits no change.
+    /// </summary>
+    [Fact]
+    public async Task Read_only_lets_a_platform_operator_write_a_quota_through_the_route_but_not_through_the_header()
+    {
+        await using var host = await StartAsync(CrossTenantAccessMode.ReadOnly, registerRolePolicies: true);
+        var quotas = host.Services.GetRequiredService<IQuotaStore>();
+
+        var routed = await SendAsync(
+            host,
+            As(HttpMethod.Put, "/tracon/api/tenants/tenant-b/quotas", "tenant-a", platform: true, body: new { maxRuns = 5 }));
+        routed.Status.ShouldBe(HttpStatusCode.OK, routed.Body);
+        (await quotas.ListAsync("tenant-b", TestContext.Current.CancellationToken)).ShouldHaveSingleItem().MaxRuns.ShouldBe(5);
+        (await quotas.ListAsync("tenant-a", TestContext.Current.CancellationToken)).ShouldBeEmpty();
+
+        var headed = await SendAsync(
+            host,
+            As(HttpMethod.Put, "/tracon/api/quotas", "tenant-a", platform: true, target: "tenant-b", body: new { maxRuns = 9 }));
+        headed.Status.ShouldBe(HttpStatusCode.Forbidden);
+        TitleOf(headed.Body).ShouldBe("Cross-tenant access is read-only");
+
+        var notPlatform = await SendAsync(
+            host,
+            As(HttpMethod.Put, "/tracon/api/tenants/tenant-b/quotas", "tenant-a", body: new { maxRuns = 1 }));
+        notPlatform.Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await quotas.ListAsync("tenant-b", TestContext.Current.CancellationToken)).ShouldHaveSingleItem().MaxRuns.ShouldBe(5);
+    }
+
+    private static Task<TraconTestHost> StartWithApplicationContextAsync(
+        bool honoursAmbient,
+        bool registerPlatformPolicy,
+        CrossTenantAccessMode mode = CrossTenantAccessMode.ReadOnly,
+        Action<IServiceCollection>? services = null)
+        => TraconTestHost.StartAsync(
+            static builder => builder.AddAgent(TestData.Definition(Agent)),
+            options => options.CrossTenantAccess = mode,
+            collection =>
+            {
+                collection.AddHttpContextAccessor();
+                collection.AddSingleton<ITenantContext>(provider =>
+                    new ClaimTenantContext(provider.GetRequiredService<IHttpContextAccessor>(), honoursAmbient));
+                AddClaimsAuthentication(collection, registerPlatformPolicy, registerRolePolicies: false);
+                services?.Invoke(collection);
+            });
+
+    /// <summary>The application's own tenant scope: an <c>AsyncLocal</c> its code reads, the way a framework keeps its current tenant.</summary>
+    private sealed class ApplicationTenantScope : IHostTenantScope
+    {
+        private static readonly AsyncLocal<string?> Slot = new();
+
+        public static string? Current => Slot.Value;
+
+        public IDisposable? Begin(string tenantId)
+        {
+            var previous = Slot.Value;
+            Slot.Value = tenantId;
+
+            return new Restore(previous);
+        }
+
+        private sealed class Restore(string? previous) : IDisposable
+        {
+            public void Dispose() => Slot.Value = previous;
+        }
+    }
+
+    /// <summary>Application code that runs inside a run: it notes the application's tenant when the run completes.</summary>
+    private sealed class ApplicationTenantSink : IRunEventSink
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _tenants = new();
+
+        public IReadOnlyList<string> TenantsAtCompletion => [.. _tenants];
+
+        public ValueTask OnEventAsync(RunEvent runEvent, CancellationToken cancellationToken = default)
+        {
+            if (runEvent.Type == RunEventType.RunCompleted)
+            {
+                _tenants.Enqueue(ApplicationTenantScope.Current ?? "(none)");
+            }
+
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class ThrowingTenantScope : IHostTenantScope
+    {
+        public const string Detail = "application-scope-detail-not-for-the-client";
+
+        public IDisposable? Begin(string tenantId) => throw new InvalidOperationException(Detail);
+    }
 
     /// <summary>The tenant context an application writes itself: the tenant is a claim of the caller.</summary>
     private sealed class ClaimTenantContext(IHttpContextAccessor accessor, bool honoursAmbient) : ITenantContext

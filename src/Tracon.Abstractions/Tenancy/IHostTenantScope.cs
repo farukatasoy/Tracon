@@ -1,7 +1,8 @@
 namespace Tracon;
 
 /// <summary>
-/// Opens your application's own tenant scope around a job that Tracon's job worker runs for a tenant.
+/// Opens your application's own tenant scope around work Tracon does for a tenant your request middleware did not open:
+/// a job that Tracon's job worker runs, and a management request a platform operator sends to another tenant.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,21 +19,32 @@ namespace Tracon;
 /// job runs sees it: the handler, the agent's tools and decorators, and the sub-agents it calls.
 /// </para>
 /// <para>
-/// Only the job worker calls it. A run that a request starts runs inside your framework's own scope, which your request
-/// middleware opened. Two paths run a tool after their request has returned: a streamed A2A turn that outlives the
-/// caller, and an MCP task-mode call. They start inside the request's flow, so a scope that your framework keeps in an
-/// <c>AsyncLocal</c> reaches them; a scope bound to the request's <c>HttpContext</c> does not, and a tool that can run
-/// on those paths opens your framework's scope itself from <c>TraconRunContext.Current.TenantId</c>.
+/// The management API calls it too. A request that names another tenant in the <c>X-Tracon-Target-Tenant</c> header
+/// (<c>TraconEndpointOptions.CrossTenantAccess</c>) runs in that tenant: Tracon opens <see cref="AmbientTenantScope"/>
+/// for it, then calls <see cref="Begin"/> with the same tenant, in the endpoint filter's body and again around a
+/// streamed result, and disposes the scope when the request ends. Your framework's scope otherwise stays the caller's
+/// own, so a run that a platform operator starts in another tenant would run your run gate, tools and sinks in the
+/// operator's tenant. An application that binds its own <see cref="ITenantContext"/> and registers no implementation
+/// therefore cannot make changes in another tenant: in <c>ReadWrite</c> mode such a request is refused with <c>403</c>;
+/// reads, which touch only Tracon's stores, go on.
+/// </para>
+/// <para>
+/// No other path calls it. A run that a request starts for the caller's own tenant runs inside your framework's own
+/// scope, which your request middleware opened. Two paths run a tool after their request has returned: a streamed A2A
+/// turn that outlives the caller, and an MCP task-mode call. They start inside the request's flow, so a scope that your
+/// framework keeps in an <c>AsyncLocal</c> reaches them; a scope bound to the request's <c>HttpContext</c> does not, and
+/// a tool that can run on those paths opens your framework's scope itself from <c>TraconRunContext.Current.TenantId</c>.
 /// </para>
 ///
 /// <para><strong>Lifetime and threading</strong></para>
 /// <para>
-/// An implementation is a <strong>singleton</strong>, resolved once when the worker starts, and it is called
-/// <strong>concurrently</strong>: two jobs of two tenants can begin at the same moment. It must not capture a scoped
-/// service. <see cref="Begin"/> is synchronous on purpose. It runs in the worker's own method body, so a value it
-/// writes to an <c>AsyncLocal</c> reaches the job; an asynchronous method would lose the value on its way back. It runs
-/// on a pool thread of the job's own flow, not on the loop that leases jobs, so a call that waits holds the slot of
-/// this job and delays no other.
+/// An implementation is a <strong>singleton</strong>, resolved once when the worker starts and once per cross-tenant
+/// request, and it is called <strong>concurrently</strong>: two jobs or two requests of two tenants can begin at the same
+/// moment. It must not capture a scoped service. <see cref="Begin"/> is synchronous on purpose. It runs in the caller's
+/// own method body, so a value it writes to an <c>AsyncLocal</c> reaches the job or the endpoint; an asynchronous method
+/// would lose the value on its way back. It runs on a pool thread of the job's own flow, not on the loop that leases
+/// jobs, so a call that waits holds the slot of this job and delays no other. A scope bound to the request's
+/// <c>HttpContext</c> is not one this interface can open: the job worker has no request.
 /// </para>
 ///
 /// <para><strong>Tenant mode</strong></para>
@@ -46,13 +58,14 @@ namespace Tracon;
 /// <para>
 /// A <see cref="Begin"/> that throws fails the job before it runs, with <see cref="JobErrorCodes.HostTenantScopeFailed"/>,
 /// and the job is not retried: an application that does not know the tenant will not know it on the next attempt either.
+/// On a cross-tenant request it answers <c>500</c> before the endpoint runs; the exception is logged, never returned.
 /// A run that was queued for the job keeps the status it was queued with; the failed job is the record.
 /// A <see cref="IDisposable.Dispose"/> that throws is logged and changes nothing about the job's result. No delivery
 /// guarantee applies to the scope itself: it is opened for each attempt of a job, so a job that is leased again opens it again.
 /// </para>
 /// <para>
 /// Register it with <c>services.AddSingleton&lt;IHostTenantScope, YourTenantScope&gt;()</c>; there is no default, and
-/// without a registration the worker calls nothing.
+/// without a registration nothing is called.
 /// </para>
 /// <example>
 /// <code>
@@ -66,13 +79,14 @@ namespace Tracon;
 /// </remarks>
 public interface IHostTenantScope
 {
-    /// <summary>Opens the host's tenant scope for a job of <paramref name="tenantId"/>.</summary>
-    /// <param name="tenantId">The tenant of the job, in the canonical form of <see cref="AmbientTenantScope.Normalize"/>.</param>
+    /// <summary>Opens the host's tenant scope for a job or a cross-tenant request of <paramref name="tenantId"/>.</summary>
+    /// <param name="tenantId">The tenant of the job or the request, in the canonical form of <see cref="AmbientTenantScope.Normalize"/>.</param>
     /// <returns>
-    /// The scope to dispose when the job ends, or <see langword="null"/> when there is no scope to open for this tenant.
+    /// The scope to dispose when the job or the request ends, or <see langword="null"/> when there is no scope to open for this tenant.
     /// </returns>
     /// <exception cref="Exception">
-    /// Any exception fails the job before it runs (<see cref="JobErrorCodes.HostTenantScopeFailed"/>).
+    /// Any exception fails the job before it runs (<see cref="JobErrorCodes.HostTenantScopeFailed"/>), or answers a
+    /// cross-tenant request with <c>500</c> before its endpoint runs.
     /// </exception>
     IDisposable? Begin(string tenantId);
 }

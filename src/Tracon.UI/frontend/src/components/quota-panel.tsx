@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { TARGET_TENANT_HEADER } from '@tracon/client';
 import { client, unwrap } from '../lib/api';
 import { count } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -16,7 +17,7 @@ import {
   Select,
   TextInput,
 } from './ui';
-import type { QuotaPeriod, QuotaUsageRecord, QuotaUsageResponse } from '@tracon/client';
+import type { QuotaPeriod, QuotaSaveRequest, QuotaUsageRecord, QuotaUsageResponse } from '@tracon/client';
 import type { QuotaDefinition } from '../lib/server-types';
 
 /**
@@ -28,38 +29,113 @@ import type { QuotaDefinition } from '../lib/server-types';
  */
 export function QuotaPanel(): ReactNode {
   const t = useT();
-  const queryClient = useQueryClient();
-  const [editing, setEditing] = useState<QuotaDefinition | null>(null);
-  const [open, setOpen] = useState(false);
-
-  const usage = useQuery({
-    queryKey: ['quota-usage'],
-    queryFn: () =>
-      unwrap(client.GET('/api/quotas/usage')) as Promise<
-        Omit<QuotaUsageResponse, 'definitions'> & { definitions: QuotaDefinition[] }
-      >,
-  });
-
-  const remove = useMutation({
-    mutationFn: (id: string) => unwrap(client.DELETE('/api/quotas/{id}', { params: { path: { id } } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['quota-usage'] }),
-  });
+  const [adding, setAdding] = useState(false);
 
   return (
     <Panel
       title={t('quota.title')}
       actions={
-        <Button
-          tone="default"
-          onClick={() => {
-            setEditing(null);
-            setOpen((value) => !value);
-          }}
-        >
-          {open ? t('common.close') : t('quota.add')}
+        <Button tone="default" onClick={() => setAdding((value) => !value)}>
+          {adding ? t('common.close') : t('quota.add')}
         </Button>
       }
     >
+      <QuotaRules api={ownTenantQuotas} adding={adding} onAddingChange={setAdding} />
+    </Panel>
+  );
+}
+
+/**
+ * The quota rules of the tenant an operator picked in the tenant panel.
+ *
+ * A quota is the limit the platform puts on a tenant, so it is managed from outside the tenant: the route names the
+ * tenant, and the request goes as the operator's own tenant, so it also works while the console visits another tenant
+ * read-only.
+ */
+export function TenantQuotaSection({ tenantId }: { tenantId: string }): ReactNode {
+  const t = useT();
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <div className="border-t border-line" data-testid="tenant-quotas">
+      <div className="flex items-center gap-2 px-4 py-2.5">
+        <h3 className="text-sm font-semibold text-muted">{t('tenantQuota.title')}</h3>
+        <div className="ml-auto">
+          <Button tone="default" testId="tenant-quota-add" onClick={() => setAdding((value) => !value)}>
+            {adding ? t('common.close') : t('quota.add')}
+          </Button>
+        </div>
+      </div>
+      <QuotaRules api={tenantQuotas(tenantId)} adding={adding} onAddingChange={setAdding} />
+    </div>
+  );
+}
+
+type QuotaUsage = Omit<QuotaUsageResponse, 'definitions'> & { definitions: QuotaDefinition[] };
+
+/** Where a list of quota rules is read from and written to. */
+interface QuotaApi {
+  key: readonly unknown[];
+  usage: () => Promise<QuotaUsage>;
+  save: (body: QuotaSaveRequest) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
+}
+
+/** The caller's own tenant: the plain quota endpoints, which follow the tenant the console visits. */
+const ownTenantQuotas: QuotaApi = {
+  key: ['quota-usage'],
+  usage: () => unwrap(client.GET('/api/quotas/usage')) as Promise<QuotaUsage>,
+  save: (body) => unwrap(client.PUT('/api/quotas', { body })),
+  remove: (id) => unwrap(client.DELETE('/api/quotas/{id}', { params: { path: { id } } })),
+};
+
+/** Sends a request as the operator's own tenant: the target tenant header present and empty. The route names the tenant. */
+const OWN_TENANT = { [TARGET_TENANT_HEADER]: '' };
+
+function tenantQuotas(tenantId: string): QuotaApi {
+  return {
+    key: ['tenant-quota-usage', tenantId],
+    usage: () =>
+      unwrap(
+        client.GET('/api/tenants/{tenantId}/quotas/usage', { params: { path: { tenantId } }, headers: OWN_TENANT }),
+      ) as Promise<QuotaUsage>,
+    save: (body) =>
+      unwrap(client.PUT('/api/tenants/{tenantId}/quotas', { params: { path: { tenantId } }, body, headers: OWN_TENANT })),
+    remove: (id) =>
+      unwrap(
+        client.DELETE('/api/tenants/{tenantId}/quotas/{id}', {
+          params: { path: { tenantId, id } },
+          headers: OWN_TENANT,
+        }),
+      ),
+  };
+}
+
+function QuotaRules({
+  api,
+  adding,
+  onAddingChange,
+}: {
+  api: QuotaApi;
+  adding: boolean;
+  onAddingChange: (value: boolean) => void;
+}): ReactNode {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState<QuotaDefinition | null>(null);
+
+  const usage = useQuery({ queryKey: api.key, queryFn: api.usage });
+
+  // An answer without the lists (an older server, a proxy's empty object) reads as no rule, not as a broken panel.
+  const definitions = usage.data?.definitions ?? [];
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api.remove(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: api.key }),
+  });
+
+  return (
+    <>
       {usage.isPending && <Loading rows={3} />}
       {usage.isError && (
         <div className="p-4">
@@ -67,33 +143,35 @@ export function QuotaPanel(): ReactNode {
         </div>
       )}
 
-      {(open || editing !== null) && (
+      {(adding || editing !== null) && (
         <QuotaForm
+          key={editing?.id ?? 'new'}
           editing={editing}
+          save={api.save}
           onDone={() => {
-            setOpen(false);
+            onAddingChange(false);
             setEditing(null);
-            void queryClient.invalidateQueries({ queryKey: ['quota-usage'] });
+            void queryClient.invalidateQueries({ queryKey: api.key });
           }}
         />
       )}
 
       {usage.isSuccess &&
-        (usage.data.definitions.length === 0 ? (
+        (definitions.length === 0 ? (
           /* No action, and no quota is the SAFE state — Tracon ships no default
              quota, so nothing is ever rejected until a rule exists. The form to
              add one is the next thing in this panel. */
           <Empty title={t('quota.empty.title')}>{t('quota.empty.body')}</Empty>
         ) : (
           <div className="divide-y divide-line">
-            {usage.data.definitions.map((definition) => (
+            {definitions.map((definition) => (
               <QuotaRow
                 key={definition.id}
                 definition={definition}
-                usage={findUsage(usage.data.usage, definition)}
+                usage={findUsage(usage.data.usage ?? [], definition)}
                 onEdit={() => {
                   setEditing(definition);
-                  setOpen(false);
+                  onAddingChange(false);
                 }}
                 onDelete={() => remove.mutate(definition.id)}
               />
@@ -101,13 +179,19 @@ export function QuotaPanel(): ReactNode {
           </div>
         ))}
 
+      {remove.isError && (
+        <div className="px-4 pb-3">
+          <ErrorNote error={remove.error} />
+        </div>
+      )}
+
       {usage.isSuccess && (
         <p className="border-t border-line px-4 py-2.5 text-xs text-subtle">
           {t('quota.periodNoticeBefore')} <Mono>{usage.data.timeZone}</Mono>.{' '}
           {t('quota.periodNoticeAfter')}
         </p>
       )}
-    </Panel>
+    </>
   );
 }
 
@@ -207,9 +291,11 @@ function QuotaBar({
 
 function QuotaForm({
   editing,
+  save: write,
   onDone,
 }: {
   editing: QuotaDefinition | null;
+  save: (body: QuotaSaveRequest) => Promise<unknown>;
   onDone: () => void;
 }): ReactNode {
   const t = useT();
@@ -226,22 +312,18 @@ function QuotaForm({
 
   const save = useMutation({
     mutationFn: () =>
-      unwrap(
-        client.PUT('/api/quotas', {
-          body: {
-            agentName: agentName.trim() === '' ? null : agentName.trim(),
-            period,
-            maxRuns: toLimit(maxRuns),
-            maxTokens: toLimit(maxTokens),
-            maxCost: parseLimit(maxCost),
-            // 🚨 Carried, not assumed. The PUT is a full replace and the form
-            // has no switch for this field; a constant `true` turned a rule
-            // disabled through the API back on the first time its limit was
-            // edited here.
-            enabled: editing?.enabled ?? true,
-          },
-        }),
-      ),
+      write({
+        agentName: agentName.trim() === '' ? null : agentName.trim(),
+        period,
+        maxRuns: toLimit(maxRuns),
+        maxTokens: toLimit(maxTokens),
+        maxCost: parseLimit(maxCost),
+        // 🚨 Carried, not assumed. The PUT is a full replace and the form
+        // has no switch for this field; a constant `true` turned a rule
+        // disabled through the API back on the first time its limit was
+        // edited here.
+        enabled: editing?.enabled ?? true,
+      }),
     onSuccess: onDone,
   });
 

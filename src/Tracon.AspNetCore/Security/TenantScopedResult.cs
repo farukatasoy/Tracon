@@ -17,19 +17,27 @@ namespace Tracon;
 /// The status code and the content type are the inner result's: only <see cref="ExecuteAsync"/> is delegated, and the
 /// OpenAPI document is built from the endpoint's declared return type, not from the runtime result.
 /// </para>
+/// <para>
+/// The application's own tenant scope (<see cref="IHostTenantScope"/>) is opened again with it, for the same reason: a
+/// streamed run runs the application's run gate, tools and sinks while the result is written.
+/// </para>
 /// </remarks>
 internal sealed class TenantScopedResult : IResult
 {
+    private readonly IHostTenantScope? _hostScopes;
+
     /// <summary>Wraps a result.</summary>
     /// <param name="inner">The endpoint's result.</param>
     /// <param name="tenantId">The canonical target tenant.</param>
-    public TenantScopedResult(IResult inner, string tenantId)
+    /// <param name="hostScopes">The application's tenant scope source, or <see langword="null"/> when none is registered.</param>
+    public TenantScopedResult(IResult inner, string tenantId, IHostTenantScope? hostScopes = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
 
         Inner = inner;
         TenantId = tenantId;
+        _hostScopes = hostScopes;
     }
 
     /// <summary>Gets the wrapped result.</summary>
@@ -41,7 +49,9 @@ internal sealed class TenantScopedResult : IResult
     /// <inheritdoc />
     public async Task ExecuteAsync(HttpContext httpContext)
     {
+        // Both scopes are opened in this body, so the values flow into everything the result awaits.
         using (AmbientTenantScope.Begin(TenantId))
+        using (_hostScopes?.Begin(TenantId))
         {
             await Inner.ExecuteAsync(httpContext).ConfigureAwait(false);
         }

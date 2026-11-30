@@ -200,6 +200,7 @@ export const enOperations = {
   "tenantProviders.egress.restrict": 'Restrict providers',
   "tenantProviders.egress.clear": 'Clear policy',
   "tenantProviders.egress.notice": 'Restricting providers is additive: a tenant with no saved policy can call any registered provider, unless the host requires a policy (Tracon:TenantProviders:RequireEgressPolicy): then it can call none. The list holds model and speech providers by the provider name they report; a saved name that is no longer registered stays listed until you remove it.',
+  "tenantQuota.title": 'Quotas',
   "toolPolicy.title": 'Tool policy',
   "toolPolicy.none.open": 'No policy: every tool is allowed',
   "toolPolicy.none.closed": 'No policy: no tool runs',

@@ -72,6 +72,57 @@ internal static class QuotaEndpoints
             .WithDescription(
                 "An empty 'agentName' value shows the tenant-wide counter. Counters are approximate: " +
                 "the check happens before a run starts, and consumption is written after it finishes.");
+
+        // The same rules, for a tenant named in the route: a quota is the limit the platform puts on a tenant, and the
+        // operator of the installation manages it from outside the tenant, like the tenant's providers and tool policy.
+        // The tenant comes from the route, so these work in every cross-tenant mode, read-only included.
+        builder.MapGet("/api/tenants/{tenantId}/quotas", ListForTenantAsync)
+            .RequireRole(roles.Admin)
+            .RequireApiKeyScope(ApiKeyScope.PlatformRead)
+            .RequirePlatformAuthorityForOtherTenant("tenantId")
+            .WithName("TraconListTenantQuotas")
+            .WithTags("Tracon", "Governance")
+            .WithSummary("Lists the quota rules of the tenant in the route.")
+            .WithDescription(
+                "The same answer as GET /api/quotas, for the tenant the route names. A tenant other than the " +
+                "caller's own requires platform authority (403 otherwise). The 'tenantId' route value is folded to " +
+                "lower case.");
+
+        builder.MapPut("/api/tenants/{tenantId}/quotas", SaveForTenantAsync)
+            .RequireRole(roles.Admin)
+            .RequireApiKeyScope(ApiKeyScope.PlatformAdmin)
+            .RequirePlatformAuthorityForOtherTenant("tenantId")
+            .WithName("TraconSaveTenantQuota")
+            .WithTags("Tracon", "Governance")
+            .WithSummary("Creates or updates a quota rule of the tenant in the route.")
+            .Accepts<QuotaSaveRequest>("application/json")
+            .WithDescription(
+                "The same rule and the same validation as PUT /api/quotas, written to the tenant the route names. " +
+                "The audit entry is written to that tenant's trail and names the caller. A tenant other than the " +
+                "caller's own requires platform authority (403 otherwise); the call does not depend on the " +
+                "cross-tenant access mode, because the tenant is in the route, not in the target tenant header.");
+
+        builder.MapDelete("/api/tenants/{tenantId}/quotas/{id:guid}", DeleteForTenantAsync)
+            .RequireRole(roles.Admin)
+            .RequireApiKeyScope(ApiKeyScope.PlatformAdmin)
+            .RequirePlatformAuthorityForOtherTenant("tenantId")
+            .WithName("TraconDeleteTenantQuota")
+            .WithTags("Tracon", "Governance")
+            .WithSummary("Deletes a quota rule of the tenant in the route.")
+            .WithDescription(
+                "The same as DELETE /api/quotas/{id}, in the tenant the route names. A rule of another tenant is " +
+                "not found (404). A tenant other than the caller's own requires platform authority (403 otherwise).");
+
+        builder.MapGet("/api/tenants/{tenantId}/quotas/usage", GetUsageForTenantAsync)
+            .RequireRole(roles.Reader)
+            .RequireApiKeyScope(ApiKeyScope.PlatformRead)
+            .RequirePlatformAuthorityForOtherTenant("tenantId")
+            .WithName("TraconGetTenantQuotaUsage")
+            .WithTags("Tracon", "Governance")
+            .WithSummary("Returns the current period's quota usage of the tenant in the route.")
+            .WithDescription(
+                "The same answer as GET /api/quotas/usage, for the tenant the route names. A tenant other than the " +
+                "caller's own requires platform authority (403 otherwise).");
     }
 
     /// <summary>
@@ -81,17 +132,29 @@ internal static class QuotaEndpoints
     /// </summary>
     private const decimal MaxCostExclusiveBound = 10_000_000_000m;
 
-    private static async Task<Ok<IReadOnlyList<QuotaDefinition>>> ListAsync(
+    private static Task<Ok<IReadOnlyList<QuotaDefinition>>> ListAsync(
         [FromServices] IQuotaStore store,
         [FromServices] ITenantContext tenants,
         CancellationToken cancellationToken)
+        => ListCoreAsync(tenants.TenantId, store, cancellationToken);
+
+    private static Task<Ok<IReadOnlyList<QuotaDefinition>>> ListForTenantAsync(
+        string tenantId,
+        [FromServices] IQuotaStore store,
+        CancellationToken cancellationToken)
+        => ListCoreAsync(HttpTenantContext.NormalizeRouteTenantId(tenantId), store, cancellationToken);
+
+    private static async Task<Ok<IReadOnlyList<QuotaDefinition>>> ListCoreAsync(
+        string tenantId,
+        IQuotaStore store,
+        CancellationToken cancellationToken)
     {
-        var quotas = await store.ListAsync(tenants.TenantId, cancellationToken).ConfigureAwait(false);
+        var quotas = await store.ListAsync(tenantId, cancellationToken).ConfigureAwait(false);
 
         return TypedResults.Ok(quotas);
     }
 
-    private static async Task<Results<Ok<QuotaDefinition>, ProblemHttpResult>> SaveAsync(
+    private static Task<Results<Ok<QuotaDefinition>, ProblemHttpResult>> SaveAsync(
         HttpContext httpContext,
         [FromServices] IQuotaStore store,
         [FromServices] ITenantContext tenants,
@@ -101,7 +164,38 @@ internal static class QuotaEndpoints
         [FromServices] TimeProvider? timeProvider,
         [FromServices] TraconMetrics metrics,
         CancellationToken cancellationToken)
+        => SaveCoreAsync(
+            tenants.TenantId,
+            httpContext,
+            new QuotaWriteServices(store, auditLog, actorResolver, loggerFactory, metrics),
+            timeProvider,
+            cancellationToken);
+
+    private static Task<Results<Ok<QuotaDefinition>, ProblemHttpResult>> SaveForTenantAsync(
+        string tenantId,
+        HttpContext httpContext,
+        [FromServices] IQuotaStore store,
+        [FromServices] IAuditLog auditLog,
+        [FromServices] IAuditActorResolver actorResolver,
+        [FromServices] ILoggerFactory loggerFactory,
+        [FromServices] TimeProvider? timeProvider,
+        [FromServices] TraconMetrics metrics,
+        CancellationToken cancellationToken)
+        => SaveCoreAsync(
+            HttpTenantContext.NormalizeRouteTenantId(tenantId),
+            httpContext,
+            new QuotaWriteServices(store, auditLog, actorResolver, loggerFactory, metrics),
+            timeProvider,
+            cancellationToken);
+
+    private static async Task<Results<Ok<QuotaDefinition>, ProblemHttpResult>> SaveCoreAsync(
+        string tenantId,
+        HttpContext httpContext,
+        QuotaWriteServices write,
+        TimeProvider? timeProvider,
+        CancellationToken cancellationToken)
     {
+        var store = write.Store;
         var (bound, bindError) = await RequestBodyBinding
             .ReadAsync<QuotaSaveRequest>(httpContext, cancellationToken)
             .ConfigureAwait(false);
@@ -131,7 +225,7 @@ internal static class QuotaEndpoints
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var agentName = string.IsNullOrWhiteSpace(request.AgentName) ? null : request.AgentName;
 
-        var existing = await store.ListAsync(tenants.TenantId, cancellationToken).ConfigureAwait(false);
+        var existing = await store.ListAsync(tenantId, cancellationToken).ConfigureAwait(false);
 
         var previous = existing.FirstOrDefault(candidate =>
             string.Equals(candidate.AgentName ?? string.Empty, agentName ?? string.Empty, StringComparison.Ordinal)
@@ -141,7 +235,7 @@ internal static class QuotaEndpoints
             new QuotaDefinition
             {
                 Id = previous?.Id ?? TraconId.NewId(),
-                TenantId = tenants.TenantId,
+                TenantId = tenantId,
                 AgentName = agentName,
                 Period = request.Period,
                 MaxRuns = request.MaxRuns,
@@ -154,11 +248,11 @@ internal static class QuotaEndpoints
             cancellationToken).ConfigureAwait(false);
 
         await AuditRecorder.WriteAsync(
-            auditLog,
-            actorResolver,
-            loggerFactory.CreateLogger("Tracon.QuotaEndpoints"),
-            metrics,
-            tenants.TenantId,
+            write.AuditLog,
+            write.ActorResolver,
+            write.LoggerFactory.CreateLogger("Tracon.QuotaEndpoints"),
+            write.Metrics,
+            tenantId,
             action: previous is null ? "quota.create" : "quota.update",
             entity: $"quota:{saved.Id}",
             before: previous is null ? null : Describe(previous),
@@ -168,7 +262,7 @@ internal static class QuotaEndpoints
         return TypedResults.Ok(saved);
     }
 
-    private static async Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(
+    private static Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(
         Guid id,
         [FromServices] IQuotaStore store,
         [FromServices] ITenantContext tenants,
@@ -177,8 +271,35 @@ internal static class QuotaEndpoints
         [FromServices] ILoggerFactory loggerFactory,
         [FromServices] TraconMetrics metrics,
         CancellationToken cancellationToken)
+        => DeleteCoreAsync(
+            tenants.TenantId,
+            id,
+            new QuotaWriteServices(store, auditLog, actorResolver, loggerFactory, metrics),
+            cancellationToken);
+
+    private static Task<Results<NoContent, ProblemHttpResult>> DeleteForTenantAsync(
+        string tenantId,
+        Guid id,
+        [FromServices] IQuotaStore store,
+        [FromServices] IAuditLog auditLog,
+        [FromServices] IAuditActorResolver actorResolver,
+        [FromServices] ILoggerFactory loggerFactory,
+        [FromServices] TraconMetrics metrics,
+        CancellationToken cancellationToken)
+        => DeleteCoreAsync(
+            HttpTenantContext.NormalizeRouteTenantId(tenantId),
+            id,
+            new QuotaWriteServices(store, auditLog, actorResolver, loggerFactory, metrics),
+            cancellationToken);
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> DeleteCoreAsync(
+        string tenantId,
+        Guid id,
+        QuotaWriteServices write,
+        CancellationToken cancellationToken)
     {
-        var existing = await store.GetAsync(tenants.TenantId, id, cancellationToken).ConfigureAwait(false);
+        var store = write.Store;
+        var existing = await store.GetAsync(tenantId, id, cancellationToken).ConfigureAwait(false);
 
         if (existing is null)
         {
@@ -188,14 +309,14 @@ internal static class QuotaEndpoints
                 statusCode: StatusCodes.Status404NotFound);
         }
 
-        await store.DeleteAsync(tenants.TenantId, id, cancellationToken).ConfigureAwait(false);
+        await store.DeleteAsync(tenantId, id, cancellationToken).ConfigureAwait(false);
 
         await AuditRecorder.WriteAsync(
-            auditLog,
-            actorResolver,
-            loggerFactory.CreateLogger("Tracon.QuotaEndpoints"),
-            metrics,
-            tenants.TenantId,
+            write.AuditLog,
+            write.ActorResolver,
+            write.LoggerFactory.CreateLogger("Tracon.QuotaEndpoints"),
+            write.Metrics,
+            tenantId,
             action: "quota.delete",
             entity: $"quota:{id}",
             before: Describe(existing),
@@ -205,7 +326,7 @@ internal static class QuotaEndpoints
         return TypedResults.NoContent();
     }
 
-    private static async Task<Ok<QuotaUsageResponse>> GetUsageAsync(
+    private static Task<Ok<QuotaUsageResponse>> GetUsageAsync(
         [FromQuery] string? agentName,
         [FromQuery] QuotaPeriod? period,
         [FromServices] IQuotaStore store,
@@ -213,17 +334,44 @@ internal static class QuotaEndpoints
         [FromServices] IOptionsMonitor<TraconQuotaOptions> quotaOptions,
         [FromServices] TimeProvider? timeProvider,
         CancellationToken cancellationToken)
+        => GetUsageCoreAsync(tenants.TenantId, agentName, period, store, quotaOptions, timeProvider, cancellationToken);
+
+    private static Task<Ok<QuotaUsageResponse>> GetUsageForTenantAsync(
+        string tenantId,
+        [FromQuery] string? agentName,
+        [FromQuery] QuotaPeriod? period,
+        [FromServices] IQuotaStore store,
+        [FromServices] IOptionsMonitor<TraconQuotaOptions> quotaOptions,
+        [FromServices] TimeProvider? timeProvider,
+        CancellationToken cancellationToken)
+        => GetUsageCoreAsync(
+            HttpTenantContext.NormalizeRouteTenantId(tenantId),
+            agentName,
+            period,
+            store,
+            quotaOptions,
+            timeProvider,
+            cancellationToken);
+
+    private static async Task<Ok<QuotaUsageResponse>> GetUsageCoreAsync(
+        string tenantId,
+        string? agentName,
+        QuotaPeriod? period,
+        IQuotaStore store,
+        IOptionsMonitor<TraconQuotaOptions> quotaOptions,
+        TimeProvider? timeProvider,
+        CancellationToken cancellationToken)
     {
         var options = quotaOptions.CurrentValue;
         var timeZone = options.ResolveTimeZone();
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
 
-        var definitions = await store.ListAsync(tenants.TenantId, cancellationToken).ConfigureAwait(false);
+        var definitions = await store.ListAsync(tenantId, cancellationToken).ConfigureAwait(false);
 
         var usage = await store.GetUsageAsync(
             new QuotaUsageQuery
             {
-                TenantId = tenants.TenantId,
+                TenantId = tenantId,
                 AgentName = agentName,
                 Period = period,
                 PeriodStarts = QuotaPeriodCalculator.GetAllPeriodStarts(now, timeZone),
@@ -240,7 +388,7 @@ internal static class QuotaEndpoints
 
         return TypedResults.Ok(new QuotaUsageResponse
         {
-            TenantId = tenants.TenantId,
+            TenantId = tenantId,
             TimeZone = options.TimeZone,
             Usage = current,
             Definitions = definitions,
@@ -311,6 +459,14 @@ internal static class QuotaEndpoints
             title: "Quota invalid",
             detail: detail,
             statusCode: StatusCodes.Status400BadRequest);
+
+    /// <summary>The services a quota write needs, whichever route names its tenant.</summary>
+    private sealed record QuotaWriteServices(
+        IQuotaStore Store,
+        IAuditLog AuditLog,
+        IAuditActorResolver ActorResolver,
+        ILoggerFactory LoggerFactory,
+        TraconMetrics Metrics);
 }
 
 [Description("Request body for saving a quota rule.")]

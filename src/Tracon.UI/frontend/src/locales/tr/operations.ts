@@ -205,6 +205,7 @@ export const trOperations: Pick<Messages, keyof typeof enOperations> = {
   "tenantProviders.egress.restrict": 'Sağlayıcıları kısıtla',
   "tenantProviders.egress.clear": 'Politikayı temizle',
   "tenantProviders.egress.notice": 'Sağlayıcı kısıtlaması eklemelidir: kayıtlı politikası olmayan bir kiracı, host politika zorunlu kılmadıkça (Tracon:TenantProviders:RequireEgressPolicy) kayıtlı her sağlayıcıyı çağırabilir; zorunluysa hiçbirini çağıramaz. Liste model ve konuşma sağlayıcılarını bildirdikleri sağlayıcı adıyla tutar; politikada duran ama artık hiçbir sağlayıcının bildirmediği ad, sen kaldırana kadar listede kalır.',
+  "tenantQuota.title": "Kotalar",
   "toolPolicy.title": "Tool politikası",
   "toolPolicy.none.open": "Politika yok: her tool'a izin var",
   "toolPolicy.none.closed": "Politika yok: hiçbir tool çalışmaz",
