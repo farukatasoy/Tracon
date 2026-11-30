@@ -234,23 +234,29 @@ cancellation request, which is the record a run event sink reads to tell a stopp
 cancel somebody asked for:
 
 ```csharp
-await using var host = await TraconTestHost.StartAsync(options => options.ConfigureTracon = tracon =>
+public static class StoppedHostTests
 {
-    tracon.UseWorkflows();
-    tracon.AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("hold", _ => async (messages, _, ct) =>
+    // A node that holds until the host stops it.
+    public static ValueTask<TraconTestHost> StartAsync()
+        => TraconTestHost.StartAsync(options => options.ConfigureTracon = tracon =>
+        {
+            tracon.UseWorkflows();
+            tracon.AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("hold", _ => async (messages, _, ct) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return messages;
+            });
+        });
+
+    // Save a workflow with the node, queue a run with `Prefer: respond-async`, wait until the node runs, then:
+    public static async Task<RunRecord?> StopAndReadAsync(TraconTestHost host, Guid runId)
     {
-        await Task.Delay(Timeout.InfiniteTimeSpan, ct);
-        return messages;
-    });
-});
+        await host.StopAsync();
 
-// Save a workflow with the node, queue a run with `Prefer: respond-async`, wait until the node runs, then:
-await host.StopAsync();
-
-var run = await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId);
-// run.Status == RunStatus.Canceled
-// run.Error?.Type == TraconErrorTypes.Interrupted
-// run.CancelRequestedAt == null
+        // Status == Canceled, Error?.Type == TraconErrorTypes.Interrupted, CancelRequestedAt == null
+        return await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId);
+    }
+}
 ```
 
 Only the worker's own stop produces that record: a job handler called directly, with a

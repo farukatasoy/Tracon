@@ -165,10 +165,16 @@ public sealed class TraconTestHost : IAsyncDisposable
     /// </remarks>
     /// <example>
     /// <code>
-    /// await host.StopAsync();
+    /// public static class StoppedHostReads
+    /// {
+    ///     // run.Status == RunStatus.Canceled, run.Error?.Type == TraconErrorTypes.Interrupted, run.CancelRequestedAt == null
+    ///     public static async Task&lt;RunRecord?&gt; ReadAfterStopAsync(TraconTestHost host, Guid runId)
+    ///     {
+    ///         await host.StopAsync();
     ///
-    /// var run = await host.Services.GetRequiredService&lt;IRunStore&gt;().GetRunAsync(runId);
-    /// // run.Status == RunStatus.Canceled, run.Error?.Type == TraconErrorTypes.Interrupted, run.CancelRequestedAt == null
+    ///         return await host.Services.GetRequiredService&lt;IRunStore&gt;().GetRunAsync(runId);
+    ///     }
+    /// }
     /// </code>
     /// </example>
     public Task StopAsync(CancellationToken cancellationToken = default) => _app.StopAsync(cancellationToken);
