@@ -536,9 +536,13 @@ def _run_test_stages(
     since = time.time()
     exit_code = 0
     for block in blocks:
-        exit_code = _run_block(stage, block, runner, environment, measurement_path)
-        if exit_code:
+        # A red light stage (Core, the light modules) does not hide the next light stage: both are cheap, and two
+        # reds found in one run cost one run instead of two. The heavy lanes are the expensive part and start only
+        # when everything before them is green.
+        if exit_code and _is_heavy(block):
+            print("⏭️ The heavy test lanes do not start: an earlier test stage is red.")
             break
+        exit_code = _run_block(stage, block, runner, environment, measurement_path) or exit_code
     if not exit_code:
         check_started = time.monotonic()
         exit_code = require_executed_tests(since)
@@ -553,6 +557,14 @@ def _run_test_stages(
     return exit_code
 
 
+def _is_heavy(block: Sequence[Command]) -> bool:
+    return any(command.group == HEAVY_TEST_GROUP for command in block)
+
+
+def _is_build(block: Sequence[Command]) -> bool:
+    return any(command.args[:2] == ("dotnet", "build") for command in block)
+
+
 def run_commands(
     stage: str,
     commands: Sequence[Command],
@@ -560,11 +572,17 @@ def run_commands(
     runner: Runner = subprocess.run,
     measurement_path: pathlib.Path = MEASUREMENTS,
     dry_run: bool = False,
+    keep_going: bool = False,
 ) -> int:
     """Run commands in order and stop at the first non-zero exit code.
 
     Neighbours that share a `Command.group` run concurrently (see `_run_group`). Neighbouring blocks that ask for
     TRX reports are one test run: their checks run once, after the last of them.
+
+    With `keep_going` a red block does not end the run: every later block still runs and the reds are listed
+    together at the end, so one run shows every cheap failure instead of the first. The one exception is a red
+    build: nothing after it can run on binaries that do not exist, so the run ends there and says what it skipped.
+    The exit code is the first red one.
     """
     blocks = _blocks(commands)
     if dry_run:
@@ -574,20 +592,97 @@ def run_commands(
     environment = os.environ.copy()
     environment["MSBUILDDISABLENODEREUSE"] = "1"
 
+    reds: list[tuple[str, int]] = []
     position = 0
     while position < len(blocks):
-        if _block_reports_trx(blocks[position]):
+        first = blocks[position]
+        if _block_reports_trx(first):
             end = position
             while end < len(blocks) and _block_reports_trx(blocks[end]):
                 end += 1
             exit_code = _run_test_stages(stage, blocks[position:end], runner, environment, measurement_path)
+            name = "the test run"
             position = end
         else:
-            exit_code = _run_block(stage, blocks[position], runner, environment, measurement_path)
+            exit_code = _run_block(stage, first, runner, environment, measurement_path)
+            name = " | ".join(_label(command) for command in first)
             position += 1
-        if exit_code:
+        if not exit_code:
+            continue
+        if not keep_going:
             return exit_code
+        reds.append((name, exit_code))
+        if _is_build(first):
+            skipped = sum(len(block) for block in blocks[position:])
+            print(f"⏭️ The build is red: {skipped} later command(s) need its output and were not run.")
+            break
+    if reds:
+        print(f"❌ {len(reds)} red step(s) in this run:")
+        for name, exit_code in reds:
+            print(f"   - exit {exit_code}: {name}")
+        return reds[0][1]
     return 0
+
+
+GATE_LOCK = ARTIFACTS / "gate.lock"
+LOCKED_STAGES = frozenset({"inner-loop", "preflight", "close", "stability"})
+"""The stages that build or test in the shared `artifacts/` tree. Two of them at once delete each other's files."""
+GATE_ALREADY_RUNNING = 2
+
+
+def _process_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def acquire_gate_lock(stage: str, path: pathlib.Path = GATE_LOCK, pid: int | None = None) -> str | None:
+    """Take the lock of the gate for this process; return what holds it when another live gate does.
+
+    Two gates at once share `artifacts/` (the contract sample's feed, the test binaries, the TRX files): one deleted
+    the other's directory in the middle of its run, and the whole run was lost. A lock whose process is gone is
+    taken over, so a killed gate never blocks the next one.
+    """
+    pid = os.getpid() if pid is None else pid
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        try:
+            descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                held = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                held = {}
+            holder = held.get("pid", 0) if isinstance(held, dict) else 0
+            if isinstance(holder, int) and holder != pid and _process_is_alive(holder):
+                return f"`{held.get('stage', '?')}` (pid {holder}, since {held.get('since', '?')})"
+            path.unlink(missing_ok=True)
+            continue
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump({
+                "pid": pid, "stage": stage,
+                "since": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}, handle)
+        return None
+    return "a gate that keeps taking the lock"
+
+
+def release_gate_lock(path: pathlib.Path = GATE_LOCK, pid: int | None = None) -> None:
+    """Remove the lock when this process holds it."""
+    pid = os.getpid() if pid is None else pid
+    try:
+        held = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(held, dict) and held.get("pid") == pid:
+        path.unlink(missing_ok=True)
 
 
 def reports_trx(command: Command) -> bool:
@@ -1798,6 +1893,9 @@ def contract_package_warning(paths: Iterable[str]) -> str | None:
         "Run `python3 scripts/gate.py release --dry-run` before you close.")
 
 
+SITE_EXAMPLE_PREFIX = "docs-site/src/content/"
+
+
 def affected_test_projects(paths: Iterable[str]) -> tuple[list[str], bool]:
     projects: set[str] = set()
     needs_full = False
@@ -1841,6 +1939,10 @@ def affected_test_projects(paths: Iterable[str]) -> tuple[list[str], bool]:
             sample = match.group(1) if match else ""
             if sample in SAMPLE_TEST_PROJECTS:
                 projects.add(SAMPLE_TEST_PROJECTS[sample])
+        elif path.startswith(SITE_EXAMPLE_PREFIX):
+            # The hand-written pages carry C# blocks that the example-compiling project builds; a change to a page
+            # alone used to select no test project, and a block that did not compile reached the closing gate.
+            projects.add(EXAMPLE_COMPILING_TEST_PROJECT)
         elif path.startswith("packages/") or path.startswith("scripts/"):
             projects.add("Tracon.Client.UnitTests" if path.startswith("packages/") else "Tracon.Core.UnitTests")
     return sorted(projects), needs_full
@@ -2169,6 +2271,44 @@ def generation_commands(extension: Extension = PUBLIC) -> list[Command]:
 READ_ONLY_GROUP = "read-only"
 
 
+def read_only_commands(base: str, extension: Extension = PUBLIC) -> list[Command]:
+    """The checks that only read the tree and the network; they run at the same time as one group."""
+    read_only = [
+        Command(("python3", extension.program, "scan")),
+        *extension.after_scan(base),
+        # Reads the remote: the last release tag's packages and the last CI run. Early and cheap (a few
+        # seconds), because a half-published release is the kind of red no local step can show.
+        Command(("python3", extension.program, "remote-state")),
+        Command(("python3", "-m", "unittest", "discover", "-s", "scripts", "-p", "*_test.py")),
+    ]
+    return [dataclasses.replace(command, group=READ_ONLY_GROUP) for command in read_only]
+
+
+def preflight_commands(base: str, *, site: bool = False, extension: Extension = PUBLIC) -> list[Command]:
+    """The cheap part of the closing gate, as one run of a few minutes: everything but the heavy test lanes.
+
+    Measured (November 2026): one closing round ran the closing gate six times, about 25 minutes each, and five of
+    the six reds were in a step this list holds (the document audit twice, the frontend build, a Core snapshot
+    test, the example compilation in a light module). The closing gate stops at its first red and pays for its
+    heavy lanes again on every run; this run pays for none of them, keeps going after a red and lists every red at
+    once. Run it until it is green, then run `close` once.
+
+    Not here: the pack, the format check, the performance gate and the heavy lanes (containers, the browser, the
+    package fixture). The site check is on request (`--site`): about four minutes, and needed only when a page, an
+    XML comment or the capability map changed.
+    """
+    commands = [
+        *generation_commands(extension),
+        *read_only_commands(base, extension),
+        # With the frontend: its type check and its unit tests run inside this build.
+        Command(("dotnet", "build", "Tracon.slnx", "-c", "Release")),
+    ]
+    if site:
+        commands.append(Command(("npm", "run", "check"), ROOT / "docs-site"))
+    commands.extend(command for command in staged_test_commands() if command.group != HEAVY_TEST_GROUP)
+    return commands
+
+
 def closing_commands(
     base: str,
     *,
@@ -2186,17 +2326,9 @@ def closing_commands(
     # The read-only checks that follow it do not depend on each other, so they run at the same time as
     # one group (about 115 s instead of 180 s). They only read the tree and the network. Everything that
     # writes or builds (generation, restore, build, pack, site, format, performance) stays one after another.
-    read_only = [
-        Command(("python3", extension.program, "scan")),
-        *extension.after_scan(base),
-        # Reads the remote: the last release tag's packages and the last CI run. Early and cheap (a few
-        # seconds), because a half-published release is the kind of red no local step can show.
-        Command(("python3", extension.program, "remote-state")),
-        Command(("python3", "-m", "unittest", "discover", "-s", "scripts", "-p", "*_test.py")),
-    ]
     commands = [
         *generation_commands(extension),
-        *(dataclasses.replace(command, group=READ_ONLY_GROUP) for command in read_only),
+        *read_only_commands(base, extension),
         # A cached restore is a no-op and never re-runs the NuGet audit, so
         # an advisory published after the last restore stayed invisible here while
         # CI's cold checkout turned it into NU1902/NU1903 (a warning-as-error).
@@ -4679,6 +4811,12 @@ def build_parser() -> tuple[argparse.ArgumentParser, Any]:
     inner_loop.add_argument(
         "--base", default="HEAD",
         help="base of the change range; to also see committed work, pass the commit before your work")
+    preflight = subparsers.add_parser(
+        "preflight",
+        help="the cheap part of `close` in a few minutes: generation, the read-only checks, the build, Core and "
+             "the light test modules; keeps going after a red and lists every red. Run it green before `close`")
+    preflight.add_argument("--base", required=True, help="the commit before your work (SHA)")
+    preflight.add_argument("--site", action="store_true", help="also run the docs-site gate (about four minutes)")
     closing = subparsers.add_parser("close", help="the full validation gates")
     closing.add_argument("--base", required=True, help="the commit before your work (SHA)")
     closing.add_argument("--skip-site", action="store_true", help="skip the docs-site gate")
@@ -4775,8 +4913,28 @@ def main(argv: Sequence[str] | None = None, extension: Extension = PUBLIC) -> in
         parser.error(f"'{requested}' was renamed to '{RENAMED_COMMANDS[requested]}'")
 
     args = parser.parse_args(arguments)
+    if args.stage in LOCKED_STAGES and not args.print_commands:
+        holder = acquire_gate_lock(args.stage)
+        if holder is not None:
+            print(f"❌ Another gate is running: {holder}. Two gates share `artifacts/` and break each other; "
+                  f"wait for it, or stop it. The lock is {GATE_LOCK.relative_to(ROOT)}.")
+            return GATE_ALREADY_RUNNING
+        try:
+            return _run_stage(args, parser, subparsers, extension)
+        finally:
+            release_gate_lock()
+    return _run_stage(args, parser, subparsers, extension)
+
+
+def _run_stage(args: Any, parser: Any, subparsers: Any, extension: Extension) -> int:
     if args.stage == "scan":
         return scan(extension=extension)
+    if args.stage == "preflight":
+        commands = preflight_commands(args.base, site=args.site, extension=extension)
+        if not args.print_commands and runs_multi_target_tests(commands) \
+                and not require_test_runtimes(test_target_frameworks()):
+            return 1
+        return run_commands("preflight", commands, dry_run=args.print_commands, keep_going=True)
     if args.stage == "generate":
         return run_commands("generate", generation_commands(extension), dry_run=args.print_commands)
     if args.stage == "capacity":

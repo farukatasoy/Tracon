@@ -2564,19 +2564,20 @@ class StagedTestRunTests(unittest.TestCase):
         result.isolate.assert_not_called()
         self.assertEqual([s["exit_code"] for s in result.lines], [0] * len(gate.staged_test_commands()))
 
-    def test_red_core_does_not_start_later_stages_but_the_diagnosis_hooks_run(self):
+    def test_red_core_still_runs_the_light_stage_and_starts_no_heavy_lane_and_the_diagnosis_hooks_run(self):
+        """Core and the light modules are both cheap: a red Core that hid a red light module cost a whole run more."""
         result = self._execute(gate.staged_test_commands(), self._name_containing("Tracon.Core.UnitTests"))
 
         self.assertEqual(result.result, 2)
-        self.assertEqual(len(result.calls), 1)
+        self.assertEqual(len(result.calls), 2)
         self.assertIn("Tracon.Core.UnitTests", " ".join(result.calls[0][0]))
+        self.assertIn("Tracon.fast.slnf", " ".join(result.calls[1][0]))
         result.required.assert_not_called()
         result.limit.assert_not_called()
         result.duration.assert_called_once()
         result.isolate.assert_called_once()
-        # Measurement: only the Core line, with its own exit code; no line for the heavy stage.
-        self.assertEqual(len(result.lines), 1)
-        self.assertEqual(result.lines[0]["exit_code"], 2)
+        # Measurement: the Core line with its own exit code and the light stage's line; no line for the heavy stage.
+        self.assertEqual([line["exit_code"] for line in result.lines], [2, 0])
         self.assertIn("Tracon.Core.UnitTests", result.lines[0]["command"])
 
     def test_red_light_stage_does_not_start_the_heavy_lanes(self):
@@ -2638,6 +2639,143 @@ class StagedTestRunTests(unittest.TestCase):
         self.assertEqual(result.result, 0)
         result.required.assert_not_called()
         result.duration.assert_not_called()
+
+
+class PreflightTests(unittest.TestCase):
+    """`preflight` is the cheap part of `close`: no heavy lane, every red in one run, and never two gates at once.
+
+    Measured (November 2026): one closing round ran the closing gate six times. Five of the six reds were in a step
+    this command runs in a few minutes; the closing gate stopped at each of them and paid for its heavy lanes again.
+    """
+
+    def test_it_runs_generation_the_read_only_group_the_build_core_and_the_light_modules(self):
+        commands = gate.preflight_commands("abc")
+        text = [command.display for command in commands]
+
+        self.assertEqual(text[: len(gate.generation_commands())], [c.display for c in gate.generation_commands()])
+        self.assertIn("dotnet build Tracon.slnx -c Release", text)
+        self.assertTrue(any("Tracon.Core.UnitTests.csproj" in line for line in text))
+        self.assertTrue(any(gate.FAST_TEST_SOLUTION_FILTER in line for line in text))
+        self.assertTrue(any(command.group == gate.READ_ONLY_GROUP for command in commands))
+
+    def test_it_holds_no_heavy_lane_no_pack_no_format_and_no_performance_gate(self):
+        commands = gate.preflight_commands("abc", site=True)
+        text = " ; ".join(command.display for command in commands)
+
+        self.assertFalse(any(command.group == gate.HEAVY_TEST_GROUP for command in commands))
+        for absent in ("dotnet pack", "dotnet format", "gate.py perf", "IntegrationTests", "Ui.E2ETests"):
+            self.assertNotIn(absent, text)
+
+    def test_the_site_gate_is_on_request(self):
+        without = [command.display for command in gate.preflight_commands("abc")]
+        with_site = [command.display for command in gate.preflight_commands("abc", site=True)]
+
+        self.assertFalse(any("npm run check" in line for line in without))
+        self.assertTrue(any("npm run check" in line for line in with_site))
+
+    def test_every_preflight_command_is_a_command_of_the_closing_gate(self):
+        closing = {command.display for command in gate.closing_commands("abc")}
+
+        for command in gate.preflight_commands("abc", site=True):
+            self.assertIn(command.display, closing)
+
+    def test_a_red_step_does_not_stop_the_run_and_every_red_is_listed(self):
+        commands = [gate.Command(("first",)), gate.Command(("second",)), gate.Command(("third",))]
+        runner = mock.Mock(side_effect=[mock.Mock(returncode=3), mock.Mock(returncode=0), mock.Mock(returncode=5)])
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(out):
+            result = gate.run_commands(
+                "preflight", commands, runner=runner, measurement_path=pathlib.Path(directory) / "m.jsonl",
+                keep_going=True)
+
+        self.assertEqual(runner.call_count, 3)
+        self.assertEqual(result, 3, "the exit code is the first red one")
+        self.assertIn("2 red step(s) in this run", out.getvalue())
+        self.assertIn("exit 3: first", out.getvalue())
+        self.assertIn("exit 5: third", out.getvalue())
+
+    def test_a_red_build_ends_the_run_and_says_what_was_not_run(self):
+        commands = [
+            gate.Command(("first",)), gate.Command(("dotnet", "build", "Tracon.slnx")), gate.Command(("later",))]
+        runner = mock.Mock(side_effect=[mock.Mock(returncode=0), mock.Mock(returncode=1)])
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(out):
+            result = gate.run_commands(
+                "preflight", commands, runner=runner, measurement_path=pathlib.Path(directory) / "m.jsonl",
+                keep_going=True)
+
+        self.assertEqual(result, 1)
+        self.assertEqual(runner.call_count, 2)
+        self.assertIn("1 later command(s) need its output and were not run", out.getvalue())
+
+    def test_a_page_of_the_site_selects_the_project_that_compiles_its_examples(self):
+        projects, needs_full = gate.affected_test_projects(["docs-site/src/content/docs/guides/testing.md"])
+
+        self.assertEqual(projects, [gate.EXAMPLE_COMPILING_TEST_PROJECT])
+        self.assertFalse(needs_full)
+
+
+class GateLockTests(unittest.TestCase):
+    """Two gates at once share `artifacts/`: one deleted the other's contract sample feed and the run was lost."""
+
+    def test_a_second_gate_is_told_who_holds_the_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = pathlib.Path(directory) / "gate.lock"
+
+            self.assertIsNone(gate.acquire_gate_lock("close", lock, pid=os.getpid()))
+            with mock.patch.object(gate, "_process_is_alive", return_value=True):
+                holder = gate.acquire_gate_lock("preflight", lock, pid=os.getpid() + 1)
+
+            self.assertIsNotNone(holder)
+            self.assertIn("`close`", holder)
+            self.assertIn(str(os.getpid()), holder)
+
+    def test_the_lock_of_a_gate_that_is_gone_is_taken_over(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = pathlib.Path(directory) / "gate.lock"
+            lock.write_text(json.dumps({"pid": 999_999_999, "stage": "close", "since": "then"}), encoding="utf-8")
+
+            with mock.patch.object(gate, "_process_is_alive", return_value=False):
+                self.assertIsNone(gate.acquire_gate_lock("close", lock, pid=4242))
+
+            self.assertEqual(json.loads(lock.read_text(encoding="utf-8"))["pid"], 4242)
+
+    def test_a_lock_that_cannot_be_read_is_taken_over(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = pathlib.Path(directory) / "gate.lock"
+            lock.write_text("not json", encoding="utf-8")
+
+            self.assertIsNone(gate.acquire_gate_lock("close", lock, pid=4242))
+
+    def test_only_the_holder_releases_the_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = pathlib.Path(directory) / "gate.lock"
+            gate.acquire_gate_lock("close", lock, pid=4242)
+
+            gate.release_gate_lock(lock, pid=1)
+            self.assertTrue(lock.exists())
+
+            gate.release_gate_lock(lock, pid=4242)
+            self.assertFalse(lock.exists())
+
+    def test_a_locked_stage_that_finds_a_gate_running_exits_2_and_runs_nothing(self):
+        out = io.StringIO()
+        with mock.patch.object(gate, "acquire_gate_lock", return_value="`close` (pid 7, since then)"), \
+                mock.patch.object(gate, "run_commands") as run, contextlib.redirect_stdout(out):
+            code = gate.main(["preflight", "--base", "HEAD"])
+
+        self.assertEqual(code, gate.GATE_ALREADY_RUNNING)
+        run.assert_not_called()
+        self.assertIn("Another gate is running", out.getvalue())
+
+    def test_printing_the_commands_takes_no_lock(self):
+        with mock.patch.object(gate, "acquire_gate_lock") as acquire, contextlib.redirect_stdout(io.StringIO()):
+            gate.main(["--print-commands", "preflight", "--base", "HEAD"])
+
+        acquire.assert_not_called()
+
+    def test_the_stages_that_share_the_artifacts_tree_are_the_locked_ones(self):
+        self.assertEqual(gate.LOCKED_STAGES, {"inner-loop", "preflight", "close", "stability"})
 
 
 class PerformanceGateTests(unittest.TestCase):
@@ -6246,7 +6384,7 @@ class CommandSurfaceTests(unittest.TestCase):
     """The command line of `gate.py` is English: command names, flag names, and every line the commands print."""
 
     COMMANDS = (
-        "scan", "generate", "remote-state", "inner-loop", "close", "perf",
+        "scan", "generate", "remote-state", "inner-loop", "preflight", "close", "perf",
         "test", "stability", "release", "pack", "verify-packages", "capacity",
         "release-version", "publish-guard", "verify-published")
     RENAMED = {
@@ -6271,7 +6409,7 @@ class CommandSurfaceTests(unittest.TestCase):
         _, subparsers = gate.build_parser()
 
         self.assertEqual(sorted(subparsers.choices), sorted(self.COMMANDS))
-        self.assertEqual(len(subparsers.choices), 15)
+        self.assertEqual(len(subparsers.choices), 16)
 
     def test_every_old_command_name_exits_2_and_says_the_new_name(self):
         self.assertEqual(gate.RENAMED_COMMANDS, self.RENAMED)
