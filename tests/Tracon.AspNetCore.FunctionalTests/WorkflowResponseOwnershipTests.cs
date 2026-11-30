@@ -791,6 +791,43 @@ public sealed class WorkflowResponseOwnershipTests
         (await QueuedWorkflowHarness.JobsAsync(host)).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task A_row_an_answer_left_is_not_adopted_by_a_resume_under_its_id()
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await harness.StartAsync(runWorker: false, configureTracon: static builder => StopBeforeTheJob(builder.Services));
+        var (sourceId, requestId) = await RunToAwaitAsync(host, SingleFlow);
+        var chosen = Guid.NewGuid();
+
+        await LeaveWithoutJobAsync(host, sourceId, requestId, chosen);
+
+        // The resume continues the same run, in the same workflow and session as the answer's row.
+        var refused = await Should.ThrowAsync<TraconWorkflowQueueException>(
+            () => WorkflowQueueKit.WithQueueAsync(host, async queue => await queue.EnqueueResumeAsync(new WorkflowEnqueueResumeRequest { RunId = sourceId, NewRunId = chosen })));
+
+        refused.Reason.ShouldBe(WorkflowQueueRefusal.Conflict);
+        (await QueuedWorkflowHarness.JobsAsync(host)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_answer_to_another_run_under_the_id_of_a_row_an_answer_left_is_refused_and_writes_no_job()
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await harness.StartAsync(runWorker: false, configureTracon: static builder => StopBeforeTheJob(builder.Services));
+        var (first, firstRequest) = await RunToAwaitAsync(host, SingleFlow);
+        var (second, secondRequest) = await RunToAwaitAsync(host, SingleFlow);
+        var chosen = Guid.NewGuid();
+
+        await LeaveWithoutJobAsync(host, first, firstRequest, chosen);
+
+        var refused = await Should.ThrowAsync<TraconWorkflowQueueException>(
+            () => AnswerFromHostAsync(host, new WorkflowEnqueueRespondRequest { RunId = second, RequestId = secondRequest, Approved = true, NewRunId = chosen }));
+
+        refused.Reason.ShouldBe(WorkflowQueueRefusal.Conflict);
+        (await QueuedWorkflowHarness.JobsAsync(host)).ShouldBeEmpty();
+        (await RecordsAsync(host, second)).ShouldBeEmpty();
+    }
+
     private static Task<WorkflowQueuedRun> AnswerFromHostAsync(TraconTestHost host, WorkflowEnqueueRespondRequest request)
         => WorkflowQueueKit.WithQueueAsync(host, async queue => await queue.EnqueueRespondAsync(request));
 

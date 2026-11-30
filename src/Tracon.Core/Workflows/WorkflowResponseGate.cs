@@ -958,7 +958,7 @@ internal sealed class WorkflowResponseGate(
     /// </remarks>
     private async ValueTask CloseLostRunAsync(Answer answer, Guid runId)
     {
-        if (await IsNamedByARecordAsync(answer, runId).ConfigureAwait(false))
+        if (await IsNamedByARecordAsync(runId).ConfigureAwait(false))
         {
             return;
         }
@@ -975,14 +975,13 @@ internal sealed class WorkflowResponseGate(
     }
 
     /// <summary>Whether a record already names the run: the row is that answer's, and the one asking did not open it alone.</summary>
-    /// <param name="answer">The answer that is about to close the run.</param>
     /// <param name="runId">The run.</param>
     /// <returns>
     /// <see langword="true"/> when a record names <paramref name="runId"/>, whichever run and request it answers.
     /// <see langword="false"/> when none does, or when it cannot be read: the close is best-effort and went ahead before this
     /// check existed.
     /// </returns>
-    private async ValueTask<bool> IsNamedByARecordAsync(Answer answer, Guid runId)
+    private async ValueTask<bool> IsNamedByARecordAsync(Guid runId)
         => await ReadRecordAsync(runId, CancellationToken.None).ConfigureAwait(false) is not null;
 
     /// <summary>Reads the record that names <paramref name="runId"/>, in the caller's tenant.</summary>
