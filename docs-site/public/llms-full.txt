@@ -288,7 +288,7 @@ conditional or separately mapped, so they are not all represented by the generat
 
 | Capability | What it gives you | Enable or bind it | Boundary |
 |---|---|---|---|
-| Tenant resolution | Resolves the current tenant from your own identity layer | `ITenantContext`, `IHostTenantScope`, `ITenantStore`, `ITenantDirectory` | `AmbientTenantScope` carries the tenant into background work outside an HTTP request; `IHostTenantScope` opens your own tenant scope around each queued job and each request a platform operator sends to another tenant; with `TraconEndpointOptions.CrossTenantAccess` on (off by default) a platform operator reads another tenant and `ITenantDirectory` lists the tenants to pick from |
+| Tenant resolution | Resolves the current tenant from your own identity layer | `ITenantContext`, `IHostTenantScope`, `ITenantStore`, `ITenantDirectory` | `AmbientTenantScope` carries the tenant into background work outside an HTTP request; `IHostTenantScope` opens your own tenant scope around each queued job, each request a platform operator sends to another tenant, and each streamed A2A turn, MCP tool call and live voice delegation; with `TraconEndpointOptions.CrossTenantAccess` on (off by default) a platform operator reads another tenant and `ITenantDirectory` lists the tenants to pick from |
 | Run attribution | Attributes a run to your own user and job labels | `IRunAttributionContext` | Unset by default; the columns stay `NULL` until you register one |
 | Tool authorization | Decides whether a caller may invoke a specific tool | `IToolAuthorizationHandler`; per tenant, a [tool policy](/concepts/tools/#per-tenant-tool-policy) in front of it | Allows every call by default; a thrown exception denies the call. A tenant with no policy passes the policy unless `Tracon:Tools:RequireTenantPolicy` is on |
 | Run and session authorization | Decides whether a caller may start a run, reach an existing run's resources, or read/list/delete/branch/speak into a session | `IRunAuthorizationHandler` | Allows every call by default; a thrown exception denies the call and is logged as an error. Called explicitly at every run-starting endpoint, at every message an A2A agent receives and every MCP tool call, and at every run-resource endpoint, not one shared filter |
@@ -1478,13 +1478,20 @@ curl -X POST http://localhost:5081/tracon/api/evals/support/run
 curl http://localhost:5081/tracon/api/evals/support/runs
 ```
 
+The eval run is stored before its job is queued, so `GET /api/evals/runs/{id}` finds it at once
+and every worker that picks up the job finds its run. If the job cannot be queued, the call fails
+and the run is closed `Failed` with no case passed.
+
 An eval run's `Failed` is final. An attempt of the job that fails and will be retried (a store
 that dropped the connection, a judge that could not be reached) leaves the run `Running`, with the
 cases already reported; the next attempt runs only the cases left and closes it. The run is closed
 `Failed` only by the attempt the job ends on, and the job queue closes a run that is still open when
 it ends the job without the handler's own close (its attempts ran out before the handler was called,
-or a time limit cut the handler off). A client that polls `GET /api/evals/runs/{id}` can stop at
-`Completed`, `Failed` or `Cancelled`.
+the host could not open the job's tenant, or a time limit cut the handler off). A job cancelled
+while a worker runs it closes its run `Cancelled`. A client that polls `GET /api/evals/runs/{id}`
+can stop at `Completed`, `Failed` or `Cancelled`. One case does not close the run: a job cancelled
+before any worker picks it up (`POST /api/jobs/{id}/cancel` on a pending job) leaves its run open, so
+a client that cancels the job reads the job's status too.
 
 The run's `inputTokens` and `outputTokens` add up what its cases' runs spent. A job that is
 picked up again after a worker stopped does not run the cases that were done, so it reads
@@ -2291,7 +2298,8 @@ read and an absolute expiry.
 the form `ToolApproval`; the answer goes to
 `POST /api/workflows/runs/{runId}/respond` with `approved`, an optional reason in `text`, and
 optionally `remember`. The decision is recorded as `approval.decision`, like the other two, and
-saved as a rule the same way. See [A tool that asks for
+saved as a rule the same way. A call the checks before the request refused is never offered for
+a decision, so no rule is saved from it. See [A tool that asks for
 approval](/concepts/workflow-answers/#a-tool-that-asks-for-approval).
 
 Deciding either way **resumes** the run — the model has to see a result or a refusal
@@ -3141,6 +3149,7 @@ Set `Tracon:Observability:RecordProviderErrorText` to `true` and the message end
 The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400). Provider said: "Thinking level minimal is not supported by this model."
 ```
 
+The text is added only to this sentence, so only a run error of type `upstream_error` carries it.
 `ProviderInvocationException.ProviderErrorText` holds the same text for code that catches the failure (`null` while the
 setting is off). The text is cut to 200 characters, on one line, with the key of the call replaced, and it is read from the
 failure of the model call and the image call, so it is as short and as plain as the provider made it. It is read only from a
@@ -3926,7 +3935,10 @@ that reconciliation closed. The event is `RunCompleted` or `RunFailed`; a cancel
 text `The run was canceled.`, as the runner writes it, unless its error names the stop (see
 [why a cancelled run stopped](#why-a-cancelled-run-stopped)), and the run's own `status` says `Canceled`. A run that was
 closed in the queue never started, so its closing event is the first event a sink sees of it. A domain record
-kept in step with a run needs no other signal for the end of a run. A run an answered workflow request left
+kept in step with a run needs no other signal for the end of a run. Two limits: the runs the control plane
+records for itself (an online evaluation's judge) never reach a sink, neither their start nor their end, even
+when reconciliation closes one; and while the host stops, a run that reconciliation closed is told on a
+best-effort basis, with a budget of its own per run, within the host's shutdown timeout. A run an answered workflow request left
 `AwaitingInput` ends `Completed` when the request's time comes, and the sink hears that too: it is the first
 event for that run since the one that said it was waiting.
 
@@ -4964,6 +4976,14 @@ The tool chain then refuses the call with its own text, so the run record shows 
 draws its approval cards from that history (the console's transcript does) draws that card as
 approved.
 
+When the refused call came in the same answer as a call that waits, the history keeps the refused
+call's request without an answer until the other one is answered. That request is not waiting:
+`pendingRequestIds` of `GET /api/sessions/{id}` does not list it, and a decision on it is refused
+with `409 Tool approval already answered` before anything is written, so it never records an
+approval or saves a standing rule. The refusal belongs to its call (its id and its tool's name) and
+ends when that call reaches the tool chain, whichever check refuses it there; a later call that
+reuses the id for another tool is decided on its own.
+
 `[TraconTool]` also carries an effect class and a per-tool timeout:
 
 ```csharp
@@ -5775,6 +5795,15 @@ answer with `500`, and the run does not start.
 single-answer request, the audit entry before the run, the record that names the run, the
 refusal of a repeat that differs. A repeat of the same answer returns the run the first one
 started and queues nothing.
+
+`NewRunId` lets you choose the answer's run id, for a retry that must not answer twice. The
+record of the answer that names the id owns it. Two calls that name it at the same time (your
+retry racing the first try) are decided by that record: the same answer to the same request
+gets the run back, and anything else (a different answer, or an answer to another request or
+another waiting run) is refused with a conflict and closes no run. If the first call stopped
+after it recorded the answer and before it queued the job, the same answer under the same id
+queues the missing job. A later call that finds the job already queued gets it back as written,
+without comparing the answer.
 
 ```csharp
 var queue = provider.GetRequiredService<IWorkflowRunQueue>();
@@ -14018,11 +14047,17 @@ is logged and the job's result stays as it was. `Begin` runs on a pool thread of
 that leases jobs, so a call that waits holds the slot of that job and delays no other.
 `HostTenantScopeContract` in `Tracon.Testing.Contracts.Xunit` checks an implementation.
 
-Only the job worker calls it. A run that a request starts runs inside the scope your request middleware opened. Two
-paths run a tool after their request has returned: a streamed A2A turn that outlives the caller, and an MCP
-task-mode call. They start inside the request's flow, so a scope that your framework keeps in an `AsyncLocal` reaches
-them; a scope bound to the request's `HttpContext` does not. A tool that can run on those paths keeps opening the
-framework's scope itself, from `TraconRunContext.Current.TenantId`, in its own body.
+Three paths run a tool after their request has returned, and Tracon calls `Begin` on each, in the body that starts
+the work: a streamed A2A turn that outlives the caller, an MCP tool call (a task-mode call runs on a background task
+with no request), and each delegated run of a live voice session. A tool on those paths reads your tenant even when
+your framework keeps the request's tenant on the `HttpContext`. On an A2A turn the scope is disposed when the response
+ends; the rest of a turn the caller left carries only the value `Begin` wrote to an `AsyncLocal`, so a `Dispose` that
+does more than restore that value (a unit of work, a connection) has already run by then. On the first two, `Begin` is called for every call, so
+it also runs inside the scope your request middleware already opened for the same tenant: an implementation must let a
+second scope for the current tenant end without ending the first (the contract suite checks it). If `Begin` throws
+there, a streamed A2A turn answers `500` before it starts, an MCP tool call returns an error result without running the
+agent, and a live voice delegation fails while the session goes on; the exception is logged, never returned. A run that
+a request starts for the caller's own tenant otherwise runs inside the scope your request middleware opened.
 
 ## Start runs from your own code
 
@@ -20523,8 +20558,9 @@ carries it.
 What happens to the text before it is kept:
 
 - The key of the call is replaced with `[redacted]` first, and then the text is cut, so a cut cannot leave half a key.
-- The status line the SDK writes in front of the provider's sentence (`HTTP 400 (invalid_request_error: ...)`) is left out:
-  the status and the code are properties of the exception already.
+- The status line the SDK writes in front of the provider's sentence (`HTTP 400 (invalid_request_error: ...)`, and the
+  Anthropic SDK's `Status Code: BadRequest`) is left out: the status and the code are properties of the exception already.
+  What follows may be the provider's JSON error body as it came (Anthropic answers with one).
 - Line breaks and other control characters become spaces, and at most 200 characters stay.
 - A message with nothing left, such as an answer with an empty body, adds no text.
 - The text is read only from a `4xx` answer of the provider. A refused connection, a name that did not resolve and a timeout
@@ -25223,18 +25259,27 @@ classifier and `RunErrorFingerprint.Compute` read the message without that part,
 do not depend on what a provider happened to write. **Your classifier gets the whole message.** A rule that matches on words
 would match the provider's words too: a sentence that quotes "timeout" or "429" is not a timeout or a rate limit. Match on
 `runError.Type` (`upstream_error` for every rejected provider call), and when you need the Tracon sentence, cut the message
-at the text:
+at the text. Tracon appends the text only to its own `upstream_error` sentence, so cut only there: another message may
+quote the same words.
 
 ```csharp
 static string SentenceOf(RunError runError)
 {
     const string ProviderSaid = " Provider said: \"";
 
+    if (!string.Equals(runError.Type, TraconErrorTypes.UpstreamError, StringComparison.Ordinal))
+    {
+        return runError.Message;
+    }
+
     var cut = runError.Message.IndexOf(ProviderSaid, StringComparison.Ordinal);
 
     return cut < 0 ? runError.Message : runError.Message[..cut];
 }
 ```
+
+`RunErrorFingerprint.Compute` and the built-in classifier leave the text out the same way: only after Tracon's
+provider sentence, never from a message that merely quotes the marker.
 
 If your classifier throws, the run still reaches its terminal state: the
 class comes from the built-in classifier instead, and the failure is logged.
