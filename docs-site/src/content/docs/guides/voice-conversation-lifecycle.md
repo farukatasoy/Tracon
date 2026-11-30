@@ -343,9 +343,10 @@ spoke, the failed ones included. An evaluation that should not judge a spoiled c
 `FailedTurns` first:
 
 ```csharp
-if (ended.Record.FailedTurns > 0)
+public static class ConversationReview
 {
     // A provider failed during the conversation: evaluate it as incomplete, or not at all.
+    public static bool WasCutShortByAFailure(VoiceSessionEnded ended) => ended.Record.FailedTurns > 0;
 }
 ``` A store
 that threw does not hide the end: the observer is called all the same, with `RecordSaved` set to
