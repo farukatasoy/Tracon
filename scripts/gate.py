@@ -4914,15 +4914,15 @@ def main(argv: Sequence[str] | None = None, extension: Extension = PUBLIC) -> in
 
     args = parser.parse_args(arguments)
     if args.stage in LOCKED_STAGES and not args.print_commands:
-        holder = acquire_gate_lock(args.stage)
+        holder = acquire_gate_lock(args.stage, GATE_LOCK)
         if holder is not None:
             print(f"❌ Another gate is running: {holder}. Two gates share `artifacts/` and break each other; "
-                  f"wait for it, or stop it. The lock is {GATE_LOCK.relative_to(ROOT)}.")
+                  f"wait for it, or stop it. The lock is {GATE_LOCK}.")
             return GATE_ALREADY_RUNNING
         try:
             return _run_stage(args, parser, subparsers, extension)
         finally:
-            release_gate_lock()
+            release_gate_lock(GATE_LOCK)
     return _run_stage(args, parser, subparsers, extension)
 
 

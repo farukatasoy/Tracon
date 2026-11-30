@@ -283,6 +283,20 @@ def _default_images() -> dict[str, str]:
     return read_images
 
 
+_LOCK_FOLDER = tempfile.TemporaryDirectory()
+_LOCK_PATCH = mock.patch.object(gate, "GATE_LOCK", pathlib.Path(_LOCK_FOLDER.name) / "gate.lock")
+
+
+def setUpModule():
+    """A test that drives `main` must not meet the lock of the gate that is running these tests."""
+    _LOCK_PATCH.start()
+
+
+def tearDownModule():
+    _LOCK_PATCH.stop()
+    _LOCK_FOLDER.cleanup()
+
+
 class GateTests(unittest.TestCase):
     def test_git_checks_out_all_text_files_with_lf(self):
         attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")

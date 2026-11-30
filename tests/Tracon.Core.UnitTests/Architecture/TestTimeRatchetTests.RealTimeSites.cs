@@ -43,9 +43,7 @@ public sealed partial class TestTimeRatchetTests
         new("tests/Shared/Infrastructure/SqlLeaseUnderClockSkewContract.cs", 5, "a lease ends on the database server's clock, which a test cannot move"),
         new("tests/Tracon.AspNetCore.FunctionalTests/ProviderRetryAfterTests.cs", 2, "the Anthropic SDK sleeps on the system clock and offers no hook for another"),
         new("tests/Tracon.Generators.UnitTests/Corpus/CorpusRunner.cs", 1, "the analyzer's own cost is what the corpus run reports and bounds"),
-        new("tests/Tracon.PostgreSql.IntegrationTests/DeltaStreamLatencyTests.cs", 1, "a stream paced in real time by a model, over a real connection"),
         new("tests/Tracon.PostgreSql.IntegrationTests/Load/BoundedSqlLoadTests.cs", 3, "an opt-in load report whose figures are wall-clock time"),
-        new("tests/Tracon.SqlServer.IntegrationTests/DeltaStreamLatencyTests.cs", 1, "a stream paced in real time by a model, over a real connection"),
         new("tests/Tracon.Sqlite.IntegrationTests/SqliteWriteContentionTests.cs", 4, "SQLite's busy handler waits on the operating system's clock inside the engine"),
     ];
 
