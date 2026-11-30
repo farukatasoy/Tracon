@@ -97,7 +97,8 @@ public sealed class SettingsTests(BrowserFixture browsers)
         await session.Page.GotoAsync($"{host.UiAddress}/settings");
         await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Settings" })).ToBeVisibleAsync();
 
-        await session.Page.GetByRole(AriaRole.Button, new() { Name = "Add quota" }).ClickAsync();
+        // The tenant section further down has its own "Add quota" once it has loaded; the console's own panel comes first.
+        await session.Page.GetByRole(AriaRole.Button, new() { Name = "Add quota" }).First.ClickAsync();
         await session.Page.GetByTestId("quota-max-runs").FillAsync("100");
         await session.Page.GetByTestId("quota-save").ClickAsync();
 
@@ -133,7 +134,11 @@ public sealed class SettingsTests(BrowserFixture browsers)
         }
 
         await session.Page.GotoAsync($"{host.UiAddress}/settings");
-        await session.Page.GetByTestId("quota-row")
+
+        // The tenant section further down lists the same tenant's rules once it has loaded; the console's own panel comes
+        // first. Without the scope the locator matched one row or two, depending on which list answered first.
+        await Expect(session.Page.GetByTestId("tenant-quotas").GetByTestId("quota-row")).ToHaveCountAsync(1);
+        await session.Page.GetByTestId("quota-row").First
             .GetByRole(AriaRole.Button, new() { Name = "Edit", Exact = true })
             .ClickAsync();
 
