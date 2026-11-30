@@ -1967,7 +1967,7 @@ class GateTests(unittest.TestCase):
         # The parser really reads: seven PostgreSQL cells, three SQL Server cells.
         self.assertEqual(
             [g["name"] for g in _matrix_entries(_job_block(text, "postgres-matrix"))],
-            ["12", "13", "14", "15", "16", "17", "18, ICU tr-TR"])
+            ["12", "13", "14", "15", "16", "17", "19", "18, ICU tr-TR"])
         self.assertEqual(
             [g["name"] for g in _matrix_entries(_job_block(text, "sqlserver-matrix"))],
             ["2019", "2022, Turkish_CI_AS", "2025"])
