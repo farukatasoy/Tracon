@@ -85,6 +85,47 @@ public sealed partial class RunRecordingAgent
     }
 
     /// <summary>
+    /// Asks the tenant's quota before a run that code starts below a run of the same execution context joins that run's tree.
+    /// </summary>
+    /// <param name="options">The run's options.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>A task that completes when the run may start.</returns>
+    /// <exception cref="TraconTenantQuotaExceededException">The tenant's token or cost quota is spent.</exception>
+    /// <remarks>
+    /// <para>
+    /// An agent step and one agent's call to another ask the tree's quota before they start; a run that a workflow node, a
+    /// step run or an agent's tool starts with <see cref="TraconRunOptions.ParentRunId"/> joined the same tree and asked
+    /// nothing, so a tenant whose token quota was spent kept calling the model from code. The same question is asked here,
+    /// with the same limits: tokens and cost, never runs, because a child adds no run to the counter.
+    /// </para>
+    /// <para>
+    /// A run whose options carry the tree's budget was started by the agent call path, which has already asked; it is not
+    /// asked twice. A parent of another tenant is never joined, so it is never asked either. Only a read: nothing here
+    /// writes an <c>AsyncLocal</c>.
+    /// </para>
+    /// </remarks>
+    private async ValueTask CheckJoinedTreeQuotaAsync(AgentRunOptions? options, CancellationToken cancellationToken)
+    {
+        if (options is not TraconRunOptions { ParentRunId: { } parent, Budget: null }
+            || TraconRunContext.Current is not { Budget: { IsExhausted: false } budget } enclosing
+            || enclosing.RunId != parent
+            || !string.Equals(enclosing.TenantId, _services.TenantContext.TenantId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (await TreeQuotaGate.RefusalAsync(budget, TreeStartKind.AgentStep, cancellationToken).ConfigureAwait(false) is { } quota)
+        {
+            // The caller's stop wins over the refusal, as at every other start the quota refuses.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            throw TreeQuotaGate.ToException(
+                quota,
+                $"Could not start agent '{Name ?? InnerAgent.Id}': {quota.Reason} A new child run cannot be started.");
+        }
+    }
+
+    /// <summary>
     /// Resolves the identifier of the run and opens the root span.
     /// </summary>
     /// <remarks>

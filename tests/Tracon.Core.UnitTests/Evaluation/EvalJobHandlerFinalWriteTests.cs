@@ -156,6 +156,39 @@ public sealed class EvalJobHandlerFinalWriteTests
         publisher.Statuses.ShouldBeEmpty("attempt 3 of 5 is retried, and a retry that completes overwrites the row");
     }
 
+    /// <summary>
+    /// 🚨 An attempt the worker retries is not the eval's outcome. It used to write Failed, and a client that read Failed as
+    /// the end stopped polling while the retry went on to complete the same eval run.
+    /// </summary>
+    [Fact]
+    public async Task An_attempt_the_worker_retries_does_not_write_failed()
+    {
+        var store = new InMemoryEvalStore();
+        var chat = new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "a long enough answer")));
+        var handler = CreateHandler(store, chat, publisher: null, TimeSpan.FromMinutes(5), new UnavailableJudgeFactory());
+        var (context, run, _) = await ArrangeAsync(store, attempt: 1, maxAttempts: 3);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => handler.ExecuteAsync(context).AsTask());
+
+        var after = (await store.GetRunAsync(TenantId, run.Id)).ShouldNotBeNull();
+
+        after.Status.ShouldNotBe(EvalRunStatus.Failed);
+        after.CompletedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_attempt_the_workers_limit_ends_the_job_on_writes_failed()
+    {
+        var store = new InMemoryEvalStore();
+        var chat = new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "a long enough answer")));
+        var handler = CreateHandler(store, chat, publisher: null, TimeSpan.FromMinutes(5), new UnavailableJudgeFactory());
+        var (context, run, _) = await ArrangeAsync(store, attempt: 3, maxAttempts: 3);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => handler.ExecuteAsync(context).AsTask());
+
+        (await store.GetRunAsync(TenantId, run.Id)).ShouldNotBeNull().Status.ShouldBe(EvalRunStatus.Failed);
+    }
+
     private static async Task<(JobContext Context, EvalRun Run, List<JobItemResult> Reported)> ArrangeAsync(IEvalStore store, int attempt = 1, int maxAttempts = 3)
     {
         var suite = await store.SaveSuiteAsync(new EvalSuite

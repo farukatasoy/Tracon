@@ -79,49 +79,51 @@ internal sealed class EvalJobHandler(
             {
                 logger.LogWarning(
                     exception,
-                    "Eval run failed: run={EvalRunId} suite={SuiteName}",
+                    "Eval run attempt failed: run={EvalRunId} suite={SuiteName}",
                     evalRun.Id,
                     suiteName);
             }
 
-            // The write that records the failed attempt is tried again, and a
-            // store error it still meets is logged, never thrown: thrown, it replaced
-            // the attempt's own failure, and the worker judged the store error instead
-            // (a final failure was run again).
-            try
-            {
-                await new JobOutcomeWriteRetry(context.Job.Id, schedulingOptions?.CurrentValue, _clock, logger)
-                    .RunAsync(
-                        () => evalStore.CompleteRunAsync(
-                            new EvalRunCompletion
-                            {
-                                EvalRunId = evalRun.Id,
-                                Status = EvalRunStatus.Failed,
-                                CompletedAt = _clock.GetUtcNow(),
-                                Total = evalRun.Total,
-                                Passed = 0,
-                                Failed = evalRun.Total,
-                            },
-                            CancellationToken.None),
-                        $"record eval run {evalRun.Id} as failed",
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception storeException) when (OperationCancellation.IsFailure(storeException, cancellationToken))
-            {
-                if (logger is not null && logger.IsEnabled(LogLevel.Error))
-                {
-                    logger.LogError(storeException, "Eval run {EvalRunId} could not be recorded as failed.", evalRun.Id);
-                }
-            }
-
-            // The job is retried after this throw while attempts remain, and a
-            // retry that completes overwrites the row: only the last attempt's
-            // failure is the eval's outcome. A final failure is the last
-            // attempt whatever attempts are left: the worker does not run it again. The limit is the one the worker
-            // applies to this job (the context carries it): a setting read here could differ from it after a reload.
+            // The job is retried after this throw while attempts remain, so only the last attempt's failure is the eval's
+            // outcome. A final failure is the last attempt whatever attempts are left: the worker does not run it again.
+            // The limit is the one the worker applies to this job (the context carries it): a setting read here could
+            // differ from it after a reload.
+            //
+            // 🚨 An attempt that will be retried writes nothing. It used to write Failed, and a client that read Failed as
+            // the end (the console, a script that polls) stopped while the retry went on to complete the same eval run.
+            // The run stays Running, with the counts of the cases already reported, until an attempt closes it.
             if (FinalFailure.IsFinal(exception) || context.Job.Attempt >= context.MaxAttempts)
             {
+                // The write that records the failure is tried again, and a store error it still meets is logged, never
+                // thrown: thrown, it replaced the attempt's own failure, and the worker judged the store error instead
+                // (a final failure was run again).
+                try
+                {
+                    await new JobOutcomeWriteRetry(context.Job.Id, schedulingOptions?.CurrentValue, _clock, logger)
+                        .RunAsync(
+                            () => evalStore.CompleteRunAsync(
+                                new EvalRunCompletion
+                                {
+                                    EvalRunId = evalRun.Id,
+                                    Status = EvalRunStatus.Failed,
+                                    CompletedAt = _clock.GetUtcNow(),
+                                    Total = evalRun.Total,
+                                    Passed = 0,
+                                    Failed = evalRun.Total,
+                                },
+                                CancellationToken.None),
+                            $"record eval run {evalRun.Id} as failed",
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception storeException) when (OperationCancellation.IsFailure(storeException, cancellationToken))
+                {
+                    if (logger is not null && logger.IsEnabled(LogLevel.Error))
+                    {
+                        logger.LogError(storeException, "Eval run {EvalRunId} could not be recorded as failed.", evalRun.Id);
+                    }
+                }
+
                 await PublishCompletedAsync(
                     context.Job.TenantId,
                     evalRun with { Status = EvalRunStatus.Failed, Passed = 0, Failed = evalRun.Total },

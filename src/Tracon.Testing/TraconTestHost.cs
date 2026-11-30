@@ -145,6 +145,34 @@ public sealed class TraconTestHost : IAsyncDisposable
         return new RunAssertions(record, events, invocations);
     }
 
+    /// <summary>
+    /// Stops the host the way a deployment stops a process (<c>SIGTERM</c>), and keeps its services readable.
+    /// </summary>
+    /// <param name="cancellationToken">Ends the graceful stop early, as a host's shutdown timeout does.</param>
+    /// <returns>A task that completes when the host has stopped.</returns>
+    /// <remarks>
+    /// <para>
+    /// The hosted services stop in order: the job worker sees its stopping token, as it does on a real shutdown, and
+    /// closes the work it was running with the reason a stop gives. A queued workflow run that a stop cuts off closes
+    /// <c>Canceled</c> with the error type <c>interrupted</c> and no cancellation request; that is the record a run event
+    /// sink or a test reads to tell a stopped host from a cancel somebody asked for. No other path produces it: a job
+    /// handler called directly, with a <c>JobContext</c> of the test's own, runs without the worker's stop signals.
+    /// </para>
+    /// <para>
+    /// After the stop, <see cref="Services"/> still answers (the in-memory stores keep what was written), and
+    /// <see cref="Client"/> no longer reaches the endpoints. <see cref="DisposeAsync"/> releases everything.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await host.StopAsync();
+    ///
+    /// var run = await host.Services.GetRequiredService&lt;IRunStore&gt;().GetRunAsync(runId);
+    /// // run.Status == RunStatus.Canceled, run.Error?.Type == TraconErrorTypes.Interrupted, run.CancelRequestedAt == null
+    /// </code>
+    /// </example>
+    public Task StopAsync(CancellationToken cancellationToken = default) => _app.StopAsync(cancellationToken);
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {

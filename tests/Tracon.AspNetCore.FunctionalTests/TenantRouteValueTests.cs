@@ -207,12 +207,16 @@ public sealed class TenantRouteValueTests
                 .Replace("{tenantId}", segment, StringComparison.Ordinal)
                 .Replace("{slug}", segment, StringComparison.Ordinal);
 
-            foreach (var parameter in Endpoint.RoutePattern.Parameters)
-            {
-                path = path.Replace("{" + parameter.Name + "}", "openai", StringComparison.Ordinal);
-            }
-
-            return path;
+            // A parameter with a constraint keeps it in the raw text ("{id:guid}"): it is filled with a value the constraint
+            // accepts, so the route matches and the tenant segment is what the request is judged on.
+            return System.Text.RegularExpressions.Regex.Replace(
+                path,
+                @"\{(?<name>\w+)(?<constraint>:[^}]*)?\}",
+                static match => match.Groups["constraint"].Value.Contains("guid", StringComparison.Ordinal)
+                    ? "0199a000-0000-7000-8000-000000000001"
+                    : "openai",
+                System.Text.RegularExpressions.RegexOptions.None,
+                TimeSpan.FromSeconds(1));
         }
 
         public string Describe() => $"{Method} {Endpoint.RoutePattern.RawText}";

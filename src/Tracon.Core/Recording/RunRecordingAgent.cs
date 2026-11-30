@@ -94,6 +94,9 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
             return await base.RunCoreAsync(messages, session, ForInnerAgent(options), cancellationToken).ConfigureAwait(false);
         }
 
+        // Before anything of the run exists: a run that cannot start leaves no row, no span and no scope.
+        await CheckJoinedTreeQuotaAsync(options, cancellationToken).ConfigureAwait(false);
+
         // 🚨 The root span MUST be started IN THE BODY OF THIS METHOD. Activity.Current is
         // an AsyncLocal; an assignment made inside an async helper method DOES NOT FLOW
         // BACK to the caller. Measured: when the span was opened in a helper method, the
@@ -275,6 +278,8 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
 
             yield break;
         }
+
+        await CheckJoinedTreeQuotaAsync(options, cancellationToken).ConfigureAwait(false);
 
         // The root span starts here; for the reason see the note inside RunCoreAsync.
         var start = PrepareRun(session, options, isStreaming: true);

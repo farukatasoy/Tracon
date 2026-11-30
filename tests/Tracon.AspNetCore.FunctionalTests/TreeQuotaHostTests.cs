@@ -160,6 +160,90 @@ public sealed class TreeQuotaHostTests
         synthesized.Count.ShouldBe(1);
     }
 
+    /// <summary>
+    /// 🚨 A node's code that runs a catalog agent below the workflow joins the workflow's tree; it asked no quota, so a
+    /// tenant whose token quota was spent kept calling the model from a function node. It is asked now, with the limits an
+    /// agent step has: tokens and cost.
+    /// </summary>
+    [Fact]
+    public async Task An_agent_run_a_nodes_code_starts_below_the_workflow_is_refused_once_the_token_quota_is_spent()
+    {
+        var calls = new Calls();
+
+        await using var host = await StartAsync(
+            builder => builder
+                .AddModelProvider(PricedProvider())
+                .AddAgent(Writer("first-writer"))
+                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-first", AsksWriter(calls))
+                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-second", AsksWriter(calls)));
+
+        await SaveTokenRuleAsync(host, DefaultTenant(host), maxTokens: 1);
+        await SaveAsync(host, Workflow, Function("ask-first"), Function("ask-second"));
+
+        var run = await RecordAsync(host, await RunAsync(host));
+
+        run.Status.ShouldBe(RunStatus.Failed);
+
+        var error = run.Error.ShouldNotBeNull();
+
+        error.Type.ShouldBe(TraconTenantQuotaExceededException.TenantQuotaExceededErrorType);
+        error.Message.ShouldContain("Could not start agent 'first-writer'", Case.Sensitive);
+        error.Message.ShouldContain("token quota", Case.Insensitive);
+        calls.Count.ShouldBe(1, "the second node's agent run was refused before it started");
+
+        // The refused child left no row: the tree holds the workflow and the one child that ran.
+        var children = await host.Services.GetRequiredService<IRunStore>()
+            .QueryRunsAsync(new RunQuery { ParentRunId = run.Id }, TestContext.Current.CancellationToken);
+        children.ShouldHaveSingleItem().Status.ShouldBe(RunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task An_agent_run_a_nodes_code_starts_runs_while_the_token_quota_has_room()
+    {
+        var calls = new Calls();
+
+        await using var host = await StartAsync(
+            builder => builder
+                .AddModelProvider(PricedProvider())
+                .AddAgent(Writer("first-writer"))
+                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-first", AsksWriter(calls))
+                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-second", AsksWriter(calls)));
+
+        await SaveTokenRuleAsync(host, DefaultTenant(host), maxTokens: 1_000_000);
+        await SaveAsync(host, Workflow, Function("ask-first"), Function("ask-second"));
+
+        (await RecordAsync(host, await RunAsync(host))).Status.ShouldBe(RunStatus.Completed);
+        calls.Count.ShouldBe(2);
+    }
+
+    private static async Task SaveTokenRuleAsync(TraconTestHost host, string tenant, long maxTokens)
+        => await host.Services.GetRequiredService<IQuotaStore>().SaveAsync(new QuotaDefinition
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant,
+            Period = QuotaPeriod.Daily,
+            MaxTokens = maxTokens,
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+
+    /// <summary>A node whose code runs the catalog's writer below the workflow, as a code-defined executor does.</summary>
+    private static Func<IServiceProvider, Func<List<ChatMessage>, Microsoft.Agents.AI.Workflows.IWorkflowContext, CancellationToken, ValueTask<List<ChatMessage>>>> AsksWriter(Calls calls)
+        => provider => async (messages, _, token) =>
+        {
+            var agent = (await provider.GetRequiredService<IAgentCatalog>().ResolveAsync("first-writer", cancellationToken: token))
+                .ShouldNotBeNull();
+
+            await agent.RunAsync(
+                "Write.",
+                options: new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId },
+                cancellationToken: token);
+
+            calls.Hit();
+
+            return messages;
+        };
+
     /// <summary>The run's record, read as the tenant it belongs to.</summary>
     private static async Task<RunRecord> RecordForAsync(TraconTestHost host, string tenant, Guid runId)
     {

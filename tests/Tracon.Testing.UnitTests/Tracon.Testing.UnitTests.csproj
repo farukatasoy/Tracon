@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Tracon.Testing/Tracon.Testing.csproj" />
+    <!-- The stop test queues a workflow run: only the worker's stop marks a run interrupted, and only a workflow run is. -->
+    <ProjectReference Include="../../src/Tracon.Workflows/Tracon.Workflows.csproj" />
     <!--
       GeneratedScopedToolTests runs tools the source generator wrote, through a real agent run. A reference to the
       generator is an analyzer reference: it does not flow through a chain of project references (Testing -> Core

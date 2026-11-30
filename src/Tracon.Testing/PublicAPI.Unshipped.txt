@@ -7,6 +7,7 @@ Tracon.Testing.TraconAssertionException.TraconAssertionException(string! message
 Tracon.Testing.TraconTestHost
 Tracon.Testing.TraconTestHost.Client.get -> System.Net.Http.HttpClient!
 Tracon.Testing.TraconTestHost.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Tracon.Testing.TraconTestHost.StopAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Tracon.Testing.TraconTestHost.RunAsync(string! agentName, string! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.Testing.RunAssertions!>
 Tracon.Testing.TraconTestHost.Services.get -> System.IServiceProvider!
 Tracon.Testing.TraconTestHostOptions
