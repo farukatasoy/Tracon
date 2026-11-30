@@ -222,14 +222,30 @@ describe('TenantToolPolicySection', () => {
   });
 
   it('sends the policy requests as the operator’s own tenant while the console visits another one', async () => {
+    const user = userEvent.setup();
+
     await switchTenant(new QueryClient(), 'globex');
 
     try {
-      restoreFetch = installApiMock(routes(null, false));
+      restoreFetch = installApiMock(
+        routes(null, false, [
+          fixture('PUT', 'api/tenants/:tenantId/tools', {
+            tenantId: 'acme',
+            allowedTools: ['get_order'],
+            grantedPermissions: [],
+            updatedAt: stamp,
+            requirePolicy: false,
+          }),
+        ]),
+      );
 
       renderScreen(<TenantToolPolicySection tenantId="acme" />);
 
-      expect(await screen.findByTestId('tenant-tool-policy-state')).toBeTruthy();
+      await user.click(await screen.findByTestId('tenant-tool-restrict'));
+      await user.click(await screen.findByTestId('tenant-tool-option-get_order'));
+      await user.click(screen.getByTestId('tenant-tool-save'));
+
+      await waitFor(() => expect(tenantRouteTargets().some((call) => call.method === 'PUT')).toBe(true));
 
       const calls = tenantRouteTargets();
 

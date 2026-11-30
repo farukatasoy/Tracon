@@ -4,6 +4,13 @@ import { authHeaders, getToken, rejectToken } from './auth';
 import { getTargetTenant } from './tenant';
 
 /**
+ * The headers of a request sent as the operator's own tenant: the target tenant header present and empty. A tenant route
+ * names the tenant it acts on, so a request to it must not carry the visit too; while the console visits another tenant
+ * read-only, the visit would make the server refuse the write.
+ */
+export const OWN_TENANT_HEADERS: Record<string, string> = { [TARGET_TENANT_HEADER]: '' };
+
+/**
  * The single typed client instance the console shares.
  *
  * `apiBase` already carries the application root plus the `MapTracon`
@@ -11,13 +18,6 @@ import { getTargetTenant } from './tenant';
  * used. `token`/`onUnauthorized` read straight from the existing token store
  * (`lib/auth.ts`); this layer stores nothing itself.
  */
-/**
- * The headers of a request sent as the operator's own tenant: the target tenant header present and empty. A tenant route
- * names the tenant it acts on, so a request to it must not carry the visit too; while the console visits another tenant
- * read-only, the visit would make the server refuse the write.
- */
-export const OWN_TENANT_HEADERS: Record<string, string> = { [TARGET_TENANT_HEADER]: '' };
-
 export const client = createTraconClient({
   baseUrl: apiBase,
   token: getToken,

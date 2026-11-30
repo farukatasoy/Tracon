@@ -235,6 +235,39 @@ public sealed class SourceOwnedAgentRunPathTests
         instructions.ShouldBe($"Answer in a {tone} tone.");
     }
 
+    [Fact]
+    public async Task A_run_without_values_records_nothing_when_the_definition_it_was_compiled_from_has_no_schema()
+    {
+        // The gate reads a definition with a defaulted parameter; the catalog compiles the next read, which has none.
+        var first = Definition("Answer in a {{tone}} tone.") with
+        {
+            Parameters = [new AgentParameter { Name = "tone", Kind = AgentParameterKind.Text, DefaultValue = "v1" }],
+        };
+        var later = Definition("Answer plainly.");
+        var provider = Provider();
+        await using var host = await StartAsync(provider, source: null, extra: builder => builder.AddAgentDefinitionSource(new ChangingSource(first, later)));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/tracon/api/agents/{Agent}/run")
+        {
+            Content = JsonContent.Create(new AgentRunRequest { Message = "go" }),
+        };
+
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+
+        using var response = await host.Client.SendAsync(request);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        provider.Requests[^1].Options!.Instructions.ShouldBe("Answer plainly.");
+
+        var runId = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("runId").GetGuid();
+        var record = await host.Services.GetRequiredService<IRunInputStore>().GetAsync(
+            host.Services.GetRequiredService<ITenantContext>().TenantId,
+            runId,
+            TestContext.Current.CancellationToken);
+
+        record?.Parameters.ShouldBeNull("the run was bound with no values");
+    }
+
     private static AgentDefinition Definition(string instructions) => new()
     {
         Name = Agent,

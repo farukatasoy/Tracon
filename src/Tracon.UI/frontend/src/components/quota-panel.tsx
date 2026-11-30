@@ -114,9 +114,11 @@ function tenantQuotas(tenantId: string): QuotaApi {
 function invalidateUsage(queryClient: QueryClient, api: QuotaApi): Promise<void> {
   const own = api.key[0] === 'quota-usage';
 
+  // Either way the other list may show the same tenant: the console's own usage after a tenant write, and every tenant
+  // section (keyed by its tenant) after a write of the console's own.
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: api.key }),
-    own ? Promise.resolve() : queryClient.invalidateQueries({ queryKey: ['quota-usage'] }),
+    queryClient.invalidateQueries({ queryKey: own ? ['tenant-quota-usage'] : ['quota-usage'] }),
   ]).then(() => undefined);
 }
 

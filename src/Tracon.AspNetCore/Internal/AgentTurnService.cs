@@ -480,10 +480,12 @@ internal static class AgentTurnService
         //
         // A value-less run's agent was compiled from the catalog's cached read, and the guard the compiler put on it carries
         // the defaults of that same read: the record takes them from there, not from the gate's read.
+        // An agent compiled without values and without a guard was compiled from a definition with no schema: there is
+        // nothing it was bound with, whatever the gate's own read said.
         var recordedValues = agent.GetService<BoundParameterValues>() is not null
             ? null
-            : request.Parameters is not { Count: > 0 } && agent.GetService<UnboundParameterGuard>() is { } unbound
-                ? unbound.Defaults
+            : request.Parameters is not { Count: > 0 }
+                ? agent.GetService<UnboundParameterGuard>()?.Defaults
                 : parameterGate.Definition is { Parameters.Count: > 0 } declared
                     ? ParameterValueSet.Resolve(declared.Parameters, request.Parameters)
                     : null;
