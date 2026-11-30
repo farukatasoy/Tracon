@@ -20,6 +20,12 @@ internal sealed class HeldToolRefusal
 
     /// <summary>Gets the text the model reads as the call's result.</summary>
     public required string Reason { get; init; }
+
+    /// <summary>
+    /// Gets the name of the tool the refused call named; <see langword="null"/> for a refusal a session kept before the name
+    /// was kept, which applies to any call with its identity, as it always did.
+    /// </summary>
+    public string? ToolName { get; init; }
 }
 
 /// <summary>
@@ -41,6 +47,16 @@ internal sealed class HeldToolRefusal
 /// batch that still has a request waiting is injected in the NEXT run, and the refusal has to be there with it. The two
 /// are written in the same session and saved with it.
 /// </para>
+/// <para>
+/// <strong>How long it lives.</strong> As long as its call. When the call enters the tool chain (<see cref="Claim"/>, at
+/// the chain's outermost layer, before any gate decides), the session's copy is taken out and moved to the run's ledger, so
+/// the refusal ends with the call whichever gate decides it: one that refuses first (the budget, a fresh authorization
+/// refusal of a call whose held refusal is the validator's) used to leave the session's copy for ever, and a later call
+/// that reused the identity was refused with words that were not its own. A refusal is bound to its call: the identity
+/// and the tool's name. One that names another tool is stale and is dropped, never applied. A refusal whose call is never
+/// made (its batch's request is never answered) lives with that unanswered request; the readers of the pending requests
+/// read it to know the request was answered by the refusal (<see cref="PendingToolApprovals"/>).
+/// </para>
 /// </remarks>
 internal static class ToolGateRefusals
 {
@@ -49,15 +65,16 @@ internal static class ToolGateRefusals
     /// <summary>Keeps the refusal of one call.</summary>
     /// <param name="session">The session the approval agent runs in.</param>
     /// <param name="callId">The identity of the call, as the model made it.</param>
+    /// <param name="toolName">The name of the tool the call names.</param>
     /// <param name="gate">The gate that refused.</param>
     /// <param name="reason">The text the model reads as the call's result.</param>
-    public static void Hold(AgentSession session, string callId, ToolGate gate, string reason)
+    public static void Hold(AgentSession session, string callId, string toolName, ToolGate gate, string reason)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrEmpty(callId);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
-        var held = new HeldToolRefusal { Gate = gate.ToString(), Reason = reason };
+        var held = new HeldToolRefusal { Gate = gate.ToString(), Reason = reason, ToolName = toolName };
 
         TraconRunContext.Current?.ToolCallGates?.Hold(callId, held);
         session.StateBag.SetValue(KeyOf(callId), held, TraconCoreJsonContext.Default.Options);
@@ -65,12 +82,13 @@ internal static class ToolGateRefusals
 
     /// <summary>Takes the refusal held for a call, when the given gate is the one that made it.</summary>
     /// <param name="callId">The identity of the call, as the model made it.</param>
+    /// <param name="toolName">The name of the tool the call names.</param>
     /// <param name="gate">The gate that asks.</param>
     /// <returns>
     /// The text the model reads as the call's result; <see langword="null"/> when no refusal is held for this gate, a
     /// call made outside a run included. A refusal of the other gate stays: that gate takes it.
     /// </returns>
-    public static string? Take(string callId, ToolGate gate)
+    public static string? Take(string callId, string toolName, ToolGate gate)
     {
         if (string.IsNullOrEmpty(callId))
         {
@@ -83,7 +101,21 @@ internal static class ToolGateRefusals
 
         var held = ledger?.Peek(callId) ?? ReadFromSession(session, key);
 
-        if (held is null || !string.Equals(held.Gate, gate.ToString(), StringComparison.Ordinal))
+        if (held is null)
+        {
+            return null;
+        }
+
+        // A refusal of another tool under the same identity is stale: it is not this call's, so it is dropped and not applied.
+        if (!Matches(held, toolName))
+        {
+            ledger?.Take(callId);
+            session?.StateBag.TryRemoveValue(key);
+
+            return null;
+        }
+
+        if (!string.Equals(held.Gate, gate.ToString(), StringComparison.Ordinal))
         {
             return null;
         }
@@ -93,6 +125,61 @@ internal static class ToolGateRefusals
 
         return held.Reason;
     }
+
+    /// <summary>
+    /// Moves the refusal the session holds for a call into the run's ledger as the call enters the tool chain, so it ends with
+    /// the call whichever gate decides it.
+    /// </summary>
+    /// <param name="callId">The identity of the call, as the model made it.</param>
+    /// <param name="toolName">The name of the tool the call names.</param>
+    /// <remarks>
+    /// Synchronous on purpose and called before any gate. A refusal of another tool under the same identity is dropped. With
+    /// no run ledger (a call made outside a run) the session's copy stays where a gate reads it.
+    /// </remarks>
+    public static void Claim(string? callId, string toolName)
+    {
+        if (string.IsNullOrEmpty(callId))
+        {
+            return;
+        }
+
+        var ledger = TraconRunContext.Current?.ToolCallGates;
+        var session = AIAgent.CurrentRunContext?.Session;
+        var key = KeyOf(callId);
+
+        if (ReadFromSession(session, key) is { } held)
+        {
+            if (!Matches(held, toolName))
+            {
+                session!.StateBag.TryRemoveValue(key);
+            }
+            else if (ledger is not null)
+            {
+                if (ledger.Peek(callId) is null)
+                {
+                    ledger.Hold(callId, held);
+                }
+
+                session!.StateBag.TryRemoveValue(key);
+            }
+        }
+
+        if (ledger?.Peek(callId) is { } own && !Matches(own, toolName))
+        {
+            ledger.Take(callId);
+        }
+    }
+
+    /// <summary>Whether the session holds a refusal for the call <paramref name="callId"/> of <paramref name="toolName"/>.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="callId">The identity of the call.</param>
+    /// <param name="toolName">The name of the tool the call names.</param>
+    /// <returns><see langword="true"/> when a refusal of this call is kept: its request was answered by the refusal.</returns>
+    public static bool IsHeld(AgentSession? session, string? callId, string toolName)
+        => !string.IsNullOrEmpty(callId) && ReadFromSession(session, KeyOf(callId)) is { } held && Matches(held, toolName);
+
+    private static bool Matches(HeldToolRefusal held, string toolName)
+        => held.ToolName is null || string.Equals(held.ToolName, toolName, StringComparison.Ordinal);
 
     private static HeldToolRefusal? ReadFromSession(AgentSession? session, string key)
         => session is not null &&

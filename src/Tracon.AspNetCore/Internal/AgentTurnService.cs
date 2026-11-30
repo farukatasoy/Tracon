@@ -447,7 +447,18 @@ internal static class AgentTurnService
                 .GetOrCreateSessionAsync(agent, request.SessionId!, cancellationToken)
                 .ConfigureAwait(false);
 
-            var answered = AnsweredInterrupts.Read(approvalSession);
+            // A request whose call the pre-check refused was answered by the refusal: the history holds it without an
+            // answer, and a decision on it would write an approval and a standing rule for a call that cannot run.
+            IReadOnlySet<string> answered = AnsweredInterrupts.Read(approvalSession);
+
+            if (request.Approvals.Any(decision => !answered.Contains(decision.RequestId)))
+            {
+                var approvalHistory = await ChatHistoryReader
+                    .ReadAsync(agent, approvalSession, httpContext.RequestServices.GetRequiredService<Microsoft.Agents.AI.ChatHistoryProvider>(), cancellationToken)
+                    .ConfigureAwait(false);
+
+                answered = PendingToolApprovals.AnsweredOutsideHistory(approvalHistory, approvalSession);
+            }
 
             if (request.Approvals.FirstOrDefault(decision => answered.Contains(decision.RequestId)) is { } repeated)
             {

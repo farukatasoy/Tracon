@@ -107,7 +107,7 @@ internal sealed class ValidatingAIFunction : DelegatingAIFunction
 
         // The rejection the pre-check made is the answer: validating again could accept what was rejected, and the body
         // would run with no one having approved it.
-        if (callId is { Length: > 0 } && ToolGateRefusals.Take(callId, ToolGate.Validation) is { } held)
+        if (callId is { Length: > 0 } && ToolGateRefusals.Take(callId, Name, ToolGate.Validation) is { } held)
         {
             throw new TraconException(held);
         }

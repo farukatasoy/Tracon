@@ -300,8 +300,7 @@ internal sealed class ApprovalResumeJobHandler(
     /// requests the history already holds an answer for.
     /// </returns>
     /// <remarks>
-    /// Uses the same logic as <c>ToolApprovalResolver.CollectPendingRequests</c>
-    /// in Tracon.AspNetCore, narrowed to one request. Approval is input for the
+    /// Uses the same rule as <see cref="PendingToolApprovals"/>, narrowed to one request. Approval is input for the
     /// next turn, and the request itself only exists in the session history
     /// (<c>ToolApprovalRequestContent.CreateResponse</c>).
     /// </remarks>
@@ -343,8 +342,9 @@ internal sealed class ApprovalResumeJobHandler(
             }
         }
 
-        // A request that another surface applied but that no run has saved yet (its client left) is answered, not pending.
-        return AnsweredInterrupts.Read(session).Contains(requestId)
+        // A request that another surface applied but that no run has saved yet (its client left), or whose call the pre-check
+        // refused, is answered, not pending.
+        return found is null || AnsweredInterrupts.Read(session).Contains(requestId) || PendingToolApprovals.IsRefused(session, found)
             ? (null, answered)
             : (found, answered);
     }

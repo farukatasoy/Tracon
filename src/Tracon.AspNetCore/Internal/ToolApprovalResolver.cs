@@ -75,13 +75,9 @@ internal static class ToolApprovalResolver
             .ReadAsync(agent, session, chatHistory, cancellationToken)
             .ConfigureAwait(false);
 
-        var pending = CollectPendingRequests(history);
-
-        // An approval that an earlier request applied but that no run has saved yet (its client left) is answered, not pending.
-        foreach (var answered in AnsweredInterrupts.Read(session))
-        {
-            pending.Remove(answered);
-        }
+        // An approval that an earlier request applied but that no run has saved yet (its client left), or whose call the
+        // pre-check refused, is answered, not pending: a decision on it writes no audit row and no standing rule.
+        var pending = PendingToolApprovals.Collect(history, session);
 
         if (pending.Count == 0)
         {
@@ -135,45 +131,6 @@ internal static class ToolApprovalResolver
         }
 
         return contents.Count == 0 ? null : new ChatMessage(ChatRole.User, contents);
-    }
-
-    /// <summary>Collects the unanswered approval requests in the session history.</summary>
-    /// <remarks>
-    /// Answered requests are filtered out: sending a second response to the same
-    /// request would give the model contradictory input.
-    /// </remarks>
-    internal static Dictionary<string, ToolApprovalRequestContent> CollectPendingRequests(
-        IReadOnlyList<ChatMessage> history)
-    {
-        var requests = new Dictionary<string, ToolApprovalRequestContent>(StringComparer.Ordinal);
-        var answered = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var message in history)
-        {
-            foreach (var content in message.Contents)
-            {
-                switch (content)
-                {
-                    case ToolApprovalRequestContent request:
-                        requests[request.RequestId] = request;
-                        break;
-
-                    case ToolApprovalResponseContent response:
-                        answered.Add(response.RequestId);
-                        break;
-
-                    default:
-                        break;
-                }
-            }
-        }
-
-        foreach (var requestId in answered)
-        {
-            requests.Remove(requestId);
-        }
-
-        return requests;
     }
 
     private static async ValueTask RememberAsync(

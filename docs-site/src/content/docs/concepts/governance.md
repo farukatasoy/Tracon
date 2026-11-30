@@ -399,7 +399,8 @@ read and an absolute expiry.
 the form `ToolApproval`; the answer goes to
 `POST /api/workflows/runs/{runId}/respond` with `approved`, an optional reason in `text`, and
 optionally `remember`. The decision is recorded as `approval.decision`, like the other two, and
-saved as a rule the same way. See [A tool that asks for
+saved as a rule the same way. A call the checks before the request refused is never offered for
+a decision, so no rule is saved from it (a decision on its request answers `409`). See [A tool that asks for
 approval](/concepts/workflow-answers/#a-tool-that-asks-for-approval).
 
 Deciding either way **resumes** the run — the model has to see a result or a refusal

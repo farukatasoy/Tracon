@@ -26,7 +26,7 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// approval: a permission can be taken away while the request waits.
 /// </para>
 /// </remarks>
-public sealed class ApprovalPreCheckTests
+public sealed partial class ApprovalPreCheckTests
 {
     private const string AgentName = "precheck-agent";
     private const string Cancel = "cancel_order";

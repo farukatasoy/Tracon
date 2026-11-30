@@ -160,6 +160,14 @@ The tool chain then refuses the call with its own text, so the run record shows 
 draws its approval cards from that history (the console's transcript does) draws that card as
 approved.
 
+When the refused call came in the same answer as a call that waits, the history keeps the refused
+call's request without an answer until the other one is answered. That request is not waiting:
+`pendingRequestIds` of `GET /api/sessions/{id}` does not list it, and a decision on it is refused
+with `409 Tool approval already answered` before anything is written, so it never records an
+approval or saves a standing rule. The refusal belongs to its call (its id and its tool's name) and
+ends when that call reaches the tool chain, whichever check refuses it there; a later call that
+reuses the id for another tool is decided on its own.
+
 `[TraconTool]` also carries an effect class and a per-tool timeout:
 
 ```csharp

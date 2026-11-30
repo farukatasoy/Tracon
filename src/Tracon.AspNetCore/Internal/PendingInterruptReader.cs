@@ -93,7 +93,7 @@ internal static class PendingInterruptReader
         var answered = AnsweredInterrupts.Read(session);
 
         return new PendingInterrupts(
-            ToolApprovalResolver.CollectPendingRequests(history).Keys.Where(id => !answered.Contains(id)).ToHashSet(StringComparer.Ordinal),
+            PendingToolApprovals.Collect(history, session).Keys.ToHashSet(StringComparer.Ordinal),
             ToolInputResolver.Collect(history).Pending.Keys.Where(id => !answered.Contains(id)).ToHashSet(StringComparer.Ordinal));
     }
 }

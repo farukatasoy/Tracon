@@ -80,7 +80,7 @@ internal static class ToolApprovalPreCheck
 
             if (!verdict.IsAllowed)
             {
-                ToolGateRefusals.Hold(session, callId, ToolGate.Authorization, TextOrDefault(verdict.Reason, AuthorizingAIFunction.DefaultReason));
+                ToolGateRefusals.Hold(session, callId, call.Name, ToolGate.Authorization, TextOrDefault(verdict.Reason, AuthorizingAIFunction.DefaultReason));
 
                 return true;
             }
@@ -92,7 +92,7 @@ internal static class ToolApprovalPreCheck
 
             if (!verdict.IsValid)
             {
-                ToolGateRefusals.Hold(session, callId, ToolGate.Validation, TextOrDefault(verdict.Reason, ValidatingAIFunction.DefaultReason));
+                ToolGateRefusals.Hold(session, callId, call.Name, ToolGate.Validation, TextOrDefault(verdict.Reason, ValidatingAIFunction.DefaultReason));
 
                 return true;
             }

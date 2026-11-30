@@ -48,6 +48,11 @@ internal sealed class CallRecordingAIFunction(AIFunction innerFunction)
         AIFunctionArguments arguments,
         CancellationToken cancellationToken)
     {
+        // 🚨 Before any gate decides: the refusal the session holds for this call is moved to the run's ledger, so it ends with
+        // the call whichever gate decides it. A gate that refused first used to leave the session's copy for ever. This
+        // changes no result; only where the refusal is kept.
+        ToolGateRefusals.Claim(FunctionInvokingChatClient.CurrentContext?.CallContent.CallId, Name);
+
         var ledger = TraconRunContext.Current?.ToolCalls;
 
         if (ledger is null ||

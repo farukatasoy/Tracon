@@ -166,7 +166,7 @@ internal sealed class AuthorizingAIFunction : DelegatingAIFunction
 
         // A call the pre-check refused before its approval request was opened has its answer already: asking again could
         // allow what was refused, and the body would run with no one having approved it.
-        var result = callId is { Length: > 0 } && ToolGateRefusals.Take(callId, ToolGate.Authorization) is { } held
+        var result = callId is { Length: > 0 } && ToolGateRefusals.Take(callId, Name, ToolGate.Authorization) is { } held
             ? ToolAuthorizationResult.Deny(held)
             : await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
 

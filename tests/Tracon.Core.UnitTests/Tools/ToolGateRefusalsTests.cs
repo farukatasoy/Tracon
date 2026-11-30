@@ -11,6 +11,9 @@ namespace Tracon.Core.UnitTests.Tools;
 public sealed class ToolGateRefusalsTests
 {
     private const string Call = "call-1";
+    private const string Tool = "cancel_order";
+    private const string OtherTool = "lookup_order";
+    private const string Key = "Tracon.ToolGate.Refusal:" + Call;
 
     [Fact]
     public async Task A_refusal_is_read_once_by_the_gate_that_made_it_and_the_other_gate_leaves_it()
@@ -26,11 +29,11 @@ public sealed class ToolGateRefusalsTests
             session,
             () =>
             {
-                ToolGateRefusals.Hold(session, Call, ToolGate.Validation, "The order id is not recognized.");
+                ToolGateRefusals.Hold(session, Call, Tool, ToolGate.Validation, "The order id is not recognized.");
 
-                var authorization = ToolGateRefusals.Take(Call, ToolGate.Authorization);
-                var validation = ToolGateRefusals.Take(Call, ToolGate.Validation);
-                var again = ToolGateRefusals.Take(Call, ToolGate.Validation);
+                var authorization = ToolGateRefusals.Take(Call, Tool, ToolGate.Authorization);
+                var validation = ToolGateRefusals.Take(Call, Tool, ToolGate.Validation);
+                var again = ToolGateRefusals.Take(Call, Tool, ToolGate.Validation);
 
                 seen = [authorization, validation, again];
             });
@@ -55,10 +58,10 @@ public sealed class ToolGateRefusalsTests
 
         try
         {
-            ToolGateRefusals.Hold(session, Call, ToolGate.Authorization, "No orders for you.");
+            ToolGateRefusals.Hold(session, Call, Tool, ToolGate.Authorization, "No orders for you.");
 
             AIAgent.CurrentRunContext.ShouldBeNull("no agent is running here");
-            ToolGateRefusals.Take(Call, ToolGate.Authorization).ShouldBe("No orders for you.");
+            ToolGateRefusals.Take(Call, Tool, ToolGate.Authorization).ShouldBe("No orders for you.");
         }
         finally
         {
@@ -75,7 +78,7 @@ public sealed class ToolGateRefusalsTests
         await InRunAsync(
             new ToolCallGateLedger(),
             session,
-            () => ToolGateRefusals.Hold(session, Call, ToolGate.Authorization, "No orders for you."));
+            () => ToolGateRefusals.Hold(session, Call, Tool, ToolGate.Authorization, "No orders for you."));
 
         var saved = await agent.SerializeSessionAsync(session, cancellationToken: TestContext.Current.CancellationToken);
         var restored = await agent.DeserializeSessionAsync(saved, cancellationToken: TestContext.Current.CancellationToken);
@@ -83,7 +86,7 @@ public sealed class ToolGateRefusalsTests
         string? read = null;
 
         // A run that comes after has a ledger of its own: the session is the only place the refusal can come from.
-        await InRunAsync(new ToolCallGateLedger(), restored, () => read = ToolGateRefusals.Take(Call, ToolGate.Authorization));
+        await InRunAsync(new ToolCallGateLedger(), restored, () => read = ToolGateRefusals.Take(Call, Tool, ToolGate.Authorization));
 
         read.ShouldBe("No orders for you.");
     }
@@ -91,8 +94,75 @@ public sealed class ToolGateRefusalsTests
     [Fact]
     public void A_call_made_outside_a_run_reads_nothing()
     {
-        ToolGateRefusals.Take(Call, ToolGate.Authorization).ShouldBeNull();
-        ToolGateRefusals.Take(string.Empty, ToolGate.Authorization).ShouldBeNull();
+        ToolGateRefusals.Take(Call, Tool, ToolGate.Authorization).ShouldBeNull();
+        ToolGateRefusals.Take(string.Empty, Tool, ToolGate.Authorization).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_refusal_held_for_one_tool_does_not_refuse_another_tool_that_reuses_the_call_id_and_is_dropped()
+    {
+        var agent = new ChatClientAgent(new FakeChatClient());
+        var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+
+        await InRunAsync(new ToolCallGateLedger(), session, () => ToolGateRefusals.Hold(session, Call, Tool, ToolGate.Authorization, "No orders for you."));
+
+        string? read = "unread";
+
+        await InRunAsync(new ToolCallGateLedger(), session, () =>
+        {
+            ToolGateRefusals.Claim(Call, OtherTool);
+            read = ToolGateRefusals.Take(Call, OtherTool, ToolGate.Authorization);
+        });
+
+        read.ShouldBeNull("the refusal was made for another tool's call");
+        session.StateBag.TryGetValue<HeldToolRefusal>(Key, out _, TraconCoreJsonContext.Default.Options).ShouldBeFalse("a stale refusal is dropped");
+    }
+
+    [Fact]
+    public async Task A_claimed_refusal_leaves_the_session_when_its_call_enters_the_chain_whichever_gate_decides()
+    {
+        var agent = new ChatClientAgent(new FakeChatClient());
+        var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+
+        await InRunAsync(new ToolCallGateLedger(), session, () => ToolGateRefusals.Hold(session, Call, Tool, ToolGate.Validation, "The order id is not recognized."));
+
+        var ledger = new ToolCallGateLedger();
+        string? authorization = "unread";
+
+        // The next run: the call enters the chain, and the authorization gate refuses it freshly, so the validation gate
+        // never asks. The session's copy has left with the call all the same.
+        await InRunAsync(ledger, session, () =>
+        {
+            ToolGateRefusals.Claim(Call, Tool);
+            authorization = ToolGateRefusals.Take(Call, Tool, ToolGate.Authorization);
+        });
+
+        authorization.ShouldBeNull();
+        session.StateBag.TryGetValue<HeldToolRefusal>(Key, out _, TraconCoreJsonContext.Default.Options).ShouldBeFalse("the refusal ends with its call");
+        ledger.Peek(Call).ShouldNotBeNull("the run still holds it, for the gate that made it");
+    }
+
+    [Fact]
+    public async Task A_refusal_written_without_a_tool_name_still_applies()
+    {
+        var agent = new ChatClientAgent(new FakeChatClient());
+        var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+
+        // The shape a session saved before the name was kept.
+        session.StateBag.SetValue(Key, new HeldToolRefusal { Gate = nameof(ToolGate.Authorization), Reason = "No orders for you." }, TraconCoreJsonContext.Default.Options);
+
+        var saved = await agent.SerializeSessionAsync(session, cancellationToken: TestContext.Current.CancellationToken);
+        var restored = await agent.DeserializeSessionAsync(saved, cancellationToken: TestContext.Current.CancellationToken);
+
+        string? read = null;
+
+        await InRunAsync(new ToolCallGateLedger(), restored, () =>
+        {
+            ToolGateRefusals.Claim(Call, Tool);
+            read = ToolGateRefusals.Take(Call, Tool, ToolGate.Authorization);
+        });
+
+        read.ShouldBe("No orders for you.");
     }
 
     /// <summary>Runs <paramref name="body"/> as a tool of an agent would be run: inside the agent's run, in a run scope.</summary>
