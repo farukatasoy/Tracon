@@ -588,14 +588,56 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
             // an operator cancels, the deadline passes) ends the write with a cancellation after the store took
             // the row and before the first event; outside the try that left a row at Running and a span open
             // with nothing to close them, and the closing write below only ran for a run that got further.
-            await writer.StartAsync(
-                startInfo,
+            var stoppedBeforeStart = false;
+            RunEvent? started = null;
 
-                // Workflow runs start with a structured input, not a single user
-                // message; the eval case promotion covers only agent
-                // runs.
-                query: null,
-                linked.Token).ConfigureAwait(false);
+            try
+            {
+                started = await writer.StartAsync(
+                    startInfo,
+
+                    // Workflow runs start with a structured input, not a single user
+                    // message; the eval case promotion covers only agent
+                    // runs.
+                    query: null,
+                    linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
+            {
+                stoppedBeforeStart = true;
+            }
+
+            // 🚨 A stop that came before the row opened (the caller, an operator's cancel, the deadline while the run's
+            // reads ran) does not escape as an exception: the stream read it as a failure and closed a row that an
+            // endpoint opened ahead of the run as Failed, while this runner told the sinks and the webhooks Canceled. The
+            // run is closed here, Canceled with the deadline named when it was the deadline, and its closing event is
+            // the stream's last, like any other end. A row opened ahead of the run is closed where it is, never opened
+            // again: no start is written for it.
+            if (stoppedBeforeStart)
+            {
+                if (execution.RowMayBeOpen && !writer.RowSent)
+                {
+                    try
+                    {
+                        await writer.AdoptAsync(startInfo.TenantId, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger.LogWarning(
+                            exception,
+                            "Workflow run {RunId} was stopped before it started and its row could not be read; only its sinks hear the end.",
+                            execution.RunId);
+                    }
+                }
+
+                var stoppedEvent = await CompleteAsync(execution, scope, writer, RunStatus.Canceled, StopReason(deadline), activity, startedAt, requestTimeout)
+                    .ConfigureAwait(false);
+
+                closed = true;
+
+                yield return stoppedEvent;
+                yield break;
+            }
 
             // 🚨 A Queued row is closed by reconciliation only when it has a heartbeat (IRunStore
             // .ClaimOrphanedRunsAsync): the job queue owns every other Queued row. This one is owned by this
@@ -610,7 +652,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
                 await writer.TouchHeartbeatAsync(CancellationToken.None).ConfigureAwait(false);
             }
 
-            yield return FirstEvent(execution);
+            yield return FirstEvent(execution, started);
 
             // A run that answers a request names, in its own history, the run and
             // the request it answers - the only link back, since the answer starts a new row
@@ -778,15 +820,18 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
                 error = StopReason(deadline);
             }
 
-            var closingPayload = await CompleteAsync(execution, scope, writer, status, error, activity, startedAt, requestTimeout)
+            var closingEvent = await CompleteAsync(execution, scope, writer, status, error, activity, startedAt, requestTimeout)
                 .ConfigureAwait(false);
 
             closed = true;
 
             // The client must also see the closing event: if the stream cuts off
             // before saying "done", the client cannot tell a dropped connection
-            // from a finished job.
-            yield return LastEvent(execution, writer, status, error, closingPayload);
+            // from a finished job. It is the event the writer numbered, cut and
+            // stamped for the store and the sinks, not a copy built here: a copy
+            // read the count after the close had taken its number, and missed the
+            // cut of the text and the payload.
+            yield return closingEvent;
         }
         finally
         {
@@ -1451,8 +1496,8 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
         return run;
     }
 
-    /// <returns>The payload of the closing event: the requests a waiting run names, or <see langword="null"/>.</returns>
-    private async ValueTask<string?> CompleteAsync(
+    /// <returns>The closing event, as the store and the sinks have it.</returns>
+    private async ValueTask<RunEvent> CompleteAsync(
         WorkflowExecution execution,
         AgentRunScope scope,
         RunEventWriter writer,
@@ -1495,7 +1540,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
 
         // 🚨 The inbox rows are written after the row is AwaitingInput and before any sink hears the end: a sink that
         // answers the request at once (lists it, queues the answer) must find the run waiting and its request open.
-        await writer.CompleteAsync(
+        var closingEvent = await writer.CompleteAsync(
             status,
             usage: null,
             error,
@@ -1507,7 +1552,10 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
             beforeClosingSinkDispatch: awaiting.Count > 0
                 ? () => RecordRequestsAsync(execution, scope, awaiting, requestTimeout)
                 : null,
-            cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            cancellationToken: CancellationToken.None).ConfigureAwait(false)
+
+            // A runner's own writer never closes from outside, and only that kind of close comes back without its event.
+            ?? throw new InvalidOperationException($"The closing event of workflow run {execution.RunId} was not written.");
 
         if (!shareWritten)
         {
@@ -1539,7 +1587,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
 
         if (activity is null)
         {
-            return closingPayload;
+            return closingEvent;
         }
 
         activity.SetTag(TraconDiagnostics.Tags.Status, status.ToString());
@@ -1567,7 +1615,7 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
 
         activity.Dispose();
 
-        return closingPayload;
+        return closingEvent;
     }
 
     /// <summary>
@@ -2000,38 +2048,21 @@ internal sealed class WorkflowRunner : IWorkflowRunner, IDisposable
         }
     }
 
-    private RunEvent FirstEvent(WorkflowExecution execution)
+    /// <summary>The stream's first event: the stored start, with the workflow's name and the session the stream has always named.</summary>
+    /// <remarks>
+    /// The number and the time are the stored event's, so a client joins it to the history; a run that continues a row
+    /// numbers its start after the events already there. The text and the payload stay the stream's own (the stored start
+    /// carries no query for a workflow). A writer that wrote no start (recording off or failed) gives the first number.
+    /// </remarks>
+    private RunEvent FirstEvent(WorkflowExecution execution, RunEvent? stored)
         => new()
         {
             RunId = execution.RunId,
-            Sequence = 0,
+            Sequence = stored?.Sequence ?? 0,
             Type = RunEventType.RunStarted,
-            Timestamp = _services.TimeProvider.GetUtcNow(),
+            Timestamp = stored?.Timestamp ?? _services.TimeProvider.GetUtcNow(),
             Text = execution.WorkflowName,
             Payload = execution.SessionId,
-        };
-
-    private RunEvent LastEvent(
-        WorkflowExecution execution,
-        RunEventWriter writer,
-        RunStatus status,
-        RunError? error,
-        string? closingPayload)
-        => new()
-        {
-            RunId = execution.RunId,
-            Sequence = writer.EventCount,
-            Type = status switch
-            {
-                RunStatus.Completed => RunEventType.RunCompleted,
-                RunStatus.AwaitingInput => RunEventType.RunAwaitingInput,
-                _ => RunEventType.RunFailed,
-            },
-            Timestamp = _services.TimeProvider.GetUtcNow(),
-
-            // The same text and payload the writer gave the stored closing event and the sinks.
-            Text = status == RunStatus.Canceled ? error?.Message ?? RunEventWriter.CanceledText : error?.Message,
-            Payload = status == RunStatus.AwaitingInput && _services.Recording.RecordToolPayloads ? closingPayload : null,
         };
 
     /// <summary>

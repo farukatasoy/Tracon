@@ -267,6 +267,9 @@ public sealed class RunEventWriter
     /// </remarks>
     internal bool ClosesFromOutside { get; init; }
 
+    /// <summary>Gets whether the row of the run was sent to the store, so the closing write has a row to close.</summary>
+    internal bool RowSent => _rowSent;
+
     /// <summary>
     /// Gets the failure the closing write of <see cref="CompleteAsync"/> gave up on; <see langword="null"/> when the row
     /// was closed or the write was not tried.
@@ -284,8 +287,8 @@ public sealed class RunEventWriter
     /// can ONLY be read from here.
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The completion task.</returns>
-    internal async ValueTask StartAsync(RunStartInfo info, string? query, CancellationToken cancellationToken = default)
+    /// <returns>The start event as the store and the sinks have it; <see langword="null"/> when the writer wrote none.</returns>
+    internal async ValueTask<RunEvent?> StartAsync(RunStartInfo info, string? query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(info);
 
@@ -294,7 +297,7 @@ public sealed class RunEventWriter
 
         if (IsDisabled)
         {
-            return;
+            return null;
         }
 
         // A stop that is already in force sends nothing: the writer knows it did not ask the store, so the closing
@@ -337,10 +340,10 @@ public sealed class RunEventWriter
         catch (Exception ex) when (OperationCancellation.IsFailure(ex, cancellationToken))
         {
             Disable(ex, RunRecordingStages.Start);
-            return;
+            return null;
         }
 
-        await AppendAsync(new RunEventDraft(RunEventType.RunStarted) { Text = query }, cancellationToken).ConfigureAwait(false);
+        return await AppendAsync(new RunEventDraft(RunEventType.RunStarted) { Text = query }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1207,13 +1210,17 @@ public sealed class RunEventWriter
     /// them finds them. Its failure is logged and the sinks are still told. Ignored for a writer that closes from outside.
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The completion task.</returns>
+    /// <returns>
+    /// The closing event as it was numbered, cut and stamped for the store and the sinks, so a caller that hands the end to
+    /// its own reader (a stream) hands over the same event; <see langword="null"/> when a writer that closes from outside
+    /// found its row refused and wrote no event.
+    /// </returns>
     /// <remarks>
     /// The runner's order is event, row, then sinks: a reader that reads the status before the events still finds the
     /// closing event once the row says the run ended, and a sink that reads the run back from the store finds the state it
     /// was told about. The sinks are told whatever the store did.
     /// </remarks>
-    internal async ValueTask CompleteAsync(
+    internal async ValueTask<RunEvent?> CompleteAsync(
         RunStatus status,
         RunUsage? usage = null,
         RunError? error = null,
@@ -1260,13 +1267,11 @@ public sealed class RunEventWriter
 
         if (ClosesFromOutside)
         {
-            await CloseFromOutsideAsync(closingEvent, status, usage, error, cost, nonTokenCost, modelId, modelProvider, cancellationToken)
+            return await CloseFromOutsideAsync(closingEvent, status, usage, error, cost, nonTokenCost, modelId, modelProvider, cancellationToken)
                 .ConfigureAwait(false);
-
-            return;
         }
 
-        await CloseInOrderAsync(
+        return await CloseInOrderAsync(
                 closingEvent,
                 rowSent,
                 () => new RunCompletion
@@ -1302,7 +1307,7 @@ public sealed class RunEventWriter
     /// still reaches the sinks after it, as every other event does. The sinks are told in a <see langword="finally"/>: a
     /// store that fails or a token that is cancelled must not cost them the end.
     /// </remarks>
-    private async ValueTask CloseInOrderAsync(
+    private async ValueTask<RunEvent> CloseInOrderAsync(
         RunEventDraft closingEvent,
         bool rowSent,
         Func<RunCompletion> completion,
@@ -1362,6 +1367,8 @@ public sealed class RunEventWriter
                 // The run is over: the sinks are owed the end even when the caller that closes it is stopping.
                 await DispatchToSinksAsync(runEvent, CancellationToken.None).ConfigureAwait(false);
             }
+
+            return runEvent;
         }
         finally
         {
@@ -1378,7 +1385,7 @@ public sealed class RunEventWriter
     /// <see cref="ClosingFailure"/>. Once the row is closed the event is written on <see cref="CancellationToken.None"/>: the
     /// run is over, and the sinks are still owed the end even when the caller that closed it is stopping.
     /// </remarks>
-    private async ValueTask CloseFromOutsideAsync(
+    private async ValueTask<RunEvent?> CloseFromOutsideAsync(
         RunEventDraft closingEvent,
         RunStatus status,
         RunUsage? usage,
@@ -1410,10 +1417,10 @@ public sealed class RunEventWriter
 
         if (ClosingFailure is not null)
         {
-            return;
+            return null;
         }
 
-        await AppendCoreAsync(closingEvent, allowReserved: false, toStore: true, CancellationToken.None).ConfigureAwait(false);
+        return await AppendCoreAsync(closingEvent, allowReserved: false, toStore: true, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>

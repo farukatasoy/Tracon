@@ -242,7 +242,7 @@ public sealed class RunCancellationServiceAwaitingTests
         }
 
         // Nothing is left going, and nothing the cancel was meant to stop was let finish: the runs the answers started end
-        // cancelled, a stop that reaches the engine before its first event ends the streamed run as the engine's own cancellation,
+        // cancelled, a stop that reaches the engine before its first event ends the streamed run Canceled too,
         // and a run an answer opened and the cancel refused was closed cancelled before it started.
         var answerRuns = (await WorkflowRunsAsync(host)).Where(run => !sources.Contains(run.Id)).ToList();
 
@@ -252,8 +252,7 @@ public sealed class RunCancellationServiceAwaitingTests
         {
             var ended = await host.WaitForTerminalRunAsync(run.Id);
 
-            var stopped = ended.Status == RunStatus.Canceled
-                || (ended.Status == RunStatus.Failed && string.Equals(ended.Error?.Type, nameof(OperationCanceledException), StringComparison.Ordinal));
+            var stopped = ended.Status == RunStatus.Canceled;
 
             // The one way a run the cancel meant to stop may finish is the limit the call documents: the run's row said it
             // was running before the process that runs it had registered it, and the call said so in its log.
