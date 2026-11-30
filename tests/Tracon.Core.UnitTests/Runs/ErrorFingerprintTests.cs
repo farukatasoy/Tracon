@@ -115,4 +115,14 @@ public sealed class ErrorFingerprintTests
 
         string.Equals(refused, timedOut, StringComparison.Ordinal).ShouldBeFalse();
     }
+
+    [Fact]
+    public void Two_messages_that_quote_different_values_after_the_marker_are_two_faults_unless_tracon_wrote_the_marker()
+    {
+        var first = ErrorFingerprint.Compute("Step refused. Provider said: \"refund alpha\"");
+        var second = ErrorFingerprint.Compute("Step refused. Provider said: \"cancel beta\"");
+
+        string.Equals(first, second, StringComparison.Ordinal).ShouldBeFalse("only the text Tracon appends to its own provider sentence is left out of the fingerprint");
+        RunErrorFingerprint.Compute("Step refused. Provider said: \"refund alpha\"").ShouldBe(first);
+    }
 }

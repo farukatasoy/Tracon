@@ -17,5 +17,10 @@ public static class RunErrorFingerprint
     /// </summary>
     /// <param name="message">The raw error message. <see langword="null"/> is treated as empty.</param>
     /// <returns>The lowercase hexadecimal SHA-256 digest.</returns>
+    /// <remarks>
+    /// The provider's own words that a run's message may carry (<c>TraconObservabilityOptions.RecordProviderErrorText</c>)
+    /// are left out, so one fault is one cluster whatever the provider quotes. Only the text Tracon appends to its own
+    /// sentence for a failed provider call is left out; any other message is read whole, the same marker included.
+    /// </remarks>
     public static string Compute(string? message) => ErrorFingerprint.Compute(message ?? string.Empty);
 }

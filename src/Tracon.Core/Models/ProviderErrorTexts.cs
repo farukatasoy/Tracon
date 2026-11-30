@@ -118,26 +118,66 @@ internal static partial class ProviderErrorTexts
     /// <param name="message">The persisted message the failure's builder chose.</param>
     /// <param name="failure">The exception the message was built from.</param>
     /// <returns>The message and its text, or <paramref name="message"/> as it is.</returns>
+    /// <remarks>
+    /// The text is appended only to Tracon's own sentence for a failed provider call
+    /// (<see cref="IsProviderSentence"/>), the one sentence <see cref="Without"/> takes it back from. A message the reader
+    /// would not recognize gets no text: the records that must never carry it (a job item's error) rely on the reader.
+    /// </remarks>
     internal static string Append(string message, Exception failure)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(failure);
 
-        return failure is ProviderInvocationException { ProviderErrorText: { Length: > 0 } text }
+        return failure is ProviderInvocationException { ProviderErrorText: { Length: > 0 } text } && IsProviderSentence(message)
             ? $"{message}{Marker}{text}{Closing}"
             : message;
     }
 
     /// <summary>Gives a persisted message back without the provider's words.</summary>
     /// <param name="message">A run's error message.</param>
-    /// <returns>The message as it is when it holds no text; otherwise the message before it.</returns>
+    /// <returns>
+    /// The message before the provider's words when they follow Tracon's own sentence for a failed provider call; otherwise
+    /// the message as it is, whatever it quotes.
+    /// </returns>
+    /// <remarks>
+    /// The marker is looked for only where Tracon writes it: right after its sentence. Any other message that happens to hold
+    /// the marker and end with a quote (a host's own exception, a message of Tracon's that quotes a value) is kept whole, so
+    /// its fingerprint and the record of a job item carry all of it.
+    /// </remarks>
     internal static string Without(string message)
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var start = message.IndexOf(Marker, StringComparison.Ordinal);
+        if (!message.EndsWith(Closing))
+        {
+            return message;
+        }
 
-        return start >= 0 && message.EndsWith(Closing) ? message[..start] : message;
+        for (var start = message.IndexOf(Marker, StringComparison.Ordinal); start >= 0; start = message.IndexOf(Marker, start + 1, StringComparison.Ordinal))
+        {
+            if (IsProviderSentence(message[..start]))
+            {
+                return message[..start];
+            }
+        }
+
+        return message;
+    }
+
+    /// <summary>Whether <paramref name="message"/> is, whole, Tracon's own sentence for a failed provider call.</summary>
+    /// <param name="message">A persisted message.</param>
+    /// <returns><see langword="true"/> for the sentence <c>ProviderFailureNormalizer.DescribeUpstreamFailure</c> writes.</returns>
+    /// <remarks>A pattern that runs out of time answers <see langword="false"/>: no text is appended, and none is taken.</remarks>
+    internal static bool IsProviderSentence(string message)
+    {
+        try
+        {
+            return ProviderSentencePattern().IsMatch(message);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
     }
 
     private static string Clean(string text)
@@ -165,11 +205,21 @@ internal static partial class ProviderErrorTexts
         return builder.ToString().TrimEnd();
     }
 
+    // The sentence ProviderFailureNormalizer.DescribeUpstreamFailure writes: its fixed opening, the provider and the fault,
+    // an optional status, and the full stop. Nothing else is the provider sentence.
+    [GeneratedRegex(
+        @"\AThe model provider request failed\. Provider: '.*', fault: '[^'\r\n]*'(?: \(HTTP [1-5]\d{2}\))?\.\z",
+        RegexOptions.CultureInvariant | RegexOptions.Singleline,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ProviderSentencePattern();
+
     // "HTTP 400 (invalid_request_error: invalid_value)" opens the message of the OpenAI client, and System.ClientModel's own
     // "Service request failed. Status: 400 (Bad Request)" opens the one it writes for an answer it could not read: both say
-    // what StatusCode and ProviderErrorCode already say, and neither is the provider's sentence.
+    // what StatusCode and ProviderErrorCode already say, and neither is the provider's sentence. The Anthropic SDK opens its
+    // message with "Status Code: BadRequest" (the status's name, or its number for a status the enum does not name), measured
+    // against the shipped SDK; it took the first words of the bounded text.
     [GeneratedRegex(
-        @"\A\s*(?:HTTP\s+[1-5]\d{2}\s+\([^)\r\n]{0,200}\)|Service request failed\.\s*Status:\s*[1-5]\d{2}\s+\([^)\r\n]{0,100}\))\s*",
+        @"\A\s*(?:HTTP\s+[1-5]\d{2}\s+\([^)\r\n]{0,200}\)|Service request failed\.\s*Status:\s*[1-5]\d{2}\s+\([^)\r\n]{0,100}\)|Status Code:\s*(?:[1-5]\d{2}|[A-Za-z]+)\b)\s*",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex SdkHeaderPattern();

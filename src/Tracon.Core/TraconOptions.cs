@@ -847,7 +847,8 @@ public sealed class TraconObservabilityOptions
     /// <para>
     /// The run's error class and fingerprint of the built-in classifier are computed without the text, so repeats of one fault
     /// still cluster. A classifier you register reads the whole message: the text starts at <c>Provider said: "</c> and ends at the
-    /// closing quote, and a rule that matches on words should read the message before it.
+    /// closing quote, and it follows only Tracon's own sentence for a failed provider call (the error type is
+    /// <c>upstream_error</c>); a rule that matches on words should check the type and read the message before the text.
     /// </para>
     /// <para>
     /// Independent of <see cref="RecordSensitiveData"/>, which governs prompts and answers in spans. Like every option, it is

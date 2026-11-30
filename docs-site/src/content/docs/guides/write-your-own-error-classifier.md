@@ -110,18 +110,27 @@ classifier and `RunErrorFingerprint.Compute` read the message without that part,
 do not depend on what a provider happened to write. **Your classifier gets the whole message.** A rule that matches on words
 would match the provider's words too: a sentence that quotes "timeout" or "429" is not a timeout or a rate limit. Match on
 `runError.Type` (`upstream_error` for every rejected provider call), and when you need the Tracon sentence, cut the message
-at the text:
+at the text. Tracon appends the text only to its own `upstream_error` sentence, so cut only there: another message may
+quote the same words.
 
 ```csharp
 static string SentenceOf(RunError runError)
 {
     const string ProviderSaid = " Provider said: \"";
 
+    if (!string.Equals(runError.Type, TraconErrorTypes.UpstreamError, StringComparison.Ordinal))
+    {
+        return runError.Message;
+    }
+
     var cut = runError.Message.IndexOf(ProviderSaid, StringComparison.Ordinal);
 
     return cut < 0 ? runError.Message : runError.Message[..cut];
 }
 ```
+
+`RunErrorFingerprint.Compute` and the built-in classifier leave the text out the same way: only after Tracon's
+provider sentence, never from a message that merely quotes the marker.
 
 If your classifier throws, the run still reaches its terminal state: the
 class comes from the built-in classifier instead, and the failure is logged.

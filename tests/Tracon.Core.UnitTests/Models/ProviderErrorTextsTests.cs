@@ -53,6 +53,9 @@ public sealed class ProviderErrorTextsTests
     [InlineData("HTTP 400 (: content_filter)\n\nThe prompt was refused.", "The prompt was refused.")]
     [InlineData("Service request failed.\nStatus: 400 (Bad Request)\n\nContent:\n{\"error\":\"nope\"}", "Content: {\"error\":\"nope\"}")]
     [InlineData("thinking level minimal is not supported", "thinking level minimal is not supported")]
+    [InlineData("Status Code: BadRequest\n{\"type\":\"error\"}", "{\"type\":\"error\"}")]
+    [InlineData("Status Code: 422 the field is wrong", "the field is wrong")]
+    [InlineData("the call failed with Status Code: BadRequest", "the call failed with Status Code: BadRequest")]
     public void The_sdks_own_header_line_is_left_out_because_the_status_and_the_code_already_say_it(string message, string expected)
         => ProviderErrorTexts.Shape(message, ProviderSecretMask.Empty).ShouldBe(expected);
 
@@ -61,6 +64,7 @@ public sealed class ProviderErrorTextsTests
     [InlineData("   \r\n  ")]
     [InlineData("HTTP 400 (server_error: )")]
     [InlineData("Service request failed.\nStatus: 400 (Bad Request)\n")]
+    [InlineData("Status Code: NotFound")]
     public void A_message_with_nothing_of_the_providers_gives_no_text(string message)
         => ProviderErrorTexts.Shape(message, ProviderSecretMask.Empty).ShouldBeNull();
 
@@ -152,6 +156,35 @@ public sealed class ProviderErrorTextsTests
         var failure = Failure(recordText: true, "said \"x\" and Provider said: \"y\"");
 
         ProviderErrorTexts.Without(ProviderErrorTexts.Append(failure.Message, failure)).ShouldBe(failure.Message);
+    }
+
+    [Theory]
+    [InlineData("Agent 'a' refused the input. Provider said: \"x\"")]
+    [InlineData("Step refused. Provider said: \"quoted\"")]
+    [InlineData("The model provider request failed. Provider: 'openai', fault: 'X' (HTTP 400) and more. Provider said: \"x\"")]
+    public void A_message_that_is_not_the_providers_sentence_keeps_the_marker_and_what_follows(string message)
+        => ProviderErrorTexts.Without(message).ShouldBe(message);
+
+    [Theory]
+    [InlineData("openai", "ClientResultException", 400)]
+    [InlineData("openai", "ClientResultException", null)]
+    [InlineData("it's 'quoted'", "Fault", 429)]
+    [InlineData("has Provider said: \"x\" in it", "Fault", 500)]
+    public void A_sentence_the_normalizer_writes_takes_the_text_and_gives_it_back(string provider, string fault, int? status)
+    {
+        var sentence = ProviderFailureNormalizer.DescribeUpstreamFailure(provider, fault, status);
+        var failure = Failure(recordText: true, "the model is gone");
+
+        ProviderErrorTexts.IsProviderSentence(sentence).ShouldBeTrue();
+        ProviderErrorTexts.Without(ProviderErrorTexts.Append(sentence, failure)).ShouldBe(sentence);
+    }
+
+    [Fact]
+    public void A_message_that_is_not_the_providers_sentence_gets_no_text_so_no_reader_can_miss_it()
+    {
+        var failure = Failure(recordText: true, "the model is gone");
+
+        ProviderErrorTexts.Append("Step refused.", failure).ShouldBe("Step refused.");
     }
 
     [Theory]

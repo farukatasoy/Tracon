@@ -127,8 +127,9 @@ carries it.
 What happens to the text before it is kept:
 
 - The key of the call is replaced with `[redacted]` first, and then the text is cut, so a cut cannot leave half a key.
-- The status line the SDK writes in front of the provider's sentence (`HTTP 400 (invalid_request_error: ...)`) is left out:
-  the status and the code are properties of the exception already.
+- The status line the SDK writes in front of the provider's sentence (`HTTP 400 (invalid_request_error: ...)`, and the
+  Anthropic SDK's `Status Code: BadRequest`) is left out: the status and the code are properties of the exception already.
+  What follows may be the provider's JSON error body as it came (Anthropic answers with one).
 - Line breaks and other control characters become spaces, and at most 200 characters stay.
 - A message with nothing left, such as an answer with an empty body, adds no text.
 - The text is read only from a `4xx` answer of the provider. A refused connection, a name that did not resolve and a timeout

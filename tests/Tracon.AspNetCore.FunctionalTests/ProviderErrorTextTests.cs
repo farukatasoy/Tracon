@@ -173,6 +173,49 @@ public sealed class ProviderErrorTextTests
     }
 
     [Fact]
+    public async Task An_anthropic_rejection_says_why_without_the_sdks_status_header()
+    {
+        // The shipped SDK, against a local server that answers as the service does when it rejects a request.
+        await using var server = await FakeAnthropicServer.StartAsync();
+        server.MessagesOverride = static async (context, _) =>
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(
+                """{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 99999999 > 64000, which is the maximum allowed."}}""");
+
+            return true;
+        };
+
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: builder => builder
+                .UseAnthropic("test-anthropic-key", options =>
+                {
+                    options.Endpoint = server.BaseAddress;
+                    options.MaxRetries = 0;
+                })
+                .AddAgent(new AgentDefinition
+                {
+                    Name = AgentName,
+                    Instructions = "Answer briefly.",
+                    Model = new ModelBinding { Provider = AnthropicProviderNames.Anthropic, Model = "claude-test" },
+                    Origin = AgentDefinitionOrigin.Code,
+                }),
+            configureServices: static services => services.Configure<TraconOptions>(static options => options.Observability.RecordProviderErrorText = true));
+
+        var run = await RunOnceAsync(host, streamed: false);
+        var message = run.Error.ShouldNotBeNull().Message;
+
+        TestContext.Current.SendDiagnosticMessage("anthropic run error: " + message);
+
+        message.ShouldContain("(HTTP 400)");
+        var text = message[(message.IndexOf(Marker, StringComparison.Ordinal) + Marker.Length)..];
+
+        text.ShouldNotStartWith("Status Code", Case.Insensitive, "the SDK's status line says what the status already says");
+        text.ShouldContain("max_tokens: 99999999 > 64000", Case.Sensitive);
+    }
+
+    [Fact]
     public async Task A_workflow_whose_node_is_an_agent_says_why_in_the_workflows_row_and_in_the_nodes()
     {
         await using var server = await RejectingServerAsync();

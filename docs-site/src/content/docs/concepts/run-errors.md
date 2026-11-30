@@ -121,6 +121,7 @@ Set `Tracon:Observability:RecordProviderErrorText` to `true` and the message end
 The model provider request failed. Provider: 'google', fault: 'HttpRequestException' (HTTP 400). Provider said: "Thinking level minimal is not supported by this model."
 ```
 
+The text is added only to this sentence, so only a run error of type `upstream_error` carries it.
 `ProviderInvocationException.ProviderErrorText` holds the same text for code that catches the failure (`null` while the
 setting is off). The text is cut to 200 characters, on one line, with the key of the call replaced, and it is read from the
 failure of the model call and the image call, so it is as short and as plain as the provider made it. It is read only from a
