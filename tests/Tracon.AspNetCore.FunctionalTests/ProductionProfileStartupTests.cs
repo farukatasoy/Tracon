@@ -129,6 +129,31 @@ public sealed class ProductionProfileStartupTests
     }
 
     [Fact]
+    public async Task A_disabled_tenant_wide_policy_or_one_with_no_limit_does_not_bound_its_target()
+    {
+        var targets = BoundedTargets();
+        var store = await SeededRetentionStoreAsync(
+            targets.Where(static target => !string.Equals(target, RetentionTargets.Jobs, StringComparison.Ordinal)
+                && !string.Equals(target, RetentionTargets.Traces, StringComparison.Ordinal)).ToArray());
+
+        await store.SavePolicyAsync(Policy("*", RetentionTargets.Jobs) with { Enabled = false }, TestContext.Current.CancellationToken);
+        await store.SavePolicyAsync(Policy("*", RetentionTargets.Traces) with { MaxAgeDays = null }, TestContext.Current.CancellationToken);
+
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            async () => await TraconTestHost.StartAsync(
+                configureTracon: builder =>
+                {
+                    AnswerAllExcept(builder, TraconProductionRisk.UnboundedRetention);
+                    builder.Services.Replace(ServiceDescriptor.Singleton<IRetentionPolicyStore>(store));
+                    builder.RequireProductionProfile();
+                }));
+
+        exception.Message.ShouldContain("2 target(s) have no enabled tenant-wide policy with an age or a row limit");
+        exception.Message.ShouldContain(RetentionTargets.Jobs);
+        exception.Message.ShouldContain(RetentionTargets.Traces);
+    }
+
+    [Fact]
     public async Task A_store_that_cannot_be_read_leaves_the_retention_decision_open_and_an_accept_still_starts_the_host()
     {
         var exception = await Should.ThrowAsync<InvalidOperationException>(

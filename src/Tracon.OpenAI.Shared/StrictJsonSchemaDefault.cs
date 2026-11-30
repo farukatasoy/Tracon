@@ -29,15 +29,25 @@ internal static class StrictJsonSchemaDefault
     {
         ArgumentNullException.ThrowIfNull(binding);
 
-        if (!strictByDefault || binding.ProviderSettings.ContainsKey(settingKey))
+        // "Says" is the reader's own rule: a key in any letter case, and a null value that reads as no value. A check of the
+        // exact spelling would add the default beside a definition's own "OpenAI.strictJsonSchema": false and override it.
+        if (!strictByDefault || ModelProviderSettings.ReadBoolean(binding, settingKey) is not null)
         {
             return binding;
         }
 
-        var settings = new Dictionary<string, JsonElement>(binding.ProviderSettings, StringComparer.Ordinal)
+        var settings = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+
+        foreach (var (key, value) in binding.ProviderSettings)
         {
-            [settingKey] = True,
-        };
+            // A key the reader matches is the setting with no value (null): it is replaced, not kept beside the default.
+            if (!string.Equals(key, settingKey, StringComparison.OrdinalIgnoreCase))
+            {
+                settings[key] = value;
+            }
+        }
+
+        settings[settingKey] = True;
 
         return binding with { ProviderSettings = settings };
     }

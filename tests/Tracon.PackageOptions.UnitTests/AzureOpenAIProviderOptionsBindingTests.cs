@@ -21,6 +21,7 @@ public sealed class AzureOpenAIProviderOptionsBindingTests
             ["Tracon:Providers:AzureOpenAI:DefaultDeployment"] = "binding-probe-deployment",
             ["Tracon:Providers:AzureOpenAI:Audience"] = "https://cognitiveservices.azure.us/.default",
             ["Tracon:Providers:AzureOpenAI:Timeout"] = "00:00:45",
+            ["Tracon:Providers:AzureOpenAI:StrictJsonSchema"] = "true",
             ["Tracon:Providers:AzureOpenAI:Models:0:Name"] = "binding-probe-deployment",
         };
 
@@ -34,6 +35,7 @@ public sealed class AzureOpenAIProviderOptionsBindingTests
         options.DefaultDeployment.ShouldBe("binding-probe-deployment");
         options.Audience.ShouldBe("https://cognitiveservices.azure.us/.default");
         options.Timeout.ShouldBe(TimeSpan.FromSeconds(45));
+        options.StrictJsonSchema.ShouldBeTrue();
         options.Models.Select(static model => model.Name).ShouldBe(["binding-probe-deployment"]);
         options.CredentialFactory.ShouldBeNull();
         OptionsKeyCoverage.ShouldCoverEveryMember(

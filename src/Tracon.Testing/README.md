@@ -118,6 +118,11 @@ await using var host = await TraconTestHost.StartAsync(options =>
 using var response = await host.Client.GetAsync("/tracon/api/agents");
 ```
 
+`host.StopAsync()` stops the host the way a deployment stops a process and keeps
+`host.Services` readable. A queued workflow run the stop cuts off is recorded
+`Canceled` with the error type `interrupted` and no cancellation request, the
+record a run event sink reads to tell a stopped host from a cancel.
+
 ## Your tool must not expect a dependency from DI
 
 `AIFunctionArguments.Services` is **empty** in MAF's run pipeline

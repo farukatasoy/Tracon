@@ -118,6 +118,30 @@ public sealed class OpenAIResponseSchemaSupportTests
         silent.ProviderSettings.ShouldBeEmpty("the definition's own binding is not changed");
     }
 
+    /// <summary>
+    /// The definition "says" by the reader's own rule: a key in another letter case keeps its value, and a key with a null
+    /// value reads as no value, so the host's default answers it.
+    /// </summary>
+    [Fact]
+    public void A_definitions_value_in_another_letter_case_wins_and_a_null_value_takes_the_hosts_default()
+    {
+        var options = TestData.Options(static o => o.StrictJsonSchema = true);
+        var provider = new OpenAIModelProvider(
+            OpenAIProviderNames.ChatCompletions,
+            OpenAIApiSurface.ChatCompletions,
+            new OpenAIChatClientFactory(options),
+            [],
+            healthCheckOptions: options);
+        var otherCase = TestData.Binding(providerSettings: TestData.Settings(("OpenAI.StrictJsonSchema", false)));
+        var nullValue = TestData.Binding(providerSettings: new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            [OpenAIProviderNames.StrictJsonSchemaSetting] = JsonDocument.Parse("null").RootElement.Clone(),
+        });
+
+        provider.DescribeResponseSchema(otherCase, OneOf).Strict.ShouldBeFalse();
+        provider.DescribeResponseSchema(nullValue, OneOf).Strict.ShouldBeTrue();
+    }
+
     [Fact]
     public void Without_the_hosts_default_a_definition_that_does_not_say_is_not_strict()
     {
