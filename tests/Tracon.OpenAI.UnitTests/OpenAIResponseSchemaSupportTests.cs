@@ -90,6 +90,42 @@ public sealed class OpenAIResponseSchemaSupportTests
         exception.Message.ShouldNotContain("sometimes");
     }
 
+    /// <summary>
+    /// The host's default answers a definition that does not say, in the request and in what the validator describes; a
+    /// definition that says, <see langword="false"/> included, keeps its own value.
+    /// </summary>
+    [Fact]
+    public void The_hosts_strict_default_answers_a_definition_that_does_not_say_and_never_one_that_does()
+    {
+        var options = TestData.Options(static o => o.StrictJsonSchema = true);
+        var provider = new OpenAIModelProvider(
+            OpenAIProviderNames.ChatCompletions,
+            OpenAIApiSurface.ChatCompletions,
+            new OpenAIChatClientFactory(options),
+            [],
+            healthCheckOptions: options);
+        var silent = TestData.Binding();
+        var refusing = TestData.Binding(providerSettings: TestData.Settings((OpenAIProviderNames.StrictJsonSchemaSetting, false)));
+
+        provider.DescribeResponseSchema(silent, OneOf).Strict.ShouldBeTrue();
+        provider.DescribeResponseSchema(refusing, OneOf).Strict.ShouldBeFalse();
+
+        using var strictClient = provider.CreateChatClient(silent);
+        using var plainClient = provider.CreateChatClient(refusing);
+
+        strictClient.GetService(typeof(OpenAIStrictResponseSchemaChatClient)).ShouldNotBeNull("the request is sent strict");
+        plainClient.GetService(typeof(OpenAIStrictResponseSchemaChatClient)).ShouldBeNull();
+        silent.ProviderSettings.ShouldBeEmpty("the definition's own binding is not changed");
+    }
+
+    [Fact]
+    public void Without_the_hosts_default_a_definition_that_does_not_say_is_not_strict()
+    {
+        var provider = Provider(endpoint: null);
+
+        provider.DescribeResponseSchema(TestData.Binding(), OneOf).Strict.ShouldBeFalse();
+    }
+
     private static ModelBinding Strict()
         => TestData.Binding(providerSettings: TestData.Settings((OpenAIProviderNames.StrictJsonSchemaSetting, true)));
 

@@ -4,35 +4,101 @@ using Microsoft.Extensions.Options;
 namespace Tracon;
 
 /// <summary>
-/// Answers whether anything deletes recorded data as it ages.
+/// Answers whether anything deletes recorded data as it ages: the configuration defaults, or the tenant-wide policies in
+/// the store.
 /// </summary>
 /// <remarks>
-/// The flag governs the CONFIGURATION defaults only; a policy row in the store
-/// still applies without it. The remedy therefore names both routes rather than
-/// claiming the flag is the only way to answer the decision.
+/// <para>
+/// The flag governs the CONFIGURATION defaults only; a policy row in the store still applies without it. With the flag
+/// off, the store is read once while the host starts: the decision is answered when every target that a configuration
+/// default would bound (the targets whose default carries an age) has an enabled tenant-wide (<c>"*"</c>) policy with an
+/// age or a row limit. A tenant's own policy does not count: the question is about the deployment, not one tenant.
+/// </para>
+/// <para>
+/// A store that cannot be read is not an answer: the decision is reported permissive with the reason, and a host that
+/// accepted the risk starts anyway. A database that the migrations have not prepared yet holds no policy, so the answer
+/// on a first start is the same either way.
+/// </para>
 /// </remarks>
-internal sealed class RetentionProfileCheck : IProductionProfileCheck
+internal sealed class RetentionProfileCheck : IStoreBackedProductionProfileCheck
 {
+    private const string StoreSetting = "tenant-wide (\"*\") retention policies in IRetentionPolicyStore";
+
     /// <inheritdoc />
     public TraconProductionRisk Risk => TraconProductionRisk.UnboundedRetention;
+
+    private static string FlagSetting => $"{TraconRetentionOptions.SectionName}:{nameof(TraconRetentionOptions.Enabled)}";
+
+    private static string Remedy
+        => $"set {FlagSetting} to true and give each target a maximum age, or write an enabled tenant-wide (\"*\") policy " +
+           "with a maximum age or a row limit for each target through IRetentionPolicyStore; either way rows are " +
+           "deleted only when the tracon.retention job runs, and nothing schedules it. A retention job cleans only the " +
+           "tenant it was queued for: call POST /api/retention/run in each tenant, or add one recurring schedule for " +
+           "tracon.retention.fanout in the default tenant, which queues a job for every tenant; both need a host that " +
+           "runs the job worker";
 
     /// <inheritdoc />
     public ProductionProfileResult Evaluate(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var setting = $"{TraconRetentionOptions.SectionName}:{nameof(TraconRetentionOptions.Enabled)}";
-
         return services.GetRequiredService<IOptions<TraconRetentionOptions>>().Value.Enabled
-            ? ProductionProfileResult.Satisfied(setting)
+            ? ProductionProfileResult.Satisfied(FlagSetting)
             : ProductionProfileResult.Permissive(
-                setting,
+                FlagSetting,
                 "off, so no configured retention default deletes anything and recorded data grows without a bound",
-                $"set {setting} to true and give each target a maximum age, or write an explicit policy " +
-                "per target through IRetentionPolicyStore; either way rows are deleted only when the " +
-                "tracon.retention job runs, and nothing schedules it. A retention job cleans only the tenant it " +
-                "was queued for: call POST /api/retention/run in each tenant, or add one recurring schedule for " +
-                "tracon.retention.fanout in the default tenant, which queues a job for every tenant; both need a " +
-                "host that runs the job worker");
+                Remedy);
     }
+
+    /// <inheritdoc />
+    public async ValueTask<ProductionProfileResult> EvaluateAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        var options = services.GetRequiredService<IOptions<TraconRetentionOptions>>().Value;
+
+        if (options.Enabled || services.GetService<IRetentionPolicyStore>() is not { } store)
+        {
+            return Evaluate(services);
+        }
+
+        // The targets the flag would bound: those whose configuration default carries an age. User data and reference
+        // data carry none by default, so a policy is not asked of them either.
+        var required = RetentionTargets.All
+            .Where(target => options.ForTarget(target)?.MaxAgeDays is not null)
+            .ToArray();
+
+        IReadOnlyList<RetentionPolicy> policies;
+
+        try
+        {
+            policies = await store.ListPoliciesAsync(RetentionWildcard, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            return ProductionProfileResult.Permissive(
+                FlagSetting,
+                $"off, and the retention policies could not be read ({exception.GetType().Name}), so nothing shows that " +
+                "recorded data is deleted as it ages",
+                Remedy);
+        }
+
+        var bounded = policies
+            .Where(static policy => policy is { TenantId: RetentionWildcard, Enabled: true }
+                && (policy.MaxAgeDays is not null || policy.MaxRows is not null))
+            .Select(static policy => policy.Target)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var unbounded = required.Where(target => !bounded.Contains(target)).ToArray();
+
+        return unbounded.Length == 0
+            ? ProductionProfileResult.Satisfied(StoreSetting)
+            : ProductionProfileResult.Permissive(
+                FlagSetting,
+                $"off, and {unbounded.Length} target(s) have no enabled tenant-wide policy with an age or a row limit " +
+                $"({string.Join(", ", unbounded)}), so their recorded data grows without a bound",
+                Remedy);
+    }
+
+    private const string RetentionWildcard = "*";
 }

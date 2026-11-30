@@ -196,6 +196,11 @@ public static class AzureOpenAIProviderExtensions
             static o => o.Timeout,
             static (o, v) => o.Timeout = v);
 
+        read.Boolean(
+            nameof(AzureOpenAIProviderOptions.StrictJsonSchema),
+            static o => o.StrictJsonSchema,
+            static (o, v) => o.StrictJsonSchema = v);
+
         ProviderRegistrationCore.BindModels(section.GetSection(nameof(AzureOpenAIProviderOptions.Models)), options.Models, options);
     }
 }

@@ -182,6 +182,8 @@ internal sealed class AzureOpenAIModelProvider : ITenantCredentialModelProvider,
     {
         ArgumentNullException.ThrowIfNull(binding);
 
+        binding = StrictJsonSchemaDefault.Apply(binding, AzureOpenAIProviderNames.StrictJsonSchemaSetting, _baseOptions?.StrictJsonSchema is true);
+
         return OpenAIResponseSchema.Describe(
             schema,
             ModelProviderSettings.ReadBoolean(binding, AzureOpenAIProviderNames.StrictJsonSchemaSetting) is true);
@@ -198,6 +200,9 @@ internal sealed class AzureOpenAIModelProvider : ITenantCredentialModelProvider,
     private IChatClient CreateChatClientCore(ModelBinding binding, ModelProviderCredential? credential)
     {
         ArgumentNullException.ThrowIfNull(binding);
+
+        // The host's default for strict schemas, when the definition does not say: before anything reads the binding.
+        binding = StrictJsonSchemaDefault.Apply(binding, AzureOpenAIProviderNames.StrictJsonSchemaSetting, _baseOptions?.StrictJsonSchema is true);
 
         if (_core.IsOutsideCatalog(binding.Model))
         {

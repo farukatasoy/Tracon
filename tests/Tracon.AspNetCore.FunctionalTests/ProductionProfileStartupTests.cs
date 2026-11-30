@@ -85,6 +85,135 @@ public sealed class ProductionProfileStartupTests
         response.EnsureSuccessStatusCode();
     }
 
+    /// <summary>
+    /// 🚨 A host that bounds its data with tenant-wide policies in the store, and keeps the configuration defaults off,
+    /// was refused: the check read only the flag, while its own remedy told the host to write policies. It reads the
+    /// store's "*" policies once while the host starts.
+    /// </summary>
+    [Fact]
+    public async Task Tenant_wide_store_policies_for_every_bounded_target_answer_the_retention_decision()
+    {
+        var store = await SeededRetentionStoreAsync(BoundedTargets());
+
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: builder =>
+            {
+                AnswerAllExcept(builder, TraconProductionRisk.UnboundedRetention);
+                builder.Services.Replace(ServiceDescriptor.Singleton<IRetentionPolicyStore>(store));
+                builder.RequireProductionProfile();
+            });
+
+        (await host.Client.GetAsync("/tracon/api/meta", TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task A_bounded_target_without_an_enabled_tenant_wide_policy_leaves_the_retention_decision_open_and_is_named()
+    {
+        var targets = BoundedTargets();
+        var store = await SeededRetentionStoreAsync(targets.Where(static target => !string.Equals(target, RetentionTargets.Jobs, StringComparison.Ordinal)).ToArray());
+
+        // A tenant's own policy is that tenant's choice, not the deployment's.
+        await store.SavePolicyAsync(Policy("acme", RetentionTargets.Jobs), TestContext.Current.CancellationToken);
+
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            async () => await TraconTestHost.StartAsync(
+                configureTracon: builder =>
+                {
+                    AnswerAllExcept(builder, TraconProductionRisk.UnboundedRetention);
+                    builder.Services.Replace(ServiceDescriptor.Singleton<IRetentionPolicyStore>(store));
+                    builder.RequireProductionProfile();
+                }));
+
+        exception.Message.ShouldContain(nameof(TraconProductionRisk.UnboundedRetention));
+        exception.Message.ShouldContain($"1 target(s) have no enabled tenant-wide policy with an age or a row limit ({RetentionTargets.Jobs})");
+    }
+
+    [Fact]
+    public async Task A_store_that_cannot_be_read_leaves_the_retention_decision_open_and_an_accept_still_starts_the_host()
+    {
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            async () => await TraconTestHost.StartAsync(
+                configureTracon: builder =>
+                {
+                    AnswerAllExcept(builder, TraconProductionRisk.UnboundedRetention);
+                    builder.Services.Replace(ServiceDescriptor.Singleton<IRetentionPolicyStore>(new UnreadableRetentionStore()));
+                    builder.RequireProductionProfile();
+                }));
+
+        exception.Message.ShouldContain("the retention policies could not be read (InvalidOperationException)");
+        exception.Message.ShouldNotContain(UnreadableRetentionStore.Detail);
+
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: builder =>
+            {
+                AnswerAllExcept(builder, TraconProductionRisk.UnboundedRetention);
+                builder.Services.Replace(ServiceDescriptor.Singleton<IRetentionPolicyStore>(new UnreadableRetentionStore()));
+                builder.RequireProductionProfile(static profile => profile.Accept(TraconProductionRisk.UnboundedRetention));
+            });
+
+        (await host.Client.GetAsync("/tracon/api/meta", TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+    }
+
+    /// <summary>The targets the configuration flag would bound: those whose default carries an age.</summary>
+    private static string[] BoundedTargets()
+    {
+        var defaults = new TraconRetentionOptions();
+
+        return RetentionTargets.All.Where(target => defaults.ForTarget(target)?.MaxAgeDays is not null).ToArray();
+    }
+
+    private static async Task<InMemoryRetentionPolicyStore> SeededRetentionStoreAsync(IReadOnlyList<string> targets)
+    {
+        var store = new InMemoryRetentionPolicyStore();
+
+        foreach (var target in targets)
+        {
+            await store.SavePolicyAsync(Policy("*", target), TestContext.Current.CancellationToken);
+        }
+
+        return store;
+    }
+
+    private static RetentionPolicy Policy(string tenant, string target) => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = tenant,
+        Target = target,
+        MaxAgeDays = 90,
+        Enabled = true,
+        CreatedAt = DateTimeOffset.UtcNow,
+        UpdatedAt = DateTimeOffset.UtcNow,
+    };
+
+    private sealed class UnreadableRetentionStore : IRetentionPolicyStore
+    {
+        public const string Detail = "host=db.internal;password=not-for-the-log";
+
+        public ValueTask<IReadOnlyList<RetentionPolicy>> ListPoliciesAsync(string tenantId, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException(Detail);
+
+        public ValueTask<RetentionPolicy?> GetPolicyAsync(string tenantId, string target, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException(Detail);
+
+        public ValueTask<RetentionPolicy> SavePolicyAsync(RetentionPolicy policy, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException(Detail);
+
+        public ValueTask<bool> DeletePolicyAsync(string tenantId, string target, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException(Detail);
+
+        public ValueTask<RetentionRun> CreateRunAsync(RetentionRun run, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException(Detail);
+
+        public ValueTask AppendRunProgressAsync(Guid runId, long deletedDelta, long archivedDelta, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException(Detail);
+
+        public ValueTask CompleteRunAsync(Guid runId, DateTimeOffset completedAt, string? errorMessage, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException(Detail);
+
+        public ValueTask<IReadOnlyList<RetentionRun>> ListRunsAsync(string tenantId, string? target, int skip, int take, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException(Detail);
+    }
+
     [Fact]
     public async Task An_authorization_policy_answers_the_unauthenticated_local_operator_decision()
     {

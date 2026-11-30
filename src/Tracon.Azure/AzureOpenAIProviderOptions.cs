@@ -151,4 +151,19 @@ public sealed class AzureOpenAIProviderOptions
     /// absent from it can still be used.
     /// </remarks>
     public IList<ModelDescriptor> Models { get; } = [];
+
+    /// <summary>
+    /// Gets or sets whether a definition with a response schema runs in strict mode when it does not say: the default of
+    /// the <c>azure-openai.strictJsonSchema</c> setting for every definition this registration runs.
+    /// </summary>
+    /// <remarks>
+    /// A definition that sets <c>azure-openai.strictJsonSchema</c> keeps its own value, <see langword="false"/> included.
+    /// The default is <see langword="false"/>. The validator describes the schema with the same value.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddTracon().UseAzureOpenAI(options =&gt; options.StrictJsonSchema = true);
+    /// </code>
+    /// </example>
+    public bool StrictJsonSchema { get; set; }
 }

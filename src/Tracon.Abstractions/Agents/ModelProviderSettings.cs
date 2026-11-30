@@ -128,7 +128,12 @@ public static class ModelProviderSettings
     /// <param name="key">The full key, for example <c>anthropic.promptCaching</c>.</param>
     /// <returns><see langword="null"/> when the setting is not defined.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="binding"/> is <see langword="null"/>.</exception>
-    /// <exception cref="TraconException">The value is not a boolean value.</exception>
+    /// <exception cref="TraconException">The value is neither a JSON boolean nor the text <c>true</c> or <c>false</c>.</exception>
+    /// <remarks>
+    /// A JSON boolean is read as it is, and so is the text <c>"true"</c> or <c>"false"</c> in any letter case: a
+    /// configuration source other than a JSON file (an environment variable, the command line) carries every value as
+    /// text, and refusing it would give an error nobody could explain.
+    /// </remarks>
     public static bool? ReadBoolean(ModelBinding binding, string key)
     {
         ArgumentNullException.ThrowIfNull(binding);
@@ -141,7 +146,11 @@ public static class ModelProviderSettings
     /// <param name="key">The full key, for example <c>anthropic.thinking.budgetTokens</c>.</param>
     /// <returns><see langword="null"/> when the setting is not defined.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="binding"/> is <see langword="null"/>.</exception>
-    /// <exception cref="TraconException">The value is not an integer.</exception>
+    /// <exception cref="TraconException">The value is neither a JSON integer nor text that holds one.</exception>
+    /// <remarks>
+    /// The text of an integer (<c>"2048"</c>, invariant culture) is read too, for the same reason
+    /// <see cref="ReadBoolean(ModelBinding, string)"/> reads the text of a boolean.
+    /// </remarks>
     public static int? ReadInt32(ModelBinding binding, string key)
     {
         ArgumentNullException.ThrowIfNull(binding);

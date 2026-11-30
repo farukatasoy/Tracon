@@ -206,6 +206,11 @@ public static class OpenAIProviderExtensions
             static o => o.EnableResponsesSurface,
             static (o, v) => o.EnableResponsesSurface = v);
 
+        read.Boolean(
+            nameof(OpenAIProviderOptions.StrictJsonSchema),
+            static o => o.StrictJsonSchema,
+            static (o, v) => o.StrictJsonSchema = v);
+
         ProviderRegistrationCore.BindModels(section.GetSection(nameof(OpenAIProviderOptions.Models)), options.Models, options);
     }
 }

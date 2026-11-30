@@ -28,6 +28,8 @@ Tracon.OpenAIProviderOptions.DefaultModel.get -> string?
 Tracon.OpenAIProviderOptions.DefaultModel.set -> void
 Tracon.OpenAIProviderOptions.EnableResponsesSurface.get -> bool
 Tracon.OpenAIProviderOptions.EnableResponsesSurface.set -> void
+Tracon.OpenAIProviderOptions.StrictJsonSchema.get -> bool
+Tracon.OpenAIProviderOptions.StrictJsonSchema.set -> void
 Tracon.OpenAIProviderOptions.Endpoint.get -> System.Uri?
 Tracon.OpenAIProviderOptions.Endpoint.set -> void
 Tracon.OpenAIProviderOptions.EndpointConfigurationName.get -> string?

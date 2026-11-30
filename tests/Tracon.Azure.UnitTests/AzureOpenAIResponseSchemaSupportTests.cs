@@ -41,6 +41,27 @@ public sealed class AzureOpenAIResponseSchemaSupportTests
         exception.Message.ShouldNotContain("sometimes");
     }
 
+    [Fact]
+    public void The_hosts_strict_default_answers_a_definition_that_does_not_say_and_never_one_that_does()
+    {
+        var options = TestData.Options();
+        options.StrictJsonSchema = true;
+
+        var provider = new AzureOpenAIModelProvider(
+            AzureOpenAIProviderNames.AzureOpenAI,
+            new AzureOpenAIChatClientFactory(options),
+            [],
+            healthCheckOptions: options);
+        var refusing = TestData.Binding(providerSettings: TestData.Settings((AzureOpenAIProviderNames.StrictJsonSchemaSetting, false)));
+
+        provider.DescribeResponseSchema(TestData.Binding(), OneOf).Strict.ShouldBeTrue();
+        provider.DescribeResponseSchema(refusing, OneOf).Strict.ShouldBeFalse();
+
+        using var strictClient = provider.CreateChatClient(TestData.Binding());
+
+        strictClient.GetService(typeof(OpenAIStrictResponseSchemaChatClient)).ShouldNotBeNull("the request is sent strict");
+    }
+
     private static AzureOpenAIModelProvider Provider()
         => new(
             AzureOpenAIProviderNames.AzureOpenAI,

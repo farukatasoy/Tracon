@@ -50,7 +50,7 @@ internal sealed class ProductionProfileValidator(
     public StartupCheckKind Kind => StartupCheckKind.Gate;
 
     /// <inheritdoc />
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -73,7 +73,7 @@ internal sealed class ProductionProfileValidator(
             // never calls RequireProductionProfile keeps its exact composition
             // order: resolving a check here would build it, and building
             // anything earlier than before is a behaviour change of its own.
-            return Task.CompletedTask;
+            return;
         }
 
         // Resolved inside a scope, never from the root provider: a check may
@@ -94,7 +94,7 @@ internal sealed class ProductionProfileValidator(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var result = Evaluate(risk, checks, scope.ServiceProvider);
+            var result = await EvaluateAsync(risk, checks, scope.ServiceProvider, cancellationToken).ConfigureAwait(false);
 
             if (result is null)
             {
@@ -158,18 +158,17 @@ internal sealed class ProductionProfileValidator(
         {
             throw new InvalidOperationException(Describe(open));
         }
-
-        return Task.CompletedTask;
     }
 
     /// <summary>
     /// Takes the STRICTEST answer among every check that carries
     /// <paramref name="risk"/>, or <see langword="null"/> when none does.
     /// </summary>
-    private static ProductionProfileResult? Evaluate(
+    private static async ValueTask<ProductionProfileResult?> EvaluateAsync(
         TraconProductionRisk risk,
         IReadOnlyList<IProductionProfileCheck> checks,
-        IServiceProvider services)
+        IServiceProvider services,
+        CancellationToken cancellationToken)
     {
         ProductionProfileResult? strictest = null;
 
@@ -184,12 +183,16 @@ internal sealed class ProductionProfileValidator(
 
             try
             {
-                result = check.Evaluate(services);
+                // A check of Tracon's own that reads a store is awaited; a store it cannot read is its answer, so an
+                // exception here is still the check's own failure.
+                result = check is IStoreBackedProductionProfileCheck storeBacked
+                    ? await storeBacked.EvaluateAsync(services, cancellationToken).ConfigureAwait(false)
+                    : check.Evaluate(services);
             }
-            catch (Exception exception)
+            catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
             {
-                // No filter: Evaluate is synchronous and takes no token, so no
-                // OperationCanceledException here is a cancellation of ours.
+                // The host's own stop is not the check's failure; every other
+                // exception is.
                 // A check that throws is not counted as satisfied. A gate that
                 // fails open is worse than no gate at all, and the host learns
                 // WHICH check failed rather than only that startup did.

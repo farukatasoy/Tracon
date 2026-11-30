@@ -131,4 +131,28 @@ public sealed class OpenAIProviderOptions
     /// </para>
     /// </remarks>
     public bool EnableResponsesSurface { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a definition with a response schema runs in strict mode when it does not say: the default of
+    /// the <c>openai.strictJsonSchema</c> setting for every definition this registration runs.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Without strict mode the schema goes into the request but OpenAI does not enforce it. A host that wants every schema
+    /// enforced sets this once instead of every definition carrying the key, and a definition written later in the
+    /// console cannot forget it. A definition that sets <c>openai.strictJsonSchema</c> keeps its own value,
+    /// <see langword="false"/> included.
+    /// </para>
+    /// <para>
+    /// The default is <see langword="false"/>, so a host that does not set it sends what it sent before. The validator
+    /// (<c>POST /api/agents/validate</c>) describes the schema with the same value, so a schema strict mode refuses is
+    /// reported before a run sends it.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddTracon().UseOpenAI(options =&gt; options.StrictJsonSchema = true);
+    /// </code>
+    /// </example>
+    public bool StrictJsonSchema { get; set; }
 }

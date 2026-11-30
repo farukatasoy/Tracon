@@ -14,6 +14,8 @@ Tracon.AzureOpenAIProviderOptions.CredentialFactory.get -> System.Func<Azure.Cor
 Tracon.AzureOpenAIProviderOptions.CredentialFactory.set -> void
 Tracon.AzureOpenAIProviderOptions.DefaultDeployment.get -> string?
 Tracon.AzureOpenAIProviderOptions.DefaultDeployment.set -> void
+Tracon.AzureOpenAIProviderOptions.StrictJsonSchema.get -> bool
+Tracon.AzureOpenAIProviderOptions.StrictJsonSchema.set -> void
 Tracon.AzureOpenAIProviderOptions.Endpoint.get -> System.Uri?
 Tracon.AzureOpenAIProviderOptions.Endpoint.set -> void
 Tracon.AzureOpenAIProviderOptions.EndpointConfigurationName.get -> string?
