@@ -211,7 +211,7 @@ public sealed class DatabaseUnavailableTests : IAsyncLifetime
         worker.HasExited.ShouldBeFalse(
             $"a failed queue tick must not take the process down.{Environment.NewLine}{worker.Output}");
 
-        await _container.StartAsync();
+        await StartOnAPortThatReachesTheDatabaseAsync();
 
         // 🚨 The claim is deliberately narrow. The worker very likely leased the
         // job in the 250 ms before the database went away, so asserting
@@ -242,6 +242,60 @@ public sealed class DatabaseUnavailableTests : IAsyncLifetime
         {
             await context.DisposeAsync();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Starts the stopped container again, on a published port that reaches PostgreSQL.
+    /// </summary>
+    /// <remarks>
+    /// Docker gives a restarted container a NEW host port, and it picks the port without knowing what listens on the
+    /// loopback address of this machine. When a local process already holds that port there, a connection to it
+    /// reaches that process and not the database: a local web server answered the PostgreSQL handshake with the first
+    /// byte of an HTTP reply for the whole wait, and the test failed with nothing wrong in the worker. A port that
+    /// answers in another protocol never becomes the database, so the container draws another one.
+    /// </remarks>
+    private async Task StartOnAPortThatReachesTheDatabaseAsync()
+    {
+        const int Draws = 4;
+
+        for (var draw = 1; ; draw++)
+        {
+            await _container.StartAsync();
+
+            if (!await AnotherProcessAnswersAsync(_container.GetConnectionString()))
+            {
+                return;
+            }
+
+            if (draw == Draws)
+            {
+                throw new InvalidOperationException(
+                    $"Docker published the database on a port another local process answers, {Draws} times in a row.");
+            }
+
+            await _container.StopAsync();
+        }
+    }
+
+    private static async Task<bool> AnotherProcessAnswersAsync(string connectionString)
+    {
+        try
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+
+            return false;
+        }
+        catch (NpgsqlException exception) when (exception.Message.Contains("unknown response", StringComparison.Ordinal))
+        {
+            // The peer spoke, and not PostgreSQL: the handshake got a byte no server of this protocol sends.
+            return true;
+        }
+        catch (Exception exception) when (exception is NpgsqlException or System.Net.Sockets.SocketException or TimeoutException)
+        {
+            // Refused or still starting: that is the database itself, and the caller's wait covers it.
+            return false;
         }
     }
 
