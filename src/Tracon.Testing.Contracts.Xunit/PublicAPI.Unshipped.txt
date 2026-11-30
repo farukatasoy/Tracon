@@ -835,6 +835,7 @@ Tracon.Testing.Contracts.Storage.VoiceSessionStoreContract.Missing_measurement_s
 Tracon.Testing.Contracts.Storage.VoiceSessionStoreContract.Paging_is_applied() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.VoiceSessionStoreContract.Saved_call_is_read_back() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.VoiceSessionStoreContract.Second_write_with_the_same_id_UPDATES_the_record() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.VoiceSessionStoreContract.The_failed_turn_count_is_read_back_and_updated_by_the_closing_write() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.VoiceSessionStoreContract.The_agent_end_reason_round_trips() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.VoiceSessionStoreContract.The_two_new_end_reasons_round_trip() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.VoiceSessionStoreContract.Unpriced_live_session_reads_back_with_a_null_cost_NOT_a_zero() -> System.Threading.Tasks.Task!

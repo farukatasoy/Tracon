@@ -1803,7 +1803,8 @@
     "live_seconds": "d:60.000",
     "duration_cost": "d:0.0100000000",
     "character_cost": "d:0.0020000000",
-    "currency": "USD"
+    "currency": "USD",
+    "failed_turns": 1
    }
   ],
   "idempotency_keys": [

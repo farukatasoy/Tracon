@@ -1664,14 +1664,14 @@ internal sealed class SqliteQueries : SqlQueriesBase
             """;
         const string voiceSessionColumns =
             "id, tenant_id, session_id, agent_name, started_at, ended_at, turns, input_seconds, output_chars, end_reason, created_by, "
-            + "provider, model, live_seconds, duration_cost, character_cost, currency";
+            + "provider, model, live_seconds, duration_cost, character_cost, currency, failed_turns";
 
         UpsertVoiceSession = $"""
             INSERT INTO {Schema}voice_sessions
                 ({voiceSessionColumns})
             VALUES
                 (@id, @tenant_id, @session_id, @agent_name, @started_at, @ended_at, @turns, @input_seconds, @output_chars, @end_reason, @created_by,
-                 @provider, @model, @live_seconds, @duration_cost, @character_cost, @currency)
+                 @provider, @model, @live_seconds, @duration_cost, @character_cost, @currency, @failed_turns)
             ON CONFLICT (id) DO UPDATE
                SET ended_at       = excluded.ended_at,
                    turns          = excluded.turns,
@@ -1683,7 +1683,8 @@ internal sealed class SqliteQueries : SqlQueriesBase
                    live_seconds   = excluded.live_seconds,
                    duration_cost  = excluded.duration_cost,
                    character_cost = excluded.character_cost,
-                   currency       = excluded.currency;
+                   currency       = excluded.currency,
+                   failed_turns   = excluded.failed_turns;
             """;
 
         SelectVoiceSessions = $"""

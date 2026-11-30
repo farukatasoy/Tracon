@@ -30628,10 +30628,17 @@ namespace Tracon.Client.Generated
         public System.DateTimeOffset? EndedAt { get; set; } = default!;
 
         /// <summary>
-        /// The number of completed conversation turns.
+        /// The number of conversation turns the user spoke, a failed one included.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("turns")]
         public int Turns { get; set; } = default!;
+
+        /// <summary>
+        /// The number of turns that ended with an `error` frame because a provider, the model or the run failed, the
+        /// <br/>opening of the conversation included.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("failedTurns")]
+        public int FailedTurns { get; set; } = default!;
 
         /// <summary>
         /// The total resolved audio duration (seconds). Stays

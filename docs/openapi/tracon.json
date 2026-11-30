@@ -21113,7 +21113,16 @@
               "integer",
               "string"
             ],
-            "description": "The number of completed conversation turns.",
+            "description": "The number of conversation turns the user spoke, a failed one included.",
+            "format": "int32"
+          },
+          "failedTurns": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The number of turns that ended with an \u0060error\u0060 frame because a provider, the model or the run failed, the\nopening of the conversation included.",
             "format": "int32"
           },
           "inputSeconds": {

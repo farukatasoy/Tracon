@@ -1681,14 +1681,14 @@ internal sealed class PostgresQueries : SqlQueriesBase
             """;
         const string voiceSessionColumns =
             "id, tenant_id, session_id, agent_name, started_at, ended_at, turns, input_seconds, output_chars, end_reason, created_by, "
-            + "provider, model, live_seconds, duration_cost, character_cost, currency";
+            + "provider, model, live_seconds, duration_cost, character_cost, currency, failed_turns";
 
         UpsertVoiceSession = $"""
             INSERT INTO {Schema}.voice_sessions
                 ({voiceSessionColumns})
             VALUES
                 (@id, @tenant_id, @session_id, @agent_name, @started_at, @ended_at, @turns, @input_seconds, @output_chars, @end_reason, @created_by,
-                 @provider, @model, @live_seconds, @duration_cost, @character_cost, @currency)
+                 @provider, @model, @live_seconds, @duration_cost, @character_cost, @currency, @failed_turns)
             ON CONFLICT (id) DO UPDATE
                SET ended_at       = EXCLUDED.ended_at,
                    turns          = EXCLUDED.turns,
@@ -1700,7 +1700,8 @@ internal sealed class PostgresQueries : SqlQueriesBase
                    live_seconds   = EXCLUDED.live_seconds,
                    duration_cost  = EXCLUDED.duration_cost,
                    character_cost = EXCLUDED.character_cost,
-                   currency       = EXCLUDED.currency;
+                   currency       = EXCLUDED.currency,
+                   failed_turns   = EXCLUDED.failed_turns;
             """;
 
         SelectVoiceSessions = $"""

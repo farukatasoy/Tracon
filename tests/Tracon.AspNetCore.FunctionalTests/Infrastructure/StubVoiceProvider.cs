@@ -42,6 +42,12 @@ internal sealed class StubVoiceProvider : ISpeechTranscriber, ISpeechSynthesizer
     /// </remarks>
     public bool HoldSynthesis { get; set; }
 
+    /// <summary>Gets or sets whether transcription fails as a provider that cannot be reached does.</summary>
+    public bool FailTranscription { get; set; }
+
+    /// <summary>Gets or sets whether synthesis fails as a provider that cannot be reached does.</summary>
+    public bool FailSynthesis { get; set; }
+
     /// <inheritdoc />
     public string ProviderName => "test-voice";
 
@@ -58,6 +64,11 @@ internal sealed class StubVoiceProvider : ISpeechTranscriber, ISpeechSynthesizer
     {
         using var copy = new MemoryStream();
         await audio.CopyToAsync(copy, cancellationToken);
+
+        if (FailTranscription)
+        {
+            throw new HttpRequestException("The transcription provider could not be reached.");
+        }
 
         ReceivedMediaType = mediaType;
         ReceivedBytes = (int)copy.Length;
@@ -91,6 +102,11 @@ internal sealed class StubVoiceProvider : ISpeechTranscriber, ISpeechSynthesizer
         if (HoldSynthesis)
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); // delay: simulated
+        }
+
+        if (FailSynthesis)
+        {
+            throw new HttpRequestException("The synthesis provider could not be reached.");
         }
 
         lock (Spoken)

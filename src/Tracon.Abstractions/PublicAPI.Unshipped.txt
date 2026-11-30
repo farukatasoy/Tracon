@@ -4321,6 +4321,8 @@ Tracon.VoiceSessionRecord.TenantId.get -> string!
 Tracon.VoiceSessionRecord.TenantId.init -> void
 Tracon.VoiceSessionRecord.Turns.get -> int
 Tracon.VoiceSessionRecord.Turns.init -> void
+Tracon.VoiceSessionRecord.FailedTurns.get -> int
+Tracon.VoiceSessionRecord.FailedTurns.init -> void
 Tracon.VoiceSessionRecord.VoiceSessionRecord() -> void
 Tracon.WebhookDelivery
 Tracon.WebhookDelivery.<Clone>$() -> Tracon.WebhookDelivery!

@@ -282,6 +282,10 @@ internal sealed class VoiceConversationDriver
         // Set by the end_conversation tool from inside a run, read by the turn task when the answer is spoken.
         private volatile bool _endRequested;
 
+        // The turns (the opening included) that ended with an error frame because a provider, the model or the run failed.
+        // Written by the turn task, read when the record is written; a refusal and a cut-off turn are not failures.
+        private int _failedTurns;
+
         // Why the connection will close; the first decision stands, and it is guarded by the state lock. Decided by the agent,
         // a limit, the host stopping or a failed start; a close the client starts is decided only when nothing else was.
         private VoiceSessionEndReason? _endReason;
@@ -941,6 +945,7 @@ internal sealed class VoiceConversationDriver
                 // HttpRequestException and InvalidOperationException are foreign here (the
                 // former can carry a host:port); only TraconException's own message is ours.
                 failed = true;
+                Interlocked.Increment(ref _failedTurns);
 
                 var correlationId = SafeErrorText.NewCorrelationId();
                 driver._logger.LogError(exception, "The voice turn failed. (ref: {CorrelationId})", correlationId);
@@ -1045,6 +1050,7 @@ internal sealed class VoiceConversationDriver
             catch (Exception exception) when (exception is TraconException or HttpRequestException or InvalidOperationException or OperationCanceledException)
             {
                 failed = true;
+                Interlocked.Increment(ref _failedTurns);
 
                 var correlationId = SafeErrorText.NewCorrelationId();
                 driver._logger.LogError(exception, "The voice opening failed. (ref: {CorrelationId})", correlationId);
@@ -1487,6 +1493,7 @@ internal sealed class VoiceConversationDriver
                     StartedAt = started,
                     EndedAt = driver._timeProvider.GetUtcNow(),
                     Turns = turns,
+                    FailedTurns = Volatile.Read(ref _failedTurns),
                     InputSeconds = _inputSeconds > 0 ? _inputSeconds : null,
                     OutputChars = _outputChars > 0 ? _outputChars : null,
                     EndReason = reason,

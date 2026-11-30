@@ -39,8 +39,33 @@ public sealed record VoiceSessionRecord
     /// <summary>The moment the connection closed; <see langword="null"/> while still open.</summary>
     public DateTimeOffset? EndedAt { get; init; }
 
-    /// <summary>The number of completed conversation turns.</summary>
+    /// <summary>The number of conversation turns the user spoke, a failed one included.</summary>
+    /// <remarks>
+    /// A turn counts once its audio has been taken: it is the user's turn whether it was answered, cut off or failed. A turn the run
+    /// questions refused, and audio in which the transcriber heard nothing, are not counted. The greeting or opening
+    /// prompt a conversation starts with is not a turn of the user's and is not counted either.
+    /// </remarks>
     public int Turns { get; init; }
+
+    /// <summary>
+    /// The number of turns that ended with an <c>error</c> frame because a provider, the model or the run failed, the
+    /// opening of the conversation included.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A failed turn does not end the connection: the client reads <c>error</c>, then <c>done</c>, and the user can speak
+    /// again. <see cref="EndReason"/> therefore says how the connection ended, usually <see cref="VoiceSessionEndReason.Client"/>,
+    /// and this count says whether the conversation met a technical failure on the way. An observer that starts work from
+    /// the closing record (an evaluation, a summary) reads it to tell a conversation the user finished from one a failure
+    /// cut short.
+    /// </para>
+    /// <para>
+    /// A turn the run questions refused, a turn the client cut off (a barge-in or a <c>cancel</c>) and a refused opening
+    /// are not failures and are not counted. Only a conversation Tracon runs itself counts failures; the record of a
+    /// provider-hosted live session always carries <c>0</c>.
+    /// </para>
+    /// </remarks>
+    public int FailedTurns { get; init; }
 
     /// <summary>
     /// The total resolved audio duration (seconds). Stays

@@ -51,6 +51,7 @@ internal sealed class SqlVoiceSessionStore : IVoiceSessionStore
                 Dialect.AddDecimal(command, "duration_cost", record.Cost?.DurationCost);
                 Dialect.AddDecimal(command, "character_cost", record.Cost?.CharacterCost);
                 Dialect.AddText(command, "currency", SqlText.Currency(record.Cost?.Currency));
+                DbHelpers.Add(command, "failed_turns", record.FailedTurns);
             },
             (command, token) => DbHelpers.ExecuteAsync(command, token),
             cancellationToken).ConfigureAwait(false);
@@ -110,6 +111,7 @@ internal sealed class SqlVoiceSessionStore : IVoiceSessionStore
             Provider = DbHelpers.GetNullableString(reader, 11),
             Model = DbHelpers.GetNullableString(reader, 12),
             LiveSeconds = DbHelpers.GetNullableDecimal(reader, 13),
+            FailedTurns = reader.GetInt32(17),
 
             // 🚨 A cost of null is not a cost of zero: an unpriced session must not
             // claim it was free, so the record stays null unless an addend was priced.

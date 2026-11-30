@@ -8819,9 +8819,15 @@ export interface components {
             endedAt?: null | string;
             /**
              * Format: int32
-             * @description The number of completed conversation turns.
+             * @description The number of conversation turns the user spoke, a failed one included.
              */
             turns?: number | string;
+            /**
+             * Format: int32
+             * @description The number of turns that ended with an `error` frame because a provider, the model or the run failed, the
+             *     opening of the conversation included.
+             */
+            failedTurns?: number | string;
             /**
              * Format: double
              * @description The total resolved audio duration (seconds). Stays

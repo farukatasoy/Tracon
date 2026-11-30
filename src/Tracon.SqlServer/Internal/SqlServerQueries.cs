@@ -1976,7 +1976,7 @@ internal sealed class SqlServerQueries : SqlQueriesBase
             """;
         const string voiceSessionColumns =
             "id, tenant_id, session_id, agent_name, started_at, ended_at, turns, input_seconds, output_chars, end_reason, created_by, "
-            + "provider, model, live_seconds, duration_cost, character_cost, currency";
+            + "provider, model, live_seconds, duration_cost, character_cost, currency, failed_turns";
 
         // 🚨 MERGE IS NOT USED: first a locked UPDATE, then INSERT if no row exists.
         UpsertVoiceSession = $"""
@@ -1991,7 +1991,8 @@ internal sealed class SqlServerQueries : SqlQueriesBase
                    live_seconds   = @live_seconds,
                    duration_cost  = @duration_cost,
                    character_cost = @character_cost,
-                   currency       = @currency
+                   currency       = @currency,
+                   failed_turns   = @failed_turns
              WHERE id = @id;
 
             IF @@ROWCOUNT = 0
@@ -1999,7 +2000,7 @@ internal sealed class SqlServerQueries : SqlQueriesBase
                 ({voiceSessionColumns})
             VALUES
                 (@id, @tenant_id, @session_id, @agent_name, @started_at, @ended_at, @turns, @input_seconds, @output_chars, @end_reason, @created_by,
-                 @provider, @model, @live_seconds, @duration_cost, @character_cost, @currency);
+                 @provider, @model, @live_seconds, @duration_cost, @character_cost, @currency, @failed_turns);
             """;
 
         SelectVoiceSessions = $"""

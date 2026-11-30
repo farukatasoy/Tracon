@@ -204,6 +204,32 @@ public abstract class VoiceSessionStoreContract : TenantIsolationContract<IVoice
         loaded.EndReason.ShouldBe(VoiceSessionEndReason.IdleTimeout);
     }
 
+    /// <summary>
+    /// The failed turns tell an observer a conversation a failure cut short from one the user finished; the closing write
+    /// carries the count, and a store that drops it on the update path loses it exactly when it is written.
+    /// </summary>
+    [Fact]
+    public async Task The_failed_turn_count_is_read_back_and_updated_by_the_closing_write()
+    {
+        var record = Record() with { Turns = 0, FailedTurns = 0, EndedAt = null, EndReason = null };
+
+        await Store.SaveAsync(record);
+        (await Store.QueryAsync(Tenant, new VoiceSessionQuery())).ShouldHaveSingleItem().FailedTurns.ShouldBe(0);
+
+        await Store.SaveAsync(record with
+        {
+            Turns = 2,
+            FailedTurns = 3,
+            EndedAt = Started.AddMinutes(1),
+            EndReason = VoiceSessionEndReason.Client,
+        });
+
+        var loaded = (await Store.QueryAsync(Tenant, new VoiceSessionQuery())).ShouldHaveSingleItem();
+
+        loaded.FailedTurns.ShouldBe(3);
+        loaded.Turns.ShouldBe(2);
+    }
+
     [Fact]
     public async Task Another_tenants_record_is_not_visible()
     {

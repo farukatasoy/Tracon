@@ -192,6 +192,14 @@ public sealed class VoiceRunGateTests
 
         (await client.WaitForAsync("done")).Json!.Value.GetProperty("turn").GetInt32().ShouldBe(2);
         model.Requests.Count.ShouldBe(2);
+
+        // A refusal is the host's answer, not a technical failure: the record does not count it as one.
+        await client.SendControlAsync(new { type = "stop" });
+
+        var record = await WaitForRecordAsync(host);
+
+        record.Turns.ShouldBe(2);
+        record.FailedTurns.ShouldBe(0, "a refused turn is not a failed one");
     }
 
     [Fact]
