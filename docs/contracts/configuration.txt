@@ -165,6 +165,7 @@ Tracon:Providers:AzureOpenAI:Models:*:SupportsSampling
 Tracon:Providers:AzureOpenAI:Models:*:SupportsStreaming
 Tracon:Providers:AzureOpenAI:Models:*:SupportsStructuredOutput
 Tracon:Providers:AzureOpenAI:Models:*:SupportsTools
+Tracon:Providers:AzureOpenAI:StrictJsonSchema
 Tracon:Providers:AzureOpenAI:Timeout
 Tracon:Providers:Google:ApiKey
 Tracon:Providers:Google:ApiKeyConfigurationName
@@ -217,6 +218,7 @@ Tracon:Providers:OpenAI:Models:*:SupportsStreaming
 Tracon:Providers:OpenAI:Models:*:SupportsStructuredOutput
 Tracon:Providers:OpenAI:Models:*:SupportsTools
 Tracon:Providers:OpenAI:Organization
+Tracon:Providers:OpenAI:StrictJsonSchema
 Tracon:Providers:OpenAI:Timeout
 Tracon:Quotas:AllowOnStoreFailure
 Tracon:Quotas:Enabled
