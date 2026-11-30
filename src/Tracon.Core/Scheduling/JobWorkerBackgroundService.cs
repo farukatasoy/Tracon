@@ -769,6 +769,7 @@ internal sealed class JobWorkerBackgroundService(
 
         // The handler is what moves a queued run's row on and closes it when it fails; this job never reached it.
         await CloseQueuedRunAsync(job, code, correlationId).ConfigureAwait(false);
+        await CloseOpenEvalRunAsync(job, EvalRunStatus.Failed).ConfigureAwait(false);
         await PublishJobOutcomeAsync(job, JobStatus.Failed, errorMessage, stoppingToken).ConfigureAwait(false);
     }
 
@@ -805,6 +806,61 @@ internal sealed class JobWorkerBackgroundService(
             if (logger is not null && logger.IsEnabled(LogLevel.Warning))
             {
                 logger.LogWarning(exception, "Job {JobId} failed without running; its queued run row could not be looked up. (ref: {CorrelationId})", job.Id, correlationId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Closes the eval run of an eval job the worker ended for good while the run was still open, so a client that polls it
+    /// does not wait for ever.
+    /// </summary>
+    /// <param name="job">The job just ended.</param>
+    /// <param name="status">The status the run closes with: failed, or cancelled.</param>
+    /// <remarks>
+    /// An attempt the worker retries leaves its eval run open, because the next attempt may still complete it. The handler
+    /// closes the run on its last attempt, but not every last attempt reaches the handler: the worker fails a job whose
+    /// attempts ran out without calling it, and a time limit or a stop ends the handler before its own close. A run that is
+    /// already closed (the handler's own close, a completed retry) is left as it is. A failure here is logged and changes
+    /// nothing about the job.
+    /// </remarks>
+    private async Task CloseOpenEvalRunAsync(JobRecord job, EvalRunStatus status)
+    {
+        if (!string.Equals(job.HandlerKey, JobHandlerKeys.Eval, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            var scope = scopeFactory.CreateAsyncScope();
+
+            await using (scope.ConfigureAwait(false))
+            {
+                if (scope.ServiceProvider.GetService<IEvalStore>() is not { } evalStore
+                    || await evalStore.GetRunByJobIdAsync(job.TenantId, job.Id, CancellationToken.None).ConfigureAwait(false)
+                        is not { Status: EvalRunStatus.Pending or EvalRunStatus.Running } open)
+                {
+                    return;
+                }
+
+                await evalStore.CompleteRunAsync(
+                    new EvalRunCompletion
+                    {
+                        EvalRunId = open.Id,
+                        Status = status,
+                        CompletedAt = _clock.GetUtcNow(),
+                        Total = open.Total,
+                        Passed = 0,
+                        Failed = status == EvalRunStatus.Failed ? open.Total : 0,
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(exception, "Job {JobId} ended; its open eval run could not be closed.", job.Id);
             }
         }
     }
@@ -1251,6 +1307,14 @@ internal sealed class JobWorkerBackgroundService(
             });
 
         RecordJobMetric(job, finalStatus, startedAt);
+
+        if (finalStatus is JobStatus.Failed or JobStatus.Cancelled)
+        {
+            await CloseOpenEvalRunAsync(
+                job,
+                finalStatus == JobStatus.Cancelled ? EvalRunStatus.Cancelled : EvalRunStatus.Failed).ConfigureAwait(false);
+        }
+
         await PublishJobOutcomeAsync(job, finalStatus, completion.ErrorMessage, stoppingToken, stoppedNow).ConfigureAwait(false);
     }
 
@@ -1526,6 +1590,7 @@ internal sealed class JobWorkerBackgroundService(
 
                 JobSpan.End(span, timedOut ? JobSpan.TimeLimit : JobSpan.Failed, exception, errorCode);
                 RecordJobMetric(job, JobStatus.Failed, startedAt);
+                await CloseOpenEvalRunAsync(job, EvalRunStatus.Failed).ConfigureAwait(false);
                 await PublishJobOutcomeAsync(job, JobStatus.Failed, safeMessage, stoppingToken).ConfigureAwait(false);
             }
             else if (failed == FinalizationResult.Refused)

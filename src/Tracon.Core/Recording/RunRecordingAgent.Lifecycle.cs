@@ -99,17 +99,18 @@ public sealed partial class RunRecordingAgent
     /// with the same limits: tokens and cost, never runs, because a child adds no run to the counter.
     /// </para>
     /// <para>
-    /// A run whose options carry the tree's budget was started by the agent call path, which has already asked; it is not
-    /// asked twice. A parent of another tenant is never joined, so it is never asked either. Only a read: nothing here
-    /// writes an <c>AsyncLocal</c>.
+    /// The agent call path asks before it reserves the run and marks the options it builds, so that run is not asked twice;
+    /// a caller that passes the tree's budget itself (as a loop evaluator does) is still asked. A parent of another tenant
+    /// is never joined, so it is never asked either. Only a read: nothing here writes an <c>AsyncLocal</c>.
     /// </para>
     /// </remarks>
     private async ValueTask CheckJoinedTreeQuotaAsync(AgentRunOptions? options, CancellationToken cancellationToken)
     {
-        if (options is not TraconRunOptions { ParentRunId: { } parent, Budget: null }
-            || TraconRunContext.Current is not { Budget: { IsExhausted: false } budget } enclosing
+        if (options is not TraconRunOptions { ParentRunId: { } parent, TreeStartAdmitted: false } runOptions
+            || TraconRunContext.Current is not { } enclosing
             || enclosing.RunId != parent
-            || !string.Equals(enclosing.TenantId, _services.TenantContext.TenantId, StringComparison.Ordinal))
+            || !string.Equals(enclosing.TenantId, _services.TenantContext.TenantId, StringComparison.Ordinal)
+            || (runOptions.Budget ?? enclosing.Budget) is not { IsExhausted: false } budget)
         {
             return;
         }

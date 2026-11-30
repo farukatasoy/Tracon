@@ -32,7 +32,7 @@ public sealed class TraconTestHostStopTests
                 _ => async (messages, _, cancellationToken) =>
                 {
                     started.TrySetResult();
-                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); // delay: waits for the stop
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); // delay: simulated
 
                     return messages;
                 });

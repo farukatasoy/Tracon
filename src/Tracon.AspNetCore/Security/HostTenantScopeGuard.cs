@@ -52,8 +52,10 @@ internal static class HostTenantScopeGuard
 
             return true;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
+            // No token governs a synchronous Begin, so no exception here is a cancellation of ours: every one is the
+            // application's failure to open its scope.
             logger?.LogError(exception, "The host tenant scope could not be opened for a cross-tenant request.");
 
             return false;
@@ -69,8 +71,9 @@ internal static class HostTenantScopeGuard
         {
             scope?.Dispose();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
+            // No token governs a synchronous Dispose: every exception is the application's failure to close its scope.
             logger?.LogError(exception, "The host tenant scope could not be closed after a cross-tenant request.");
         }
     }

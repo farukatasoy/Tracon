@@ -93,6 +93,7 @@ public sealed class TraconRunOptions : AgentRunOptions
         Culture = other.Culture;
         ChatOptions = other.ChatOptions;
         SuspendsWorkflowOnApproval = other.SuspendsWorkflowOnApproval;
+        TreeStartAdmitted = other.TreeStartAdmitted;
         SessionHasNoRecord = other.SessionHasNoRecord;
         RecordSession = other.RecordSession;
         AcceptsToolInput = other.AcceptsToolInput;
@@ -373,6 +374,13 @@ public sealed class TraconRunOptions : AgentRunOptions
     /// </para>
     /// </remarks>
     internal bool SuspendsWorkflowOnApproval { get; init; }
+
+    /// <summary>
+    /// Gets whether the run's start was already asked of the tree's quota by the caller that built these options (the
+    /// agent call path), so the run does not ask a second time.
+    /// </summary>
+    /// <remarks>Internal: a caller outside Tracon cannot claim it asked.</remarks>
+    internal bool TreeStartAdmitted { get; init; }
 
     /// <summary>
     /// Gets whether <see cref="SessionId"/> names a session that has no <c>sessions</c> record, so no

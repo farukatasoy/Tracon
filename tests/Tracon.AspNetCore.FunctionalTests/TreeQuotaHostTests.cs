@@ -165,17 +165,20 @@ public sealed class TreeQuotaHostTests
     /// tenant whose token quota was spent kept calling the model from a function node. It is asked now, with the limits an
     /// agent step has: tokens and cost.
     /// </summary>
-    [Fact]
-    public async Task An_agent_run_a_nodes_code_starts_below_the_workflow_is_refused_once_the_token_quota_is_spent()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_agent_run_a_nodes_code_starts_below_the_workflow_is_refused_once_the_token_quota_is_spent(bool passesTheBudget)
     {
+        // Passing the tree's budget is what the documentation tells a caller to do (a loop evaluator does): it is asked too.
         var calls = new Calls();
 
         await using var host = await StartAsync(
             builder => builder
                 .AddModelProvider(PricedProvider())
                 .AddAgent(Writer("first-writer"))
-                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-first", AsksWriter(calls))
-                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-second", AsksWriter(calls)));
+                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-first", AsksWriter(calls, passesTheBudget))
+                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-second", AsksWriter(calls, passesTheBudget)));
 
         await SaveTokenRuleAsync(host, DefaultTenant(host), maxTokens: 1);
         await SaveAsync(host, Workflow, Function("ask-first"), Function("ask-second"));
@@ -228,7 +231,7 @@ public sealed class TreeQuotaHostTests
         });
 
     /// <summary>A node whose code runs the catalog's writer below the workflow, as a code-defined executor does.</summary>
-    private static Func<IServiceProvider, Func<List<ChatMessage>, Microsoft.Agents.AI.Workflows.IWorkflowContext, CancellationToken, ValueTask<List<ChatMessage>>>> AsksWriter(Calls calls)
+    private static Func<IServiceProvider, Func<List<ChatMessage>, Microsoft.Agents.AI.Workflows.IWorkflowContext, CancellationToken, ValueTask<List<ChatMessage>>>> AsksWriter(Calls calls, bool passesTheBudget = false)
         => provider => async (messages, _, token) =>
         {
             var agent = (await provider.GetRequiredService<IAgentCatalog>().ResolveAsync("first-writer", cancellationToken: token))
@@ -236,7 +239,11 @@ public sealed class TreeQuotaHostTests
 
             await agent.RunAsync(
                 "Write.",
-                options: new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId },
+                options: new TraconRunOptions
+                {
+                    ParentRunId = TraconRunContext.CurrentRunId,
+                    Budget = passesTheBudget ? TraconRunContext.Current?.Budget : null,
+                },
                 cancellationToken: token);
 
             calls.Hit();

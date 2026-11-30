@@ -679,6 +679,9 @@ public sealed class ChildAgentInvoker : AIAgent
             // AwaitingApproval. The sub-agent a step's agent calls builds its OWN options and never gets
             // this: below the step the approval is still refused.
             SuspendsWorkflowOnApproval = _hostsApproval,
+
+            // The quota was asked before this run was reserved (RefuseAsync); the run does not ask again.
+            TreeStartAdmitted = true,
         };
     }
 
