@@ -180,8 +180,12 @@ internal static class QueuedRunPlaceholder
     /// Reads back the job an enqueue that threw was writing: a job with its id that is there now
     /// was written by another caller, or by this one before a failure that came after the write.
     /// </summary>
+    /// <param name="jobStore">The queue the enqueue threw from.</param>
+    /// <param name="job">The job the enqueue was writing.</param>
+    /// <param name="logger">Logs a job that is there and a read that fails.</param>
     /// <returns>The stored job; <see langword="null"/> when there is none or it cannot be read.</returns>
-    private static async ValueTask<JobRecord?> FindWrittenAsync(IJobStore jobStore, JobRecord job, ILogger logger)
+    /// <remarks>Every path that opens a row before its job reads the job back through this, so the rule is one rule.</remarks>
+    internal static async ValueTask<JobRecord?> FindWrittenAsync(IJobStore jobStore, JobRecord job, ILogger logger)
     {
         try
         {
@@ -190,7 +194,7 @@ internal static class QueuedRunPlaceholder
             if (written is not null && logger.IsEnabled(LogLevel.Information))
             {
                 logger.LogInformation(
-                    "Queued run {RunId} already has its job; another call wrote it, so this enqueue is not repeated.",
+                    "Job {JobId} is already stored; another call wrote it, so this enqueue is not repeated.",
                     job.Id);
             }
 
@@ -198,7 +202,7 @@ internal static class QueuedRunPlaceholder
         }
         catch (Exception readException)
         {
-            logger.LogWarning(readException, "Queued run {RunId}: the job could not be read back after the enqueue failed.", job.Id);
+            logger.LogWarning(readException, "Job {JobId} could not be read back after the enqueue failed.", job.Id);
 
             return null;
         }

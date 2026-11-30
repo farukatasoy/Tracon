@@ -755,6 +755,7 @@ internal sealed class JobWorkerBackgroundService(
             {
                 JobSpan.End(span, JobSpan.Cancelled);
                 RecordJobMetric(job, JobStatus.Cancelled, startedAt, handlerKeyTag);
+                await CloseOpenEvalRunAsync(job, EvalRunStatus.Cancelled).ConfigureAwait(false);
             }
             else
             {
@@ -819,9 +820,10 @@ internal sealed class JobWorkerBackgroundService(
     /// <remarks>
     /// An attempt the worker retries leaves its eval run open, because the next attempt may still complete it. The handler
     /// closes the run on its last attempt, but not every last attempt reaches the handler: the worker fails a job whose
-    /// attempts ran out without calling it, and a time limit or a stop ends the handler before its own close. A run that is
-    /// already closed (the handler's own close, a completed retry) is left as it is. A failure here is logged and changes
-    /// nothing about the job.
+    /// attempts ran out without calling it, and a time limit or a stop ends the handler before its own close. A job cancelled
+    /// while it was leased or running is closed here as cancelled on every path that sees the cancel: the handler saw it
+    /// only as its token falling and wrote nothing. A run that is already closed (the handler's own close, a completed
+    /// retry) is left as it is. A failure here is logged and changes nothing about the job.
     /// </remarks>
     private async Task CloseOpenEvalRunAsync(JobRecord job, EvalRunStatus status)
     {
@@ -891,6 +893,7 @@ internal sealed class JobWorkerBackgroundService(
             {
                 JobSpan.End(span, JobSpan.Cancelled);
                 RecordJobMetric(job, JobStatus.Cancelled, startedAt);
+                await CloseOpenEvalRunAsync(job, EvalRunStatus.Cancelled).ConfigureAwait(false);
             }
             else
             {
@@ -1037,6 +1040,7 @@ internal sealed class JobWorkerBackgroundService(
             // job as it is, and a job that is gone has nothing to write.
             JobSpan.End(span, JobSpan.Cancelled);
             RecordJobMetric(job, JobStatus.Cancelled, startedAt);
+            await CloseOpenEvalRunAsync(job, EvalRunStatus.Cancelled).ConfigureAwait(false);
         }
         else
         {
@@ -1542,6 +1546,7 @@ internal sealed class JobWorkerBackgroundService(
         {
             JobSpan.End(span, JobSpan.Cancelled);
             RecordJobMetric(job, JobStatus.Cancelled, startedAt);
+            await CloseOpenEvalRunAsync(job, EvalRunStatus.Cancelled).ConfigureAwait(false);
 
             return;
         }
@@ -1600,6 +1605,7 @@ internal sealed class JobWorkerBackgroundService(
                     // Cancelled between the read above and this write.
                     JobSpan.End(span, JobSpan.Cancelled);
                     RecordJobMetric(job, JobStatus.Cancelled, startedAt);
+                    await CloseOpenEvalRunAsync(job, EvalRunStatus.Cancelled).ConfigureAwait(false);
                 }
                 else
                 {
@@ -1655,6 +1661,7 @@ internal sealed class JobWorkerBackgroundService(
                 // Cancelled between the read above and this write.
                 JobSpan.End(span, JobSpan.Cancelled);
                 RecordJobMetric(job, JobStatus.Cancelled, startedAt);
+                await CloseOpenEvalRunAsync(job, EvalRunStatus.Cancelled).ConfigureAwait(false);
             }
             else
             {

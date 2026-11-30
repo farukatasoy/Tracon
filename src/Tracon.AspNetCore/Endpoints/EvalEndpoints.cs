@@ -152,7 +152,10 @@ internal static class EvalEndpoints
             .Accepts<EvalRunTriggerRequest>(true, "application/json")
             .WithDescription(
                 "Each case runs in a new session on the agent being evaluated and produces " +
-                "its own 'runs' row. The run is queued as a job; results are processed in the background.");
+                "its own 'runs' row. The run is queued as a job; results are processed in the background. " +
+                "The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and " +
+                "every way the job ends closes it. If the job cannot be queued, the call fails and the " +
+                "eval run is closed as Failed.");
 
         builder.MapGet("/api/evals/{name}/runs", ListRunsAsync)
             .RequireRole(roles.Reader)
@@ -605,6 +608,7 @@ internal static class EvalEndpoints
         [FromServices] IAgentCatalog catalog,
         [FromServices] IAgentDefinitionStore definitions,
         [FromServices] TimeProvider? timeProvider,
+        [FromServices] ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
         var (request, bindError) = await RequestBodyBinding
@@ -667,12 +671,33 @@ internal static class EvalEndpoints
         }
 
         var items = cases.Select(static evalCase => evalCase.Id.ToString()).ToArray();
-        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+        var clock = timeProvider ?? TimeProvider.System;
+        var now = clock.GetUtcNow();
+        var jobId = TraconId.NewId();
 
-        var job = await jobStore.EnqueueAsync(
-            new JobRecord
+        // 🚨 The row is written BEFORE its job. A worker can lease the job the moment it is queued; written after it, the
+        // row was missing for a job the worker failed before its handler (nothing to close, so it stayed Pending for ever)
+        // and for a handler that read it. A row write that fails now leaves no job behind.
+        var run = await evalStore.CreateRunAsync(
+            new EvalRun
             {
                 Id = TraconId.NewId(),
+                TenantId = tenants.TenantId,
+                SuiteId = suite.Id,
+                JobId = jobId,
+                Status = EvalRunStatus.Pending,
+                Total = items.Length,
+                StartedAt = now,
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        // A queue that refuses the job closes the row above as failed.
+        _ = await EvalRunPlaceholder.EnqueueAsync(
+            jobStore,
+            evalStore,
+            new JobRecord
+            {
+                Id = jobId,
                 TenantId = tenants.TenantId,
                 HandlerKey = JobHandlerKeys.Eval,
                 TargetName = suite.AgentName,
@@ -682,19 +707,9 @@ internal static class EvalEndpoints
                 CreatedAt = now,
             },
             items,
-            cancellationToken).ConfigureAwait(false);
-
-        var run = await evalStore.CreateRunAsync(
-            new EvalRun
-            {
-                Id = TraconId.NewId(),
-                TenantId = tenants.TenantId,
-                SuiteId = suite.Id,
-                JobId = job.Id,
-                Status = EvalRunStatus.Pending,
-                Total = items.Length,
-                StartedAt = now,
-            },
+            run,
+            clock,
+            loggerFactory.CreateLogger("Tracon.EvalEndpoints"),
             cancellationToken).ConfigureAwait(false);
 
         return TypedResults.Ok(run);

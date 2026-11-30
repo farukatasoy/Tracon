@@ -101,13 +101,18 @@ curl -X POST http://localhost:5081/tracon/api/evals/support/run
 curl http://localhost:5081/tracon/api/evals/support/runs
 ```
 
+The eval run is stored before its job is queued, so `GET /api/evals/runs/{id}` finds it at once
+and every worker that picks up the job finds its run. If the job cannot be queued, the call fails
+and the run is closed `Failed` with no case passed.
+
 An eval run's `Failed` is final. An attempt of the job that fails and will be retried (a store
 that dropped the connection, a judge that could not be reached) leaves the run `Running`, with the
 cases already reported; the next attempt runs only the cases left and closes it. The run is closed
 `Failed` only by the attempt the job ends on, and the job queue closes a run that is still open when
 it ends the job without the handler's own close (its attempts ran out before the handler was called,
-or a time limit cut the handler off). A client that polls `GET /api/evals/runs/{id}` can stop at
-`Completed`, `Failed` or `Cancelled`.
+the host could not open the job's tenant, or a time limit cut the handler off). A job cancelled
+while a worker runs it closes its run `Cancelled`. A client that polls `GET /api/evals/runs/{id}`
+can stop at `Completed`, `Failed` or `Cancelled`.
 
 The run's `inputTokens` and `outputTokens` add up what its cases' runs spent. A job that is
 picked up again after a worker stopped does not run the cases that were done, so it reads
