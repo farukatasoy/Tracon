@@ -121,6 +121,12 @@ internal sealed class LiveVoiceSessionLauncher
     /// <summary>Gets whether a live voice provider is registered.</summary>
     public bool IsReady => _provider is not null;
 
+    /// <summary>
+    /// Gets the application's own tenant scope, opened around each delegated run of a session; <see langword="null"/>
+    /// when none is registered.
+    /// </summary>
+    public IHostTenantScope? HostScopes { get; init; }
+
     /// <summary>Gets the session registry.</summary>
     public LiveVoiceSessionRegistry Registry { get; }
 
@@ -211,7 +217,10 @@ internal sealed class LiveVoiceSessionLauncher
             _pricing,
             _guard,
             _loggerFactory.CreateLogger<LiveVoiceSessionHost>(),
-            _timeProvider);
+            _timeProvider)
+        {
+            HostScopes = HostScopes,
+        };
 
         // 🚨 The slot is reserved BEFORE the provider call, and reserving it IS the
         // limit check — one compare-and-swap, not a read followed by an add. See the

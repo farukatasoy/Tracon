@@ -6,8 +6,9 @@ using Microsoft.Extensions.Logging;
 namespace Tracon;
 
 /// <summary>
-/// Opens and closes the application's own tenant scope (<see cref="IHostTenantScope"/>) around a request that targets
-/// another tenant, so that the application's code failing in either step is logged and never reaches the client.
+/// Opens and closes the application's own tenant scope (<see cref="IHostTenantScope"/>) around work Tracon does for a
+/// tenant outside the application's own request flow (a request that targets another tenant, a streamed A2A turn, an MCP
+/// tool call), so that the application's code failing in either step is logged and never reaches the client.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,8 +23,11 @@ namespace Tracon;
 /// </remarks>
 internal static class HostTenantScopeGuard
 {
-    /// <summary>The log category of the bridge's failures.</summary>
-    public const string LogCategory = "Tracon.CrossTenantAccess";
+    /// <summary>The log category of the bridge's failures; the message names the path.</summary>
+    public const string LogCategory = "Tracon.HostTenantScope";
+
+    /// <summary>The path name of a request that targets another tenant.</summary>
+    public const string CrossTenantRequest = "a cross-tenant request";
 
     /// <summary>Gets the logger of the bridge.</summary>
     /// <param name="services">The request's services.</param>
@@ -35,9 +39,10 @@ internal static class HostTenantScopeGuard
     /// <param name="hostScopes">The application's scope source; <see langword="null"/> opens nothing and succeeds.</param>
     /// <param name="tenantId">The canonical target tenant.</param>
     /// <param name="logger">The logger the failure is written to.</param>
+    /// <param name="path">What the scope is opened for, as the log names it (<see cref="CrossTenantRequest"/>).</param>
     /// <param name="scope">The scope to close, or <see langword="null"/>.</param>
     /// <returns><see langword="false"/> when the application's code threw; the failure is logged.</returns>
-    public static bool TryBegin(IHostTenantScope? hostScopes, string tenantId, ILogger? logger, out IDisposable? scope)
+    public static bool TryBegin(IHostTenantScope? hostScopes, string tenantId, ILogger? logger, string path, out IDisposable? scope)
     {
         scope = null;
 
@@ -56,7 +61,7 @@ internal static class HostTenantScopeGuard
         {
             // No token governs a synchronous Begin, so no exception here is a cancellation of ours: every one is the
             // application's failure to open its scope.
-            logger?.LogError(exception, "The host tenant scope could not be opened for a cross-tenant request.");
+            logger?.LogError(exception, "The host tenant scope could not be opened for {Path}.", path);
 
             return false;
         }
@@ -65,7 +70,8 @@ internal static class HostTenantScopeGuard
     /// <summary>Closes a scope the application opened; a failure is logged and not thrown.</summary>
     /// <param name="scope">The scope, or <see langword="null"/>.</param>
     /// <param name="logger">The logger the failure is written to.</param>
-    public static void Dispose(IDisposable? scope, ILogger? logger)
+    /// <param name="path">What the scope was opened for, as the log names it.</param>
+    public static void Dispose(IDisposable? scope, ILogger? logger, string path)
     {
         try
         {
@@ -74,7 +80,7 @@ internal static class HostTenantScopeGuard
         catch (Exception exception)
         {
             // No token governs a synchronous Dispose: every exception is the application's failure to close its scope.
-            logger?.LogError(exception, "The host tenant scope could not be closed after a cross-tenant request.");
+            logger?.LogError(exception, "The host tenant scope could not be closed after {Path}.", path);
         }
     }
 

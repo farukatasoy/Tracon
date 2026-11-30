@@ -3,8 +3,9 @@ namespace Tracon.Testing.Contracts.Tenancy;
 /// <summary>Behavior tests for an <see cref="IHostTenantScope"/> implementation.</summary>
 /// <remarks>
 /// <para>
-/// The worker calls <see cref="IHostTenantScope.Begin"/> from its own method body for every job and disposes the
-/// result when the job ends, so an implementation has to do three things that look alike and are not: make its tenant
+/// Tracon calls <see cref="IHostTenantScope.Begin"/> from its own method body for every job, for a request that targets
+/// another tenant, and for work that outlives its request (a streamed A2A turn, an MCP tool call, a live voice
+/// delegation), and disposes the result when that work ends, so an implementation has to do three things that look alike and are not: make its tenant
 /// the current one for the work that follows, put the previous one back when it is disposed, and keep two jobs of two
 /// tenants that run at the same moment apart. This suite checks them against the host's own reading of its current
 /// tenant.
@@ -61,6 +62,27 @@ public abstract class HostTenantScopeContract
 
             ReadHostTenant().ShouldBe(TenantKey("contract-tenant-a"));
         }
+    }
+
+    [Fact]
+    public void A_scope_opened_again_for_the_tenant_already_current_keeps_it_current_and_restores_it()
+    {
+        // Tracon opens the scope again for the same tenant on paths where the request middleware of the application has
+        // already opened it (a synchronous MCP tool call, an A2A turn): the inner scope must not end the outer one.
+        var scope = CreateScope();
+        var before = ReadHostTenant();
+
+        using (scope.Begin("contract-tenant-a"))
+        {
+            using (scope.Begin("contract-tenant-a"))
+            {
+                ReadHostTenant().ShouldBe(TenantKey("contract-tenant-a"));
+            }
+
+            ReadHostTenant().ShouldBe(TenantKey("contract-tenant-a"));
+        }
+
+        ReadHostTenant().ShouldBe(before);
     }
 
     [Fact]

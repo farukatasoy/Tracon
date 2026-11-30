@@ -28,6 +28,9 @@ namespace Tracon;
 /// </remarks>
 internal static class CatalogToolCallHandler
 {
+    /// <summary>What the host scope is opened for, as its log names it.</summary>
+    private const string McpToolCallPath = "an MCP tool call";
+
     /// <summary>Handles a <c>tools/call</c> request.</summary>
     /// <param name="request">Request context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -53,6 +56,43 @@ internal static class CatalogToolCallHandler
             ? AmbientTenantScope.Begin(provisioning.TenantId)
             : null;
 
+        // 🚨 The application's own tenant scope is opened right after Tracon's, in this body, for the same reason: a
+        // task-mode call outlives its request, and an application that keeps the request's tenant on the request has no
+        // tenant there for the agent's tools. Opened on every call (a synchronous one nests inside the scope the
+        // application's own middleware opened for the same tenant), so one rule holds wherever Tracon opens its ambient
+        // tenant. A tenant outside the alphabet is not passed on: it is the tenant context's defect to report, as on A2A.
+        ILogger? hostScopeLogger = null;
+        IDisposable? hostScope = null;
+
+        if (McpTaskRunAmbient.Current is { } hostProvisioning
+            && AmbientTenantScope.TryNormalize(hostProvisioning.TenantId, out var hostTenant)
+            && services.GetService<IHostTenantScope>() is { } hostScopes)
+        {
+            hostScopeLogger = HostTenantScopeGuard.Logger(services);
+
+            if (!HostTenantScopeGuard.TryBegin(hostScopes, hostTenant, hostScopeLogger, McpToolCallPath, out hostScope))
+            {
+                // Nothing has run: the agent is not resolved and the model is not called. The exception is logged.
+                return Error("The application's tenant scope could not be opened for this call.");
+            }
+        }
+
+        try
+        {
+            return await HandleInScopeAsync(request, services, options, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            HostTenantScopeGuard.Dispose(hostScope, hostScopeLogger, McpToolCallPath);
+        }
+    }
+
+    private static async ValueTask<CallToolResult> HandleInScopeAsync(
+        RequestContext<CallToolRequestParams> request,
+        IServiceProvider services,
+        TraconMcpServerOptions options,
+        CancellationToken cancellationToken)
+    {
         // 🚨 A tools/call starts a run in this process; it is refused while the
         // process drains, before anything else. The refusal is the same
         // legible error result every other refusal here is.

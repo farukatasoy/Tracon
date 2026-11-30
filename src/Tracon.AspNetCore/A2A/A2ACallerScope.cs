@@ -23,6 +23,9 @@ namespace Tracon;
 /// </remarks>
 internal static class A2ACallerScope
 {
+    /// <summary>What the host scope is opened for, as its log names it.</summary>
+    private const string A2ATurnPath = "an A2A turn";
+
     private static readonly AsyncLocal<string?> IsolationKey = new();
 
     /// <summary>Gets the isolation key of the caller whose request started the turn that is running, or <see langword="null"/> outside one.</summary>
@@ -58,7 +61,7 @@ internal static class A2ACallerScope
             ? provider.ResolveFor(httpContext)
             : null;
 
-        return new BoundResult(answer, tenantId, bindAttribution, userId, labels, isolationKey);
+        return new BoundResult(answer, tenantId, bindAttribution, userId, labels, isolationKey, services.GetService<IHostTenantScope>());
     }
 
     private static Restore Begin(string? isolationKey)
@@ -75,7 +78,8 @@ internal static class A2ACallerScope
         bool bindAttribution,
         string? userId,
         IReadOnlyDictionary<string, string>? labels,
-        string? isolationKey) : IResult
+        string? isolationKey,
+        IHostTenantScope? hostScopes) : IResult
     {
         public async Task ExecuteAsync(HttpContext httpContext)
         {
@@ -83,10 +87,35 @@ internal static class A2ACallerScope
             // starts a streamed turn when this answer is first read, so its task is created under these values; an async
             // helper that opened them would have restored them before then.
             using var tenant = tenantId is null ? null : AmbientTenantScope.Begin(tenantId);
-            using var attribution = bindAttribution ? AmbientRunAttributionScope.Begin(userId, labels) : null;
-            using var caller = Begin(isolationKey);
 
-            await answer.ExecuteAsync(httpContext).ConfigureAwait(false);
+            // The application's own tenant scope is opened right after Tracon's, for the same reason: the turn's tools run
+            // after the request is over, and an application that keeps the request's tenant on the request has none there.
+            // Nothing is written yet, so a scope that cannot be opened answers 500 and no turn starts.
+            var logger = hostScopes is null ? null : HostTenantScopeGuard.Logger(httpContext.RequestServices);
+            IDisposable? hostScope = null;
+
+            if (tenantId is not null && !HostTenantScopeGuard.TryBegin(hostScopes, tenantId, logger, A2ATurnPath, out hostScope))
+            {
+                await TypedResults.Problem(
+                        title: "Tenant scope failed",
+                        detail: "The application's tenant scope could not be opened for this call.",
+                        statusCode: StatusCodes.Status500InternalServerError)
+                    .ExecuteAsync(httpContext).ConfigureAwait(false);
+
+                return;
+            }
+
+            try
+            {
+                using var attribution = bindAttribution ? AmbientRunAttributionScope.Begin(userId, labels) : null;
+                using var caller = Begin(isolationKey);
+
+                await answer.ExecuteAsync(httpContext).ConfigureAwait(false);
+            }
+            finally
+            {
+                HostTenantScopeGuard.Dispose(hostScope, logger, A2ATurnPath);
+            }
         }
     }
 

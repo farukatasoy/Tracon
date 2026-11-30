@@ -39,7 +39,7 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// all four.
 /// </para>
 /// </remarks>
-public sealed class A2AConversationTests
+public sealed partial class A2AConversationTests
 {
     private const string Agent = "kod-agent";
     private const string OtherAgent = "other-agent";

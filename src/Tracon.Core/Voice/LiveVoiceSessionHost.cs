@@ -116,6 +116,12 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
     /// <summary>Gets Tracon's identifier for this session.</summary>
     public Guid Id { get; }
 
+    /// <summary>
+    /// Gets the application's own tenant scope, opened around each delegated run; <see langword="null"/> when none is
+    /// registered.
+    /// </summary>
+    public IHostTenantScope? HostScopes { get; init; }
+
     /// <summary>Gets the tenant that owns the session.</summary>
     public string TenantId => _request.TenantId;
 
@@ -524,8 +530,16 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
             _request.SessionId,
             _logger);
 
+        // 🚨 The application's own tenant scope is opened HERE, in the body that awaits the delegated run, for each
+        // delegation. The pump outlives the request that created the session, so an application that keeps the request's
+        // tenant on the request has none there for the agent's tools. A scope that cannot be opened fails this delegation
+        // only (logged below): no run starts outside the application's tenant, and the session goes on.
+        IDisposable? hostScope = null;
+
         try
         {
+            hostScope = HostScopes?.Begin(AmbientTenantScope.Normalize(_request.TenantId));
+
             var runId = await runner.RunAsync(delegationId, offsetMilliseconds, cancellation.Token).ConfigureAwait(false);
 
             if (runId is not null)
@@ -555,6 +569,19 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
         }
         finally
         {
+            try
+            {
+                hostScope?.Dispose();
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(
+                    exception,
+                    "The host tenant scope could not be closed after delegation {DelegationId} of live voice session {SessionId}.",
+                    delegationId,
+                    _request.SessionId);
+            }
+
             if (_delegations.TryRemove(delegationId, out var removed))
             {
                 removed.Dispose();

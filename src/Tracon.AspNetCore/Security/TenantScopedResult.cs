@@ -56,7 +56,7 @@ internal sealed class TenantScopedResult : IResult
 
             // Nothing is written yet: a scope that cannot be opened answers the same 500 the filter answers, and the
             // inner result (a streamed run included) never runs outside the application's tenant.
-            if (!HostTenantScopeGuard.TryBegin(_hostScopes, TenantId, logger, out var hostScope))
+            if (!HostTenantScopeGuard.TryBegin(_hostScopes, TenantId, logger, HostTenantScopeGuard.CrossTenantRequest, out var hostScope))
             {
                 await HostTenantScopeGuard.Failed().ExecuteAsync(httpContext).ConfigureAwait(false);
 
@@ -69,7 +69,7 @@ internal sealed class TenantScopedResult : IResult
             }
             finally
             {
-                HostTenantScopeGuard.Dispose(hostScope, logger);
+                HostTenantScopeGuard.Dispose(hostScope, logger, HostTenantScopeGuard.CrossTenantRequest);
             }
         }
     }

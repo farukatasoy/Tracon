@@ -486,11 +486,15 @@ is logged and the job's result stays as it was. `Begin` runs on a pool thread of
 that leases jobs, so a call that waits holds the slot of that job and delays no other.
 `HostTenantScopeContract` in `Tracon.Testing.Contracts.Xunit` checks an implementation.
 
-Only the job worker calls it. A run that a request starts runs inside the scope your request middleware opened. Two
-paths run a tool after their request has returned: a streamed A2A turn that outlives the caller, and an MCP
-task-mode call. They start inside the request's flow, so a scope that your framework keeps in an `AsyncLocal` reaches
-them; a scope bound to the request's `HttpContext` does not. A tool that can run on those paths keeps opening the
-framework's scope itself, from `TraconRunContext.Current.TenantId`, in its own body.
+Three paths run a tool after their request has returned, and Tracon calls `Begin` on each, in the body that starts
+the work: a streamed A2A turn that outlives the caller, an MCP tool call (a task-mode call runs on a background task
+with no request), and each delegated run of a live voice session. A tool on those paths reads your tenant even when
+your framework keeps the request's tenant on the `HttpContext`. On the first two, `Begin` is called for every call, so
+it also runs inside the scope your request middleware already opened for the same tenant: an implementation must let a
+second scope for the current tenant end without ending the first (the contract suite checks it). If `Begin` throws
+there, a streamed A2A turn answers `500` before it starts, an MCP tool call returns an error result without running the
+agent, and a live voice delegation fails while the session goes on; the exception is logged, never returned. A run that
+a request starts for the caller's own tenant otherwise runs inside the scope your request middleware opened.
 
 ## Start runs from your own code
 

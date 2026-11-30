@@ -390,7 +390,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
 
             // Opened in this body, before the tenant context is asked: the same order as the job worker's, so a tenant
             // context that reads the application's own scope (not only the ambient one) answers the target as well.
-            if (!HostTenantScopeGuard.TryBegin(hostScopes, targetTenantId, logger, out var hostScope))
+            if (!HostTenantScopeGuard.TryBegin(hostScopes, targetTenantId, logger, HostTenantScopeGuard.CrossTenantRequest, out var hostScope))
             {
                 return HostTenantScopeGuard.Failed();
             }
@@ -414,7 +414,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
             }
             finally
             {
-                HostTenantScopeGuard.Dispose(hostScope, logger);
+                HostTenantScopeGuard.Dispose(hostScope, logger, HostTenantScopeGuard.CrossTenantRequest);
             }
         }
     }

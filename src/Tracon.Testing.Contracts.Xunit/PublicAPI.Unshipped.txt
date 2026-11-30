@@ -1405,6 +1405,7 @@ virtual Tracon.Testing.Contracts.AgentDefinitionSources.AgentDefinitionSourceCon
 virtual Tracon.Testing.Contracts.AgentDefinitionSources.VersionedAgentDefinitionSourceContract.UnknownVersion.get -> int
 Tracon.Testing.Contracts.Storage.AgentDefinitionStoreContract.SaveAsync_refuses_a_blank_name(string! name) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Tenancy.HostTenantScopeContract
+Tracon.Testing.Contracts.Tenancy.HostTenantScopeContract.A_scope_opened_again_for_the_tenant_already_current_keeps_it_current_and_restores_it() -> void
 Tracon.Testing.Contracts.Tenancy.HostTenantScopeContract.A_scope_opened_inside_another_restores_the_outer_tenant_when_it_ends() -> void
 Tracon.Testing.Contracts.Tenancy.HostTenantScopeContract.A_scope_that_ends_in_one_flow_does_not_end_the_scope_of_another() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Tenancy.HostTenantScopeContract.Begin_makes_the_tenant_current_and_dispose_puts_the_previous_one_back() -> void

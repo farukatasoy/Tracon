@@ -2,7 +2,8 @@ namespace Tracon;
 
 /// <summary>
 /// Opens your application's own tenant scope around work Tracon does for a tenant your request middleware did not open:
-/// a job that Tracon's job worker runs, and a management request a platform operator sends to another tenant.
+/// a job that Tracon's job worker runs, a management request a platform operator sends to another tenant, and work that
+/// outlives the request that started it (a streamed A2A turn, an MCP tool call, a live voice delegation).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -31,17 +32,21 @@ namespace Tracon;
 /// reads, which touch only Tracon's stores, go on.
 /// </para>
 /// <para>
-/// No other path calls it. A run that a request starts for the caller's own tenant runs inside your framework's own
-/// scope, which your request middleware opened. Two paths run a tool after their request has returned: a streamed A2A
-/// turn that outlives the caller, and an MCP task-mode call. They start inside the request's flow, so a scope that your
-/// framework keeps in an <c>AsyncLocal</c> reaches them; a scope bound to the request's <c>HttpContext</c> does not, and
-/// a tool that can run on those paths opens your framework's scope itself from <c>TraconRunContext.Current.TenantId</c>.
+/// Three paths run a tool after their request has returned, and Tracon calls it on each, in the body that starts the
+/// work: a streamed A2A turn that outlives the caller (around the turn), an MCP tool call (around the agent's run; a
+/// task-mode call runs on a background task with no request), and each delegated run of a live voice session (around the
+/// run; the session outlives the request that created it). On the first two it is called for every call, so it is also
+/// called inside the scope your request middleware already opened for the same tenant: <see cref="Begin"/> may be
+/// called again for the tenant that is already current, and disposing the inner scope must leave the outer one current.
+/// A run that a request starts for the caller's own tenant otherwise runs inside your framework's own scope, which your
+/// request middleware opened.
 /// </para>
 ///
 /// <para><strong>Lifetime and threading</strong></para>
 /// <para>
-/// An implementation is a <strong>singleton</strong>, resolved once when the worker starts and once per cross-tenant
-/// request, and it is called <strong>concurrently</strong>: two jobs or two requests of two tenants can begin at the same
+/// An implementation is a <strong>singleton</strong>, resolved once when the worker starts, once per cross-tenant
+/// request, A2A request and MCP tool call, and once when live voice is set up, and it is called
+/// <strong>concurrently</strong>: two jobs or two requests of two tenants can begin at the same
 /// moment. It must not capture a scoped service. <see cref="Begin"/> is synchronous on purpose. It runs in the caller's
 /// own method body, so a value it writes to an <c>AsyncLocal</c> reaches the job or the endpoint; an asynchronous method
 /// would lose the value on its way back. It runs on a pool thread of the job's own flow, not on the loop that leases
@@ -62,7 +67,9 @@ namespace Tracon;
 /// and the job is not retried: an application that does not know the tenant will not know it on the next attempt either.
 /// On a cross-tenant request it answers <c>500</c>, before the endpoint runs or, for the second call around a streamed
 /// result, before anything is written; the exception is logged, never returned. A <see cref="IDisposable.Dispose"/> that
-/// throws is logged there too and changes nothing about the answer.
+/// throws is logged there too and changes nothing about the answer. On a streamed A2A turn it answers <c>500</c> before
+/// the turn starts; on an MCP tool call the call returns an error result and the agent does not run; on a live voice
+/// delegation that delegation fails and the session goes on. The exception is logged on each, never returned.
 /// A run that was queued for the job keeps the status it was queued with; the failed job is the record.
 /// A <see cref="IDisposable.Dispose"/> that throws is logged and changes nothing about the job's result. No delivery
 /// guarantee applies to the scope itself: it is opened for each attempt of a job, so a job that is leased again opens it again.
