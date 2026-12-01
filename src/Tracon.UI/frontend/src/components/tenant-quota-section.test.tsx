@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixture, installApiMock } from '../test/api-fixtures';
-import { renderScreen, screen, waitFor } from '../test/render';
+import { renderScreen, screen, waitFor, within } from '../test/render';
 import { switchTenant } from '../lib/tenant';
 import { QuotaPanel, TenantQuotaSection } from './quota-panel';
 import { QueryClient } from '@tanstack/react-query';
@@ -138,8 +138,8 @@ describe('TenantQuotaSection', () => {
 
     await waitFor(() => expect(ownUsageReads()).toBe(1));
 
-    const deletes = await screen.findAllByRole('button', { name: 'Delete' });
-    await user.click(deletes[deletes.length - 1]!);
+    // The tenant section's own row, once it has loaded: the console's panel lists the same rule above it.
+    await user.click(await within(await screen.findByTestId('tenant-quotas')).findByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(ownUsageReads()).toBe(2));
   });

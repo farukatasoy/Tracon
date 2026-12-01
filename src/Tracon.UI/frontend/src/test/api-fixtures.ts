@@ -158,7 +158,14 @@ async function readJsonBody(input: RequestInfo | URL, init?: RequestInit): Promi
   }
 }
 
+/** A status the Fetch standard forbids a body for; building one with a body throws instead of answering. */
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+
 function toResponse(body: unknown, status: number): Response {
+  if (NULL_BODY_STATUSES.has(status)) {
+    return new Response(null, { status });
+  }
+
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
