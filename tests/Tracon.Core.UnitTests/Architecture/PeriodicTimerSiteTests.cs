@@ -34,7 +34,9 @@ public sealed class PeriodicTimerSiteTests
         ["src/Tracon.Core/Models/ModelProviderHealthBackgroundService.cs"] = "TraconHealthOptions.BackgroundInterval — TraconOptionsValidator",
         ["src/Tracon.Core/Recording/RunHeartbeatWriter.cs"] = "RunReconciliationOptions.HeartbeatInterval — RunReconciliationOptionsValidator",
         ["src/Tracon.Core/Recording/RunReconciliationService.cs"] = "RunReconciliationOptions.ScanInterval — RunReconciliationOptionsValidator",
-        ["src/Tracon.Core/Scheduling/JobWorkerBackgroundService.cs"] = "TraconSchedulingOptions.PollInterval (work poll, read again after every tick and checked with TimerPeriod.IsValid, and the running job's cancel watch) and LeaseDuration / 3 — TraconSchedulingOptionsValidator",
+        ["src/Tracon.Core/Scheduling/JobWorkerBackgroundService.cs"] = "TraconSchedulingOptions.PollInterval (work poll, read again after every tick and checked with TimerPeriod.IsValid) — TraconSchedulingOptionsValidator",
+        ["src/Tracon.Core/Scheduling/JobWorkerBackgroundService.HandlerInvocation.cs"] = "TraconSchedulingOptions.PollInterval (the running job's cancel watch) — TraconSchedulingOptionsValidator",
+        ["src/Tracon.Core/Scheduling/JobWorkerBackgroundService.LeaseRenewal.cs"] = "TraconSchedulingOptions.LeaseDuration / 3 (lease renewal) — TraconSchedulingOptionsValidator",
         ["src/Tracon.Workflows/Internal/WorkflowRequestExpirationService.cs"] = "TraconWorkflowOptions.RequestExpirationScanInterval — TraconWorkflowOptionsValidator",
     };
 

@@ -27,7 +27,7 @@ public sealed partial class RunRecordingStagePolicyTests
     /// <summary>Files allowed to publish a stage value, and how many call sites each has.</summary>
     /// <remarks>
     /// The numbers are asserted so that a new call site has to be reviewed rather than
-    /// silently absorbed. <c>RunEventWriter</c>'s ten are: EIGHT <c>Disable</c> calls
+    /// silently absorbed. <c>RunEventWriter</c>'s ten, spread over its partial files, are: EIGHT <c>Disable</c> calls
     /// (one per store stage, plus the late tool-completion write, which reuses the
     /// <c>ToolInvocation</c> stage because it writes to the same row through the same
     /// store, plus the two that belong to the queue of streamed deltas: the drain whose
@@ -44,7 +44,11 @@ public sealed partial class RunRecordingStagePolicyTests
     /// </remarks>
     private static readonly (string File, int CallSites)[] AllowedCallSites =
     [
-        ("src/Tracon.Core/Recording/RunEventWriter.cs", 10),
+        ("src/Tracon.Core/Recording/RunEventWriter.Append.cs", 2),
+        ("src/Tracon.Core/Recording/RunEventWriter.Completion.cs", 1),
+        ("src/Tracon.Core/Recording/RunEventWriter.Records.cs", 3),
+        ("src/Tracon.Core/Recording/RunEventWriter.WriteBehind.cs", 2),
+        ("src/Tracon.Core/Recording/RunEventWriter.cs", 2),
         ("src/Tracon.Core/Recording/RunRecordingAgent.Persistence.cs", 2),
         ("src/Tracon.Workflows/Internal/WorkflowParameterBinder.cs", 1),
     ];

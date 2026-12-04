@@ -21,10 +21,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import breaking_changes  # noqa: E402
 import remote_state  # noqa: E402
 
-spec = importlib.util.spec_from_file_location("gate", ROOT / "scripts" / "gate.py")
-gate = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = gate
-spec.loader.exec_module(gate)
+# One `gate` module per process: a second copy would be a second facade over the same parts.
+gate = importlib.import_module("gate")
 
 
 def _index(*versions: str) -> tuple[int, str]:

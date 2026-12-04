@@ -1,0 +1,8 @@
+# ripgrep reads this file on top of .gitignore. Generated files that are large enough to drown a
+# search are left out of the default search; naming the file explicitly still searches it.
+# Basename patterns on purpose: ripgrep applies a root-anchored pattern (`/src/...`) only when the
+# search starts at the root, and `rg <pattern> src` would still read the generated client.
+# Each name is unique among the tracked files (untracked build copies share it and are left out too).
+TraconApiClient.g.cs
+llms-full.txt
+tracon.json

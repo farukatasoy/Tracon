@@ -413,7 +413,7 @@ jobs:
   #
   # In place of the old step that ran the whole solution, every test project is a SEPARATE
   # step. When a new test project is added, a step must be added here; the gate test
-  # (gate_test.py) checks that every test project runs in exactly one ubuntu job and (if it
+  # (gate_test.py, GateStageTests) checks that every test project runs in exactly one ubuntu job and (if it
   # needs no Docker) in exactly one windows job.
   #
   # Limits: limit = about twice the estimated duration, rounded up to 5 min (floor 10 min).

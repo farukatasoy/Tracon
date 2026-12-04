@@ -183,7 +183,7 @@ public sealed class RunEventPayloadSuppressionTests
         RepositoryRoot, "src", "Tracon.Abstractions", "Runs", "RunEventType.cs");
 
     private static string RunEventWriterPath { get; } = Path.Combine(
-        RepositoryRoot, "src", "Tracon.Core", "Recording", "RunEventWriter.cs");
+        RepositoryRoot, "src", "Tracon.Core", "Recording", "RunEventWriter.Append.cs");
 
     private static string FindRepositoryRoot()
     {

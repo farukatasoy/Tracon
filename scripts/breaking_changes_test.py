@@ -4,7 +4,7 @@
 Pure logic only: a temp git repository, temp files and a fake restore. The
 MSBuild wiring and the real `dotnet pack` are covered by
 `tests/Tracon.Package.Tests/PackageBaselineWiringTests.cs`; the ordering
-inside `gate.py release` by `gate_test.py`.
+inside `gate.py release` by `gate_release_test.py`.
 """
 from __future__ import annotations
 

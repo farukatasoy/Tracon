@@ -25,7 +25,7 @@ public sealed class RunClosureSiteTests
 {
     private static readonly (string File, string Reason)[] Sites =
     [
-        ("src/Tracon.Core/Recording/RunEventWriter.cs", "the runner's own writer: it writes the closing event, hands it to the sinks, then writes the row"),
+        ("src/Tracon.Core/Recording/RunEventWriter.Completion.cs", "the runner's own writer: it writes the closing event, hands it to the sinks, then writes the row"),
         ("src/Tracon.Core/Evaluation/EvaluatorRunJudge.cs", "the judge's own control-plane run (kind Eval): it writes no event and reaches no sink, as the model judge's run does not"),
     ];
 

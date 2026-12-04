@@ -27,7 +27,7 @@ public sealed partial class HostTenantScopeSiteTests
     // false: the reason the site runs none of the application's code.
     private static readonly Dictionary<string, (bool OpensHostScope, string Reason)> KnownSites = new(StringComparer.Ordinal)
     {
-        ["src/Tracon.Core/Scheduling/JobWorkerBackgroundService.cs"] =
+        ["src/Tracon.Core/Scheduling/JobWorkerBackgroundService.Execution.cs"] =
             (true, "runs a job's handler, the agent's tools and the sub-agents it calls"),
         ["src/Tracon.AspNetCore/Security/TraconEndpointFilter.cs"] =
             (true, "runs an endpoint for the tenant a cross-tenant request targets"),

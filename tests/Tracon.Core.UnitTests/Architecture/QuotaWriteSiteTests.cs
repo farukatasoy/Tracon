@@ -50,7 +50,7 @@ public sealed class QuotaWriteSiteTests
     [
         "src/Tracon.Core/Recording/RunRecordingAgent.Lifecycle.cs",
         "src/Tracon.Core/Steps/TraconStepRunner.cs",
-        "src/Tracon.Workflows/Internal/WorkflowRunner.cs",
+        "src/Tracon.Workflows/Internal/WorkflowRunner.Guarded.cs",
     ];
 
     [Fact]
