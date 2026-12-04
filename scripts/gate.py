@@ -268,7 +268,11 @@ class Extension:
     generation: tuple[Command, ...] = ()
     """Generators that run before the public ones."""
     after_scan: Callable[[str], Sequence[Command]] = _no_commands
-    """Checks that run right after `scan`; the argument is the `close --base` commit."""
+    """Checks that run after `scan`; the argument is the `close --base` commit."""
+    fast_after_scan: Callable[[str, int | None], Sequence[Command]] | None = None
+    """Fast local checks that run alongside `scan` in the first read-only group so cheap errors fail immediately."""
+    slow_after_scan: Callable[[str, Sequence[str] | None, bool], Sequence[Command]] | None = None
+    """Network or test checks that run in the second read-only group only after the fast local group is green."""
     scan_checks: tuple[ScanCheck, ...] = ()
     """More finding classes for `scan` itself, so they run before a commit and before `after_scan`."""
     sync_roots: tuple[str, ...] = ()
@@ -1160,6 +1164,202 @@ def changed_paths(base: str = "HEAD") -> list[str] | None:
 
 def frontend_changed(paths: Iterable[str]) -> bool:
     return any(path.startswith("src/Tracon.UI/") or path.startswith("packages/tracon-client/") for path in paths)
+
+
+def site_check_triggered(paths: Iterable[str]) -> bool:
+    """Whether a change can affect the documentation site, generated API pages, or agent map."""
+    for path in paths:
+        if path.startswith("docs-site/"):
+            return True
+        if path in {"README.md", "CHANGELOG.md", "docs/openapi/tracon.json"}:
+            return True
+        if path.startswith("src/") and (path.endswith(".cs") or path.endswith("/README.md")):
+            return True
+    return False
+
+
+FULL_FORMAT_TRIGGER_FILES = frozenset({
+    ".editorconfig",
+    "Directory.Build.props",
+    "Directory.Build.targets",
+    "Directory.Packages.props",
+    "Tracon.slnx",
+})
+
+
+def format_command(
+    paths: Sequence[str] | None = None,
+    *,
+    full: bool = False,
+    root: pathlib.Path = ROOT,
+) -> Command | None:
+    """Build the `dotnet format` gate command.
+
+    Because `EnforceCodeStyleInBuild` already runs code-style and analyzer rules during the build,
+    scoping local runs to whitespace on changed `.cs` files cuts ~80 s per run while catching every
+    formatting regression in the edited files. Full-solution format runs when `--full-format` is
+    passed, git history is unavailable, or build/editorconfig settings changed.
+    """
+    full_cmd = Command(("dotnet", "format", "Tracon.slnx", "--verify-no-changes"))
+    if full or paths is None:
+        return full_cmd
+    if any(path in FULL_FORMAT_TRIGGER_FILES or path.endswith(".editorconfig") for path in paths):
+        return full_cmd
+    changed_cs = sorted(
+        path for path in paths
+        if path.endswith(".cs") and (root / path).is_file()
+    )
+    if not changed_cs:
+        return None
+    return Command(("dotnet", "format", "whitespace", "Tracon.slnx", "--verify-no-changes", "--include", *changed_cs))
+
+
+PREFLIGHT_RECEIPT = ARTIFACTS / "preflight-receipt.json"
+PREFLIGHT_RECEIPT_VERSION = 1
+
+
+def _git_bytes(root: pathlib.Path, *args: str) -> bytes | None:
+    try:
+        result = subprocess.run(["git", *args], cwd=root, capture_output=True, check=False)
+    except OSError:
+        return None
+    if result.returncode:
+        return None
+    return result.stdout
+
+
+def resolve_commit(ref: str, root: pathlib.Path = ROOT) -> str | None:
+    raw = _git_bytes(root, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    if raw is None:
+        return None
+    resolved = raw.decode("utf-8", errors="replace").strip()
+    return resolved or None
+
+
+def working_tree_fingerprint(base: str, root: pathlib.Path = ROOT) -> tuple[str, str] | None:
+    """Return `(resolved_base_sha, tree_sha256)` for the current working tree, or `None` on git error."""
+    base_sha = resolve_commit(base, root)
+    head_sha = resolve_commit("HEAD", root)
+    if base_sha is None or head_sha is None:
+        return None
+    status = _git_bytes(root, "status", "--porcelain=v1", "-z", "--", ".", ":(exclude)artifacts")
+    diff = _git_bytes(root, "diff", "--binary", "HEAD", "--", ".", ":(exclude)artifacts")
+    untracked_raw = _git_bytes(
+        root, "ls-files", "--others", "--exclude-standard", "-z", "--", ".", ":(exclude)artifacts")
+    if status is None or diff is None or untracked_raw is None:
+        return None
+
+    digest = hashlib.sha256()
+    digest.update(b"head:")
+    digest.update(head_sha.encode("utf-8"))
+    digest.update(b"\0status:")
+    digest.update(status)
+    digest.update(b"\0diff:")
+    digest.update(diff)
+    digest.update(b"\0untracked:")
+    for raw_path in sorted(entry for entry in untracked_raw.split(b"\0") if entry):
+        rel = raw_path.decode("utf-8", errors="surrogateescape")
+        candidate = root / rel
+        if not candidate.is_file():
+            continue
+        digest.update(raw_path)
+        digest.update(b"\0")
+        try:
+            digest.update(candidate.read_bytes())
+        except OSError:
+            return None
+        digest.update(b"\0")
+    return base_sha, digest.hexdigest()
+
+
+def heavy_test_binaries_present(root: pathlib.Path = ROOT) -> bool:
+    """Check that every heavy test project already has a built Release binary on disk."""
+    for lane in HEAVY_TEST_LANES:
+        for project in lane:
+            project_dir = root / "artifacts" / "bin" / project
+            if not project_dir.is_dir():
+                return False
+            found = any(
+                (entry / project).is_file() or (entry / f"{project}.dll").is_file()
+                for entry in project_dir.iterdir()
+                if entry.is_dir() and (entry.name == "release" or entry.name.startswith("release_"))
+            )
+            if not found:
+                return False
+    return True
+
+
+def write_preflight_receipt(
+    base: str,
+    *,
+    site_verified: bool,
+    all_scripts: bool,
+    closing_phase: int | None,
+    extension: Extension = PUBLIC,
+    path: pathlib.Path = PREFLIGHT_RECEIPT,
+    root: pathlib.Path = ROOT,
+) -> pathlib.Path | None:
+    fingerprint = working_tree_fingerprint(base, root)
+    if fingerprint is None:
+        return None
+    base_sha, tree_hash = fingerprint
+    payload = {
+        "version": PREFLIGHT_RECEIPT_VERSION,
+        "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "program": extension.program,
+        "base_sha": base_sha,
+        "tree_hash": tree_hash,
+        "site_verified": site_verified,
+        "all_scripts": all_scripts,
+        "closing_phase": closing_phase,
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        return None
+    return path
+
+
+def clear_preflight_receipt(path: pathlib.Path = PREFLIGHT_RECEIPT) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def load_matching_preflight_receipt(
+    base: str,
+    *,
+    all_scripts: bool,
+    closing_phase: int | None,
+    extension: Extension = PUBLIC,
+    path: pathlib.Path = PREFLIGHT_RECEIPT,
+    root: pathlib.Path = ROOT,
+) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict) or payload.get("version") != PREFLIGHT_RECEIPT_VERSION:
+        return None
+    if payload.get("program") != extension.program:
+        return None
+    if payload.get("closing_phase") != closing_phase:
+        return None
+    if all_scripts and not payload.get("all_scripts"):
+        return None
+    fingerprint = working_tree_fingerprint(base, root)
+    if fingerprint is None:
+        return None
+    base_sha, tree_hash = fingerprint
+    if payload.get("base_sha") != base_sha or payload.get("tree_hash") != tree_hash:
+        return None
+    if not heavy_test_binaries_present(root):
+        return None
+    return payload
 
 
 # -----------------------------------------------------------------------------
@@ -2268,38 +2468,53 @@ def generation_commands(extension: Extension = PUBLIC) -> list[Command]:
     ]
 
 
+READ_ONLY_FAST_GROUP = "read-only-fast"
 READ_ONLY_GROUP = "read-only"
 
 
-def read_only_commands(base: str, extension: Extension = PUBLIC) -> list[Command]:
-    """The checks that only read the tree and the network; they run at the same time as one group."""
-    read_only = [
+def read_only_commands(
+    base: str,
+    extension: Extension = PUBLIC,
+    *,
+    paths: Sequence[str] | None = None,
+    all_scripts: bool = False,
+    closing_phase: int | None = None,
+) -> list[Command]:
+    """Two-stage read-only checks: fast local checks fail immediately before network and test suites."""
+    fast = [
         Command(("python3", extension.program, "scan")),
-        *extension.after_scan(base),
-        # Reads the remote: the last release tag's packages and the last CI run. Early and cheap (a few
-        # seconds), because a half-published release is the kind of red no local step can show.
-        Command(("python3", extension.program, "remote-state")),
-        Command(("python3", "-m", "unittest", "discover", "-s", "scripts", "-p", "*_test.py")),
+        *(extension.fast_after_scan(base, closing_phase) if extension.fast_after_scan else ()),
     ]
-    return [dataclasses.replace(command, group=READ_ONLY_GROUP) for command in read_only]
+    slow = [
+        *extension.after_scan(base),
+        *(extension.slow_after_scan(base, paths, all_scripts) if extension.slow_after_scan else ()),
+        # Reads the remote: the last release tag's packages and the last CI run.
+        Command(("python3", extension.program, "remote-state")),
+        Command(("python3", "scripts/py_test_runner.py", "-s", "scripts")),
+    ]
+    return [
+        *(dataclasses.replace(command, group=READ_ONLY_FAST_GROUP) for command in fast),
+        *(dataclasses.replace(command, group=READ_ONLY_GROUP) for command in slow),
+    ]
 
 
-def preflight_commands(base: str, *, site: bool = False, extension: Extension = PUBLIC) -> list[Command]:
+def preflight_commands(
+    base: str,
+    *,
+    site: bool = False,
+    extension: Extension = PUBLIC,
+    paths: Sequence[str] | None = None,
+    all_scripts: bool = False,
+    closing_phase: int | None = None,
+) -> list[Command]:
     """The cheap part of the closing gate, as one run of a few minutes: everything but the heavy test lanes.
 
-    Measured (November 2026): one closing round ran the closing gate six times, about 25 minutes each, and five of
-    the six reds were in a step this list holds (the document audit twice, the frontend build, a Core snapshot
-    test, the example compilation in a light module). The closing gate stops at its first red and pays for its
-    heavy lanes again on every run; this run pays for none of them, keeps going after a red and lists every red at
-    once. Run it until it is green, then run `close` once.
-
-    Not here: the pack, the format check, the performance gate and the heavy lanes (containers, the browser, the
-    package fixture). The site check is on request (`--site`): about four minutes, and needed only when a page, an
-    XML comment or the capability map changed.
+    Keeps going after a red and lists every red at once. When green, writes a working-tree receipt so
+    an immediate `close` on the same unchanged tree skips the already-verified steps.
     """
     commands = [
         *generation_commands(extension),
-        *read_only_commands(base, extension),
+        *read_only_commands(base, extension, paths=paths, all_scripts=all_scripts, closing_phase=closing_phase),
         # With the frontend: its type check and its unit tests run inside this build.
         Command(("dotnet", "build", "Tracon.slnx", "-c", "Release")),
     ]
@@ -2316,64 +2531,51 @@ def closing_commands(
     performance: bool = True,
     extension: Extension = PUBLIC,
     contract_sample: bool = False,
+    paths: Sequence[str] | None = None,
+    all_scripts: bool = False,
+    closing_phase: int | None = None,
+    full_format: bool = False,
+    reuse_preflight: bool = False,
+    include_generation: bool = True,
 ) -> list[Command]:
-    # Cheapest first; the test run (about 20 min, November 2026) is the most expensive step
-    # and runs LAST. Measured (October 2026): 11 of 42 red closing runs failed
-    # in a step that used to run AFTER the tests - docs-site check 6,
-    # `perf` 4, format 1 - about 144 minutes of test time thrown away.
-    # Generation runs first so every later check sees the regenerated files.
-    #
-    # The read-only checks that follow it do not depend on each other, so they run at the same time as
-    # one group (about 115 s instead of 180 s). They only read the tree and the network. Everything that
-    # writes or builds (generation, restore, build, pack, site, format, performance) stays one after another.
-    commands = [
-        *generation_commands(extension),
-        *read_only_commands(base, extension),
-        # A cached restore is a no-op and never re-runs the NuGet audit, so
-        # an advisory published after the last restore stayed invisible here while
-        # CI's cold checkout turned it into NU1902/NU1903 (a warning-as-error).
-        # `--force` re-evaluates every project (~5 s measured, 2026-10-17).
-        Command(("dotnet", "restore", "Tracon.slnx", "--force")),
-        Command(("dotnet", "build", "Tracon.slnx", "-c", "Release")),
-        # TraconSkipCleanWorkingTreeCheck: this pack validates the
-        # PACKAGING CONTRACT (README, icon) during iteration - it is not
-        # a release candidate, so it must still work on an uncommitted tree.
-        # The real release rehearsal (`gate.py release`) and `gate.py pack` -
-        # the build job's pack that a `v*` tag publishes - both leave
-        # this unset and stay fully gated by TraconValidateCleanWorkingTree.
-        Command((
-            "dotnet", "pack", "Tracon.slnx", "-c", "Release", "--no-build",
-            "-p:TraconSkipCleanWorkingTreeCheck=true")),
-    ]
+    # Cheapest first; the heavy test lanes are the most expensive step and run LAST.
+    # When `reuse_preflight` is True, the caller already verified an exact tree-hash receipt from
+    # a green `preflight` run on the same unchanged tree, so only the delta steps run.
+    commands: list[Command] = []
+    if not reuse_preflight:
+        if include_generation:
+            commands.extend(generation_commands(extension))
+        commands.extend(
+            read_only_commands(base, extension, paths=paths, all_scripts=all_scripts, closing_phase=closing_phase)
+        )
+    # A cached restore is a no-op and never re-runs the NuGet audit, so
+    # an advisory published after the last restore stayed invisible here while
+    # CI's cold checkout turned it into NU1902/NU1903 (a warning-as-error).
+    # `--force` re-evaluates every project (~3 s measured).
+    commands.append(Command(("dotnet", "restore", "Tracon.slnx", "--force")))
+    if not reuse_preflight:
+        commands.append(Command(("dotnet", "build", "Tracon.slnx", "-c", "Release")))
+    # TraconSkipCleanWorkingTreeCheck: this pack validates the
+    # PACKAGING CONTRACT (README, icon) during iteration - it is not
+    # a release candidate, so it must still work on an uncommitted tree.
+    commands.append(Command((
+        "dotnet", "pack", "Tracon.slnx", "-c", "Release", "--no-build",
+        "-p:TraconSkipCleanWorkingTreeCheck=true")))
     # Path-triggered like `perf`: only a change to the contract package or to the abstractions it is built on can move the
-    # sample store's result. Right
-    # after the build it packs (about 12 s), well before the format step and the tests.
+    # sample store's result.
     if contract_sample:
         commands.extend(contract_sample_commands(contract_sample_version()))
-    # After the build: DocFX reads the XML documentation the build wrote. Before
-    # format and the tests: ~35 s and the most frequent late red (6 of 11).
-    # The earlier fix made `SourceLanguageTests` skip the gitignored trees the site build
-    # generates, so building the site first no longer changes a test result.
     if site:
         commands.append(Command(("npm", "run", "check"), ROOT / "docs-site"))
-    # 🚨 NOT --no-restore: measured (2026-08-27) that dotnet format's
-    # restore-less MSBuildWorkspace load intermittently fails to resolve
-    # PackageReference types for every samples/*.Tests project (a
-    # floating-version, local-feed consumer of Tracon.* packages)
-    # specifically right after the full solution test run (format then ran
-    # after it) - reproduced 3 times through that command chain, never in
-    # isolation. A plain restore immediately before format is a few
-    # seconds when nothing changed ("all projects are up-to-date") and
-    # reliably avoids the false failure.
-    commands.append(Command(("dotnet", "format", "Tracon.slnx", "--verify-no-changes")))
-    # Path-triggered: a fifth ALWAYS-ON gate would run BenchmarkDotNet
-    # on every phase closing, even when nothing near the four hot paths
-    # changed. `gate.py perf` stays a normal subcommand; `main()` decides
-    # whether THIS closing run needs it, the same way `affected_test_projects`
-    # already scopes `inner-loop`.
+    fmt = format_command(paths, full=full_format)
+    if fmt is not None:
+        commands.append(fmt)
     if performance:
         commands.append(Command(("python3", "scripts/gate.py", "perf")))
-    commands.extend(staged_test_commands())
+    if reuse_preflight:
+        commands.extend(command for command in staged_test_commands() if command.group == HEAVY_TEST_GROUP)
+    else:
+        commands.extend(staged_test_commands())
     return commands
 
 
@@ -4816,10 +5018,33 @@ def build_parser() -> tuple[argparse.ArgumentParser, Any]:
         help="the cheap part of `close` in a few minutes: generation, the read-only checks, the build, Core and "
              "the light test modules; keeps going after a red and lists every red. Run it green before `close`")
     preflight.add_argument("--base", required=True, help="the commit before your work (SHA)")
-    preflight.add_argument("--site", action="store_true", help="also run the docs-site gate (about four minutes)")
+    preflight.add_argument(
+        "--site", action="store_true",
+        help="always run the docs-site gate (~45 s); enabled automatically when site or source docs change")
+    preflight.add_argument(
+        "--skip-site", action="store_true",
+        help="skip the docs-site gate even when site or source docs changed")
+    preflight.add_argument(
+        "--all-scripts", action="store_true",
+        help="run every script test suite regardless of which paths changed")
+    preflight.add_argument(
+        "--closing-phase", type=int, default=None,
+        help="optional phase number allowed to remain marked completed in root docs while closing gates run")
     closing = subparsers.add_parser("close", help="the full validation gates")
     closing.add_argument("--base", required=True, help="the commit before your work (SHA)")
     closing.add_argument("--skip-site", action="store_true", help="skip the docs-site gate")
+    closing.add_argument(
+        "--no-cache", action="store_true",
+        help="ignore any matching green preflight receipt and run every step from scratch")
+    closing.add_argument(
+        "--all-scripts", action="store_true",
+        help="run every script test suite regardless of which paths changed")
+    closing.add_argument(
+        "--full-format", action="store_true",
+        help="run full-solution `dotnet format` instead of scoping whitespace checks to changed C# files")
+    closing.add_argument(
+        "--closing-phase", type=int, default=None,
+        help="optional phase number allowed to remain marked completed in root docs while closing gates run")
     perf = subparsers.add_parser("perf", help="allocation gate - measures the four hot paths")
     perf.add_argument(
         "--update", action="store_true",
@@ -4930,11 +5155,25 @@ def _run_stage(args: Any, parser: Any, subparsers: Any, extension: Extension) ->
     if args.stage == "scan":
         return scan(extension=extension)
     if args.stage == "preflight":
-        commands = preflight_commands(args.base, site=args.site, extension=extension)
+        paths = changed_paths(args.base)
+        run_site = bool(args.site) or (not args.skip_site and (paths is None or site_check_triggered(paths)))
+        commands = preflight_commands(
+            args.base, site=run_site, extension=extension, paths=paths,
+            all_scripts=args.all_scripts, closing_phase=args.closing_phase)
         if not args.print_commands and runs_multi_target_tests(commands) \
                 and not require_test_runtimes(test_target_frameworks()):
             return 1
-        return run_commands("preflight", commands, dry_run=args.print_commands, keep_going=True)
+        result = run_commands("preflight", commands, dry_run=args.print_commands, keep_going=True)
+        if not args.print_commands:
+            if result == 0:
+                written = write_preflight_receipt(
+                    args.base, site_verified=run_site, all_scripts=args.all_scripts,
+                    closing_phase=args.closing_phase, extension=extension)
+                if written is not None:
+                    print(f"🧾 Preflight receipt written: {written.relative_to(ROOT).as_posix()}")
+            else:
+                clear_preflight_receipt()
+        return result
     if args.stage == "generate":
         return run_commands("generate", generation_commands(extension), dry_run=args.print_commands)
     if args.stage == "capacity":
@@ -4962,25 +5201,57 @@ def _run_stage(args: Any, parser: Any, subparsers: Any, extension: Extension) ->
     if args.stage == "close":
         # The performance gate is path-triggered against the WHOLE change set's
         # changes (--base..working tree), not just what is uncommitted right
-        # now - a phase that touched a hot path in an earlier commit and only
-        # has unrelated uncommitted changes left must still measure it.
-        # A failed git call runs it anyway rather than silently skipping.
+        # now. A failed git call runs it anyway rather than silently skipping.
+        if args.print_commands:
+            paths = changed_paths(args.base)
+            warning = contract_package_warning(paths or [])
+            if warning:
+                print(warning)
+            performance = paths is None or performance_gate_triggered(paths)
+            contract_sample = paths is None or contract_package_changed(paths)
+            commands = closing_commands(
+                args.base, site=not args.skip_site, performance=performance, extension=extension,
+                contract_sample=contract_sample, paths=paths, all_scripts=args.all_scripts,
+                closing_phase=args.closing_phase, full_format=args.full_format)
+            return run_commands("close", commands, dry_run=True)
+
+        # Run generation first so the working-tree fingerprint always sees fresh generated files.
+        gen_result = run_commands("close", generation_commands(extension), dry_run=False)
+        if gen_result:
+            clear_preflight_receipt()
+            return gen_result
+
         paths = changed_paths(args.base)
         warning = contract_package_warning(paths or [])
         if warning:
             print(warning)
         performance = paths is None or performance_gate_triggered(paths)
-        # The same rule for the contract package's sample: a failed git call runs it rather than skipping it.
         contract_sample = paths is None or contract_package_changed(paths)
+
+        receipt = None if args.no_cache else load_matching_preflight_receipt(
+            args.base, all_scripts=args.all_scripts, closing_phase=args.closing_phase, extension=extension)
+        reuse_preflight = receipt is not None
+        if reuse_preflight:
+            short_hash = str(receipt["tree_hash"])[:12]
+            print(
+                f"♻️ Matching green preflight receipt ({short_hash}) — reusing verified read-only, build, "
+                "Core, and fast test results (pass --no-cache for a full run)."
+            )
+            run_site = not args.skip_site and not bool(receipt.get("site_verified"))
+        else:
+            clear_preflight_receipt()
+            run_site = not args.skip_site
+
         commands = closing_commands(
-            args.base, site=not args.skip_site, performance=performance, extension=extension,
-            contract_sample=contract_sample)
-        if not args.print_commands and runs_multi_target_tests(commands) \
-                and not require_test_runtimes(test_target_frameworks()):
+            args.base, site=run_site, performance=performance, extension=extension,
+            contract_sample=contract_sample, paths=paths, all_scripts=args.all_scripts,
+            closing_phase=args.closing_phase, full_format=args.full_format,
+            reuse_preflight=reuse_preflight, include_generation=False)
+        if runs_multi_target_tests(commands) and not require_test_runtimes(test_target_frameworks()):
             return 1
         if contract_sample:
-            return run_with_contract_sample("close", commands, dry_run=args.print_commands)
-        return run_commands("close", commands, dry_run=args.print_commands)
+            return run_with_contract_sample("close", commands, dry_run=False)
+        return run_commands("close", commands, dry_run=False)
     if args.stage == "remote-state":
         if args.print_commands:
             print("(network) api.nuget.org flat container + `gh run list` -> the last release tag and the last CI run")

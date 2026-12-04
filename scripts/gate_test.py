@@ -6606,5 +6606,103 @@ class MalformedXmlScanTests(unittest.TestCase):
         secrets.assert_called_once_with(pathlib.Path(directory), extension)
 
 
+class FastGateOptimizationTests(unittest.TestCase):
+    """Tests for two-stage read-only groups, preflight receipts, diff-scoped format, and auto site triggers."""
+
+    def test_format_command_skips_when_no_csharp_files_changed(self):
+        self.assertIsNone(gate.format_command(["README.md", "scripts/gate.py"]))
+
+    def test_format_command_scopes_whitespace_to_existing_changed_csharp_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            cs = root / "src" / "Sample.cs"
+            cs.parent.mkdir(parents=True)
+            cs.write_text("class Sample {}\n", encoding="utf-8")
+
+            cmd = gate.format_command(["src/Sample.cs", "src/Deleted.cs", "README.md"], root=root)
+
+        self.assertIsNotNone(cmd)
+        assert cmd is not None
+        self.assertEqual(
+            cmd.args,
+            ("dotnet", "format", "whitespace", "Tracon.slnx", "--verify-no-changes", "--include", "src/Sample.cs"),
+        )
+
+    def test_format_command_falls_back_to_full_solution_on_config_change_or_explicit_flag(self):
+        full = ("dotnet", "format", "Tracon.slnx", "--verify-no-changes")
+        self.assertEqual(gate.format_command([".editorconfig"]).args, full)  # type: ignore[union-attr]
+        self.assertEqual(gate.format_command(["Directory.Build.props"]).args, full)  # type: ignore[union-attr]
+        self.assertEqual(gate.format_command(["scripts/gate.py"], full=True).args, full)  # type: ignore[union-attr]
+        self.assertEqual(gate.format_command(None).args, full)  # type: ignore[union-attr]
+
+    def test_site_check_triggered_detects_site_and_source_doc_surfaces(self):
+        self.assertTrue(gate.site_check_triggered(["docs-site/src/content/docs/index.mdx"]))
+        self.assertTrue(gate.site_check_triggered(["src/Tracon.Core/Runs/RunRecord.cs"]))
+        self.assertTrue(gate.site_check_triggered(["src/Tracon.Core/README.md"]))
+        self.assertTrue(gate.site_check_triggered(["CHANGELOG.md"]))
+        self.assertFalse(gate.site_check_triggered(["tests/Tracon.Core.UnitTests/FooTests.cs"]))
+        self.assertFalse(gate.site_check_triggered(["scripts/gate.py"]))
+
+    def test_closing_commands_with_preflight_receipt_runs_only_delta_and_heavy_lanes(self):
+        cmds = gate.closing_commands(
+            "abc123", site=False, performance=False, paths=["scripts/gate.py"], reuse_preflight=True)
+        displays = [c.display for c in cmds]
+
+        self.assertEqual(displays[0], "dotnet restore Tracon.slnx --force")
+        self.assertIn("dotnet pack Tracon.slnx -c Release --no-build -p:TraconSkipCleanWorkingTreeCheck=true", displays)
+        self.assertFalse(any("dotnet build" in d for d in displays))
+        self.assertFalse(any("gate.py scan" in d for d in displays))
+        self.assertFalse(any("Tracon.Core.UnitTests" in d for d in displays))
+        self.assertFalse(any(gate.FAST_TEST_SOLUTION_FILTER in d for d in displays))
+        self.assertTrue(any(c.group == gate.HEAVY_TEST_GROUP for c in cmds))
+
+    def test_preflight_receipt_matches_identical_tree_and_invalidates_on_any_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            receipt_path = root / "artifacts" / "preflight-receipt.json"
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "dev@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Dev"], cwd=root, check=True)
+            (root / "tracked.txt").write_text("v1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "tracked.txt"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Create placeholder heavy binaries so heavy_test_binaries_present passes.
+            for lane in gate.HEAVY_TEST_LANES:
+                for project in lane:
+                    bin_dir = root / "artifacts" / "bin" / project / "release"
+                    bin_dir.mkdir(parents=True, exist_ok=True)
+                    (bin_dir / f"{project}.dll").write_bytes(b"ok")
+
+            written = gate.write_preflight_receipt(
+                base_sha, site_verified=True, all_scripts=False, closing_phase=None,
+                path=receipt_path, root=root)
+            self.assertEqual(written, receipt_path)
+
+            loaded = gate.load_matching_preflight_receipt(
+                base_sha, all_scripts=False, closing_phase=None, path=receipt_path, root=root)
+            self.assertIsNotNone(loaded)
+            assert loaded is not None
+            self.assertTrue(loaded["site_verified"])
+
+            # Requesting --all-scripts when receipt did not run them invalidates reuse.
+            self.assertIsNone(gate.load_matching_preflight_receipt(
+                base_sha, all_scripts=True, closing_phase=None, path=receipt_path, root=root))
+
+            # Modifying a tracked file invalidates the receipt.
+            (root / "tracked.txt").write_text("v2\n", encoding="utf-8")
+            self.assertIsNone(gate.load_matching_preflight_receipt(
+                base_sha, all_scripts=False, closing_phase=None, path=receipt_path, root=root))
+
+            # Reverting tracked file restores match, adding an untracked file invalidates it again.
+            (root / "tracked.txt").write_text("v1\n", encoding="utf-8")
+            self.assertIsNotNone(gate.load_matching_preflight_receipt(
+                base_sha, all_scripts=False, closing_phase=None, path=receipt_path, root=root))
+            (root / "extra.txt").write_text("new\n", encoding="utf-8")
+            self.assertIsNone(gate.load_matching_preflight_receipt(
+                base_sha, all_scripts=False, closing_phase=None, path=receipt_path, root=root))
+
+
 if __name__ == "__main__":
     unittest.main()

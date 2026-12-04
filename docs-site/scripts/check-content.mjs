@@ -44,6 +44,7 @@ const sidebarSlugs = new Set(
   })(sidebar),
 );
 
+const sourceOnly = process.argv.includes('--source-only');
 const here = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const docsRoot = resolve(here, '../src/content/docs');
 const siteRoot = resolve(here, '..');
@@ -691,10 +692,14 @@ for (const page of requiredManualPages) {
   }
 }
 
-const allContent = collect(docsRoot).filter((file) => ['.md', '.mdx'].includes(extname(file)));
+const generatedRoots = [join(docsRoot, 'api', sep), join(docsRoot, 'http-api', sep)];
+const allContent = collect(docsRoot).filter(
+  (file) =>
+    ['.md', '.mdx'].includes(extname(file)) &&
+    (!sourceOnly || !generatedRoots.some((directory) => file.startsWith(directory))),
+);
 // The separator matters: without it `http-api.md`, which is hand-written, is read
 // as living under the generated `http-api/` directory and skips every check below.
-const generatedRoots = [join(docsRoot, 'api', sep), join(docsRoot, 'http-api', sep)];
 
 // Everything a person typed, 404 included. The structural rules below exempt 404
 // because it is a system route with no sidebar entry and no llms index line - but
@@ -819,7 +824,7 @@ for (const file of manualContent) {
 
 const apiRoot = join(docsRoot, 'api');
 
-if (existsSync(apiRoot)) {
+if (!sourceOnly && existsSync(apiRoot)) {
   for (const file of collect(apiRoot).filter(
     (entry) => entry.endsWith('.md') && !isSynchronizationCopy(entry),
   )) {
@@ -849,7 +854,7 @@ if (existsSync(apiRoot)) {
   }
 }
 
-for (const directory of [join(docsRoot, 'http-api')]) {
+for (const directory of sourceOnly ? [] : [join(docsRoot, 'http-api')]) {
   if (!existsSync(directory)) continue;
   for (const file of collect(directory).filter(
     (entry) => entry.endsWith('.md') && !isSynchronizationCopy(entry),
@@ -1286,7 +1291,7 @@ if (existsSync(packagedOpenApi)) {
 }
 
 const publishedOpenApi = join(siteRoot, 'public/openapi/tracon.json');
-if (existsSync(publishedOpenApi)) {
+if (!sourceOnly && existsSync(publishedOpenApi)) {
   const text = readFileSync(publishedOpenApi, 'utf8');
   if (/\brationale\b|\b(?:int|long|decimal|double|string|float\[\])\?\s+[A-Z][A-Za-z0-9_.]+/i.test(text)) {
     errors.push('public/openapi/tracon.json: malformed source prose leaked into OpenAPI');
@@ -1687,7 +1692,7 @@ if (repositoryIsPublic) {
   }
 
   const landingHtmlPath = join(siteRoot, 'dist', 'index.html');
-  if (existsSync(landingHtmlPath)) {
+  if (!sourceOnly && existsSync(landingHtmlPath)) {
     const landingHtml = readFileSync(landingHtmlPath, 'utf8');
     const expectedEditLink = `${repositoryUrl}/edit/main/docs-site/src/content/docs/index.mdx`;
 
@@ -1707,7 +1712,7 @@ if (repositoryIsPublic) {
 {
   const builtRoot = join(siteRoot, 'dist');
 
-  if (existsSync(builtRoot)) {
+  if (!sourceOnly && existsSync(builtRoot)) {
     const pending = [builtRoot];
 
     while (pending.length > 0) {
