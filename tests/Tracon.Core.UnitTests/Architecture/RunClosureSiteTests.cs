@@ -41,12 +41,12 @@ public sealed class RunClosureSiteTests
     {
         var root = FindRepositoryRoot();
 
-        var sites = Directory
+        var sites = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Select(path => (Path: path, Relative: Path.GetRelativePath(root, path).Replace('\\', '/')))
             .Where(site => !site.Relative.Contains("/obj/", StringComparison.Ordinal))
             .Where(site => !site.Relative.StartsWith("src/Tracon.Testing", StringComparison.Ordinal))
-            .Where(site => ClosesARunRow(File.ReadAllText(site.Path)))
+            .Where(site => ClosesARunRow(RepositorySourceSnapshot.ReadAllText(site.Path)))
             .Select(static site => site.Relative)
             .Order(StringComparer.Ordinal)
             .ToList();

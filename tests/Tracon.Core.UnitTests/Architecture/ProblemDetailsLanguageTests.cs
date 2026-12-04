@@ -40,7 +40,7 @@ public sealed class ProblemDetailsLanguageTests
         var srcRoot = Path.Combine(root, "src");
         var violations = new List<string>();
 
-        foreach (var file in Directory.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories))
         {
             if (file.Contains($"{Path.DirectorySeparatorChar}node_modules{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
                 file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
@@ -49,7 +49,7 @@ public sealed class ProblemDetailsLanguageTests
                 continue;
             }
 
-            var content = File.ReadAllText(file);
+            var content = RepositorySourceSnapshot.ReadAllText(file);
 
             foreach (Match match in TitleLiteralPattern.Matches(content))
             {

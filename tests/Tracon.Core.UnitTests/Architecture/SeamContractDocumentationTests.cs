@@ -270,7 +270,7 @@ public sealed class SeamContractDocumentationTests
         var srcRoot = Path.Combine(root, "src");
         var scanRoot = Directory.Exists(srcRoot) ? srcRoot : root;
 
-        foreach (var file in Directory.EnumerateFiles(scanRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(scanRoot, "*.cs", SearchOption.AllDirectories))
         {
             if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
                 file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
@@ -278,7 +278,7 @@ public sealed class SeamContractDocumentationTests
                 continue;
             }
 
-            var source = File.ReadAllText(file);
+            var source = RepositorySourceSnapshot.ReadAllText(file);
 
             foreach (Match match in InterfaceDeclaration.Matches(source))
             {
@@ -562,7 +562,7 @@ public sealed class SeamContractDocumentationTests
     private static string SummaryAbove(string relativePath, string memberDeclaration)
     {
         var path = Path.Combine(RepositoryRoot, "src", relativePath);
-        var source = File.ReadAllText(path);
+        var source = RepositorySourceSnapshot.ReadAllText(path);
 
         var member = source.IndexOf(memberDeclaration, StringComparison.Ordinal);
 

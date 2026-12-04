@@ -64,7 +64,7 @@ public sealed partial class SemaphoreOwnerSiteTests
     public void Every_semaphore_owner_is_known_and_filed_under_how_it_ends()
     {
         var actual = SourceFiles()
-            .Where(file => MentionsSemaphore(File.ReadAllText(file)))
+            .Where(file => MentionsSemaphore(RepositorySourceSnapshot.ReadAllText(file)))
             .Select(RelativePath)
             .ToHashSet(StringComparer.Ordinal);
 
@@ -84,7 +84,7 @@ public sealed partial class SemaphoreOwnerSiteTests
         var offenders = KnownSites
             .Where(site => site.Value.Ending == Ending.NeverDisposed)
             .Select(site => site.Key)
-            .Where(path => DisposesAGate(File.ReadAllText(Path.Combine(RepoRoot.Path, path))))
+            .Where(path => DisposesAGate(RepositorySourceSnapshot.ReadAllText(Path.Combine(RepoRoot.Path, path))))
             .Order(StringComparer.Ordinal)
             .ToList();
 
@@ -135,7 +135,7 @@ public sealed partial class SemaphoreOwnerSiteTests
         => source.Split('\n').Any(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && GateDispose().IsMatch(line));
 
     private static IEnumerable<string> SourceFiles()
-        => Directory
+        => RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(RepoRoot.Path, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
 

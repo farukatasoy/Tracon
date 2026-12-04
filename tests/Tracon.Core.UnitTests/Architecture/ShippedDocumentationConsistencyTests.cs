@@ -70,7 +70,7 @@ public sealed class ShippedDocumentationConsistencyTests
         {
             var number = 0;
 
-            foreach (var line in File.ReadLines(file))
+            foreach (var line in RepositorySourceSnapshot.ReadLines(file))
             {
                 number++;
 
@@ -93,9 +93,9 @@ public sealed class ShippedDocumentationConsistencyTests
 
         foreach (var file in ShippedTextFiles())
         {
-            foreach (Match match in ToolRegistrationFactory.Matches(File.ReadAllText(file)))
+            foreach (Match match in ToolRegistrationFactory.Matches(RepositorySourceSnapshot.ReadAllText(file)))
             {
-                var line = File.ReadAllText(file)[..match.Index].Count(static character => character == '\n') + 1;
+                var line = RepositorySourceSnapshot.ReadAllText(file)[..match.Index].Count(static character => character == '\n') + 1;
                 offenders.Add($"{Relative(file)}:{line}: {match.Value.ReplaceLineEndings(" ").Trim()}");
             }
         }
@@ -154,7 +154,7 @@ public sealed class ShippedDocumentationConsistencyTests
 
         foreach (var page in ShippedPages())
         {
-            var text = File.ReadAllText(page);
+            var text = RepositorySourceSnapshot.ReadAllText(page);
 
             foreach (var (call, package) in packageOf)
             {
@@ -197,14 +197,14 @@ public sealed class ShippedDocumentationConsistencyTests
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
+            foreach (var file in RepositorySourceSnapshot.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
             {
                 if (IsSkipped(file))
                 {
                     continue;
                 }
 
-                foreach (Match match in BuilderExtension.Matches(File.ReadAllText(file)))
+                foreach (Match match in BuilderExtension.Matches(RepositorySourceSnapshot.ReadAllText(file)))
                 {
                     var name = match.Groups["name"].Value;
 
@@ -304,7 +304,7 @@ public sealed class ShippedDocumentationConsistencyTests
             yield return page;
         }
 
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(RepoRoot.Path, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(RepoRoot.Path, "src"), "*.cs", SearchOption.AllDirectories))
         {
             if (!IsSkipped(file))
             {

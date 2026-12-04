@@ -101,7 +101,7 @@ public sealed class CancellationFilterSiteTests
 
             // Comment lines are blanked, not removed, so a match still reports its
             // real line number.
-            var code = string.Join('\n', File.ReadAllLines(path).Select(line => IsComment(line) ? string.Empty : line));
+            var code = string.Join('\n', RepositorySourceSnapshot.ReadAllLines(path).Select(line => IsComment(line) ? string.Empty : line));
 
             Report(violations, relative, code, TypeOnlyFilter, "a type-only cancellation filter");
             Report(violations, relative, code, NegatedTypeFilter, "a negated type-only cancellation filter");
@@ -145,7 +145,7 @@ public sealed class CancellationFilterSiteTests
     private static int LineOf(string code, int index) => code.AsSpan(0, index).Count('\n') + 1;
 
     private static IEnumerable<string> SourceFiles(string root)
-        => Directory
+        => RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                 && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)

@@ -40,14 +40,14 @@ public sealed partial class CallerFilePathSiteTests
         var files = Roots
             .Select(directory => Path.Combine(root, directory))
             .Where(Directory.Exists)
-            .SelectMany(directory => Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
+            .SelectMany(directory => RepositorySourceSnapshot.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
             .Where(static path => !IsBuildOutput(path))
             .ToList();
 
         files.ShouldNotBeEmpty("the scan found no source file at all, so it would pass on nothing");
 
         var sites = files
-            .Where(path => Mentions(File.ReadAllText(path)))
+            .Where(path => Mentions(RepositorySourceSnapshot.ReadAllText(path)))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal)
             .ToList();

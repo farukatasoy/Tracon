@@ -142,7 +142,7 @@ public sealed partial class ToolSourceGovernanceTests
         foreach (var (source, entry) in Chained)
         {
             ChainEntries.Contains(entry, StringComparer.Ordinal).ShouldBeTrue($"'{source}' names '{entry}', which is not a chain entry.");
-            ChainCall().IsMatch(CodeOf(File.ReadAllText(Path.Combine(root, entry)))).ShouldBeTrue($"'{entry}' does not build the chain.");
+            ChainCall().IsMatch(CodeOf(RepositorySourceSnapshot.ReadAllText(Path.Combine(root, entry)))).ShouldBeTrue($"'{entry}' does not build the chain.");
         }
     }
 
@@ -151,10 +151,10 @@ public sealed partial class ToolSourceGovernanceTests
     {
         var root = FindRepositoryRoot();
 
-        var actual = Directory
+        var actual = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(IsSource)
-            .Where(path => ChainCall().IsMatch(CodeOf(File.ReadAllText(path))))
+            .Where(path => ChainCall().IsMatch(CodeOf(RepositorySourceSnapshot.ReadAllText(path))))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -215,14 +215,14 @@ public sealed partial class ToolSourceGovernanceTests
 
     /// <summary>The sources in <c>src/</c>, as <c>file :: kind</c>.</summary>
     private static HashSet<string> Sources(string root)
-        => Directory
+        => RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(IsSource)
             .SelectMany(path =>
             {
                 var file = Path.GetRelativePath(root, path).Replace('\\', '/');
 
-                return KindsOf(CodeOf(File.ReadAllText(path))).Select(kind => $"{file} :: {kind}");
+                return KindsOf(CodeOf(RepositorySourceSnapshot.ReadAllText(path))).Select(kind => $"{file} :: {kind}");
             })
             .ToHashSet(StringComparer.Ordinal);
 

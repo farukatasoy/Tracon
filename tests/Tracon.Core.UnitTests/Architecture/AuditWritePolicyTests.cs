@@ -129,13 +129,13 @@ public sealed class AuditWritePolicyTests
         var scanned = 0;
         var offenders = new List<string>();
 
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
         {
             scanned++;
 
             var relative = Path.GetRelativePath(repoRoot, file).Replace('\\', '/');
 
-            if (string.Equals(relative, PolicyFile, StringComparison.Ordinal) || !DirectWritePattern.IsMatch(File.ReadAllText(file)))
+            if (string.Equals(relative, PolicyFile, StringComparison.Ordinal) || !DirectWritePattern.IsMatch(RepositorySourceSnapshot.ReadAllText(file)))
             {
                 continue;
             }
@@ -161,9 +161,9 @@ public sealed class AuditWritePolicyTests
         var repoRoot = FindRepoRoot();
         var found = 0;
 
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
         {
-            found += FailClosedPattern.Count(File.ReadAllText(file));
+            found += FailClosedPattern.Count(RepositorySourceSnapshot.ReadAllText(file));
         }
 
         found.ShouldBe(
@@ -202,7 +202,7 @@ public sealed class AuditWritePolicyTests
                 continue;
             }
 
-            var source = File.ReadAllText(path);
+            var source = RepositorySourceSnapshot.ReadAllText(path);
 
             if (!FailClosedPattern.IsMatch(source))
             {

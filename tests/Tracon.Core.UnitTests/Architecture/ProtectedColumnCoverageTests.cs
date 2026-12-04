@@ -101,9 +101,9 @@ public sealed class ProtectedColumnCoverageTests
 
         var builder = new StringBuilder();
 
-        foreach (var file in Directory.EnumerateFiles(storesDirectory, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(storesDirectory, "*.cs", SearchOption.AllDirectories))
         {
-            builder.Append(File.ReadAllText(file));
+            builder.Append(RepositorySourceSnapshot.ReadAllText(file));
         }
 
         return builder.ToString();

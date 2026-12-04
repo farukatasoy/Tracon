@@ -484,7 +484,7 @@ public sealed partial class TestTimeRatchetTests
 
         foreach (var (relative, file) in SourceFiles(root))
         {
-            foreach (var line in File.ReadLines(file))
+            foreach (var line in RepositorySourceSnapshot.ReadLines(file))
             {
                 foreach (var kind in Kinds(line))
                 {
@@ -514,7 +514,7 @@ public sealed partial class TestTimeRatchetTests
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(absoluteRoot, "*.cs", SearchOption.AllDirectories))
+            foreach (var file in RepositorySourceSnapshot.EnumerateFiles(absoluteRoot, "*.cs", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
 
@@ -539,7 +539,7 @@ public sealed partial class TestTimeRatchetTests
         {
             var number = 0;
 
-            foreach (var line in File.ReadLines(file))
+            foreach (var line in RepositorySourceSnapshot.ReadLines(file))
             {
                 number++;
 
@@ -705,7 +705,7 @@ public sealed partial class TestTimeRatchetTests
     {
         var baseline = new SortedDictionary<string, int>(StringComparer.Ordinal);
 
-        foreach (var line in File.ReadLines(path))
+        foreach (var line in RepositorySourceSnapshot.ReadLines(path))
         {
             if (line.Length == 0 || line.StartsWith('#'))
             {

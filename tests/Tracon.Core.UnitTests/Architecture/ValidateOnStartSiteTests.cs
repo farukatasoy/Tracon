@@ -104,7 +104,7 @@ public sealed partial class ValidateOnStartSiteTests
         var root = FindRepositoryRoot();
         var separator = Path.DirectorySeparatorChar;
 
-        return [.. Directory
+        return [.. RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{separator}obj{separator}", StringComparison.Ordinal)
                 && !path.Contains($"{separator}bin{separator}", StringComparison.Ordinal))

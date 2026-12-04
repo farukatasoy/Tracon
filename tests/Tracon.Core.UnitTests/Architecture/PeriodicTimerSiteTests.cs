@@ -43,10 +43,10 @@ public sealed class PeriodicTimerSiteTests
     {
         var root = FindRepositoryRoot();
 
-        var actual = Directory
+        var actual = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Where(path => File.ReadAllText(path).Contains("new PeriodicTimer(", StringComparison.Ordinal))
+            .Where(path => RepositorySourceSnapshot.ReadAllText(path).Contains("new PeriodicTimer(", StringComparison.Ordinal))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .ToHashSet(StringComparer.Ordinal);
 

@@ -6704,5 +6704,123 @@ class FastGateOptimizationTests(unittest.TestCase):
                 base_sha, all_scripts=False, closing_phase=None, path=receipt_path, root=root))
 
 
+class InnerLoopFastTests(unittest.TestCase):
+    """`inner-loop --fast`: the test classes named after the changed files, and a safe fallback for the rest."""
+
+    def _root(self, *files: str) -> pathlib.Path:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = pathlib.Path(directory.name)
+        props = root / "tests" / "Directory.Build.props"
+        props.parent.mkdir(parents=True)
+        props.write_text(
+            "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
+            encoding="utf-8")
+        for file in files:
+            path = root / file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("// test\n", encoding="utf-8")
+        return root
+
+    def _commands(self, paths: list[str], root: pathlib.Path) -> list[str]:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return [command.display for command in gate.inner_loop_commands(paths, fast=True, root=root)]
+
+    def test_a_source_change_runs_only_the_classes_named_after_the_file(self):
+        root = self._root(
+            "tests/Tracon.AspNetCore.FunctionalTests/Endpoints/RunEndpointsListTests.cs",
+            "tests/Tracon.AspNetCore.FunctionalTests/Endpoints/RunEndpointsListTests.Paging.cs",
+            "tests/Tracon.AspNetCore.FunctionalTests/Endpoints/SessionEndpointsTests.cs",
+            "tests/Tracon.AspNetCore.FunctionalTests/obj/RunEndpointsGeneratedTests.cs")
+
+        commands = self._commands(["src/Tracon.AspNetCore/Endpoints/RunEndpoints.cs"], root)
+
+        narrowed = [command for command in commands if "Tracon.AspNetCore.FunctionalTests" in command]
+        self.assertEqual(len(narrowed), 1, commands)
+        self.assertTrue(narrowed[0].endswith("--filter-class '*.RunEndpointsListTests'"), narrowed)
+        self.assertFalse(any(command.startswith("dotnet test") for command in commands), commands)
+        self.assertTrue(any("'*.ExampleCompilationTests'" in command for command in commands), commands)
+
+    def test_a_source_file_with_no_named_class_runs_its_projects_whole(self):
+        root = self._root("tests/Tracon.AspNetCore.FunctionalTests/SessionEndpointsTests.cs")
+
+        commands = self._commands(["src/Tracon.AspNetCore/Endpoints/RunEndpoints.cs"], root)
+
+        for project in gate.TEST_PROJECTS["Tracon.AspNetCore"]:
+            self.assertIn(
+                f"dotnet test --project tests/{project}/{project}.csproj -c Release --no-build", commands)
+        self.assertFalse(any("--filter-class '*.SessionEndpointsTests'" in command for command in commands))
+
+    def test_a_project_run_whole_is_not_also_narrowed(self):
+        root = self._root("tests/Tracon.AspNetCore.FunctionalTests/RunEndpointsTests.cs")
+
+        commands = self._commands([
+            "src/Tracon.AspNetCore/RunEndpoints.cs", "src/Tracon.AspNetCore/Tracon.AspNetCore.csproj"], root)
+
+        self.assertIn(
+            "dotnet test --project tests/Tracon.AspNetCore.FunctionalTests/Tracon.AspNetCore.FunctionalTests.csproj "
+            "-c Release --no-build", commands)
+        self.assertFalse(any("RunEndpointsTests" in command for command in commands), commands)
+
+    def test_a_changed_test_file_runs_its_own_class_and_a_helper_runs_the_project(self):
+        root = self._root("tests/Tracon.Core.UnitTests/Architecture/WallClockSiteTests.cs")
+
+        own = self._commands(["tests/Tracon.Core.UnitTests/Architecture/WallClockSiteTests.cs"], root)
+        helper = self._commands(["tests/Tracon.Core.UnitTests/Architecture/RepositorySourceSnapshot.cs"], root)
+
+        self.assertEqual(len(own), 2, own)
+        self.assertTrue(own[1].endswith("--filter-class '*.WallClockSiteTests'"), own)
+        self.assertIn(
+            "dotnet test --project tests/Tracon.Core.UnitTests/Tracon.Core.UnitTests.csproj -c Release --no-build",
+            helper)
+
+    def test_a_deleted_test_file_runs_its_project_instead_of_a_filter_that_matches_nothing(self):
+        root = self._root()
+
+        commands = self._commands(["tests/Tracon.Core.UnitTests/Architecture/GoneTests.cs"], root)
+
+        self.assertEqual(commands[1:], [
+            "dotnet test --project tests/Tracon.Core.UnitTests/Tracon.Core.UnitTests.csproj -c Release --no-build"])
+
+    def test_no_change_runs_only_the_build(self):
+        commands = self._commands([], self._root())
+
+        self.assertEqual(len(commands), 1)
+        self.assertTrue(commands[0].startswith("dotnet build Tracon.slnx"), commands)
+
+    def test_an_incomplete_map_falls_back_to_the_plain_full_run(self):
+        root = self._root()
+        paths = ["src/Unknown.Package/Thing.cs"]
+
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            fast = [command.display for command in gate.inner_loop_commands(paths, fast=True, root=root)]
+            plain = [command.display for command in gate.inner_loop_commands(paths, root=root)]
+
+        self.assertEqual(fast, plain)
+        self.assertIn("--fast cannot narrow a full run", output.getvalue())
+        self.assertIsNone(gate.fast_test_selection(paths, root))
+
+    def test_a_site_page_runs_only_the_site_example_compile_test(self):
+        commands = self._commands(["docs-site/src/content/docs/guides/x.md"], self._root())
+
+        self.assertEqual(len(commands), 2, commands)
+        self.assertTrue(commands[1].endswith("--filter-class '*.SiteExampleCompilationTests'"), commands)
+
+    def test_the_command_line_flag_reaches_the_selection(self):
+        with mock.patch.object(gate, "changed_paths", return_value=["docs-site/src/content/docs/guides/x.md"]), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            code = gate.main(["--print-commands", "inner-loop", "--fast", "--base", "abc123"])
+
+        self.assertEqual(code, 0)
+        self.assertIn("--filter-class", output.getvalue())
+
+    def test_a_filtered_run_of_a_framework_leg_counts_as_a_multi_target_run(self):
+        leg = gate.Command(("/repo/artifacts/bin/Tracon.Core.UnitTests/release_net9.0/Tracon.Core.UnitTests",))
+        single = gate.Command(("/repo/artifacts/bin/Tracon.Client.UnitTests/release/Tracon.Client.UnitTests",))
+
+        self.assertTrue(gate.runs_multi_target_tests([leg], root=self._root()))
+        self.assertFalse(gate.runs_multi_target_tests([single], root=self._root()))
+
+
 if __name__ == "__main__":
     unittest.main()

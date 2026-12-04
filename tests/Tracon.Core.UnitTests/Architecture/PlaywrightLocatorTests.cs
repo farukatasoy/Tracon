@@ -284,7 +284,7 @@ public sealed class PlaywrightLocatorTests
         var testsRoot = Path.Combine(root, "tests");
         var scanRoot = Directory.Exists(testsRoot) ? testsRoot : root;
 
-        foreach (var file in Directory.EnumerateFiles(scanRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(scanRoot, "*.cs", SearchOption.AllDirectories))
         {
             if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
                 file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
@@ -299,7 +299,7 @@ public sealed class PlaywrightLocatorTests
                 continue;
             }
 
-            var text = WithoutComments(File.ReadAllText(file));
+            var text = WithoutComments(RepositorySourceSnapshot.ReadAllText(file));
             var risky = CountRiskyCalls(text);
 
             if (risky > 0)

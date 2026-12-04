@@ -312,7 +312,7 @@ public sealed class RawExceptionTextSiteTests
         var srcRoot = Path.Combine(root, "src");
         var scanRoot = Directory.Exists(srcRoot) ? srcRoot : root;
 
-        foreach (var file in Directory.EnumerateFiles(scanRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(scanRoot, "*.cs", SearchOption.AllDirectories))
         {
             if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
                 file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
@@ -321,7 +321,7 @@ public sealed class RawExceptionTextSiteTests
             }
 
             var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-            var lines = File.ReadAllLines(file);
+            var lines = RepositorySourceSnapshot.ReadAllLines(file);
 
             for (var i = 0; i < lines.Length; i++)
             {

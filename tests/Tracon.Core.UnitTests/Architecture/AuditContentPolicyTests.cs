@@ -130,11 +130,11 @@ public sealed class AuditContentPolicyTests
         var allowed = new HashSet<string>(AllowedCallSites, StringComparer.Ordinal);
         var unexpected = new List<string>();
 
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(repoRoot, file).Replace('\\', '/');
 
-            if (!CallSitePattern.IsMatch(File.ReadAllText(file)))
+            if (!CallSitePattern.IsMatch(RepositorySourceSnapshot.ReadAllText(file)))
             {
                 continue;
             }
@@ -161,7 +161,7 @@ public sealed class AuditContentPolicyTests
         {
             var path = Path.Combine(repoRoot, relative);
 
-            if (!File.Exists(path) || !CallSitePattern.IsMatch(File.ReadAllText(path)))
+            if (!File.Exists(path) || !CallSitePattern.IsMatch(RepositorySourceSnapshot.ReadAllText(path)))
             {
                 stale.Add(relative);
             }

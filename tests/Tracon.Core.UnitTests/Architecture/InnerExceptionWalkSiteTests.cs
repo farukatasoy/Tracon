@@ -41,10 +41,10 @@ public sealed partial class InnerExceptionWalkSiteTests
     {
         var root = FindRepositoryRoot();
 
-        var sites = Directory
+        var sites = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Select(path => (Relative: Path.GetRelativePath(root, path).Replace('\\', '/'), Code: WithoutComments(File.ReadAllText(path))))
+            .Select(path => (Relative: Path.GetRelativePath(root, path).Replace('\\', '/'), Code: WithoutComments(RepositorySourceSnapshot.ReadAllText(path))))
             .Where(file => InnerExceptionMember().IsMatch(file.Code))
             .Select(static file => file.Relative)
             .Order(StringComparer.Ordinal)

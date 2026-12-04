@@ -27,10 +27,10 @@ public sealed class QuotaWriteSiteTests
     {
         var root = FindRepositoryRoot();
 
-        var sites = Directory
+        var sites = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Where(path => File.ReadLines(path).Any(IsConstruction))
+            .Where(path => RepositorySourceSnapshot.ReadLines(path).Any(IsConstruction))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -58,10 +58,10 @@ public sealed class QuotaWriteSiteTests
     {
         var root = FindRepositoryRoot();
 
-        var sites = Directory
+        var sites = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Where(path => File.ReadLines(path).Any(static line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) &&
+            .Where(path => RepositorySourceSnapshot.ReadLines(path).Any(static line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) &&
                                                                   line.Contains("new AgentRunScope", StringComparison.Ordinal)))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Order(StringComparer.Ordinal)
@@ -74,7 +74,7 @@ public sealed class QuotaWriteSiteTests
 
         foreach (var site in RootScopeSites)
         {
-            File.ReadAllText(Path.Combine(root, site))
+            RepositorySourceSnapshot.ReadAllText(Path.Combine(root, site))
                 .Contains("Account = new TreeAccount(", StringComparison.Ordinal)
                 .ShouldBeTrue($"{site} opens a root scope and must assign the tree's account");
         }

@@ -146,7 +146,7 @@ public sealed class MeterListenerIsolationTests
         var testsRoot = Path.Combine(root, "tests");
         var scanRoot = Directory.Exists(testsRoot) ? testsRoot : root;
 
-        foreach (var file in Directory.EnumerateFiles(scanRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(scanRoot, "*.cs", SearchOption.AllDirectories))
         {
             if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
                 file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
@@ -161,7 +161,7 @@ public sealed class MeterListenerIsolationTests
                 continue;
             }
 
-            var matches = NameFilterPattern.Count(StripComments(File.ReadAllText(file)));
+            var matches = NameFilterPattern.Count(StripComments(RepositorySourceSnapshot.ReadAllText(file)));
 
             if (matches > 0)
             {

@@ -135,8 +135,8 @@ public sealed partial class PublicSurfaceBaselineTests
             var directory = Path.GetDirectoryName(unshippedFile)!;
             var package = Path.GetFileName(directory);
             var shippedFile = Path.Combine(directory, "PublicAPI.Shipped.txt");
-            var shipped = File.Exists(shippedFile) ? File.ReadLines(shippedFile) : [];
-            var active = ActiveApiLines(shipped, File.ReadLines(unshippedFile));
+            var shipped = File.Exists(shippedFile) ? RepositorySourceSnapshot.ReadLines(shippedFile) : [];
+            var active = ActiveApiLines(shipped, RepositorySourceSnapshot.ReadLines(unshippedFile));
 
             var records = active
                 .Select(static line => RecordOwnerPattern.Match(line))
@@ -181,7 +181,7 @@ public sealed partial class PublicSurfaceBaselineTests
     {
         var declarations = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        foreach (var file in Directory.EnumerateFiles(packageDirectory, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(packageDirectory, "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(packageDirectory, file);
 
@@ -191,7 +191,7 @@ public sealed partial class PublicSurfaceBaselineTests
                 continue;
             }
 
-            foreach (var (name, kind) in ScanDeclarations(File.ReadAllText(file)))
+            foreach (var (name, kind) in ScanDeclarations(RepositorySourceSnapshot.ReadAllText(file)))
             {
                 if (!declarations.TryGetValue(name, out var kinds))
                 {

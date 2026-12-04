@@ -436,7 +436,7 @@ public sealed class ConfigurationKeySnapshotTests
                 continue;
             }
 
-            foreach (var raw in File.ReadAllLines(path))
+            foreach (var raw in RepositorySourceSnapshot.ReadAllLines(path))
             {
                 var line = raw.Trim().TrimStart('﻿');
 
@@ -465,7 +465,7 @@ public sealed class ConfigurationKeySnapshotTests
     {
         var src = Path.Combine(RepoRoot.Path, "src");
 
-        foreach (var path in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories))
+        foreach (var path in RepositorySourceSnapshot.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(RepoRoot.Path, path).Replace('\\', '/');
 
@@ -474,7 +474,7 @@ public sealed class ConfigurationKeySnapshotTests
                 continue;
             }
 
-            yield return (relative, File.ReadAllText(path));
+            yield return (relative, RepositorySourceSnapshot.ReadAllText(path));
         }
     }
 

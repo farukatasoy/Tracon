@@ -147,7 +147,7 @@ public sealed partial class WallClockSiteTests
         var root = FindRepositoryRoot();
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        foreach (var path in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var path in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
 
@@ -157,7 +157,7 @@ public sealed partial class WallClockSiteTests
                 continue;
             }
 
-            var count = CountIn(File.ReadAllText(path), pattern);
+            var count = CountIn(RepositorySourceSnapshot.ReadAllText(path), pattern);
 
             if (count > 0)
             {

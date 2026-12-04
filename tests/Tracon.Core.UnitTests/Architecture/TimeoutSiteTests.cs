@@ -81,10 +81,10 @@ public sealed partial class TimeoutSiteTests
     {
         var root = FindRepositoryRoot();
 
-        var actual = Directory
+        var actual = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Where(path => TimeoutCall().IsMatch(File.ReadAllText(path)))
+            .Where(path => TimeoutCall().IsMatch(RepositorySourceSnapshot.ReadAllText(path)))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .ToHashSet(StringComparer.Ordinal);
 
@@ -148,7 +148,7 @@ public sealed partial class TimeoutSiteTests
         var root = FindRepositoryRoot();
         var actual = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        foreach (var path in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var path in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
 
@@ -157,7 +157,7 @@ public sealed partial class TimeoutSiteTests
                 continue;
             }
 
-            var count = CountRealClockDelays(File.ReadAllText(path));
+            var count = CountRealClockDelays(RepositorySourceSnapshot.ReadAllText(path));
 
             if (count > 0)
             {

@@ -165,7 +165,7 @@ public sealed class ErrorTypeLiteralTests
     {
         var root = RepoRoot.Path;
 
-        foreach (var path in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var path in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
 
@@ -177,7 +177,7 @@ public sealed class ErrorTypeLiteralTests
                 continue;
             }
 
-            yield return new SourceFile(relative, File.ReadAllText(path));
+            yield return new SourceFile(relative, RepositorySourceSnapshot.ReadAllText(path));
         }
     }
 

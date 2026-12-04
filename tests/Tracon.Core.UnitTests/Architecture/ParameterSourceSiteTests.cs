@@ -43,7 +43,7 @@ public sealed class ParameterSourceSiteTests
     {
         var found = new List<string>();
 
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(RepoRoot.Path, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(RepoRoot.Path, "src"), "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(RepoRoot.Path, file).Replace('\\', '/');
 
@@ -52,7 +52,7 @@ public sealed class ParameterSourceSiteTests
                 continue;
             }
 
-            if (ResolveWithValues.IsMatch(File.ReadAllText(file)))
+            if (ResolveWithValues.IsMatch(RepositorySourceSnapshot.ReadAllText(file)))
             {
                 found.Add(relative);
             }
@@ -66,7 +66,7 @@ public sealed class ParameterSourceSiteTests
 
         foreach (var (path, mustSay) in Declared)
         {
-            File.ReadAllText(Path.Combine(RepoRoot.Path, path)).ShouldContain(
+            RepositorySourceSnapshot.ReadAllText(Path.Combine(RepoRoot.Path, path)).ShouldContain(
                 mustSay,
                 Case.Sensitive,
                 $"{path} binds values at resolve time and must say where they came from.");

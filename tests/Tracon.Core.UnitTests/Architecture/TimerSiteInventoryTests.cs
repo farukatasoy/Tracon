@@ -170,7 +170,7 @@ public sealed class TimerSiteInventoryTests
         var scanned = 0;
         var srcRoot = Path.Combine(RepoRoot.Path, "src");
 
-        foreach (var file in Directory.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(srcRoot, file);
             var segments = relative.Split(Path.DirectorySeparatorChar);
@@ -183,7 +183,7 @@ public sealed class TimerSiteInventoryTests
                 continue;
             }
 
-            Scan(File.ReadAllText(file), segments[0] + ":", sites);
+            Scan(RepositorySourceSnapshot.ReadAllText(file), segments[0] + ":", sites);
             scanned++;
         }
 

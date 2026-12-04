@@ -197,7 +197,7 @@ public sealed class RunEventPayloadContractTests
     }
 
     private static HashSet<string> ScanClaimingMembers()
-        => ScanClaimingMembers(File.ReadAllText(RunEventTypePath));
+        => ScanClaimingMembers(RepositorySourceSnapshot.ReadAllText(RunEventTypePath));
 
     private static HashSet<string> ScanClaimingMembers(string source)
     {
@@ -276,10 +276,11 @@ public sealed class RunEventPayloadContractTests
 
             foreach (var file in matches)
             {
-                var text = File.ReadAllText(file);
+                var text = RepositorySourceSnapshot.ReadAllText(file);
 
                 if (!text.Contains("File.ReadAllText", StringComparison.Ordinal) &&
-                    !text.Contains("File.ReadAllLines", StringComparison.Ordinal))
+                    !text.Contains("File.ReadAllLines", StringComparison.Ordinal) &&
+                    !text.Contains($"{nameof(RepositorySourceSnapshot)}.{nameof(RepositorySourceSnapshot.ReadAllText)}", StringComparison.Ordinal))
                 {
                     failures.Add(
                         $"{gate}: excluded from the coverage scan but never reads a source file. " +
@@ -296,7 +297,7 @@ public sealed class RunEventPayloadContractTests
         var marker = $"RunEventType.{member}";
         var covering = new List<string>();
 
-        foreach (var file in Directory.EnumerateFiles(TestsRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(TestsRoot, "*.cs", SearchOption.AllDirectories))
         {
             if (Array.Exists(
                     SourceScanningGates,
@@ -305,7 +306,7 @@ public sealed class RunEventPayloadContractTests
                 continue;
             }
 
-            var text = File.ReadAllText(file);
+            var text = RepositorySourceSnapshot.ReadAllText(file);
 
             if (text.Contains(marker, StringComparison.Ordinal) &&
                 text.Contains("Payload", StringComparison.Ordinal))

@@ -71,10 +71,10 @@ public sealed class OutboundApiKeySiteTests
     {
         var root = FindRepositoryRoot();
 
-        var senders = Directory
+        var senders = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Select(path => (Relative: Path.GetRelativePath(root, path).Replace('\\', '/'), Text: File.ReadAllText(path)))
+            .Select(path => (Relative: Path.GetRelativePath(root, path).Replace('\\', '/'), Text: RepositorySourceSnapshot.ReadAllText(path)))
             .Where(file => SenderMarkers.Any(marker => file.Text.Contains(marker, StringComparison.Ordinal)))
             .ToDictionary(file => file.Relative, file => file.Text, StringComparer.Ordinal);
 
@@ -106,7 +106,7 @@ public sealed class OutboundApiKeySiteTests
         var root = FindRepositoryRoot();
 
         var missing = ValidatorSites
-            .Where(path => !File.ReadAllText(Path.Combine(root, path)).Contains("OutboundApiKey.Refusal(", StringComparison.Ordinal))
+            .Where(path => !RepositorySourceSnapshot.ReadAllText(Path.Combine(root, path)).Contains("OutboundApiKey.Refusal(", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
             .ToList();
 

@@ -34,7 +34,7 @@ public sealed class OptionalHeaderAssertionSiteTests
 
         foreach (var root in new[] { Path.Combine(RepositoryRoot, "tests"), Path.Combine(RepositoryRoot, "src", "Tracon.Testing.Contracts.Xunit") })
         {
-            foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+            foreach (var file in RepositorySourceSnapshot.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(RepositoryRoot, file).Replace('\\', '/');
 
@@ -47,7 +47,7 @@ public sealed class OptionalHeaderAssertionSiteTests
                 }
 
                 files++;
-                var lines = File.ReadAllLines(file);
+                var lines = RepositorySourceSnapshot.ReadAllLines(file);
 
                 for (var i = 0; i < lines.Length; i++)
                 {

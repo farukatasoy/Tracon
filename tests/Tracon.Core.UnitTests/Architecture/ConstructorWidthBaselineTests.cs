@@ -163,7 +163,7 @@ public sealed class ConstructorWidthBaselineTests
         var scanned = 0;
         var srcRoot = Path.Combine(RepoRoot.Path, "src");
 
-        foreach (var file in Directory.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(srcRoot, file);
             var segments = relative.Split(Path.DirectorySeparatorChar);
@@ -176,7 +176,7 @@ public sealed class ConstructorWidthBaselineTests
                 continue;
             }
 
-            Scan(File.ReadAllText(file), segments[0] + ":", widths, out var inFile);
+            Scan(RepositorySourceSnapshot.ReadAllText(file), segments[0] + ":", widths, out var inFile);
             scanned += inFile;
         }
 
@@ -299,7 +299,7 @@ public sealed class ConstructorWidthBaselineTests
     {
         var output = new List<string>();
 
-        foreach (var line in File.ReadAllLines(path))
+        foreach (var line in RepositorySourceSnapshot.ReadAllLines(path))
         {
             if (ParseLine(line) is not { } entry)
             {

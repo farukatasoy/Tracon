@@ -44,7 +44,7 @@ public sealed partial class UnreadableConfigurationSiteTests
 
         foreach (var path in files)
         {
-            var lines = File.ReadAllLines(path);
+            var lines = RepositorySourceSnapshot.ReadAllLines(path);
 
             for (var index = 0; index < lines.Length; index++)
             {
@@ -67,11 +67,11 @@ public sealed partial class UnreadableConfigurationSiteTests
         var root = FindRepositoryRoot();
         var binderFiles = BinderFiles(root).Select(path => Path.GetFullPath(path)).ToHashSet(StringComparer.Ordinal);
 
-        var users = Directory
+        var users = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(static path => !IsBuildOutput(path))
             .Where(static path => !path.Contains($"{Path.DirectorySeparatorChar}Configuration{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Where(static path => ReaderUse().IsMatch(File.ReadAllText(path)))
+            .Where(static path => ReaderUse().IsMatch(RepositorySourceSnapshot.ReadAllText(path)))
             .Select(path => Path.GetFullPath(path))
             .ToList();
 
@@ -90,7 +90,7 @@ public sealed partial class UnreadableConfigurationSiteTests
 
         foreach (var path in BinderFiles(root))
         {
-            var lines = File.ReadAllLines(path);
+            var lines = RepositorySourceSnapshot.ReadAllLines(path);
 
             for (var index = 0; index < lines.Length; index++)
             {
@@ -103,11 +103,11 @@ public sealed partial class UnreadableConfigurationSiteTests
 
         // BindConfiguration is refused in every file of src: a registration that is not in a file the name pattern finds
         // would bring back the three defects as well.
-        foreach (var path in Directory
+        foreach (var path in RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(static path => !IsBuildOutput(path)))
         {
-            var lines = File.ReadAllLines(path);
+            var lines = RepositorySourceSnapshot.ReadAllLines(path);
 
             for (var index = 0; index < lines.Length; index++)
             {
@@ -169,7 +169,7 @@ public sealed partial class UnreadableConfigurationSiteTests
         => SilentRead().IsMatch(source).ShouldBeFalse();
 
     private static IEnumerable<string> BinderFiles(string root)
-        => Directory
+        => RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(static path => !IsBuildOutput(path))
             .Where(static path => BinderFileName().IsMatch(Path.GetFileName(path)));

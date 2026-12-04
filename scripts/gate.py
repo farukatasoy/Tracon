@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import dataclasses
 import datetime
 import fnmatch
 import gzip
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -2066,6 +2068,9 @@ def runs_multi_target_tests(commands: Iterable[Command], root: pathlib.Path = RO
     """True if a `dotnet test` in `commands` reaches a multi-targeted project."""
     multi = set(multi_target_test_projects(root))
     for command in commands:
+        # A filtered run starts the test executable of one framework leg (`artifacts/bin/<Project>/release_<tfm>/`).
+        if command.args and pathlib.PurePath(command.args[0]).parent.name.startswith("release_"):
+            return True
         if command.args[:2] != ("dotnet", "test") or len(command.args) < 3:
             continue
         target = pathlib.PurePath(_test_target(command.args))
@@ -2428,7 +2433,96 @@ def isolate_failed_tests(
     return verdicts
 
 
-def inner_loop_commands(paths: list[str]) -> list[Command]:
+# The test class `--fast` runs in the example-compiling project for a source change, and for a site page change:
+# the reason that project is selected at all.
+FAST_EXAMPLE_CLASSES = {"src/": "ExampleCompilationTests", SITE_EXAMPLE_PREFIX: "SiteExampleCompilationTests"}
+_TEST_CLASS_FILE = re.compile(r"^(?P<name>[A-Za-z_]\w*Tests)(?:\.[^/]*)?\.cs$")
+
+
+@dataclasses.dataclass(frozen=True)
+class FastSelection:
+    """What `inner-loop --fast` runs: named test classes per project, and the projects it runs whole."""
+
+    classes: dict[str, tuple[str, ...]]
+    whole: tuple[str, ...]
+
+
+def _test_classes_in(project: str, root: pathlib.Path) -> list[str]:
+    """The test class names of a test project, read from its file names (`FooTests.cs`, `FooTests.Part.cs`)."""
+    directory = root / "tests" / project
+    if not directory.is_dir():
+        return []
+    names: set[str] = set()
+    for file in directory.rglob("*.cs"):
+        if {"bin", "obj"} & set(file.relative_to(directory).parts):
+            continue
+        match = _TEST_CLASS_FILE.match(file.name)
+        if match:
+            names.add(match.group("name"))
+    return sorted(names)
+
+
+def fast_test_selection(paths: Sequence[str], root: pathlib.Path = ROOT) -> FastSelection | None:
+    """Narrow the affected test projects to the test classes named after the changed files.
+
+    A changed `src/<Package>/.../Foo.cs` selects every `Foo*Tests` class in the test projects of its package; a
+    changed test file selects its own class. A path that names no class - no matching test file, a project file,
+    a helper beside the tests, a sample - runs its affected projects whole, as the plain inner loop does. None when
+    the map is incomplete and the plain inner loop would run the full solution.
+    """
+    _, needs_full = affected_test_projects(paths)
+    if needs_full:
+        return None
+    classes: dict[str, set[str]] = {}
+    whole: set[str] = set()
+    catalog: dict[str, list[str]] = {}
+
+    def known(project: str) -> list[str]:
+        if project not in catalog:
+            catalog[project] = _test_classes_in(project, root)
+        return catalog[project]
+
+    for path in paths:
+        name = pathlib.PurePosixPath(path).name
+        if path.startswith(SITE_EXAMPLE_PREFIX):
+            classes.setdefault(EXAMPLE_COMPILING_TEST_PROJECT, set()).add(FAST_EXAMPLE_CLASSES[SITE_EXAMPLE_PREFIX])
+            continue
+        if path.startswith("src/"):
+            # The example-compiling project is selected for any source change because of the `<example>` blocks;
+            # its compile test stays, and the package's own test projects are narrowed below.
+            classes.setdefault(EXAMPLE_COMPILING_TEST_PROJECT, set()).add(FAST_EXAMPLE_CLASSES["src/"])
+            package = path.split("/")[1].removesuffix(".csproj")
+            projects = list(TEST_PROJECTS.get(package, ()))
+            if not path.endswith(".cs"):
+                whole.update(projects)
+                continue
+            stem = name.split(".", 1)[0]
+            matched = {
+                project: [test for test in known(project) if test.startswith(stem) and test != stem]
+                for project in projects
+            }
+            matched = {project: tests for project, tests in matched.items() if tests}
+            if not matched:
+                whole.update(projects)
+            for project, tests in matched.items():
+                classes.setdefault(project, set()).update(tests)
+            continue
+        with contextlib.redirect_stdout(io.StringIO()):
+            projects, _ = affected_test_projects([path])
+        match = _TEST_CLASS_FILE.match(name)
+        # A deleted test file names a class that no longer exists; a filter on it would run zero tests.
+        if path.startswith("tests/") and match and len(projects) == 1 and (root / path).is_file():
+            classes.setdefault(projects[0], set()).add(match.group("name"))
+        else:
+            whole.update(projects)
+    return FastSelection(
+        classes={
+            project: tuple(sorted(names)) for project, names in sorted(classes.items()) if project not in whole},
+        whole=tuple(sorted(whole)),
+    )
+
+
+def inner_loop_commands(paths: list[str], *, fast: bool = False, root: pathlib.Path = ROOT) -> list[Command]:
     projects, needs_full = affected_test_projects(paths)
     # The E2E suite serves the UI assets embedded by this build. A run
     # that reaches it (a full run, or the E2E project itself) built without
@@ -2441,8 +2535,22 @@ def inner_loop_commands(paths: list[str]) -> list[Command]:
         # container-backed ones. They do not depend on which projects the selection names.
         commands.extend(contract_sample_commands(contract_sample_version()))
     if needs_full:
+        if fast:
+            print("⚠️ --fast cannot narrow a full run; the plain inner loop runs instead.")
         print("⚠️ The affected-project map is incomplete; the test selection grew to a full run.")
         return commands + [full_solution_test_command()]
+    if fast:
+        selection = fast_test_selection(paths, root)
+        if selection is not None:
+            print(
+                "⚡ --fast runs only the test classes named after the changed files; the plain inner loop and "
+                "`preflight` still gate the change.")
+            narrowed = [
+                command
+                for project, names in selection.classes.items()
+                for command in test_commands(project, [f"*.{name}" for name in names], root=root)
+            ]
+            return commands + [_dotnet_test_project(project) for project in selection.whole] + narrowed
     return commands + [_dotnet_test_project(project) for project in projects]
 
 
@@ -5013,11 +5121,18 @@ def build_parser() -> tuple[argparse.ArgumentParser, Any]:
     inner_loop.add_argument(
         "--base", default="HEAD",
         help="base of the change range; to also see committed work, pass the commit before your work")
+    inner_loop.add_argument(
+        "--fast", action="store_true",
+        help="run only the test classes named after the changed files (Foo.cs -> Foo*Tests); a path that names "
+             "no class runs its projects whole")
     preflight = subparsers.add_parser(
         "preflight",
         help="the cheap part of `close` in a few minutes: generation, the read-only checks, the build, Core and "
              "the light test modules; keeps going after a red and lists every red. Run it green before `close`")
-    preflight.add_argument("--base", required=True, help="the commit before your work (SHA)")
+    preflight.add_argument(
+        "--base", required=True,
+        help="the commit before your work (SHA); after merging a parallel branch, the merge base of the two lines "
+             "(`git merge-base HEAD <other>`), so the site, Core and the example compile see the whole merge")
     preflight.add_argument(
         "--site", action="store_true",
         help="always run the docs-site gate (~45 s); enabled automatically when site or source docs change")
@@ -5191,7 +5306,7 @@ def _run_stage(args: Any, parser: Any, subparsers: Any, extension: Extension) ->
         warning = contract_package_warning(paths)
         if warning:
             print(warning)
-        commands = inner_loop_commands(paths)
+        commands = inner_loop_commands(paths, fast=args.fast)
         if not args.print_commands and runs_multi_target_tests(commands) \
                 and not require_test_runtimes(test_target_frameworks()):
             return 1

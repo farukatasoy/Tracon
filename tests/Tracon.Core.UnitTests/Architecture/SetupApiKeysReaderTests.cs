@@ -37,10 +37,10 @@ public sealed partial class SetupApiKeysReaderTests
     {
         var root = FindRepositoryRoot();
 
-        var files = Directory
+        var files = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Select(path => (Relative: Path.GetRelativePath(root, path).Replace('\\', '/'), Code: WithoutComments(File.ReadAllText(path))))
+            .Select(path => (Relative: Path.GetRelativePath(root, path).Replace('\\', '/'), Code: WithoutComments(RepositorySourceSnapshot.ReadAllText(path))))
             .ToList();
 
         var readers = files

@@ -179,7 +179,7 @@ public sealed class TestDelayClassificationTests
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(absoluteRoot, "*.cs", SearchOption.AllDirectories))
+            foreach (var file in RepositorySourceSnapshot.EnumerateFiles(absoluteRoot, "*.cs", SearchOption.AllDirectories))
             {
                 if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
                     file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
@@ -194,7 +194,7 @@ public sealed class TestDelayClassificationTests
                     continue;
                 }
 
-                var lines = File.ReadAllLines(file);
+                var lines = RepositorySourceSnapshot.ReadAllLines(file);
 
                 for (var index = 0; index < lines.Length; index++)
                 {

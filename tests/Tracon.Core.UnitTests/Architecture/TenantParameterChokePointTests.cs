@@ -98,10 +98,10 @@ public sealed class TenantParameterChokePointTests
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(absoluteRoot, "*.cs", SearchOption.AllDirectories))
+            foreach (var file in RepositorySourceSnapshot.EnumerateFiles(absoluteRoot, "*.cs", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(RepositoryRoot, file).Replace('\\', '/');
-                var lines = File.ReadAllLines(file);
+                var lines = RepositorySourceSnapshot.ReadAllLines(file);
 
                 for (var i = 0; i < lines.Length; i++)
                 {
@@ -156,7 +156,7 @@ public sealed class TenantParameterChokePointTests
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(absoluteRoot, "*.cs", SearchOption.AllDirectories))
+            foreach (var file in RepositorySourceSnapshot.EnumerateFiles(absoluteRoot, "*.cs", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(RepositoryRoot, file).Replace('\\', '/');
 
@@ -165,7 +165,7 @@ public sealed class TenantParameterChokePointTests
                     continue;
                 }
 
-                var lines = File.ReadAllLines(file);
+                var lines = RepositorySourceSnapshot.ReadAllLines(file);
 
                 for (var i = 0; i < lines.Length; i++)
                 {

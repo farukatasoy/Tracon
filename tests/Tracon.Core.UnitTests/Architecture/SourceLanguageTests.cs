@@ -449,7 +449,7 @@ public sealed class SourceLanguageTests
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(absoluteRoot, "*", SearchOption.AllDirectories))
+            foreach (var file in RepositorySourceSnapshot.EnumerateFiles(absoluteRoot, "*", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(RepositoryRoot, file).Replace('\\', '/');
 
@@ -458,7 +458,7 @@ public sealed class SourceLanguageTests
                     continue;
                 }
 
-                used += File.ReadLines(file).Count(line => LegacyNameMarkerPattern.IsMatch(line));
+                used += RepositorySourceSnapshot.ReadLines(file).Count(line => LegacyNameMarkerPattern.IsMatch(line));
             }
         }
 
@@ -527,7 +527,7 @@ public sealed class SourceLanguageTests
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(absoluteRoot, "*", SearchOption.AllDirectories))
+            foreach (var file in RepositorySourceSnapshot.EnumerateFiles(absoluteRoot, "*", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(repositoryRoot, file).Replace('\\', '/');
 
@@ -601,7 +601,7 @@ public sealed class SourceLanguageTests
             return false;
         }
 
-        var pins = RepositoryPinPattern.Matches(File.ReadAllText(path)).Select(static match => match.Groups["repository"].Value).ToList();
+        var pins = RepositoryPinPattern.Matches(RepositorySourceSnapshot.ReadAllText(path)).Select(static match => match.Groups["repository"].Value).ToList();
 
         return pins.Count > 0 && pins.All(static pin => !string.Equals(pin, CanonicalRepository, StringComparison.Ordinal));
     }
@@ -642,7 +642,7 @@ public sealed class SourceLanguageTests
         var count = 0;
         var markerHonoured = HonoursLegacyNameMarker(relativePath);
 
-        foreach (var line in File.ReadLines(file))
+        foreach (var line in RepositorySourceSnapshot.ReadLines(file))
         {
             if (IsOffending(line, markerHonoured))
             {

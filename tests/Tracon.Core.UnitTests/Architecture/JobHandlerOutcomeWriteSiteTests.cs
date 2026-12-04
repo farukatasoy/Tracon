@@ -59,10 +59,10 @@ public sealed partial class JobHandlerOutcomeWriteSiteTests
     {
         var root = FindRepositoryRoot();
 
-        var actual = Directory
+        var actual = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Where(path => HandlerDeclaration().IsMatch(File.ReadAllText(path)))
+            .Where(path => HandlerDeclaration().IsMatch(RepositorySourceSnapshot.ReadAllText(path)))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .ToHashSet(StringComparer.Ordinal);
 

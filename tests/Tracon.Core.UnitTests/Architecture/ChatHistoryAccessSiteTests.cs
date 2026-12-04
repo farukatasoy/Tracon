@@ -26,13 +26,13 @@ public sealed class ChatHistoryAccessSiteTests
     {
         var root = OptionsSectionCoverage.FindRepositoryRoot();
 
-        var offenders = Directory
+        var offenders = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Where(relative => !string.Equals(relative, AllowedFile, StringComparison.Ordinal))
             .Where(relative =>
             {
-                var text = File.ReadAllText(Path.Combine(root, relative));
+                var text = RepositorySourceSnapshot.ReadAllText(Path.Combine(root, relative));
 
                 return Constructions.Any(construction => text.Contains(construction, StringComparison.Ordinal));
             })
@@ -47,7 +47,7 @@ public sealed class ChatHistoryAccessSiteTests
     public void The_chat_history_reader_still_holds_both_calls()
     {
         var root = OptionsSectionCoverage.FindRepositoryRoot();
-        var text = File.ReadAllText(Path.Combine(root, AllowedFile));
+        var text = RepositorySourceSnapshot.ReadAllText(Path.Combine(root, AllowedFile));
 
         Constructions.ShouldAllBe(construction => text.Contains(construction, StringComparison.Ordinal));
     }

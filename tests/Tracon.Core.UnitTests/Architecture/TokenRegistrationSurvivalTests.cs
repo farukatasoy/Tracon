@@ -49,7 +49,7 @@ public sealed class TokenRegistrationSurvivalTests
         var root = RepositoryRoot;
         var found = new List<string>();
 
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "tests"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(root, "tests"), "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
 
@@ -58,7 +58,7 @@ public sealed class TokenRegistrationSurvivalTests
                 continue;
             }
 
-            found.AddRange(Find(relative, File.ReadAllLines(file)));
+            found.AddRange(Find(relative, RepositorySourceSnapshot.ReadAllLines(file)));
         }
 
         found.ShouldBeEmpty(

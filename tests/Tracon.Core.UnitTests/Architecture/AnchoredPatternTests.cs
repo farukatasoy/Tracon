@@ -42,7 +42,7 @@ public sealed class AnchoredPatternTests
 
         foreach (var file in SourceFiles())
         {
-            var text = File.ReadAllText(file);
+            var text = RepositorySourceSnapshot.ReadAllText(file);
 
             foreach (var found in Scan(text))
             {
@@ -123,7 +123,7 @@ public sealed class AnchoredPatternTests
     }
 
     private static IEnumerable<string> SourceFiles()
-        => Directory.EnumerateFiles(Path.Combine(RepoRoot.Path, "src"), "*.cs", SearchOption.AllDirectories)
+        => RepositorySourceSnapshot.EnumerateFiles(Path.Combine(RepoRoot.Path, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(static file =>
             {
                 var separator = Path.DirectorySeparatorChar;

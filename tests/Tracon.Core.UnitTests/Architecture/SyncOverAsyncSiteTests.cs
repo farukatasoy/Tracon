@@ -46,13 +46,13 @@ public sealed class SyncOverAsyncSiteTests
     {
         var root = RepoRoot.Path;
 
-        var actual = Directory
+        var actual = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Where(static path => !path.Contains("/obj/", StringComparison.Ordinal)
                 && !path.StartsWith("src/Tracon.Testing.Contracts.Xunit/", StringComparison.Ordinal)
                 && !path.StartsWith("src/Tracon.Client/", StringComparison.Ordinal))
-            .Where(path => File.ReadLines(Path.Combine(root, path)).Any(IsBlockingWait))
+            .Where(path => RepositorySourceSnapshot.ReadLines(Path.Combine(root, path)).Any(IsBlockingWait))
             .ToHashSet(StringComparer.Ordinal);
 
         var unknown = actual.Where(path => !KnownSites.ContainsKey(path)).Order(StringComparer.Ordinal).ToList();

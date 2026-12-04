@@ -66,14 +66,14 @@ public sealed partial class RunRecordingStagePolicyTests
         var offenders = new List<string>();
         var found = 0;
 
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
         {
             if (IsBuildOutput(file))
             {
                 continue;
             }
 
-            foreach (Match match in CallPattern().Matches(File.ReadAllText(file)))
+            foreach (Match match in CallPattern().Matches(RepositorySourceSnapshot.ReadAllText(file)))
             {
                 found++;
 
@@ -104,14 +104,14 @@ public sealed partial class RunRecordingStagePolicyTests
 
         var actual = new SortedDictionary<string, int>(StringComparer.Ordinal);
 
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in RepositorySourceSnapshot.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.cs", SearchOption.AllDirectories))
         {
             if (IsBuildOutput(file))
             {
                 continue;
             }
 
-            var count = CallPattern().Count(File.ReadAllText(file));
+            var count = CallPattern().Count(RepositorySourceSnapshot.ReadAllText(file));
 
             if (count > 0)
             {

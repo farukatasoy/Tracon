@@ -60,10 +60,10 @@ public sealed partial class HostTenantScopeSiteTests
     {
         var root = FindRepositoryRoot();
 
-        var actual = Directory
+        var actual = RepositorySourceSnapshot
             .EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Select(path => (Path: path, Text: File.ReadAllText(path)))
+            .Select(path => (Path: path, Text: RepositorySourceSnapshot.ReadAllText(path)))
             .Where(file => CodeLines(file.Text).Any(line => line.Contains(AmbientCall, StringComparison.Ordinal)))
             .ToDictionary(
                 file => Path.GetRelativePath(root, file.Path).Replace('\\', '/'),
