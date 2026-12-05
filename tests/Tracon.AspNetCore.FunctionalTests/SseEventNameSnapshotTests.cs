@@ -27,8 +27,8 @@ public sealed class SseEventNameSnapshotTests
 {
     private static readonly string[] DirectStreamSources =
     [
-        "src/Tracon.AspNetCore/Endpoints/AgentEndpoints.cs",
-        "src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.cs",
+        "src/Tracon.AspNetCore/Endpoints/AgentEndpoints.Stream.cs",
+        "src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Streams.cs",
         "src/Tracon.AspNetCore/Streaming/RunNoticeMirror.cs",
     ];
 

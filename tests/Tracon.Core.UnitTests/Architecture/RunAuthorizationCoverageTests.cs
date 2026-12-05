@@ -151,12 +151,12 @@ public sealed class RunAuthorizationCoverageTests
         ("src/Tracon.AspNetCore/Internal/AgentTurnService.cs", StartMarker, 1),
         ("src/Tracon.AspNetCore/Endpoints/AgentEndpoints.cs", TurnGatesMarker, 1),
         ("src/Tracon.AGUI/Internal/AGUIRunEndpoint.cs", TurnGatesMarker, 1),
-        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.cs", StartMarker, 1),
-        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.cs", ResourceStartMarker, 2),
+        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Execution.cs", StartMarker, 1),
+        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Execution.cs", ResourceStartMarker, 2),
         ("src/Tracon.AspNetCore/Endpoints/TriggerEndpoints.cs", StartMarker, 1),
         ("src/Tracon.AspNetCore/OpenAICompat/OpenAIResponsesEndpoints.cs", StartMarker, 1),
         ("src/Tracon.AspNetCore/OpenAICompat/OpenAIChatCompletionsEndpoints.cs", StartMarker, 1),
-        ("src/Tracon.AspNetCore/Endpoints/RunEndpoints.cs", ResourceStartMarker, 1),
+        ("src/Tracon.AspNetCore/Endpoints/RunEndpoints.Operations.cs", ResourceStartMarker, 1),
     ];
 
     /// <summary>
@@ -191,7 +191,9 @@ public sealed class RunAuthorizationCoverageTests
     /// </remarks>
     private static readonly (string Path, Regex Marker, int Calls)[] ExpectedResourceFiles =
     [
-        ("src/Tracon.AspNetCore/Endpoints/RunEndpoints.cs", ResourceMarker, 12),
+        ("src/Tracon.AspNetCore/Endpoints/RunEndpoints.cs", ResourceMarker, 4),
+        ("src/Tracon.AspNetCore/Endpoints/RunEndpoints.Operations.cs", ResourceMarker, 4),
+        ("src/Tracon.AspNetCore/Endpoints/RunEndpoints.FeedbackAndStream.cs", ResourceMarker, 4),
         ("src/Tracon.AspNetCore/Endpoints/ObservabilityEndpoints.cs", ResourceMarker, 3),
         ("src/Tracon.AspNetCore/Endpoints/AttachmentEndpoints.cs", ResourceMarker, 4),
         ("src/Tracon.AspNetCore/Endpoints/ApprovalEndpoints.cs", ResourceMarker, 3),
@@ -199,7 +201,8 @@ public sealed class RunAuthorizationCoverageTests
         // The third is GET /api/workflows/runs/{runId}/responses (read access,
         // the same 404 as the request list). The fourth is GET /api/workflows/requests,
         // the tenant-wide list (read access, a denial is a 403 and never filters the page).
-        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.cs", ResourceMarker, 4),
+        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Execution.cs", ResourceMarker, 3),
+        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Streams.cs", ResourceMarker, 1),
         ("src/Tracon.AspNetCore/Endpoints/EvalEndpoints.cs", ResourceMarker, 2),
         // 🚨 moved the voice surface's gate calls into a SHARED helper so
         // that the conversation endpoint and the live endpoints deny with the same
@@ -236,7 +239,7 @@ public sealed class RunAuthorizationCoverageTests
     [
         // The shared turn holds the run ownership check for the agent run endpoint and the AG-UI endpoint (see TurnGatesMarker).
         ("src/Tracon.AspNetCore/Internal/AgentTurnService.cs", OwnershipRunMarker, 1),
-        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.cs", OwnershipRunMarker, 1),
+        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Execution.cs", OwnershipRunMarker, 1),
         ("src/Tracon.AspNetCore/OpenAICompat/OpenAIResponsesEndpoints.cs", OwnershipRunMarker, 1),
         ("src/Tracon.AspNetCore/Endpoints/SessionEndpoints.cs", OwnershipResourceMarker, 4),
         ("src/Tracon.AspNetCore/Voice/VoiceEndpointGates.cs", OwnershipResourceMarker, 1),
@@ -338,8 +341,8 @@ public sealed class RunAuthorizationCoverageTests
             [
                 ("src/Tracon.AspNetCore/Endpoints/AgentEndpoints.cs", DrainMarker, 1),
                 ("src/Tracon.AGUI/Internal/AGUIRunEndpoint.cs", DrainMarker, 1),
-                ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.cs", DrainMarker, 3),
-                ("src/Tracon.AspNetCore/Endpoints/RunEndpoints.cs", DrainMarker, 1),
+                ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Execution.cs", DrainMarker, 3),
+                ("src/Tracon.AspNetCore/Endpoints/RunEndpoints.Operations.cs", DrainMarker, 1),
                 ("src/Tracon.AspNetCore/OpenAICompat/OpenAIChatCompletionsEndpoints.cs", DrainMarker, 1),
                 ("src/Tracon.AspNetCore/OpenAICompat/OpenAIResponsesEndpoints.cs", DrainMarker, 1),
                 ("src/Tracon.AspNetCore/McpServer/CatalogToolCallHandler.cs", DrainMarker, 1),
@@ -358,8 +361,9 @@ public sealed class RunAuthorizationCoverageTests
         => AssertEveryFileMatches(
             [
                 ("src/Tracon.Core/Voice/VoiceHostContext.cs", AdmissionCheckMarker, 1),
-                ("src/Tracon.Core/Voice/VoiceConversationDriver.cs", HostRunCheckMarker, 1),
-                ("src/Tracon.Core/Voice/VoiceConversationDriver.cs", RunRefusalCallMarker, 3),
+                ("src/Tracon.Core/Voice/VoiceConversationDriver.Control.cs", HostRunCheckMarker, 1),
+                ("src/Tracon.Core/Voice/VoiceConversationDriver.Control.cs", RunRefusalCallMarker, 1),
+                ("src/Tracon.Core/Voice/VoiceConversationDriver.Turns.cs", RunRefusalCallMarker, 2),
             ],
             "the run check of the voice conversation — a connection or a turn that is not asked can run an agent its caller " +
             "may not run, or past the tenant's quota");

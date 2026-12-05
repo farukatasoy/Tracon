@@ -85,7 +85,7 @@ public sealed class AuditWritePolicyTests
             // its run. The gate holds the one call site the respond endpoint uses for a fresh
             // answer and for a re-driven one alike.
             "Answering a workflow request",
-            "src/Tracon.Core/Workflows/WorkflowResponseGate.cs",
+            "src/Tracon.Core/Workflows/WorkflowResponseGate.Recording.cs",
             ["workflow.respond"]),
         (
             // Every answer to an MCP server's request for input, before the suspended tool call

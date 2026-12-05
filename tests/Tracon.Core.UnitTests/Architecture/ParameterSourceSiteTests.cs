@@ -31,11 +31,11 @@ public sealed class ParameterSourceSiteTests
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
         MatchTimeout);
 
-    // The sites that bind values at resolve time, and the text each must carry to have said where the values came from.
-    private static readonly (string Path, string MustSay)[] Declared =
+    // The sites that bind values at resolve time, and the file + text that says where the values came from.
+    private static readonly (string Path, string SourcePath, string MustSay)[] Declared =
     [
-        ("src/Tracon.AspNetCore/Internal/AgentTurnService.cs", "ParameterSource = parameterSource"),
-        ("src/Tracon.Core/Voice/VoiceConversationDriver.cs", "ParameterSource = _hostDecided"),
+        ("src/Tracon.AspNetCore/Internal/AgentTurnService.cs", "src/Tracon.AspNetCore/Internal/AgentTurnService.Turns.cs", "ParameterSource = parameterSource"),
+        ("src/Tracon.Core/Voice/VoiceConversationDriver.Control.cs", "src/Tracon.Core/Voice/VoiceConversationDriver.Turns.cs", "ParameterSource = _hostDecided"),
     ];
 
     [Fact]
@@ -64,12 +64,12 @@ public sealed class ParameterSourceSiteTests
             "code's own unless it says otherwise. Say the source in the run options (TraconRunOptions.ParameterSource) and add " +
             "the site to Declared with the text that says it.");
 
-        foreach (var (path, mustSay) in Declared)
+        foreach (var (path, sourcePath, mustSay) in Declared)
         {
-            RepositorySourceSnapshot.ReadAllText(Path.Combine(RepoRoot.Path, path)).ShouldContain(
+            RepositorySourceSnapshot.ReadAllText(Path.Combine(RepoRoot.Path, sourcePath)).ShouldContain(
                 mustSay,
                 Case.Sensitive,
-                $"{path} binds values at resolve time and must say where they came from.");
+                $"{path} binds values at resolve time and must say where they came from (checked in {sourcePath}).");
         }
     }
 }

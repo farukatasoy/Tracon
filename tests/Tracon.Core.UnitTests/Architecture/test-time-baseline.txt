@@ -37,7 +37,7 @@ delay:fixture|tests/Tracon.Generators.UnitTests/UsageAnalyzerTests.cs|2
 delay:fixture|tests/Tracon.Package.Tests/TemplateAgentsFileTests.cs|1
 delay:negative|tests/Tracon.AspNetCore.FunctionalTests/LateToolCompletionTests.cs|1
 delay:negative|tests/Tracon.Core.UnitTests/Scheduling/JobWorkerBackgroundServiceTests.cs|1
-delay:negative|tests/Tracon.Core.UnitTests/Scheduling/JobWorkerLeaseContractTests.cs|1
+delay:negative|tests/Tracon.Core.UnitTests/Scheduling/JobWorkerLeaseContractTests.Doubles.cs|1
 delay:negative|tests/Tracon.Core.UnitTests/Scheduling/JobWorkerStopDropsNoTaskTests.cs|1
 delay:product|src/Tracon.Testing.Contracts.Xunit/Contracts/RunStoreContract.Orphans.cs|3
 delay:product|src/Tracon.Testing.Contracts.Xunit/Contracts/Scripts/SkillScriptExecutorContract.cs|1

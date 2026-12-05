@@ -204,7 +204,7 @@ public sealed class RunEventFrameNameContractTests
         RepositoryRoot, "src", "Tracon.Abstractions", "Runs", "RunEventType.cs");
 
     private static string ServerPath { get; } = Path.Combine(
-        RepositoryRoot, "src", "Tracon.AspNetCore", "Endpoints", "RunEndpoints.cs");
+        RepositoryRoot, "src", "Tracon.AspNetCore", "Endpoints", "RunEndpoints.FeedbackAndStream.cs");
 
     private static string FrontendStylePath { get; } = Path.Combine(
         RepositoryRoot, "src", "Tracon.UI", "frontend", "src", "screens", "run-detail.tsx");

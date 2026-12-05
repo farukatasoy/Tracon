@@ -51,7 +51,8 @@ public sealed class AuditContentPolicyTests
         "src/Tracon.AspNetCore/Endpoints/GovernanceEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/QuotaEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/RetentionEndpoints.cs",
-        "src/Tracon.AspNetCore/Endpoints/RunEndpoints.cs",
+        "src/Tracon.AspNetCore/Endpoints/RunEndpoints.FeedbackAndStream.cs",
+        "src/Tracon.AspNetCore/Endpoints/RunEndpoints.Operations.cs",
         "src/Tracon.AspNetCore/Endpoints/SessionEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/TenantProviderEndpoints.cs",
         // Reviewed: tenant_tool_policy.save and .delete write the two lists of tool NAMES and
@@ -101,7 +102,7 @@ public sealed class AuditContentPolicyTests
         // Reviewed: workflow.respond names the source run, the request id, the
         // run the answer starts, the mode and a SHA-256 of the answer - never the answer,
         // which can hold whatever the person typed (the trail is not protected at rest).
-        "src/Tracon.Core/Workflows/WorkflowResponseGate.cs",
+        "src/Tracon.Core/Workflows/WorkflowResponseGate.Recording.cs",
 
         // Core — a content guard's BLOCK DECISION (rule name only, never the
         // blocked text) and a skill script run record.
