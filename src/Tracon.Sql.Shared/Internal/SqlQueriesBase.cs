@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Tracon;
 
 /// <summary>
@@ -46,32 +48,38 @@ internal abstract partial class SqlQueriesBase
     /// <summary>
     /// The condition under which a run's row is a <c>Canceled</c> row its job continues: the worker that ran it stopped or
     /// lost the lease (<c>error_type</c> is <c>interrupted</c>) and nobody asked for the stop (no <c>cancel_requested_at</c>).
-    /// Binds <c>@status_canceled</c> and <c>@error_type_interrupted</c>.
+    /// The values are constants written into the text, not parameters: every start and close reads the condition, and a
+    /// parameter each would be an allocation on that path.
     /// </summary>
     /// <param name="table">The table name the columns are qualified with, with its separator (<c>"runs."</c>); empty for none.</param>
     /// <returns>The condition, in parentheses.</returns>
     /// <remarks>The in-memory store applies the same rule (<c>ClosedRunRow</c>); the two are changed together.</remarks>
     protected static string RunLeftToItsJob(string table = "")
-        => $"({table}status = @status_canceled AND {table}error_type = @error_type_interrupted AND {table}cancel_requested_at IS NULL)";
+        => $"({table}status = {StatusCanceled} AND {table}error_type = '{TraconErrorTypes.Interrupted}' AND {table}cancel_requested_at IS NULL)";
 
     /// <summary>
     /// The condition under which a run's row is closed for good, so a close leaves it as it is: <c>Completed</c>,
-    /// <c>Failed</c>, or <c>Canceled</c> unless its job continues it (<see cref="RunLeftToItsJob"/>). Binds
-    /// <c>@status_completed</c>, <c>@status_failed</c>, <c>@status_canceled</c> and <c>@error_type_interrupted</c>.
+    /// <c>Failed</c>, or <c>Canceled</c> unless its job continues it (<see cref="RunLeftToItsJob"/>). Binds nothing.
     /// </summary>
     /// <param name="table">As for <see cref="RunLeftToItsJob"/>.</param>
     /// <returns>The condition, in parentheses.</returns>
     protected static string RunClosedForGood(string table = "")
-        => $"({table}status IN (@status_completed, @status_failed, @status_canceled) AND NOT {RunLeftToItsJob(table)})";
+        => $"({table}status IN ({StatusCompleted}, {StatusFailed}, {StatusCanceled}) AND NOT {RunLeftToItsJob(table)})";
 
     /// <summary>
     /// The condition under which an ordinary start may write a run's row: any row but a <c>Canceled</c> one, unless its job
-    /// continues it (<see cref="RunLeftToItsJob"/>). Binds <c>@status_canceled</c> and <c>@error_type_interrupted</c>.
+    /// continues it (<see cref="RunLeftToItsJob"/>). Binds nothing.
     /// </summary>
     /// <param name="table">As for <see cref="RunLeftToItsJob"/>.</param>
     /// <returns>The condition, in parentheses.</returns>
     protected static string RunOpensToAStart(string table = "")
-        => $"({table}status <> @status_canceled OR {RunLeftToItsJob(table)})";
+        => $"({table}status <> {StatusCanceled} OR {RunLeftToItsJob(table)})";
+
+    private static readonly string StatusCompleted = ((short)RunStatus.Completed).ToString(CultureInfo.InvariantCulture);
+
+    private static readonly string StatusFailed = ((short)RunStatus.Failed).ToString(CultureInfo.InvariantCulture);
+
+    private static readonly string StatusCanceled = ((short)RunStatus.Canceled).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Qualifies a bare table name for this provider.</summary>
     /// <param name="name">The table name without schema or prefix.</param>

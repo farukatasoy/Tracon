@@ -102,9 +102,14 @@ const MIN_HEADROOM = 2 * CI_BUILD_GAP;
 // label conditions of the run list and for the newest run of each label value (each a public method, each a name and a
 // signature). About 4.4% headroom, which also covers the roughly 60 B by which a CI build differs from a local one. The class
 // cannot be split: a store inherits one class. The quality contract's table of baselines names the same ceiling.
+// Raised to 74 000 B for the contract page on 2026-12-05 (the owner's decision for that round): 70 669 B gzip measured, 169 B
+// over the ceiling above, after the contract took ten scenarios for closed rows (a cancelled row a start leaves as it is, a
+// close that says it wrote nothing, and the cancelled row a worker left to its job). Merging scenarios into theories was
+// measured at 70 338 B and still left less headroom than a CI build needs; the class cannot be split. About 4.7% headroom,
+// which also covers the roughly 60 B by which a CI build differs from a local one.
 const PAGE_CEILINGS = new Map([
   ['api/tracon.traconbuilderextensions/index.html', 67_500],
-  ['api/tracon.testing.contracts.storage.runstorecontract/index.html', 70_500],
+  ['api/tracon.testing.contracts.storage.runstorecontract/index.html', 74_000],
 ]);
 
 if (!existsSync(dist)) {

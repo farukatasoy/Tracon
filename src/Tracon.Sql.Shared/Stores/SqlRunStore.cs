@@ -136,12 +136,9 @@ internal sealed partial class SqlRunStore : IRunStore
         }
         else
         {
-            // The ordinary start leaves a cancelled row as it is, unless the row's job continues it.
-            bind = command =>
-            {
-                BindStart(command, record);
-                BindLeftToItsJob(command);
-            };
+            // The ordinary start leaves a cancelled row as it is, unless the row's job continues it: the condition is in the
+            // statement's text and binds nothing.
+            bind = command => BindStart(command, record);
         }
 
         // The UPSERT's OUTPUT/RETURNING clause reports what the row holds after the
@@ -206,13 +203,6 @@ internal sealed partial class SqlRunStore : IRunStore
             },
             (command, token) => DbHelpers.ReadSingleAsync(command, ReadRun, token),
             cancellationToken).ConfigureAwait(false);
-
-    /// <summary>Binds what <c>SqlQueriesBase.RunLeftToItsJob</c> reads: a cancelled row whose job continues it.</summary>
-    private static void BindLeftToItsJob(DbCommand command)
-    {
-        DbHelpers.Add(command, "status_canceled", (short)RunStatus.Canceled);
-        DbHelpers.Add(command, "error_type_interrupted", TraconErrorTypes.Interrupted);
-    }
 
     /// <summary>Binds the parameters of the statement that writes the start of a run.</summary>
     /// <param name="command">The command.</param>
@@ -466,11 +456,6 @@ internal sealed partial class SqlRunStore : IRunStore
                 AddNullableText(command, "model_provider", completion.ModelProvider);
                 // EXPECTED tenant. NULL means no check.
                 AddNullableText(command, "tenant_id", AmbientTenantScope.NormalizeOrNull(completion.TenantId));
-
-                // A row that is closed for good is left as it is.
-                DbHelpers.Add(command, "status_completed", (short)RunStatus.Completed);
-                DbHelpers.Add(command, "status_failed", (short)RunStatus.Failed);
-                BindLeftToItsJob(command);
             },
             DbHelpers.ExecuteAsync,
             cancellationToken).ConfigureAwait(false);

@@ -82,9 +82,6 @@ internal sealed partial class SqlRunStore
                 DbHelpers.Add(command, "status_queued", (short)RunStatus.Queued);
                 DbHelpers.Add(command, "status_awaiting_input", (short)RunStatus.AwaitingInput);
                 DbHelpers.Add(command, "status_awaiting_approval", (short)RunStatus.AwaitingApproval);
-
-                // A cancelled row its job continues takes the request too.
-                BindLeftToItsJob(command);
             },
             DbHelpers.ExecuteAsync,
             cancellationToken).ConfigureAwait(false) > 0;
