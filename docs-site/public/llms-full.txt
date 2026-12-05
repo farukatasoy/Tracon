@@ -229,7 +229,7 @@ experiment, and automatic rollback is off until you configure it.
 | Webhooks | Signed outbound events | HTTPS, SSRF checks, response limits, reserved-header rejection, credential headers by configuration key name, retry jobs, and failure disablement |
 | Outbound network guard | `Tracon:Egress` | One guard for webhook delivery, MCP connections, tenant provider endpoints, generated image URLs and live voice; private network targets refused by default, checked inside the socket connect callback. The endpoint of a `Use...()` call is not guarded |
 | Configuration key prefixes | Stored secret references | A record stores a key **name**, never a value, and each name must sit under an allowed prefix; a credential-looking plain header is refused |
-| At-rest content protection | `AddContentProtection(...)` | Off by default; AES-256-GCM encrypts session state, chat history, run inputs and events, tool arguments/results, agent files, and attachments before they reach the database |
+| At-rest content protection | `AddContentProtection(...)` | Off by default; AES-256-GCM encrypts session state, chat history, run inputs and events, tool arguments/results, agent files, and attachments before they reach the database or your own attachment storage |
 | Retention and archive | Stored operational data | Deletion defaults are off (`false`)<!-- claim:option TraconRetentionOptions.Enabled=false -->; preview and jobs make cleanup explicit. A retention job cleans one tenant; `tracon.retention.fanout` in the default tenant queues one for every tenant (`IRetentionTenantSource`) |
 | Content inspection | Model input and output | No guard cost until a guard is registered |
 | External surface guard | MCP server and A2A | Requires the `ExternalInvoke` scope and refuses an unsafe remote-access combination |
@@ -274,7 +274,7 @@ graph instead of reporting it.
 | Embeddable chat widget | `Tracon.UI`'s `embed.js` asset (served once `UseUI()` is registered) | A page you embed the widget in, running under its own origin |
 | MCP client | `Tracon.Mcp` and `UseMcp()` | Agents that consume tools from remote MCP servers |
 | MCP server | `UseMcpServer()` and `MapTraconMcpServer()` | External MCP clients that invoke explicitly exposed agents as tools |
-| AG-UI endpoint | `Tracon.AGUI` and `MapTraconAGUI()` | A front end that speaks AG-UI (CopilotKit and others); tool approvals and requests for input are interrupts. `TraconAGUIOptions.AcceptForwardedParameters` (off by default) lets the front end send run parameters in `forwardedProps.parameters`, and `TraconAGUIOptions.ResolveParameters` lets your own code decide them on the server instead, read by the run as `Host` values; `TraconAGUIOptions.ResolveGreeting` writes a conversation's first sentence to the history without a run; the endpoint can be mapped under more than one pattern; an API key with the `ChatRun` scope reaches this endpoint and no other that asks for a scope; no frame carries `rawEvent`. See [AG-UI front ends](/guides/ag-ui/) |
+| AG-UI endpoint | `Tracon.AGUI` and `MapTraconAGUI()` | A front end that speaks AG-UI (CopilotKit and others); tool approvals and requests for input are interrupts. `TraconAGUIOptions.AcceptForwardedParameters` (off by default) lets the front end send run parameters in `forwardedProps.parameters`, and `TraconAGUIOptions.ResolveParameters` lets your own code decide them on the server instead, read by the run as `Host` values; `TraconAGUIOptions.ResolveGreeting` writes a conversation's first sentence to the history without a run; `TraconAGUIOptions.ResolveRunError` writes the `code` and `message` of a `RUN_ERROR` for your users; the endpoint can be mapped under more than one pattern; an API key with the `ChatRun` scope reaches this endpoint and no other that asks for a scope; no frame carries `rawEvent`. See [AG-UI front ends](/guides/ag-ui/) |
 | A2A server | `UseA2A()` and `MapTraconA2A()` | External agents that invoke an explicit allowlist of Tracon agents; a `contextId` continues a conversation scoped to the caller |
 | Voice WebSocket | `UseVoiceConversation()` and `MapTracon()` | Browser or native real-time audio clients; the protocol is published |
 | Live voice sessions | `UseLiveVoice()`, a live provider, and `MapTracon()` | Browsers that speak to a provider-hosted model over WebRTC while Tracon supervises the session |
@@ -350,7 +350,7 @@ template's `.gitignore` already covers it.
 | Store replacement | Register your implementation before Tracon; `TryAdd*` preserves the consumer registration |
 | Provider-free tests | `Tracon.Testing.FakeModelProvider` scripts deterministic model turns |
 | Integrated tests | `TraconTestHost` builds a real catalog and in-memory stores |
-| Assertions | `RunAssertions` checks recorded runs without binding to a unit-test framework |
+| Assertions | `RunAssertions` checks recorded runs without binding to a unit-test framework, from `TraconTestHost` or, through `RunAssertions.ForRunAsync`, your own host |
 
 In-memory stores make every contract usable before any database exists.
 
@@ -2620,6 +2620,13 @@ Blocked content never reaches the provider network and does not trip the circuit
 breaker. Recording stores the placeholder `[content_blocked]`, while the audit entry
 records the guard, rule, and direction without the blocked text.
 
+The caller is told through `TraconContentBlockedException`: `GuardName`, `RuleName`,
+`Direction` and `Reason`, the guard's own reason as the guard wrote it. The `422` body
+carries them as `guard`, `rule`, `direction` and `reason`; the exception's message
+puts the reason between Tracon's own sentences. An AG-UI front end that should show
+the reason alone gets it through
+[`ResolveRunError`](/guides/ag-ui/#what-comes-back).
+
 While output inspection is on, a streamed answer is held until its whole text has been
 inspected, so the client receives it in one piece. `ContentGuard:BufferStreamingOutput=false`
 sends each frame as it arrives, but then the guard sees every frame alone and a pattern
@@ -3026,6 +3033,11 @@ enabled in configuration, Tracon falls back to the default of every target at
 once, including 30 days for run events and 14 days for spans; the flag cannot turn
 on only some of them. With retention disabled and no policy, nothing is eligible
 for deletion. A policy with `enabled: false` is configured but paused.
+
+In the `Production` environment a host with retention disabled writes one warning at start, unless an enabled
+tenant-wide (`"*"`) policy with an age or a row limit covers every target the defaults bound: the same answer
+[`RequireProductionProfile()`](/guides/embedding/#make-a-production-decision-required) gives for `UnboundedRetention`.
+A tenant's own policy does not count, and a store that cannot be read at start leaves the warning in.
 
 When a policy has `archive: true`, cleanup first sends its batch to the registered
 `IArchiveSink`. If no sink exists, no rows are deleted. This fail-safe trades storage
@@ -4507,6 +4519,10 @@ Three properties are worth knowing before you turn it on:
   policy provider or requirement handler throws, the caller also gets the
   narrow list, and Tracon writes an `Error` line in the
   `Tracon.SessionOwnership` category; an unregistered policy writes nothing.
+  A platform operator who [looks at another tenant](/getting-started/security/#looking-at-another-tenant)
+  has the policy evaluated in its own tenant, before the switch, so a policy
+  that reads the current tenant still finds a host operator's grant. A
+  session a user owns still opens only for that user.
 - **Ownership is drawn under the tenant, never across it.** The same person in
   two tenants still has two independent data spaces.
 - **The owner is an opaque identity and letter case counts.** `Alice` and `alice` are two
@@ -5196,7 +5212,10 @@ the settings screen.
 
 Whatever a tool returns, Tracon turns it into one **canonical text form** before
 anything else — a content guard, the output limit — inspects it. `null`, `string`, and
-`JsonElement` each have one stable text form; a primitive, `Guid`, or date value is
+`JsonElement` each have one stable text form; a `JsonElement` keeps its raw text, so the
+escapes your serializer wrote reach the model as they are. Even a relaxed encoder escapes
+a non-breaking space (`\u00A0`) and an emoji (`\uD83C\uDFA7`); return a `string` when the
+model should read the characters themselves; a primitive, `Guid`, or date value is
 serialized the same, culture-independent way every time. A collection, record, or class
 result is only canonicalized when the tool's generated declaration carries a consumer
 `JsonSerializerContext` for it — code-defined tools using the `[TraconTool]`
@@ -8842,6 +8861,25 @@ own `ITenantContext` and registers no `IHostTenantScope` can read another tenant
 `UseTenancy` keeps no scope besides the ambient one and is not affected. A `Begin` that throws answers
 `500`; the exception is logged and never returned.
 
+**Who the caller is stays decided in the caller's own tenant.** Step 5 runs before the target tenant
+comes into effect. Later questions about the caller inside the target are answered from that decision
+and not asked again there: a route that names a tenant and `canSwitchTenant` on
+`GET /api/tenants/current`. With [session ownership](/concepts/sessions/) on, the session management
+policy is asked in the caller's own tenant too, before the switch: an operator who holds it sees every
+session of the tenant it visits, and one who does not gets its own sessions, which in another tenant is
+none. If your authorization requirements read the current tenant (permission grants kept per tenant, as
+ABP keeps them), a host operator's grant is not found inside the target, and asking there would refuse
+the operator on the tenant it was let into. A session a user owns still opens only for that user, the
+same rule as inside the tenant; read its runs (`GET /api/runs?sessionId=…`) instead.
+
+Your own code that runs inside the target is not covered by this: your run authorization handler, a
+tool, a run event sink. Your `IHostTenantScope` has switched your framework to the target tenant, so a
+permission check there looks up the target tenant's grants. Check a host-level permission in the
+caller's own tenant (switch back for that call), or decide by a claim. A run your handler refuses is
+answered `404`, the same as a missing run, even though the run list showed it: the list asks your
+handler once for the listing, not once per run. The refusal is logged at `Debug` under
+`Tracon.RunAuthorization` with the run, its agent and its session.
+
 A tenant's **quota rules** are the platform's limit on that tenant, so they also have routes that name
 the tenant, like its providers and its tool policy: `GET`, `PUT` and `DELETE
 /api/tenants/{tenantId}/quotas` and `GET /api/tenants/{tenantId}/quotas/usage`. They answer as
@@ -9122,6 +9160,13 @@ Three limits are worth knowing before you rely on this:
   looking at the value itself, never at configuration. Key rotation is lazy for the
   same reason: an old key id stays configured for as long as any row still carries
   it, and losing that key makes those rows unrecoverable.
+
+An attachment kept in your own `IAttachmentStorage` (S3, Blob) is protected the same way:
+with attachments in scope, the storage is handed the envelope the column would hold, not
+the file, and Tracon opens it when the attachment is read. Its length is not the
+attachment's `ByteSize`, which stays the file's, and the storage must give the bytes back
+unchanged. An object it holds from before protection was on reads as it is. A storage
+that encrypts on its own as well protects the content twice and still reads correctly.
 
 Protect what this does not cover at the layer below: full-disk or tablespace
 encryption, a managed database with encryption at rest, and retention policies that
@@ -9679,6 +9724,10 @@ app.MapTraconAGUI("/tracon/agui", options =>
   `ParameterValueSource.Host`, so a tool of the run may decide by them what a `Client` value never could. A run that
   repeats them later, such as a resume from the approval inbox or a replay, reads them as `Client`: the source is not
   stored with the values. An approval answered on this endpoint is a new request, and it asks the resolver again.
+- **It belongs to this endpoint.** The management API's `POST /api/agents/{name}/run`, the OpenAI-compatible endpoints
+  and A2A do not call it. A run started there takes its values from its own request (`parameters` in the management
+  API's body), so an agent with a required parameter answers `400 Missing required parameter` there when the body
+  leaves it out.
 - **It fails closed.** A resolver that throws, or returns a null name or value, ends the request with `500` and the error
   type `parameter_resolution_failed`; no run starts. The answer carries neither the exception's text nor anything the
   front end sent. The exception and the thread are in the server log, and the values never are.
@@ -9791,7 +9840,9 @@ input](/concepts/tools/#a-server-asks-the-user-for-input), end the run with an *
 }
 ```
 
-The `message` and `metadata` come from the tool's approval presenter when one is registered. The answer is the `resume`
+The `message` and `metadata` come from the tool's approval presenter when one is registered. Without a presenter, or
+when it returns no `Message`, the `message` is Tracon's sentence `Approval required for tool call: <toolName>`; a
+presenter's `Message` replaces that sentence, so a front end that matched on it reads the presenter's text instead. The answer is the `resume`
 of the next request, on the same thread. For an approval, `remember: true` saves
 the decision as a standing rule, exactly as it does on the management API; without `rememberArgumentsOnly`
 the rule covers every call of the tool:
@@ -9829,6 +9880,35 @@ A failure after the stream began is a `RUN_ERROR` event: its `code` is the excep
 says what failed. The provider's address and the exception text never reach the front end; the server log
 holds them under a correlation reference, which an exception Tracon does not recognize also puts at the end
 of the message as `(ref: …)`.
+
+That message is written for an operator. A model provider failure names the provider binding and the fault
+type (`The model provider request failed. Provider: 'openai', fault: 'ClientResultException' (HTTP 500).`),
+and a content guard's refusal puts the guard's own reason between two English sentences of Tracon's. When the
+people who use your front end should see neither, write the event yourself with `ResolveRunError`:
+
+```csharp
+app.MapTraconAGUI("/tracon/agui", options =>
+    options.ResolveRunError = (error, _) => ValueTask.FromResult<AGUIRunError?>(error.Exception switch
+    {
+        TraconContentBlockedException blocked => new AGUIRunError { Code = "content_blocked", Message = blocked.Reason },
+        _ when error.ErrorType == TraconErrorTypes.UpstreamError =>
+            new AGUIRunError { Code = "model_unavailable", Message = "The assistant cannot answer right now." },
+        _ => null,
+    }));
+```
+
+- **What it is given.** The agent, the thread, the Tracon run, the caller, the exception, its stable error type
+  (`upstream_error`, `content_blocked` and the rest of `TraconErrorTypes`; `null` for an exception that is not
+  Tracon's), the correlation reference of the log line, and Tracon's own `code` and `message`. The exception is
+  for your code: its text can hold what a browser must not see.
+- **The guard's reason alone.** `TraconContentBlockedException.Reason` is the reason the guard returned, in the
+  language the guard wrote it in. A guard runs inside the run, so on this endpoint its refusal is always a
+  `RUN_ERROR` and always reaches the resolver. (The non-streaming `POST /api/agents/{name}/run` answers the same
+  refusal with a `422` whose body carries it as `reason`.)
+- **It cannot stop the event.** `null`, and a blank `Code` or `Message`, keeps Tracon's value for that field. A
+  resolver that throws is logged under `Tracon.AGUI`, and the event goes out with Tracon's values.
+- **Only `RUN_ERROR`.** A refusal with a status code before the stream begins (`400`, `403`, `429`) does not
+  reach it.
 
 No frame carries `rawEvent`. The protocol lets an event hold the provider's own update, and the converter
 fills it with the model id, the response id, the author name, the additional properties and the whole
@@ -10658,7 +10738,9 @@ Upgrade every replica to this release **first**, with no key. Then give every re
 same values and restart them together. A replica that writes without the key after another has written a signed entry
 for the same tenant leaves an unsigned entry behind a signed one: the walk reads that as a downgrade and reports
 `Broken` from that entry on, for good, because the entry cannot be re-signed without rewriting history. Two things
-produce it: a replica that has not restarted yet, and a replica still on an older release. Tracon's own tests pin
+produce it: a replica that has not restarted yet, and a replica still on an older release. A replica is any process
+that writes the same audit table, not only the web host: a migrator that saves agent definitions, a job worker of its
+own. Give each of them the key too. Tracon's own tests pin
 this (`AuditLogContract.Two_writers_with_a_mixed_key_configuration_leave_the_chain_broken_at_the_unsigned_entry_for_good`).
 
 ## Rotate the key
@@ -10681,6 +10763,25 @@ from the first unsigned entry on.
 log is Tracon's in-memory one, because that chain lives in the process and goes with it; a database
 audit log, or one you registered, is asked. See [Make a production decision
 required](/guides/embedding/#make-a-production-decision-required).
+
+```mermaid
+flowchart TD
+    accTitle: What a process does at start when its audit log has no chain key
+    accDescr: A process whose audit log is Tracon's in-memory one says nothing about the key. A process with a database audit log, or one you registered, and no key refuses to start when it called RequireProductionProfile. Without the profile it writes one warning at start when its host starts in the Production environment, and stays quiet when the host is not started or runs in another environment.
+    START["Process with no chain key"] --> MEM{"In-memory<br/>audit log?"}
+    MEM -->|"yes"| QUIET["Quiet: the chain<br/>goes with the process"]
+    MEM -->|"no"| PROF{"RequireProductionProfile()?"}
+    PROF -->|"yes"| REFUSE["Start refused:<br/>UnkeyedAuditChain"]
+    PROF -->|"no"| ENV{"Host started<br/>as Production?"}
+    ENV -->|"yes"| WARN["One warning at start"]
+    ENV -->|"no"| SILENT["Quiet: check its<br/>configuration yourself"]
+```
+
+A process that does not ask for the profile is not stopped, but in the `Production` environment it says so: a
+database audit log with no key writes one warning at start, in the `Tracon.SilentGapWarningService` category. A
+generic host that sets no environment reports `Production`, so a migrator that starts one (`RunAsync`, `StartAsync`)
+warns too. A migrator that builds its host and writes through `host.Services` without starting it, a process with no
+host, and one that runs as `Development` stay quiet: check their configuration as you check the web host's.
 
 ## What the key protects against, and what it does not
 
@@ -23316,6 +23417,28 @@ response.EnsureSuccessStatusCode();
 
 `host.Services` exposes the built service provider for assertions against public
 stores and services.
+
+### Assert a run your own host recorded
+
+An application that already has its own test host (a `WebApplicationFactory` with Tracon added, and
+`FakeModelProvider` registered there) reads a run with `RunAssertions.ForRunAsync` and gets the same assertions:
+
+```csharp
+using Tracon.Testing;
+
+// services: your test host's services, for example a WebApplicationFactory's Services.
+// runId: the run your test started, as its response named it.
+static async Task AssertTheScriptWasSavedAsync(IServiceProvider services, Guid runId)
+{
+    var run = await RunAssertions.ForRunAsync(services, runId, tenantId: "acme");
+
+    run.ShouldHaveCompleted().ShouldHaveCalledTool("save_script");
+}
+```
+
+The run store reads in the ambient tenant, and a test thread outside a request usually has the default one or none.
+Pass the run's tenant when it ran in another; a run that is not found there throws `TraconAssertionException` naming the
+tenant. The record, the events and the tool calls are read once, when the call returns.
 
 ## Host defaults and limits
 

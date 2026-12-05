@@ -74,6 +74,19 @@ log is Tracon's in-memory one, because that chain lives in the process and goes 
 audit log, or one you registered, is asked. See [Make a production decision
 required](/guides/embedding/#make-a-production-decision-required).
 
+```mermaid
+flowchart TD
+    accTitle: What a process does at start when its audit log has no chain key
+    accDescr: A process whose audit log is Tracon's in-memory one says nothing about the key. A process with a database audit log, or one you registered, and no key refuses to start when it called RequireProductionProfile. Without the profile it writes one warning at start when its host starts in the Production environment, and stays quiet when the host is not started or runs in another environment.
+    START["Process with no chain key"] --> MEM{"In-memory<br/>audit log?"}
+    MEM -->|"yes"| QUIET["Quiet: the chain<br/>goes with the process"]
+    MEM -->|"no"| PROF{"RequireProductionProfile()?"}
+    PROF -->|"yes"| REFUSE["Start refused:<br/>UnkeyedAuditChain"]
+    PROF -->|"no"| ENV{"Host started<br/>as Production?"}
+    ENV -->|"yes"| WARN["One warning at start"]
+    ENV -->|"no"| SILENT["Quiet: check its<br/>configuration yourself"]
+```
+
 A process that does not ask for the profile is not stopped, but in the `Production` environment it says so: a
 database audit log with no key writes one warning at start, in the `Tracon.SilentGapWarningService` category. A
 generic host that sets no environment reports `Production`, so a migrator that starts one (`RunAsync`, `StartAsync`)

@@ -63,6 +63,8 @@ public sealed class HostTenantScopeSiteTests
             (null, "closes the run row behind a cancelled MCP task"),
         ["src/Tracon.AspNetCore/McpServer/RunBackedMcpTaskStore.cs::RunBackedMcpTaskStore.CloseIfStillQueuedAsync"] =
             (null, "closes the run row behind an MCP task that never started"),
+        ["src/Tracon.Testing/RunAssertions.cs::RunAssertions.ForRunAsync"] =
+            (null, "a test helper that reads one recorded run, its events and tool calls from the run stores"),
     };
 
     [Fact]

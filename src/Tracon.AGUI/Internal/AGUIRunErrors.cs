@@ -50,7 +50,12 @@ internal sealed class AGUIRunErrors(
         {
             decided = await resolve(context, httpContext.RequestAborted).ConfigureAwait(false);
         }
-        catch (Exception resolverFailure) when (resolverFailure is not OperationCanceledException || !httpContext.RequestAborted.IsCancellationRequested)
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The client went away while the resolver ran: nobody is left to read the event, and nothing failed.
+            return (code, message);
+        }
+        catch (Exception resolverFailure)
         {
             // The front end is told about the failure either way; a resolver that cannot decide leaves Tracon's text.
             httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
@@ -62,11 +67,6 @@ internal sealed class AGUIRunErrors(
                     runId,
                     correlationId);
 
-            return (code, message);
-        }
-        catch (OperationCanceledException)
-        {
-            // The client went away while the resolver ran: nobody is left to read the event, and nothing failed.
             return (code, message);
         }
 

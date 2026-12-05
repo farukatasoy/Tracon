@@ -1,6 +1,6 @@
 ---
 title: Test agents without model calls
-description: Test agents without network model calls by using the in-memory host, scripted fake provider, recorded requests, and run assertions.
+description: "Test agents without network model calls: the in-memory host, a scripted fake provider, recorded requests, and run assertions."
 ---
 
 :::note[Preview packages]

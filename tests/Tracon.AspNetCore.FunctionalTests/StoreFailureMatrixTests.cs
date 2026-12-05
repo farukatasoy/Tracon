@@ -57,6 +57,10 @@ public sealed class StoreFailureMatrixTests
             ["IWebhookStore.FindForEventAsync"] = HttpStatusCode.OK,
             ["ITraceStore.WriteSpansAsync"] = HttpStatusCode.OK,
 
+            // Read once when the host starts, not by the run: the start-up warning about disabled retention asks whether
+            // the tenant-wide policies bound every target. A failing read keeps the warning and does not stop the host.
+            ["IRetentionPolicyStore.ListPoliciesAsync"] = HttpStatusCode.OK,
+
             // These decide whether the run may start, or whether the caller may retry it: 503, the store did not answer.
             ["IIdempotencyStore.ReserveAsync"] = HttpStatusCode.ServiceUnavailable,
             ["IIdempotencyStore.CompleteAsync"] = HttpStatusCode.ServiceUnavailable,
