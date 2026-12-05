@@ -619,7 +619,7 @@ class GateTrxTests(GateTestHelpers, unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            with mock.patch.object(gate.os, "getloadavg", return_value=(3.456, 2.0, 1.0)), \
+            with mock.patch.object(gate.os, "getloadavg", create=True, return_value=(3.456, 2.0, 1.0)), \
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 path = gate.record_test_failures(failures, {"Tracon.Core.UnitTests": 2, "*": 1}, root=root)
 
@@ -640,7 +640,7 @@ class GateTrxTests(GateTestHelpers, unittest.TestCase):
     def test_the_failure_record_has_no_load_average_where_the_system_has_none(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            with mock.patch.object(gate.os, "getloadavg", side_effect=OSError("no load average")), \
+            with mock.patch.object(gate.os, "getloadavg", create=True, side_effect=OSError("no load average")), \
                     contextlib.redirect_stdout(io.StringIO()):
                 path = gate.record_test_failures([gate.FailedTest("P", "release", "N.S.A")], root=root)
 
