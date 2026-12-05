@@ -54,8 +54,9 @@ internal sealed class HeldToolRefusal
 /// refusal of a call whose held refusal is the validator's) used to leave the session's copy for ever, and a later call
 /// that reused the identity was refused with words that were not its own. A refusal is bound to its call: the identity
 /// and the tool's name. One that names another tool is stale and is dropped, never applied. A refusal whose call is never
-/// made (its batch's request is never answered) lives with that unanswered request; the readers of the pending requests
-/// read it to know the request was answered by the refusal (<see cref="PendingToolApprovals"/>).
+/// made lives with that unanswered request; the readers of the pending requests read it to know the request was answered
+/// by the refusal (<see cref="PendingToolApprovals"/>). It ends too when a later call of the same tool reuses the identity
+/// and every gate allows it (<see cref="Release"/>): that call is not the refused one, and its request is asked about.
 /// </para>
 /// </remarks>
 internal static class ToolGateRefusals
@@ -167,6 +168,51 @@ internal static class ToolGateRefusals
         if (ledger?.Peek(callId) is { } own && !Matches(own, toolName))
         {
             ledger.Take(callId);
+        }
+    }
+
+    /// <summary>
+    /// Ends the refusal the session holds for an earlier call with this identity and tool, when every gate allowed a call
+    /// that reuses the identity.
+    /// </summary>
+    /// <param name="session">The session the approval agent runs in.</param>
+    /// <param name="callId">The identity of the call every gate allowed.</param>
+    /// <param name="toolName">The name of the tool the call names.</param>
+    /// <remarks>
+    /// <para>
+    /// Some models give every call to a tool the same identity. A refusal held for an earlier call that never entered the
+    /// chain would answer the request of the allowed call: it would not be listed as waiting and a decision on it would be
+    /// refused, so the person could not approve a call that may run. The refusal is bound to its call, and the allowed call
+    /// is another call.
+    /// </para>
+    /// <para>
+    /// It cannot take the refusal from the refused call itself. The approval agent hands the refused call's "let it through"
+    /// answer to the tool-call loop at the start of the next run, before the model makes another call, so by the time a later
+    /// call is asked about the refused one has entered the chain (<see cref="Claim"/> moved its refusal to that run's ledger)
+    /// or never will. A call of the same batch cannot share the identity: the approval agent refuses a batch whose requests
+    /// repeat one before any rule is asked. Still, a refusal the run's ledger holds for the identity belongs to a call of this
+    /// run, and the session's copy stays; the ledger is never touched here.
+    /// </para>
+    /// <para>
+    /// Only the session's copy of a refusal for the same tool goes (a copy that names no tool is the same tool's, as it is for
+    /// every reader). A refusal of another tool under the identity stays for <see cref="Claim"/> and <see cref="Take"/>, which
+    /// drop it as stale. Called by the pre-check only, after every gate allowed the call.
+    /// </para>
+    /// </remarks>
+    public static void Release(AgentSession session, string callId, string toolName)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        if (string.IsNullOrEmpty(callId) || TraconRunContext.Current?.ToolCallGates?.Peek(callId) is not null)
+        {
+            return;
+        }
+
+        var key = KeyOf(callId);
+
+        if (ReadFromSession(session, key) is { } held && Matches(held, toolName))
+        {
+            session.StateBag.TryRemoveValue(key);
         }
     }
 

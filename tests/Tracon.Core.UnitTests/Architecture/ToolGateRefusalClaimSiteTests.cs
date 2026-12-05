@@ -23,6 +23,26 @@ public sealed class ToolGateRefusalClaimSiteTests
         claim.ShouldBeLessThan(invoke, "the claim comes before the call reaches any deciding layer");
     }
 
+    [Fact]
+    public void Only_the_pre_check_releases_a_held_refusal_and_only_after_every_gate_allowed_the_call()
+    {
+        // Ending a refusal anywhere else (a refusing branch, a layer of the chain, a reader of the pending requests) could take
+        // the refusal from the refused call itself, and the chain would then decide the call again with no one having approved it.
+        var root = FindRepositoryRoot();
+        var sites = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(static file => File.ReadAllText(file).Contains("ToolGateRefusals.Release(", StringComparison.Ordinal))
+            .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/'))
+            .ToList();
+
+        sites.ShouldBe(["src/Tracon.Core/Approvals/ToolApprovalPreCheck.cs"]);
+
+        var source = File.ReadAllText(Path.Combine(root, "src", "Tracon.Core", "Approvals", "ToolApprovalPreCheck.cs"));
+        var release = source.IndexOf("ToolGateRefusals.Release(", StringComparison.Ordinal);
+
+        source.IndexOf("ToolGateRefusals.Release(", release + 1, StringComparison.Ordinal).ShouldBe(-1, "one call");
+        release.ShouldBeGreaterThan(source.LastIndexOf("ToolGateRefusals.Hold(", StringComparison.Ordinal), "after every branch that refuses");
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

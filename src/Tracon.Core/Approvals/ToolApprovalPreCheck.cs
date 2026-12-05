@@ -98,6 +98,10 @@ internal static class ToolApprovalPreCheck
             }
         }
 
+        // Every gate allows this call. A refusal the session still holds under its identity and tool was made for an earlier
+        // call that reused the identity; it is not this call's answer, and it must not hide this call's request.
+        ToolGateRefusals.Release(session, callId, call.Name);
+
         return false;
     }
 

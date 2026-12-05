@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **A refusal the approval pre-check held for a call that never ran no longer answers a later call of the same tool with the same id.** Some models give every call to a tool the same id. When the refused call never reached the tool chain, its held refusal answered the later call too: the later call's request was not listed in `pendingRequestIds` and a decision on it answered `409`, although every check allowed it. A call that every check allows now ends such a refusal for its tool; the refused call itself still never runs. A plain agent's later request is still treated as answered when the history holds an answer under the same request id, which it does when the earlier call's answer was recorded.
+  What to do:
+  - **Nothing.**
+
 - **The management console now uses neutral surfaces, a floating sidebar, frosted glass floating layers, and unified surface primitives.** Dark and light surface tokens (`bg`, `panel`, `raised`, `line`, `line-strong`) are neutralised while accent, status, chart series, and typography scales stay unchanged. Floating layers (top bar, dialogs, menus, command palette, tooltips) use frosted glass backed by worst-case composited WCAG contrast checks and fall back to opaque surfaces under `prefers-contrast: more` or `prefers-reduced-transparency: reduce`. All nested surfaces, inset bands, and inline chips route through shared UI primitives enforced by a build gate.
 
 - **`FakeModelProvider` hands each scripted step to exactly one model call when runs call it at the same moment.** One provider serves every run of a host and the job worker runs several at once, but the steps sat in a queue that was not safe for concurrent use: a step could reach two runs, or none, so a tool scripted once ran twice or never and a test that held two runs together failed now and then.

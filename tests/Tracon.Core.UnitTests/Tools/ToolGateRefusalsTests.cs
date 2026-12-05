@@ -165,6 +165,75 @@ public sealed class ToolGateRefusalsTests
         read.ShouldBe("No orders for you.");
     }
 
+    [Theory]
+    [InlineData(Tool)]
+    [InlineData(null)]
+    public async Task An_allowed_call_that_reuses_the_identity_ends_the_session_copy_of_the_same_tools_refusal(string? heldFor)
+    {
+        // A refusal saved before the tool's name was kept (null) is the same tool's for every reader, so it goes as well.
+        var session = await SessionHoldingAsync(new HeldToolRefusal { Gate = nameof(ToolGate.Authorization), Reason = "No orders for you.", ToolName = heldFor });
+
+        await InRunAsync(new ToolCallGateLedger(), session, () => ToolGateRefusals.Release(session, Call, Tool));
+
+        session.StateBag.TryGetValue<HeldToolRefusal>(Key, out _, TraconCoreJsonContext.Default.Options).ShouldBeFalse();
+        ToolGateRefusals.IsHeld(session, Call, Tool).ShouldBeFalse("the allowed call's request is not answered by the old refusal");
+    }
+
+    [Fact]
+    public async Task An_allowed_call_leaves_the_refusal_of_another_tool_under_the_identity_to_the_chain()
+    {
+        var session = await SessionHoldingAsync(new HeldToolRefusal { Gate = nameof(ToolGate.Authorization), Reason = "No orders for you.", ToolName = OtherTool });
+
+        await InRunAsync(new ToolCallGateLedger(), session, () => ToolGateRefusals.Release(session, Call, Tool));
+
+        session.StateBag.TryGetValue<HeldToolRefusal>(Key, out var left, TraconCoreJsonContext.Default.Options).ShouldBeTrue();
+        left.ShouldNotBeNull().ToolName.ShouldBe(OtherTool);
+    }
+
+    [Fact]
+    public async Task A_refusal_the_run_holds_for_the_identity_keeps_the_session_copy_and_the_ledger()
+    {
+        // A refusal in this run's ledger belongs to a call of this run, and the chain has to read it.
+        var agent = new ChatClientAgent(new FakeChatClient());
+        var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+        var ledger = new ToolCallGateLedger();
+
+        await InRunAsync(ledger, session, () =>
+        {
+            ToolGateRefusals.Hold(session, Call, Tool, ToolGate.Authorization, "No orders for you.");
+            ToolGateRefusals.Release(session, Call, Tool);
+        });
+
+        ledger.Peek(Call).ShouldNotBeNull().Reason.ShouldBe("No orders for you.");
+        ToolGateRefusals.IsHeld(session, Call, Tool).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task An_empty_identity_releases_nothing()
+    {
+        // A record under the key an empty identity would make: without the guard the release would find it and remove it.
+        const string EmptyKey = "Tracon.ToolGate.Refusal:";
+        var agent = new ChatClientAgent(new FakeChatClient());
+        var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+
+        session.StateBag.SetValue(EmptyKey, new HeldToolRefusal { Gate = nameof(ToolGate.Authorization), Reason = "No orders for you.", ToolName = Tool }, TraconCoreJsonContext.Default.Options);
+
+        ToolGateRefusals.Release(session, string.Empty, Tool);
+
+        session.StateBag.TryGetValue<HeldToolRefusal>(EmptyKey, out _, TraconCoreJsonContext.Default.Options).ShouldBeTrue();
+    }
+
+    /// <summary>A session that holds <paramref name="held"/> for <see cref="Call"/>, as one saved by an earlier run.</summary>
+    private static async Task<AgentSession> SessionHoldingAsync(HeldToolRefusal held)
+    {
+        var agent = new ChatClientAgent(new FakeChatClient());
+        var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+
+        session.StateBag.SetValue(Key, held, TraconCoreJsonContext.Default.Options);
+
+        return session;
+    }
+
     /// <summary>Runs <paramref name="body"/> as a tool of an agent would be run: inside the agent's run, in a run scope.</summary>
     private static async Task InRunAsync(ToolCallGateLedger ledger, AgentSession session, Action body)
     {

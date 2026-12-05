@@ -4977,12 +4977,23 @@ draws its approval cards from that history (the console's transcript does) draws
 approved.
 
 When the refused call came in the same answer as a call that waits, the history keeps the refused
-call's request without an answer until the other one is answered. That request is not waiting:
+call's request without an answer until the next run of the session: the framework hands the refused
+call's answer to the tool-call loop at the start of that run, whether or not the other request was
+answered, and the call is refused there. Until then that request is not waiting:
 `pendingRequestIds` of `GET /api/sessions/{id}` does not list it, and a decision on it is refused
 with `409 Tool approval already answered` before anything is written, so it never records an
 approval or saves a standing rule. The refusal belongs to its call (its id and its tool's name) and
-ends when that call reaches the tool chain, whichever check refuses it there; a later call that
-reuses the id for another tool is decided on its own.
+ends when that call reaches the tool chain, whichever check refuses it there. A later call that
+reuses the id for another tool is decided on its own. So is a later call of the same tool that every
+check allows: a refusal an earlier call left under the id and never used does not answer its
+request. The refused call itself still never runs.
+
+Two limits remain. An approval request's id is made from the call's id, so when a model gives a later
+call of a plain agent the id of an earlier call, the history already holds an answer under the
+request's id and the later request is treated as answered: it is not listed and a decision on it
+answers `409`. And with a harness agent, the requests of a batch the person left unanswered can be
+listed again after the next run, the refused one included; a decision on the refused one is accepted
+and recorded, but its call does not run, because the pre-check is asked before any standing rule.
 
 `[TraconTool]` also carries an effect class and a per-tool timeout:
 

@@ -200,6 +200,55 @@ public sealed class ToolApprovalPreCheckTests
         ledger.Peek(rule.CallId).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task A_call_every_gate_allows_ends_a_refusal_an_earlier_call_with_its_identity_left_in_the_session()
+    {
+        var (rule, _, _) = await RuleAsync(handler: new Handler(ToolAuthorizationResult.Allow()));
+        var session = rule.Context.Session.ShouldNotBeNull();
+
+        HoldStale(session);
+
+        (await rule.RefusesAsync()).ShouldBeFalse();
+
+        ToolGateRefusals.IsHeld(session, rule.CallId, Tool).ShouldBeFalse("the allowed call's request is asked about");
+    }
+
+    [Fact]
+    public async Task A_call_a_gate_refuses_holds_its_own_refusal_and_does_not_end_it()
+    {
+        var (rule, _, _) = await RuleAsync(handler: new Handler(ToolAuthorizationResult.Deny("No orders for you.")));
+        var session = rule.Context.Session.ShouldNotBeNull();
+
+        HoldStale(session);
+
+        (await rule.RefusesAsync()).ShouldBeTrue();
+
+        session.StateBag.TryGetValue<HeldToolRefusal>("Tracon.ToolGate.Refusal:" + rule.CallId, out var held, TraconCoreJsonContext.Default.Options)
+            .ShouldBeTrue("the refused call's refusal is held for the next run");
+        held.ShouldNotBeNull().Reason.ShouldBe("No orders for you.");
+    }
+
+    [Fact]
+    public async Task A_tool_the_model_was_not_offered_leaves_a_refusal_in_the_session_as_it_was()
+    {
+        // The pre-check decides nothing about a call it cannot find, so it ends nothing either.
+        var (rule, _, _) = await RuleAsync(handler: new Handler(ToolAuthorizationResult.Allow()), offered: []);
+        var session = rule.Context.Session.ShouldNotBeNull();
+
+        HoldStale(session);
+
+        (await rule.RefusesAsync()).ShouldBeFalse();
+
+        ToolGateRefusals.IsHeld(session, rule.CallId, Tool).ShouldBeTrue();
+    }
+
+    /// <summary>A refusal an earlier call with the identity of the rule's call left in the session.</summary>
+    private static void HoldStale(AgentSession session)
+        => session.StateBag.SetValue(
+            "Tracon.ToolGate.Refusal:call-1",
+            new HeldToolRefusal { Gate = nameof(ToolGate.Authorization), Reason = "Refused long ago.", ToolName = Tool },
+            TraconCoreJsonContext.Default.Options);
+
     private static async Task<(Rule Rule, ToolCallGateLedger Ledger, AIFunctionDeclaration Tool)> RuleAsync(
         Handler? handler = null,
         Validator? validator = null,
