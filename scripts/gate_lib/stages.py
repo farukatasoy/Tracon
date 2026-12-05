@@ -57,16 +57,90 @@ def frontend_changed(paths: Iterable[str]) -> bool:
     return any(path.startswith("src/Tracon.UI/") or path.startswith("packages/tracon-client/") for path in paths)
 
 
-def site_check_triggered(paths: Iterable[str]) -> bool:
+_SITE_VISIBLE_CS_CHANGE = re.compile(
+    r"^\s*///|\bpublic\b|\[\s*(?:Obsolete|Experimental|Flags|AttributeUsage)\b|^\s*namespace\b"
+)
+PUBLIC_SCRIPT_TEST_PREFIXES = ("scripts/", ".github/")
+PUBLIC_SCRIPT_TEST_FILES = frozenset({
+    "Directory.Build.props",
+    "Directory.Build.targets",
+    "Directory.Packages.props",
+    "tests/Directory.Build.props",
+    "Tracon.slnx",
+    "CHANGELOG.md",
+    ".gitattributes",
+    "docs-site/package.json",
+    "docs/openapi/tracon.json",
+})
+
+
+def public_script_tests_needed(paths: Sequence[str] | None) -> bool:
+    """Run `scripts/*_test.py` when scripts, CI, or live contract files validated by them changed."""
+    if paths is None:
+        return True
+    return any(
+        path.startswith(PUBLIC_SCRIPT_TEST_PREFIXES)
+        or path in PUBLIC_SCRIPT_TEST_FILES
+        or path.endswith(".slnf")
+        or (path.startswith(("src/", "samples/")) and path.endswith(".csproj"))
+        for path in paths
+    )
+
+
+def _cs_diff_touches_site_surface(cs_paths: Sequence[str], base: str, root: pathlib.Path) -> bool:
+    """True if the diff of `cs_paths` against `base` touches XML docs, public members, or namespaces.
+
+    Falls back to True on git errors so a broken VCS call never skips the site check silently.
+    """
+    diff = _git_bytes(root, "diff", "--unified=0", base, "--", *cs_paths)
+    if diff is None:
+        return True
+    for raw_line in diff.decode("utf-8", errors="replace").splitlines():
+        if not raw_line or raw_line[0] not in "+-" or raw_line.startswith(("+++", "---")):
+            continue
+        if _SITE_VISIBLE_CS_CHANGE.search(raw_line[1:]):
+            return True
+    untracked_raw = _git_bytes(root, "ls-files", "--others", "--exclude-standard", "-z", "--", *cs_paths)
+    if untracked_raw is None:
+        return True
+    for entry in untracked_raw.split(b"\0"):
+        if not entry:
+            continue
+        candidate = root / entry.decode("utf-8", errors="surrogateescape")
+        if not candidate.is_file():
+            continue
+        try:
+            text = candidate.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return True
+        if any(_SITE_VISIBLE_CS_CHANGE.search(line) for line in text.splitlines()):
+            return True
+    return False
+
+
+def site_check_triggered(
+    paths: Iterable[str],
+    *,
+    base: str | None = None,
+    root: pathlib.Path = ROOT,
+) -> bool:
     """Whether a change can affect the documentation site, generated API pages, or agent map."""
+    changed_cs: list[str] = []
     for path in paths:
         if path.startswith("docs-site/"):
             return True
         if path in {"README.md", "CHANGELOG.md", "docs/openapi/tracon.json"}:
             return True
-        if path.startswith("src/") and (path.endswith(".cs") or path.endswith("/README.md")):
-            return True
-    return False
+        if path.startswith("src/"):
+            if path.endswith("/README.md") or pathlib.PurePosixPath(path).name.startswith("PublicAPI."):
+                return True
+            if path.endswith(".cs"):
+                changed_cs.append(path)
+    if not changed_cs:
+        return False
+    if base is None:
+        return True
+    return _cs_diff_touches_site_surface(changed_cs, base, root)
 
 
 FULL_FORMAT_TRIGGER_FILES = frozenset({
@@ -402,6 +476,16 @@ def inner_loop_commands(paths: list[str], *, fast: bool = False, root: pathlib.P
             print(
                 "⚡ --fast runs only the test classes named after the changed files; the plain inner loop and "
                 "`preflight` still gate the change.")
+            selected_projects = sorted(set(selection.whole) | set(selection.classes))
+            needs_all_xml = any(
+                selects_package_documentation_tests(project, [f"*.{name}" for name in names])
+                for project, names in selection.classes.items()
+            ) or any(project in PACKAGE_DOCUMENTATION_TEST_CLASSES for project in selection.whole)
+            if selected_projects and len(selected_projects) <= 4 and not contract_package_changed(paths) and not needs_all_xml:
+                commands = [
+                    Command(("dotnet", "build", f"tests/{project}/{project}.csproj", "-c", "Release", *frontend_flag))
+                    for project in selected_projects
+                ]
             narrowed = [
                 command
                 for project, names in selection.classes.items()
@@ -444,6 +528,7 @@ def read_only_commands(
     paths: Sequence[str] | None = None,
     all_scripts: bool = False,
     closing_phase: int | None = None,
+    include_remote_state: bool = True,
 ) -> list[Command]:
     """Two-stage read-only checks: fast local checks fail immediately before network and test suites."""
     fast = [
@@ -453,10 +538,12 @@ def read_only_commands(
     slow = [
         *extension.after_scan(base),
         *(extension.slow_after_scan(base, paths, all_scripts) if extension.slow_after_scan else ()),
-        # Reads the remote: the last release tag's packages and the last CI run.
-        Command(("python3", extension.program, "remote-state")),
-        Command(("python3", "scripts/py_test_runner.py", "-s", "scripts")),
     ]
+    if include_remote_state:
+        # Reads the remote: the last release tag's packages and the last CI run.
+        slow.append(Command(("python3", extension.program, "remote-state")))
+    if all_scripts or public_script_tests_needed(paths):
+        slow.append(Command(("python3", "scripts/py_test_runner.py", "-s", "scripts")))
     return [
         *(dataclasses.replace(command, group=READ_ONLY_FAST_GROUP) for command in fast),
         *(dataclasses.replace(command, group=READ_ONLY_GROUP) for command in slow),
@@ -471,15 +558,19 @@ def preflight_commands(
     paths: Sequence[str] | None = None,
     all_scripts: bool = False,
     closing_phase: int | None = None,
+    include_remote_state: bool = False,
 ) -> list[Command]:
     """The cheap part of the closing gate, as one run of a few minutes: everything but the heavy test lanes.
 
     Keeps going after a red and lists every red at once. When green, writes a working-tree receipt so
-    an immediate `close` on the same unchanged tree skips the already-verified steps.
+    an immediate `close` on the same unchanged tree skips the already-verified steps. Network-only
+    `remote-state` is omitted by default in preflight and always runs in `close`.
     """
     commands = [
         *generation_commands(extension),
-        *read_only_commands(base, extension, paths=paths, all_scripts=all_scripts, closing_phase=closing_phase),
+        *read_only_commands(
+            base, extension, paths=paths, all_scripts=all_scripts, closing_phase=closing_phase,
+            include_remote_state=include_remote_state),
         # With the frontend: its type check and its unit tests run inside this build.
         Command(("dotnet", "build", "Tracon.slnx", "-c", "Release")),
     ]
@@ -511,13 +602,18 @@ def closing_commands(
         if include_generation:
             commands.extend(generation_commands(extension))
         commands.extend(
-            read_only_commands(base, extension, paths=paths, all_scripts=all_scripts, closing_phase=closing_phase)
+            read_only_commands(
+                base, extension, paths=paths, all_scripts=all_scripts, closing_phase=closing_phase,
+                include_remote_state=True)
         )
     # A cached restore is a no-op and never re-runs the NuGet audit, so
     # an advisory published after the last restore stayed invisible here while
     # CI's cold checkout turned it into NU1902/NU1903 (a warning-as-error).
     # `--force` re-evaluates every project (~3 s measured).
     commands.append(Command(("dotnet", "restore", "Tracon.slnx", "--force")))
+    if reuse_preflight:
+        # Preflight omits network-only `remote-state`; the closing gate always verifies it.
+        commands.append(Command(("python3", extension.program, "remote-state")))
     if not reuse_preflight:
         commands.append(Command(("dotnet", "build", "Tracon.slnx", "-c", "Release")))
     # TraconSkipCleanWorkingTreeCheck: this pack validates the

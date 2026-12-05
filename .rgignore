@@ -6,3 +6,6 @@
 TraconApiClient.g.cs
 llms-full.txt
 tracon.json
+schema.ts
+CHANGELOG.md
+PublicAPI.Unshipped.txt

@@ -600,9 +600,54 @@ class FastGateOptimizationTests(unittest.TestCase):
         self.assertTrue(gate.site_check_triggered(["docs-site/src/content/docs/index.mdx"]))
         self.assertTrue(gate.site_check_triggered(["src/Tracon.Core/Runs/RunRecord.cs"]))
         self.assertTrue(gate.site_check_triggered(["src/Tracon.Core/README.md"]))
+        self.assertTrue(gate.site_check_triggered(["src/Tracon.Core/PublicAPI.Unshipped.txt"]))
         self.assertTrue(gate.site_check_triggered(["CHANGELOG.md"]))
         self.assertFalse(gate.site_check_triggered(["tests/Tracon.Core.UnitTests/FooTests.cs"]))
         self.assertFalse(gate.site_check_triggered(["scripts/gate.py"]))
+
+    def test_site_check_triggered_with_base_skips_internal_only_cs_diffs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "dev@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Dev"], cwd=root, check=True)
+            cs = root / "src" / "Tracon.Core" / "InternalHelper.cs"
+            cs.parent.mkdir(parents=True)
+            cs.write_text("namespace Tracon;\ninternal sealed class InternalHelper { int X() => 1; }\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            cs.write_text("namespace Tracon;\ninternal sealed class InternalHelper { int X() => 2; }\n", encoding="utf-8")
+            self.assertFalse(gate.site_check_triggered(["src/Tracon.Core/InternalHelper.cs"], base=base_sha, root=root))
+
+            cs.write_text("namespace Tracon;\n/// <summary>Doc</summary>\ninternal sealed class InternalHelper { int X() => 2; }\n", encoding="utf-8")
+            self.assertTrue(gate.site_check_triggered(["src/Tracon.Core/InternalHelper.cs"], base=base_sha, root=root))
+
+            cs.write_text("namespace Tracon;\n[Experimental(\"TRC999\")]\ninternal sealed class InternalHelper { int X() => 2; }\n", encoding="utf-8")
+            self.assertTrue(gate.site_check_triggered(["src/Tracon.Core/InternalHelper.cs"], base=base_sha, root=root))
+
+    def test_public_script_tests_run_only_when_scripts_or_ci_change(self):
+        cs_only = [c.display for c in gate.closing_commands("abc123", site=False, performance=False, paths=["src/Tracon.Core/Foo.cs"])]
+        script_changed = [c.display for c in gate.closing_commands("abc123", site=False, performance=False, paths=["scripts/gate.py"])]
+        forced = [c.display for c in gate.closing_commands("abc123", site=False, performance=False, paths=["src/Tracon.Core/Foo.cs"], all_scripts=True)]
+
+        self.assertNotIn("python3 scripts/py_test_runner.py -s scripts", cs_only)
+        self.assertIn("python3 scripts/py_test_runner.py -s scripts", script_changed)
+        self.assertIn("python3 scripts/py_test_runner.py -s scripts", forced)
+
+        for contract_path in (
+            "CHANGELOG.md",
+            "Directory.Packages.props",
+            "tests/Directory.Build.props",
+            ".gitattributes",
+            "Tracon.fast.slnf",
+            "docs/openapi/tracon.json",
+            "src/Tracon.Core/Tracon.Core.csproj",
+            "samples/Tracon.Samples.FileStore/Tracon.Samples.FileStore.csproj",
+        ):
+            with self.subTest(contract_path=contract_path):
+                self.assertTrue(gate.public_script_tests_needed([contract_path]))
 
     def test_closing_commands_with_preflight_receipt_runs_only_delta_and_heavy_lanes(self):
         cmds = gate.closing_commands(
@@ -610,6 +655,7 @@ class FastGateOptimizationTests(unittest.TestCase):
         displays = [c.display for c in cmds]
 
         self.assertEqual(displays[0], "dotnet restore Tracon.slnx --force")
+        self.assertIn("python3 scripts/gate.py remote-state", displays)
         self.assertIn("dotnet pack Tracon.slnx -c Release --no-build -p:TraconSkipCleanWorkingTreeCheck=true", displays)
         self.assertFalse(any("dotnet build" in d for d in displays))
         self.assertFalse(any("gate.py scan" in d for d in displays))
@@ -696,7 +742,12 @@ class InnerLoopFastTests(unittest.TestCase):
 
         commands = self._commands(["src/Tracon.AspNetCore/Endpoints/RunEndpoints.cs"], root)
 
-        narrowed = [command for command in commands if "Tracon.AspNetCore.FunctionalTests" in command]
+        builds = [command for command in commands if command.startswith("dotnet build ")]
+        self.assertEqual(builds, [
+            "dotnet build tests/Tracon.AspNetCore.FunctionalTests/Tracon.AspNetCore.FunctionalTests.csproj -c Release -p:TraconFrontendEnabled=false",
+            "dotnet build tests/Tracon.Generators.UnitTests/Tracon.Generators.UnitTests.csproj -c Release -p:TraconFrontendEnabled=false",
+        ])
+        narrowed = [command for command in commands if "--filter-class" in command and "Tracon.AspNetCore.FunctionalTests" in command]
         self.assertEqual(len(narrowed), 1, commands)
         self.assertTrue(narrowed[0].endswith("--filter-class '*.RunEndpointsListTests'"), narrowed)
         self.assertFalse(any(command.startswith("dotnet test") for command in commands), commands)
@@ -730,6 +781,9 @@ class InnerLoopFastTests(unittest.TestCase):
         helper = self._commands(["tests/Tracon.Core.UnitTests/Architecture/RepositorySourceSnapshot.cs"], root)
 
         self.assertEqual(len(own), 2, own)
+        self.assertEqual(
+            own[0],
+            "dotnet build tests/Tracon.Core.UnitTests/Tracon.Core.UnitTests.csproj -c Release -p:TraconFrontendEnabled=false")
         self.assertTrue(own[1].endswith("--filter-class '*.WallClockSiteTests'"), own)
         self.assertIn(
             "dotnet test --project tests/Tracon.Core.UnitTests/Tracon.Core.UnitTests.csproj -c Release --no-build",

@@ -448,12 +448,12 @@ class PreflightTests(unittest.TestCase):
         self.assertTrue(any(gate.FAST_TEST_SOLUTION_FILTER in line for line in text))
         self.assertTrue(any(command.group == gate.READ_ONLY_GROUP for command in commands))
 
-    def test_it_holds_no_heavy_lane_no_pack_no_format_and_no_performance_gate(self):
+    def test_it_holds_no_heavy_lane_no_pack_no_format_no_remote_state_and_no_performance_gate(self):
         commands = gate.preflight_commands("abc", site=True)
         text = " ; ".join(command.display for command in commands)
 
         self.assertFalse(any(command.group == gate.HEAVY_TEST_GROUP for command in commands))
-        for absent in ("dotnet pack", "dotnet format", "gate.py perf", "IntegrationTests", "Ui.E2ETests"):
+        for absent in ("dotnet pack", "dotnet format", "gate.py perf", "remote-state", "IntegrationTests", "Ui.E2ETests"):
             self.assertNotIn(absent, text)
 
     def test_the_site_gate_is_on_request(self):

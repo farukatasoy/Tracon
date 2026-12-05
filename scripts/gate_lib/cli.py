@@ -254,7 +254,8 @@ def _run_stage(args: Any, parser: Any, subparsers: Any, extension: Extension) ->
         return scan(extension=extension)
     if args.stage == "preflight":
         paths = changed_paths(args.base)
-        run_site = bool(args.site) or (not args.skip_site and (paths is None or site_check_triggered(paths)))
+        run_site = bool(args.site) or (
+            not args.skip_site and (paths is None or site_check_triggered(paths, base=args.base)))
         commands = preflight_commands(
             args.base, site=run_site, extension=extension, paths=paths,
             all_scripts=args.all_scripts, closing_phase=args.closing_phase)
@@ -335,10 +336,14 @@ def _run_stage(args: Any, parser: Any, subparsers: Any, extension: Extension) ->
                 f"♻️ Matching green preflight receipt ({short_hash}) — reusing verified read-only, build, "
                 "Core, and fast test results (pass --no-cache for a full run)."
             )
-            run_site = not args.skip_site and not bool(receipt.get("site_verified"))
+            run_site = (
+                not args.skip_site
+                and not bool(receipt.get("site_verified"))
+                and (paths is None or site_check_triggered(paths, base=args.base))
+            )
         else:
             clear_preflight_receipt()
-            run_site = not args.skip_site
+            run_site = not args.skip_site and (paths is None or site_check_triggered(paths, base=args.base))
 
         commands = closing_commands(
             args.base, site=run_site, performance=performance, extension=extension,
