@@ -4,7 +4,8 @@ using System.Text;
 // Reads the packed Tracon assemblies by reflection and writes one C# file that touches their public registration,
 // builder and option surface the way a consumer would: every extension method of a Tracon assembly is called with
 // arguments built from its signature, every public type with settable members is constructed with all of them set,
-// and every public interface and abstract class is implemented or derived from. A class that is built over an HttpClient (the
+// and every public interface and abstract class is implemented or derived from. Every public instance method a type declares
+// is called once on a receiver the generated method takes as a parameter. A class that is built over an HttpClient (the
 // generated API client) is called once for each of its operations.
 //
 // The file is compiled by a separate project that turns every strictness switch on. Nothing here is run: the code is
@@ -103,6 +104,8 @@ internal sealed class SurfaceWriter(Assembly[] assemblies, bool aot)
 
                 continue;
             }
+
+            members.Append(TryMemberCalls(type));
 
             if (type.IsInterface || (type.IsClass && type.IsAbstract))
             {
@@ -610,7 +613,7 @@ internal sealed class SurfaceWriter(Assembly[] assemblies, bool aot)
     /// </summary>
     private string TryClientCalls(Type type)
     {
-        if (!type.IsClass || type.IsAbstract || type.IsGenericTypeDefinition || !type.GetConstructors().Any(static constructor => constructor.GetParameters() is [{ ParameterType: var only }] && only == typeof(HttpClient)))
+        if (!IsHttpClientOver(type))
         {
             return string.Empty;
         }
@@ -699,6 +702,286 @@ internal sealed class SurfaceWriter(Assembly[] assemblies, bool aot)
         _roots.Add($"_ = global::SurfaceProbe.SurfaceTouch.Call{id}(default({clientType})!);");
 
         return Exposed(label, $"        internal static async global::System.Threading.Tasks.Task Call{id}({clientType} client)\n        {{\n{body}        }}\n\n", ExperimentalIds([method, client]));
+    }
+
+    private static bool IsHttpClientOver(Type type)
+        => type.IsClass && !type.IsAbstract && !type.IsGenericTypeDefinition
+            && type.GetConstructors().Any(static constructor => constructor.GetParameters() is [{ ParameterType: var only }] && only == typeof(HttpClient));
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Public instance methods: the call surface
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The packages whose instance methods are not part of the call surface: the shipped contract classes are derived
+    /// from, and xUnit, not a consumer, calls their test methods; the API client carries no recorded public API of its
+    /// own and its operations are called above.
+    /// </summary>
+    private static readonly string[] CallSurfaceExcludedAssemblies = ["Tracon.Testing.Contracts.Xunit", "Tracon.Client"];
+
+    /// <summary>The members the compiler writes for a record, which every type has and no consumer reaches for.</summary>
+    private static readonly string[] SynthesizedMembers = ["Equals", "GetHashCode", "ToString", "Deconstruct", "PrintMembers", "<Clone>$"];
+
+    /// <summary>
+    /// Calls each public instance method a type declares: what a consumer does with a store, a session manager or a
+    /// compiler it resolved. The receiver is a parameter, so nothing is built; the strict build reads the call site (the
+    /// nullable annotations of the arguments, the analyzers of an awaited call, an obsolete or experimental mark) and a
+    /// trimming publish reaches the body behind it, which neither a stub nor a construction does.
+    /// </summary>
+    private string TryMemberCalls(Type type)
+    {
+        if (CallSurfaceExcludedAssemblies.Contains(type.Assembly.GetName().Name, StringComparer.Ordinal)
+            || type.IsEnum || typeof(Delegate).IsAssignableFrom(type) || IsHttpClientOver(type))
+        {
+            return string.Empty;
+        }
+
+        var methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(static method => !method.IsSpecialName
+                && !SynthesizedMembers.Contains(method.Name, StringComparer.Ordinal)
+                && method.GetBaseDefinition() == method)
+            .OrderBy(static method => method.ToString(), StringComparer.Ordinal)
+            .ToList();
+
+        if (methods.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var receiver = type;
+
+        if (type.IsGenericTypeDefinition)
+        {
+            var bound = type.GetGenericArguments().Select(ChooseGenericArgument).ToList();
+
+            if (bound.Any(static argument => argument?.Real is null))
+            {
+                foreach (var method in methods)
+                {
+                    Skip("member-call", MemberLabel(type, method), "the declaring type is generic and no type argument other than a stub satisfies its constraints");
+                }
+
+                return string.Empty;
+            }
+
+            receiver = type.MakeGenericType([.. bound.Select(static argument => argument!.Value.Real!)]);
+        }
+
+        var text = new StringBuilder();
+
+        foreach (var method in methods)
+        {
+            text.Append(TryMemberCall(type, receiver, method));
+        }
+
+        return text.ToString();
+    }
+
+    private static string MemberLabel(Type type, MethodInfo method)
+        => type.FullName + "." + method.Name + "(" + string.Join(", ", method.GetParameters().Select(static parameter => parameter.ParameterType.Name)) + ")";
+
+    private string TryMemberCall(Type type, Type receiverType, MethodInfo declared)
+    {
+        var label = MemberLabel(type, declared);
+
+        if (IsObsolete(declared) || IsObsolete(type))
+        {
+            Skip("member-call", label, "obsolete: a call is a warning by contract");
+            return string.Empty;
+        }
+
+        if (NeedsAotContract(declared) || NeedsAotContract(type))
+        {
+            Count(aot ? "contract-member-call" : "contract-member-call-called");
+
+            if (aot)
+            {
+                Skip("member-call", label, "marked as needing unreferenced or dynamic code: the warning on a call is the contract");
+                return string.Empty;
+            }
+        }
+
+        BeginMember();
+
+        try
+        {
+            // The method of the closed receiver: its parameter types are the ones a call site sees. The annotations are
+            // read from the declared method, as for an entry point.
+            var method = receiverType == type
+                ? declared
+                : (MethodInfo)MethodBase.GetMethodFromHandle(declared.MethodHandle, receiverType.TypeHandle)!;
+
+            var generic = BindGenericArguments(method);
+
+            if (generic is null)
+            {
+                Skip("member-call", label, "a generic argument has no type that satisfies its constraints");
+                return string.Empty;
+            }
+
+            string? genericText = null;
+
+            if (generic.Length != 0 && generic.Any(static argument => argument.Real is null))
+            {
+                // A stub stands in for a type argument: only a method whose signature does not mention the argument can be written.
+                if (method.GetParameters().Any(static parameter => parameter.ParameterType.ContainsGenericParameters) || method.ReturnType.ContainsGenericParameters)
+                {
+                    Skip("member-call", label, "a generic argument is a stub and the signature mentions it");
+                    return string.Empty;
+                }
+
+                genericText = "<" + string.Join(", ", generic.Select(static argument => argument.Text)) + ">";
+            }
+
+            var closed = generic.Length == 0 || genericText is not null ? method : method.MakeGenericMethod([.. generic.Select(static argument => argument.Real!)]);
+
+            if (genericText is null && closed.IsGenericMethod)
+            {
+                genericText = "<" + string.Join(", ", closed.GetGenericArguments().Select(argument => TypeName(argument, null))) + ">";
+            }
+
+            var declaredParameters = declared.GetParameters();
+            var closedParameters = closed.GetParameters();
+            var locals = new StringBuilder();
+            var afterCall = new StringBuilder();
+            var arguments = new List<string>();
+
+            for (var position = 0; position < closedParameters.Length; position++)
+            {
+                var parameter = closedParameters[position];
+                var parameterType = parameter.ParameterType;
+
+                if (parameter.IsOptional)
+                {
+                    // Optional parameters are left to the compiler: a caller who passes nothing gets the declared default.
+                    break;
+                }
+
+                if (parameterType.IsByRef)
+                {
+                    // A by-reference argument is a local of the element type, written the way a caller writes it.
+                    var element = parameterType.GetElementType()!;
+
+                    if (element.IsByRefLike || element.IsPointer)
+                    {
+                        Skip("member-call", label, "parameter '" + parameter.Name + "' is a reference to a ref struct or a pointer");
+                        return string.Empty;
+                    }
+
+                    var local = "a" + position;
+
+                    if (parameter.IsOut)
+                    {
+                        arguments.Add("out var " + local);
+                        afterCall.Append("            _ = ").Append(local).Append(";\n");
+                        continue;
+                    }
+
+                    var elementNullness = Nullness.From(_nullability.Create(declaredParameters[position]), declaredParameters[position].ParameterType.GetElementType());
+                    var initial = Value(element, elementNullness, depth: 0);
+
+                    if (initial is null)
+                    {
+                        Skip("member-call", label, "no placeholder for parameter '" + parameter.Name + "' of type " + element.FullName);
+                        return string.Empty;
+                    }
+
+                    locals.Append("            " + TypeName(element, elementNullness) + " " + local + " = " + initial + ";\n");
+                    arguments.Add((parameter.IsIn ? "in " : "ref ") + local);
+                    continue;
+                }
+
+                if (parameterType.IsByRefLike || parameterType.IsPointer)
+                {
+                    // A ref struct (a span) cannot be a placeholder the way the generator writes them.
+                    Skip("member-call", label, "parameter '" + parameter.Name + "' is a ref struct or a pointer");
+                    return string.Empty;
+                }
+
+                var value = Value(parameterType, N(declaredParameters[position]), depth: 0);
+
+                if (value is null)
+                {
+                    Skip("member-call", label, "no placeholder for parameter '" + parameter.Name + "' of type " + parameterType.FullName);
+                    return string.Empty;
+                }
+
+                arguments.Add(value);
+            }
+
+            var call = "receiver." + closed.Name + (genericText ?? string.Empty) + "(" + string.Join(", ", arguments) + ")";
+            var returnType = closed.ReturnType;
+            var asynchronous = true;
+            string body;
+
+            if (returnType.IsByRef || returnType.IsPointer || returnType.IsByRefLike)
+            {
+                Skip("member-call", label, "returns a reference, a ref struct or a pointer");
+                return string.Empty;
+            }
+
+            if (returnType == typeof(void))
+            {
+                body = $"            {call};\n";
+                asynchronous = false;
+            }
+            else if (returnType == typeof(Task) || returnType == typeof(ValueTask))
+            {
+                body = $"            await {call}.ConfigureAwait(false);\n";
+            }
+            else if (returnType.IsGenericType && returnType.GetGenericTypeDefinition() is var definition && (definition == typeof(Task<>) || definition == typeof(ValueTask<>)))
+            {
+                // A result that holds a stream or a connection is disposed, as a caller has to.
+                body = typeof(IDisposable).IsAssignableFrom(returnType.GetGenericArguments()[0])
+                    ? $"            using var result = await {call}.ConfigureAwait(false);\n            _ = result;\n"
+                    : $"            _ = await {call}.ConfigureAwait(false);\n";
+            }
+            else if (returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
+            {
+                body = $"            await foreach (var item in global::System.Threading.Tasks.TaskAsyncEnumerableExtensions.ConfigureAwait({call}, false))\n            {{\n                _ = item;\n            }}\n";
+            }
+            else if (returnType == receiverType && !returnType.IsValueType)
+            {
+                // A link of a fluent chain: the next link is called on the result, so it goes into a local that cannot be null.
+                body = $"            {TypeName(returnType, null)} result = {call};\n            _ = result;\n";
+                asynchronous = false;
+            }
+            else if (typeof(IDisposable).IsAssignableFrom(returnType))
+            {
+                body = $"            using var result = {call};\n            _ = result;\n";
+                asynchronous = false;
+            }
+            else
+            {
+                body = $"            _ = {call};\n";
+                asynchronous = false;
+            }
+
+            var id = _next++;
+            var receiverName = TypeName(receiverType, null);
+
+            Count("member-call");
+
+            string code;
+
+            if (asynchronous)
+            {
+                _roots.Add($"_ = global::SurfaceProbe.SurfaceTouch.Member{id}(default({receiverName})!);");
+                code = $"        internal static async global::System.Threading.Tasks.Task Member{id}({receiverName} receiver)\n        {{\n{locals}{body}{afterCall}        }}\n\n";
+            }
+            else
+            {
+                _roots.Add($"global::SurfaceProbe.SurfaceTouch.Member{id}(default({receiverName})!);");
+                code = $"        internal static void Member{id}({receiverName} receiver)\n        {{\n{locals}{body}{afterCall}        }}\n\n";
+            }
+
+            return Exposed(label, code, ExperimentalIds([declared, type]));
+        }
+        catch (Exception exception) when (exception is NotSupportedException or ArgumentException or InvalidOperationException)
+        {
+            Skip("member-call", label, exception.GetType().Name + ": " + exception.Message);
+            return string.Empty;
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -1164,7 +1447,8 @@ internal sealed class SurfaceWriter(Assembly[] assemblies, bool aot)
 
         if (type.IsArray)
         {
-            return type.GetArrayRank() == 1 ? "global::System.Array.Empty<" + TypeName(type.GetElementType()!, null) + ">()" : "default(" + name + ")!";
+            // The element carries its own annotations: an array of tuples with a nullable element is not an array of non-nullable ones.
+            return type.GetArrayRank() == 1 ? "global::System.Array.Empty<" + TypeName(type.GetElementType()!, nullability?.Element) + ">()" : "default(" + name + ")!";
         }
 
         if (typeof(Delegate).IsAssignableFrom(type) && type.GetMethod("Invoke") is { } invoke)

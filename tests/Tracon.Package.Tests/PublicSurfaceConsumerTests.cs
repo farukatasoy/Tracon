@@ -13,8 +13,9 @@ namespace Tracon.Package.Tests;
 /// <para>
 /// The consumer is written by reflection over the shipped assemblies (<c>SurfaceGenerator/Program.cs</c>), not by hand: every
 /// extension method of a Tracon assembly is called with arguments built from its signature, every public type with settable
-/// members is constructed with all of them set, every public interface is implemented, and every operation of the generated
-/// API client is called. Nothing in it is run. The strict build then reports what no consumer can fix in their own code: a
+/// members is constructed with all of them set, every public interface is implemented, every public instance method of a
+/// type with a recorded public API is called on a receiver the method takes as a parameter, and every operation of the
+/// generated API client is called. Nothing in it is run. The strict build then reports what no consumer can fix in their own code: a
 /// diagnostic of an analyzer on a public shape, a nullable annotation that makes the natural call a warning, an obsolete
 /// member, an experimental type in a signature, a call the trim analyzer refuses on a package that promises Native AOT.
 /// </para>
@@ -90,9 +91,12 @@ public sealed class PublicSurfaceConsumerTests(TemplateFixture fixture)
         var publishDirectory = Path.Combine(directory.Path, "publish");
 
         // Restore and publish run as one command: a separate restore does not add the runtime-specific ILCompiler package.
+        // Symbols are not stripped: on macOS the strip step runs dsymutil, which fails when the program reaches the Apple
+        // cryptography library of the runtime pack (it was built with module debug information whose cache only existed on
+        // the machine that built it). The stripping is not what this test checks; the analysis before it is.
         var publish = await ProcessRunner.RunAsync(
             "dotnet",
-            $"publish -c Release -r {RuntimeInformation.RuntimeIdentifier} -p:PublishAot=true -o \"{publishDirectory}\"",
+            $"publish -c Release -r {RuntimeInformation.RuntimeIdentifier} -p:PublishAot=true -p:StripSymbols=false -o \"{publishDirectory}\"",
             directory.Path,
             BuildTimeout);
 
@@ -117,9 +121,17 @@ public sealed class PublicSurfaceConsumerTests(TemplateFixture fixture)
         var aot = await PublicSurfaceProject.GenerateAsync(fixture.Version, SurfaceKind.Aot);
         var full = await PublicSurfaceProject.GenerateAsync(fixture.Version, SurfaceKind.Full);
 
+        // A span parameter has no placeholder: the two members of the content protector that take one are not called.
+        string[] spanMembers =
+        [
+            "skipped member-call: Tracon.IContentProtector.ProtectBytes(ReadOnlySpan`1): parameter 'plaintext' is a ref struct or a pointer",
+            "skipped member-call: Tracon.IContentProtector.UnprotectBytes(ReadOnlySpan`1): parameter 'stored' is a ref struct or a pointer",
+        ];
+
         // The members marked as needing unreferenced or dynamic code: the warning on a call is their contract.
         aot.Lines.Where(static line => line.StartsWith("skipped", StringComparison.Ordinal)).ShouldBe(
             [
+                .. spanMembers,
                 "skipped entry: Tracon.TraconBuilderExtensions.AddTool(ITraconBuilder, Delegate, String, String, Action`1): marked as needing unreferenced or dynamic code: the warning on a call is the contract",
                 "skipped entry: Tracon.TraconBuilderExtensions.AddToolsFrom(ITraconBuilder): marked as needing unreferenced or dynamic code: the warning on a call is the contract",
                 "skipped entry: Tracon.TraconBuilderExtensions.AddToolsFrom(ITraconBuilder, Type): marked as needing unreferenced or dynamic code: the warning on a call is the contract",
@@ -130,6 +142,7 @@ public sealed class PublicSurfaceConsumerTests(TemplateFixture fixture)
         // from one of them closed over its store, and that stub overrides what the base leaves abstract.
         full.Lines.Where(static line => line.StartsWith("skipped", StringComparison.Ordinal)).ShouldBe(
             [
+                .. spanMembers,
                 "skipped stub: Tracon.Testing.Contracts.Storage.StoreCancellationContract`1: generic type definition",
                 "skipped stub: Tracon.Testing.Contracts.Storage.TenantIsolationContract`1: generic type definition",
             ],
@@ -164,6 +177,12 @@ public sealed class PublicSurfaceConsumerTests(TemplateFixture fixture)
         // return a task and 7 that return a stream): a package that stops being read shows here, not as a missing check.
         full.Counts["stub-abstract-class"].ShouldBeGreaterThanOrEqualTo(50);
         full.Counts["client-call"].ShouldBeGreaterThanOrEqualTo(189);
+
+        // The public instance methods of the packages that record their public API, less the two above: a store, a session
+        // manager or a compiler a consumer resolved and calls. The full count is every one of them; the AOT packages leave out
+        // the testing package and the two hosting ones.
+        aot.Counts["member-call"].ShouldBeGreaterThanOrEqualTo(364);
+        full.Counts["member-call"].ShouldBeGreaterThanOrEqualTo(390);
     }
 
     /// <summary>
