@@ -437,7 +437,7 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
                 {
                     for (var index = 0; index < PerWriter; index++)
                     {
-                        Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, int.MaxValue, now).AsTask().GetAwaiter().GetResult();
+                        Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, int.MaxValue, now).AsTask().GetAwaiter().GetResult();
                     }
                 });
 
@@ -452,13 +452,13 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
         var now = DateTimeOffset.UtcNow;
 
         // Threshold 3: the first two failures do not disable it.
-        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 3, now)).ShouldBeFalse();
-        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 3, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 3, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 3, now)).ShouldBeFalse();
 
         (await Store.GetSubscriptionAsync(Tenant, "orders"))!.Enabled.ShouldBeTrue();
 
         // The third one disables it and reports that.
-        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 3, now)).ShouldBeTrue();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 3, now)).ShouldBeTrue();
 
         var loaded = await Store.GetSubscriptionAsync(Tenant, "orders");
         loaded.ShouldNotBeNull();
@@ -472,9 +472,9 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
         var subscription = await Store.SaveSubscriptionAsync(Subscription());
         var now = DateTimeOffset.UtcNow;
 
-        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 5, now);
-        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 5, now);
-        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, true, 5, now);
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 5, now);
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 5, now);
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), true, 5, now);
 
         var loaded = await Store.GetSubscriptionAsync(Tenant, "orders");
 
@@ -490,8 +490,8 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
         var now = DateTimeOffset.UtcNow;
 
         // Threshold 2: the second failure disables the subscription.
-        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 2, now);
-        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 2, now);
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 2, now);
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 2, now);
 
         var disabled = await Store.GetSubscriptionAsync(Tenant, "orders");
         disabled.ShouldNotBeNull();
@@ -508,7 +508,7 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
         saved.Enabled.ShouldBeTrue();
         saved.ConsecutiveFailures.ShouldBe(0);
 
-        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 2, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 2, now)).ShouldBeFalse();
         (await Store.GetSubscriptionAsync(Tenant, "orders"))!.Enabled.ShouldBeTrue();
     }
 
@@ -543,12 +543,12 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
         var subscription = await Store.SaveSubscriptionAsync(Subscription());
         var now = DateTimeOffset.UtcNow;
 
-        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 2, now)).ShouldBeFalse();
-        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 2, now)).ShouldBeTrue();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 2, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 2, now)).ShouldBeTrue();
 
         // Off now: a further failure counts, and reports nothing.
-        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 2, now)).ShouldBeFalse();
-        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 2, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 2, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 2, now)).ShouldBeFalse();
 
         var loaded = await Store.GetSubscriptionAsync(Tenant, "orders");
         loaded.ShouldNotBeNull();
@@ -558,8 +558,8 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
         // A subscription an administrator switched off is the same case.
         var switchedOff = await Store.SaveSubscriptionAsync(Subscription("paused", enabled: false));
 
-        (await Store.RecordSubscriptionOutcomeAsync(switchedOff.Id, false, 1, now)).ShouldBeFalse();
-        (await Store.RecordSubscriptionOutcomeAsync(switchedOff.Id, false, 100, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(switchedOff.Id, Guid.NewGuid(), false, 1, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(switchedOff.Id, Guid.NewGuid(), false, 100, now)).ShouldBeFalse();
     }
 
     [Fact]
@@ -581,7 +581,7 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
 
             var answers = SimultaneousCalls.Run(
                 Writers,
-                _ => Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, Threshold, now).AsTask().GetAwaiter().GetResult());
+                _ => Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, Threshold, now).AsTask().GetAwaiter().GetResult());
 
             answers.Count(answer => answer).ShouldBe(1, $"round {round}: the disable was reported by more than one call, or by none");
 
@@ -600,9 +600,9 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
         var subscription = await Store.SaveSubscriptionAsync(Subscription());
         var now = DateTimeOffset.UtcNow;
 
-        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 1, now);
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 1, now);
 
-        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, true, 1, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), true, 1, now)).ShouldBeFalse();
 
         var loaded = await Store.GetSubscriptionAsync(Tenant, "orders");
         loaded.ShouldNotBeNull();
@@ -632,13 +632,20 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
         using var source = new CancellationTokenSource();
         await source.CancelAsync();
 
+        var deliveryId = Guid.NewGuid();
+
         await Should.ThrowAsync<OperationCanceledException>(
-            async () => await Store.RecordSubscriptionOutcomeAsync(subscription.Id, false, 1, DateTimeOffset.UtcNow, source.Token));
+            async () => await Store.RecordSubscriptionOutcomeAsync(subscription.Id, deliveryId, false, 1, DateTimeOffset.UtcNow, source.Token));
 
         var loaded = await Store.GetSubscriptionAsync(Tenant, "orders");
         loaded.ShouldNotBeNull();
         loaded.Enabled.ShouldBeTrue();
         loaded.ConsecutiveFailures.ShouldBe(0);
+
+        // Nothing of the canceled call was written, the delivery it named included: the same failure, written again, is
+        // the first one counted.
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, deliveryId, false, 100, DateTimeOffset.UtcNow)).ShouldBeFalse();
+        (await Store.GetSubscriptionAsync(Tenant, "orders"))!.ConsecutiveFailures.ShouldBe(1);
     }
 
     [Fact]
@@ -646,8 +653,163 @@ public abstract class WebhookStoreContract : TenantIsolationContract<IWebhookSto
     {
         var now = DateTimeOffset.UtcNow;
 
-        (await Store.RecordSubscriptionOutcomeAsync(Guid.NewGuid(), false, 1, now)).ShouldBeFalse();
-        (await Store.RecordSubscriptionOutcomeAsync(Guid.NewGuid(), true, 1, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(Guid.NewGuid(), Guid.NewGuid(), false, 1, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(Guid.NewGuid(), Guid.NewGuid(), true, 1, now)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_failure_repeated_for_the_same_delivery_is_counted_once()
+    {
+        // The delivery job writes a failure again when the answer to its first write was lost. The first write
+        // committed; counted again, the subscription would reach its threshold one delivery early.
+        var subscription = await Store.SaveSubscriptionAsync(Subscription());
+        var deliveryId = Guid.NewGuid();
+        var first = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, deliveryId, false, 20, first)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, deliveryId, false, 20, first.AddMinutes(1))).ShouldBeFalse();
+
+        var loaded = (await Store.GetSubscriptionAsync(Tenant, "orders")).ShouldNotBeNull();
+        loaded.ConsecutiveFailures.ShouldBe(1);
+        loaded.Enabled.ShouldBeTrue();
+
+        // The repeat changed nothing, not even the update time.
+        loaded.UpdatedAt.ShouldBe(first);
+    }
+
+    [Fact]
+    public async Task Failures_of_different_deliveries_are_each_counted()
+    {
+        // Only the delivery counted last is remembered. A failure repeated after another delivery's failure was counted
+        // is counted again: D1, D2, D1 is three. That is the accepted limit: a repeat comes within the short window the
+        // job retries its write in, and another delivery of the subscription must fail in that same window.
+        var subscription = await Store.SaveSubscriptionAsync(Subscription());
+        var now = DateTimeOffset.UtcNow;
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, first, false, 20, now);
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, second, false, 20, now);
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, first, false, 20, now);
+
+        (await Store.GetSubscriptionAsync(Tenant, "orders"))!.ConsecutiveFailures.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Concurrent_failures_of_the_same_delivery_are_counted_once()
+    {
+        // A write repeated after a lost answer can overlap the first one. A store that reads the remembered delivery
+        // without the lock (or the compare-and-swap) that guards the counter lets both see the delivery as new and
+        // counts it twice. The writers start on threads of their own, released together, at a subscription of their own
+        // each round.
+        const int Writers = 8;
+        const int PerWriter = 5;
+        const int Rounds = 10;
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var name = "same-delivery-" + round;
+            var subscription = await Store.SaveSubscriptionAsync(Subscription(name: name));
+            var deliveryId = Guid.NewGuid();
+            var now = DateTimeOffset.UtcNow;
+
+            var answers = SimultaneousCalls.Run(
+                Writers,
+                _ =>
+                {
+                    var disabled = false;
+
+                    for (var index = 0; index < PerWriter; index++)
+                    {
+                        disabled |= Store.RecordSubscriptionOutcomeAsync(subscription.Id, deliveryId, false, 1, now).AsTask().GetAwaiter().GetResult();
+                    }
+
+                    return disabled;
+                });
+
+            answers.Count(answer => answer).ShouldBe(1, $"round {round}: the disable was reported by more than one call, or by none");
+
+            var loaded = (await Store.GetSubscriptionAsync(Tenant, name)).ShouldNotBeNull();
+            loaded.ConsecutiveFailures.ShouldBe(1, $"round {round}: one delivery's failure was counted more than once");
+            loaded.Enabled.ShouldBeFalse($"round {round}");
+        }
+    }
+
+    [Fact]
+    public async Task A_repeated_failure_after_the_disable_reports_nothing_and_counts_nothing()
+    {
+        // The first write switched the subscription off and its answer was lost. The repeat must neither report the
+        // disable a second time nor count past the threshold.
+        var subscription = await Store.SaveSubscriptionAsync(Subscription());
+        var deliveryId = Guid.NewGuid();
+        var first = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, deliveryId, false, 1, first)).ShouldBeTrue();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, deliveryId, false, 1, first.AddMinutes(1))).ShouldBeFalse();
+
+        var loaded = (await Store.GetSubscriptionAsync(Tenant, "orders")).ShouldNotBeNull();
+        loaded.Enabled.ShouldBeFalse();
+        loaded.ConsecutiveFailures.ShouldBe(1);
+        loaded.UpdatedAt.ShouldBe(first);
+
+        // Another delivery's failure on the subscription that is off is still counted.
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 1, first)).ShouldBeFalse();
+        (await Store.GetSubscriptionAsync(Tenant, "orders"))!.ConsecutiveFailures.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_success_between_a_failure_and_its_repeat_leaves_the_counter_at_zero()
+    {
+        // Deliveries of one subscription run at the same time: D1's failure is counted, D2 succeeds, and D1's write
+        // comes again. A success that forgot D1 would let the repeat count it, and the counter would read one failure
+        // after a success.
+        var subscription = await Store.SaveSubscriptionAsync(Subscription());
+        var now = DateTimeOffset.UtcNow;
+        var failed = Guid.NewGuid();
+
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, failed, false, 20, now);
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), true, 20, now)).ShouldBeFalse();
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, failed, false, 20, now)).ShouldBeFalse();
+
+        (await Store.GetSubscriptionAsync(Tenant, "orders"))!.ConsecutiveFailures.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Saving_a_subscription_again_keeps_the_delivery_its_counter_last_counted()
+    {
+        // The delivery counted last is the store's, not the subscription's: a save does not carry it and must not clear
+        // it. The management API saves a subscription with the counter at zero to enable it again; a late repeat of the
+        // failure counted before that is not a new failure, and a new delivery's failure is.
+        var subscription = await Store.SaveSubscriptionAsync(Subscription());
+        var now = DateTimeOffset.UtcNow;
+        var counted = Guid.NewGuid();
+
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, counted, false, 20, now);
+
+        var stored = (await Store.GetSubscriptionAsync(Tenant, "orders")).ShouldNotBeNull();
+        await Store.SaveSubscriptionAsync(stored with { ConsecutiveFailures = 0 });
+
+        (await Store.RecordSubscriptionOutcomeAsync(subscription.Id, counted, false, 20, now)).ShouldBeFalse();
+        (await Store.GetSubscriptionAsync(Tenant, "orders"))!.ConsecutiveFailures.ShouldBe(0);
+
+        await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.NewGuid(), false, 20, now);
+        (await Store.GetSubscriptionAsync(Tenant, "orders"))!.ConsecutiveFailures.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task An_empty_delivery_id_is_rejected_and_counts_nothing()
+    {
+        // An empty identifier would make every delivery the same one, and the counter would quietly count too few.
+        var subscription = await Store.SaveSubscriptionAsync(Subscription());
+
+        await Should.ThrowAsync<ArgumentException>(
+            async () => await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.Empty, false, 1, DateTimeOffset.UtcNow));
+        await Should.ThrowAsync<ArgumentException>(
+            async () => await Store.RecordSubscriptionOutcomeAsync(subscription.Id, Guid.Empty, true, 1, DateTimeOffset.UtcNow));
+
+        var loaded = (await Store.GetSubscriptionAsync(Tenant, "orders")).ShouldNotBeNull();
+        loaded.Enabled.ShouldBeTrue();
+        loaded.ConsecutiveFailures.ShouldBe(0);
     }
 
     private static WebhookSubscription Subscription(

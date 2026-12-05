@@ -173,6 +173,36 @@ public sealed class WebhookDeliveryFinalWriteTests
         reported.Single().Status.ShouldBe(JobItemStatus.Failed);
     }
 
+    /// <summary>
+    /// A last attempt whose Failed result could not be written leaves the delivery Pending, and the worker may lease
+    /// the job again: the same last attempt runs a second time. Its failure is the same delivery's and is not counted
+    /// again on the subscription.
+    /// </summary>
+    [Fact]
+    public async Task A_last_attempt_run_again_after_its_failed_result_was_lost_counts_the_failure_once()
+    {
+        var store = new FlakyResultWebhookStore(new InMemoryWebhookStore()) { FailedPathWriteFailuresLeft = int.MaxValue };
+        var delivery = await ArrangeDeliveryAsync(store);
+        var recipient = new CountingRecipient(HttpStatusCode.InternalServerError);
+        using var client = new WebhookHttpClient(recipient);
+
+        // A third of the lease bounds the tries of the refused write: 200 ms here.
+        var handler = CreateHandler(store, client, TimeSpan.FromMilliseconds(600));
+        var lastAttempt = new TraconWebhookOptions().RetryDelays.Count;
+
+        for (var run = 0; run < 2; run++)
+        {
+            await Should.ThrowAsync<TraconException>(
+                async () => await handler.ExecuteAsync(
+                    BuildContext(delivery, attempt: lastAttempt, []),
+                    TestContext.Current.CancellationToken));
+        }
+
+        recipient.Requests.ShouldBe(2, "the delivery stayed Pending, so the second run sent it again");
+        (await store.GetSubscriptionAsync(TenantId, "orders", TestContext.Current.CancellationToken))!.ConsecutiveFailures
+            .ShouldBe(1);
+    }
+
     private static async Task<WebhookDelivery> ArrangeDeliveryAsync(IWebhookStore store)
     {
         var subscription = await store.SaveSubscriptionAsync(new WebhookSubscription
@@ -332,11 +362,12 @@ public sealed class WebhookDeliveryFinalWriteTests
 
         public ValueTask<bool> RecordSubscriptionOutcomeAsync(
             Guid subscriptionId,
+            Guid deliveryId,
             bool succeeded,
             int disableThreshold,
             DateTimeOffset updatedAt,
             CancellationToken cancellationToken = default)
-            => inner.RecordSubscriptionOutcomeAsync(subscriptionId, succeeded, disableThreshold, updatedAt, cancellationToken);
+            => inner.RecordSubscriptionOutcomeAsync(subscriptionId, deliveryId, succeeded, disableThreshold, updatedAt, cancellationToken);
 
         public ValueTask<WebhookDelivery> CreateDeliveryAsync(WebhookDelivery delivery, CancellationToken cancellationToken = default)
             => inner.CreateDeliveryAsync(delivery, cancellationToken);

@@ -204,13 +204,14 @@ internal sealed class WebhookDeliveryJobHandler(
                     try
                     {
                         disabled = await store
-                            .RecordSubscriptionOutcomeAsync(subscription.Id, succeeded: false, options.DisableAfterConsecutiveFailures, now, CancellationToken.None)
+                            .RecordSubscriptionOutcomeAsync(subscription.Id, delivery.Id, succeeded: false, options.DisableAfterConsecutiveFailures, now, CancellationToken.None)
                             .ConfigureAwait(false);
                     }
                     catch
                     {
-                        // The write may have committed and only its answer been lost. The next try then answers false
-                        // ("not this call"), and the warning would never be written; the subscription is read afterwards.
+                        // The write may have committed and only its answer been lost. The next try names the same
+                        // delivery, so the store does not count it again and answers false ("not this call"), and the
+                        // warning would never be written; the subscription is read afterwards.
                         unsure = true;
 
                         throw;
@@ -505,7 +506,7 @@ internal sealed class WebhookDeliveryJobHandler(
         await TryRecordAsync(
             recording,
             async () => await store
-                .RecordSubscriptionOutcomeAsync(subscription.Id, succeeded: true, options.DisableAfterConsecutiveFailures, now, CancellationToken.None)
+                .RecordSubscriptionOutcomeAsync(subscription.Id, delivery.Id, succeeded: true, options.DisableAfterConsecutiveFailures, now, CancellationToken.None)
                 .ConfigureAwait(false),
             $"record the success on webhook subscription '{subscription.Name}'",
             delivery.Id,

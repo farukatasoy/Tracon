@@ -289,6 +289,16 @@ checks it:
   same moment, and exactly one of them may win. `MarkRunRunningAsync` also writes only an
   open run, so a cancelled run is never marked `Running` again.
 
+`IWebhookStore` counts a delivery's failure once, and `WebhookStoreContract` checks it:
+
+- **`RecordSubscriptionOutcomeAsync` takes the delivery id.** Keep the delivery whose failure
+  the counter counted last with the subscription. A failure of that same delivery is the
+  delivery job writing it again after a lost answer: change nothing (the update time
+  included) and answer `false`. A success sets the counter to zero and keeps the remembered
+  delivery; `SaveSubscriptionAsync` keeps it too, and reads do not report it. Reject
+  `Guid.Empty`. Read and write the remembered delivery in the same atomic step as the counter,
+  or two concurrent repeats both count.
+
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):
 

@@ -553,7 +553,8 @@ loopback even when `AllowInsecureHttp` is true.
 
 ### A webhook stopped after repeated failures
 
-Subscriptions disable after 20 consecutive failures by default. Inspect delivery
+Subscriptions disable after 20 consecutive failures by default; each failed delivery
+counts once, however many attempts it took. Inspect delivery
 attempts and the final response or transport error, fix the receiver, then re-enable
 the subscription.
 

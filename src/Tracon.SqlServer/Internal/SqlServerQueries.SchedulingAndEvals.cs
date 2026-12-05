@@ -351,6 +351,9 @@ internal sealed partial class SqlServerQueries
         // (inserted) the update under the row lock the update holds, so a
         // failure of a subscription that was already off answers false and, of
         // several concurrent failures at the threshold, exactly one answers true.
+        // A failure of the delivery the counter counted last is that failure written again: the row is not
+        // updated and OUTPUT answers no row. IS DISTINCT FROM is SQL Server 2022; @delivery_id is never NULL,
+        // so the NULL-safe difference is spelled out.
         UpdateWebhookSubscriptionOutcome = $"""
             UPDATE {Schema}.webhook_subscriptions
                SET consecutive_failures = CASE WHEN @succeeded = 1 THEN 0 ELSE consecutive_failures + 1 END,
@@ -359,10 +362,12 @@ internal sealed partial class SqlServerQueries
                        WHEN @threshold > 0 AND consecutive_failures + 1 >= @threshold THEN 0
                        ELSE enabled
                    END,
+                   last_failure_delivery_id = CASE WHEN @succeeded = 1 THEN last_failure_delivery_id ELSE @delivery_id END,
                    updated_at = @updated_at
              OUTPUT CASE WHEN deleted.enabled = 1 AND inserted.enabled = 0
                          THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END
-             WHERE id = @id;
+             WHERE id = @id
+               AND (@succeeded = 1 OR last_failure_delivery_id IS NULL OR last_failure_delivery_id <> @delivery_id);
             """;
 
         SelectWebhookDeliveries = $"""

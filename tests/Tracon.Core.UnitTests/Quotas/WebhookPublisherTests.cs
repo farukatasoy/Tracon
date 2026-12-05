@@ -235,11 +235,12 @@ public sealed class WebhookPublisherTests
 
         public ValueTask<bool> RecordSubscriptionOutcomeAsync(
             Guid subscriptionId,
+            Guid deliveryId,
             bool succeeded,
             int disableThreshold,
             DateTimeOffset updatedAt,
             CancellationToken cancellationToken = default)
-            => inner.RecordSubscriptionOutcomeAsync(subscriptionId, succeeded, disableThreshold, updatedAt, cancellationToken);
+            => inner.RecordSubscriptionOutcomeAsync(subscriptionId, deliveryId, succeeded, disableThreshold, updatedAt, cancellationToken);
 
         public ValueTask<IReadOnlyList<WebhookSubscription>> ListSubscriptionsAsync(string tenantId, CancellationToken cancellationToken = default)
             => inner.ListSubscriptionsAsync(tenantId, cancellationToken);

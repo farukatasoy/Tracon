@@ -968,6 +968,27 @@ internal static class UpgradeProbes
             export.Json.ShouldContain("resp_seed_1");
         }),
 
+        Write("webhook failure counter", ["webhook_subscriptions"], async scope =>
+        {
+            var webhooks = new SqlWebhookStore(scope.Context);
+            var subscription = (await webhooks.GetSubscriptionAsync(scope.TenantId, "Run-Events")).ShouldNotBeNull();
+            var at = new DateTimeOffset(2026, 3, 1, 11, 0, 0, TimeSpan.Zero);
+
+            // The seed's row counted one failure, of delivery-2. A row written before the column existed remembers no
+            // delivery and counts delivery-2's failure again, as it did before the upgrade; a row that remembers it does not.
+            var before = subscription.ConsecutiveFailures;
+            (await webhooks.RecordSubscriptionOutcomeAsync(subscription.Id, ProbeScope.Id("delivery-2"), false, int.MaxValue, at)).ShouldBeFalse();
+            (await webhooks.GetSubscriptionAsync(scope.TenantId, "Run-Events"))!.ConsecutiveFailures
+                .ShouldBe(scope.Had("webhook_subscriptions", "last_failure_delivery_id") ? before : before + 1);
+
+            // A new delivery's failure is counted, and its repeat is not.
+            var counted = (await webhooks.GetSubscriptionAsync(scope.TenantId, "Run-Events"))!.ConsecutiveFailures;
+            var fresh = Guid.NewGuid();
+            await webhooks.RecordSubscriptionOutcomeAsync(subscription.Id, fresh, false, int.MaxValue, at);
+            await webhooks.RecordSubscriptionOutcomeAsync(subscription.Id, fresh, false, int.MaxValue, at);
+            (await webhooks.GetSubscriptionAsync(scope.TenantId, "Run-Events"))!.ConsecutiveFailures.ShouldBe(counted + 1);
+        }),
+
         Write("singleton leases", ["singleton_leases"], async scope =>
         {
             var leases = new SqlSingletonLeaseStore(scope.Context);

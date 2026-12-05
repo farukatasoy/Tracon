@@ -1613,7 +1613,8 @@
     "updated_at": "ts:2026-03-01T10:35:00.000000Z",
     "header_configuration_keys": {
      "X-Token": "Tracon:Webhooks:Token"
-    }
+    },
+    "last_failure_delivery_id": "g:delivery-2"
    }
   ],
   "webhook_deliveries": [

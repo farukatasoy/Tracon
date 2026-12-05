@@ -143,11 +143,17 @@ internal sealed class SqlWebhookStore : IWebhookStore
         "The delivery worker processes the outcome using the subscription id carried by the delivery; there is no separate tenant intent in the call.")]
     public async ValueTask<bool> RecordSubscriptionOutcomeAsync(
         Guid subscriptionId,
+        Guid deliveryId,
         bool succeeded,
         int disableThreshold,
         DateTimeOffset updatedAt,
         CancellationToken cancellationToken = default)
     {
+        if (deliveryId == Guid.Empty)
+        {
+            throw new ArgumentException("A delivery id is required: an empty one would make every delivery the same one.", nameof(deliveryId));
+        }
+
         // One call shape for every provider: the SQLite text is two statements that must not be interleaved with
         // another writer's, so the call runs in a transaction. On PostgreSQL and SQL Server the text is one
         // statement and the transaction costs two round trips on a path that runs once per delivery that ran out
@@ -157,6 +163,9 @@ internal sealed class SqlWebhookStore : IWebhookStore
             {
                 var command = _context.CreateCommand(_sql.UpdateWebhookSubscriptionOutcome, connection, transaction);
                 DbHelpers.Add(command, "id", subscriptionId);
+
+                // One parameter is both written and compared: on SQLite the GUID's text is the same in both places.
+                DbHelpers.Add(command, "delivery_id", deliveryId);
                 DbHelpers.Add(command, "succeeded", succeeded);
                 DbHelpers.Add(command, "threshold", disableThreshold);
                 Dialect.AddTimestamp(command, "updated_at", updatedAt);

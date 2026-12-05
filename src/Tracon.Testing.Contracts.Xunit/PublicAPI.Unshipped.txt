@@ -1352,6 +1352,13 @@ Tracon.Testing.Contracts.Storage.WebhookStoreContract.Names_that_differ_only_in_
 Tracon.Testing.Contracts.Storage.WebhookStoreContract.The_created_delivery_is_the_delivery_a_read_reports() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WebhookStoreContract.A_canceled_token_stops_a_delivery_write_and_leaves_no_delivery() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WebhookStoreContract.A_canceled_token_stops_an_outcome_write_and_leaves_the_counter() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WebhookStoreContract.A_failure_repeated_for_the_same_delivery_is_counted_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WebhookStoreContract.Failures_of_different_deliveries_are_each_counted() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WebhookStoreContract.Concurrent_failures_of_the_same_delivery_are_counted_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WebhookStoreContract.A_repeated_failure_after_the_disable_reports_nothing_and_counts_nothing() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WebhookStoreContract.A_success_between_a_failure_and_its_repeat_leaves_the_counter_at_zero() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WebhookStoreContract.Saving_a_subscription_again_keeps_the_delivery_its_counter_last_counted() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WebhookStoreContract.An_empty_delivery_id_is_rejected_and_counts_nothing() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowDefinitionStoreContract.Names_that_differ_only_in_case_are_two_definitions() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.Names_that_differ_only_in_case_are_two_servers() -> System.Threading.Tasks.Task!
 

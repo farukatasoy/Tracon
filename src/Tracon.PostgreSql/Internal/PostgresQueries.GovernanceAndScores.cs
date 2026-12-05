@@ -169,6 +169,8 @@ internal sealed partial class PostgresQueries
         // the threshold both read the old enabled = true under READ
         // COMMITTED and both answer true. With it the second one waits for the
         // first, reads the row the first one left (off) and answers false.
+        // A failure of the delivery the counter counted last is that failure written again: the row is not
+        // updated and no row answers. The lock makes a concurrent repeat see the delivery the first one wrote.
         UpdateWebhookSubscriptionOutcome = $"""
             WITH previous AS MATERIALIZED (
                 SELECT id, enabled
@@ -182,9 +184,11 @@ internal sealed partial class PostgresQueries
                        WHEN @threshold > 0 AND s.consecutive_failures + 1 >= @threshold THEN false
                        ELSE s.enabled
                    END,
+                   last_failure_delivery_id = CASE WHEN @succeeded THEN s.last_failure_delivery_id ELSE @delivery_id END,
                    updated_at = @updated_at
               FROM previous AS p
              WHERE s.id = p.id
+               AND (@succeeded OR s.last_failure_delivery_id IS DISTINCT FROM @delivery_id)
             RETURNING p.enabled AND NOT s.enabled;
             """;
 

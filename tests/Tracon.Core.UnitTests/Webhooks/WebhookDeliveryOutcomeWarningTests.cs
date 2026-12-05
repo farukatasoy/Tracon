@@ -67,6 +67,64 @@ public sealed class WebhookDeliveryOutcomeWarningTests
         logger.DisabledWarnings.ShouldHaveSingleItem().ShouldContain("'orders'");
     }
 
+    [Fact]
+    public async Task A_failure_whose_answer_was_lost_is_counted_once_when_the_handler_writes_it_again()
+    {
+        // The failure commits and the connection drops before the answer arrives; the handler writes the same failure
+        // again. Counted twice, the subscription would reach its threshold one delivery early.
+        var store = new AnswerLostWebhookStore(new InMemoryWebhookStore());
+        var delivery = await ArrangeDeliveryAsync(store);
+        using var client = new WebhookHttpClient(new Recipient(HttpStatusCode.InternalServerError));
+        var options = new TraconWebhookOptions { DisableAfterConsecutiveFailures = 20 };
+        var handler = new WebhookDeliveryJobHandler(
+            store,
+            client,
+            new StaticOptionsMonitor<TraconWebhookOptions>(options),
+            Options.Create(new TraconOptions()));
+
+        await Should.ThrowAsync<TraconException>(
+            async () => await handler.ExecuteAsync(BuildContext(delivery, options.RetryDelays.Count), TestContext.Current.CancellationToken));
+
+        store.OutcomeCalls.ShouldBeGreaterThan(1, "the lost answer made the handler write again");
+        var subscription = (await store.GetSubscriptionAsync(TenantId, "orders", TestContext.Current.CancellationToken)).ShouldNotBeNull();
+        subscription.ConsecutiveFailures.ShouldBe(1);
+        subscription.Enabled.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.OK)]
+    public async Task The_outcome_names_the_delivery_and_its_subscription_each_in_its_own_place(HttpStatusCode status)
+    {
+        // The two identifiers are both GUIDs side by side: swapped, the call compiles, and the store would remember a
+        // subscription as the delivery it counted.
+        var store = new FixedOutcomeWebhookStore(new InMemoryWebhookStore(), answer: false);
+        var delivery = await ArrangeDeliveryAsync(store);
+        using var client = new WebhookHttpClient(new Recipient(status));
+        var options = new TraconWebhookOptions();
+        var handler = new WebhookDeliveryJobHandler(
+            store,
+            client,
+            new StaticOptionsMonitor<TraconWebhookOptions>(options),
+            Options.Create(new TraconOptions()));
+        var lastAttempt = options.RetryDelays.Count;
+
+        if (status == HttpStatusCode.OK)
+        {
+            await handler.ExecuteAsync(BuildContext(delivery, lastAttempt), TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await Should.ThrowAsync<TraconException>(
+                async () => await handler.ExecuteAsync(BuildContext(delivery, lastAttempt), TestContext.Current.CancellationToken));
+        }
+
+        var outcome = store.Outcomes.ShouldHaveSingleItem();
+        outcome.Delivery.ShouldBe(delivery.Id);
+        outcome.Subscription.ShouldBe(delivery.SubscriptionId);
+        outcome.Succeeded.ShouldBe(status == HttpStatusCode.OK);
+    }
+
     private static async Task RunFinalFailedDeliveryAsync(bool disabledByThisCall, CollectingLogger logger)
     {
         var store = new FixedOutcomeWebhookStore(new InMemoryWebhookStore(), disabledByThisCall);
@@ -156,18 +214,22 @@ public sealed class WebhookDeliveryOutcomeWarningTests
     /// <summary>A webhook store whose answer to "did this call disable the subscription" is fixed. Every other call goes through.</summary>
     private sealed class FixedOutcomeWebhookStore(IWebhookStore inner, bool answer) : IWebhookStore
     {
-        private int _outcomeCalls;
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(Guid Subscription, Guid Delivery, bool Succeeded)> _outcomes = new();
 
-        public int OutcomeCalls => Volatile.Read(ref _outcomeCalls);
+        public int OutcomeCalls => _outcomes.Count;
+
+        /// <summary>Gets the identifiers and the outcome of every call, in order.</summary>
+        public IReadOnlyList<(Guid Subscription, Guid Delivery, bool Succeeded)> Outcomes => [.. _outcomes];
 
         public ValueTask<bool> RecordSubscriptionOutcomeAsync(
             Guid subscriptionId,
+            Guid deliveryId,
             bool succeeded,
             int disableThreshold,
             DateTimeOffset updatedAt,
             CancellationToken cancellationToken = default)
         {
-            Interlocked.Increment(ref _outcomeCalls);
+            _outcomes.Enqueue((subscriptionId, deliveryId, succeeded));
 
             return ValueTask.FromResult(answer);
         }
@@ -212,12 +274,13 @@ public sealed class WebhookDeliveryOutcomeWarningTests
 
         public async ValueTask<bool> RecordSubscriptionOutcomeAsync(
             Guid subscriptionId,
+            Guid deliveryId,
             bool succeeded,
             int disableThreshold,
             DateTimeOffset updatedAt,
             CancellationToken cancellationToken = default)
         {
-            var written = await inner.RecordSubscriptionOutcomeAsync(subscriptionId, succeeded, disableThreshold, updatedAt, cancellationToken);
+            var written = await inner.RecordSubscriptionOutcomeAsync(subscriptionId, deliveryId, succeeded, disableThreshold, updatedAt, cancellationToken);
 
             if (Interlocked.Increment(ref _outcomeCalls) == 1)
             {

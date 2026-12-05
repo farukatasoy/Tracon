@@ -50,7 +50,12 @@ internal sealed record FindForEventStep(int Tenant, int Event) : WebhookStep;
 internal sealed record DeleteSubscriptionStep(int Tenant, int Name) : WebhookStep;
 
 /// <summary>The record of a delivery outcome on a subscription.</summary>
-internal sealed record RecordOutcomeStep(int Slot, bool Succeeded, int Threshold, int Updated) : WebhookStep;
+/// <param name="Slot">The subscription slot.</param>
+/// <param name="Delivery">The slot of the delivery the outcome is for; a small pool, so a failure is often written again.</param>
+/// <param name="Succeeded">Whether the delivery succeeded.</param>
+/// <param name="Threshold">The disable threshold.</param>
+/// <param name="Updated">The update instant.</param>
+internal sealed record RecordOutcomeStep(int Slot, int Delivery, bool Succeeded, int Threshold, int Updated) : WebhookStep;
 
 /// <summary>The creation of a delivery; the delivery gets a slot of its own when the step is concretized.</summary>
 internal sealed record CreateDeliveryStep(int Subscription, int Tenant, int Event, int Payload, int Created, int DeliverySlot) : WebhookStep;
@@ -75,6 +80,8 @@ internal sealed class WebhookStateMachine : StateMachine<WebhookPlan, WebhookSte
     internal static readonly string[] HeaderNames = ["X-Team", "x-env", "Authorization", "Cookie"];
 
     private const int SubscriptionSlots = 5;
+
+    private const int OutcomeDeliverySlots = 3;
 
     /// <inheritdoc />
     public override string Name => "IWebhookStore";
@@ -133,7 +140,7 @@ internal sealed class WebhookStateMachine : StateMachine<WebhookPlan, WebhookSte
         ListSubscriptionsStep s => $"ListSubscriptions tenant={s.Tenant}",
         FindForEventStep s => $"FindForEvent tenant={s.Tenant} event={s.Event}",
         DeleteSubscriptionStep s => $"DeleteSubscription tenant={s.Tenant} name={s.Name}",
-        RecordOutcomeStep s => $"RecordOutcome subscription={s.Slot} succeeded={s.Succeeded} threshold={s.Threshold} updated={s.Updated}",
+        RecordOutcomeStep s => $"RecordOutcome subscription={s.Slot} delivery={s.Delivery} succeeded={s.Succeeded} threshold={s.Threshold} updated={s.Updated}",
         CreateDeliveryStep s => $"CreateDelivery subscription={s.Subscription} tenant={s.Tenant} event={s.Event} payload={s.Payload} created={s.Created} slot={s.DeliverySlot}",
         GetDeliveryStep s => $"GetDelivery delivery={s.Delivery}",
         RecordResultStep s => $"RecordResult delivery={s.Delivery} status={s.Status} attempt={s.Attempt} code={s.Code?.ToString(CultureInfo.InvariantCulture) ?? "-"} error={s.Error?.ToString(CultureInfo.InvariantCulture) ?? "-"} recorded={s.Recorded}",
@@ -188,10 +195,11 @@ internal sealed class WebhookStateMachine : StateMachine<WebhookPlan, WebhookSte
             select (WebhookStep)new SaveSubscriptionStep(t, n, url, e, secret, h, hk, enabled, failures, created, updated, fresh, -1);
         var outcome =
             from s in slot
+            from d in Gen.Int[0, OutcomeDeliverySlots - 1]
             from ok in Gen.Frequency((2, Gen.Const(true)), (5, Gen.Const(false)))
             from threshold in Gen.Frequency((6, Gen.Int[1, 4]), (1, Gen.Const(int.MaxValue)))
             from updated in instant
-            select (WebhookStep)new RecordOutcomeStep(s, ok, threshold, updated);
+            select (WebhookStep)new RecordOutcomeStep(s, d, ok, threshold, updated);
         var delivery =
             from s in slot
             from t in tenant
@@ -390,8 +398,15 @@ internal sealed class WebhookModel(WebhookUniverse universe, ProviderTraits trai
             return Observation.Of("false");
         }
 
+        // A failure of the delivery counted last is that failure written again: nothing changes, the update time included.
+        if (!s.Succeeded && sub.LastFailureDelivery == s.Delivery)
+        {
+            return Observation.Of("false");
+        }
+
         sub.Updated = traits.Ticks(universe.Instants[s.Updated]);
 
+        // A success clears the counter and keeps the delivery counted last; saving the subscription keeps it too.
         if (s.Succeeded)
         {
             sub.Failures = 0;
@@ -400,6 +415,7 @@ internal sealed class WebhookModel(WebhookUniverse universe, ProviderTraits trai
         }
 
         sub.Failures++;
+        sub.LastFailureDelivery = s.Delivery;
 
         // True when this call is the one that switched the subscription off.
         var switchedOff = sub.Enabled && sub.Failures >= s.Threshold;
@@ -506,6 +522,9 @@ internal sealed class WebhookModel(WebhookUniverse universe, ProviderTraits trai
         public int Failures { get; set; }
 
         public long Updated { get; set; }
+
+        /// <summary>Gets or sets the slot of the delivery whose failure was counted last; the store's own, never rendered.</summary>
+        public int? LastFailureDelivery { get; set; }
     }
 
     private sealed class Delivery
@@ -540,6 +559,9 @@ internal sealed class WebhookDriver(IWebhookStore store, DifferentialScope scope
     // Steps of a race run in several tasks: the identifier of a slot is made once, by whichever task needs it first.
     private readonly ConcurrentDictionary<int, Guid> _subscriptionIds = [];
     private readonly ConcurrentDictionary<int, Guid> _deliveryIds = [];
+
+    // The deliveries outcomes name are a pool of their own: the store only compares them, it never looks them up.
+    private readonly ConcurrentDictionary<int, Guid> _outcomeDeliveryIds = [];
 
     /// <inheritdoc />
     public async ValueTask<Observation> ApplyAsync(WebhookStep step)
@@ -579,7 +601,7 @@ internal sealed class WebhookDriver(IWebhookStore store, DifferentialScope scope
             case DeleteSubscriptionStep s:
                 return Observation.Of(await store.DeleteSubscriptionAsync(scope.Wrap(universe.Tenants[s.Tenant]), universe.Names[s.Name]) ? "true" : "false");
             case RecordOutcomeStep s:
-                return Observation.Of(await store.RecordSubscriptionOutcomeAsync(SubId(s.Slot), s.Succeeded, s.Threshold, universe.Instants[s.Updated]) ? "true" : "false");
+                return Observation.Of(await store.RecordSubscriptionOutcomeAsync(SubId(s.Slot), OutcomeDeliveryId(s.Delivery), s.Succeeded, s.Threshold, universe.Instants[s.Updated]) ? "true" : "false");
             case CreateDeliveryStep s:
                 var created = await store.CreateDeliveryAsync(new WebhookDelivery
                 {
@@ -631,6 +653,8 @@ internal sealed class WebhookDriver(IWebhookStore store, DifferentialScope scope
     private Guid SubId(int slot) => _subscriptionIds.GetOrAdd(slot, static _ => Guid.NewGuid());
 
     private Guid DeliveryId(int slot) => _deliveryIds.GetOrAdd(slot, static _ => Guid.NewGuid());
+
+    private Guid OutcomeDeliveryId(int slot) => _outcomeDeliveryIds.GetOrAdd(slot, static _ => Guid.NewGuid());
 
     private Dictionary<string, string> Map((int Name, int Value)[] pairs) => Map(pairs, universe.Texts);
 

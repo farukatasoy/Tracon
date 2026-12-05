@@ -54,7 +54,9 @@ public interface IWebhookStore
     /// <see cref="WebhookSubscription.ConsecutiveFailures"/> is written as the
     /// subscription carries it, not kept from the stored row. The management API
     /// saves it as zero, so a subscription disabled for failing gets its whole
-    /// threshold back once it is fixed and enabled again.
+    /// threshold back once it is fixed and enabled again. Saving does not make the
+    /// store forget the delivery whose failure it counted last (see
+    /// <see cref="RecordSubscriptionOutcomeAsync"/>): that delivery is not counted again.
     /// </remarks>
     ValueTask<WebhookSubscription> SaveSubscriptionAsync(
         WebhookSubscription subscription,
@@ -75,6 +77,12 @@ public interface IWebhookStore
     /// subscription if the threshold is exceeded.
     /// </summary>
     /// <param name="subscriptionId">The subscription identifier.</param>
+    /// <param name="deliveryId">
+    /// The delivery whose outcome this is. A failure of the delivery whose failure the counter counted last is not
+    /// counted again, so a call repeated after its answer was lost leaves the counter as the first call left it. Only
+    /// that last delivery is remembered: a failure repeated after another delivery's failure was counted is counted
+    /// again. A success is not deduplicated; it sets the counter to zero and leaves the remembered delivery as it is.
+    /// </param>
     /// <param name="succeeded">Whether the most recent delivery succeeded.</param>
     /// <param name="disableThreshold">
     /// The subscription is disabled after this many consecutive failures.
@@ -85,10 +93,13 @@ public interface IWebhookStore
     /// <see langword="true"/> if this call switched the subscription from enabled to disabled. A failure recorded on a
     /// subscription that was already disabled (by an earlier failure or by an administrator) is counted and answers
     /// <see langword="false"/>, as does an outcome for a subscription that does not exist. Of several concurrent
-    /// failures that cross the threshold, exactly one answers <see langword="true"/>.
+    /// failures that cross the threshold, exactly one answers <see langword="true"/>. A failure repeated for the
+    /// delivery already counted changes nothing, its update time included, and answers <see langword="false"/>.
     /// </returns>
+    /// <exception cref="ArgumentException"><paramref name="deliveryId"/> is <see cref="Guid.Empty"/>.</exception>
     ValueTask<bool> RecordSubscriptionOutcomeAsync(
         Guid subscriptionId,
+        Guid deliveryId,
         bool succeeded,
         int disableThreshold,
         DateTimeOffset updatedAt,

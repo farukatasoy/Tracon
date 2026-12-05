@@ -271,11 +271,15 @@ internal sealed partial class SqliteQueries
         // statement may switch the row off, and the first must not count that row again. The text is two
         // statements, so it runs in one transaction (SqlWebhookStore); both are writes, so the first takes
         // the write lock and no reader is upgraded into SQLITE_BUSY.
+        // A failure of the delivery the counter counted last is that failure written again: neither statement
+        // finds the row (IS NOT is NULL-safe), and no row answers.
         UpdateWebhookSubscriptionOutcome = $"""
             UPDATE {Schema}webhook_subscriptions
                SET consecutive_failures = CASE WHEN @succeeded = 1 THEN 0 ELSE consecutive_failures + 1 END,
+                   last_failure_delivery_id = CASE WHEN @succeeded = 1 THEN last_failure_delivery_id ELSE @delivery_id END,
                    updated_at = @updated_at
-             WHERE id = @id AND enabled = 0;
+             WHERE id = @id AND enabled = 0
+               AND (@succeeded = 1 OR last_failure_delivery_id IS NOT @delivery_id);
 
             UPDATE {Schema}webhook_subscriptions
                SET consecutive_failures = CASE WHEN @succeeded = 1 THEN 0 ELSE consecutive_failures + 1 END,
@@ -284,8 +288,10 @@ internal sealed partial class SqliteQueries
                        WHEN @threshold > 0 AND consecutive_failures + 1 >= @threshold THEN 0
                        ELSE enabled
                    END,
+                   last_failure_delivery_id = CASE WHEN @succeeded = 1 THEN last_failure_delivery_id ELSE @delivery_id END,
                    updated_at = @updated_at
              WHERE id = @id AND enabled = 1
+               AND (@succeeded = 1 OR last_failure_delivery_id IS NOT @delivery_id)
             RETURNING (NOT enabled) AND (@succeeded = 0);
             """;
 

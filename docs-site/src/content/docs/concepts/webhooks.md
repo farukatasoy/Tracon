@@ -69,6 +69,12 @@ keeps its earlier status. A retry of the job that finds the entry already `Deliv
 stops between the send and the record can send the same event twice, so deduplicate
 on the `X-Tracon-Delivery` header, which carries the delivery id.
 
+A subscription is disabled after `Tracon:Webhooks:DisableAfterConsecutiveFailures`
+consecutive failed deliveries (20 by default); a success sets the count back to zero.
+Each delivery counts once: when the write of a failure is repeated because its answer
+was lost, or the last attempt runs again because its result could not be recorded, the
+subscription does not reach the limit one delivery early.
+
 Address validation happens inside the socket connect callback, so the address
 validated is the address connected to. See
 [securing the endpoints](/getting-started/security/) for why.
