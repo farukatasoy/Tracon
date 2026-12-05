@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { OWN_TENANT_HEADERS, client, unwrap } from '../lib/api';
 import { useT } from '../lib/i18n';
 import type { ToolDescriptor } from '../lib/server-types';
-import { Badge, Button, ErrorNote, Loading, TextInput } from './ui';
+import { Badge, Button, ErrorNote, Loading, TextInput, ToggleChip } from './ui';
 
 /**
  * Per-tenant tool policy: the tools a tenant may run, as two closed lists.
@@ -231,20 +231,14 @@ function ChoiceList({
             const isSelected = selected.includes(name);
 
             return (
-              <button
+              <ToggleChip
                 key={name}
-                type="button"
-                data-testid={`tenant-${kind}-option-${name}`}
-                aria-pressed={isSelected}
+                testId={`tenant-${kind}-option-${name}`}
+                selected={isSelected}
                 onClick={() => onToggle(name)}
-                className={
-                  isSelected
-                    ? 'rounded border border-transparent bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent'
-                    : 'rounded border border-line bg-raised px-1.5 py-0.5 text-xs font-medium text-muted'
-                }
               >
                 {name}
-              </button>
+              </ToggleChip>
             );
           })}
         </div>

@@ -79,6 +79,7 @@ export function InstructionsSection({
             <Button
               type="button"
               testId="add-culture"
+              className="self-start"
               onClick={() =>
                 setForm({
                   ...form,

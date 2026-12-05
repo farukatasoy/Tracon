@@ -301,7 +301,7 @@ export function SkillEditorScreen({ name }: { name?: string }): ReactNode {
 
         <Panel title={t('skills.scripts')}>
           <div className="flex flex-col gap-3 p-4">
-            {/* 🚨 Danger tone from the token set, not `red-500`: a warning painted
+            {/* 🚨 Danger tone from the token set, not raw Tailwind red: a warning painted
                 in a colour the rest of the console never uses reads as a stray
                 element rather than as this product's loudest state. */}
             <div

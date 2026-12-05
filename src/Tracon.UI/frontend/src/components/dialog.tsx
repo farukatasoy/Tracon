@@ -173,7 +173,7 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4 py-8 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 py-8 backdrop-blur-sm"
       onMouseDown={(event) => {
         // `mousedown`, not `click`: a drag that starts inside the dialog and
         // ends on the backdrop is a text selection, not a dismissal.
@@ -192,7 +192,7 @@ export function Dialog({
         tabIndex={-1}
         onKeyDown={onKeyDown}
         className={cx(
-          'flex max-h-full w-full flex-col overflow-hidden rounded-md border border-line-strong bg-panel shadow-panel',
+          'tracon-glass flex max-h-full w-full flex-col overflow-hidden rounded-overlay border border-line shadow-panel',
           width,
         )}
       >
@@ -213,7 +213,7 @@ export function Dialog({
             onClick={onClose}
             aria-label={t('common.close')}
             data-testid="dialog-close"
-            className="-mr-1 rounded p-1 text-subtle transition-colors hover:bg-raised hover:text-fg"
+            className="-mr-1 rounded-control p-1 text-subtle transition-colors hover:bg-raised hover:text-fg"
           >
             <CrossIcon className="size-4" />
           </button>

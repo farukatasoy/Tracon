@@ -85,7 +85,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[12vh] backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-[12vh] backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -98,7 +98,7 @@ export function CommandPalette({
         aria-modal="true"
         aria-label={t('palette.title')}
         data-testid="command-palette"
-        className="w-full max-w-lg overflow-hidden rounded border border-line-strong bg-panel shadow-panel"
+        className="tracon-glass w-full max-w-lg overflow-hidden rounded-overlay border border-line shadow-panel"
         onKeyDown={(event) => {
           // Esc and Tab belong to the modal layer; the arrows and Enter belong
           // to the list, which is driven by `aria-activedescendant`.
@@ -152,7 +152,7 @@ export function CommandPalette({
             id="tracon-command-list"
             role="listbox"
             aria-label={t('palette.results')}
-            className="max-h-80 overflow-y-auto py-1"
+            className="max-h-80 overflow-y-auto p-1.5"
           >
             {matches.map((command, index) => (
               <li
@@ -163,7 +163,7 @@ export function CommandPalette({
                 onMouseMove={() => setHighlighted(index)}
                 onClick={() => command.perform()}
                 className={cx(
-                  'flex cursor-pointer items-center justify-between gap-3 px-4 py-2 text-base',
+                  'flex cursor-pointer items-center justify-between gap-3 rounded-field px-3 py-2 text-base transition-colors',
                   index === highlighted ? 'bg-raised text-fg' : 'text-muted',
                 )}
               >
@@ -404,7 +404,7 @@ export function ShortcutHelp({ open, onClose }: { open: boolean; onClose: () => 
         {rows.map((row) => (
           <div key={row.keys} className="flex items-center justify-between gap-4">
             <dt className="text-muted">{row.label}</dt>
-            <dd className="rounded-sm border border-line-strong bg-raised px-1.5 py-px font-mono text-xs">
+            <dd className="rounded-field border border-line bg-raised px-2 py-0.5 font-mono text-xs">
               {row.keys}
             </dd>
           </div>

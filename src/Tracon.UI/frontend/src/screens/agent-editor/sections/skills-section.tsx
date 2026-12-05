@@ -1,7 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useT } from '../../../lib/i18n';
-import { Badge, ErrorNote, Loading, Mono, Panel } from '../../../components/ui';
+import { Badge, ErrorNote, Loading, Mono, Panel, Surface } from '../../../components/ui';
 import type { AgentSkillDefinition } from '../../../lib/server-types';
 import type { FormState } from '../model';
 
@@ -45,9 +45,11 @@ export function SkillsSection({
             const limitReached = form.skillNames.length >= 10;
 
             return (
-              <label
+              <Surface
+                as="label"
+                tone="interactive"
                 key={skill.name}
-                className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2 hover:bg-raised"
+                className="flex cursor-pointer items-start gap-2.5 px-3 py-2"
               >
                 <input
                   type="checkbox"
@@ -68,7 +70,7 @@ export function SkillsSection({
                   {!skill.enabled && <Badge tone="warn">{t('common.disabled')}</Badge>}
                   <span className="block text-sm text-muted">{skill.description}</span>
                 </span>
-              </label>
+              </Surface>
             );
           })}
         </div>

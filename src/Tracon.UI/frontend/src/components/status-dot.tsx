@@ -42,7 +42,7 @@ export const STATUS_FILL: Record<StatusTone, string> = {
 
 /** Chip surface: a soft field with its own foreground. */
 export const STATUS_CHIP: Record<StatusTone, string> = {
-  neutral: 'bg-raised text-muted border-line-strong',
+  neutral: 'bg-raised text-muted border-line',
   accent: 'bg-accent-soft text-accent border-transparent',
   success: 'bg-success-soft text-success border-transparent',
   warn: 'bg-warn-soft text-warn border-transparent',

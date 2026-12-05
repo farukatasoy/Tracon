@@ -102,7 +102,7 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
             <div
               role="group"
               aria-label={t('dashboard.range')}
-              className="flex gap-px rounded border border-line-strong p-px"
+              className="flex gap-0.5 rounded-control border border-line p-0.5"
             >
               {(Object.keys(RANGE_CONFIG) as Range[]).map((key) => (
                 <button
@@ -111,7 +111,7 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
                   aria-pressed={key === range}
                   onClick={() => setRange(key)}
                   className={cx(
-                    'rounded-sm px-2 py-0.5 font-mono text-sm font-medium transition-colors',
+                    'rounded-control px-2.5 py-0.5 font-mono text-sm font-medium transition-colors',
                     key === range ? 'bg-accent text-accent-fg' : 'text-muted hover:bg-raised hover:text-fg',
                   )}
                 >
@@ -164,7 +164,7 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
           {stats.isSuccess && <TokenBreakdownChart stats={stats.data} />}
         </Panel>
 
-        <Panel title={t('dashboard.topAgents')}>
+        <Panel className="lg:col-span-2" title={t('dashboard.topAgents')}>
           {stats.isPending && <Loading rows={5} />}
           {stats.isSuccess && (
             <dl className="divide-y divide-line">
@@ -211,9 +211,7 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
 
         <Panel className="lg:col-span-2" title={t('onlineEval.title')}>
           <OnlineEvaluationSummaryPanel />
-          <div className="border-t border-line">
-            <PersistentScoreTrendPanel />
-          </div>
+          <PersistentScoreTrendPanel />
         </Panel>
       </div>
     </>
@@ -302,11 +300,11 @@ function PersistentScoreTrendPanel(): ReactNode {
   }
 
   if (summary.data.series.length === 0) {
-    return <p className="px-4 py-4 text-sm text-subtle">{t('onlineEval.noneYet')}</p>;
+    return null;
   }
 
   return (
-    <div className="px-4 py-3">
+    <div className="border-t border-line px-4 py-3">
       <div className="mb-1 text-xs text-subtle">{t('onlineEval.trendTitle')}</div>
       <ScoreTrendChart series={summary.data.series} />
     </div>

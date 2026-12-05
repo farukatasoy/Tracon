@@ -13,6 +13,7 @@ import {
   Loading,
   Mono,
   Panel,
+  PanelBand,
   Select,
   TextInput,
 } from './ui';
@@ -339,7 +340,7 @@ function QuotaForm({
   });
 
   return (
-    <div className="space-y-3 border-b border-line bg-raised/40 p-4">
+    <PanelBand className="space-y-3 p-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('common.agent')} hint={scopeLocked ? t('quota.scopeLocked') : t('quota.agentHint')}>
           <TextInput
@@ -413,7 +414,7 @@ function QuotaForm({
           {t('common.cancel')}
         </Button>
       </div>
-    </div>
+    </PanelBand>
   );
 }
 

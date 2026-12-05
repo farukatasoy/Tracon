@@ -1,7 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useT } from '../../../lib/i18n';
-import { Badge, ErrorNote, Loading, Mono, Panel } from '../../../components/ui';
+import { Badge, ErrorNote, Loading, Mono, Panel, Surface } from '../../../components/ui';
 import type { ToolDescriptor } from '../../../lib/server-types';
 import type { FormState } from '../model';
 
@@ -38,9 +38,11 @@ export function ToolsSection({
             const checked = form.toolNames.includes(tool.name);
 
             return (
-              <label
+              <Surface
+                as="label"
+                tone="interactive"
                 key={tool.name}
-                className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2 hover:bg-raised"
+                className="flex cursor-pointer items-start gap-2.5 px-3 py-2"
               >
                 <input
                   type="checkbox"
@@ -76,7 +78,7 @@ export function ToolsSection({
                     <span className="block text-sm text-muted">{tool.description}</span>
                   )}
                 </span>
-              </label>
+              </Surface>
             );
           })}
         </div>

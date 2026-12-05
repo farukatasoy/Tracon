@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button, Select, TextInput } from '../../components/ui';
+import { Button, Select, Surface, TextInput } from '../../components/ui';
 import { useT } from '../../lib/i18n';
 import type { HandoffEdge } from '../../lib/workflow-steps';
 
@@ -65,26 +65,27 @@ export function HandoffEdges({
               // An edge has no identity of its own, and the row is a controlled form: the position is the key.
               key={index}
               data-testid="workflow-handoff"
-              className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-panel px-2.5 py-1.5 text-base"
             >
-              {ends(edge, 'from', index)}
-              <span aria-hidden="true">→</span>
-              {ends(edge, 'to', index)}
-              <TextInput
-                className="min-w-40 flex-1"
-                aria-label={t('workflowEditor.handoffReason', { n: index + 1 })}
-                placeholder={t('workflowEditor.handoffReasonPlaceholder')}
-                value={edge.reason}
-                onChange={(event) => replace(index, { ...edge, reason: event.target.value })}
-              />
-              <button
-                type="button"
-                aria-label={t('workflowEditor.removeHandoff', { n: index + 1 })}
-                className="px-1 text-muted hover:text-danger"
-                onClick={() => onChange(edges.filter((_, position) => position !== index))}
-              >
-                ✕
-              </button>
+              <Surface tone="panel" className="flex flex-wrap items-center gap-2 px-2.5 py-1.5 text-base">
+                {ends(edge, 'from', index)}
+                <span aria-hidden="true">→</span>
+                {ends(edge, 'to', index)}
+                <TextInput
+                  className="min-w-40 flex-1"
+                  aria-label={t('workflowEditor.handoffReason', { n: index + 1 })}
+                  placeholder={t('workflowEditor.handoffReasonPlaceholder')}
+                  value={edge.reason}
+                  onChange={(event) => replace(index, { ...edge, reason: event.target.value })}
+                />
+                <button
+                  type="button"
+                  aria-label={t('workflowEditor.removeHandoff', { n: index + 1 })}
+                  className="px-1 text-muted hover:text-danger"
+                  onClick={() => onChange(edges.filter((_, position) => position !== index))}
+                >
+                  ✕
+                </button>
+              </Surface>
             </li>
           ))}
         </ul>

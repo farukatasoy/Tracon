@@ -1,6 +1,7 @@
 import {
   useId,
   useState,
+  type CSSProperties,
   type InputHTMLAttributes,
   type Ref,
   type ReactNode,
@@ -72,7 +73,7 @@ export function Panel({
     // the whole COLUMN past the viewport, which is how a narrow screen ends up
     // scrolling sideways. The inner scroll containers (tables, code blocks)
     // handle their own overflow.
-    <section className={cx('min-w-0 rounded border border-line bg-panel shadow-panel', className)}>
+    <section className={cx('min-w-0 rounded-surface border border-line bg-panel', className)}>
       {(title !== undefined || actions !== undefined) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-2">
           <h2 className="min-w-0 text-section font-semibold tracking-tight">{title}</h2>
@@ -83,6 +84,134 @@ export function Panel({
       )}
       {children}
     </section>
+  );
+}
+
+const SURFACE_TONES = {
+  panel: 'rounded-surface border border-line bg-panel',
+  raised: 'rounded-surface border border-line bg-raised',
+  interactive: 'rounded-field border border-line transition-colors hover:bg-raised',
+} as const;
+
+/**
+ * A nested surface inside a screen or panel.
+ *
+ * Every bordered box with a surface ground goes through here so corner radii
+ * and borders stay on the token scale rather than being hand-rolled per screen.
+ */
+export function Surface({
+  as: Tag = 'div',
+  tone = 'raised',
+  className,
+  style,
+  testId,
+  children,
+}: {
+  as?: 'div' | 'p' | 'label' | 'span' | 'pre';
+  tone?: keyof typeof SURFACE_TONES;
+  className?: string;
+  style?: CSSProperties;
+  testId?: string;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <Tag data-testid={testId} style={style} className={cx('min-w-0', SURFACE_TONES[tone], className)}>
+      {children}
+    </Tag>
+  );
+}
+
+/**
+ * A full-bleed inset band inside a `Panel` or expanded table row.
+ */
+export function PanelBand({
+  edge = 'bottom',
+  tone = 'subtle',
+  className,
+  children,
+}: {
+  edge?: 'top' | 'bottom';
+  tone?: 'subtle' | 'raised';
+  className?: string;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <div
+      className={cx(
+        'min-w-0 border-line first:rounded-t-surface last:rounded-b-surface',
+        edge === 'top' ? 'border-t' : 'border-b',
+        tone === 'raised' ? 'bg-raised' : 'bg-raised/40',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+const CHIP_TONES = {
+  panel: 'border-line bg-panel text-fg',
+  raised: 'border-line bg-raised text-muted',
+  accent: 'border-accent bg-accent-soft text-accent',
+} as const;
+
+/**
+ * An inline pill chip (attachment, selectable filter pill, keycap, tag).
+ */
+export function Chip({
+  tone = 'raised',
+  className,
+  testId,
+  children,
+}: {
+  tone?: keyof typeof CHIP_TONES;
+  className?: string;
+  testId?: string;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <span
+      data-testid={testId}
+      className={cx('inline-flex items-center rounded-control border', CHIP_TONES[tone], className)}
+    >
+      {children}
+    </span>
+  );
+}
+
+/**
+ * A toggleable pill chip button (e.g. scope/event/tool selector).
+ */
+export function ToggleChip({
+  selected,
+  onClick,
+  disabled,
+  className,
+  testId,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  disabled?: boolean;
+  className?: string;
+  testId?: string;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      disabled={disabled}
+      data-testid={testId}
+      onClick={onClick}
+      className={cx(
+        'inline-flex items-center rounded-control border px-2 py-0.5 text-xs font-medium transition-colors',
+        selected ? CHIP_TONES.accent : CHIP_TONES.raised,
+        className,
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -98,13 +227,13 @@ type ButtonTone = 'primary' | 'default' | 'ghost' | 'danger';
  * reports and everybody sees.
  */
 const CONTROL_BASE =
-  'inline-flex h-8 items-center gap-1.5 rounded border px-2.5 text-base font-medium whitespace-nowrap transition-colors';
+  'inline-flex h-8 items-center gap-1.5 rounded-control border px-3 text-base font-medium whitespace-nowrap transition-colors';
 
 const CONTROL_TONES: Record<ButtonTone, string> = {
   primary: 'bg-accent text-accent-fg hover:bg-accent-hover border-transparent font-semibold',
-  default: 'bg-raised text-fg border-line-strong hover:border-accent',
+  default: 'bg-raised text-fg border-line hover:border-line-strong',
   ghost: 'bg-transparent text-muted hover:text-fg hover:bg-raised border-transparent',
-  danger: 'bg-transparent text-danger border-line-strong hover:bg-danger-soft hover:border-danger',
+  danger: 'bg-transparent text-danger border-line hover:bg-danger-soft hover:border-danger',
 };
 
 export function Button({
@@ -327,19 +456,30 @@ export function Field({
 }
 
 const controlClass =
-  'w-full rounded border border-line-strong bg-panel px-2 py-1.5 text-base text-fg ' +
-  'placeholder:text-subtle focus:border-accent focus:outline-none ' +
+  'rounded-field border border-line-strong/45 bg-panel px-2.5 py-1.5 text-base text-fg ' +
+  'placeholder:text-subtle transition-colors hover:border-line-strong/75 focus:border-accent focus:outline-none ' +
   'aria-[invalid=true]:border-danger';
 
 export function TextInput(props: InputHTMLAttributes<HTMLInputElement>): ReactNode {
-  return <input {...props} className={cx(controlClass, props.className)} />;
+  return (
+    <input
+      {...props}
+      className={cx(controlClass, props.className?.includes('w-') ? undefined : 'w-full', props.className)}
+    />
+  );
 }
 
 export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>): ReactNode {
   return (
     <textarea
       {...props}
-      className={cx(controlClass, 'resize-y font-mono text-id leading-relaxed', props.className)}
+      className={cx(
+        controlClass,
+        props.className?.includes('w-') ? undefined : 'w-full',
+        props.className?.includes('resize-') ? undefined : 'resize-y',
+        'font-mono text-id leading-relaxed',
+        props.className,
+      )}
     />
   );
 }
@@ -349,6 +489,7 @@ export function Select({
   onChange,
   children,
   disabled,
+  className,
   testId,
   id,
   ariaLabel,
@@ -360,6 +501,7 @@ export function Select({
   onChange: (value: string) => void;
   children: ReactNode;
   disabled?: boolean;
+  className?: string;
   testId?: string;
   /** Binds the control to an external `<label htmlFor>`. */
   id?: string;
@@ -379,7 +521,12 @@ export function Select({
       aria-invalid={invalid}
       data-testid={testId}
       onChange={(event) => onChange(event.target.value)}
-      className={cx(controlClass, 'h-8 py-0 disabled:opacity-50')}
+      className={cx(
+        controlClass,
+        className?.includes('w-') ? undefined : 'w-full',
+        'h-8 py-0 pr-7 disabled:opacity-50',
+        className,
+      )}
     >
       {children}
     </select>
@@ -416,7 +563,7 @@ export function Badge({
     <span
       tabIndex={description === undefined ? undefined : 0}
       className={cx(
-        'inline-flex items-center gap-1 rounded-sm border px-1.5 py-px text-xs font-medium whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-control border px-2 py-px text-xs font-medium whitespace-nowrap',
         STATUS_CHIP[tone],
       )}
     >
@@ -538,7 +685,7 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
     <div
       role="alert"
       className={cx(
-        'flex min-w-0 flex-wrap items-center justify-between gap-2 rounded',
+        'flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-surface',
         'border border-danger bg-danger-soft px-3 py-2 text-sm text-danger',
       )}
     >
@@ -648,7 +795,7 @@ export function Tabs<T extends string>({
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(panel.id)}
               className={cx(
-                'rounded-md px-3 py-1.5 text-base font-medium transition-colors',
+                'rounded-control px-3 py-1.5 text-base font-medium transition-colors',
                 selected ? 'bg-raised text-fg' : 'text-muted hover:text-fg',
               )}
             >
@@ -705,7 +852,7 @@ export function Stat({
   return (
     // `min-w-0` for the reason `Panel` carries it: a grid item that cannot
     // shrink turns one wide value into a wide COLUMN.
-    <div className="min-w-0 rounded border border-line bg-panel px-2.5 py-2">
+    <div className="min-w-0 rounded-surface border border-line bg-panel px-3 py-2">
       <span className="block text-2xs tracking-wider text-subtle uppercase">{label}</span>
       <span
         className={cx(
@@ -770,7 +917,7 @@ export function Table({ children, label }: { children: ReactNode; label?: string
   return (
     // A horizontally scrollable region has to be reachable by keyboard, or the
     // columns past the fold cannot be read without a mouse.
-    <div tabIndex={0} role="group" aria-label={label} className="overflow-x-auto">
+    <div tabIndex={0} role="group" aria-label={label} className="overflow-x-auto rounded-b-surface first:rounded-t-surface">
       <table className="w-full border-collapse text-base">{children}</table>
     </div>
   );
@@ -847,7 +994,7 @@ export function CodeBlock({
       <pre
         tabIndex={0}
         className={cx(
-          'overflow-auto rounded border border-line bg-raised p-3 font-mono text-id leading-relaxed',
+          'overflow-auto rounded-surface border border-line bg-raised p-3 font-mono text-id leading-relaxed',
           maxHeight,
         )}
       >
@@ -875,7 +1022,7 @@ export function CopyButton({
       // already announced by the `aria-live` region below.
       aria-label={t('common.copy')}
       className={cx(
-        'rounded text-subtle transition-colors hover:text-fg',
+        'rounded-control text-subtle transition-colors hover:text-fg',
         variant === 'overlay'
           ? 'absolute top-1.5 right-1.5 z-10 border border-line bg-panel p-1'
           : 'p-0.5 opacity-60 hover:opacity-100',

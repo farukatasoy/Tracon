@@ -13,6 +13,7 @@ import {
   Mono,
   PageHeader,
   Panel,
+  Surface,
   Table,
   Td,
   Th,
@@ -168,9 +169,9 @@ export function ApprovalsScreen({ meta }: { meta: Meta }): ReactNode {
                           <summary className="cursor-pointer text-xs text-subtle">
                             {t('approvals.rawArguments')}
                           </summary>
-                          <p className="mt-1 max-w-sm rounded border border-line bg-raised p-2 font-mono text-id break-all text-muted">
+                          <Surface as="p" tone="raised" className="mt-1 max-w-sm p-2 font-mono text-id break-all text-muted">
                             {approval.arguments}
-                          </p>
+                          </Surface>
                         </details>
                       )}
                     </Td>

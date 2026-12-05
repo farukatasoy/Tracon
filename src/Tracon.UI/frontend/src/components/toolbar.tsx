@@ -48,7 +48,7 @@ export function Toolbar({
             placeholder={search.placeholder ?? search.label}
             onChange={(event) => search.onChange(event.target.value)}
             className={cx(
-              'h-8 w-full rounded border border-line-strong bg-panel pr-2 pl-7 text-base text-fg',
+              'h-8 w-full rounded-field border border-line-strong/45 bg-panel pr-2 pl-7 text-base text-fg',
               'placeholder:text-subtle focus:border-accent focus:outline-none',
             )}
           />

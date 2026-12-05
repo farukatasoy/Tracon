@@ -33,11 +33,12 @@
   before changing any of them, do not eyeball it.
 */
 :root {
-  --tracon-bg: #0a1113;
-  --tracon-panel: #10191c;
-  --tracon-raised: #172429;
-  --tracon-line: #22343a;
-  --tracon-line-strong: #628589;
+  --tracon-bg: #0e0f10;
+  --tracon-panel: #151618;
+  --tracon-raised: #1e1f22;
+  --tracon-line: #2b2d30;
+  --tracon-line-strong: #77797c;
+  --tracon-glass: rgb(21 22 24 / 0.88);
   --tracon-fg: #eef5f2;
   --tracon-muted: #b3c6c4;
   --tracon-subtle: #9bafaf;
@@ -66,15 +67,17 @@
   --tracon-series-5: #d9c58f;
   --tracon-series-6: #9ad3a6;
 
-  --tracon-shadow: 0 1px 2px rgb(0 0 0 / 0.55), 0 12px 32px -18px rgb(0 0 0 / 0.85);
+  --tracon-shadow: 0 1px 3px rgb(0 0 0 / 0.45), 0 12px 32px -18px rgb(0 0 0 / 0.75);
+  --tracon-shadow-shell: 0 1px 3px rgb(0 0 0 / 0.45);
 }
 
 :root[data-theme='light'] {
-  --tracon-bg: #eef2ec;
-  --tracon-panel: #f8f9f5;
-  --tracon-raised: #e7ede7;
-  --tracon-line: #d3ddd6;
-  --tracon-line-strong: #67807d;
+  --tracon-bg: #f2f2f4;
+  --tracon-panel: #ffffff;
+  --tracon-raised: #ececee;
+  --tracon-line: #dcdce0;
+  --tracon-line-strong: #6f7174;
+  --tracon-glass: rgb(255 255 255 / 0.92);
   --tracon-fg: #152d32;
   --tracon-muted: #3c5557;
   --tracon-subtle: #4e6567;
@@ -100,7 +103,8 @@
   --tracon-series-5: #6e5a24;
   --tracon-series-6: #2c6b3f;
 
-  --tracon-shadow: 0 1px 2px rgb(21 45 50 / 0.07), 0 8px 24px -14px rgb(21 45 50 / 0.22);
+  --tracon-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 8px 24px -14px rgb(0 0 0 / 0.14);
+  --tracon-shadow-shell: 0 1px 3px rgb(0 0 0 / 0.08);
 }
 
 @theme inline {
@@ -128,6 +132,22 @@
   --color-info-soft: var(--tracon-info-soft);
 
   --shadow-panel: var(--tracon-shadow);
+  --shadow-shell: var(--tracon-shadow-shell);
+
+  /*
+    The radius scale. Every primitive reads a named step; arbitrary pixel
+    radii in a component are the scale leaking back out of this file.
+
+      control  pill   buttons, link buttons, badges, tabs
+      field    8px    text inputs, selects, nav rows, tooltips
+      surface  14px   panels, stats, code blocks, menus
+      overlay  16px   floating sidebar, dialogs, command palette
+  */
+  --radius: 8px;
+  --radius-control: 9999px;
+  --radius-field: 8px;
+  --radius-surface: 14px;
+  --radius-overlay: 16px;
 
   /*
     The density scale. Operator density: a 13 px base, tight leading, and a
@@ -209,6 +229,11 @@
     scrollbar-width: thin;
     scrollbar-color: var(--tracon-line-strong) transparent;
   }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--tracon-accent);
+  }
 }
 
 @layer components {
@@ -279,6 +304,23 @@
 
     to {
       background-position: -120% 0;
+    }
+  }
+
+  /*
+    Frosted glass for floating layers (top bar, dialogs, menus, command
+    palette, tooltips). Falls back to opaque panel under reduced transparency
+    or increased contrast without declaring colour tokens inside @media.
+  */
+  .tracon-glass {
+    background-color: var(--tracon-glass);
+    backdrop-filter: blur(16px) saturate(140%);
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .tracon-glass {
+      background-color: var(--tracon-panel);
+      backdrop-filter: none;
     }
   }
 

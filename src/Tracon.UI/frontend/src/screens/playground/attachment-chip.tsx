@@ -3,6 +3,7 @@ import { client, unwrap } from '../../lib/api';
 import { useT } from '../../lib/i18n';
 import type { AttachmentDescriptor } from '../../lib/server-types';
 import { CrossIcon, PaperclipIcon } from '../../components/icons';
+import { Chip } from '../../components/ui';
 
 /**
  * Fetches an image attachment's bytes once and hands back an object URL.
@@ -58,12 +59,9 @@ export function AttachmentChip({
   const previewUrl = useAttachmentPreview(attachment.id, isImage);
 
   return (
-    <span
-      data-testid="attachment-chip"
-      className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel py-1 pr-2 pl-1 text-xs"
-    >
+    <Chip testId="attachment-chip" tone="panel" className="gap-1.5 py-1 pr-2 pl-1.5 text-xs">
       {previewUrl !== null ? (
-        <img src={previewUrl} alt="" className="size-5 rounded object-cover" />
+        <img src={previewUrl} alt="" className="size-5 rounded-control object-cover" />
       ) : (
         <PaperclipIcon className="size-3.5 text-subtle" />
       )}
@@ -80,6 +78,6 @@ export function AttachmentChip({
           <CrossIcon className="size-3" />
         </button>
       )}
-    </span>
+    </Chip>
   );
 }

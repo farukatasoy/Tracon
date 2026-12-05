@@ -13,6 +13,7 @@ import {
   PageHeader,
   Panel,
   Select,
+  TextArea,
 } from '../components/ui';
 import { ParameterInputs } from '../components/parameter-inputs';
 import { Tooltip } from '../components/tooltip';
@@ -98,6 +99,7 @@ export function PlaygroundScreen({ name }: { name?: string }): ReactNode {
           <>
             <Select
               ariaLabel={t('common.agent')}
+              className="w-auto max-w-60 min-w-44"
               value={play.selected}
               onChange={(value) => {
                 play.reset();
@@ -150,7 +152,7 @@ export function PlaygroundScreen({ name }: { name?: string }): ReactNode {
         </div>
       )}
 
-      <Panel className="flex min-h-[26rem] flex-col">
+      <Panel className="flex min-h-[calc(100vh-14rem)] flex-col">
         <div className="flex-1 overflow-y-auto p-4">
           {play.history !== null && play.history.length > 0 && (
             <div className="mb-6 flex flex-col divide-y divide-line border-b border-line pb-4">
@@ -268,14 +270,14 @@ export function PlaygroundScreen({ name }: { name?: string }): ReactNode {
                 )}
               </Button>
             </Tooltip>
-            <textarea
+            <TextArea
               rows={1}
               value={play.prompt}
               disabled={play.busy}
               data-testid="playground-input"
               aria-label={t('playground.placeholder')}
               placeholder={t('playground.placeholder')}
-              className="max-h-40 min-h-9 flex-1 resize-y rounded-md border border-line bg-panel px-3 py-1.5 text-base placeholder:text-subtle focus:border-accent focus:outline-none disabled:opacity-60"
+              className="max-h-40 min-h-8 flex-1 resize-none font-sans text-base disabled:opacity-60"
               onChange={(event) => play.setPrompt(event.target.value)}
               onKeyDown={(event) => {
                 // Enter sends, Shift+Enter adds a line. Ctrl/Cmd+Enter sends too,

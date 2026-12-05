@@ -36,6 +36,7 @@ import {
   PageHeader,
   Panel,
   Select,
+  Surface,
   Table,
   Td,
   TextInput,
@@ -382,12 +383,11 @@ export function TriggerEditorScreen({ name, meta }: { name?: string; meta: Meta 
                     <ErrorNote error={tenant.error} onRetry={() => void tenant.refetch()} />
                   )
                 ) : (
-                  <Mono
-                    copy={acceptUrl}
-                    className="block break-all rounded border border-line bg-raised px-2 py-1.5 text-sm"
-                  >
-                    {acceptUrl}
-                  </Mono>
+                  <Surface tone="raised" className="px-2 py-1.5">
+                    <Mono copy={acceptUrl} className="block break-all text-sm">
+                      {acceptUrl}
+                    </Mono>
+                  </Surface>
                 )}
               </Field>
             </div>

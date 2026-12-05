@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.Playwright;
 using Tracon.Ui.E2ETests.Infrastructure;
 using static Microsoft.Playwright.Assertions;
@@ -320,5 +321,229 @@ public sealed class LayoutTests(BrowserFixture browsers)
         buttonClass.ShouldNotBeNull();
         buttonClass.ShouldContain("bg-accent");
         await Expect(asButton.Locator("button"), "A button-shaped link must be one anchor: a <button> inside an <a> is two tab stops for one destination.").ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Floating_shell_and_primitive_geometry_hold_in_both_themes()
+    {
+        await using var host = await UiHost.StartAsync();
+        await using var session = await Session.OpenAsync(browsers, host);
+
+        using (var client = new HttpClient { BaseAddress = new Uri(host.BaseAddress) })
+        {
+            using var seeded = await client.PostAsJsonAsync(
+                $"{host.Prefix}/api/agents/support/run",
+                new { message = "hello", sessionId = "layout-tab-session" });
+            seeded.IsSuccessStatusCode.ShouldBeTrue();
+        }
+
+        await session.Page.SetViewportSizeAsync(1200, 800);
+
+        foreach (var theme in new[] { "dark", "light" })
+        {
+            await session.Page.GotoAsync($"{host.UiAddress}/agents");
+            await session.Page.EvaluateAsync("(t) => { localStorage.setItem('tracon.theme', t); document.documentElement.dataset.theme = t; }", theme);
+            await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Agents", Exact = true })).ToBeVisibleAsync();
+
+            var sidebar = await session.Page.EvaluateAsync<double[]>("""
+                () => {
+                  const aside = document.querySelector('aside');
+                  if (!aside) return [-1, -1, -1, -1];
+                  const rect = aside.getBoundingClientRect();
+                  const style = getComputedStyle(aside);
+                  return [
+                    Math.round(rect.left),
+                    parseFloat(style.borderTopLeftRadius),
+                    parseFloat(style.borderRightWidth),
+                    Math.round(rect.width),
+                  ];
+                }
+                """);
+
+            sidebar[0].ShouldBe(8, $"Sidebar left inset in {theme} theme.");
+            sidebar[1].ShouldBe(16, $"Sidebar border-radius in {theme} theme.");
+            sidebar[2].ShouldBe(0, $"Sidebar right border width in {theme} theme.");
+            sidebar[3].ShouldBe(240, $"Sidebar width in {theme} theme.");
+
+            // Pill controls (LinkButton on Agents) and Panel surface radius.
+            var linkButtonRadius = await session.Page.EvaluateAsync<double[]>("""
+                () => {
+                  const link = [...document.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'New agent');
+                  if (!link) return [-1, -1];
+                  const style = getComputedStyle(link);
+                  return [parseFloat(style.borderTopLeftRadius), link.getBoundingClientRect().height];
+                }
+                """);
+            linkButtonRadius[0].ShouldBeGreaterThanOrEqualTo(linkButtonRadius[1] / 2.0, $"LinkButton pill radius in {theme}.");
+
+            var panelRadius = await session.Page.EvaluateAsync<double>("""
+                () => {
+                  const section = document.querySelector('main section');
+                  return section ? parseFloat(getComputedStyle(section).borderTopLeftRadius) : -1;
+                }
+                """);
+            panelRadius.ShouldBe(14, $"Panel border-radius in {theme}.");
+
+            // Check Button, TextInput, Select, Badge, and Tabs on Agents/New & Settings/Models.
+            await session.Page.GotoAsync($"{host.UiAddress}/agents/new");
+            await Expect(session.Page.GetByTestId("agent-name")).ToBeVisibleAsync();
+
+            var inputAndButton = await session.Page.EvaluateAsync<double[]>("""
+                () => {
+                  const input = document.querySelector('[data-testid="agent-name"]');
+                  const select = document.querySelector('main select');
+                  const button = document.querySelector('main button');
+                  return [
+                    input ? parseFloat(getComputedStyle(input).borderTopLeftRadius) : -1,
+                    select ? parseFloat(getComputedStyle(select).borderTopLeftRadius) : -1,
+                    button ? parseFloat(getComputedStyle(button).borderTopLeftRadius) : -1,
+                    button ? button.getBoundingClientRect().height : -1,
+                  ];
+                }
+                """);
+            inputAndButton[0].ShouldBe(8, $"TextInput border-radius in {theme}.");
+            inputAndButton[1].ShouldBe(8, $"Select border-radius in {theme}.");
+            inputAndButton[2].ShouldBeGreaterThanOrEqualTo(inputAndButton[3] / 2.0, $"Button pill radius in {theme}.");
+
+            await session.Page.GotoAsync($"{host.UiAddress}/models");
+            await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Models", Exact = true })).ToBeVisibleAsync();
+            var badgeRadius = await session.Page.EvaluateAsync<double[]>("""
+                () => {
+                  const badge = document.querySelector('main span[aria-describedby][tabindex="0"]');
+                  if (!badge) return [-1, -1];
+                  return [parseFloat(getComputedStyle(badge).borderTopLeftRadius), badge.getBoundingClientRect().height];
+                }
+                """);
+            badgeRadius[0].ShouldBeGreaterThanOrEqualTo(badgeRadius[1] / 2.0, $"Badge pill radius in {theme}.");
+
+            await session.Page.GotoAsync($"{host.UiAddress}/sessions/layout-tab-session");
+            await Expect(session.Page.GetByRole(AriaRole.Tab).First).ToBeVisibleAsync();
+            var tabRadius = await session.Page.EvaluateAsync<double[]>("""
+                () => {
+                  const tab = document.querySelector('[role="tab"]');
+                  if (!tab) return [-1, -1];
+                  return [parseFloat(getComputedStyle(tab).borderTopLeftRadius), tab.getBoundingClientRect().height];
+                }
+                """);
+            tabRadius[0].ShouldBeGreaterThanOrEqualTo(tabRadius[1] / 2.0, $"Tab pill radius in {theme}.");
+        }
+    }
+
+    [Fact]
+    public async Task Glass_layers_blur_by_default_and_turn_opaque_under_high_contrast()
+    {
+        await using var host = await UiHost.StartAsync();
+        await using var session = await Session.OpenAsync(browsers, host);
+
+        await session.Page.SetViewportSizeAsync(1200, 800);
+        await session.Page.GotoAsync($"{host.UiAddress}/dashboard");
+        await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Dashboard", Exact = true })).ToBeVisibleAsync();
+
+        // TopBar glass.
+        await AssertGlassStateAsync(session.Page, "header", expectTranslucent: true);
+
+        // Tooltip glass (hover the theme toggle).
+        await session.Page.GetByTestId("theme-toggle").HoverAsync();
+        await Expect(session.Page.Locator("[role='tooltip']:not(.sr-only)")).ToBeVisibleAsync();
+        await AssertGlassStateAsync(session.Page, "[role='tooltip']:not(.sr-only)", expectTranslucent: true);
+
+        // Command palette glass.
+        await session.Page.GetByTestId("palette-open").ClickAsync();
+        await Expect(session.Page.GetByTestId("command-palette")).ToBeVisibleAsync();
+        await AssertGlassStateAsync(session.Page, "[data-testid='command-palette']", expectTranslucent: true);
+        await session.Page.Keyboard.PressAsync("Escape");
+
+        // Dialog glass (ShortcutHelp via '?').
+        await session.Page.Keyboard.PressAsync("?");
+        await Expect(session.Page.GetByTestId("shortcut-help")).ToBeVisibleAsync();
+        await AssertGlassStateAsync(session.Page, "[data-testid='shortcut-help']", expectTranslucent: true);
+        await session.Page.Keyboard.PressAsync("Escape");
+
+        // Menu glass (related menu on Run detail).
+        await session.Page.GotoAsync($"{host.UiAddress}/playground/support");
+        await session.Page.GetByTestId("playground-input").FillAsync("hello");
+        await session.Page.GetByTestId("playground-send").ClickAsync();
+        await Expect(session.Page.GetByText("Echo:").First).ToBeVisibleAsync();
+        await session.Page.GotoAsync($"{host.UiAddress}/runs");
+        var runLink = session.Page.Locator("tbody a[href*='/runs/']").First;
+        await Expect(runLink).ToBeVisibleAsync();
+        await runLink.ClickAsync();
+        await Expect(session.Page.GetByTestId("run-related")).ToBeVisibleAsync();
+        await session.Page.GetByTestId("run-related").ClickAsync();
+        await Expect(session.Page.GetByRole(AriaRole.Menu).First).ToBeVisibleAsync();
+        await AssertGlassStateAsync(session.Page, "[role='menu']", expectTranslucent: true);
+        await session.Page.Keyboard.PressAsync("Escape");
+
+        // Switch to prefers-contrast: more — glass layers must become opaque with no backdrop-filter.
+        await session.Page.EmulateMediaAsync(new() { Contrast = Contrast.More });
+        await AssertGlassStateAsync(session.Page, "header", expectTranslucent: false);
+
+        await session.Page.GetByTestId("palette-open").ClickAsync();
+        await Expect(session.Page.GetByTestId("command-palette")).ToBeVisibleAsync();
+        await AssertGlassStateAsync(session.Page, "[data-testid='command-palette']", expectTranslucent: false);
+    }
+
+    [Fact]
+    public async Task Floating_sidebar_does_not_overflow_at_768px_1024px_or_in_Turkish_locale()
+    {
+        await using var host = await UiHost.StartAsync();
+        await using var session = await Session.OpenAsync(browsers, host);
+
+        foreach (var width in new[] { 768, 1024 })
+        {
+            await session.Page.SetViewportSizeAsync(width, 812);
+
+            foreach (var (path, heading) in new[] { ("dashboard", "Dashboard"), ("agents", "Agents"), ("runs", "Runs"), ("settings", "Settings") })
+            {
+                await session.Page.GotoAsync($"{host.UiAddress}/{path}");
+                await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = heading, Exact = true })).ToBeVisibleAsync();
+                await AssertNoHorizontalOverflowAsync(session.Page, $"{heading} at {width}px");
+            }
+        }
+
+        // Switch to Turkish locale at 768px and verify sidebar links stay inside the 240px floating rail.
+        await session.Page.SetViewportSizeAsync(768, 812);
+        await session.Page.GotoAsync($"{host.UiAddress}/dashboard");
+        await session.Page.GetByTestId("language-toggle").ClickAsync();
+        await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Gösterge Paneli", Exact = true })).ToBeVisibleAsync();
+        await AssertNoHorizontalOverflowAsync(session.Page, "Dashboard (tr) at 768px");
+
+        var sidebarOverflow = await session.Page.EvaluateAsync<int>("""
+            () => {
+              const aside = document.querySelector('aside');
+              return aside ? aside.scrollWidth - aside.clientWidth : -1;
+            }
+            """);
+        sidebarOverflow.ShouldBeLessThanOrEqualTo(0, "Turkish navigation labels must truncate inside the 240px sidebar.");
+    }
+
+    private static async Task AssertGlassStateAsync(IPage page, string selector, bool expectTranslucent)
+    {
+        var result = await page.EvaluateAsync<string[]>("""
+            (sel) => {
+              const el = document.querySelector(sel);
+              if (!el) return ['missing', 'missing'];
+              const style = getComputedStyle(el);
+              return [style.backdropFilter || style.webkitBackdropFilter || 'none', style.backgroundColor];
+            }
+            """, selector);
+
+        var backdrop = result[0];
+        var bg = result[1];
+
+        if (expectTranslucent)
+        {
+            string.Equals(backdrop, "none", StringComparison.Ordinal)
+                .ShouldBeFalse($"{selector} must have a backdrop-filter, got '{backdrop}'.");
+            bg.Contains("rgba(", StringComparison.OrdinalIgnoreCase)
+                .ShouldBeTrue($"{selector} must have a translucent background (alpha < 1), got '{bg}'.");
+        }
+        else
+        {
+            string.Equals(backdrop, "none", StringComparison.Ordinal)
+                .ShouldBeTrue($"{selector} must disable backdrop-filter under prefers-contrast: more, got '{backdrop}'.");
+            bg.Contains("rgba(", StringComparison.OrdinalIgnoreCase)
+                .ShouldBeFalse($"{selector} must be opaque (alpha = 1) under prefers-contrast: more, got '{bg}'.");
+        }
     }
 }

@@ -13,7 +13,10 @@ import {
   Loading,
   Mono,
   Panel,
+  PanelBand,
+  Surface,
   TextInput,
+  ToggleChip,
   Unauthorized,
 } from './ui';
 import type { ApiKeyCreationResult, ApiKeyScope } from '@tracon/client';
@@ -93,24 +96,25 @@ export function ApiKeyPanel({ canAdminister }: { canAdminister: boolean }): Reac
       )}
 
       {revealed && (
-        <div className="space-y-2 border-b border-line bg-raised/40 p-4">
+        <PanelBand className="space-y-2 p-4">
           <p className="text-sm font-medium">
             {t('apiKeys.newKeyTitle')}: {revealed.record.name}
           </p>
           <div className="relative">
             <CopyButton value={revealed.plaintextKey} />
-            <div
-              className="overflow-auto rounded-md border border-line bg-raised p-3 pr-10 font-mono text-sm"
-              data-testid="api-key-plaintext"
+            <Surface
+              tone="raised"
+              className="overflow-auto p-3 pr-10 font-mono text-sm"
+              testId="api-key-plaintext"
             >
               {revealed.plaintextKey}
-            </div>
+            </Surface>
           </div>
           <p className="text-xs text-subtle">{t('apiKeys.newKeyNotice')}</p>
           <Button tone="ghost" onClick={() => setRevealed(null)}>
             {t('common.close')}
           </Button>
-        </div>
+        </PanelBand>
       )}
 
       {open && (
@@ -214,7 +218,7 @@ function ApiKeyForm({
   });
 
   return (
-    <div className="space-y-3 border-b border-line bg-raised/40 p-4">
+    <PanelBand className="space-y-3 p-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('apiKeys.name')} required>
           <TextInput
@@ -240,9 +244,9 @@ function ApiKeyForm({
             const selected = scopes.includes(scope);
 
             return (
-              <button
+              <ToggleChip
                 key={scope}
-                type="button"
+                selected={selected}
                 onClick={() =>
                   setScopes((current) =>
                     current.includes(scope)
@@ -250,14 +254,9 @@ function ApiKeyForm({
                       : [...current, scope],
                   )
                 }
-                className={
-                  selected
-                    ? 'rounded border border-transparent bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent'
-                    : 'rounded border border-line bg-raised px-1.5 py-0.5 text-xs font-medium text-muted'
-                }
               >
                 {t(`apiKeys.scope.${scope}`)}
-              </button>
+              </ToggleChip>
             );
           })}
         </div>
@@ -278,6 +277,6 @@ function ApiKeyForm({
           {t('common.cancel')}
         </Button>
       </div>
-    </div>
+    </PanelBand>
   );
 }

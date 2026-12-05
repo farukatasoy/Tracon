@@ -180,7 +180,7 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
     <Panel title={t('skills.grants.title')}>
       {/*
         🚨 The colours come from the token set. This banner used to be written
-        with `border-red-500 bg-red-500/10 text-red-500` — raw Tailwind palette
+        with raw Tailwind red utility classes — raw Tailwind palette
         values, which do not follow the theme and are not the console's danger
         tone, so the loudest warning in the product was the one colour nothing
         else in it used.

@@ -12,6 +12,7 @@ import {
   Loading,
   Mono,
   Panel,
+  PanelBand,
   Table,
   Td,
   Th,
@@ -281,8 +282,10 @@ function TargetRow({
       </tr>
       {editing && (
         <tr>
-          <td colSpan={5} className="border-t border-line bg-raised/40 p-4">
-            <PolicyForm target={target} policy={policy} onSaved={onSaved} onDelete={onDelete} />
+          <td colSpan={5} className="p-0">
+            <PanelBand edge="top" className="p-4">
+              <PolicyForm target={target} policy={policy} onSaved={onSaved} onDelete={onDelete} />
+            </PanelBand>
           </td>
         </tr>
       )}

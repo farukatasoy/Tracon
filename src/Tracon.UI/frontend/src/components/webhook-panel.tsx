@@ -12,10 +12,12 @@ import {
   Loading,
   Mono,
   Panel,
+  PanelBand,
   Td,
   Th,
   Table,
   TextInput,
+  ToggleChip,
   Unauthorized,
 } from './ui';
 import type { WebhookDeliveryStatus, WebhookTestResponse } from '@tracon/client';
@@ -303,7 +305,7 @@ function WebhookForm({ onDone }: { onDone: () => void }): ReactNode {
   });
 
   return (
-    <div className="space-y-3 border-b border-line bg-raised/40 p-4">
+    <PanelBand className="space-y-3 p-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('common.name')} required>
           <TextInput
@@ -341,9 +343,9 @@ function WebhookForm({ onDone }: { onDone: () => void }): ReactNode {
             const selected = events.includes(event);
 
             return (
-              <button
+              <ToggleChip
                 key={event}
-                type="button"
+                selected={selected}
                 onClick={() =>
                   setEvents((current) =>
                     current.includes(event)
@@ -351,14 +353,9 @@ function WebhookForm({ onDone }: { onDone: () => void }): ReactNode {
                       : [...current, event],
                   )
                 }
-                className={
-                  selected
-                    ? 'rounded border border-transparent bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent'
-                    : 'rounded border border-line bg-raised px-1.5 py-0.5 text-xs font-medium text-muted'
-                }
               >
                 {event}
-              </button>
+              </ToggleChip>
             );
           })}
         </div>
@@ -390,6 +387,6 @@ function WebhookForm({ onDone }: { onDone: () => void }): ReactNode {
           {t('common.cancel')}
         </Button>
       </div>
-    </div>
+    </PanelBand>
   );
 }

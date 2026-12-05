@@ -49,7 +49,7 @@ export function SettingsScreen({ meta }: { meta: Meta }): ReactNode {
         description={t('settings.description')}
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <Panel title={t('settings.instance')}>
           <dl className="divide-y divide-line">
             <Row label={t('agentDetail.version')}>

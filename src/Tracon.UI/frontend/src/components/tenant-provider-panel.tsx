@@ -12,8 +12,10 @@ import {
   Loading,
   Mono,
   Panel,
+  PanelBand,
   Select,
   TextInput,
+  ToggleChip,
   Unauthorized,
 } from './ui';
 import { TenantQuotaSection } from './quota-panel';
@@ -278,7 +280,7 @@ function BindingForm({
   });
 
   return (
-    <div className="space-y-3 border-b border-line bg-raised/40 p-4">
+    <PanelBand className="space-y-3 p-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('tenantProviders.bindings.provider')} required>
           {providerNames.length > 0 ? (
@@ -334,7 +336,7 @@ function BindingForm({
           {t('common.cancel')}
         </Button>
       </div>
-    </div>
+    </PanelBand>
   );
 }
 
@@ -423,20 +425,14 @@ function EgressSection({ tenantId }: { tenantId: string }): ReactNode {
                   );
 
                   return (
-                    <button
+                    <ToggleChip
                       key={name}
-                      type="button"
-                      data-testid={`tenant-egress-option-${name}`}
-                      aria-pressed={selected}
+                      testId={`tenant-egress-option-${name}`}
+                      selected={selected}
                       onClick={() => toggle(name)}
-                      className={
-                        selected
-                          ? 'rounded border border-transparent bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent'
-                          : 'rounded border border-line bg-raised px-1.5 py-0.5 text-xs font-medium text-muted'
-                      }
                     >
                       {name}
-                    </button>
+                    </ToggleChip>
                   );
                 })}
               </div>

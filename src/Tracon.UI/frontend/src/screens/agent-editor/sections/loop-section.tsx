@@ -2,7 +2,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { LoopCriterion, LoopCriterionCatalogResponse, LoopOutcome, LoopSettings } from '@tracon/client';
 import { useT } from '../../../lib/i18n';
-import { Badge, Button, ErrorNote, Field, Mono, Panel, Select, TextArea, TextInput, cx } from '../../../components/ui';
+import { Badge, Button, ErrorNote, Field, Mono, Panel, Select, Surface, TextArea, TextInput, cx } from '../../../components/ui';
 import { Tooltip } from '../../../components/tooltip';
 import type { AgentDescriptor } from '../../../lib/server-types';
 import { toNumber, type FormState } from '../model';
@@ -269,11 +269,8 @@ function CriterionRow({
   const options = listedOptions.includes(criterion.kind) ? listedOptions : [...listedOptions, criterion.kind];
 
   return (
-    <li
-      data-testid={`loop-criterion-${index}`}
-      data-kind={criterion.kind}
-      className="rounded-md border border-line bg-panel px-3 py-2"
-    >
+    <li data-testid={`loop-criterion-${index}`} data-kind={criterion.kind}>
+      <Surface tone="panel" className="px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-5 text-xs text-subtle">{position}</span>
         <div className="min-w-0 flex-1">
@@ -409,6 +406,7 @@ function CriterionRow({
           </p>
         )}
       </div>
+      </Surface>
     </li>
   );
 }

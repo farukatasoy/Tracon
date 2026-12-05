@@ -155,8 +155,8 @@ export function Tooltip({
         className={
           visible
             ? cx(
-                'pointer-events-none absolute left-1/2 z-40 w-max max-w-56 rounded',
-                'border border-line-strong bg-raised px-2 py-1',
+                'tracon-glass pointer-events-none absolute left-1/2 z-40 w-max max-w-56 rounded-field',
+                'border border-line px-2.5 py-1',
                 'text-xs leading-snug text-fg shadow-panel',
                 placement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
               )

@@ -416,6 +416,7 @@ export function ModelSection({
               <Button
                 type="button"
                 testId="add-fallback"
+                className="self-start"
                 onClick={() => setForm({ ...form, fallbacks: [...form.fallbacks, { provider: '', model: '' }] })}
               >
                 {t('agentEditor.addFallback')}

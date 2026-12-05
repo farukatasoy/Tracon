@@ -2,7 +2,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useT } from '../../../lib/i18n';
 import { AgentVersionSelect } from '../../../components/agent-version-select';
-import { ErrorNote, Field, Loading, Mono, Panel, Select } from '../../../components/ui';
+import { ErrorNote, Field, Loading, Mono, Panel, Select, Surface } from '../../../components/ui';
 import type { AgentDescriptor } from '../../../lib/server-types';
 import { SUB_AGENT_CALL_MODES, type FormState, type SubAgentCallModeOption } from '../model';
 
@@ -60,7 +60,7 @@ export function CallableAgentsSection({
             const checked = reference !== undefined;
 
             return (
-              <div key={agent.name} className="rounded-md border border-line px-3 py-2 hover:bg-raised">
+              <Surface tone="interactive" key={agent.name} className="px-3 py-2">
                 <label className="flex cursor-pointer items-start gap-2.5">
                   <input
                     type="checkbox"
@@ -95,7 +95,7 @@ export function CallableAgentsSection({
                     />
                   </div>
                 )}
-              </div>
+              </Surface>
             );
           })}
         </div>

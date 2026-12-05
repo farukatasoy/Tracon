@@ -71,14 +71,14 @@ export function Layout({ meta, children }: { meta: Meta; children: ReactNode }):
       <a
         href="#tracon-main"
         className={cx(
-          'sr-only rounded border border-accent bg-panel px-3 py-2 text-base font-medium text-accent',
+          'sr-only rounded-control border border-accent bg-panel px-3 py-2 text-base font-medium text-accent',
           'focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-60',
         )}
       >
         {t('shell.skipToContent')}
       </a>
 
-      <aside className="sticky top-0 hidden h-screen w-52 shrink-0 flex-col border-r border-line bg-panel md:flex">
+      <aside className="sticky top-2 my-2 ml-2 hidden h-[calc(100vh-1rem)] w-60 shrink-0 flex-col overflow-hidden rounded-overlay bg-panel shadow-shell md:flex">
         <div className="tracon-sweep h-px w-full" />
 
         <Link to="dashboard" className="flex items-center gap-2 px-3 py-3.5">
@@ -141,36 +141,29 @@ function NavGroupList({ group, active }: { group: NavGroup; active: string }): R
   }
 
   return (
-    <div>
-      <p className="px-2 pb-1 text-2xs font-semibold tracking-widest text-subtle uppercase">
+    <div className="min-w-0">
+      <p className="px-2 pb-1 text-xs font-semibold text-subtle">
         {t(group.group)}
       </p>
-      <ul className="flex flex-col gap-px">
+      <ul className="flex flex-col gap-0.5">
         {group.items.map((item) => {
           const isActive = active === item.path;
           const Icon = item.icon;
 
           return (
-            <li key={item.path}>
+            <li key={item.path} className="min-w-0">
               <Link
                 to={item.path}
                 aria-current={isActive ? 'page' : undefined}
                 className={cx(
-                  'relative flex items-center gap-2 rounded-sm px-2 py-1 text-base transition-colors',
+                  'flex h-7.5 min-w-0 items-center gap-2 rounded-field px-2 text-base transition-colors',
                   isActive
-                    ? 'bg-accent-soft font-medium text-accent'
+                    ? 'bg-fg/10 font-medium text-fg'
                     : 'text-muted hover:bg-raised hover:text-fg',
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className={cx(
-                    'absolute top-1 bottom-1 -left-1 w-0.5 rounded-full bg-accent transition-opacity',
-                    isActive ? 'opacity-100' : 'opacity-0',
-                  )}
-                />
                 <Icon className="size-3.5 shrink-0" />
-                {t(item.label)}
+                <span className="min-w-0 truncate">{t(item.label)}</span>
               </Link>
             </li>
           );
@@ -263,14 +256,14 @@ function TopBar({
   const t = useT();
 
   return (
-    <header className="sticky top-0 z-20 flex h-11 items-center gap-2 border-b border-line bg-panel/90 px-3 backdrop-blur md:px-6">
+    <header className="tracon-glass sticky top-2 z-20 mx-3 mt-2 flex h-11 items-center gap-2 rounded-overlay border border-line px-3 shadow-shell md:mx-6 md:px-4">
       <button
         type="button"
         data-testid="nav-toggle"
         onClick={onToggleDrawer}
         aria-expanded={drawer}
         aria-controls="tracon-main"
-        className="flex items-center gap-2 rounded px-1 py-1 text-base font-semibold md:hidden"
+        className="flex items-center gap-2 rounded-control px-2 py-1 text-base font-semibold md:hidden"
       >
         <TraconMark className="size-4" />
         Tracon
@@ -283,13 +276,13 @@ function TopBar({
           onClick={onOpenPalette}
           aria-label={t('palette.title')}
           className={cx(
-            'hidden h-7 items-center gap-2 rounded border border-line-strong bg-raised px-2',
-            'text-sm text-muted transition-colors hover:border-accent hover:text-fg sm:flex',
+            'hidden h-7 items-center gap-2 rounded-control border border-line bg-raised px-2.5',
+            'text-sm text-muted transition-colors hover:border-line-strong hover:text-fg sm:flex',
           )}
         >
           <SearchIcon className="size-3.5" />
           <span>{t('palette.open')}</span>
-          <span className="rounded-sm border border-line px-1 font-mono text-2xs">⌘K</span>
+          <span className="rounded-control border border-line px-1.5 font-mono text-2xs">⌘K</span>
         </button>
 
         <TenantSwitcher />
@@ -313,17 +306,18 @@ function LanguageToggle(): ReactNode {
   const next = (LOCALES.find((candidate) => candidate !== locale) ?? 'en') as Locale;
 
   return (
-    <button
-      type="button"
-      data-testid="language-toggle"
-      onClick={() => setLocale(next)}
-      title={t('shell.language')}
-      aria-label={t('palette.switchLanguage', { language: t(`shell.language.${next}`) })}
-      className="flex h-7 items-center gap-1 rounded border border-line-strong bg-raised px-1.5 text-2xs font-medium text-muted transition-colors hover:text-fg"
-    >
-      <LanguageIcon className="size-3.5" />
-      <span className="uppercase">{locale}</span>
-    </button>
+    <Tooltip text={t('shell.language')} placement="bottom">
+      <button
+        type="button"
+        data-testid="language-toggle"
+        onClick={() => setLocale(next)}
+        aria-label={t('palette.switchLanguage', { language: t(`shell.language.${next}`) })}
+        className="flex h-7 items-center gap-1 rounded-control border border-line bg-raised px-2 text-2xs font-medium text-muted transition-colors hover:border-line-strong hover:text-fg"
+      >
+        <LanguageIcon className="size-3.5" />
+        <span className="uppercase">{locale}</span>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -345,7 +339,7 @@ function ThemeToggle(): ReactNode {
         data-testid="theme-toggle"
         aria-label={resolved === 'dark' ? t('shell.theme.toLight') : t('shell.theme.toDark')}
         onClick={() => setThemePreference(resolved === 'dark' ? 'light' : 'dark')}
-        className="rounded border border-line-strong bg-raised p-1.5 text-muted transition-colors hover:text-fg"
+        className="flex size-7 items-center justify-center rounded-control border border-line bg-raised text-muted transition-colors hover:border-line-strong hover:text-fg"
       >
         {resolved === 'dark' ? <MoonIcon className="size-3.5" /> : <SunIcon className="size-3.5" />}
       </button>
@@ -358,9 +352,9 @@ function StorageNote({ meta }: { meta: Meta }): ReactNode {
   const label = meta.storage.persistent ? t('shell.storage.persistent') : t('shell.storage.memory');
 
   return (
-    <div className="flex items-start gap-2 border-t border-line px-3 py-2.5 text-2xs leading-relaxed text-subtle">
-      <StatusDot tone={meta.storage.persistent ? 'success' : 'warn'} className="mt-1" />
-      <span>
+    <div className="flex min-w-0 items-start gap-2 border-t border-line px-3 py-2.5 text-2xs leading-relaxed text-subtle">
+      <StatusDot tone={meta.storage.persistent ? 'success' : 'warn'} className="mt-1 shrink-0" />
+      <span className="min-w-0 break-words">
         {label}
         {!meta.storage.persistent && <span className="block">{t('shell.storage.volatile')}</span>}
       </span>

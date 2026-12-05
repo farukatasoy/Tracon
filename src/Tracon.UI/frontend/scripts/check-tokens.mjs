@@ -57,7 +57,7 @@ function channel(value) {
   return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
 
-function luminance(hex) {
+function parseHex(hex) {
   const parsed = /^#([0-9a-f]{6})$/i.exec(hex);
 
   if (parsed === null) {
@@ -65,19 +65,49 @@ function luminance(hex) {
   }
 
   const packed = Number.parseInt(parsed[1], 16);
-  const r = channel((packed >> 16) & 0xff);
-  const g = channel((packed >> 8) & 0xff);
-  const b = channel(packed & 0xff);
 
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return [(packed >> 16) & 0xff, (packed >> 8) & 0xff, packed & 0xff];
 }
 
-function contrast(foreground, background) {
-  const a = luminance(foreground);
-  const b = luminance(background);
+function parseRgbAlpha(value) {
+  const parsed = /^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\/\s*([0-9.]+)\s*\)$/.exec(value);
+
+  if (parsed === null) {
+    throw new Error(`Not an rgb(r g b / a) glass colour: ${value}`);
+  }
+
+  return [Number(parsed[1]), Number(parsed[2]), Number(parsed[3]), Number(parsed[4])];
+}
+
+function compositeOver(rgba, backdropHex) {
+  const [r, g, b, alpha] = rgba;
+  const [br, bg, bb] = parseHex(backdropHex);
+
+  return [
+    r * alpha + br * (1 - alpha),
+    g * alpha + bg * (1 - alpha),
+    b * alpha + bb * (1 - alpha),
+  ];
+}
+
+function luminanceRgb([r, g, b]) {
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function luminance(hex) {
+  return luminanceRgb(parseHex(hex));
+}
+
+function contrastRgb(foregroundRgb, backgroundRgb) {
+  const a = luminanceRgb(foregroundRgb);
+  const b = luminanceRgb(backgroundRgb);
   const [high, low] = a > b ? [a, b] : [b, a];
 
   return (high + 0.05) / (low + 0.05);
+}
+
+function contrast(foreground, background) {
+  return contrastRgb(parseHex(foreground), parseHex(background));
 }
 
 /** Surfaces a given piece of text or boundary can land on. */
@@ -130,6 +160,20 @@ function measure(theme, tokens) {
   // visible against whatever it surrounds.
   for (const surface of SURFACES) {
     add(`line-strong on ${surface}`, value('line-strong'), value(surface), NON_TEXT_MINIMUM);
+  }
+
+  // Floating glass layers can sit directly over foreground text scrolling
+  // beneath them. Composite `--tracon-glass` over `--tracon-fg` as the worst-case
+  // backdrop and require AA text contrast for every ink token on top of it.
+  const glassOverFg = compositeOver(parseRgbAlpha(value('glass')), value('fg'));
+
+  for (const token of ['fg', 'muted', 'subtle']) {
+    measurements.push({
+      theme,
+      pair: `${token} on glass (over fg)`,
+      ratio: contrastRgb(parseHex(value(token)), glassOverFg),
+      minimum: TEXT_MINIMUM,
+    });
   }
 
   for (const token of SERIES) {

@@ -9,6 +9,7 @@ import { foldNodeStates } from '../lib/workflow-graph';
 import {
   Badge,
   Button,
+  Chip,
   CopyButton,
   Empty,
   ErrorNote,
@@ -17,6 +18,7 @@ import {
   Mono,
   PageHeader,
   Panel,
+  Surface,
   TextArea,
   TextInput,
 } from '../components/ui';
@@ -388,9 +390,9 @@ export function WorkflowDetailScreen({ name, meta }: { name: string; meta: Meta 
                 {/* The console draws the graph itself; this hands out Microsoft
                     Agent Framework's Mermaid text so it can be pasted into a
                     document, where a real layout engine can place it. */}
-                <span className="inline-flex h-8 items-center rounded-md border border-line bg-raised pr-8 pl-3 text-base">
+                <Chip tone="raised" className="h-8 pr-8 pl-3 text-base text-fg">
                   {t('workflowDetail.copyMermaid')}
-                </span>
+                </Chip>
                 <CopyButton value={graph.data.mermaid} />
               </span>
             )
@@ -528,12 +530,14 @@ function Output({ events }: { events: readonly RunEvent[] }): ReactNode {
   return (
     <div className="flex flex-col gap-2" data-testid="workflow-output" aria-live="polite">
       {outputs.map((event) => (
-        <p
+        <Surface
+          as="p"
+          tone="raised"
           key={event.sequence}
-          className="rounded-md border border-line bg-raised px-3 py-2 text-base whitespace-pre-wrap"
+          className="px-3 py-2 text-base whitespace-pre-wrap"
         >
           {event.text}
-        </p>
+        </Surface>
       ))}
 
       {failures.map((event) => (

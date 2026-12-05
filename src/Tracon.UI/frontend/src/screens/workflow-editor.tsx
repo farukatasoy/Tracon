@@ -12,6 +12,7 @@ import {
   PageHeader,
   Panel,
   Select,
+  Surface,
   TextArea,
   TextInput,
 } from '../components/ui';
@@ -446,13 +447,15 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
             )}
 
             {stranded && (
-              <p
-                className="flex items-start gap-2 rounded-md border border-line bg-raised p-3 text-sm text-muted"
-                data-testid="workflow-timeouts-notice"
+              <Surface
+                as="p"
+                tone="raised"
+                className="flex items-start gap-2 p-3 text-sm text-muted"
+                testId="workflow-timeouts-notice"
               >
                 <Badge tone="warn">!</Badge>
                 <span>{t('workflowEditor.timeoutsNeedFunction')}</span>
-              </p>
+              </Surface>
             )}
 
             {draft.kind === 'Magentic' && (
@@ -611,7 +614,7 @@ function SingleAnswer({
   const t = useT();
 
   return (
-    <div className="rounded-md border border-line bg-raised p-3">
+    <Surface tone="raised" className="p-3">
       <label className="flex items-start gap-2.5">
         <input
           type="checkbox"
@@ -627,7 +630,7 @@ function SingleAnswer({
           <span className="mt-0.5 block text-sm text-muted">{t('workflowEditor.singleAnswerNotice')}</span>
         </span>
       </label>
-    </div>
+    </Surface>
   );
 }
 
@@ -648,7 +651,7 @@ function PlanApproval({
   const t = useT();
 
   return (
-    <div className="rounded-md border border-line bg-raised p-3">
+    <Surface tone="raised" className="p-3">
       <label className="flex items-start gap-2.5">
         <input
           type="checkbox"
@@ -667,7 +670,7 @@ function PlanApproval({
           </span>
         </span>
       </label>
-    </div>
+    </Surface>
   );
 }
 
@@ -710,21 +713,25 @@ function ChainNotices({
   return (
     <div className="flex flex-col gap-2">
       {formChanged && (
-        <p
-          className="rounded-md border border-line bg-raised p-3 text-sm text-muted"
-          data-testid="workflow-form-notice"
+        <Surface
+          as="p"
+          tone="raised"
+          className="p-3 text-sm text-muted"
+          testId="workflow-form-notice"
         >
           {form === 'nodes' ? t('workflowEditor.formNodes') : t('workflowEditor.formAgents')}
-        </p>
+        </Surface>
       )}
       {(shapeChanged || formChanged) && (
-        <p
-          className="flex items-start gap-2 rounded-md border border-line bg-raised p-3 text-sm text-muted"
-          data-testid="workflow-structure-notice"
+        <Surface
+          as="p"
+          tone="raised"
+          className="flex items-start gap-2 p-3 text-sm text-muted"
+          testId="workflow-structure-notice"
         >
           <Badge tone="warn">!</Badge>
           <span>{t('workflowEditor.structureChanged')}</span>
-        </p>
+        </Surface>
       )}
     </div>
   );

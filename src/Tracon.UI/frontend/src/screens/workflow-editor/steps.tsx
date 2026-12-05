@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { WorkflowFunctionResponse } from '@tracon/client';
 import { AgentVersionSelect } from '../../components/agent-version-select';
-import { Badge, ErrorNote, Field, Select, TextArea, TextInput, cx, type FieldIds } from '../../components/ui';
+import { Badge, ErrorNote, Field, Select, Surface, TextArea, TextInput, cx, type FieldIds } from '../../components/ui';
 import { Tooltip } from '../../components/tooltip';
 import { useT } from '../../lib/i18n';
 import {
@@ -87,8 +87,8 @@ export function StepList({
               data-testid="workflow-step"
               data-kind={step.kind}
               data-name={step.name}
-              className="rounded-md border border-line bg-panel px-2.5 py-1.5 text-base"
             >
+              <Surface tone="panel" className="px-2.5 py-1.5 text-base">
               <div className="flex items-center gap-2">
                 <span className="w-5 text-xs text-subtle">{index + 1}</span>
                 <span className="flex-1">{step.name}</span>
@@ -175,6 +175,7 @@ export function StepList({
                   onChange={(timeout) => replace(index, { ...step, timeout })}
                 />
               )}
+              </Surface>
             </li>
           );
         })}

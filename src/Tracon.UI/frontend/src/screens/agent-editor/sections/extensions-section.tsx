@@ -2,7 +2,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { AgentExtensionResponse } from '@tracon/client';
 import { useT } from '../../../lib/i18n';
-import { Badge, ErrorNote, Loading, Mono, Panel } from '../../../components/ui';
+import { Badge, ErrorNote, Loading, Mono, Panel, Surface } from '../../../components/ui';
 import type { FormState } from '../model';
 
 /**
@@ -54,9 +54,11 @@ export function ExtensionsSection({
             const checked = form.extensionNames.includes(extension.name);
 
             return (
-              <label
+              <Surface
+                as="label"
+                tone="interactive"
                 key={extension.name}
-                className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2 hover:bg-raised"
+                className="flex cursor-pointer items-start gap-2.5 px-3 py-2"
               >
                 <input
                   type="checkbox"
@@ -68,13 +70,15 @@ export function ExtensionsSection({
                   <Mono className="font-medium">{extension.name}</Mono>
                   {extension.description && <span className="block text-sm text-muted">{extension.description}</span>}
                 </span>
-              </label>
+              </Surface>
             );
           })}
           {missing.map((name) => (
-            <label
+            <Surface
+              as="label"
+              tone="interactive"
               key={name}
-              className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2 hover:bg-raised"
+              className="flex cursor-pointer items-start gap-2.5 px-3 py-2"
             >
               <input
                 type="checkbox"
@@ -86,7 +90,7 @@ export function ExtensionsSection({
                 <Mono className="font-medium">{name}</Mono>
                 <Badge tone="warn">{t('agentEditor.extensionNotRegistered')}</Badge>
               </span>
-            </label>
+            </Surface>
           ))}
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { usePlural, useT } from '../lib/i18n';
-import { Badge, Mono, cx } from './ui';
+import { Badge, Mono, PanelBand, cx } from './ui';
 import type { RunTrace, TraceSpan } from '../lib/server-types';
 
 /**
@@ -149,7 +149,7 @@ function SpanRow({
       </button>
 
       {open && (
-        <div className="border-t border-line bg-raised px-4 py-2">
+        <PanelBand edge="top" tone="raised" className="px-4 py-2">
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
             <Badge>{span.kind}</Badge>
             <Badge tone={failed ? 'danger' : 'accent'}>{span.status}</Badge>
@@ -173,7 +173,7 @@ function SpanRow({
               ))}
             </dl>
           )}
-        </div>
+        </PanelBand>
       )}
     </li>
   );

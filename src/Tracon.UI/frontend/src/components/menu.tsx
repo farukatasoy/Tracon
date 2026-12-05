@@ -121,8 +121,8 @@ export function Menu({
           }
         }}
         className={cx(
-          'inline-flex h-8 items-center gap-1.5 rounded border border-line-strong bg-raised px-2.5',
-          'text-base font-medium whitespace-nowrap text-fg transition-colors hover:border-accent',
+          'inline-flex h-8 items-center gap-1.5 rounded-control border border-line bg-raised px-3',
+          'text-base font-medium whitespace-nowrap text-fg transition-colors hover:border-line-strong',
         )}
       >
         {label}
@@ -162,7 +162,7 @@ export function Menu({
             }
           }}
           className={cx(
-            'absolute top-9 z-40 min-w-44 overflow-hidden rounded border border-line-strong bg-panel py-1 shadow-panel',
+            'tracon-glass absolute top-10 z-40 min-w-44 overflow-hidden rounded-field border border-line p-1 shadow-panel',
             align === 'end' ? 'right-0' : 'left-0',
           )}
         >
@@ -179,7 +179,7 @@ export function Menu({
                 onMouseMove={() => index !== -1 && setHighlighted(index)}
                 onClick={() => choose(item)}
                 className={cx(
-                  'flex cursor-pointer items-center justify-between gap-4 px-3 py-1.5 text-base',
+                  'flex cursor-pointer items-center justify-between gap-4 rounded-field px-2.5 py-1.5 text-base transition-colors',
                   item.disabled === true && 'cursor-not-allowed opacity-50',
                   item.tone === undefined ? 'text-fg' : STATUS_TEXT[item.tone],
                   active && 'bg-raised',

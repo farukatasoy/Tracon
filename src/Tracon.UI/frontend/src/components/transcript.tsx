@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { prettyJson } from '../lib/format';
 import { useT } from '../lib/i18n';
 import type { InputField, TranscriptItem } from '../lib/transcript';
-import { Badge, CodeBlock, cx, Field, Select, TextInput } from './ui';
+import { Badge, Button, CodeBlock, cx, Field, Select, Surface, TextInput } from './ui';
 import { CheckIcon, ChevronIcon, CrossIcon, SpinnerIcon } from './icons';
 
 /**
@@ -142,12 +142,12 @@ function FeedbackNote({ text }: { text: string }): ReactNode {
   const t = useT();
 
   return (
-    <div data-testid="transcript-feedback" className="rounded-md border border-line bg-raised px-3 py-2">
+    <Surface testId="transcript-feedback" tone="raised" className="px-3 py-2">
       <span className="mb-1 block text-2xs font-semibold tracking-wide text-subtle uppercase">
         {t('transcript.feedback')}
       </span>
       <p className="text-sm leading-relaxed whitespace-pre-wrap text-muted">{text}</p>
-    </div>
+    </Surface>
   );
 }
 
@@ -156,7 +156,7 @@ function ReasoningBlock({ text }: { text: string }): ReactNode {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="rounded-md border border-line bg-raised">
+    <Surface tone="raised">
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -168,7 +168,7 @@ function ReasoningBlock({ text }: { text: string }): ReactNode {
       {open && (
         <p className="px-3 pb-3 text-sm leading-relaxed whitespace-pre-wrap text-muted">{text}</p>
       )}
-    </div>
+    </Surface>
   );
 }
 
@@ -193,9 +193,10 @@ function ApprovalCard({
   const [argsOpen, setArgsOpen] = useState(false);
 
   return (
-    <div
-      data-testid="approval-card"
-      className="overflow-hidden rounded-md border border-line bg-panel"
+    <Surface
+      testId="approval-card"
+      tone="panel"
+      className="overflow-hidden"
       style={{ borderLeft: '2px solid var(--tracon-warn)' }}
     >
       <div className="flex items-center gap-2 px-3 py-2">
@@ -277,7 +278,7 @@ function ApprovalCard({
           </div>
         )}
       </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -321,9 +322,10 @@ function InputCard({
   };
 
   return (
-    <div
-      data-testid="input-card"
-      className="overflow-hidden rounded-md border border-line bg-panel"
+    <Surface
+      testId="input-card"
+      tone="panel"
+      className="overflow-hidden"
       style={{ borderLeft: '2px solid var(--tracon-warn)' }}
     >
       <div className="flex items-center gap-2 px-3 py-2">
@@ -392,18 +394,19 @@ function InputCard({
               {t('transcript.inputDecline')}
             </button>
 
-            <button
+            <Button
               type="button"
-              data-testid="input-cancel"
+              tone="ghost"
+              testId="input-cancel"
               onClick={() => answer('Cancel', null)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line px-3 text-sm font-medium text-muted hover:bg-raised"
+              className="h-7 text-sm"
             >
               {t('transcript.inputCancel')}
-            </button>
+            </Button>
           </div>
         )}
       </form>
-    </div>
+    </Surface>
   );
 }
 
@@ -553,9 +556,10 @@ function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: 'tool' }> })
   const [open, setOpen] = useState(item.state !== 'ok');
 
   return (
-    <div
-      data-testid="tool-card"
-      className="overflow-hidden rounded-md border border-line bg-panel"
+    <Surface
+      testId="tool-card"
+      tone="panel"
+      className="overflow-hidden"
       style={{ borderLeft: '2px solid var(--tracon-danger)' }}
     >
       <button
@@ -578,7 +582,7 @@ function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: 'tool' }> })
           )}
         </div>
       )}
-    </div>
+    </Surface>
   );
 }
 
