@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tracon.Core.UnitTests.Fakes;
+using Tracon.Tests.Common;
 
 namespace Tracon.Core.UnitTests.Webhooks;
 
@@ -76,14 +77,18 @@ public sealed class WebhookDeliveryOutcomeWarningTests
         var delivery = await ArrangeDeliveryAsync(store);
         using var client = new WebhookHttpClient(new Recipient(HttpStatusCode.InternalServerError));
         var options = new TraconWebhookOptions { DisableAfterConsecutiveFailures = 20 };
+
+        // The pause before the write is tried again runs on a clock the test moves.
+        var clock = new ManualClock();
         var handler = new WebhookDeliveryJobHandler(
             store,
             client,
             new StaticOptionsMonitor<TraconWebhookOptions>(options),
-            Options.Create(new TraconOptions()));
+            Options.Create(new TraconOptions()),
+            timeProvider: clock);
+        var attempt = handler.ExecuteAsync(BuildContext(delivery, options.RetryDelays.Count), TestContext.Current.CancellationToken).AsTask();
 
-        await Should.ThrowAsync<TraconException>(
-            async () => await handler.ExecuteAsync(BuildContext(delivery, options.RetryDelays.Count), TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<TraconException>(async () => await clock.AdvanceUntilAsync(attempt));
 
         store.OutcomeCalls.ShouldBeGreaterThan(1, "the lost answer made the handler write again");
         var subscription = (await store.GetSubscriptionAsync(TenantId, "orders", TestContext.Current.CancellationToken)).ShouldNotBeNull();

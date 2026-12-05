@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Tracon.Core.UnitTests.Fakes;
+using Tracon.Tests.Common;
 
 namespace Tracon.Core.UnitTests.Webhooks;
 
@@ -186,16 +187,18 @@ public sealed class WebhookDeliveryFinalWriteTests
         var recipient = new CountingRecipient(HttpStatusCode.InternalServerError);
         using var client = new WebhookHttpClient(recipient);
 
-        // A third of the lease bounds the tries of the refused write: 200 ms here.
-        var handler = CreateHandler(store, client, TimeSpan.FromMilliseconds(600));
+        // A third of the lease bounds the tries of the refused write: 200 ms here, on a clock the test moves.
+        var clock = new ManualClock();
+        var handler = CreateHandler(store, client, TimeSpan.FromMilliseconds(600), clock);
         var lastAttempt = new TraconWebhookOptions().RetryDelays.Count;
 
         for (var run = 0; run < 2; run++)
         {
-            await Should.ThrowAsync<TraconException>(
-                async () => await handler.ExecuteAsync(
-                    BuildContext(delivery, attempt: lastAttempt, []),
-                    TestContext.Current.CancellationToken));
+            var attempt = handler.ExecuteAsync(
+                BuildContext(delivery, attempt: lastAttempt, []),
+                TestContext.Current.CancellationToken).AsTask();
+
+            await Should.ThrowAsync<TraconException>(async () => await clock.AdvanceUntilAsync(attempt));
         }
 
         recipient.Requests.ShouldBe(2, "the delivery stayed Pending, so the second run sent it again");
@@ -252,12 +255,13 @@ public sealed class WebhookDeliveryFinalWriteTests
             TestContext.Current.CancellationToken);
     }
 
-    private static WebhookDeliveryJobHandler CreateHandler(IWebhookStore store, WebhookHttpClient client, TimeSpan leaseDuration)
+    private static WebhookDeliveryJobHandler CreateHandler(IWebhookStore store, WebhookHttpClient client, TimeSpan leaseDuration, TimeProvider? clock = null)
         => new(
             store,
             client,
             new StaticOptionsMonitor<TraconWebhookOptions>(new TraconWebhookOptions()),
             Options.Create(new TraconOptions()),
+            timeProvider: clock,
             logger: NullLogger<WebhookDeliveryJobHandler>.Instance,
             schedulingOptions: new StaticOptionsMonitor<TraconSchedulingOptions>(
                 new TraconSchedulingOptions { LeaseDuration = leaseDuration }));
