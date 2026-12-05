@@ -19,7 +19,7 @@ public sealed class AGUIRunErrorResolverTests
     private const string FailingModel = "failing-model";
     private const string GuardedAgent = "guarded-agent";
     private const string Marker = "BLOCK-ME";
-    private const string GuardReason = "Mesajınız çok uzun. Lütfen daha kısa yazın.";
+    private const string GuardReason = "Your message is too long. Please write a shorter one.";
 
     [Fact]
     public async Task A_provider_failure_carries_the_resolvers_code_and_message_and_the_resolver_sees_the_failure()
@@ -30,7 +30,7 @@ public sealed class AGUIRunErrorResolverTests
         {
             seen = error;
 
-            return ValueTask.FromResult<AGUIRunError?>(new AGUIRunError { Code = "model_unavailable", Message = "Asistan şu an cevap veremiyor." });
+            return ValueTask.FromResult<AGUIRunError?>(new AGUIRunError { Code = "model_unavailable", Message = "The assistant cannot answer right now." });
         });
 
         var response = await host.RunAsync(FailingAgent, AGUIInputs.User("t-provider", "hello"));
@@ -38,7 +38,7 @@ public sealed class AGUIRunErrorResolverTests
         response.Status.ShouldBe(HttpStatusCode.OK);
         var error = response.Events.OfType<RunErrorEvent>().ShouldHaveSingleItem();
         error.Code.ShouldBe("model_unavailable");
-        error.Message.ShouldBe("Asistan şu an cevap veremiyor.");
+        error.Message.ShouldBe("The assistant cannot answer right now.");
         response.Body.ShouldNotContain(FailingModel, Case.Sensitive, "the provider's name is the resolver's to show, and it chose not to");
 
         seen.ShouldNotBeNull();
@@ -99,6 +99,17 @@ public sealed class AGUIRunErrorResolverTests
         var second = (await host.RunAsync(FailingAgent, AGUIInputs.User("t-blank", "hello"))).Events.OfType<RunErrorEvent>().ShouldHaveSingleItem();
         second.Code.ShouldBe("model_unavailable");
         second.Message.ShouldContain(FailingModel, Case.Sensitive, "a blank message is Tracon's message");
+    }
+
+    [Fact]
+    public async Task A_blank_code_keeps_tracons_code_and_the_resolvers_message_goes_out()
+    {
+        await using var host = await StartAsync(static (_, _) => ValueTask.FromResult<AGUIRunError?>(
+            new AGUIRunError { Code = " ", Message = "The assistant cannot answer right now." }));
+
+        var error = (await host.RunAsync(FailingAgent, AGUIInputs.User("t-blank-code", "hello"))).Events.OfType<RunErrorEvent>().ShouldHaveSingleItem();
+        error.Code.ShouldBe("ProviderInvocationException", "a blank code is Tracon's code");
+        error.Message.ShouldBe("The assistant cannot answer right now.");
     }
 
     [Fact]

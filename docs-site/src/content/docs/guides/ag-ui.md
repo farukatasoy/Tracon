@@ -445,11 +445,13 @@ app.MapTraconAGUI("/tracon/agui", options =>
   Tracon's), the correlation reference of the log line, and Tracon's own `code` and `message`. The exception is
   for your code: its text can hold what a browser must not see.
 - **The guard's reason alone.** `TraconContentBlockedException.Reason` is the reason the guard returned, in the
-  language the guard wrote it in. A refusal answered before the stream began, a `422`, carries it as `reason`.
+  language the guard wrote it in. A guard runs inside the run, so on this endpoint its refusal is always a
+  `RUN_ERROR` and always reaches the resolver. (The non-streaming `POST /api/agents/{name}/run` answers the same
+  refusal with a `422` whose body carries it as `reason`.)
 - **It cannot stop the event.** `null`, and a blank `Code` or `Message`, keeps Tracon's value for that field. A
   resolver that throws is logged under `Tracon.AGUI`, and the event goes out with Tracon's values.
-- **Only `RUN_ERROR`.** A refusal with a status code before the stream begins (`400`, `403`, `422`) does not reach
-  it.
+- **Only `RUN_ERROR`.** A refusal with a status code before the stream begins (`400`, `403`, `429`) does not
+  reach it.
 
 No frame carries `rawEvent`. The protocol lets an event hold the provider's own update, and the converter
 fills it with the model id, the response id, the author name, the additional properties and the whole

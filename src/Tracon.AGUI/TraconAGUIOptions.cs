@@ -120,8 +120,8 @@ public sealed class TraconAGUIOptions
     /// agent, the thread, the run, the caller, the exception, its stable <see cref="AGUIRunErrorContext.ErrorType"/>, the log
     /// line's correlation reference and the default <c>code</c> and <c>message</c> (<see cref="AGUIRunErrorContext"/>). It
     /// receives the request's cancellation token. A refusal answered with a status code before the stream begins (a
-    /// <c>400</c>, a <c>403</c>, the <c>422</c> of an input guard that refused before the run) is not a <c>RUN_ERROR</c> and does
-    /// not reach it.
+    /// <c>400</c>, a <c>403</c>, a <c>429</c>) is not a <c>RUN_ERROR</c> and does not reach it. A content guard runs inside the
+    /// run, so on this endpoint its refusal is always a <c>RUN_ERROR</c> and always reaches it.
     /// </para>
     /// <para>
     /// <strong>It cannot stop the event.</strong> A <see langword="null"/> result, and a blank <see cref="AGUIRunError.Code"/> or
