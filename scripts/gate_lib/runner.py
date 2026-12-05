@@ -29,7 +29,9 @@ from .projects import (
 from .trx import (
     failed_tests_from_trx,
     isolate_failed_tests,
+    max_parallel_test_modules,
     record_test_durations,
+    record_test_failures,
     report_module_times,
     reports_trx,
     require_executed_tests,
@@ -260,7 +262,7 @@ def _run_test_stages(
     The first red block ends the run, so a later and slower block never starts (fail fast). The checks over the
     TRX files then run once, over everything written since the first block began: the executed-test count, the
     module time report (it never changes the exit code), the duration record (one file per run) and, after a red
-    run, the isolated rerun.
+    run, the failure record (message and stack trace per failed test) and the isolated rerun.
     """
     since = time.time()
     exit_code = 0
@@ -282,7 +284,9 @@ def _run_test_stages(
             report_module_times(since, stage=stage, measurement_path=measurement_path)
     record_test_durations(since)
     if exit_code:
-        isolate_failed_tests(failed_tests_from_trx(since), runner=runner)
+        failures = failed_tests_from_trx(since)
+        record_test_failures(failures, max_parallel_test_modules(command for block in blocks for command in block))
+        isolate_failed_tests(failures, runner=runner)
     return exit_code
 
 

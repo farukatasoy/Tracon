@@ -54,34 +54,24 @@ public sealed class UpgradeFromReleaseTests(SqlServerFixture fixture) : UpgradeG
 
         var connectionString = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(fixture.ConnectionString) { InitialCatalog = name, Pooling = false }.ConnectionString;
 
-        try
+        await using (var connection = new Microsoft.Data.SqlClient.SqlConnection(connectionString))
         {
-            await using (var connection = new Microsoft.Data.SqlClient.SqlConnection(connectionString))
-            {
-                await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
 
-                // Prove the database is the Turkish one before the gate says anything about it: in this collation the capital I
-                // equals the dotless small i and is not the dotted one.
-                await using var probe = connection.CreateCommand();
-                probe.CommandText = "SELECT CASE WHEN N'I' = N'\u0131' AND N'I' <> N'i' THEN 1 ELSE 0 END;";
-                (await probe.ExecuteScalarAsync(TestContext.Current.CancellationToken)).ShouldBe(1, "the database is not under a Turkish collation");
-            }
-
-            await using var database = new SqlServerUpgradeDatabase(SqlServerTestContext.Create(connectionString, SqlServerTestContext.NewSchemaName(), enableReadViews: true));
-
-            await UpgradeTheReleaseAsync(database, optionalSets: true);
+            // Prove the database is the Turkish one before the gate says anything about it: in this collation the capital I
+            // equals the dotless small i and is not the dotted one.
+            await using var probe = connection.CreateCommand();
+            probe.CommandText = "SELECT CASE WHEN N'I' = N'\u0131' AND N'I' <> N'i' THEN 1 ELSE 0 END;";
+            (await probe.ExecuteScalarAsync(TestContext.Current.CancellationToken)).ShouldBe(1, "the database is not under a Turkish collation");
         }
-        finally
-        {
-            Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
 
-            await using var admin = new Microsoft.Data.SqlClient.SqlConnection(fixture.ConnectionString);
-            await admin.OpenAsync(CancellationToken.None);
+        await using var database = new SqlServerUpgradeDatabase(SqlServerTestContext.Create(connectionString, SqlServerTestContext.NewSchemaName(), enableReadViews: true));
 
-            await using var drop = admin.CreateCommand();
-            drop.CommandText = $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}];";
-            await drop.ExecuteNonQueryAsync(CancellationToken.None);
-        }
+        await UpgradeTheReleaseAsync(database, optionalSets: true);
+
+        // The database is not dropped. Dropping it needs single-user mode and ends every session on it, and on a server that
+        // is busy with the rest of the suite that step can overrun the command timeout after the upgrade has passed. The name
+        // is unique and the container is removed at the end of the run, as it is for every schema the other tests leave.
     }
 
     /// <inheritdoc />

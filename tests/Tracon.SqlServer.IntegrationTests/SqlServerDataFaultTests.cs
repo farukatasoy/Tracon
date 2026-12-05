@@ -116,32 +116,29 @@ public sealed class SqlServerDataFaultTests(SqlServerFixture fixture, SqlServerS
 
         await ExecuteAsync(server, $"CREATE DATABASE [{name}];");
 
-        try
+        var builder = new SqlConnectionStringBuilder(fixture.ConnectionString) { InitialCatalog = name, Pooling = false };
+        await using var connection = new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+
+        await ExecuteAsync(connection, "CREATE TABLE dbo.probe (v nvarchar(10) NOT NULL);");
+
+        var current = await CaptureAsync(connection, "INSERT INTO dbo.probe (v) VALUES (N'abcdefghijk');");
+        current.Number.ShouldBe(2628);
+
+        await ExecuteAsync(connection, "ALTER DATABASE SCOPED CONFIGURATION SET VERBOSE_TRUNCATION_WARNINGS = OFF;");
+
+        var quiet = await CaptureAsync(connection, "INSERT INTO dbo.probe (v) VALUES (N'abcdefghijk');");
+        quiet.Number.ShouldBe(8152);
+
+        foreach (var error in new[] { current, quiet })
         {
-            var builder = new SqlConnectionStringBuilder(fixture.ConnectionString) { InitialCatalog = name, Pooling = false };
-            await using var connection = new SqlConnection(builder.ConnectionString);
-            await connection.OpenAsync(TestContext.Current.CancellationToken);
-
-            await ExecuteAsync(connection, "CREATE TABLE dbo.probe (v nvarchar(10) NOT NULL);");
-
-            var current = await CaptureAsync(connection, "INSERT INTO dbo.probe (v) VALUES (N'abcdefghijk');");
-            current.Number.ShouldBe(2628);
-
-            await ExecuteAsync(connection, "ALTER DATABASE SCOPED CONFIGURATION SET VERBOSE_TRUNCATION_WARNINGS = OFF;");
-
-            var quiet = await CaptureAsync(connection, "INSERT INTO dbo.probe (v) VALUES (N'abcdefghijk');");
-            quiet.Number.ShouldBe(8152);
-
-            foreach (var error in new[] { current, quiet })
-            {
-                Dialect.IsTextTooLong(error).ShouldBeTrue();
-                Classify(error).ShouldBe(StoreDataFault.TextTooLong);
-            }
+            Dialect.IsTextTooLong(error).ShouldBeTrue();
+            Classify(error).ShouldBe(StoreDataFault.TextTooLong);
         }
-        finally
-        {
-            await ExecuteAsync(server, $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}];");
-        }
+
+        // The database is not dropped. Dropping it needs single-user mode and ends every session on it, and on a server that
+        // is busy with the rest of the suite that step can overrun the command timeout after the assertions have passed. The
+        // name is unique and the container is removed at the end of the run, as it is for every schema the other tests leave.
     }
 
     [Fact]

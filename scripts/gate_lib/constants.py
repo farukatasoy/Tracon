@@ -72,6 +72,11 @@ TEST_MAX_CPU_COUNT = 2
 TEST_RESULTS_DIRECTORY = "artifacts/test-results"
 TEST_DURATIONS_DIRECTORY = "artifacts/test-durations"
 TEST_DURATIONS_KEEP = 20
+# A failed test's message and stack trace are kept here, one file per red test run. The TRX does not keep them: the
+# next run of the same module writes the same file name (`<project>_<tfm>_<arch>.trx`) and overwrites it (measured
+# with a test that failed on purpose and a second run). The ring is as long as the duration record's.
+TEST_FAILURES_DIRECTORY = "artifacts/test-failures"
+TEST_FAILURES_KEEP = 20
 
 # Absolute wall-time budget per module, in seconds: the span between `Times start` and `finish`
 # in the TRX, container startup included. A budget is a yardstick, not a verdict: wall time measures the

@@ -78,7 +78,7 @@ public sealed class UpgradeFromReleaseTests(PostgresFixture fixture) : UpgradeGa
 
         await UpgradeTheReleaseAsync(database, optionalSets: true);
 
-        // The database is not dropped. A DROP DATABASE waits for a checkpoint of the whole server, and on a server that is
+        // The database is not dropped. Dropping a database waits for a checkpoint of the whole server, and on a server that is
         // busy with the rest of the suite it overran the command timeout after the upgrade had passed. The name is unique
         // and the container is removed at the end of the run, as it is for every schema the other tests leave.
     }

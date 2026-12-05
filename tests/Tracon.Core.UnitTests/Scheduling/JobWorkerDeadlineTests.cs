@@ -215,19 +215,26 @@ public sealed class JobWorkerDeadlineTests
     [Fact]
     public async Task A_cancel_before_the_limit_is_not_a_time_limit()
     {
+        // On the worker's clock: the cancel reaches the handler at the watch's next tick, which this test gives by advancing
+        // one poll interval. On real time the wait was for a timer tick under the load of the whole suite.
+        var clock = new ManualClock();
         var store = new ProbeJobStore(new InMemoryJobStore());
         var handler = new TokenProbeHandler();
-        var (worker, host) = Worker(store, handler);
+        var (worker, host) = Worker(store, handler, clock: clock);
 
         using (host)
         using (worker)
         {
             var id = await EnqueueAsync(store, "slow", maxAttempts: 1, maxDuration: TimeSpan.FromMinutes(10));
 
-            await worker.StartAsync(TestContext.Current.CancellationToken);
+            await StartOnClockAsync(worker, clock);
             await handler.For("slow").Started.Task.WaitAsync(TestContext.Current.CancellationToken);
 
             await store.CancelAsync(Tenant, id, TestContext.Current.CancellationToken);
+            handler.For("slow").Token.IsCancellationRequested.ShouldBeFalse("the watch has not ticked since the cancel");
+
+            clock.Advance(Poll);
+
             await handler.For("slow").Cancelled.Task.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
 
             handler.For("slow").Signals!.Reason.ShouldBe(JobStopReason.Cancelled);

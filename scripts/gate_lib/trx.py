@@ -18,6 +18,8 @@ from .constants import (
     ROOT,
     TEST_DURATIONS_DIRECTORY,
     TEST_DURATIONS_KEEP,
+    TEST_FAILURES_DIRECTORY,
+    TEST_FAILURES_KEEP,
     TEST_MODULE_TIME_LIMITS_SECONDS,
     TEST_RESULTS_DIRECTORY,
 )
@@ -152,11 +154,16 @@ TRX_NS = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
 @dataclasses.dataclass(frozen=True)
 class FailedTest:
-    """A failed test and the output directory whose executable produced it."""
+    """A failed test, the output directory whose executable produced it, and what the TRX says about the failure.
+
+    `message` and `stack_trace` come from the result's `Output/ErrorInfo`; a result without them keeps empty text.
+    Each is cut at `FAILURE_TEXT_LIMIT` characters."""
 
     project: str
     output: str
     name: str
+    message: str = ""
+    stack_trace: str = ""
 
     @property
     def label(self) -> str:
@@ -201,6 +208,20 @@ def _trx_output_directory(tree: Any) -> str:
     return "release"
 
 
+#: The most characters kept of one failure's message and of its stack trace. A fixture that cannot start fails every
+#: test of its project with the same long text; the cut keeps such a record readable and small.
+FAILURE_TEXT_LIMIT = 4000
+
+
+def _failure_text(result: Any, tag: str) -> str:
+    """The text of `Output/ErrorInfo/<tag>` of one TRX result, cut at `FAILURE_TEXT_LIMIT`; empty if there is none."""
+    node = result.find(f"{TRX_NS}Output/{TRX_NS}ErrorInfo/{TRX_NS}{tag}")
+    text = (node.text or "") if node is not None else ""
+    if len(text) <= FAILURE_TEXT_LIMIT:
+        return text
+    return text[:FAILURE_TEXT_LIMIT] + f"\n… cut: {len(text) - FAILURE_TEXT_LIMIT} more characters"
+
+
 def failed_tests_from_trx(since: float, root: pathlib.Path = ROOT) -> list[FailedTest]:
     """Every failed test in every TRX written after `since`.
 
@@ -218,7 +239,8 @@ def failed_tests_from_trx(since: float, root: pathlib.Path = ROOT) -> list[Faile
             if result.get("outcome") not in (None, "Passed", "NotExecuted"):
                 name = result.get("testName")
                 if name:
-                    failures.append(FailedTest(project, output, name))
+                    failures.append(FailedTest(
+                        project, output, name, _failure_text(result, "Message"), _failure_text(result, "StackTrace")))
     return failures
 
 
@@ -282,6 +304,101 @@ def record_test_durations(since: float, root: pathlib.Path = ROOT) -> pathlib.Pa
     return path
 
 
+def max_parallel_test_modules(commands: Iterable[Command]) -> dict[str, int]:
+    """The `--max-parallel-test-modules` value of each test command, keyed by the project it runs.
+
+    A `--project tests/<P>/<P>.csproj` command is keyed by `<P>`; a `--solution` command is keyed by `"*"` and
+    stands for every project no `--project` command names. Solution commands with different values leave `"*"`
+    out: the value of such a project is not known."""
+    values: dict[str, int] = {}
+    solution_values: set[int] = set()
+    for command in commands:
+        args = command.args
+        if "--max-parallel-test-modules" not in args:
+            continue
+        index = args.index("--max-parallel-test-modules")
+        try:
+            value = int(args[index + 1])
+        except (IndexError, ValueError):
+            continue
+        if "--project" in args and args.index("--project") + 1 < len(args):
+            values[pathlib.PurePath(args[args.index("--project") + 1]).stem] = value
+        elif "--solution" in args:
+            solution_values.add(value)
+    if len(solution_values) == 1:
+        values["*"] = solution_values.pop()
+    return values
+
+
+def _load_average() -> list[float] | None:
+    """The 1, 5 and 15 minute load average, or `None` where the system has none (Windows)."""
+    try:
+        return [round(value, 2) for value in os.getloadavg()]
+    except (AttributeError, OSError):
+        return None
+
+
+def record_test_failures(
+    failures: Sequence[FailedTest],
+    parallel_modules: dict[str, int] | None = None,
+    root: pathlib.Path = ROOT,
+) -> pathlib.Path | None:
+    """Keep the evidence of a red test run: `artifacts/test-failures/<utc>.json`, the last `TEST_FAILURES_KEEP` runs.
+
+    The TRX is overwritten by the next run of the same module, and the isolated rerun starts a new process: without
+    this record the message and stack trace of a test that failed once under load are gone. Each failure carries its
+    module, test name, message and stack trace, and the `--max-parallel-test-modules` value it ran with; the run
+    carries the load average at the time of writing.
+
+    It is only a report: it does NOT CHANGE THE EXIT CODE. It warns if it cannot write. No failure, no file."""
+    if not failures:
+        return None
+    parallel_modules = parallel_modules or {}
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    record = {
+        "utc": stamp,
+        "load_average": _load_average(),
+        "failures": [
+            {
+                "module": failure.label,
+                "test": failure.name,
+                "message": failure.message,
+                "stack_trace": failure.stack_trace,
+                "max_parallel_test_modules": parallel_modules.get(failure.project, parallel_modules.get("*")),
+            }
+            for failure in failures
+        ],
+    }
+    directory = root / TEST_FAILURES_DIRECTORY
+    path = directory / f"{stamp}.json"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+        for old in sorted(directory.glob("*.json"))[:-TEST_FAILURES_KEEP]:
+            old.unlink()
+    except OSError as exception:
+        print(f"⚠️ The test failure record could not be written: {exception}")
+        return None
+    print(f"🧾 Test failures: {path.relative_to(root).as_posix()} ({len(failures)})")
+    return path
+
+
+def _first_failure_line(output: str) -> str:
+    """The first line of the error under the first `failed <test>` line of a test binary's output; empty if none.
+
+    The binary prints `failed <name> (<time>)`, an optional `from <binary>` line, then the exception message."""
+    lines = output.splitlines()
+    for index, line in enumerate(lines):
+        if not line.lstrip().startswith("failed "):
+            continue
+        for following in lines[index + 1:]:
+            text = following.strip()
+            if text and not text.startswith("from "):
+                return text
+        return ""
+    return ""
+
+
 #: How many failed tests the isolated rerun takes. A fixture that cannot start (a container, a port) fails every test
 #: of its project at once; one container per rerun then kept a gate busy for hours. A sample tells the two causes
 #: apart; the rest is only named.
@@ -303,9 +420,11 @@ def isolate_failed_tests(
     takes seconds (measured: 2.5 s).
 
     🚨 It does NOT CHANGE THE EXIT CODE. This is a diagnosis, not a loosening of the gate:
-    red stays red. All it gives is what the next step is.
+    red stays red. All it gives is what the next step is. Under each verdict it prints the first line of the full
+    run's message (from the TRX) and, when the isolated run failed too, the first error line of that run.
     """
     verdicts: list[tuple[str, str, bool]] = []
+    lines: list[tuple[FailedTest, bool, str]] = []
     for failure in failures[:ISOLATED_RERUN_LIMIT]:
         executable = root / "artifacts" / "bin" / failure.project / failure.output / failure.project
         # The TRX name of a `[Theory]` carries the arguments too, and they can contain
@@ -321,14 +440,23 @@ def isolate_failed_tests(
         result = runner(
             [str(executable), "--filter-method", f"*{method}*"],
             cwd=str(root), env=environment, check=False,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        verdicts.append((failure.label, failure.name, int(result.returncode) == 0))
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        passed = int(result.returncode) == 0
+        output = getattr(result, "stdout", None)
+        isolated_line = "" if passed or not isinstance(output, str) else _first_failure_line(output)
+        verdicts.append((failure.label, failure.name, passed))
+        lines.append((failure, passed, isolated_line))
 
     if not verdicts:
         return verdicts
     print("\n🔬 Isolated rerun (diagnosis — does NOT change the exit code):")
-    for label, name, passed in verdicts:
-        print(f"   {'✅ PASSED in isolation' if passed else '❌ FAILED in isolation too'}  {label} · {name}")
+    for failure, passed, isolated_line in lines:
+        print(f"   {'✅ PASSED in isolation' if passed else '❌ FAILED in isolation too'}  {failure.label} · {failure.name}")
+        full_run_line = next((text.strip() for text in failure.message.splitlines() if text.strip()), "")
+        if full_run_line:
+            print(f"      full run: {full_run_line}")
+        if isolated_line:
+            print(f"      isolated: {isolated_line}")
     skipped = len(failures) - ISOLATED_RERUN_LIMIT
     if skipped > 0:
         print(f"   ⚠️ {skipped} more failed tests were not rerun (limit {ISOLATED_RERUN_LIMIT})."

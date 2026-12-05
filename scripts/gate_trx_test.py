@@ -563,6 +563,224 @@ class GateTrxTests(GateTestHelpers, unittest.TestCase):
         self.assertIn("30 more failed tests were not rerun", output.getvalue())
         self.assertIn("first failure", output.getvalue())
 
+    # --- failure evidence: message, stack trace, ring record ---------------------------
+
+    @staticmethod
+    def _trx_with_error(root: pathlib.Path, project: str, name: str, error_info: str) -> None:
+        folder = root / gate.TEST_RESULTS_DIRECTORY / project / "net10.0_arm64"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "r.trx").write_text(
+            '<?xml version="1.0"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>'
+            f'<UnitTestResult testName="{name}" outcome="Failed"><Output>{error_info}</Output></UnitTestResult>'
+            '</Results></TestRun>',
+            encoding="utf-8")
+
+    def test_the_message_and_stack_trace_of_a_failed_test_are_read_from_the_trx(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            self._trx_with_error(
+                root, "P", "N.S.Failing",
+                "<ErrorInfo><Message>Shouldly.ShouldAssertException : 1\n    should be\n2</Message>"
+                "<StackTrace>   at N.S.Failing() in /x/S.cs:line 9</StackTrace></ErrorInfo>")
+
+            failed = gate.failed_tests_from_trx(0, root)
+
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0].name, "N.S.Failing")
+        self.assertEqual(failed[0].message, "Shouldly.ShouldAssertException : 1\n    should be\n2")
+        self.assertEqual(failed[0].stack_trace, "   at N.S.Failing() in /x/S.cs:line 9")
+
+    def test_a_failed_test_without_error_info_keeps_its_name_and_an_empty_message(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            self._trx_with_error(root, "P", "N.S.Failing", "")
+
+            failed = gate.failed_tests_from_trx(0, root)
+
+        self.assertEqual(failed, [gate.FailedTest("P", "release", "N.S.Failing", "", "")])
+
+    def test_a_long_message_is_cut_and_says_how_much_was_cut(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            long_text = "x" * (gate.FAILURE_TEXT_LIMIT + 50)
+            self._trx_with_error(
+                root, "P", "N.S.Failing", f"<ErrorInfo><Message>m</Message><StackTrace>{long_text}</StackTrace></ErrorInfo>")
+
+            failed = gate.failed_tests_from_trx(0, root)
+
+        self.assertEqual(failed[0].message, "m")
+        self.assertTrue(failed[0].stack_trace.startswith("x" * gate.FAILURE_TEXT_LIMIT + "\n"))
+        self.assertIn("50 more characters", failed[0].stack_trace)
+
+    def test_the_failure_record_carries_module_test_message_stack_trace_load_and_parallelism(self):
+        failures = [
+            gate.FailedTest("Tracon.Core.UnitTests", "release_net10.0", "N.S.A", "boom", "   at N.S.A()"),
+            gate.FailedTest("Tracon.Other", "release", "N.S.B"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            with mock.patch.object(gate.os, "getloadavg", return_value=(3.456, 2.0, 1.0)), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                path = gate.record_test_failures(failures, {"Tracon.Core.UnitTests": 2, "*": 1}, root=root)
+
+            record = json.loads(path.read_text(encoding="utf-8"))
+            relative = path.relative_to(root).as_posix()
+
+        self.assertTrue(relative.startswith(gate.TEST_FAILURES_DIRECTORY + "/"), relative)
+        self.assertTrue(relative.endswith(".json"), relative)
+        self.assertEqual(record["load_average"], [3.46, 2.0, 1.0])
+        self.assertEqual(record["failures"], [
+            {"module": "Tracon.Core.UnitTests (net10.0)", "test": "N.S.A", "message": "boom",
+             "stack_trace": "   at N.S.A()", "max_parallel_test_modules": 2},
+            {"module": "Tracon.Other", "test": "N.S.B", "message": "", "stack_trace": "",
+             "max_parallel_test_modules": 1},
+        ])
+        self.assertIn(relative, output.getvalue())
+
+    def test_the_failure_record_has_no_load_average_where_the_system_has_none(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            with mock.patch.object(gate.os, "getloadavg", side_effect=OSError("no load average")), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                path = gate.record_test_failures([gate.FailedTest("P", "release", "N.S.A")], root=root)
+
+            record = json.loads(path.read_text(encoding="utf-8"))
+
+        self.assertIsNone(record["load_average"])
+        self.assertIsNone(record["failures"][0]["max_parallel_test_modules"])
+
+    def test_a_run_without_failures_writes_no_failure_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+
+            self.assertIsNone(gate.record_test_failures([], {"*": 2}, root=root))
+            self.assertFalse((root / gate.TEST_FAILURES_DIRECTORY).exists())
+
+    def test_the_failure_record_keeps_only_the_last_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            records = root / gate.TEST_FAILURES_DIRECTORY
+            records.mkdir(parents=True)
+            for order in range(gate.TEST_FAILURES_KEEP + 3):
+                (records / f"20000101T0000{order:02d}Z.json").write_text("{}", encoding="utf-8")
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                path = gate.record_test_failures([gate.FailedTest("P", "release", "N.S.A")], root=root)
+
+            remaining = sorted(item.name for item in records.glob("*.json"))
+
+        self.assertEqual(len(remaining), gate.TEST_FAILURES_KEEP)
+        self.assertNotIn("20000101T000000Z.json", remaining)
+        self.assertIn(path.name, remaining)
+
+    def test_an_unwritable_failure_record_warns_and_does_not_break_the_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            with mock.patch.object(pathlib.Path, "write_text", side_effect=OSError("disk full")), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                path = gate.record_test_failures([gate.FailedTest("P", "release", "N.S.A")], root=root)
+
+        self.assertIsNone(path)
+        self.assertIn("could not be written", output.getvalue())
+
+    def test_a_red_run_records_its_failures_with_the_parallelism_of_each_project_and_keeps_its_exit_code(self):
+        failures = [gate.FailedTest("Tracon.Core.UnitTests", "release_net10.0", "N.S.A", "boom")]
+        commands = gate.staged_test_commands()
+        with mock.patch.object(gate, "require_executed_tests", return_value=0), \
+                mock.patch.object(gate, "report_module_times", return_value=[]), \
+                mock.patch.object(gate, "record_test_durations"), \
+                mock.patch.object(gate, "failed_tests_from_trx", return_value=failures), \
+                mock.patch.object(gate, "record_test_failures") as record, \
+                mock.patch.object(gate, "isolate_failed_tests", return_value=[]) as isolate, \
+                mock.patch.object(gate, "_record_measurement"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = gate.run_commands(
+                "test", commands[:1], runner=mock.Mock(return_value=mock.Mock(returncode=2, stdout="")))
+
+        self.assertEqual(code, 2)
+        record.assert_called_once()
+        self.assertEqual(record.call_args.args[0], failures)
+        self.assertEqual(record.call_args.args[1], {"Tracon.Core.UnitTests": gate.TEST_MAX_CPU_COUNT})
+        isolate.assert_called_once()
+        self.assertEqual(isolate.call_args.args[0], failures)
+
+    def test_a_failed_test_read_from_a_trx_reaches_the_record_with_its_message_and_its_projects_parallelism(self):
+        # The reader and the record are joined by the project name: the TRX folder on one side, the `--project` stem of
+        # the gate's own commands on the other. Each half alone stays green if the two names drift apart.
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            self._trx_with_error(
+                root, "Tracon.Core.UnitTests", "N.S.Failing",
+                "<ErrorInfo><Message>boom</Message><StackTrace>   at N.S.Failing()</StackTrace></ErrorInfo>")
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                path = gate.record_test_failures(
+                    gate.failed_tests_from_trx(0, root),
+                    gate.max_parallel_test_modules(gate.staged_test_commands()),
+                    root=root)
+
+            record = json.loads(path.read_text(encoding="utf-8"))
+
+        self.assertEqual(record["failures"], [
+            {"module": "Tracon.Core.UnitTests", "test": "N.S.Failing", "message": "boom",
+             "stack_trace": "   at N.S.Failing()", "max_parallel_test_modules": gate.TEST_MAX_CPU_COUNT},
+        ])
+
+    def test_parallelism_is_read_per_project_and_a_solution_run_stands_for_the_rest(self):
+        parallel = gate.max_parallel_test_modules(gate.staged_test_commands())
+
+        self.assertEqual(parallel["Tracon.Core.UnitTests"], gate.TEST_MAX_CPU_COUNT)
+        self.assertEqual(parallel["*"], gate.TEST_MAX_CPU_COUNT)
+        for projects in gate.HEAVY_TEST_LANES.values():
+            for project in projects:
+                self.assertEqual(parallel[project], 1, project)
+        self.assertEqual(
+            gate.max_parallel_test_modules([
+                gate.Command(("dotnet", "test", "--solution", "a.slnf", "--max-parallel-test-modules", "1")),
+                gate.Command(("dotnet", "test", "--solution", "b.slnf", "--max-parallel-test-modules", "2")),
+            ]),
+            {})
+
+    def test_the_isolated_rerun_prints_the_first_error_line_of_both_runs_and_keeps_its_verdicts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            binary = root / "artifacts" / "bin" / "P" / "release"
+            binary.mkdir(parents=True)
+            (binary / "P").write_text("", encoding="utf-8")
+            isolated_output = (
+                "failed N.S.Failing (33ms)\n"
+                "  from /x/P.dll (net10.0|arm64)\n"
+                "\n"
+                "  Shouldly.ShouldAssertException : isolated reason\n"
+                "    at N.S.Failing()\n")
+            runner = mock.Mock(return_value=mock.Mock(returncode=2, stdout=isolated_output))
+            failure = gate.FailedTest("P", "release", "N.S.Failing", "\nTimeoutException : full run reason\nmore", "")
+
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                verdicts = gate.isolate_failed_tests([failure], runner=runner, root=root)
+
+        self.assertEqual(verdicts, [("P", "N.S.Failing", False)])
+        self.assertEqual(runner.call_args.kwargs["stdout"], subprocess.PIPE)
+        self.assertIn("full run: TimeoutException : full run reason", output.getvalue())
+        self.assertIn("isolated: Shouldly.ShouldAssertException : isolated reason", output.getvalue())
+        self.assertNotIn("more", output.getvalue().split("full run:")[1].splitlines()[0])
+
+    def test_a_test_that_passes_in_isolation_prints_no_isolated_error_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            binary = root / "artifacts" / "bin" / "P" / "release"
+            binary.mkdir(parents=True)
+            (binary / "P").write_text("", encoding="utf-8")
+            runner = mock.Mock(return_value=mock.Mock(returncode=0, stdout="passed N.S.Failing (1ms)\n"))
+
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                verdicts = gate.isolate_failed_tests(
+                    [gate.FailedTest("P", "release", "N.S.Failing", "full run reason")], runner=runner, root=root)
+
+        self.assertEqual(verdicts, [("P", "N.S.Failing", True)])
+        self.assertIn("full run: full run reason", output.getvalue())
+        self.assertNotIn("isolated:", output.getvalue())
+
 
 class ModuleTimeBudgetTests(unittest.TestCase):
     """Every test module may carry an absolute wall-time budget; in the closing, a module that has a budget is checked."""
