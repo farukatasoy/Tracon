@@ -424,6 +424,33 @@ says what failed. The provider's address and the exception text never reach the 
 holds them under a correlation reference, which an exception Tracon does not recognize also puts at the end
 of the message as `(ref: …)`.
 
+That message is written for an operator. A model provider failure names the provider binding and the fault
+type (`The model provider request failed. Provider: 'openai', fault: 'ClientResultException' (HTTP 500).`),
+and a content guard's refusal puts the guard's own reason between two English sentences of Tracon's. When the
+people who use your front end should see neither, write the event yourself with `ResolveRunError`:
+
+```csharp
+app.MapTraconAGUI("/tracon/agui", options =>
+    options.ResolveRunError = (error, _) => ValueTask.FromResult<AGUIRunError?>(error.Exception switch
+    {
+        TraconContentBlockedException blocked => new AGUIRunError { Code = "content_blocked", Message = blocked.Reason },
+        _ when error.ErrorType == TraconErrorTypes.UpstreamError =>
+            new AGUIRunError { Code = "model_unavailable", Message = "The assistant cannot answer right now." },
+        _ => null,
+    }));
+```
+
+- **What it is given.** The agent, the thread, the Tracon run, the caller, the exception, its stable error type
+  (`upstream_error`, `content_blocked` and the rest of `TraconErrorTypes`; `null` for an exception that is not
+  Tracon's), the correlation reference of the log line, and Tracon's own `code` and `message`. The exception is
+  for your code: its text can hold what a browser must not see.
+- **The guard's reason alone.** `TraconContentBlockedException.Reason` is the reason the guard returned, in the
+  language the guard wrote it in. A refusal answered before the stream began, a `422`, carries it as `reason`.
+- **It cannot stop the event.** `null`, and a blank `Code` or `Message`, keeps Tracon's value for that field. A
+  resolver that throws is logged under `Tracon.AGUI`, and the event goes out with Tracon's values.
+- **Only `RUN_ERROR`.** A refusal with a status code before the stream begins (`400`, `403`, `422`) does not reach
+  it.
+
 No frame carries `rawEvent`. The protocol lets an event hold the provider's own update, and the converter
 fills it with the model id, the response id, the author name, the additional properties and the whole
 contents of the update. A browser has no use for that and should not see it, so Tracon removes it from every

@@ -102,4 +102,44 @@ public sealed class TraconAGUIOptions
     /// </example>
     /// </remarks>
     public Func<AGUIParameterRequest, CancellationToken, ValueTask<string?>>? ResolveGreeting { get; set; }
+
+    /// <summary>
+    /// The host's own code that decides the <c>code</c> and the <c>message</c> of a <c>RUN_ERROR</c> event, on the server. Default
+    /// <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Unset, a <c>RUN_ERROR</c> carries the exception's type name as its <c>code</c> and Tracon's text as its <c>message</c>. That
+    /// text is written for an operator: a model provider failure names the provider binding and the fault type, and a content
+    /// guard's refusal surrounds the guard's reason with Tracon's own English sentences. A host whose front end is used by people
+    /// who should see neither sets this and writes the event itself: a stable code its front end branches on, and a message in
+    /// the caller's language.
+    /// </para>
+    /// <para>
+    /// The resolver is called once per failure that becomes a <c>RUN_ERROR</c>, after Tracon has logged the failure, with the
+    /// agent, the thread, the run, the caller, the exception, its stable <see cref="AGUIRunErrorContext.ErrorType"/>, the log
+    /// line's correlation reference and the default <c>code</c> and <c>message</c> (<see cref="AGUIRunErrorContext"/>). It
+    /// receives the request's cancellation token. A refusal answered with a status code before the stream begins (a
+    /// <c>400</c>, a <c>403</c>, the <c>422</c> of an input guard that refused before the run) is not a <c>RUN_ERROR</c> and does
+    /// not reach it.
+    /// </para>
+    /// <para>
+    /// <strong>It cannot stop the event.</strong> A <see langword="null"/> result, and a blank <see cref="AGUIRunError.Code"/> or
+    /// <see cref="AGUIRunError.Message"/>, keeps Tracon's value for that field. A resolver that throws is logged, and the event is
+    /// written with Tracon's values: a failure is always told to the front end.
+    /// </para>
+    /// <example>
+    /// <code>
+    /// app.MapTraconAGUI("/tracon/agui", options =&gt;
+    ///     options.ResolveRunError = (error, _) =&gt; ValueTask.FromResult&lt;AGUIRunError?&gt;(error.Exception switch
+    ///     {
+    ///         TraconContentBlockedException blocked =&gt; new AGUIRunError { Code = "content_blocked", Message = blocked.Reason },
+    ///         _ when error.ErrorType == TraconErrorTypes.UpstreamError =&gt;
+    ///             new AGUIRunError { Code = "model_unavailable", Message = "The assistant cannot answer right now." },
+    ///         _ =&gt; null,
+    ///     }));
+    /// </code>
+    /// </example>
+    /// </remarks>
+    public Func<AGUIRunErrorContext, CancellationToken, ValueTask<AGUIRunError?>>? ResolveRunError { get; set; }
 }

@@ -119,6 +119,7 @@ public static class TraconAGUIEndpointRouteBuilderExtensions
         var acceptForwardedParameters = options.AcceptForwardedParameters;
         var resolveParameters = options.ResolveParameters;
         var resolveGreeting = options.ResolveGreeting;
+        var resolveRunError = options.ResolveRunError;
 
         var services = endpoints.ServiceProvider;
         var endpointOptions = TraconEndpointRouteBuilderExtensions.RequireSharedEndpointOptions(endpoints, "AG-UI");
@@ -157,7 +158,7 @@ public static class TraconAGUIEndpointRouteBuilderExtensions
         group.MapPost(
                 "/{agentName}",
                 (string agentName, HttpContext httpContext, CancellationToken cancellationToken) =>
-                    AGUIRunEndpoint.HandleAsync(agentName, httpContext, acceptForwardedParameters, resolveParameters, resolveGreeting, cancellationToken))
+                    AGUIRunEndpoint.HandleAsync(agentName, httpContext, acceptForwardedParameters, resolveParameters, resolveGreeting, resolveRunError, cancellationToken))
             .RequireRole(roles.Operator)
             .RequireAnyApiKeyScope(ApiKeyScope.ChatRun, ApiKeyScope.RunsWrite)
             .WithName("TraconAGUIRun" + nameSuffix)

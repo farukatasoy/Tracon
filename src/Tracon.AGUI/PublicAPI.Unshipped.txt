@@ -30,3 +30,31 @@ override Tracon.AGUIParameterRequest.GetHashCode() -> int
 override Tracon.AGUIParameterRequest.ToString() -> string!
 static Tracon.AGUIParameterRequest.operator !=(Tracon.AGUIParameterRequest? left, Tracon.AGUIParameterRequest? right) -> bool
 static Tracon.AGUIParameterRequest.operator ==(Tracon.AGUIParameterRequest? left, Tracon.AGUIParameterRequest? right) -> bool
+Tracon.AGUIRunError
+Tracon.AGUIRunError.AGUIRunError() -> void
+Tracon.AGUIRunError.Code.get -> string?
+Tracon.AGUIRunError.Code.init -> void
+Tracon.AGUIRunError.Message.get -> string?
+Tracon.AGUIRunError.Message.init -> void
+Tracon.AGUIRunErrorContext
+Tracon.AGUIRunErrorContext.AGUIRunErrorContext() -> void
+Tracon.AGUIRunErrorContext.AgentName.get -> string!
+Tracon.AGUIRunErrorContext.AgentName.init -> void
+Tracon.AGUIRunErrorContext.Code.get -> string!
+Tracon.AGUIRunErrorContext.Code.init -> void
+Tracon.AGUIRunErrorContext.CorrelationId.get -> string!
+Tracon.AGUIRunErrorContext.CorrelationId.init -> void
+Tracon.AGUIRunErrorContext.ErrorType.get -> string?
+Tracon.AGUIRunErrorContext.ErrorType.init -> void
+Tracon.AGUIRunErrorContext.Exception.get -> System.Exception!
+Tracon.AGUIRunErrorContext.Exception.init -> void
+Tracon.AGUIRunErrorContext.Message.get -> string!
+Tracon.AGUIRunErrorContext.Message.init -> void
+Tracon.AGUIRunErrorContext.RunId.get -> System.Guid
+Tracon.AGUIRunErrorContext.RunId.init -> void
+Tracon.AGUIRunErrorContext.ThreadId.get -> string!
+Tracon.AGUIRunErrorContext.ThreadId.init -> void
+Tracon.AGUIRunErrorContext.User.get -> System.Security.Claims.ClaimsPrincipal!
+Tracon.AGUIRunErrorContext.User.init -> void
+Tracon.TraconAGUIOptions.ResolveRunError.get -> System.Func<Tracon.AGUIRunErrorContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Tracon.AGUIRunError?>>?
+Tracon.TraconAGUIOptions.ResolveRunError.set -> void

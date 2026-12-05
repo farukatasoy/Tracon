@@ -38,6 +38,9 @@ internal static class AGUIRunEndpoint
     /// The host's own code that decides the sentence an assistant says first (<see cref="TraconAGUIOptions.ResolveGreeting"/>);
     /// when set, a request with no new input is an opening request.
     /// </param>
+    /// <param name="resolveRunError">
+    /// The host's own code that decides what a <c>RUN_ERROR</c> says (<see cref="TraconAGUIOptions.ResolveRunError"/>).
+    /// </param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>The refusal, or the event stream.</returns>
     public static async Task<IResult> HandleAsync(
@@ -46,6 +49,7 @@ internal static class AGUIRunEndpoint
         bool acceptForwardedParameters,
         Func<AGUIParameterRequest, CancellationToken, ValueTask<IReadOnlyDictionary<string, string>?>>? resolveParameters,
         Func<AGUIParameterRequest, CancellationToken, ValueTask<string?>>? resolveGreeting,
+        Func<AGUIRunErrorContext, CancellationToken, ValueTask<AGUIRunError?>>? resolveRunError,
         CancellationToken cancellationToken)
     {
         if (AgentTurnService.CheckDrain(httpContext) is { } drainProblem)
@@ -237,7 +241,7 @@ internal static class AGUIRunEndpoint
             return AgentTurnService.DescribeFailure(exception, turn.RunId, httpContext);
         }
 
-        return new AGUIRunStream(opened, input, turn.RunId, tools.Ignored);
+        return new AGUIRunStream(opened, input, turn.RunId, tools.Ignored, new AGUIRunErrors(resolveRunError, agentName, input.ThreadId));
     }
 
     /// <summary>Runs the host's parameter resolver and checks what it returned for a value that cannot be one.</summary>

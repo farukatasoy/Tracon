@@ -108,7 +108,10 @@ rate-limit window. Mapping one pattern twice fails when it is mapped, with a mes
 
 The first event after `RUN_STARTED` is a `CUSTOM` event named `tracon.run` that carries the Tracon run id. A tool that waits for
 approval, and an MCP server that asks the user for input, end the run with an interrupt in `RUN_FINISHED`. A failure after the
-stream began is a `RUN_ERROR` event that carries a correlation id the server log has. No event carries `rawEvent`: the provider's
+stream began is a `RUN_ERROR` event: its `code` is the exception type, and its `message` is Tracon's text, which names the
+provider binding of a model failure and carries the correlation id of the server log line for a failure Tracon does not
+recognize. A host that writes the event itself for its users sets `ResolveRunError`: it is given the exception, its stable error
+type and the correlation id, and returns the `code` and the `message` (a blank field keeps Tracon's). No event carries `rawEvent`: the provider's
 raw update does not reach the browser. When the model asks for a server tool and a client-side tool in one answer, Tracon
 holds the client call back and the stream carries a `CUSTOM` event named `tracon.client_call_withheld` with the call's
 `toolCallId` and `toolName`, before `RUN_FINISHED`; a server tool that waits for approval ends the run at the approval and

@@ -152,6 +152,7 @@ internal sealed class ContentGuardPipeline
                     {
                         GuardName = guard.Name,
                         RuleName = result.RuleName,
+                        Reason = result.Reason,
                         Direction = direction,
                     };
 

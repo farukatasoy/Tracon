@@ -149,6 +149,7 @@ internal static partial class AgentTurnService
                         ["errorType"] = TraconContentBlockedException.ContentBlockedErrorType,
                         ["guard"] = blocked.GuardName,
                         ["rule"] = blocked.RuleName,
+                        ["reason"] = blocked.Reason,
                         ["direction"] = blocked.Direction.ToString(),
                     });
 
@@ -233,9 +234,30 @@ internal static partial class AgentTurnService
     /// otherwise close the connection WITHOUT telling the client, which would take it for a silent success.
     /// </remarks>
     public static (string Type, string Message) DescribeStreamFailure(Exception exception, Guid runId, HttpContext httpContext)
+    {
+        var (type, message, _) = DescribeStreamFailureWithReference(exception, runId, httpContext);
+
+        return (type, message);
+    }
+
+    /// <summary>
+    /// The same as <see cref="DescribeStreamFailure"/>, with the correlation reference the log line carries.
+    /// </summary>
+    /// <param name="exception">The failure.</param>
+    /// <param name="runId">The run that failed.</param>
+    /// <param name="httpContext">The request, for the logger.</param>
+    /// <returns>The type name, the safe message and the correlation reference.</returns>
+    public static (string Type, string Message, string CorrelationId) DescribeStreamFailureWithReference(
+        Exception exception,
+        Guid runId,
+        HttpContext httpContext)
         => LogFailure(exception, runId, httpContext, streaming: true);
 
-    private static (string Type, string Message) LogFailure(Exception exception, Guid runId, HttpContext httpContext, bool streaming)
+    private static (string Type, string Message, string CorrelationId) LogFailure(
+        Exception exception,
+        Guid runId,
+        HttpContext httpContext,
+        bool streaming)
     {
         var correlationId = SafeErrorText.NewCorrelationId();
         var logger = httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.AgentEndpoints");
@@ -249,7 +271,7 @@ internal static partial class AgentTurnService
             logger.LogError(exception, "Agent run {RunId} failed. (ref: {CorrelationId})", runId, correlationId);
         }
 
-        return (exception.GetType().Name, SafeErrorText.ForPersistence(exception, correlationId));
+        return (exception.GetType().Name, SafeErrorText.ForPersistence(exception, correlationId), correlationId);
     }
 }
 

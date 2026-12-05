@@ -155,6 +155,18 @@ public sealed class TraconContentBlockedException : TraconException
     /// <summary>Gets the matched rule name, or <see langword="null"/> when the guard reports none.</summary>
     public string? RuleName { get; init; }
 
+    /// <summary>
+    /// Gets the guard's own explanation of the decision (<see cref="ContentGuardResult.Reason"/>), or <see langword="null"/>
+    /// when the guard reports none.
+    /// </summary>
+    /// <remarks>
+    /// It is the guard's text, written for the caller in whatever language the guard chose, and it is also inside
+    /// <see cref="Exception.Message"/> between Tracon's own sentences. A front end that shows the reason alone reads it here,
+    /// or in the <c>reason</c> field of the <c>422</c> body. Like the message, it never carries the blocked content unless the
+    /// guard put it there.
+    /// </remarks>
+    public string? Reason { get; init; }
+
     /// <summary>Gets the direction that was inspected.</summary>
     public ContentGuardDirection Direction { get; init; }
 

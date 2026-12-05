@@ -3919,6 +3919,8 @@ Tracon.TraconContentBlockedException.GuardName.get -> string?
 Tracon.TraconContentBlockedException.GuardName.init -> void
 Tracon.TraconContentBlockedException.RuleName.get -> string?
 Tracon.TraconContentBlockedException.RuleName.init -> void
+Tracon.TraconContentBlockedException.Reason.get -> string?
+Tracon.TraconContentBlockedException.Reason.init -> void
 Tracon.TraconContentBlockedException.TraconContentBlockedException() -> void
 Tracon.TraconContentBlockedException.TraconContentBlockedException(string! message) -> void
 Tracon.TraconContentBlockedException.TraconContentBlockedException(string! message, System.Exception! innerException) -> void

@@ -37,6 +37,7 @@ public sealed class ContentGuardEndpointTests
         problem.GetProperty("errorType").GetString().ShouldBe("content_blocked");
         problem.GetProperty("guard").GetString().ShouldBe("pattern");
         problem.GetProperty("rule").GetString().ShouldBe("denied-term");
+        problem.GetProperty("reason").GetString().ShouldBe("Content matched the configured denied-term list.", "the guard's own reason, alone");
         problem.GetProperty("direction").GetString().ShouldBe("Input");
     }
 

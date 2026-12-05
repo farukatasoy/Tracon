@@ -23,7 +23,8 @@ internal sealed class AGUIRunStream(
     OpenedTurn opened,
     RunAgentInput input,
     Guid runId,
-    IReadOnlyList<string> ignoredTools) : IResult
+    IReadOnlyList<string> ignoredTools,
+    AGUIRunErrors errors) : IResult
 {
     /// <inheritdoc />
     public async Task ExecuteAsync(HttpContext httpContext)
@@ -41,7 +42,7 @@ internal sealed class AGUIRunStream(
         try
         {
             await foreach (var aguiEvent in AGUIEventStream
-                               .RunAsync(opened, input, runId, httpContext, cancellationToken)
+                               .RunAsync(opened, input, runId, errors, httpContext, cancellationToken)
                                .ConfigureAwait(false))
             {
                 started |= aguiEvent is RunStartedEvent;
@@ -58,7 +59,7 @@ internal sealed class AGUIRunStream(
         catch (Exception exception)
         {
             // Nothing goes uncaught: a closed connection WITHOUT a RUN_ERROR reads as a silent success.
-            var (type, message) = AgentTurnService.DescribeStreamFailure(exception, runId, httpContext);
+            var (type, message) = await errors.DescribeAsync(exception, runId, httpContext).ConfigureAwait(false);
 
             if (!started)
             {

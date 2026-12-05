@@ -35,6 +35,7 @@ internal static class AGUIEventStream
     /// <param name="opened">The opened turn.</param>
     /// <param name="input">The request body; its thread and run identities are the ones the events carry.</param>
     /// <param name="runId">The Tracon run.</param>
+    /// <param name="errors">Decides what a <c>RUN_ERROR</c> says.</param>
     /// <param name="httpContext">The request, for the logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The AG-UI events, <c>RUN_STARTED</c> first.</returns>
@@ -42,6 +43,7 @@ internal static class AGUIEventStream
         OpenedTurn opened,
         RunAgentInput input,
         Guid runId,
+        AGUIRunErrors errors,
         HttpContext httpContext,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -59,16 +61,16 @@ internal static class AGUIEventStream
             Context = [],
         }.ToChatRequestContext(ConverterOptions, new AGUIStreamOptions());
 
-        var updates = AdaptAsync(opened, collector, failure, runId, httpContext, cancellationToken);
+        var updates = AdaptAsync(opened, collector, failure, runId, errors, httpContext, cancellationToken);
         var runEventSent = false;
 
         await foreach (var aguiEvent in updates.AsAGUIEventStreamAsync(context, cancellationToken).ConfigureAwait(false))
         {
-            // The converter hides the cause of a failure from the front end; the text written here carries the
-            // correlation id the log line has.
+            // The converter hides the cause of a failure from the front end; the text written here is the host's resolver's,
+            // or Tracon's own, which carries the correlation id the log line has for a failure Tracon does not recognize.
             if (aguiEvent is RunErrorEvent error && failure.Value is { } known)
             {
-                error.Code = known.Type;
+                error.Code = known.Code;
                 error.Message = known.Message;
             }
 
@@ -109,6 +111,7 @@ internal static class AGUIEventStream
         AGUIInterruptCollector collector,
         StreamFailure failure,
         Guid runId,
+        AGUIRunErrors errors,
         HttpContext httpContext,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -143,7 +146,7 @@ internal static class AGUIEventStream
                 }
                 catch (Exception exception) when (IsFailure(exception, cancellationToken))
                 {
-                    failure.Value = AgentTurnService.DescribeStreamFailure(exception, runId, httpContext);
+                    failure.Value = await errors.DescribeAsync(exception, runId, httpContext).ConfigureAwait(false);
 
                     throw;
                 }
@@ -171,7 +174,7 @@ internal static class AGUIEventStream
         }
         catch (Exception exception) when (IsFailure(exception, cancellationToken))
         {
-            failure.Value = AgentTurnService.DescribeStreamFailure(exception, runId, httpContext);
+            failure.Value = await errors.DescribeAsync(exception, runId, httpContext).ConfigureAwait(false);
 
             throw;
         }
@@ -199,6 +202,6 @@ internal static class AGUIEventStream
     /// <summary>What the stream failed with, once it has.</summary>
     private sealed class StreamFailure
     {
-        public (string Type, string Message)? Value { get; set; }
+        public (string Code, string Message)? Value { get; set; }
     }
 }

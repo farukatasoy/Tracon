@@ -707,6 +707,13 @@ Blocked content never reaches the provider network and does not trip the circuit
 breaker. Recording stores the placeholder `[content_blocked]`, while the audit entry
 records the guard, rule, and direction without the blocked text.
 
+The caller is told through `TraconContentBlockedException`: `GuardName`, `RuleName`,
+`Direction` and `Reason`, the guard's own reason as the guard wrote it. The `422` body
+carries them as `guard`, `rule`, `direction` and `reason`; the exception's message
+puts the reason between Tracon's own sentences. An AG-UI front end that should show
+the reason alone gets it through
+[`ResolveRunError`](/guides/ag-ui/#what-comes-back).
+
 While output inspection is on, a streamed answer is held until its whole text has been
 inspected, so the client receives it in one piece. `ContentGuard:BufferStreamingOutput=false`
 sends each frame as it arrives, but then the guard sees every frame alone and a pattern
