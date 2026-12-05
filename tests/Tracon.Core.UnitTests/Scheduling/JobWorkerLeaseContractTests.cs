@@ -431,11 +431,16 @@ public sealed partial class JobWorkerLeaseContractTests
     [Fact]
     public async Task Handler_is_cancelled_when_the_lease_cannot_be_proven()
     {
-        var jobs = new LeaseLossJobStore { Renewal = RenewalAnswer.Throw };
+        // 🚨 Two clocks. The worker runs on the real one, so the time it can prove its lease runs out. The store's clock
+        // never moves, so the lease the worker gave up is still whole there: on the real clock it lapsed 300 ms after it
+        // was taken, and a loaded machine that took longer than that to reach StopAsync let the worker's next poll lease
+        // the job again, which then read Leased instead of Running.
+        var storeClock = new ManualClock();
+        var jobs = new LeaseLossJobStore(storeClock) { Renewal = RenewalAnswer.Throw };
         var handler = new StopsWhenCancelledHandler();
         using var host = TestJobHandlerHost.For((JobHandlerKeys.AgentBatch, handler));
 
-        var jobId = await EnqueueAsync(jobs, maxAttempts: 3, DateTimeOffset.UtcNow);
+        var jobId = await EnqueueAsync(jobs, maxAttempts: 3, storeClock.GetUtcNow());
 
         using var worker = CreateWorker(jobs, host, TimeSpan.FromMilliseconds(300));
 
@@ -625,11 +630,14 @@ public sealed partial class JobWorkerLeaseContractTests
     [Fact]
     public async Task A_refused_renewal_whose_status_read_fails_is_a_lost_lease_once_the_lease_cannot_be_proven()
     {
-        var jobs = new LeaseLossJobStore { Renewal = RenewalAnswer.Refuse, GetFails = true };
+        // The store's clock never moves, as in Handler_is_cancelled_when_the_lease_cannot_be_proven: the given-up lease
+        // stays whole there, so the worker does not lease the job a second time before StopAsync.
+        var storeClock = new ManualClock();
+        var jobs = new LeaseLossJobStore(storeClock) { Renewal = RenewalAnswer.Refuse, GetFails = true };
         var handler = new StopsWhenCancelledHandler();
         using var host = TestJobHandlerHost.For((JobHandlerKeys.AgentBatch, handler));
 
-        await EnqueueAsync(jobs, maxAttempts: 3, DateTimeOffset.UtcNow);
+        await EnqueueAsync(jobs, maxAttempts: 3, storeClock.GetUtcNow());
 
         using var worker = CreateWorker(jobs, host, TimeSpan.FromMilliseconds(300));
 
