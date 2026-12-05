@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Tracon.Testing.Internal;
 
 /// <summary>An ordered response queue for a model, and the fallback used once it is drained.</summary>
@@ -8,10 +10,14 @@ namespace Tracon.Testing.Internal;
 /// provider's lifetime, unlike the real provider fakes (RoutingModelProvider,
 /// ScriptedModelProvider) that try to infer "which tool was already called" by
 /// scanning message history — here the state lives in the provider ITSELF.
+/// <para>
+/// One provider serves every run of a host, and runs call the model at the same moment (the job worker runs several
+/// jobs at once), so the queue is a concurrent one: each step goes to exactly one call.
+/// </para>
 /// </remarks>
 internal sealed class FakeModelScript
 {
-    private readonly Queue<FakeStep> _queue = new();
+    private readonly ConcurrentQueue<FakeStep> _queue = new();
 
     /// <summary>Text produced once the queue is drained. Defaults to a fixed response.</summary>
     public string FallbackText { get; set; } = "fake response";

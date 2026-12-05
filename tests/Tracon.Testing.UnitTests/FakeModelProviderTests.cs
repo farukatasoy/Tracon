@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.Testing;
@@ -121,6 +122,33 @@ public sealed class FakeModelProviderTests
             });
 
         response.Text.ShouldContain("Result: preparing (ORD-7)", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task Runs_that_call_the_model_at_the_same_moment_each_take_a_step_of_their_own()
+    {
+        // One provider serves every run of a host, and the job worker runs several at once: a step handed to two
+        // runs at once, or to none, made a run call its tool twice or never.
+        const int steps = 4_000;
+        var responses = Enumerable.Range(0, steps).Select(static index => $"step-{index}").ToArray();
+
+        using var provider = new FakeModelProvider().RespondsWith(responses);
+
+        var texts = new ConcurrentBag<string>();
+
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, steps),
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(4, Environment.ProcessorCount * 2) },
+            async (_, cancellationToken) =>
+            {
+                var response = await provider.CreateChatClient(Binding).GetResponseAsync(
+                    [new ChatMessage(ChatRole.User, "x")],
+                    cancellationToken: cancellationToken);
+
+                texts.Add(response.Text);
+            });
+
+        texts.Order(StringComparer.Ordinal).ShouldBe(responses.Order(StringComparer.Ordinal));
     }
 
     [Fact]
