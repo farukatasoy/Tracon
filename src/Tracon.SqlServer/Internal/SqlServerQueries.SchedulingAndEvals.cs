@@ -3,6 +3,40 @@ namespace Tracon;
 // SqlServerQueries initializers: SchedulingAndEvals.
 internal sealed partial class SqlServerQueries
 {
+    /// <summary>
+    /// The number of ready jobs a lease lists before it locks one: the jobs a worker can lose to leases that run at the same
+    /// instant and still take the next one.
+    /// </summary>
+    private const int LeaseCandidateCount = 32;
+
+    /// <summary>
+    /// Gets the end of both lease statements: it tries the rows listed in <c>@candidates</c> in their order, one key seek
+    /// each, and leases the first that is still ready and that no other statement holds.
+    /// </summary>
+    /// <remarks>
+    /// The joins are forced to nested loops in the written order, so the update lock is taken by a seek on each listed row
+    /// in turn and never by a scan of the table. The readiness test is repeated under the lock: another worker may have
+    /// leased the row since it was listed.
+    /// </remarks>
+    private string LeaseFirstCandidate => $"""
+        WITH next_job AS (
+            SELECT TOP (1) j.*
+            FROM @candidates AS c
+            JOIN {Schema}.jobs AS j WITH (UPDLOCK, READPAST, ROWLOCK) ON j.id = c.id
+            WHERE (j.status = 0 AND j.scheduled_for <= {LeaseNow})
+               OR (j.status IN (1, 2) AND j.lease_until < {LeaseNow})
+            ORDER BY c.position
+        )
+        UPDATE next_job
+           SET status      = 1,
+               lease_owner = @owner,
+               lease_until = {LeaseInstant("lease_until")},
+               attempt     = attempt + 1,
+               started_at  = COALESCE(started_at, {LeaseNow})
+         OUTPUT {InsertedJobColumns}
+        OPTION (FORCE ORDER, LOOP JOIN);
+        """;
+
     private void InitSchedulingAndEvalsQueries()
     {
         // --- Scheduling and job queue ---
@@ -71,25 +105,36 @@ internal sealed partial class SqlServerQueries
         // 🚨 The `FOR UPDATE SKIP LOCKED` counterpart is the `WITH (UPDLOCK,
         // READPAST, ROWLOCK)` hints: UPDLOCK locks the selected row for
         // writing, READPAST SKIPS a row another worker already locked, ROWLOCK
-        // keeps the lock at row granularity. The update goes through a CTE;
-        // `UPDATE TOP (n)` does not accept ORDER BY and could not guarantee
-        // picking the oldest job.
+        // keeps the lock at row granularity.
+        //
+        // 🚨 UPDLOCK holds its lock on EVERY row the read touches until the
+        // statement ends, not only on the row it takes: a row of another lane,
+        // a row of a tenant at its ceiling, every ready row the sort reads
+        // before it picks one. PostgreSQL locks only the row the LIMIT returns.
+        // A concurrent lease that passed over those rows with READPAST found no
+        // job although one was ready for it. So the statement reads in two
+        // steps: the oldest ready rows are listed WITHOUT an update lock (READPAST
+        // still passes over a row another statement is writing), then they are
+        // tried in that order one key seek at a time, and only the row the
+        // update takes keeps a lock. A row is tried again under the lock: another
+        // worker may have leased it between the two reads. The list is longer
+        // than one so that a worker that loses its first row to a concurrent
+        // lease takes the next one instead of finding none; it ends empty only
+        // when every listed row was taken in that instant, and the worker asks
+        // again at its next poll. The update goes through a CTE; `UPDATE TOP (n)`
+        // does not accept ORDER BY and could not guarantee picking the oldest job.
         LeaseJob = $"""
-            WITH next_job AS (
-                SELECT TOP (1) *
-                FROM {Schema}.jobs WITH (UPDLOCK, READPAST, ROWLOCK)
-                WHERE ((status = 0 AND scheduled_for <= {LeaseNow})
-                   OR (status IN (1, 2) AND lease_until < {LeaseNow}))
-                  AND (@lanes IS NULL OR EXISTS (SELECT 1 FROM OPENJSON(@lanes) WHERE value = lane))
-                ORDER BY scheduled_for
-            )
-            UPDATE next_job
-               SET status      = 1,
-                   lease_owner = @owner,
-                   lease_until = {LeaseInstant("lease_until")},
-                   attempt     = attempt + 1,
-                   started_at  = COALESCE(started_at, {LeaseNow})
-             OUTPUT {InsertedJobColumns};
+            DECLARE @candidates TABLE (position int IDENTITY(1, 1) PRIMARY KEY, id uniqueidentifier NOT NULL);
+
+            INSERT INTO @candidates (id)
+            SELECT TOP ({LeaseCandidateCount}) id
+            FROM {Schema}.jobs WITH (READPAST, ROWLOCK)
+            WHERE ((status = 0 AND scheduled_for <= {LeaseNow})
+               OR (status IN (1, 2) AND lease_until < {LeaseNow}))
+              AND (@lanes IS NULL OR EXISTS (SELECT 1 FROM OPENJSON(@lanes) WHERE value = lane))
+            ORDER BY scheduled_for;
+
+            {LeaseFirstCandidate}
             """;
 
         // The same statement with per-tenant ceilings; the rule is the PostgreSQL text's. @cap_rows is one JSON array, a row
@@ -104,7 +149,7 @@ internal sealed partial class SqlServerQueries
         //
         // The count reads the table under the default isolation, so it waits for a lease another worker is
         // writing at that instant instead of skipping it (READPAST would undercount); only the row being
-        // leased takes the UPDLOCK/READPAST hints. A ceiling stays soft for the reason given there.
+        // leased keeps a lock, as in LeaseJob above. A ceiling stays soft for the reason given there.
         LeaseJobWithTenantCaps = $"""
             DECLARE @caps TABLE (handler_key nvarchar(200) NOT NULL, grp int NOT NULL, max_leased int NOT NULL);
 
@@ -126,23 +171,19 @@ internal sealed partial class SqlServerQueries
                     HAVING COUNT(*) >= own.max_leased) AS counted
               JOIN @caps AS member ON member.grp = counted.grp;
 
-            WITH next_job AS (
-                SELECT TOP (1) j.*
-                FROM {Schema}.jobs AS j WITH (UPDLOCK, READPAST, ROWLOCK)
-                WHERE ((j.status = 0 AND j.scheduled_for <= {LeaseNow})
-                   OR (j.status IN (1, 2) AND j.lease_until < {LeaseNow}))
-                  AND (@lanes IS NULL OR EXISTS (SELECT 1 FROM OPENJSON(@lanes) WHERE value = j.lane))
-                  AND NOT EXISTS (SELECT 1 FROM @at_cap AS capped
-                                   WHERE capped.tenant_id = j.tenant_id AND capped.handler_key = j.handler_key)
-                ORDER BY j.scheduled_for
-            )
-            UPDATE next_job
-               SET status      = 1,
-                   lease_owner = @owner,
-                   lease_until = {LeaseInstant("lease_until")},
-                   attempt     = attempt + 1,
-                   started_at  = COALESCE(started_at, {LeaseNow})
-             OUTPUT {InsertedJobColumns};
+            DECLARE @candidates TABLE (position int IDENTITY(1, 1) PRIMARY KEY, id uniqueidentifier NOT NULL);
+
+            INSERT INTO @candidates (id)
+            SELECT TOP ({LeaseCandidateCount}) j.id
+            FROM {Schema}.jobs AS j WITH (READPAST, ROWLOCK)
+            WHERE ((j.status = 0 AND j.scheduled_for <= {LeaseNow})
+               OR (j.status IN (1, 2) AND j.lease_until < {LeaseNow}))
+              AND (@lanes IS NULL OR EXISTS (SELECT 1 FROM OPENJSON(@lanes) WHERE value = j.lane))
+              AND NOT EXISTS (SELECT 1 FROM @at_cap AS capped
+                               WHERE capped.tenant_id = j.tenant_id AND capped.handler_key = j.handler_key)
+            ORDER BY j.scheduled_for;
+
+            {LeaseFirstCandidate}
             """;
 
         SelectJobs = $"""
