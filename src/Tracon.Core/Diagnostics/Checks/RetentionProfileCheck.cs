@@ -10,9 +10,13 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// The flag governs the CONFIGURATION defaults only; a policy row in the store still applies without it. With the flag
-/// off, the store is read once while the host starts: the decision is answered when every target that a configuration
-/// default would bound (the targets whose default carries an age) has an enabled tenant-wide (<c>"*"</c>) policy with an
-/// age or a row limit. A tenant's own policy does not count: the question is about the deployment, not one tenant.
+/// off, the store is read once while the host starts: the decision is answered when every target that the built-in
+/// defaults bound (the targets a new <see cref="TraconRetentionOptions"/> gives an age), and every target the configuration
+/// gives an age besides, has an enabled tenant-wide (<c>"*"</c>) policy with an age or a row limit. Removing an age in code
+/// does not take its target off the list: with the flag off no configured age deletes anything, so the setting cannot
+/// answer whether the deployment's data grows. A tenant's own policy does not count: the question is about the deployment,
+/// not one tenant, and a tenant's own disabled policy, which the resolver reads before the tenant-wide one, keeps that
+/// tenant's data whatever this check answered.
 /// </para>
 /// <para>
 /// A store that cannot be read is not an answer: the decision is reported permissive with the reason, and a host that
@@ -22,6 +26,8 @@ namespace Tracon;
 /// </remarks>
 internal sealed class RetentionProfileCheck : IStoreBackedProductionProfileCheck
 {
+    private static readonly TraconRetentionOptions BuiltInDefaults = new();
+
     private const string StoreSetting = "tenant-wide (\"*\") retention policies in IRetentionPolicyStore";
 
     /// <inheritdoc />
@@ -62,10 +68,13 @@ internal sealed class RetentionProfileCheck : IStoreBackedProductionProfileCheck
             return Evaluate(services);
         }
 
-        // The targets the flag would bound: those whose configuration default carries an age. User data and reference
-        // data carry none by default, so a policy is not asked of them either.
+        // The targets a policy is asked of: those the built-in defaults give an age, and any the configuration gives one
+        // besides. User data and reference data carry none by default, so a policy is not asked of them unless the
+        // configuration bounds them. The live options can add a target, never remove one: a host that clears an age in
+        // code with the flag off has not bounded anything, it has only stopped saying so.
         var required = RetentionTargets.All
-            .Where(target => options.ForTarget(target)?.MaxAgeDays is not null)
+            .Where(target => BuiltInDefaults.ForTarget(target)?.MaxAgeDays is not null
+                || options.ForTarget(target)?.MaxAgeDays is not null)
             .ToArray();
 
         IReadOnlyList<RetentionPolicy> policies;

@@ -96,8 +96,8 @@ internal sealed class TraconAgentSessionStore : AgentSessionStore
 
     /// <inheritdoc />
     /// <remarks>
-    /// Microsoft Agent Framework 1.26 added this member and calls it from nowhere: only its own
-    /// wrappers forward it. It deletes what <c>DELETE /api/sessions/{id}</c> deletes (the record,
+    /// The framework calls this member from nowhere: only its own wrappers pass it on, and a test
+    /// that reads the framework's assemblies turns red the day one of them calls it. It deletes what <c>DELETE /api/sessions/{id}</c> deletes (the record,
     /// the copy of its content and the attachments) through the same path, in the current tenant.
     /// A session that does not exist is a no-op, as the framework's contract says. The gates
     /// (run authorization, session ownership) are the HTTP edge's; this bridge is reached by host

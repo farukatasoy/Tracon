@@ -179,7 +179,35 @@ public sealed class ProductionProfileStartupTests
         (await host.Client.GetAsync("/tracon/api/meta", TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
     }
 
-    /// <summary>The targets the configuration flag would bound: those whose default carries an age.</summary>
+    [Fact]
+    public async Task A_host_that_removes_every_age_in_code_is_still_stopped_on_the_retention_decision()
+    {
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            async () => await TraconTestHost.StartAsync(
+                configureTracon: builder =>
+                {
+                    AnswerAllExcept(builder, TraconProductionRisk.UnboundedRetention);
+                    builder.Services.Replace(ServiceDescriptor.Singleton<IRetentionPolicyStore>(new InMemoryRetentionPolicyStore()));
+                    builder.Services.Configure<TraconRetentionOptions>(static options =>
+                    {
+                        options.Enabled = false;
+
+                        foreach (var target in RetentionTargets.All)
+                        {
+                            options.ForTarget(target)!.MaxAgeDays = null;
+                        }
+                    });
+                    builder.RequireProductionProfile();
+                }));
+
+        var targets = BoundedTargets();
+
+        exception.Message.ShouldContain(nameof(TraconProductionRisk.UnboundedRetention));
+        exception.Message.ShouldContain(
+            $"{targets.Length} target(s) have no enabled tenant-wide policy with an age or a row limit ({string.Join(", ", targets)})");
+    }
+
+    /// <summary>The targets the built-in defaults bound: those a new options object gives an age.</summary>
     private static string[] BoundedTargets()
     {
         var defaults = new TraconRetentionOptions();
