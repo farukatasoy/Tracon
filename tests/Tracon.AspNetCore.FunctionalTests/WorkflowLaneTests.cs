@@ -120,6 +120,11 @@ public sealed class WorkflowLaneTests
         await WaitForStatusAsync(host, source.RunId, RunStatus.Completed);
 
         var kept = await WithQueueAsync(host, async queue => await queue.EnqueueResumeAsync(new WorkflowEnqueueResumeRequest { RunId = source.RunId }));
+
+        // The worker of this host takes the first resume at once, and a second resume of the same run is refused
+        // while the first one is still running: the second call waits for the first resume to end.
+        await WaitForStatusAsync(host, kept.RunId, RunStatus.Completed);
+
         var moved = await WithQueueAsync(host, async queue => await queue.EnqueueResumeAsync(new WorkflowEnqueueResumeRequest { RunId = source.RunId, Lane = "other" }));
 
         (await JobAsync(host, kept.RunId)).ShouldNotBeNull().Lane.ShouldBe("batch", "work the host placed stays where it was placed");
