@@ -21,8 +21,12 @@ internal static class TargetTenantRequestContext
     /// <param name="httpContext">The current request.</param>
     /// <param name="ownTenantId">The caller's own tenant, canonical.</param>
     /// <param name="targetTenantId">The tenant the request acts on, canonical.</param>
-    public static void Set(HttpContext httpContext, string ownTenantId, string targetTenantId)
-        => httpContext.Items[ItemsKey] = new Entry(ownTenantId, targetTenantId);
+    /// <param name="managesSessions">
+    /// Whether the caller satisfies the session management policy, decided in its own tenant before the target came
+    /// into effect.
+    /// </param>
+    public static void Set(HttpContext httpContext, string ownTenantId, string targetTenantId, bool managesSessions)
+        => httpContext.Items[ItemsKey] = new Entry(ownTenantId, targetTenantId, managesSessions);
 
     /// <summary>Gets the caller's own tenant while the request acts on another one.</summary>
     /// <param name="httpContext">The current request.</param>
@@ -36,5 +40,13 @@ internal static class TargetTenantRequestContext
     public static string? GetTargetTenant(HttpContext httpContext)
         => httpContext.Items.TryGetValue(ItemsKey, out var value) && value is Entry entry ? entry.TargetTenantId : null;
 
-    private sealed record Entry(string OwnTenantId, string TargetTenantId);
+    /// <summary>
+    /// Gets whether the caller, acting on another tenant, satisfied the session management policy in its own tenant.
+    /// </summary>
+    /// <param name="httpContext">The current request.</param>
+    /// <returns><see langword="false"/> when the request acts on the caller's tenant, or the policy was not satisfied.</returns>
+    public static bool ManagesSessions(HttpContext httpContext)
+        => httpContext.Items.TryGetValue(ItemsKey, out var value) && value is Entry { ManagesSessions: true };
+
+    private sealed record Entry(string OwnTenantId, string TargetTenantId, bool ManagesSessions);
 }

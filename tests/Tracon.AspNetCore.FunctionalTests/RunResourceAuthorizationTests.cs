@@ -128,6 +128,25 @@ public sealed class RunResourceAuthorizationTests
     }
 
     [Fact]
+    public async Task A_denied_run_read_is_logged_at_Debug_and_still_answers_404()
+    {
+        var (host, handler, runId) = await StartWithRunAsync();
+        await using var _ = host;
+
+        handler.OnRun = Deny(RunAccess.Read);
+
+        await AssertLooksMissingAsync(host, HttpMethod.Get, $"/tracon/api/runs/{runId}", runId);
+
+        // A run that a listing shows and a 404 on the run itself: the line tells the host's own refusal from a gone run.
+        var line = host.Logs.Entries
+            .Where(static entry => entry.StartsWith("Debug Tracon.RunAuthorization ", StringComparison.Ordinal))
+            .ShouldHaveSingleItem();
+        line.ShouldContain(runId.ToString(), Case.Insensitive);
+        line.ShouldContain("refused Read", Case.Sensitive);
+        line.ShouldContain("404", Case.Sensitive);
+    }
+
+    [Fact]
     public async Task Denied_run_tree_returns_404()
     {
         var (host, handler, runId) = await StartWithRunAsync();

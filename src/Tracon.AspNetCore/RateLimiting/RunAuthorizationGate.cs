@@ -202,12 +202,13 @@ internal static class RunAuthorizationGate
         if (logger.IsEnabled(LogLevel.Debug))
         {
             logger.LogDebug(
-                "The run authorization handler refused {Access} of run {RunId} (agent '{AgentName}', session '{SessionId}', tenant '{TenantId}'); the caller is answered as if it did not exist.",
+                "The run authorization handler refused {Access} of run {RunId} (agent '{AgentName}', session '{SessionId}', tenant '{TenantId}'); the caller is answered {StatusCode}.",
                 access,
                 runId,
                 agentName,
                 sessionId,
-                request.TenantId);
+                request.TenantId,
+                denied.StatusCode);
         }
 
         return denied;

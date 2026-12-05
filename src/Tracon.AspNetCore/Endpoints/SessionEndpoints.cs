@@ -84,7 +84,8 @@ internal static class SessionEndpoints
                 "IRunAuthorizationHandler denies the caller, the response is 403 — a denied list is " +
                 "REJECTED, never quietly shortened. When session ownership is turned on, the list is " +
                 "additionally narrowed to the calling user's own sessions before paging is applied, " +
-                "unless the caller satisfies the configured management policy; sessions written " +
+                "unless the caller satisfies the configured management policy (on another tenant, " +
+                "evaluated in the caller's own tenant); sessions written " +
                 "before ownership was turned on carry no owner and appear only in that management " +
                 "listing.")
             .ProducesProblem(StatusCodes.Status403Forbidden);

@@ -89,7 +89,9 @@ public sealed class TraconSessionOwnershipOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Evaluated per request. A caller who satisfies it gets today's
+    /// Evaluated per request. A request that acts on another tenant (the target tenant header) has it evaluated in the
+    /// caller's own tenant, before the target comes into effect: the policy is about the caller, and a requirement that
+    /// reads the current tenant would not find a host operator's grant inside the target. A caller who satisfies it gets today's
     /// unfiltered tenant listing — including the unowned rows written before
     /// ownership was turned on, which is the only way those rows stay
     /// discoverable. Every other caller gets a listing narrowed to their own

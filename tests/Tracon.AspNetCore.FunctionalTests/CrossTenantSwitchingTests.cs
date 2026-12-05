@@ -491,7 +491,8 @@ public sealed class CrossTenantSwitchingTests
     /// <summary>
     /// A host whose authorization requirements read the ambient tenant: its grants are per tenant, so inside the target
     /// tenant the platform operator's grant is not found. The platform and management policies below succeed only outside
-    /// a target tenant scope, which is what an ABP-style permission store answers for a host-level grant.
+    /// a target tenant scope, which is what an ABP-style permission store answers for a host-level grant. They are two
+    /// grants: the platform claim lets the caller into another tenant, the admin role is the session management policy.
     /// </summary>
     private static Task<TraconTestHost> StartWithTenantBoundGrantsAsync(bool ownership = true)
         => StartAsync(
@@ -546,11 +547,34 @@ public sealed class CrossTenantSwitchingTests
 
         var listed = await SendAsync(host, As(HttpMethod.Get, "/tracon/api/sessions", "tenant-a", platform: true, target: "tenant-b"));
         listed.Status.ShouldBe(HttpStatusCode.OK, listed.Body);
-        listed.Body.ShouldContain("s-owned", Case.Sensitive, "the visit is the tenant's management view");
+        listed.Body.ShouldContain("s-owned", Case.Sensitive, "the management policy was satisfied in the caller's own tenant");
 
         // The owner boundary is not a management right: the conversation stays its owner's, as it is inside the tenant.
         var opened = await SendAsync(host, As(HttpMethod.Get, "/tracon/api/sessions/s-owned", "tenant-a", platform: true, target: "tenant-b"));
         opened.Status.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_platform_operator_without_the_management_policy_gets_a_narrowed_listing_on_a_visit()
+    {
+        await using var host = await StartWithTenantBoundGrantsAsync();
+
+        using (var run = As(
+                   HttpMethod.Post,
+                   $"/tracon/api/agents/{Agent}/run",
+                   "tenant-b",
+                   body: new AgentRunRequest { Message = "hello from tenant-b", SessionId = "s-owned" }))
+        {
+            run.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+            using var started = await host.Client.SendAsync(run, TestContext.Current.CancellationToken);
+            started.StatusCode.ShouldBe(HttpStatusCode.OK, await started.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+
+        // Platform authority lets the caller into the tenant; it is not the session management policy. A caller that
+        // does not satisfy that policy in its own tenant gets what it would get there: its own sessions, here none.
+        var listed = await SendAsync(host, As(HttpMethod.Get, "/tracon/api/sessions", "tenant-a", platform: true, target: "tenant-b", role: "reader"));
+        listed.Status.ShouldBe(HttpStatusCode.OK, listed.Body);
+        listed.Body.ShouldNotContain("s-owned", Case.Sensitive);
     }
 
     // ---- /api/tenants/current -----------------------------------------------------

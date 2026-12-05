@@ -266,13 +266,14 @@ own `ITenantContext` and registers no `IHostTenantScope` can read another tenant
 
 **Who the caller is stays decided in the caller's own tenant.** Step 5 runs before the target tenant
 comes into effect. Later questions about the caller inside the target are answered from that decision
-and not asked again there: a route that names a tenant, `canSwitchTenant` on `GET /api/tenants/current`,
-and the session listing. If your authorization requirements read the current tenant (permission grants
-kept per tenant, as ABP keeps them), a host operator's grant is not found inside the target, and asking
-again would refuse the operator on the tenant it was let into. For the session listing, the visit is
-the tenant's management view: with [session ownership](/concepts/sessions/) on, a visiting operator
-lists every session of the tenant. A session a user owns still opens only for that user, the same rule
-as inside the tenant; read its runs (`GET /api/runs?sessionId=…`) instead.
+and not asked again there: a route that names a tenant and `canSwitchTenant` on
+`GET /api/tenants/current`. With [session ownership](/concepts/sessions/) on, the session management
+policy is asked in the caller's own tenant too, before the switch: an operator who holds it sees every
+session of the tenant it visits, and one who does not gets its own sessions, which in another tenant is
+none. If your authorization requirements read the current tenant (permission grants kept per tenant, as
+ABP keeps them), a host operator's grant is not found inside the target, and asking there would refuse
+the operator on the tenant it was let into. A session a user owns still opens only for that user, the
+same rule as inside the tenant; read its runs (`GET /api/runs?sessionId=…`) instead.
 
 Your own code that runs inside the target is not covered by this: your run authorization handler, a
 tool, a run event sink. Your `IHostTenantScope` has switched your framework to the target tenant, so a

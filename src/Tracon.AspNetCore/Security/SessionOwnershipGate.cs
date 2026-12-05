@@ -380,15 +380,44 @@ internal static class SessionOwnershipGate
             return false;
         }
 
-        // A platform operator acting on another tenant is that tenant's management view: it passed the platform authority
-        // in its own tenant to get there. Evaluated inside the target instead, a policy whose requirement reads the ambient
-        // tenant would not find the operator's grant and would narrow the listing to sessions the operator owns, which in
-        // another tenant is none. It opens the listing only: an owned session stays its owner's (DeniesAsync).
+        // A caller acting on another tenant was asked this in its own tenant, before the target came into effect. Asked
+        // inside the target, a policy whose requirement reads the ambient tenant would not find the caller's grant and
+        // would narrow the listing to the sessions the caller owns, which in another tenant is none.
         if (TargetTenantRequestContext.GetTargetTenant(httpContext) is not null)
         {
-            return true;
+            return TargetTenantRequestContext.ManagesSessions(httpContext);
         }
 
+        return await EvaluateManagementPolicyAsync(settings.ManagementPolicy, httpContext, sessionId).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Evaluates the management policy for a caller about to act on another tenant, while its own tenant is still in
+    /// effect.
+    /// </summary>
+    /// <param name="httpContext">The request.</param>
+    /// <returns>
+    /// <see langword="true"/> only when ownership is on, the policy is registered and it succeeds; nothing is evaluated
+    /// when ownership is off.
+    /// </returns>
+    public static async ValueTask<bool> SatisfiesManagementPolicyInOwnTenantAsync(HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        if (httpContext.RequestServices.GetService<IOptionsMonitor<TraconSessionOwnershipOptions>>()?.CurrentValue is not
+            { Enabled: true } settings || string.IsNullOrWhiteSpace(settings.ManagementPolicy))
+        {
+            return false;
+        }
+
+        return await EvaluateManagementPolicyAsync(settings.ManagementPolicy, httpContext, sessionId: null).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<bool> EvaluateManagementPolicyAsync(
+        string policyName,
+        HttpContext httpContext,
+        string? sessionId)
+    {
         var services = httpContext.RequestServices;
         var provider = services.GetService<IAuthorizationPolicyProvider>();
         var authorization = services.GetService<IAuthorizationService>();
@@ -400,7 +429,7 @@ internal static class SessionOwnershipGate
 
         try
         {
-            var policy = await provider.GetPolicyAsync(settings.ManagementPolicy).ConfigureAwait(false);
+            var policy = await provider.GetPolicyAsync(policyName).ConfigureAwait(false);
 
             if (policy is null)
             {
@@ -423,7 +452,7 @@ internal static class SessionOwnershipGate
                 exception,
                 "Evaluating the session management policy '{PolicyName}' threw (session '{SessionId}'). " +
                 "The caller is treated as not satisfying it (fail-closed).",
-                settings.ManagementPolicy,
+                policyName,
                 sessionId);
 
             return false;

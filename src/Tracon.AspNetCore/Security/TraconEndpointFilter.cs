@@ -528,7 +528,11 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
                 "This installation admits only GET and HEAD requests on another tenant (CrossTenantAccess is ReadOnly)."));
         }
 
-        TargetTenantRequestContext.Set(httpContext, ownTenantId, single);
+        // Who the caller is for the session listing is decided here as well, in the caller's own tenant: inside the target,
+        // a policy whose requirement reads the ambient tenant would not find the caller's grant.
+        var managesSessions = await SessionOwnershipGate.SatisfiesManagementPolicyInOwnTenantAsync(httpContext).ConfigureAwait(false);
+
+        TargetTenantRequestContext.Set(httpContext, ownTenantId, single, managesSessions);
 
         return new TargetTenantDecision(single, null);
     }
