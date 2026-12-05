@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **An attachment kept in your own `IAttachmentStorage` is protected at rest like one kept in the database.** With content protection on and `ProtectedColumn.AttachmentContent` in scope (the default), the SQL stores handed `IAttachmentStorage.WriteAsync` the file itself; they now hand it the protection envelope the `attachments.content` column would hold, and open it when the attachment is read. An object written before is read as it is. `ByteSize` and `Sha256` stay the file's.
+  What to do:
+  - **If your `IAttachmentStorage` protects the bytes itself, stop.** It still reads correctly, but the content is encrypted twice.
+  - **If your storage, or a tool outside Tracon, reads the objects directly, read them through `IAttachmentStore.OpenReadAsync` instead.** A new object is an envelope, and its length is not `ByteSize`.
+
 - **An AG-UI `RUN_ERROR` can say what the host decides, and a content guard's reason has a field of its own.** `TraconAGUIOptions.ResolveRunError` is given the failure (the exception, its stable error type, the correlation reference of the log line, Tracon's own `code` and `message`) and returns the event's `code` and `message`; `null` or a blank field keeps Tracon's value, and a resolver that throws is logged and leaves Tracon's values. Without it nothing changes. `TraconContentBlockedException.Reason` is the guard's own reason, and the `422` body of a refusal carries it as `reason`.
   What to do:
   - **If your front end parsed the guard's reason out of the `RUN_ERROR` message, read it from `TraconContentBlockedException.Reason` in a `ResolveRunError` instead.**

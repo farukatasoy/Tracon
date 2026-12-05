@@ -106,6 +106,17 @@ public interface IAttachmentStore
 /// <c>InMemoryAttachmentStore</c>) — never scoped, which would be a captive
 /// dependency.
 /// </para>
+/// <para>
+/// <strong>At-rest protection.</strong> With content protection on
+/// (<c>AddContentProtection</c>) and <see cref="ProtectedColumn.AttachmentContent"/>
+/// in scope, the SQL stores hand <see cref="WriteAsync"/> the protection envelope,
+/// not the file: the same bytes the database column would hold. Its length is not
+/// the attachment's <c>ByteSize</c>, which stays the file's. <see cref="ReadAsync"/>
+/// must give back exactly the bytes it was given; Tracon opens the envelope. An
+/// object written before protection was turned on carries no envelope and is read
+/// as it is. A storage that encrypts again on its own is read correctly, but
+/// protects the content twice.
+/// </para>
 /// </remarks>
 public interface IAttachmentStorage
 {

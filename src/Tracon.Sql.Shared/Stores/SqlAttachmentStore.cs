@@ -7,7 +7,8 @@ namespace Tracon;
 /// When <see cref="IAttachmentStorage"/> is registered, the content lives there,
 /// <c>attachments.content</c> stays <c>NULL</c>, and <c>external_uri</c> is filled
 /// in. When it is not registered, the content is carried directly in the
-/// <c>bytea</c> column.
+/// <c>bytea</c> column. Either place takes the same bytes: the protection envelope
+/// when <see cref="ProtectedColumn.AttachmentContent"/> is in scope.
 /// </remarks>
 internal sealed class SqlAttachmentStore : IAttachmentStore
 {
@@ -53,7 +54,11 @@ internal sealed class SqlAttachmentStore : IAttachmentStore
 
         if (_storage is not null)
         {
-            using var stream = new MemoryStream(content.Data.ToArray(), writable: false);
+            // The external storage takes what the column would have taken: the protection envelope when the content is in
+            // scope, the file itself otherwise. A storage that holds plaintext would make the protection a promise about
+            // one of the two places the content can live.
+            var payload = ProtectedValue.WriteBytes(_context, ProtectedColumn.AttachmentContent, content.Data.ToArray())!;
+            using var stream = new MemoryStream(payload, writable: false);
             externalUri = await _storage
                 .WriteAsync(tenantId, id, stream, content.MediaType, cancellationToken)
                 .ConfigureAwait(false);
@@ -145,8 +150,23 @@ internal sealed class SqlAttachmentStore : IAttachmentStore
 
         if (row.ExternalUri is { } externalUri && _storage is not null)
         {
-            return await _storage.ReadAsync(new Uri(externalUri, UriKind.RelativeOrAbsolute), cancellationToken)
+            var external = await _storage.ReadAsync(new Uri(externalUri, UriKind.RelativeOrAbsolute), cancellationToken)
                 .ConfigureAwait(false);
+
+            if (external is null)
+            {
+                return null;
+            }
+
+            // Read whole, as the column is: the envelope is opened as one value. An object written before protection was
+            // turned on carries no envelope and comes back as it is.
+            await using (external.ConfigureAwait(false))
+            {
+                using var buffer = new MemoryStream();
+                await external.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+
+                return new MemoryStream(ProtectedValue.ReadBytes(_context, buffer.ToArray())!, writable: false);
+            }
         }
 
         return row.Content is { } bytes ? new MemoryStream(ProtectedValue.ReadBytes(_context, bytes)!, writable: false) : null;

@@ -32,7 +32,10 @@ public enum ProtectedColumn
     /// <summary>The <c>agent_files.content</c> column.</summary>
     AgentFileContent = 7,
 
-    /// <summary>The <c>attachments.content</c> column.</summary>
+    /// <summary>
+    /// An attachment's content: the <c>attachments.content</c> column, and the bytes handed to an
+    /// <c>IAttachmentStorage</c> when one is registered.
+    /// </summary>
     AttachmentContent = 8,
 
     /// <summary>

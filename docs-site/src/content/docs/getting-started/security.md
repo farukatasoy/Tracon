@@ -545,6 +545,13 @@ Three limits are worth knowing before you rely on this:
   same reason: an old key id stays configured for as long as any row still carries
   it, and losing that key makes those rows unrecoverable.
 
+An attachment kept in your own `IAttachmentStorage` (S3, Blob) is protected the same way:
+with attachments in scope, the storage is handed the envelope the column would hold, not
+the file, and Tracon opens it when the attachment is read. Its length is not the
+attachment's `ByteSize`, which stays the file's, and the storage must give the bytes back
+unchanged. An object it holds from before protection was on reads as it is. A storage
+that encrypts on its own as well protects the content twice and still reads correctly.
+
 Protect what this does not cover at the layer below: full-disk or tablespace
 encryption, a managed database with encryption at rest, and retention policies that
 delete what you no longer need.

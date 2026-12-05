@@ -435,6 +435,78 @@ public sealed class ContentProtectionTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task Attachment_content_in_an_external_storage_is_the_envelope_and_reads_back_as_the_file()
+    {
+        await using var baseContext = await PostgresTestContext.CreateAsync(fixture);
+        var protectingContext = BuildProtectingContext(baseContext, "k1", new HashSet<ProtectedColumn> { ProtectedColumn.AttachmentContent });
+        var storage = new CapturingAttachmentStorage();
+        var attachments = new SqlAttachmentStore(protectingContext, storage);
+        var plaintext = "external body with secret-content"u8.ToArray();
+
+        var descriptor = await attachments.SaveAsync(new AttachmentContent
+        {
+            TenantId = baseContext.TenantContext.TenantId,
+            FileName = "note.txt",
+            MediaType = "text/plain",
+            Data = plaintext,
+        });
+
+        var stored = storage.Objects.ShouldHaveSingleItem().Value;
+        System.Text.Encoding.ASCII.GetString(stored, 0, 4).ShouldBe("APEB", "the storage holds the protection envelope");
+        System.Text.Encoding.UTF8.GetString(stored).ShouldNotContain("secret-content");
+        descriptor.Sha256.ShouldBe(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(plaintext)), "the hash names the file, not the envelope");
+        descriptor.ByteSize.ShouldBe(plaintext.Length);
+
+        var column = await baseContext.ScalarAsync<object>(
+            $"SELECT content FROM {baseContext.SchemaName}.attachments WHERE id = '{descriptor.Id}';");
+        (column is null or DBNull).ShouldBeTrue("the content lives in the storage only");
+
+        (await ReadAllTextAsync(attachments, baseContext, descriptor.Id)).ShouldBe("external body with secret-content");
+    }
+
+    [Fact]
+    public async Task An_external_object_written_before_protection_reads_back_unchanged()
+    {
+        await using var baseContext = await PostgresTestContext.CreateAsync(fixture);
+        var storage = new CapturingAttachmentStorage();
+        var plainStore = new SqlAttachmentStore(baseContext.StoreContext, storage);
+
+        var descriptor = await plainStore.SaveAsync(new AttachmentContent
+        {
+            TenantId = baseContext.TenantContext.TenantId,
+            FileName = "old.txt",
+            MediaType = "text/plain",
+            Data = "written in plaintext"u8.ToArray(),
+        });
+
+        System.Text.Encoding.UTF8.GetString(storage.Objects.ShouldHaveSingleItem().Value).ShouldBe("written in plaintext", "protection off: the storage takes the file itself");
+
+        var protectingContext = BuildProtectingContext(baseContext, "k1", new HashSet<ProtectedColumn> { ProtectedColumn.AttachmentContent });
+        var protectingStore = new SqlAttachmentStore(protectingContext, storage);
+
+        (await ReadAllTextAsync(protectingStore, baseContext, descriptor.Id)).ShouldBe("written in plaintext");
+    }
+
+    [Fact]
+    public async Task An_attachment_out_of_the_protected_scope_reaches_the_external_storage_as_the_file()
+    {
+        await using var baseContext = await PostgresTestContext.CreateAsync(fixture);
+        var protectingContext = BuildProtectingContext(baseContext, "k1", new HashSet<ProtectedColumn> { ProtectedColumn.SessionState });
+        var storage = new CapturingAttachmentStorage();
+        var attachments = new SqlAttachmentStore(protectingContext, storage);
+
+        await attachments.SaveAsync(new AttachmentContent
+        {
+            TenantId = baseContext.TenantContext.TenantId,
+            FileName = "open.txt",
+            MediaType = "text/plain",
+            Data = "not in scope"u8.ToArray(),
+        });
+
+        System.Text.Encoding.UTF8.GetString(storage.Objects.ShouldHaveSingleItem().Value).ShouldBe("not in scope");
+    }
+
+    [Fact]
     public async Task Reading_with_an_unconfigured_key_id_throws_naming_the_key_id()
     {
         await using var baseContext = await PostgresTestContext.CreateAsync(fixture);
@@ -446,6 +518,41 @@ public sealed class ContentProtectionTests(PostgresFixture fixture)
         var reader = new SqlSessionStore(readerContext, baseContext.TenantContext);
 
         (await Should.ThrowAsync<TraconException>(async () => await reader.GetAsync("s1"))).Message.ShouldContain("k1");
+    }
+
+    private static async Task<string> ReadAllTextAsync(SqlAttachmentStore store, PostgresTestContext baseContext, Guid id)
+    {
+        await using var stream = await store.OpenReadAsync(baseContext.TenantContext.TenantId, id);
+        stream.ShouldNotBeNull();
+        using var reader = new StreamReader(stream);
+
+        return await reader.ReadToEndAsync();
+    }
+
+    /// <summary>An external storage that keeps what it is handed, byte for byte.</summary>
+    private sealed class CapturingAttachmentStorage : IAttachmentStorage
+    {
+        public Dictionary<Uri, byte[]> Objects { get; } = [];
+
+        public async ValueTask<Uri> WriteAsync(string tenantId, Guid id, Stream content, string mediaType, CancellationToken cancellationToken = default)
+        {
+            using var buffer = new MemoryStream();
+            await content.CopyToAsync(buffer, cancellationToken);
+            var uri = new Uri($"memory://{tenantId}/{id:N}");
+            Objects[uri] = buffer.ToArray();
+
+            return uri;
+        }
+
+        public ValueTask<Stream?> ReadAsync(Uri uri, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<Stream?>(Objects.TryGetValue(uri, out var bytes) ? new MemoryStream(bytes, writable: false) : null);
+
+        public ValueTask DeleteAsync(Uri uri, CancellationToken cancellationToken = default)
+        {
+            Objects.Remove(uri);
+
+            return ValueTask.CompletedTask;
+        }
     }
 
     private static SqlStoreContext BuildProtectingContext(PostgresTestContext baseContext, string activeKeyId, IReadOnlySet<ProtectedColumn> columns)
