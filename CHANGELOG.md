@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   What to do:
   - **If your `IAttachmentStorage` protects the bytes itself, stop.** It still reads correctly, but the content is encrypted twice.
   - **If your storage, or a tool outside Tracon, reads the objects directly, read them through `IAttachmentStore.OpenReadAsync` instead.** A new object is an envelope, and its length is not `ByteSize`.
+  - **Do not run this version next to an earlier one on the same storage, and do not roll back once it has written an attachment.** An earlier version hands a new object to the caller and to the model as the envelope's bytes, with no error.
 
 - **An AG-UI `RUN_ERROR` can say what the host decides, and a content guard's reason has a field of its own.** `TraconAGUIOptions.ResolveRunError` is given the failure (the exception, its stable error type, the correlation reference of the log line, Tracon's own `code` and `message`) and returns the event's `code` and `message`; `null` or a blank field keeps Tracon's value, and a resolver that throws is logged and leaves Tracon's values. Without it nothing changes. `TraconContentBlockedException.Reason` is the guard's own reason, and the `422` body of a refusal carries it as `reason`.
   What to do:

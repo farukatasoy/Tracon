@@ -488,6 +488,36 @@ public sealed class ContentProtectionTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task A_plain_external_file_that_begins_like_an_envelope_reads_back_as_the_file()
+    {
+        // Protection is off in the default setup, and an upload is the user's text: one that begins with the envelope's
+        // four letters must not be taken for one.
+        await using var baseContext = await PostgresTestContext.CreateAsync(fixture);
+        var storage = new CapturingAttachmentStorage();
+
+        // What a real host registers while protection is off: the no-op protector, which refuses an envelope it cannot open.
+        var offContext = new SqlStoreContext
+        {
+            DataSource = baseContext.StoreContext.DataSource,
+            Dialect = baseContext.StoreContext.Dialect,
+            CommandTimeoutSeconds = baseContext.StoreContext.CommandTimeoutSeconds,
+            ProviderName = baseContext.StoreContext.ProviderName,
+            ContentProtector = NullContentProtector.Instance,
+        };
+        var attachments = new SqlAttachmentStore(offContext, storage);
+
+        var descriptor = await attachments.SaveAsync(new AttachmentContent
+        {
+            TenantId = baseContext.TenantContext.TenantId,
+            FileName = "apeb.txt",
+            MediaType = "text/plain",
+            Data = "APEB notes from the meeting"u8.ToArray(),
+        });
+
+        (await ReadAllTextAsync(attachments, baseContext, descriptor.Id)).ShouldBe("APEB notes from the meeting");
+    }
+
+    [Fact]
     public async Task An_attachment_out_of_the_protected_scope_reaches_the_external_storage_as_the_file()
     {
         await using var baseContext = await PostgresTestContext.CreateAsync(fixture);

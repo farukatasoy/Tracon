@@ -165,7 +165,13 @@ internal sealed class SqlAttachmentStore : IAttachmentStore
                 using var buffer = new MemoryStream();
                 await external.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
 
-                return new MemoryStream(ProtectedValue.ReadBytes(_context, buffer.ToArray())!, writable: false);
+                var stored = buffer.ToArray();
+
+                // Only an envelope is opened. The storage held the file itself before protection was on, and still does
+                // when it is off or the content is out of scope; a file that happens to begin like an envelope is a file.
+                return new MemoryStream(
+                    ContentProtectionEnvelope.IsBinaryEnvelope(stored) ? ProtectedValue.ReadBytes(_context, stored)! : stored,
+                    writable: false);
             }
         }
 

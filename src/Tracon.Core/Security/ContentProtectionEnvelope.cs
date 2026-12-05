@@ -44,6 +44,20 @@ internal static class ContentProtectionEnvelope
     private static ReadOnlySpan<byte> BinaryMagic => "APEB"u8;
     private const byte BinaryFormatVersion = 1;
 
+    /// <summary>
+    /// Whether <paramref name="stored"/> starts like a binary envelope this version writes: the magic and the format version.
+    /// </summary>
+    /// <param name="stored">The bytes as stored.</param>
+    /// <returns><see langword="true"/> when the value is to be opened as an envelope.</returns>
+    /// <remarks>
+    /// A value that only starts with the magic (a plain file that begins with the four letters) is not one: the version is a
+    /// control byte, which no text file carries in that place.
+    /// </remarks>
+    internal static bool IsBinaryEnvelope(ReadOnlySpan<byte> stored)
+        => stored.Length > BinaryMagic.Length
+           && stored[..BinaryMagic.Length].SequenceEqual(BinaryMagic)
+           && stored[BinaryMagic.Length] == BinaryFormatVersion;
+
     /// <summary>Builds the JSON envelope for one protected text value.</summary>
     /// <param name="keyId">The key identifier the value was protected with.</param>
     /// <param name="nonce">The AES-GCM nonce.</param>
