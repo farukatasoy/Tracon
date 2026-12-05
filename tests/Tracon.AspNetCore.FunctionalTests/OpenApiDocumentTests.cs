@@ -15,18 +15,13 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// consumer calls <c>AddOpenApi()</c> in their own application, the document
 /// is produced automatically. This test sets up exactly that scenario.
 /// </remarks>
-public sealed class OpenApiDocumentTests
+public sealed class OpenApiDocumentTests(DefaultOpenApiDocumentFixture openApi)
+    : IClassFixture<DefaultOpenApiDocumentFixture>
 {
     [Fact]
-    public async Task Document_is_generated_and_contains_Tracon_endpoints()
+    public void Document_is_generated_and_contains_Tracon_endpoints()
     {
-        await using var host = await TraconTestHost.StartAsync(withOpenApi: true);
-
-        using var response = await host.Client.GetAsync(new Uri("/openapi/v1.json", UriKind.Relative));
-
-        response.EnsureSuccessStatusCode();
-
-        var paths = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("paths");
+        var paths = openApi.Document.GetProperty("paths");
 
         paths.TryGetProperty("/tracon/api/meta", out _).ShouldBeTrue();
         paths.TryGetProperty("/tracon/api/agents", out _).ShouldBeTrue();
@@ -37,13 +32,9 @@ public sealed class OpenApiDocumentTests
     }
 
     [Fact]
-    public async Task Document_carries_summary_and_tag_metadata()
+    public void Document_carries_summary_and_tag_metadata()
     {
-        await using var host = await TraconTestHost.StartAsync(withOpenApi: true);
-
-        using var response = await host.Client.GetAsync(new Uri("/openapi/v1.json", UriKind.Relative));
-
-        var meta = (await TraconTestHost.ReadJsonAsync(response))
+        var meta = openApi.Document
             .GetProperty("paths")
             .GetProperty("/tracon/api/meta")
             .GetProperty("get");
@@ -83,13 +74,9 @@ public sealed class OpenApiDocumentTests
     /// </para>
     /// </remarks>
     [Fact]
-    public async Task Document_carries_operation_descriptions_and_schema_documentation()
+    public void Document_carries_operation_descriptions_and_schema_documentation()
     {
-        await using var host = await TraconTestHost.StartAsync(withOpenApi: true);
-
-        using var response = await host.Client.GetAsync(new Uri("/openapi/v1.json", UriKind.Relative));
-
-        var document = await TraconTestHost.ReadJsonAsync(response);
+        var document = openApi.Document;
 
         var operations = document.GetProperty("paths").EnumerateObject()
             .SelectMany(static path => path.Value.EnumerateObject())

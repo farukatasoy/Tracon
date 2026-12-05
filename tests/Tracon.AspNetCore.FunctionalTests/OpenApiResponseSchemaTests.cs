@@ -11,7 +11,8 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// under <c>responses</c> at all ("What
 /// doesn't work today").
 /// </remarks>
-public sealed class OpenApiResponseSchemaTests
+public sealed class OpenApiResponseSchemaTests(DefaultOpenApiDocumentFixture openApi)
+    : IClassFixture<DefaultOpenApiDocumentFixture>
 {
     /// <summary>The operationIds of the eleven endpoints that reported no response schema.</summary>
     public static TheoryData<string> HamTaskIResultOperationIds { get; } = new()
@@ -120,12 +121,6 @@ public sealed class OpenApiResponseSchemaTests
             .ShouldBeTrue("The '404' response is not reported as ProblemDetails.");
     }
 
-    private static async Task<System.Text.Json.JsonElement> FetchDocumentAsync()
-    {
-        await using var host = await TraconTestHost.StartAsync(withOpenApi: true);
-
-        using var response = await host.Client.GetAsync(new Uri("/openapi/v1.json", UriKind.Relative));
-
-        return await TraconTestHost.ReadJsonAsync(response);
-    }
+    private Task<System.Text.Json.JsonElement> FetchDocumentAsync()
+        => Task.FromResult(openApi.Document);
 }

@@ -22,10 +22,26 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// package declares something other than the measured support.
 /// </para>
 /// </remarks>
-public sealed class ModelSamplingSupportTests
+public sealed class ModelSamplingSupportTests(ModelSamplingSupportTests.HostFixture fixture)
+    : IClassFixture<ModelSamplingSupportTests.HostFixture>
 {
     private const string TestKey = "functional-test-key";
     private const string CompatibleProvider = "compatible-test";
+
+    /// <summary>
+    /// Shared host for stateless validation and rejected-save assertions. None of the tests
+    /// sharing this fixture persist an agent; every save test asserts a 400 refusal and 404 lookup.
+    /// </summary>
+    public sealed class HostFixture : IAsyncLifetime
+    {
+        private TraconTestHost? _host;
+
+        internal TraconTestHost Host => _host ?? throw new InvalidOperationException("Fixture not initialized.");
+
+        public async ValueTask InitializeAsync() => _host = await StartAsync();
+
+        public ValueTask DisposeAsync() => _host?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
 
     /// <summary>The fields in the order of the support table.</summary>
     private static readonly string[] Fields =
@@ -68,9 +84,7 @@ public sealed class ModelSamplingSupportTests
     [MemberData(nameof(Table))]
     public async Task The_validation_report_agrees_with_the_measured_support_table(string provider, string field, bool supported)
     {
-        await using var host = await StartAsync();
-
-        using var response = await ValidateAsync(host, provider, field);
+        using var response = await ValidateAsync(fixture.Host, provider, field);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
@@ -99,9 +113,7 @@ public sealed class ModelSamplingSupportTests
     [Fact]
     public async Task Saving_a_seed_for_the_Responses_API_is_a_400_that_names_the_field_and_the_provider()
     {
-        await using var host = await StartAsync();
-
-        using var response = await host.Client.PostAsJsonAsync(
+        using var response = await fixture.Host.Client.PostAsJsonAsync(
             new Uri("/tracon/api/agents", UriKind.Relative),
             Body(OpenAIProviderNames.Responses, "seed"));
 
@@ -114,7 +126,7 @@ public sealed class ModelSamplingSupportTests
         detail.ShouldContain("'openai-responses' provider", Case.Sensitive);
         detail.ShouldContain("openai", Case.Sensitive);
 
-        using var stored = await host.Client.GetAsync(new Uri("/tracon/api/agents/field-probe", UriKind.Relative));
+        using var stored = await fixture.Host.Client.GetAsync(new Uri("/tracon/api/agents/field-probe", UriKind.Relative));
 
         stored.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
@@ -129,9 +141,7 @@ public sealed class ModelSamplingSupportTests
     [InlineData("topK", "TopK")]
     public async Task Saving_a_sampling_field_the_Anthropic_SDK_cannot_send_is_a_400_that_names_the_field_and_the_provider(string field, string member)
     {
-        await using var host = await StartAsync();
-
-        using var response = await host.Client.PostAsJsonAsync(
+        using var response = await fixture.Host.Client.PostAsJsonAsync(
             new Uri("/tracon/api/agents", UriKind.Relative),
             Body(AnthropicProviderNames.Anthropic, field));
 
@@ -142,7 +152,7 @@ public sealed class ModelSamplingSupportTests
         detail.ShouldContain($"ModelBinding.{member}", Case.Sensitive);
         detail.ShouldContain("'anthropic' provider", Case.Sensitive);
 
-        using var stored = await host.Client.GetAsync(new Uri("/tracon/api/agents/field-probe", UriKind.Relative));
+        using var stored = await fixture.Host.Client.GetAsync(new Uri("/tracon/api/agents/field-probe", UriKind.Relative));
 
         stored.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
@@ -151,9 +161,7 @@ public sealed class ModelSamplingSupportTests
     [Fact]
     public async Task A_fallback_link_that_would_drop_a_field_is_reported_with_the_links_provider()
     {
-        await using var host = await StartAsync();
-
-        using var response = await host.Client.PostAsJsonAsync(
+        using var response = await fixture.Host.Client.PostAsJsonAsync(
             new Uri("/tracon/api/agents/validate", UriKind.Relative),
             new
             {
@@ -186,9 +194,7 @@ public sealed class ModelSamplingSupportTests
     [Fact]
     public async Task A_temperature_that_only_an_Anthropic_fallback_link_would_drop_is_reported_with_the_links_provider()
     {
-        await using var host = await StartAsync();
-
-        using var response = await host.Client.PostAsJsonAsync(
+        using var response = await fixture.Host.Client.PostAsJsonAsync(
             new Uri("/tracon/api/agents/validate", UriKind.Relative),
             new
             {

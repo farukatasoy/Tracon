@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Repository-internal Roslyn analyzers loaded only while compiling Tracon's own
+    source projects. Never packed and never shipped in any NuGet package: every
+    consuming src/ project attaches it via OutputItemType="Analyzer" with
+    ReferenceOutputAssembly="false" and PrivateAssets="all".
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <!-- Clear the plural TargetFrameworks inherited from src/Directory.Build.props. -->
+    <TargetFrameworks></TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <TraconPublicApiTrackingEnabled>false</TraconPublicApiTrackingEnabled>
+    <TraconAotCompatible>false</TraconAotCompatible>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <WarnOnPackingNonPackableProject>false</WarnOnPackingNonPackableProject>
+    <Description>Repository-internal Roslyn analyzers for Tracon source builds. Not packed and never shipped.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Label="Internal visibility - test project">
+    <InternalsVisibleTo Include="Tracon.Generators.UnitTests" />
+  </ItemGroup>
+
+</Project>

@@ -232,12 +232,14 @@ for (const page of requiredManualPages) {
 const astroConfig = readFileSync(join(siteRoot, 'astro.config.mjs'), 'utf8');
 const landingPage = readFileSync(join(docsRoot, 'index.mdx'), 'utf8');
 const sourceRoot = join(repositoryRoot, 'src');
+const isPackableProject = (projectFile) =>
+  existsSync(projectFile) && !/<IsPackable>\s*false\s*<\/IsPackable>/.test(readFileSync(projectFile, 'utf8'));
+
 const packageCount = readdirSync(sourceRoot, { withFileTypes: true }).filter(
   (entry) =>
     entry.isDirectory() &&
     entry.name.startsWith('Tracon') &&
-    entry.name !== 'Tracon.Generators' &&
-    existsSync(join(sourceRoot, entry.name, `${entry.name}.csproj`)),
+    isPackableProject(join(sourceRoot, entry.name, `${entry.name}.csproj`)),
 ).length;
 const openApi = JSON.parse(readFileSync(join(repositoryRoot, 'docs/openapi/tracon.json'), 'utf8'));
 const operationCount = Object.values(openApi.paths ?? {}).reduce(
@@ -625,7 +627,7 @@ if (!defaultFrameworks) {
   for (const entry of readdirSync(sourceRoot, { withFileTypes: true })) {
     if (!entry.isDirectory() || !entry.name.startsWith('Tracon')) continue;
     const projectFile = join(sourceRoot, entry.name, `${entry.name}.csproj`);
-    if (!existsSync(projectFile)) continue;
+    if (!isPackableProject(projectFile)) continue;
     const single = readFileSync(projectFile, 'utf8').match(/<TargetFramework>([^<]+)<\/TargetFramework>/)?.[1];
     if (single) deviating.set(entry.name, single.trim());
   }

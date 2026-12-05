@@ -10,6 +10,7 @@
   -->
   <ItemGroup>
     <ProjectReference Include="../../src/Tracon.Generators/Tracon.Generators.csproj" />
+    <ProjectReference Include="../../src/Tracon.InternalAnalyzers/Tracon.InternalAnalyzers.csproj" />
     <ProjectReference Include="../../src/Tracon.Core/Tracon.Core.csproj" />
     <!--
       TraconUsageAnalyzer resolves REAL symbols. TRC0101 needs

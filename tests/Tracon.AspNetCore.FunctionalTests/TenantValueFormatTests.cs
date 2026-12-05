@@ -29,12 +29,47 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// documented 4xx as documentation), so these tests are the proof.
 /// </para>
 /// </remarks>
-public sealed class TenantValueFormatTests
+public sealed class TenantValueFormatTests(TenantValueFormatTests.HostFixture hosts)
+    : IClassFixture<TenantValueFormatTests.HostFixture>
 {
     private const string TenantHeader = "X-Tracon-Tenant";
     private const string TenantClaim = "tenant_id";
     private const string ClaimHeader = "X-Test-Claim-Tenant";
     private const string CurrentTenant = "/tracon/api/tenants/current";
+
+    /// <summary>
+    /// Shared read-only hosts for header-resolved and claim-resolved tenant format checks.
+    /// Tests that write state (such as creating an API key) or customize tenancy options still
+    /// build their own host.
+    /// </summary>
+    public sealed class HostFixture : IAsyncLifetime
+    {
+        private TraconTestHost? _withHeader;
+        private TraconTestHost? _withClaim;
+
+        internal TraconTestHost WithHeader => _withHeader ?? throw new InvalidOperationException("Fixture not initialized.");
+
+        internal TraconTestHost WithClaim => _withClaim ?? throw new InvalidOperationException("Fixture not initialized.");
+
+        public async ValueTask InitializeAsync()
+        {
+            _withHeader = await StartWithHeaderAsync();
+            _withClaim = await StartWithClaimAsync();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_withClaim is not null)
+            {
+                await _withClaim.DisposeAsync();
+            }
+
+            if (_withHeader is not null)
+            {
+                await _withHeader.DisposeAsync();
+            }
+        }
+    }
 
     public static TheoryData<string> MalformedValues => new()
     {
@@ -54,9 +89,7 @@ public sealed class TenantValueFormatTests
     [MemberData(nameof(MalformedValues))]
     public async Task A_malformed_header_is_400_and_the_value_is_not_reflected(string value)
     {
-        await using var host = await StartWithHeaderAsync();
-
-        using var response = await host.Client.SendAsync(Get(CurrentTenant, TenantHeader, value));
+        using var response = await hosts.WithHeader.Client.SendAsync(Get(CurrentTenant, TenantHeader, value));
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         await AssertProblemAsync(response, "Tenant header malformed", value);
@@ -65,9 +98,7 @@ public sealed class TenantValueFormatTests
     [Fact]
     public async Task An_empty_tenant_header_is_absent()
     {
-        await using var host = await StartWithHeaderAsync();
-
-        using var response = await host.Client.SendAsync(Get(CurrentTenant, TenantHeader, string.Empty));
+        using var response = await hosts.WithHeader.Client.SendAsync(Get(CurrentTenant, TenantHeader, string.Empty));
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await ReadTenantAsync(response)).ShouldBe("default");
@@ -76,9 +107,7 @@ public sealed class TenantValueFormatTests
     [Fact]
     public async Task No_header_at_all_is_the_default_tenant()
     {
-        await using var host = await StartWithHeaderAsync();
-
-        using var response = await host.Client.GetAsync(CurrentTenant, TestContext.Current.CancellationToken);
+        using var response = await hosts.WithHeader.Client.GetAsync(CurrentTenant, TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await ReadTenantAsync(response)).ShouldBe("default");
@@ -87,10 +116,8 @@ public sealed class TenantValueFormatTests
     [Fact]
     public async Task A_well_formed_header_still_resolves_the_tenant_at_the_length_limit()
     {
-        await using var host = await StartWithHeaderAsync();
-
         var sixtyFour = new string('a', 64);
-        using var response = await host.Client.SendAsync(Get(CurrentTenant, TenantHeader, sixtyFour));
+        using var response = await hosts.WithHeader.Client.SendAsync(Get(CurrentTenant, TenantHeader, sixtyFour));
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await ReadTenantAsync(response)).ShouldBe(sixtyFour);
@@ -191,9 +218,7 @@ public sealed class TenantValueFormatTests
     [MemberData(nameof(MalformedValues))]
     public async Task A_malformed_claim_is_403_and_the_value_is_not_reflected(string value)
     {
-        await using var host = await StartWithClaimAsync();
-
-        using var response = await host.Client.SendAsync(Get(CurrentTenant, ClaimHeader, value));
+        using var response = await hosts.WithClaim.Client.SendAsync(Get(CurrentTenant, ClaimHeader, value));
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         await AssertProblemAsync(response, "Tenant claim malformed", value);
@@ -203,9 +228,7 @@ public sealed class TenantValueFormatTests
     public async Task A_missing_claim_still_resolves_the_default_tenant()
     {
         // A missing value is not a malformed one. That is a separate question this change does not change.
-        await using var host = await StartWithClaimAsync();
-
-        using var response = await host.Client.GetAsync(CurrentTenant, TestContext.Current.CancellationToken);
+        using var response = await hosts.WithClaim.Client.GetAsync(CurrentTenant, TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await ReadTenantAsync(response)).ShouldBe("default");
@@ -214,9 +237,7 @@ public sealed class TenantValueFormatTests
     [Fact]
     public async Task A_well_formed_claim_resolves_the_tenant()
     {
-        await using var host = await StartWithClaimAsync();
-
-        using var response = await host.Client.SendAsync(Get(CurrentTenant, ClaimHeader, "Acme"));
+        using var response = await hosts.WithClaim.Client.SendAsync(Get(CurrentTenant, ClaimHeader, "Acme"));
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await ReadTenantAsync(response)).ShouldBe("acme");
@@ -282,9 +303,7 @@ public sealed class TenantValueFormatTests
     [InlineData("/tracon/api/workflows")]
     public async Task A_malformed_header_is_400_across_the_protected_group(string path)
     {
-        await using var host = await StartWithHeaderAsync();
-
-        using var response = await host.Client.SendAsync(Get(path, TenantHeader, "bad value"));
+        using var response = await hosts.WithHeader.Client.SendAsync(Get(path, TenantHeader, "bad value"));
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }

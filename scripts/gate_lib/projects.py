@@ -55,6 +55,7 @@ TEST_PROJECTS: dict[str, tuple[str, ...]] = {
         "Tracon.Core.UnitTests", "Tracon.AspNetCore.FunctionalTests", "Tracon.Sql.Shared.UnitTests",
         "Tracon.PackageOptions.UnitTests"),
     "Tracon.Generators": ("Tracon.Generators.UnitTests",),
+    "Tracon.InternalAnalyzers": ("Tracon.Generators.UnitTests",),
     # The shared gates of the three SQL providers (registration parity, migration parity,
     # SQL text snapshot) live in Tracon.Sql.Shared.UnitTests. If a change that touches a single
     # Use* file does not select them too, drift shows up only in the full run.

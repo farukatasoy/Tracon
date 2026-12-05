@@ -23,7 +23,8 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// rewritten shape still generates a nullable member.
 /// </para>
 /// </remarks>
-public sealed class OpenApiDocumentShapeTests
+public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture openApi)
+    : IClassFixture<FullSurfaceOpenApiDocumentFixture>
 {
     /// <summary>The operations that answer <c>501</c> when the capability behind them is not registered.</summary>
     public static TheoryData<string> OperationsThatAnswerNotImplemented { get; } = new()
@@ -362,13 +363,6 @@ public sealed class OpenApiDocumentShapeTests
             .GroupBy(static type => type.Name, StringComparer.Ordinal)
             .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.Ordinal);
 
-    private static async Task<JsonElement> FetchDocumentAsync()
-    {
-        await using var host = await OpenApiSnapshotTests.StartFullSurfaceHostAsync();
-
-        using var response = await host.Client.GetAsync(new Uri("/openapi/v1.json", UriKind.Relative));
-        response.EnsureSuccessStatusCode();
-
-        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
-    }
+    private Task<JsonElement> FetchDocumentAsync()
+        => Task.FromResult(openApi.Document);
 }

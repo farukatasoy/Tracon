@@ -4,6 +4,7 @@
     <Project Path="src/Tracon.Abstractions/Tracon.Abstractions.csproj" />
     <Project Path="src/Tracon.Core/Tracon.Core.csproj" />
     <Project Path="src/Tracon.Generators/Tracon.Generators.csproj" />
+    <Project Path="src/Tracon.InternalAnalyzers/Tracon.InternalAnalyzers.csproj" />
     <Project Path="src/Tracon.PostgreSql/Tracon.PostgreSql.csproj" />
     <Project Path="src/Tracon.SqlServer/Tracon.SqlServer.csproj" />
     <Project Path="src/Tracon.Sqlite/Tracon.Sqlite.csproj" />

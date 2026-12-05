@@ -5,6 +5,7 @@
       "src/Tracon.Abstractions/Tracon.Abstractions.csproj",
       "src/Tracon.Core/Tracon.Core.csproj",
       "src/Tracon.Generators/Tracon.Generators.csproj",
+      "src/Tracon.InternalAnalyzers/Tracon.InternalAnalyzers.csproj",
       "src/Tracon.PostgreSql/Tracon.PostgreSql.csproj",
       "src/Tracon.SqlServer/Tracon.SqlServer.csproj",
       "src/Tracon.Sqlite/Tracon.Sqlite.csproj",
