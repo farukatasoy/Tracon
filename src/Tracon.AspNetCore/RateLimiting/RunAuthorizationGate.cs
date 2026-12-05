@@ -195,7 +195,21 @@ internal static class RunAuthorizationGate
         }
 
         // The denial reason a handler supplied is deliberately NOT surfaced
-        // here — the response must stay identical to a missing resource's.
+        // here — the response must stay identical to a missing resource's. The log says it, at Debug: a host that sees a
+        // run in a listing and a 404 on the run itself can tell its own handler's refusal from a run that is gone.
+        var logger = AuthorizationGateDiagnostics.CreateLogger(httpContext, AuthorizationGateDiagnostics.RunAuthorizationCategory);
+
+        if (logger.IsEnabled(LogLevel.Debug))
+        {
+            logger.LogDebug(
+                "The run authorization handler refused {Access} of run {RunId} (agent '{AgentName}', session '{SessionId}', tenant '{TenantId}'); the caller is answered as if it did not exist.",
+                access,
+                runId,
+                agentName,
+                sessionId,
+                request.TenantId);
+        }
+
         return denied;
     }
 

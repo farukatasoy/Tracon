@@ -486,6 +486,73 @@ public sealed class CrossTenantSwitchingTests
         await Task.WhenAll(work);
     }
 
+    // ---- The caller's rights are decided in the caller's own tenant -----------------
+
+    /// <summary>
+    /// A host whose authorization requirements read the ambient tenant: its grants are per tenant, so inside the target
+    /// tenant the platform operator's grant is not found. The platform and management policies below succeed only outside
+    /// a target tenant scope, which is what an ABP-style permission store answers for a host-level grant.
+    /// </summary>
+    private static Task<TraconTestHost> StartWithTenantBoundGrantsAsync(bool ownership = true)
+        => StartAsync(
+            CrossTenantAccessMode.ReadOnly,
+            registerPlatformPolicy: false,
+            services: collection =>
+            {
+                collection.AddAuthorizationBuilder()
+                    .AddPolicy(TraconPolicies.PlatformAdmin, static policy => policy.RequireAssertion(static context =>
+                        context.User.HasClaim(HeaderClaimsHandler.PlatformClaim, "yes") && AmbientTenantScope.Current is null))
+                    .AddPolicy(TraconPolicies.Operator, static policy => policy.RequireAssertion(static context =>
+                        context.User.HasClaim(HeaderClaimsHandler.RoleClaim, "admin") && AmbientTenantScope.Current is null));
+
+                if (ownership)
+                {
+                    collection.Configure<TraconSessionOwnershipOptions>(static options => options.Enabled = true);
+                    collection.AddHttpContextAccessor();
+                    collection.Replace(ServiceDescriptor.Singleton<IRunAttributionContext, ClaimsAttribution>());
+                }
+            });
+
+    [Fact]
+    public async Task A_platform_operator_whose_grants_are_per_tenant_keeps_its_authority_inside_the_target()
+    {
+        await using var host = await StartWithTenantBoundGrantsAsync();
+
+        var visiting = JsonDocument.Parse(
+            (await SendAsync(host, As(HttpMethod.Get, "/tracon/api/tenants/current", "tenant-a", platform: true, target: "tenant-b"))).Body).RootElement;
+        visiting.GetProperty("canSwitchTenant").GetBoolean().ShouldBeTrue("the switch was decided in the caller's own tenant");
+        visiting.GetProperty("crossTenantAccess").GetString().ShouldBe("ReadOnly");
+
+        // A route that names a tenant asks the same question again, inside the target.
+        var quotas = await SendAsync(host, As(HttpMethod.Get, "/tracon/api/tenants/tenant-b/quotas", "tenant-a", platform: true, target: "tenant-b"));
+        quotas.Status.ShouldBe(HttpStatusCode.OK, quotas.Body);
+    }
+
+    [Fact]
+    public async Task A_platform_operator_lists_the_targets_sessions_but_does_not_open_one_a_user_owns()
+    {
+        await using var host = await StartWithTenantBoundGrantsAsync();
+
+        using (var run = As(
+                   HttpMethod.Post,
+                   $"/tracon/api/agents/{Agent}/run",
+                   "tenant-b",
+                   body: new AgentRunRequest { Message = "hello from tenant-b", SessionId = "s-owned" }))
+        {
+            run.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+            using var started = await host.Client.SendAsync(run, TestContext.Current.CancellationToken);
+            started.StatusCode.ShouldBe(HttpStatusCode.OK, await started.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+
+        var listed = await SendAsync(host, As(HttpMethod.Get, "/tracon/api/sessions", "tenant-a", platform: true, target: "tenant-b"));
+        listed.Status.ShouldBe(HttpStatusCode.OK, listed.Body);
+        listed.Body.ShouldContain("s-owned", Case.Sensitive, "the visit is the tenant's management view");
+
+        // The owner boundary is not a management right: the conversation stays its owner's, as it is inside the tenant.
+        var opened = await SendAsync(host, As(HttpMethod.Get, "/tracon/api/sessions/s-owned", "tenant-a", platform: true, target: "tenant-b"));
+        opened.Status.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     // ---- /api/tenants/current -----------------------------------------------------
 
     [Fact]
@@ -936,6 +1003,14 @@ public sealed class CrossTenantSwitchingTests
             => (honoursAmbient ? AmbientTenantScope.Current : null)
                ?? accessor.HttpContext?.User.FindFirst(HeaderClaimsHandler.TenantClaim)?.Value
                ?? "default";
+    }
+
+    /// <summary>The caller's own identity, read from its claims: the owner a session records.</summary>
+    private sealed class ClaimsAttribution(IHttpContextAccessor accessor) : IRunAttributionContext
+    {
+        public string? UserId => accessor.HttpContext?.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        public IReadOnlyDictionary<string, string>? Labels => null;
     }
 
     /// <summary>

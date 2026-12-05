@@ -32,6 +32,13 @@ namespace Tracon;
 /// reads, which touch only Tracon's stores, go on.
 /// </para>
 /// <para>
+/// <strong>Your permission checks inside the scope look in the target tenant.</strong> Tracon decides the caller's own
+/// rights (its platform authority, the session management view) before the scope opens, in the caller's tenant. Your
+/// code that runs inside it — a run authorization handler, a tool, a sink — does not get that: when your framework keeps
+/// permission grants per tenant, a host operator's host-level grant is not found there. Ask such a question in the
+/// caller's own tenant (switch back for that check), or decide it by a claim.
+/// </para>
+/// <para>
 /// Three paths run a tool after their request has returned, and Tracon calls it on each, in the body that starts the
 /// work: a streamed A2A turn that outlives the caller (around the response; the scope is disposed when the response
 /// ends, and the rest of a turn the caller left carries only the value <see cref="Begin"/> wrote), an MCP tool call (around the agent's run; a

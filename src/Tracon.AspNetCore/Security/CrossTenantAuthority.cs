@@ -37,6 +37,12 @@ namespace Tracon;
 /// authentication configured, only the loopback interface reaches it. It has it.
 /// </description></item>
 /// </list>
+/// <para>
+/// The answer is about the caller, so it is decided in the caller's own tenant. A request that carries the target
+/// tenant header is let into the target only after this check passed there, and every later question inside the
+/// target (a route that names a tenant, <c>GET /api/tenants/current</c>) is answered from that decision, not asked again
+/// in the target tenant.
+/// </para>
 /// </remarks>
 internal static class CrossTenantAuthority
 {
@@ -62,6 +68,15 @@ internal static class CrossTenantAuthority
 
         if (targetTenantId is not null
             && string.Equals(ownTenantId, targetTenantId, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // A request that already acts on another tenant proved this authority before the target tenant came into effect:
+        // the switch itself asks this question, in the caller's own tenant. Asked again inside the target, a policy whose
+        // requirement reads the ambient tenant (a host's permission grants are per tenant) would find the caller's grant
+        // missing, and an operator would be refused on the very tenant it was let into.
+        if (TargetTenantRequestContext.GetTargetTenant(httpContext) is not null)
         {
             return null;
         }

@@ -309,6 +309,10 @@ Three properties are worth knowing before you turn it on:
   policy provider or requirement handler throws, the caller also gets the
   narrow list, and Tracon writes an `Error` line in the
   `Tracon.SessionOwnership` category; an unregistered policy writes nothing.
+  A platform operator who [looks at another tenant](/getting-started/security/#looking-at-another-tenant)
+  gets that tenant's whole listing without the policy being asked inside the
+  tenant (as long as `ManagementPolicy` is not `""`): the visit is its
+  management view. A session a user owns still opens only for that user.
 - **Ownership is drawn under the tenant, never across it.** The same person in
   two tenants still has two independent data spaces.
 - **The owner is an opaque identity and letter case counts.** `Alice` and `alice` are two

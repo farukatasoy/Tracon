@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **A platform operator who looks at another tenant keeps the rights it was let in with.** With `X-Tracon-Target-Tenant`, Tracon asked the platform policy again inside the target tenant for a route that names a tenant and for `canSwitchTenant` on `GET /api/tenants/current`, and the session management policy inside the target for the session listing. A host whose requirements read the current tenant (per-tenant permission grants) did not find the operator's grant there: `canSwitchTenant` read `false`, a tenant route answered `403`, and the session listing was narrowed to the operator's own sessions, which in another tenant is none. These are now answered from the platform check the switch passed in the caller's own tenant, and the visit lists every session of the tenant. A session a user owns still opens only for that user. A run your `IRunAuthorizationHandler` refuses is now logged at `Debug` under `Tracon.RunAuthorization`.
+  What to do:
+  - **If your own run authorization handler, tool or sink checks a host-level permission, check it in the caller's own tenant.** Your `IHostTenantScope` has switched your framework to the target tenant there.
+  - **If a run appears in `GET /api/runs` and answers `404` on `GET /api/runs/{id}`, turn on `Debug` for `Tracon.RunAuthorization`.** The line says whether your handler refused it.
+
 - **An attachment kept in your own `IAttachmentStorage` is protected at rest like one kept in the database.** With content protection on and `ProtectedColumn.AttachmentContent` in scope (the default), the SQL stores handed `IAttachmentStorage.WriteAsync` the file itself; they now hand it the protection envelope the `attachments.content` column would hold, and open it when the attachment is read. An object written before is read as it is. `ByteSize` and `Sha256` stay the file's.
   What to do:
   - **If your `IAttachmentStorage` protects the bytes itself, stop.** It still reads correctly, but the content is encrypted twice.

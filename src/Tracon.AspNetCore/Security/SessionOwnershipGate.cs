@@ -380,6 +380,15 @@ internal static class SessionOwnershipGate
             return false;
         }
 
+        // A platform operator acting on another tenant is that tenant's management view: it passed the platform authority
+        // in its own tenant to get there. Evaluated inside the target instead, a policy whose requirement reads the ambient
+        // tenant would not find the operator's grant and would narrow the listing to sessions the operator owns, which in
+        // another tenant is none. It opens the listing only: an owned session stays its owner's (DeniesAsync).
+        if (TargetTenantRequestContext.GetTargetTenant(httpContext) is not null)
+        {
+            return true;
+        }
+
         var services = httpContext.RequestServices;
         var provider = services.GetService<IAuthorizationPolicyProvider>();
         var authorization = services.GetService<IAuthorizationService>();
