@@ -323,6 +323,12 @@ back with nulls. A database that turned on `EnableReadViews` also gets a second 
 of `runs_v1`: its `total_cost` adds the write charge and the five columns are published
 at the end of the view ([Read contract views](/reference/read-views/)).
 
+The `run_cost_other_models` migration is of that shape too: `0074` on PostgreSQL, `0067` on
+SQL Server and `0062` on SQLite. It appends one nullable column to `runs`,
+`cost_includes_other_models`, which says whether another model spent part of the run's usage
+([Runs](/concepts/runs/#what-a-run-carries)). Rows written before it read back with `null`. With
+`EnableReadViews` on, `runs_v1` is defined again with the column at its end.
+
 Set `AutoApplyMigrations = false` when schema changes are their own deployment step.
 Tracon then reads the migration ledger at startup, writes nothing, and logs a warning
 when migrations are pending or the database cannot be reached; the host starts either

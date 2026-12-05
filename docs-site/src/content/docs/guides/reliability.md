@@ -536,6 +536,11 @@ which setting raises it. A cost limit falls back to the token limit for a
 model whose price is undefined (`PricingSource.Unknown`) — the cost cannot be
 measured, so it cannot be enforced.
 
+The token and cost limits count every model a run calls, not only the agent's own: a context
+summarizer, the judge of an `aiJudge` loop criterion and the embedding of a `search_knowledge`
+query each add their tokens, at their own model's price. A tree that spends its token limit on a
+search is cut off before its next model call.
+
 The run a budget stops keeps what it spent: its `usage` holds the tokens of the model calls
 before the refusal, and the tenant's quota and the run's cost count the same total. The call
 the budget refused never reached the provider and adds nothing.

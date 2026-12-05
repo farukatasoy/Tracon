@@ -343,6 +343,13 @@ or `…:OutputCostPerMillionTokens`; a model that carries only the other unit's 
 unpriced for the call. With no `SynthesisModelId` or `TranscriptionModelId`, the built-in speech
 client's own default model is the one named.
 
+The embedding model behind `search_knowledge` is priced like a catalog model, under
+`Tracon:Pricing:{provider}:{model}:Input`, and its tokens count in the run that searched
+([knowledge](/guides/knowledge/)). When a vector store and an embedding generator are both
+registered and no price covers the model, a third `Warning` names it, and `GET /api/diagnostics`
+lists it last under `pricing.unpricedModels`. When the model has no known name, the warning names
+`Tracon:Knowledge:EmbeddingModel` instead.
+
 Both lists read your configuration and nothing else. A model that only a **saved agent
 definition** names belongs to a tenant, and neither the report nor the startup check reads
 tenant data, so such a model is not in either list. It is named in the log instead, once for
@@ -364,7 +371,11 @@ computed once, from the unit price in effect when the run ended, and never
 recomputed from a later price change. `POST /api/stats/recalculate-costs` is a
 repair tool for the runs that were unpriced at the time — it fills in a price
 for them once one becomes available, and never touches a run that already has
-a known cost.
+a known cost. It also skips, and counts under `runsSkipped`, a run whose usage includes
+tokens another model spent (`cost.includesOtherModels` is `true`: a summarizer, a judge or an
+embedding on its own model). That run's usage cannot be priced whole at the run's own model.
+A run recorded before the marker existed has `includesOtherModels: null` and is treated as a
+one-model run.
 
 :::caution
 This tag set is **fixed**, and run attribution is deliberately absent from it.

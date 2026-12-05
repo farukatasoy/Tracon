@@ -70,6 +70,12 @@ prompt-cache read or write, computed once when the run ends. A later change to y
 pricing catalog or configuration never rewrites a run's already-known cost —
 `POST /api/stats/recalculate-costs` only fills in runs whose price was unknown
 at the time, it never re-prices a run that already has one.
+`cost.includesOtherModels` is `true` when the run's usage includes tokens another model
+spent (a context summarizer, a loop judge or a `search_knowledge` embedding), each share
+priced at the model that spent it; such a run has no single unit price, and the
+recalculation never re-prices it. `false` means only the run's own model spent; `null` means
+it is not known: a run recorded before the marker existed, or a cost priced for one model
+alone (a run judge's call, for example).
 
 Prompt-cache tokens are counted **inside** `usage.inputTokens`, never beside it:
 `cachedInputTokens` were served from the cache, and `cacheWriteInputTokens` and

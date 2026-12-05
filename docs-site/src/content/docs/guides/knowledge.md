@@ -155,11 +155,18 @@ embedded:
 - Your `IToolArgumentsValidator`, the tool timeout (`Tracon:Tools:DefaultTimeout`) and the
   output limit apply. A run whose budget is spent does not start the search, so it does not
   pay for the embedding.
-- The call line of `GET /api/runs/{id}/tools` carries `usage`: the unit `tokens`, the input
-  token count of the query as the embedding provider reported it, and no `cost`. An
-  embedding has no price in Tracon yet, so the amount never reaches a budget, a quota or the
-  webhook total. The run's `nonTokenCost` lists the call under `unsummedItemCount`. A provider
-  that reports no token count leaves the line out.
+- The query's embedding tokens count in the run that made the call, as tokens another model
+  spent: they are added to the run's `usage`, to its token budget and to the tenant's quota, and
+  they are priced at the embedding model, not the agent's (`cost.includesOtherModels` is `true`).
+  Name the model in `EmbeddingModel` (`Tracon:Knowledge:EmbeddingModel`) as your price table
+  names it (`Tracon:Pricing:<provider>:<model>:Input`). Without it, the model the generator
+  reports is used; when no name is known, the tokens are still counted but carry no price, and a
+  startup warning names the missing setting. An embedding model no price covers is listed in the
+  startup warning and in the `pricing` section of `GET /api/diagnostics`. The call line of
+  `GET /api/runs/{id}/tools` carries no `usage`. A provider that reports no token count adds
+  nothing.
+- Uploads and the diagnostic search endpoint are HTTP requests, not runs: their embedding
+  tokens reach no run, budget or quota.
 
 The console does not currently provide a knowledge-management screen or vector-memory
 fields in the agent editor. Use the knowledge HTTP API for ingestion and calibration,
@@ -253,6 +260,7 @@ of embedding calls.
 | `ChunkOverlap` | 100 characters |
 | `MaxResults` | 5 |
 | `EmbeddingProvider` | Not set: the generator's reported name is used |
+| `EmbeddingModel` | Not set: the generator's reported default model is used; at most 200 characters |
 | Chunking bounds | `ChunkSize > 0` and `0 <= ChunkOverlap < ChunkSize` |
 | Raw text chunking | Character-based, then every chunk is embedded |
 | Collection name | Letters, digits, underscores, and hyphens only |

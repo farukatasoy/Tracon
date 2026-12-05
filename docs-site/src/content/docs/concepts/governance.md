@@ -556,7 +556,9 @@ detail, including what it means for a handler that writes an audit row.
 Rate limits work at second and minute scale, in memory by default; quotas limit runs, tokens and
 cost per tenant or agent over a day or a month, in the database. Neither refuses anything by
 default. What a rule limits, how a crossed threshold is announced, how a call tree is counted and
-where a spent quota stops work are on [Quotas](/concepts/quotas/).
+where a spent quota stops work are on [Quotas](/concepts/quotas/). A run's tokens and cost include
+what its side calls spent on other models — a summarizer, a loop judge and the embedding of a
+`search_knowledge` query — so a knowledge-heavy agent consumes its quota at the rate it really spends.
 
 ### A quota also stops work that has not started
 

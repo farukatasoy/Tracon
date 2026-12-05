@@ -122,7 +122,7 @@ decisions can be overridden or composed with your own rules — see
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
 | Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
 | MCP resources | `AgentDefinition.McpResourceUris` | A bounded snapshot of selected server resources enters agent context |
-| Knowledge search | PostgreSQL, `IEmbeddingGenerator`, and memory settings | Chunking, embedding, HNSW cosine search, tenant isolation, and result limits |
+| Knowledge search | PostgreSQL, `IEmbeddingGenerator`, and memory settings | Chunking, embedding, HNSW cosine search, tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota |
 
 Only application code defines executable tool logic. The console can edit which
 registered tools an agent may use, but it cannot create a new executable function.
@@ -2469,7 +2469,9 @@ detail, including what it means for a handler that writes an audit row.
 Rate limits work at second and minute scale, in memory by default; quotas limit runs, tokens and
 cost per tenant or agent over a day or a month, in the database. Neither refuses anything by
 default. What a rule limits, how a crossed threshold is announced, how a call tree is counted and
-where a spent quota stops work are on [Quotas](/concepts/quotas/).
+where a spent quota stops work are on [Quotas](/concepts/quotas/). A run's tokens and cost include
+what its side calls spent on other models — a summarizer, a loop judge and the embedding of a
+`search_knowledge` query — so a knowledge-heavy agent consumes its quota at the rate it really spends.
 
 ### A quota also stops work that has not started
 
@@ -3436,6 +3438,12 @@ prompt-cache read or write, computed once when the run ends. A later change to y
 pricing catalog or configuration never rewrites a run's already-known cost —
 `POST /api/stats/recalculate-costs` only fills in runs whose price was unknown
 at the time, it never re-prices a run that already has one.
+`cost.includesOtherModels` is `true` when the run's usage includes tokens another model
+spent (a context summarizer, a loop judge or a `search_knowledge` embedding), each share
+priced at the model that spent it; such a run has no single unit price, and the
+recalculation never re-prices it. `false` means only the run's own model spent; `null` means
+it is not known: a run recorded before the marker existed, or a cost priced for one model
+alone (a run judge's call, for example).
 
 Prompt-cache tokens are counted **inside** `usage.inputTokens`, never beside it:
 `cachedInputTokens` were served from the cache, and `cacheWriteInputTokens` and
@@ -8328,6 +8336,12 @@ tokens, the charge and the unit prices of prompt-cache writes. Rows written befo
 back with nulls. A database that turned on `EnableReadViews` also gets a second definition
 of `runs_v1`: its `total_cost` adds the write charge and the five columns are published
 at the end of the view ([Read contract views](/reference/read-views/)).
+
+The `run_cost_other_models` migration is of that shape too: `0074` on PostgreSQL, `0067` on
+SQL Server and `0062` on SQLite. It appends one nullable column to `runs`,
+`cost_includes_other_models`, which says whether another model spent part of the run's usage
+([Runs](/concepts/runs/#what-a-run-carries)). Rows written before it read back with `null`. With
+`EnableReadViews` on, `runs_v1` is defined again with the column at its end.
 
 Set `AutoApplyMigrations = false` when schema changes are their own deployment step.
 Tracon then reads the migration ledger at startup, writes nothing, and logs a warning
@@ -15839,11 +15853,18 @@ embedded:
 - Your `IToolArgumentsValidator`, the tool timeout (`Tracon:Tools:DefaultTimeout`) and the
   output limit apply. A run whose budget is spent does not start the search, so it does not
   pay for the embedding.
-- The call line of `GET /api/runs/{id}/tools` carries `usage`: the unit `tokens`, the input
-  token count of the query as the embedding provider reported it, and no `cost`. An
-  embedding has no price in Tracon yet, so the amount never reaches a budget, a quota or the
-  webhook total. The run's `nonTokenCost` lists the call under `unsummedItemCount`. A provider
-  that reports no token count leaves the line out.
+- The query's embedding tokens count in the run that made the call, as tokens another model
+  spent: they are added to the run's `usage`, to its token budget and to the tenant's quota, and
+  they are priced at the embedding model, not the agent's (`cost.includesOtherModels` is `true`).
+  Name the model in `EmbeddingModel` (`Tracon:Knowledge:EmbeddingModel`) as your price table
+  names it (`Tracon:Pricing:<provider>:<model>:Input`). Without it, the model the generator
+  reports is used; when no name is known, the tokens are still counted but carry no price, and a
+  startup warning names the missing setting. An embedding model no price covers is listed in the
+  startup warning and in the `pricing` section of `GET /api/diagnostics`. The call line of
+  `GET /api/runs/{id}/tools` carries no `usage`. A provider that reports no token count adds
+  nothing.
+- Uploads and the diagnostic search endpoint are HTTP requests, not runs: their embedding
+  tokens reach no run, budget or quota.
 
 The console does not currently provide a knowledge-management screen or vector-memory
 fields in the agent editor. Use the knowledge HTTP API for ingestion and calibration,
@@ -15937,6 +15958,7 @@ of embedding calls.
 | `ChunkOverlap` | 100 characters |
 | `MaxResults` | 5 |
 | `EmbeddingProvider` | Not set: the generator's reported name is used |
+| `EmbeddingModel` | Not set: the generator's reported default model is used; at most 200 characters |
 | Chunking bounds | `ChunkSize > 0` and `0 <= ChunkOverlap < ChunkSize` |
 | Raw text chunking | Character-based, then every chunk is embedded |
 | Collection name | Letters, digits, underscores, and hyphens only |
@@ -18562,6 +18584,13 @@ or `…:OutputCostPerMillionTokens`; a model that carries only the other unit's 
 unpriced for the call. With no `SynthesisModelId` or `TranscriptionModelId`, the built-in speech
 client's own default model is the one named.
 
+The embedding model behind `search_knowledge` is priced like a catalog model, under
+`Tracon:Pricing:{provider}:{model}:Input`, and its tokens count in the run that searched
+([knowledge](/guides/knowledge/)). When a vector store and an embedding generator are both
+registered and no price covers the model, a third `Warning` names it, and `GET /api/diagnostics`
+lists it last under `pricing.unpricedModels`. When the model has no known name, the warning names
+`Tracon:Knowledge:EmbeddingModel` instead.
+
 Both lists read your configuration and nothing else. A model that only a **saved agent
 definition** names belongs to a tenant, and neither the report nor the startup check reads
 tenant data, so such a model is not in either list. It is named in the log instead, once for
@@ -18583,7 +18612,11 @@ computed once, from the unit price in effect when the run ended, and never
 recomputed from a later price change. `POST /api/stats/recalculate-costs` is a
 repair tool for the runs that were unpriced at the time — it fills in a price
 for them once one becomes available, and never touches a run that already has
-a known cost.
+a known cost. It also skips, and counts under `runsSkipped`, a run whose usage includes
+tokens another model spent (`cost.includesOtherModels` is `true`: a summarizer, a judge or an
+embedding on its own model). That run's usage cannot be priced whole at the run's own model.
+A run recorded before the marker existed has `includesOtherModels: null` and is treated as a
+one-model run.
 
 :::caution
 This tag set is **fixed**, and run attribution is deliberately absent from it.
@@ -21263,6 +21296,11 @@ call from starting](#a-spent-budget-stops-a-tool-call-from-starting)). The run e
 which setting raises it. A cost limit falls back to the token limit for a
 model whose price is undefined (`PricingSource.Unknown`) — the cost cannot be
 measured, so it cannot be enforced.
+
+The token and cost limits count every model a run calls, not only the agent's own: a context
+summarizer, the judge of an `aiJudge` loop criterion and the embedding of a `search_knowledge`
+query each add their tokens, at their own model's price. A tree that spends its token limit on a
+search is cut off before its next model call.
 
 The run a budget stops keeps what it spent: its `usage` holds the tokens of the model calls
 before the refusal, and the tenant's quota and the run's cost count the same total. The call
@@ -30163,6 +30201,7 @@ its database.
 | `error_type` | text | The raw error type string; `NULL` for a run that has not failed |
 | `model_provider` | text | The provider that actually answered; `NULL` for a row written before this column existed |
 | `input_price_per_mtok`, `output_price_per_mtok`, `cached_input_price_per_mtok`, `cache_write_price_per_mtok`, `cache_write_long_price_per_mtok` | decimal | The unit price (per million tokens) applied when the run completed — a price snapshot, `NULL` when the price was unknown or when the run's tokens were priced at more than one model. Rates, not amounts: they are never part of `total_cost` |
+| `cost_includes_other_models` | boolean | `true` when another model (a summarizer, a loop judge, an embedding) spent part of the run's usage, each share priced at its own model — the unit prices are then `NULL`; `false` for a one-model run; `NULL` when not known, and on every row written before this column existed |
 
 Everything here is metadata or a value derived from metadata. No conversation
 content, tool argument, tool result, or file content is ever in scope for this or
