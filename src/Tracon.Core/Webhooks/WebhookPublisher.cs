@@ -138,4 +138,38 @@ internal sealed class WebhookPublisher(
             return 0;
         }
     }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> HasSubscribersAsync(
+        string tenantId,
+        string eventType,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventType);
+
+        if (!optionsMonitor.CurrentValue.Enabled)
+        {
+            return false;
+        }
+
+        try
+        {
+            var subscriptions = await store
+                .FindForEventAsync(tenantId, eventType, cancellationToken)
+                .ConfigureAwait(false);
+
+            return subscriptions.Count > 0;
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            // Unknown is answered as "no one hears": the caller then leaves its claim for a writer that can deliver it.
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(exception, "Could not read the webhook subscriptions: {EventType}/{TenantId}.", eventType, tenantId);
+            }
+
+            return false;
+        }
+    }
 }

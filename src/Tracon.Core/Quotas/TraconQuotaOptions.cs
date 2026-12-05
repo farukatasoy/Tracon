@@ -83,6 +83,14 @@ public sealed class TraconQuotaOptions
     /// <c>GET /api/runs/{id}/events</c>. See <see cref="RunEventCustomTypes.QuotaThreshold"/> for the
     /// event's shape and the guarantee that only Tracon can write it.
     /// </para>
+    /// <para>
+    /// Three writers add to a counter with no stream of their own to write the notice into: a tool call
+    /// that ends after its run's timeout, a run that an interruption closed, and a workflow root. When
+    /// no webhook subscriber listens to <c>quota.threshold</c>, such a writer does not claim the
+    /// threshold it crosses: the threshold stays open, and the next run that writes to the same counter
+    /// claims it and writes the notice into its own stream. A threshold is either announced or left
+    /// for the next run; it is never claimed without being heard.
+    /// </para>
     /// </remarks>
     public bool PublishThresholdToRunStream { get; set; }
 

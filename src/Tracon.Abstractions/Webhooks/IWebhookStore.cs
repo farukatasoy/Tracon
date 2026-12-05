@@ -166,4 +166,24 @@ internal interface IWebhookPublisher
         string eventType,
         WebhookEventPayload payload,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Reports whether an event published now would reach at least one subscriber.</summary>
+    /// <param name="tenantId">The tenant identifier.</param>
+    /// <param name="eventType">The event name. See <see cref="WebhookEvents"/>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// <see langword="true"/> when publishing is on and a subscription of the tenant listens to the event;
+    /// <see langword="false"/> otherwise, and when the subscriptions cannot be read.
+    /// </returns>
+    /// <remarks>
+    /// A writer with no stream of its own asks this before it claims a quota threshold: a claim no one hears
+    /// silences the threshold for the rest of its period. The answer is a moment's: a subscription made or removed
+    /// right after it is not seen. The default answers <see langword="true"/>, which keeps the claim as it was for
+    /// a publisher that does not know.
+    /// </remarks>
+    ValueTask<bool> HasSubscribersAsync(
+        string tenantId,
+        string eventType,
+        CancellationToken cancellationToken = default)
+        => new(true);
 }

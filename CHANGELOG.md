@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Quota writes count a cancelled run once, book what a late tool spent before it failed, and never claim a threshold no one hears.** A run whose own token was cancelled after its quota entry was written took the entry back from its tree and then wrote it a second time as it closed cancelled, so the tree's next start was refused at twice the tokens it had spent; the entry is now written once and stays counted. A tool that ran past its timeout, reported an amount through `TraconToolUsage.Report` and then failed or stopped on the cancelled token booked nothing; its amount now reaches the call's record and the quota counter, as a late success's does. A late tool amount, the share of a run an interruption closed and a workflow root's own share have no stream to write a quota notice into: with no webhook subscription to `quota.threshold`, they no longer claim the threshold they cross, and the next run that adds to the same counter announces it in its own stream (`TraconQuotaOptions.PublishThresholdToRunStream`).
+  What to do:
+  - **Nothing.**
+
 - **A refusal the approval pre-check held for a call that never ran no longer answers a later call of the same tool with the same id.** Some models give every call to a tool the same id. When the refused call never reached the tool chain, its held refusal answered the later call too: the later call's request was not listed in `pendingRequestIds` and a decision on it answered `409`, although every check allowed it. A call that every check allows now ends such a refusal for its tool; the refused call itself still never runs. A plain agent's later request is still treated as answered when the history holds an answer under the same request id, which it does when the earlier call's answer was recorded.
   What to do:
   - **Nothing.**

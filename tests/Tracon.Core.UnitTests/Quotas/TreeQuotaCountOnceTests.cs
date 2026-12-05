@@ -85,6 +85,34 @@ public sealed class TreeQuotaCountOnceTests
         tree.Budget.UnrecordedSpend().ShouldBe((RootTokens, RootCost), "the counter did not take the entry, so the tree still owes its amount");
     }
 
+    [Fact]
+    public async Task A_root_entry_whose_caller_stops_after_the_store_took_it_is_not_owed_again()
+    {
+        var tree = await Tree.StartAsync();
+        using var stop = new CancellationTokenSource();
+
+        // The store has the entry; the writer is reading the rules to claim the thresholds it crossed.
+        var claim = tree.Store.HoldNextList();
+        var recording = tree.RecordRootAsync(stop.Token);
+
+        await claim.Entered.WaitAsync(TestContext.Current.CancellationToken);
+
+        // The child's own token stops here, between the write and the claims.
+        await stop.CancelAsync();
+        claim.Release();
+
+        // Nothing comes out: the counter has the entry, so the tree must not take it back. A plain await, so a
+        // cancellation that did come out fails the test (an assertion helper may read a cancelled task as no throw).
+        await recording;
+
+        tree.Budget.UnrecordedSpend().ShouldBe((0L, 0m), "the counter took the entry, so the tree owes nothing");
+
+        // The counter holds 10 of 15 tokens and the tree owes nothing: a start is allowed.
+        var refusal = await TreeQuotaGate.RefusalAsync(tree.Budget, TreeStartKind.AgentStep, CancellationToken.None);
+
+        refusal.ShouldBeNull($"the tree has spent {RootTokens} of {Limit} tokens: {refusal?.Reason}");
+    }
+
     /// <summary>A root that has spent its tokens and names a counter with a token limit.</summary>
     private sealed class Tree
     {
@@ -135,7 +163,7 @@ public sealed class TreeQuotaCountOnceTests
         }
 
         public async Task RecordRootAsync(CancellationToken cancellationToken, decimal? amount = null)
-            => _ = await TreeQuota.RecordAsync(_account, Guid.NewGuid(), runs: 1, RootTokens, amount, _clock.GetUtcNow(), cancellationToken);
+            => _ = await TreeQuota.RecordAsync(_account, Guid.NewGuid(), runs: 1, RootTokens, amount, _clock.GetUtcNow(), hasOpenStream: true, cancellationToken);
     }
 
     /// <summary>One call held: it signals that it has been reached, then waits until the test lets it go on.</summary>
@@ -172,6 +200,9 @@ public sealed class TreeQuotaCountOnceTests
             {
                 await hold.PassAsync();
             }
+
+            // A store that sees a stopped caller does not read.
+            cancellationToken.ThrowIfCancellationRequested();
 
             return await inner.ListAsync(tenantId, cancellationToken);
         }

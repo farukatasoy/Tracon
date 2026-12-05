@@ -339,7 +339,7 @@ public sealed class RunClosureSinkTests
             }
         }
 
-        public ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(QuotaConsumption consumption, CancellationToken cancellationToken = default)
+        public ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(QuotaConsumption consumption, bool hasOpenStream, CancellationToken cancellationToken = default)
         {
             lock (_agents)
             {

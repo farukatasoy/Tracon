@@ -219,6 +219,209 @@ public sealed class TreeQuotaHostTests
         calls.Count.ShouldBe(2);
     }
 
+    /// <summary>
+    /// A child whose own token is cancelled after the counter took its entry, while it claims the thresholds that entry
+    /// crossed, leaves the entry counted once: the tree's next start is asked against 10 of 15 tokens, not 20.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The cancellation used to come out of the quota write, and the tree took the entry back as if the counter did not
+    /// have it. The counter did, so the next start counted the child's tokens twice and refused a start the quota allows.
+    /// </para>
+    /// <para>
+    /// The same cancellation then made the run complete a second time, as cancelled, and that completion wrote the entry
+    /// again: the counter itself held 20. A stop that lands after the entry is written now ends neither in a withdrawn
+    /// ledger nor in a second entry.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public async Task A_child_cancelled_while_it_claims_its_thresholds_does_not_make_the_tree_refuse_an_allowed_start()
+    {
+        var calls = new Calls();
+        var quota = new CancelDuringClaimQuotaStore();
+        var outcome = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var host = await StartAsync(
+            builder => builder
+                .AddModelProvider(PricedProvider())
+                .AddAgent(Writer("first-writer"))
+                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-cancelled", AsksWriterAndIsCancelledDuringItsClaim(quota, outcome))
+                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-second", AsksWriter(calls)),
+            services => services.AddSingleton<IQuotaStore>(quota));
+
+        // One turn of the priced model spends 4 + 6 = 10 tokens.
+        await SaveTokenRuleAsync(host, DefaultTenant(host), maxTokens: 15);
+        await SaveAsync(host, Workflow, Function("ask-cancelled"), Function("ask-second"));
+
+        var run = await RecordAsync(host, await RunAsync(host));
+
+        quota.Cancelled.ShouldBeTrue("the child's token was cancelled during its threshold claims");
+
+        run.Status.ShouldBe(RunStatus.Completed, run.Error?.Message);
+        calls.Count.ShouldBe(1, "the second child started: 10 of 15 tokens were spent");
+        (await outcome.Task).ShouldBe("cancelled", "the first child's own token stopped it");
+
+        (await DailyCounterAsync(host, Workflow)).Tokens.ShouldBe(10, "the cancelled child's 10 tokens, written once");
+
+        // The cancelled child completed a second time, as cancelled, and did not write its entry again.
+        quota.Entries.Count(static entry => entry.Tokens == 10).ShouldBe(1, "one entry for the cancelled child");
+    }
+
+    /// <summary>
+    /// A child whose own token is cancelled right after it claimed a threshold still writes the notice into its own
+    /// stream: the threshold is claimed for the period, and the completion that follows the stop does not write again.
+    /// </summary>
+    [Fact]
+    public async Task A_child_cancelled_after_it_claimed_a_threshold_still_writes_the_notice_into_its_stream()
+    {
+        var quota = new CancelDuringClaimQuotaStore { CancelAfterClaim = true };
+        var outcome = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var host = await StartAsync(
+            builder => builder
+                .AddModelProvider(PricedProvider())
+                .AddAgent(Writer("first-writer"))
+                .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-cancelled", AsksWriterAndIsCancelledDuringItsClaim(quota, outcome)),
+            services =>
+            {
+                services.AddSingleton<IQuotaStore>(quota);
+                services.Configure<TraconQuotaOptions>(static options => options.PublishThresholdToRunStream = true);
+            });
+
+        // The child's 10 tokens reach the limit: the 100% threshold is claimed by the child.
+        await SaveTokenRuleAsync(host, DefaultTenant(host), maxTokens: 10);
+        await SaveAsync(host, Workflow, Function("ask-cancelled"));
+
+        var run = await RecordAsync(host, await RunAsync(host));
+
+        quota.Cancelled.ShouldBeTrue("the child's token was cancelled after its claim");
+        (await outcome.Task).ShouldBe("cancelled");
+
+        var child = (await host.Services.GetRequiredService<IRunStore>().QueryRunsAsync(new RunQuery { ParentRunId = run.Id }, TestContext.Current.CancellationToken))
+            .ShouldHaveSingleItem();
+
+        using var events = await host.Client.GetAsync(
+            new Uri($"/tracon/api/runs/{child.Id}/events", UriKind.Relative),
+            HttpCompletionOption.ResponseHeadersRead);
+        var frames = await SseReader.ReadAllAsync(await events.Content.ReadAsStreamAsync());
+
+        frames.Count(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal)
+                && frame.Data.Contains(RunEventCustomTypes.QuotaThreshold, StringComparison.Ordinal))
+            .ShouldBe(1, "the threshold the child claimed is announced in its stream once");
+    }
+
+    /// <summary>
+    /// A node whose code runs the writer with a token of its own, which the quota store cancels once the child's entry is
+    /// written and the child reads the rules to claim its thresholds.
+    /// </summary>
+    private static Func<IServiceProvider, Func<List<ChatMessage>, Microsoft.Agents.AI.Workflows.IWorkflowContext, CancellationToken, ValueTask<List<ChatMessage>>>> AsksWriterAndIsCancelledDuringItsClaim(
+        CancelDuringClaimQuotaStore quota,
+        TaskCompletionSource<string> outcome)
+        => provider => async (messages, _, token) =>
+        {
+            var agent = (await provider.GetRequiredService<IAgentCatalog>().ResolveAsync("first-writer", cancellationToken: token))
+                .ShouldNotBeNull();
+
+            using var childStop = CancellationTokenSource.CreateLinkedTokenSource(token);
+            quota.CancelDuringNextChildClaim(childStop);
+
+            try
+            {
+                await agent.RunAsync("Write.", options: new TraconRunOptions { ParentRunId = TraconRunContext.CurrentRunId }, cancellationToken: childStop.Token);
+                outcome.TrySetResult("completed");
+            }
+            catch (OperationCanceledException) when (childStop.IsCancellationRequested && !token.IsCancellationRequested)
+            {
+                // The child's own stop; the workflow goes on.
+                outcome.TrySetResult("cancelled");
+            }
+
+            return messages;
+        };
+
+    /// <summary>
+    /// The in-memory quota store, which cancels a child's token once: when the rules are read right after the child's entry
+    /// (no run, some tokens) was written. That read is the first step of the child's threshold claims.
+    /// </summary>
+    private sealed class CancelDuringClaimQuotaStore : IQuotaStore
+    {
+        private readonly InMemoryQuotaStore _inner = new();
+        private CancellationTokenSource? _armed;
+        private int _childWritten;
+        private int _cancelled;
+
+        public bool Cancelled => Volatile.Read(ref _cancelled) == 1;
+
+        /// <summary>Gets whether the child is stopped right after its first threshold claim instead of at the rule read.</summary>
+        public bool CancelAfterClaim { get; init; }
+
+        /// <summary>The entries written so far, in order.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<QuotaConsumption> Entries { get; } = new();
+
+        public void CancelDuringNextChildClaim(CancellationTokenSource source) => Volatile.Write(ref _armed, source);
+
+        public ValueTask AddUsageAsync(
+            QuotaConsumption consumption,
+            IReadOnlyDictionary<QuotaPeriod, DateOnly> periodStarts,
+            CancellationToken cancellationToken = default)
+        {
+            Entries.Enqueue(consumption);
+            var written = _inner.AddUsageAsync(consumption, periodStarts, cancellationToken);
+
+            if (consumption is { Runs: 0, Tokens: > 0 } && Volatile.Read(ref _armed) is not null)
+            {
+                Volatile.Write(ref _childWritten, 1);
+            }
+
+            return written;
+        }
+
+        public async ValueTask<IReadOnlyList<QuotaDefinition>> ListAsync(string tenantId, CancellationToken cancellationToken = default)
+        {
+            if (!CancelAfterClaim && Interlocked.Exchange(ref _childWritten, 0) == 1 && Interlocked.Exchange(ref _armed, null) is { } source)
+            {
+                await source.CancelAsync();
+                Volatile.Write(ref _cancelled, 1);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            return await _inner.ListAsync(tenantId, cancellationToken);
+        }
+
+        public ValueTask<QuotaDefinition?> GetAsync(string tenantId, Guid id, CancellationToken cancellationToken = default)
+            => _inner.GetAsync(tenantId, id, cancellationToken);
+
+        public ValueTask<QuotaDefinition> SaveAsync(QuotaDefinition definition, CancellationToken cancellationToken = default)
+            => _inner.SaveAsync(definition, cancellationToken);
+
+        public ValueTask<bool> DeleteAsync(string tenantId, Guid id, CancellationToken cancellationToken = default)
+            => _inner.DeleteAsync(tenantId, id, cancellationToken);
+
+        public ValueTask<IReadOnlyList<QuotaUsageRecord>> GetUsageAsync(QuotaUsageQuery query, CancellationToken cancellationToken = default)
+            => _inner.GetUsageAsync(query, cancellationToken);
+
+        public async ValueTask<bool> TryClaimThresholdNotificationAsync(
+            string tenantId,
+            string agentName,
+            QuotaPeriod period,
+            DateOnly periodStart,
+            QuotaMetric metric,
+            int thresholdPercent,
+            CancellationToken cancellationToken = default)
+        {
+            var claimed = await _inner.TryClaimThresholdNotificationAsync(tenantId, agentName, period, periodStart, metric, thresholdPercent, cancellationToken);
+
+            // The claim is made; the child is stopped before it can write the notice.
+            if (CancelAfterClaim && claimed && Interlocked.Exchange(ref _childWritten, 0) == 1 && Interlocked.Exchange(ref _armed, null) is { } source)
+            {
+                await source.CancelAsync();
+                Volatile.Write(ref _cancelled, 1);
+            }
+
+            return claimed;
+        }
+    }
+
     private static async Task SaveTokenRuleAsync(TraconTestHost host, string tenant, long maxTokens)
         => await host.Services.GetRequiredService<IQuotaStore>().SaveAsync(new QuotaDefinition
         {

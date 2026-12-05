@@ -21,10 +21,25 @@ internal interface IQuotaRecorder
 
     /// <summary>Adds the consumption to the counters and claims the thresholds it newly crosses.</summary>
     /// <param name="consumption">The consumption to add.</param>
+    /// <param name="hasOpenStream">
+    /// Whether the caller has a run stream that is still open to write a threshold notice into. A writer without one (a
+    /// tool call that ends after its run, a root an interruption closed, a workflow root) claims a threshold only when a
+    /// webhook subscriber will hear it; otherwise the threshold stays unclaimed for the next writer that can announce it.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The thresholds this consumption newly crossed; empty when quotas are off or the write failed.</returns>
+    /// <returns>
+    /// The thresholds this consumption newly crossed; empty when quotas are off, the write failed or the caller has no stream
+    /// and no subscriber listens.
+    /// </returns>
+    /// <remarks>
+    /// <see cref="OperationCanceledException"/> comes out only while the entry has not been written: the caller's
+    /// cancellation after the store took the entry ends the threshold claims and returns the ones already claimed. A caller
+    /// can therefore read the exception as "the counter does not have the entry", which is what a tree's ledger needs to
+    /// know (<c>TreeQuota.RecordAsync</c>).
+    /// </remarks>
     ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(
         QuotaConsumption consumption,
+        bool hasOpenStream,
         CancellationToken cancellationToken = default);
 
     /// <summary>

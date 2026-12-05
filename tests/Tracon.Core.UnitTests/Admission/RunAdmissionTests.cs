@@ -482,7 +482,7 @@ public sealed class RunAdmissionTests
                     AgentName = Agent,
                     Runs = 1,
                     OccurredAt = _clock.GetUtcNow(),
-                });
+                }, hasOpenStream: true);
     }
 
     private sealed class SwitchableTenant(string tenantId) : ITenantContext

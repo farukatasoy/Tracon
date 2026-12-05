@@ -242,7 +242,8 @@ internal sealed class RunCompletionNotifier
     {
         // A budget no root of ours opened names no counter, and neither does a host
         // with no quota registered (the account carries no recorder then).
-        if (scope.Budget?.Account is not { Quota: not null } account)
+        // A completion cancelled after the entry was written completes again as cancelled: the entry is written once.
+        if (scope.Budget?.Account is not { Quota: not null } account || scope.QuotaWritten)
         {
             return;
         }
@@ -261,14 +262,22 @@ internal sealed class RunCompletionNotifier
             tokens: own.Usage?.TotalTokens ?? 0,
             amount,
             _services.TimeProvider.GetUtcNow(),
+            hasOpenStream: true,
             cancellationToken).ConfigureAwait(false);
+
+        // Returned, so the counter has the entry (or a store failure lost it, which a retry would not fix). Only a
+        // cancellation before the store write comes out of RecordAsync, and that leaves the entry for the next completion.
+        scope.MarkQuotaWritten();
 
         // Empty unless TraconQuotaOptions.PublishThresholdToRunStream is
         // on — QuotaEnforcer itself decides that, this loop does
         // not re-check the option.
+        // Written on CancellationToken.None, as the closing event is: each crossing is already claimed for the
+        // period, and the cancelled completion that follows a stop does not write the entry or its notices again,
+        // so a notice the caller's stop dropped here would be a threshold claimed and announced nowhere.
         foreach (var crossing in crossings)
         {
-            await WriteQuotaThresholdNoticeAsync(scope, account, crossing, cancellationToken).ConfigureAwait(false);
+            await WriteQuotaThresholdNoticeAsync(scope, account, crossing, CancellationToken.None).ConfigureAwait(false);
         }
     }
 

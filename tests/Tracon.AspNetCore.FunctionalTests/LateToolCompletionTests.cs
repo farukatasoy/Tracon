@@ -593,6 +593,308 @@ public sealed class LateToolCompletionTests
         (await DailyCounterAsync(host, "late-agent")).Cost.ShouldBe(0m);
     }
 
+    [Fact]
+    public async Task A_tool_that_reports_and_then_faults_after_its_timeout_books_its_amount()
+    {
+        // A tool that spent and then failed has still spent: the provider billed the call before it
+        // rejected the rest. The model was told the call failed and it did, so only the measurement lands.
+        var faulted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = NewRelease();
+        var quota = new EntryRecordingQuotaStore();
+
+        var clock = NewClock();
+
+        await using var host = await StartHostAsync(
+            clock,
+            SlowTool(async _ =>
+            {
+                await release.Task;
+
+                TraconToolUsage.Report(new ToolCallUsage { Unit = ToolUsageUnits.Images, Quantity = 1m, Cost = 0.04m, Currency = "USD" });
+                faulted.TrySetResult(true);
+
+                throw new InvalidOperationException("the provider rejected the second half");
+            }),
+            quota);
+
+        var runId = await StartAsync(host, "s-late-fault-spent");
+
+        await CompleteAsync(host, clock, runId);
+        release.SetResult();
+        await faulted.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        var settled = await WaitForLateSettlementAsync(host, runId);
+
+        settled.TimedOut.ShouldBeTrue();
+        settled.Result.ShouldBeNull();
+        settled.Usage.ShouldNotBeNull().Cost.ShouldBe(0.04m);
+
+        (await WaitForHttpCostAsync(host, 0.04m)).ShouldBe(0.04m);
+        quota.Entries[^1].Cost.ShouldBe(0.04m);
+        quota.Entries[^1].Runs.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_tool_that_reports_and_then_honours_the_cancellation_books_its_amount()
+    {
+        // The cooperative body that stops on the timeout's cancellation, but only after it spent.
+        var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = NewRelease();
+        var quota = new EntryRecordingQuotaStore();
+
+        var clock = NewClock();
+
+        await using var host = await StartHostAsync(
+            clock,
+            SlowTool(async cancellationToken =>
+            {
+                await release.Task;
+
+                TraconToolUsage.Report(new ToolCallUsage { Unit = ToolUsageUnits.Images, Quantity = 1m, Cost = 0.04m, Currency = "USD" });
+                stopped.TrySetResult(cancellationToken.IsCancellationRequested);
+
+                // The timeout asked to stop long ago; the body honours it now.
+                cancellationToken.ThrowIfCancellationRequested();
+
+                return "report R-1 produced";
+            }),
+            quota);
+
+        var runId = await StartAsync(host, "s-late-cancel-spent");
+
+        await CompleteAsync(host, clock, runId);
+        release.SetResult();
+        (await stopped.Task.WaitAsync(TimeSpan.FromSeconds(20))).ShouldBeTrue("the timeout's cancellation was requested before the body read it");
+
+        var settled = await WaitForLateSettlementAsync(host, runId);
+
+        settled.TimedOut.ShouldBeTrue();
+        settled.Result.ShouldBeNull();
+        settled.Usage.ShouldNotBeNull().Cost.ShouldBe(0.04m);
+
+        (await WaitForHttpCostAsync(host, 0.04m)).ShouldBe(0.04m);
+    }
+
+    [Fact]
+    public async Task A_quota_store_that_cannot_write_a_faulted_calls_amount_leaves_the_call_record_written()
+    {
+        var faulted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = NewRelease();
+        var quota = new EntryRecordingQuotaStore { FailWhen = static entry => entry.Runs == 0 };
+
+        var clock = NewClock();
+
+        await using var host = await StartHostAsync(
+            clock,
+            SlowTool(async _ =>
+            {
+                await release.Task;
+
+                TraconToolUsage.Report(new ToolCallUsage { Unit = ToolUsageUnits.Images, Quantity = 1m, Cost = 0.04m, Currency = "USD" });
+                faulted.TrySetResult(true);
+
+                throw new InvalidOperationException("the provider rejected the second half");
+            }),
+            quota);
+
+        var runId = await StartAsync(host, "s-late-fault-store");
+
+        await CompleteAsync(host, clock, runId);
+        release.SetResult();
+        await faulted.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        var settled = await WaitForLateSettlementAsync(host, runId);
+
+        settled.Usage.ShouldNotBeNull().Cost.ShouldBe(0.04m);
+
+        await WaitUntil.TrueAsync(
+            () => host.Logs.AllText.Contains("Could not write quota consumption", StringComparison.Ordinal),
+            "the failed quota write to be logged");
+
+        (await DailyCounterAsync(host, "late-agent")).Cost.ShouldBe(0m);
+    }
+
+    [Fact]
+    public async Task A_late_amount_that_crosses_a_threshold_no_one_hears_is_announced_by_the_next_run()
+    {
+        // No webhook subscriber and the run's stream is closed: a claim here would silence the
+        // threshold for the rest of the day. It is left open, and the next run claims it.
+        var finished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = NewRelease();
+        var quota = new EntryRecordingQuotaStore();
+
+        var clock = NewClock();
+
+        await using var host = await StartThresholdHostAsync(clock, release, finished, quota, publisher: null);
+        await SaveTenantCostRuleAsync(host, clock);
+
+        var runId = await StartAsync(host, "s-late-threshold");
+
+        await CompleteAsync(host, clock, runId);
+        release.SetResult();
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        // The late amount is in the counter: 0.04 of 0.05, past the 80% threshold.
+        await WaitForHttpCostAsync(host, 0.04m);
+
+        var notices = await QuotaNoticesOfNextRunAsync(host);
+
+        notices.ShouldHaveSingleItem("the threshold the late amount crossed is announced once, by the next run");
+    }
+
+    [Fact]
+    public async Task A_late_amount_that_crosses_a_threshold_a_subscriber_hears_is_claimed_and_published_once()
+    {
+        var finished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = NewRelease();
+        var quota = new EntryRecordingQuotaStore();
+        var publisher = new ThresholdRecordingPublisher();
+
+        var clock = NewClock();
+
+        await using var host = await StartThresholdHostAsync(clock, release, finished, quota, publisher);
+        await SaveTenantCostRuleAsync(host, clock);
+
+        var runId = await StartAsync(host, "s-late-threshold-webhook");
+
+        await CompleteAsync(host, clock, runId);
+        release.SetResult();
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        var published = await WaitUntil.ValueAsync(
+            () => Task.FromResult(publisher.Thresholds),
+            static thresholds => thresholds.Count > 0,
+            "the late amount's threshold webhook");
+
+        published.ShouldHaveSingleItem().RunId.ShouldBe(runId.ToString());
+
+        // The webhook announced it; the next run's stream does not repeat it.
+        (await QuotaNoticesOfNextRunAsync(host)).ShouldBeEmpty();
+        publisher.Thresholds.Count.ShouldBe(1);
+    }
+
+    /// <summary>The cost limit the threshold cases cross: 0.04 of it is 80%.</summary>
+    private const decimal CostLimit = 0.05m;
+
+    private static Task<TraconTestHost> StartThresholdHostAsync(
+        ManualClock clock,
+        TaskCompletionSource release,
+        TaskCompletionSource<bool> finished,
+        EntryRecordingQuotaStore quota,
+        IWebhookPublisher? publisher)
+        => TraconTestHost.StartAsync(
+            builder =>
+            {
+                Builder(SlowTool(async _ =>
+                {
+                    await release.Task;
+
+                    TraconToolUsage.Report(new ToolCallUsage { Unit = ToolUsageUnits.Images, Quantity = 1m, Cost = 0.04m, Currency = "USD" });
+                    finished.TrySetResult(true);
+
+                    return "report R-1 produced";
+                }))(builder);
+
+                // The next run: another agent of the same tenant, so it writes to the same tenant-wide counter.
+                builder
+                    .AddModelProvider(new FakeModelProvider("plain-model").RespondsWith("ok"))
+                    .AddAgent(new AgentDefinition
+                    {
+                        Name = "plain-agent",
+                        Instructions = "Answer.",
+                        Model = new ModelBinding { Provider = "plain-model", Model = "plain-1" },
+                    });
+            },
+            configureServices: services =>
+            {
+                services.AddSingleton<TimeProvider>(clock);
+                ConfigureQuotaHost(services, quota);
+                services.Configure<TraconQuotaOptions>(static options => options.PublishThresholdToRunStream = true);
+
+                if (publisher is not null)
+                {
+                    services.AddSingleton(publisher);
+                }
+            });
+
+    private static async Task SaveTenantCostRuleAsync(TraconTestHost host, ManualClock clock)
+        => await host.Services.GetRequiredService<IQuotaStore>().SaveAsync(new QuotaDefinition
+        {
+            Id = Guid.NewGuid(),
+            TenantId = host.Services.GetRequiredService<IOptions<TraconOptions>>().Value.DefaultTenantId,
+            AgentName = null,
+            Period = QuotaPeriod.Daily,
+            MaxCost = CostLimit,
+            Enabled = true,
+            CreatedAt = clock.GetUtcNow(),
+            UpdatedAt = clock.GetUtcNow(),
+        });
+
+    /// <summary>Runs <c>plain-agent</c> on the streaming endpoint and returns the quota notices its stream carried.</summary>
+    private static async Task<List<SseFrame>> QuotaNoticesOfNextRunAsync(TraconTestHost host)
+    {
+        using var response = await host.Client.PostAsJsonAsync(
+            new Uri("/tracon/api/agents/plain-agent/run", UriKind.Relative),
+            new AgentRunRequest { Message = "next" });
+
+        var frames = await SseReader.ReadAllAsync(await response.Content.ReadAsStreamAsync());
+
+        frames[^1].Event.ShouldBe("done");
+
+        return [.. frames.Where(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal)
+            && frame.Data.Contains(RunEventCustomTypes.QuotaThreshold, StringComparison.Ordinal))];
+    }
+
+    /// <summary>
+    /// Reads the agent's daily cost through <c>GET /api/quotas/usage</c>, the answer a consumer sees, until it reaches
+    /// <paramref name="expected"/>.
+    /// </summary>
+    private static async Task<decimal> WaitForHttpCostAsync(TraconTestHost host, decimal expected)
+        => await WaitUntil.ValueAsync(
+            async () =>
+            {
+                using var response = await host.Client.GetAsync(new Uri("/tracon/api/quotas/usage?agentName=late-agent&period=Daily", UriKind.Relative));
+                var body = await TraconTestHost.ReadJsonAsync(response);
+
+                return body.GetProperty("usage").EnumerateArray()
+                    .Select(static record => record.GetProperty("cost").GetDecimal())
+                    .DefaultIfEmpty(0m)
+                    .Sum();
+            },
+            cost => cost == expected,
+            $"the agent's daily cost on GET /api/quotas/usage to reach {expected}",
+            TimeSpan.FromSeconds(10));
+
+    /// <summary>A webhook publisher that keeps the quota thresholds it is given; a subscriber always listens.</summary>
+    private sealed class ThresholdRecordingPublisher : IWebhookPublisher
+    {
+        private readonly List<WebhookQuotaSummary> _thresholds = [];
+
+        public IReadOnlyList<WebhookQuotaSummary> Thresholds
+        {
+            get
+            {
+                lock (_thresholds)
+                {
+                    return [.. _thresholds];
+                }
+            }
+        }
+
+        public ValueTask<int> PublishAsync(string tenantId, string eventType, WebhookEventPayload payload, CancellationToken cancellationToken = default)
+        {
+            if (string.Equals(eventType, WebhookEvents.QuotaThreshold, StringComparison.Ordinal) && payload.Quota is { } quota)
+            {
+                lock (_thresholds)
+                {
+                    _thresholds.Add(quota);
+                }
+            }
+
+            return new ValueTask<int>(1);
+        }
+    }
+
     private static void ConfigureQuotaHost(IServiceCollection services, EntryRecordingQuotaStore quota)
     {
         services.Configure<TraconOptions>(static options => options.Pricing.Currency = "USD");

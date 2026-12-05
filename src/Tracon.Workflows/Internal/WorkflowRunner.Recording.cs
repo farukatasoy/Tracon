@@ -264,6 +264,8 @@ internal sealed partial class WorkflowRunner
         // the workflow one run). The quota.threshold webhook names the run that crossed
         // the threshold and its user, as it does for an agent run. The token cost is the steps';
         // RunSpend adds nothing across currencies, so the root's amount is the one it reported.
+        // The root writes no threshold notice into its own stream, so it claims a threshold only when a
+        // webhook subscriber will hear it; otherwise the next run of the same counter announces it.
         _ = await TreeQuota.RecordAsync(
             account,
             execution.RunId,
@@ -271,6 +273,7 @@ internal sealed partial class WorkflowRunner
             tokens: 0,
             amount: RunSpend.Total((RunCost?)null, nonTokenCost),
             _services.TimeProvider.GetUtcNow(),
+            hasOpenStream: false,
             cancellationToken).ConfigureAwait(false);
     }
 }

@@ -441,7 +441,7 @@ public sealed class TriggerEndpointTests
             AgentName = "support",
             Runs = 1,
             OccurredAt = DateTimeOffset.UtcNow,
-        });
+        }, hasOpenStream: true);
 
         using var response = await SendSignedAsync(host, "default", "slack", Body);
 

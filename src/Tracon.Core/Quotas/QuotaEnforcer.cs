@@ -229,6 +229,10 @@ internal sealed class QuotaEnforcer : IQuotaRecorder
     /// Adds a completed run's consumption to the counters and, if needed, publishes a threshold event.
     /// </summary>
     /// <param name="consumption">The consumption.</param>
+    /// <param name="hasOpenStream">
+    /// Whether the caller can still write a notice into a run stream. Without one, a threshold is claimed only when a
+    /// webhook subscriber will hear it (see <see cref="IQuotaRecorder.RecordAsync"/>).
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// The thresholds this call newly crossed, in publication order. Always
@@ -240,18 +244,30 @@ internal sealed class QuotaEnforcer : IQuotaRecorder
     /// A failure <em>below</em> this call never surfaces: quota accounting is an
     /// observability function and must not retroactively break a completed run.
     /// A store error, and a cancellation that is not the caller's own, return
-    /// an empty list — the same as "nothing crossed".
+    /// an empty list — the same as "nothing crossed" — or, once the entry is
+    /// written, the thresholds claimed before the failure.
     /// <para>
     /// Two things do come out: <see cref="ArgumentNullException"/> when
     /// <paramref name="consumption"/> is <see langword="null"/>, which is a
     /// caller bug rather than a runtime failure, and
     /// <see cref="OperationCanceledException"/> when
-    /// <paramref name="cancellationToken"/> is cancelled, which is the caller
-    /// asking to stop.
+    /// <paramref name="cancellationToken"/> is cancelled BEFORE the store has
+    /// written the entry, which is the caller asking to stop. Once the entry is
+    /// written the caller's cancellation ends the threshold claims and the
+    /// thresholds already claimed are returned: the exception means "the counter
+    /// does not have this entry", and a tree's ledger takes the entry back on it
+    /// (<c>TreeQuota.RecordAsync</c>). A claimed threshold that was not returned
+    /// would be claimed and announced nowhere.
+    /// </para>
+    /// <para>
+    /// A store that commits the entry and then throws the caller's cancellation is
+    /// not told apart from one that did not commit it: the ledger then owes an entry
+    /// the counter holds. The store contract does not say which happened.
     /// </para>
     /// </remarks>
     public async ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(
         QuotaConsumption consumption,
+        bool hasOpenStream,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(consumption);
@@ -263,25 +279,53 @@ internal sealed class QuotaEnforcer : IQuotaRecorder
             return [];
         }
 
+        TimeZoneInfo timeZone;
+
         try
         {
-            var timeZone = options.ResolveTimeZone();
+            timeZone = options.ResolveTimeZone();
             var periodStarts = QuotaPeriodCalculator.GetAllPeriodStarts(consumption.OccurredAt, timeZone);
 
             await _store.AddUsageAsync(consumption, periodStarts, cancellationToken).ConfigureAwait(false);
-
-            return await ClaimThresholdCrossingsAsync(consumption, options, timeZone, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
         {
             // Observability does not break functionality: if the counter
             // cannot be written, the run is still considered complete.
-            if (_logger is not null && _logger.IsEnabled(LogLevel.Warning))
-            {
-                _logger.LogWarning(exception, "Could not write quota consumption: {TenantId}/{AgentName}.", consumption.TenantId, consumption.AgentName);
-            }
+            LogWriteFailure(exception, consumption);
 
             return [];
+        }
+
+        // The entry is in the counter. From here on nothing comes out: the caller's cancellation ends
+        // the claims, and what was claimed before it is returned for the caller's stream.
+        var crossings = new List<QuotaThresholdCrossing>();
+
+        try
+        {
+            await ClaimThresholdCrossingsAsync(consumption, options, timeZone, hasOpenStream, crossings, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The caller stopped after the write: the entry stays counted, so it must not look unwritten.
+        }
+        catch (Exception exception)
+        {
+            if (_logger is not null && _logger.IsEnabled(LogLevel.Warning))
+            {
+                _logger.LogWarning(exception, "Wrote quota consumption but could not claim its thresholds: {TenantId}/{AgentName}.", consumption.TenantId, consumption.AgentName);
+            }
+        }
+
+        return crossings.Count == 0 ? [] : crossings;
+    }
+
+    private void LogWriteFailure(Exception exception, QuotaConsumption consumption)
+    {
+        if (_logger is not null && _logger.IsEnabled(LogLevel.Warning))
+        {
+            _logger.LogWarning(exception, "Could not write quota consumption: {TenantId}/{AgentName}.", consumption.TenantId, consumption.AgentName);
         }
     }
 
@@ -385,24 +429,51 @@ internal sealed class QuotaEnforcer : IQuotaRecorder
     /// is on — reports it back for the caller to write into the run's own
     /// event stream.
     /// </summary>
-    private async ValueTask<IReadOnlyList<QuotaThresholdCrossing>> ClaimThresholdCrossingsAsync(
+    /// <param name="consumption">The consumption that was written.</param>
+    /// <param name="options">The options read for this call.</param>
+    /// <param name="timeZone">The time zone the periods are computed in.</param>
+    /// <param name="hasOpenStream">Whether the caller can write a notice into a run stream.</param>
+    /// <param name="crossings">
+    /// Receives each threshold as soon as it is claimed, before its webhook is published, so a caller that is
+    /// cancelled or fails part way still gets every threshold it claimed.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when every threshold is claimed or the claims end.</returns>
+    /// <remarks>
+    /// Invariant: a threshold is either announced or left unclaimed. A caller with no open stream claims only when a
+    /// webhook subscriber will hear it; otherwise nothing is read, claimed or remembered, and the next writer of the
+    /// same counter that can announce the threshold claims it.
+    /// </remarks>
+    private async ValueTask ClaimThresholdCrossingsAsync(
         QuotaConsumption consumption,
         TraconQuotaOptions options,
         TimeZoneInfo timeZone,
+        bool hasOpenStream,
+        List<QuotaThresholdCrossing> crossings,
         CancellationToken cancellationToken)
     {
         SweepClosedPeriods(consumption.OccurredAt, timeZone);
 
         if (options.ThresholdPercents.Count == 0)
         {
-            return [];
+            return;
+        }
+
+        // Without a stream, the webhook is the only way the threshold is heard. A claim made without either is a
+        // threshold silenced for the rest of its period, so it is not made: not in the store, not in the fast path.
+        if (!hasOpenStream
+            && (_webhookPublisher is null
+                || !await _webhookPublisher.HasSubscribersAsync(consumption.TenantId, WebhookEvents.QuotaThreshold, cancellationToken)
+                    .ConfigureAwait(false)))
+        {
+            return;
         }
 
         var definitions = await _store.ListAsync(consumption.TenantId, cancellationToken).ConfigureAwait(false);
 
         if (definitions.Count == 0)
         {
-            return [];
+            return;
         }
 
         var now = consumption.OccurredAt;
@@ -416,8 +487,6 @@ internal sealed class QuotaEnforcer : IQuotaRecorder
                 },
                 cancellationToken)
             .ConfigureAwait(false);
-
-        List<QuotaThresholdCrossing>? crossings = null;
 
         foreach (var definition in definitions)
         {
@@ -496,15 +565,10 @@ internal sealed class QuotaEnforcer : IQuotaRecorder
 
                     var resetsAt = QuotaPeriodCalculator.GetPeriodEnd(now, definition.Period, timeZone);
 
-                    if (_webhookPublisher is not null)
-                    {
-                        await PublishThresholdAsync(definition, metric, threshold, limit, used, resetsAt, consumption, cancellationToken)
-                            .ConfigureAwait(false);
-                    }
-
+                    // Before the webhook: a caller cancelled while it publishes still gets the notice for its stream.
                     if (options.PublishThresholdToRunStream)
                     {
-                        (crossings ??= []).Add(new QuotaThresholdCrossing
+                        crossings.Add(new QuotaThresholdCrossing
                         {
                             NoticeId = TraconId.NewId().ToString(),
                             Metric = metric,
@@ -517,12 +581,16 @@ internal sealed class QuotaEnforcer : IQuotaRecorder
                         });
                     }
 
+                    if (_webhookPublisher is not null)
+                    {
+                        await PublishThresholdAsync(definition, metric, threshold, limit, used, resetsAt, consumption, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
                     break;
                 }
             }
         }
-
-        return (IReadOnlyList<QuotaThresholdCrossing>?)crossings ?? [];
     }
 
     /// <summary>

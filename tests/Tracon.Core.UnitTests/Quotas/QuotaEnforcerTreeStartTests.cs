@@ -292,7 +292,7 @@ public sealed class QuotaEnforcerTreeStartTests
                 Tokens = tokens,
                 Cost = cost,
                 OccurredAt = _clock.GetUtcNow(),
-            });
+            }, hasOpenStream: true);
     }
 
     private sealed class CountingQuotaStore(IQuotaStore inner) : IQuotaStore

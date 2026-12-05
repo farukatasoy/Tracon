@@ -250,7 +250,7 @@ public sealed class QuotaEnforcerTests
             TenantId = Tenant,
             AgentName = Agent,
             OccurredAt = DateTimeOffset.UtcNow,
-        }).AsTask());
+        }, hasOpenStream: true).AsTask());
     }
 
     /// <summary>
@@ -337,7 +337,7 @@ public sealed class QuotaEnforcerTests
             Tokens = tokens,
             Cost = cost,
             OccurredAt = clock.GetUtcNow(),
-        });
+        }, hasOpenStream: true);
 
     private sealed class RecordingPublisher : IWebhookPublisher
     {

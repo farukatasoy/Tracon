@@ -94,6 +94,46 @@ public sealed class WebhookPublisherTests
     }
 
     [Fact]
+    public async Task Has_subscribers_answers_only_for_a_subscription_to_the_event()
+    {
+        var (publisher, store, _) = Build();
+
+        (await publisher.HasSubscribersAsync(Tenant, WebhookEvents.QuotaThreshold)).ShouldBeFalse();
+
+        await SubscribeAsync(store, events: [WebhookEvents.RunCompleted]);
+
+        (await publisher.HasSubscribersAsync(Tenant, WebhookEvents.QuotaThreshold)).ShouldBeFalse();
+
+        await SubscribeAsync(store, events: [WebhookEvents.QuotaThreshold]);
+
+        (await publisher.HasSubscribersAsync(Tenant, WebhookEvents.QuotaThreshold)).ShouldBeTrue();
+        (await publisher.HasSubscribersAsync("globex", WebhookEvents.QuotaThreshold)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Has_subscribers_is_false_when_the_subscriptions_cannot_be_read()
+    {
+        // Unknown is answered as "no one hears": a quota writer with no stream then leaves the
+        // threshold for a writer that can announce it, instead of claiming it into silence.
+        var publisher = new WebhookPublisher(
+            new UnreadableWebhookStore(new InMemoryWebhookStore()),
+            new InMemoryJobStore(),
+            new StaticMonitor<TraconWebhookOptions>(new TraconWebhookOptions()));
+
+        (await publisher.HasSubscribersAsync(Tenant, WebhookEvents.QuotaThreshold)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Has_subscribers_is_false_while_publishing_is_disabled()
+    {
+        var (publisher, store, _) = Build(options => options.Enabled = false);
+
+        await SubscribeAsync(store, events: [WebhookEvents.QuotaThreshold]);
+
+        (await publisher.HasSubscribersAsync(Tenant, WebhookEvents.QuotaThreshold)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Subscriber_of_a_different_event_receives_no_delivery()
     {
         var (publisher, store, jobs) = Build();
@@ -185,5 +225,44 @@ public sealed class WebhookPublisherTests
         public T Get(string? name) => value;
 
         public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+
+    /// <summary>A webhook store whose subscriptions cannot be read; every other call goes through.</summary>
+    private sealed class UnreadableWebhookStore(IWebhookStore inner) : IWebhookStore
+    {
+        public ValueTask<IReadOnlyList<WebhookSubscription>> FindForEventAsync(string tenantId, string eventType, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("the subscriptions cannot be read");
+
+        public ValueTask<bool> RecordSubscriptionOutcomeAsync(
+            Guid subscriptionId,
+            bool succeeded,
+            int disableThreshold,
+            DateTimeOffset updatedAt,
+            CancellationToken cancellationToken = default)
+            => inner.RecordSubscriptionOutcomeAsync(subscriptionId, succeeded, disableThreshold, updatedAt, cancellationToken);
+
+        public ValueTask<IReadOnlyList<WebhookSubscription>> ListSubscriptionsAsync(string tenantId, CancellationToken cancellationToken = default)
+            => inner.ListSubscriptionsAsync(tenantId, cancellationToken);
+
+        public ValueTask<WebhookSubscription?> GetSubscriptionAsync(string tenantId, string name, CancellationToken cancellationToken = default)
+            => inner.GetSubscriptionAsync(tenantId, name, cancellationToken);
+
+        public ValueTask<WebhookSubscription> SaveSubscriptionAsync(WebhookSubscription subscription, CancellationToken cancellationToken = default)
+            => inner.SaveSubscriptionAsync(subscription, cancellationToken);
+
+        public ValueTask<bool> DeleteSubscriptionAsync(string tenantId, string name, CancellationToken cancellationToken = default)
+            => inner.DeleteSubscriptionAsync(tenantId, name, cancellationToken);
+
+        public ValueTask<WebhookDelivery> CreateDeliveryAsync(WebhookDelivery delivery, CancellationToken cancellationToken = default)
+            => inner.CreateDeliveryAsync(delivery, cancellationToken);
+
+        public ValueTask<WebhookDelivery?> GetDeliveryAsync(Guid deliveryId, CancellationToken cancellationToken = default)
+            => inner.GetDeliveryAsync(deliveryId, cancellationToken);
+
+        public ValueTask RecordDeliveryResultAsync(WebhookDeliveryResult result, CancellationToken cancellationToken = default)
+            => inner.RecordDeliveryResultAsync(result, cancellationToken);
+
+        public ValueTask<IReadOnlyList<WebhookDelivery>> QueryDeliveriesAsync(WebhookDeliveryQuery query, CancellationToken cancellationToken = default)
+            => inner.QueryDeliveriesAsync(query, cancellationToken);
     }
 }

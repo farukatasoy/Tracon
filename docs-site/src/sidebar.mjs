@@ -108,6 +108,7 @@ export const sidebar = [
       { label: 'Observability and cost', slug: 'guides/observability' },
       { label: 'Provider error text', slug: 'guides/provider-error-text' },
       { label: 'Governance', slug: 'concepts/governance' },
+      { label: 'Quotas', slug: 'concepts/quotas' },
       { label: 'Webhooks', slug: 'concepts/webhooks' },
       { label: 'Retention', slug: 'concepts/retention' },
       { label: 'Typed client and CLI', slug: 'guides/cli' },

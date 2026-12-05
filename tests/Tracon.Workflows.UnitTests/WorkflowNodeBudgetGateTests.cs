@@ -320,7 +320,7 @@ public sealed class WorkflowNodeBudgetGateTests
 
         public bool IsEnabled => enabled;
 
-        public ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(QuotaConsumption consumption, CancellationToken cancellationToken = default)
+        public ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(QuotaConsumption consumption, bool hasOpenStream, CancellationToken cancellationToken = default)
             => new([]);
 
         public ValueTask<QuotaDecision> CheckTreeStartAsync(

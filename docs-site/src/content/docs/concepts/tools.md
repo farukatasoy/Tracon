@@ -211,7 +211,9 @@ depends on the body:
 
 A call in that second group is still accounted for. When it finally settles successfully,
 its result, its real duration and anything it reported through `TraconToolUsage.Report`
-are written onto **that same call's record** — `lateCompletedAt` on the
+are written onto **that same call's record**. A body that reported an amount and then
+failed, or reported and then stopped on the cancelled token, has spent it all the same:
+the amount and the duration are written the same way, with no result — `lateCompletedAt` on the
 `ToolInvocationRecord` says when, `timedOut` and `error` stay as they were because they
 record what the *model* was told. This matters for a tool that spends money: image
 generation that needs 35 seconds against a 30 second limit has produced and been billed

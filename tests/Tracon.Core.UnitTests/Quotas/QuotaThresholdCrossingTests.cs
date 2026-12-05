@@ -191,16 +191,129 @@ public sealed class QuotaThresholdCrossingTests
             cancellation.Token.ThrowIfCancellationRequested();
         };
 
-        // The caller's own cancellation comes out of RecordAsync.
-        await Should.ThrowAsync<OperationCanceledException>(() => enforcer.RecordAsync(
-            Consumption(clock, runs: 8),
-            cancellation.Token).AsTask());
+        // The entry is written before the claim, so the caller's cancellation ends the claims
+        // without coming out: an exception would tell a tree's ledger the entry is not counted.
+        var crossings = await enforcer.RecordAsync(Consumption(clock, runs: 8), hasOpenStream: true, cancellation.Token);
 
+        crossings.ShouldBeEmpty();
         publisher.Events.ShouldBeEmpty();
 
         await RecordAsync(enforcer, clock, runs: 1);
 
         publisher.Events.ShouldHaveSingleItem().EventType.ShouldBe(WebhookEvents.QuotaThreshold);
+        (await store.GetUsageAsync(new QuotaUsageQuery { TenantId = Tenant, AgentName = Agent, Period = QuotaPeriod.Daily }))
+            .ShouldHaveSingleItem().Runs.ShouldBe(9, "the cancelled call's entry was written once and kept");
+    }
+
+    [Fact]
+    public async Task A_cancellation_before_the_store_write_still_comes_out()
+    {
+        var store = new InMemoryQuotaStore();
+        var clock = new ManualClock(new DateTimeOffset(2026, 8, 3, 9, 0, 0, TimeSpan.Zero));
+        var enforcer = new QuotaEnforcer(new CancellationAwareQuotaStore(store), Options(new TraconQuotaOptions()), webhookPublisher: null, clock);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => enforcer.RecordAsync(
+            Consumption(clock, runs: 1),
+            hasOpenStream: true,
+            new CancellationToken(canceled: true)).AsTask());
+
+        (await store.GetUsageAsync(new QuotaUsageQuery { TenantId = Tenant })).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_threshold_claimed_before_the_caller_stops_is_returned()
+    {
+        // Claimed and not returned, the threshold would be announced nowhere: the claim
+        // silences it for the rest of the period.
+        var publisher = new RecordingPublisher();
+        var store = new ClaimFaultQuotaStore(new InMemoryQuotaStore());
+        var clock = new ManualClock(new DateTimeOffset(2026, 8, 3, 9, 0, 0, TimeSpan.Zero));
+        var enforcer = new QuotaEnforcer(
+            store,
+            Options(new TraconQuotaOptions { PublishThresholdToRunStream = true }),
+            publisher,
+            clock);
+
+        await SaveQuotaAsync(store, maxRuns: 10, maxTokens: 10);
+
+        using var cancellation = new CancellationTokenSource();
+
+        // The run limit is claimed first; the caller stops before the token limit's claim.
+        store.BeforeNextClaim = _ => store.BeforeNextClaim = _ =>
+        {
+            cancellation.Cancel();
+            cancellation.Token.ThrowIfCancellationRequested();
+        };
+
+        var crossings = await enforcer.RecordAsync(Consumption(clock, runs: 8, tokens: 8), hasOpenStream: true, cancellation.Token);
+
+        crossings.ShouldHaveSingleItem().Metric.ShouldBe(QuotaMetric.Runs);
+        publisher.Events.ShouldHaveSingleItem().Payload.Quota.ShouldNotBeNull().Metric.ShouldBe(QuotaMetric.Runs);
+
+        // The token limit's claim did not resolve, so the next run claims it.
+        var next = await RecordAsync(enforcer, clock, runs: 0, tokens: 1);
+
+        next.ShouldHaveSingleItem().Metric.ShouldBe(QuotaMetric.Tokens);
+    }
+
+    [Fact]
+    public async Task A_writer_without_a_stream_or_a_publisher_claims_nothing_and_the_next_run_announces_it()
+    {
+        var store = new CountingQuotaStore(new InMemoryQuotaStore());
+        var clock = new ManualClock(new DateTimeOffset(2026, 8, 3, 9, 0, 0, TimeSpan.Zero));
+        var enforcer = new QuotaEnforcer(
+            store,
+            Options(new TraconQuotaOptions { PublishThresholdToRunStream = true }),
+            webhookPublisher: null,
+            clock);
+
+        await SaveQuotaAsync(store, maxRuns: 10);
+
+        var late = await enforcer.RecordAsync(Consumption(clock, runs: 8), hasOpenStream: false);
+
+        late.ShouldBeEmpty();
+
+        // Nothing was read to claim: the rules and the usage are left for a writer that can announce.
+        store.ListCalls.ShouldBe(0);
+        store.UsageCalls.ShouldBe(0);
+
+        var next = await RecordAsync(enforcer, clock, runs: 1);
+
+        next.ShouldHaveSingleItem().ThresholdPercent.ShouldBe(80);
+        (await RecordAsync(enforcer, clock, runs: 0, tokens: 1)).ShouldBeEmpty("the threshold is announced once");
+    }
+
+    [Fact]
+    public async Task A_writer_without_a_stream_claims_nothing_when_no_subscriber_listens()
+    {
+        var publisher = new RecordingPublisher { Subscribed = false };
+        var (enforcer, store, clock) = Build(runStreamEnabled: true, publisher: publisher);
+
+        await SaveQuotaAsync(store, maxRuns: 10);
+
+        (await enforcer.RecordAsync(Consumption(clock, runs: 8), hasOpenStream: false)).ShouldBeEmpty();
+        publisher.Events.ShouldBeEmpty();
+
+        var next = await RecordAsync(enforcer, clock, runs: 1);
+
+        next.ShouldHaveSingleItem().ThresholdPercent.ShouldBe(80);
+    }
+
+    [Fact]
+    public async Task A_writer_without_a_stream_claims_and_publishes_when_a_subscriber_listens()
+    {
+        var publisher = new RecordingPublisher();
+        var (enforcer, store, clock) = Build(runStreamEnabled: true, publisher: publisher);
+
+        await SaveQuotaAsync(store, maxRuns: 10);
+
+        await enforcer.RecordAsync(Consumption(clock, runs: 8), hasOpenStream: false);
+
+        publisher.Events.ShouldHaveSingleItem().EventType.ShouldBe(WebhookEvents.QuotaThreshold);
+
+        // The webhook announced it; the next run's stream does not repeat it.
+        (await RecordAsync(enforcer, clock, runs: 1)).ShouldBeEmpty();
+        publisher.Events.Count.ShouldBe(1);
     }
 
     private static (QuotaEnforcer Enforcer, IQuotaStore Store, ManualClock Clock) Build(
@@ -248,7 +361,7 @@ public sealed class QuotaThresholdCrossingTests
         long tokens = 0,
         decimal? cost = null,
         string agentName = Agent)
-        => await enforcer.RecordAsync(Consumption(clock, runs, tokens, cost, agentName));
+        => await enforcer.RecordAsync(Consumption(clock, runs, tokens, cost, agentName), hasOpenStream: true);
 
     private static QuotaConsumption Consumption(
         ManualClock clock,
@@ -269,6 +382,12 @@ public sealed class QuotaThresholdCrossingTests
     private sealed class RecordingPublisher : IWebhookPublisher
     {
         public List<(string EventType, WebhookEventPayload Payload)> Events { get; } = [];
+
+        /// <summary>Gets whether a subscription listens; a publish is recorded either way.</summary>
+        public bool Subscribed { get; init; } = true;
+
+        public ValueTask<bool> HasSubscribersAsync(string tenantId, string eventType, CancellationToken cancellationToken = default)
+            => new(Subscribed);
 
         public ValueTask<int> PublishAsync(
             string tenantId,
@@ -336,5 +455,44 @@ public sealed class QuotaThresholdCrossingTests
         public T Get(string? name) => value;
 
         public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+
+    /// <summary>A store that does not write for a caller that has stopped.</summary>
+    private sealed class CancellationAwareQuotaStore(IQuotaStore inner) : IQuotaStore
+    {
+        public ValueTask<IReadOnlyList<QuotaDefinition>> ListAsync(string tenantId, CancellationToken cancellationToken = default)
+            => inner.ListAsync(tenantId, cancellationToken);
+
+        public ValueTask<QuotaDefinition?> GetAsync(string tenantId, Guid id, CancellationToken cancellationToken = default)
+            => inner.GetAsync(tenantId, id, cancellationToken);
+
+        public ValueTask<QuotaDefinition> SaveAsync(QuotaDefinition definition, CancellationToken cancellationToken = default)
+            => inner.SaveAsync(definition, cancellationToken);
+
+        public ValueTask<bool> DeleteAsync(string tenantId, Guid id, CancellationToken cancellationToken = default)
+            => inner.DeleteAsync(tenantId, id, cancellationToken);
+
+        public ValueTask<IReadOnlyList<QuotaUsageRecord>> GetUsageAsync(QuotaUsageQuery query, CancellationToken cancellationToken = default)
+            => inner.GetUsageAsync(query, cancellationToken);
+
+        public ValueTask AddUsageAsync(
+            QuotaConsumption consumption,
+            IReadOnlyDictionary<QuotaPeriod, DateOnly> periodStarts,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            return inner.AddUsageAsync(consumption, periodStarts, cancellationToken);
+        }
+
+        public ValueTask<bool> TryClaimThresholdNotificationAsync(
+            string tenantId,
+            string agentName,
+            QuotaPeriod period,
+            DateOnly periodStart,
+            QuotaMetric metric,
+            int thresholdPercent,
+            CancellationToken cancellationToken = default)
+            => inner.TryClaimThresholdNotificationAsync(tenantId, agentName, period, periodStart, metric, thresholdPercent, cancellationToken);
     }
 }

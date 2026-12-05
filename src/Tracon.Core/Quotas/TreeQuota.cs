@@ -34,9 +34,15 @@ internal static class TreeQuota
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the entry is written.</returns>
     /// <remarks>
+    /// <para>
     /// The account is made here, from the row, because a closer has no tree of its own: the process that held it is gone. It is the
     /// same identity the root would have written under (<c>TreeAccount(tenant, name, user)</c>), so the entry lands in the counter the
     /// run's own entry would have.
+    /// </para>
+    /// <para>
+    /// A closed run has no stream to write a notice into, so a threshold its share crosses is claimed only when a webhook subscriber
+    /// will hear it; otherwise the next run of the same counter announces it.
+    /// </para>
     /// </remarks>
     internal static ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordClosedRootAsync(
         IQuotaRecorder? quota,
@@ -55,6 +61,7 @@ internal static class TreeQuota
             tokens: 0,
             amount,
             occurredAt,
+            hasOpenStream: false,
             cancellationToken);
     }
 
@@ -68,6 +75,11 @@ internal static class TreeQuota
     /// so a monetary rule falls back to tokens instead of reading an unpriced run as free.
     /// </param>
     /// <param name="occurredAt">When the consumption was settled; the period is computed from it.</param>
+    /// <param name="hasOpenStream">
+    /// Whether the writer can still write a threshold notice into its run's stream. A writer that cannot (a tool call that ends
+    /// after its run, a workflow root) passes <see langword="false"/>: a threshold is then claimed only when a webhook subscriber
+    /// will hear it (<see cref="IQuotaRecorder.RecordAsync"/>).
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// The thresholds the entry newly crossed, for the caller to write into a stream that
@@ -76,9 +88,10 @@ internal static class TreeQuota
     /// <remarks>
     /// An entry that adds nothing is not written (no run counted, no token, no amount):
     /// it would cost the store a round trip and the threshold check two more, and the
-    /// counter would not change. Never throws except for cancellation:
-    /// <see cref="IQuotaRecorder.RecordAsync"/> keeps the contract that a counter which
-    /// cannot be written does not fail a run.
+    /// counter would not change. Never throws except for a cancellation that stopped the
+    /// write before the store took the entry: <see cref="IQuotaRecorder.RecordAsync"/> keeps
+    /// the contract that a counter which cannot be written does not fail a run, and a
+    /// cancellation after the write ends the threshold claims without coming out.
     /// </remarks>
     internal static async ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(
         TreeAccount account,
@@ -87,6 +100,7 @@ internal static class TreeQuota
         long tokens,
         decimal? amount,
         DateTimeOffset occurredAt,
+        bool hasOpenStream,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(account);
@@ -126,12 +140,15 @@ internal static class TreeQuota
                     RunId = runId,
                     UserId = account.UserId,
                 },
+                hasOpenStream,
                 cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            // The caller stopped the write, so the counter may not have the entry: the tree still owes it,
-            // as it did when the ledger was written after the store.
+            // The recorder lets the caller's cancellation out only while the store has not written the entry
+            // (IQuotaRecorder.RecordAsync): the counter does not have it and the tree still owes it, as it did when
+            // the ledger was written after the store. A cancellation that lands during the threshold claims, after the
+            // write, does not come out, so an entry the counter holds is never withdrawn and counted twice.
             account.Ledger.Withdraw(tokens, amount);
 
             throw;

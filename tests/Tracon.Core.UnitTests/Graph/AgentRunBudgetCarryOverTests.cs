@@ -163,11 +163,11 @@ public sealed class AgentRunBudgetCarryOverTests
         budget.Account = account;
         budget.RecordUsage(30, 1m);
 
-        await TreeQuota.RecordAsync(account, Guid.NewGuid(), runs: 0, tokens: 12, amount: 0.4m, Start, CancellationToken.None);
+        await TreeQuota.RecordAsync(account, Guid.NewGuid(), runs: 0, tokens: 12, amount: 0.4m, Start, hasOpenStream: true, CancellationToken.None);
 
         budget.UnrecordedSpend().ShouldBe((18, 0.6m));
 
-        await TreeQuota.RecordAsync(account, Guid.NewGuid(), runs: 1, tokens: 18, amount: 0.6m, Start, CancellationToken.None);
+        await TreeQuota.RecordAsync(account, Guid.NewGuid(), runs: 1, tokens: 18, amount: 0.6m, Start, hasOpenStream: true, CancellationToken.None);
 
         budget.UnrecordedSpend().ShouldBe((0, 0m));
     }
@@ -182,7 +182,7 @@ public sealed class AgentRunBudgetCarryOverTests
         budget.RecordUsage(30, 1m);
 
         // The unpriced run writes its tokens and no amount: the amount is not owed to the counter as zero.
-        await TreeQuota.RecordAsync(account, Guid.NewGuid(), runs: 0, tokens: 5, amount: null, Start, CancellationToken.None);
+        await TreeQuota.RecordAsync(account, Guid.NewGuid(), runs: 0, tokens: 5, amount: null, Start, hasOpenStream: true, CancellationToken.None);
 
         budget.UnrecordedSpend().ShouldBe((25, 1m));
     }
@@ -197,7 +197,7 @@ public sealed class AgentRunBudgetCarryOverTests
         budget.Account = account;
         budget.RecordUsage(10);
 
-        await TreeQuota.RecordAsync(account, Guid.NewGuid(), runs: 0, tokens: 40, amount: 3m, Start, CancellationToken.None);
+        await TreeQuota.RecordAsync(account, Guid.NewGuid(), runs: 0, tokens: 40, amount: 3m, Start, hasOpenStream: true, CancellationToken.None);
 
         budget.UnrecordedSpend().ShouldBe((0, 0m));
     }
@@ -256,7 +256,7 @@ public sealed class AgentRunBudgetCarryOverTests
     {
         public bool IsEnabled => enabled;
 
-        public ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(QuotaConsumption consumption, CancellationToken cancellationToken = default)
+        public ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordAsync(QuotaConsumption consumption, bool hasOpenStream, CancellationToken cancellationToken = default)
             => new([]);
 
         public ValueTask<QuotaDecision> CheckTreeStartAsync(

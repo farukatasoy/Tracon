@@ -73,11 +73,12 @@ internal static class LateToolCompletionRecorder
         ILogger logger)
     {
         var elapsed = timeProvider.GetElapsedTime(startedAt);
+        string? result = null;
 
         if (task.IsFaulted)
         {
-            // A late FAILURE costs nothing and changes no accounting: the model
-            // was already told the call failed, and it did.
+            // The model was already told the call failed, and it did. What the tool spent before it
+            // failed is still spent: the measurement it reported is booked below like a success's.
             if (logger.IsEnabled(LogLevel.Warning))
             {
                 logger.LogWarning(
@@ -87,15 +88,11 @@ internal static class LateToolCompletionRecorder
                     elapsed.TotalSeconds,
                     timeout.TotalSeconds);
             }
-
-            return;
         }
-
-        if (task.IsCanceled)
+        else if (task.IsCanceled)
         {
-            // The cooperative path: the tool honoured the cancellation the
-            // timeout requested and stopped. Nothing was produced, so there is
-            // nothing to book.
+            // The cooperative path: the tool honoured the cancellation the timeout requested and
+            // stopped. It produced no result, but what it reported spending before it stopped is booked.
             if (logger.IsEnabled(LogLevel.Debug))
             {
                 logger.LogDebug(
@@ -103,18 +100,20 @@ internal static class LateToolCompletionRecorder
                     toolName,
                     timeout.TotalSeconds);
             }
-
-            return;
         }
-
-        if (logger.IsEnabled(LogLevel.Information))
+        else
         {
-            logger.LogInformation(
-                "Tool '{ToolName}' finished after {ElapsedSeconds:F1}s, past the {TimeoutSeconds:F1}s timeout already reported to the model. " +
-                "Its result and any usage it reported are recorded against the original call.",
-                toolName,
-                elapsed.TotalSeconds,
-                timeout.TotalSeconds);
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation(
+                    "Tool '{ToolName}' finished after {ElapsedSeconds:F1}s, past the {TimeoutSeconds:F1}s timeout already reported to the model. " +
+                    "Its result and any usage it reported are recorded against the original call.",
+                    toolName,
+                    elapsed.TotalSeconds,
+                    timeout.TotalSeconds);
+            }
+
+            result = ToolResultText.TryGetText(task.Result, out var text) ? text : null;
         }
 
         if (scope is not { Writer: { } writer } || callId is not { Length: > 0 })
@@ -124,9 +123,9 @@ internal static class LateToolCompletionRecorder
         }
 
         // The accumulator entry was written by the tool's OWN body, after the
-        // timeout, so ToolInvocationTracker.OnResult never saw it.
+        // timeout, so ToolInvocationTracker.OnResult never saw it. A tool that
+        // reported and then failed or stopped wrote it the same way.
         var usage = scope.ToolUsage?.Take(callId);
-        var result = ToolResultText.TryGetText(task.Result, out var text) ? text : null;
 
         // What the run's total does not hold. The run's snapshot never changes
         // So the counter is where this money lands.
@@ -168,7 +167,9 @@ internal static class LateToolCompletionRecorder
     /// <para>
     /// The entry names the run whose tool spent (a threshold webhook names it) and adds
     /// no run and no token. A threshold it crosses is announced by the webhook only: the
-    /// run's own stream closed with the run, and a closed stream is not written to.
+    /// run's own stream closed with the run, and a closed stream is not written to. With
+    /// no webhook subscriber the threshold is not claimed at all, so the next run of the
+    /// same counter claims it and writes the notice into its own stream.
     /// </para>
     /// <para>
     /// A run with no account (no quota registered, a budget no root of ours opened) has no
@@ -198,6 +199,7 @@ internal static class LateToolCompletionRecorder
                 tokens: 0,
                 amount,
                 timeProvider.GetUtcNow(),
+                hasOpenStream: false,
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)

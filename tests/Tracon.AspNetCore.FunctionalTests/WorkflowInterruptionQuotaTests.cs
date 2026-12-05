@@ -245,6 +245,96 @@ public sealed class WorkflowInterruptionQuotaTests
         _ = (step, agentStep);
     }
 
+    [Fact]
+    public async Task A_threshold_the_share_of_a_claimed_agent_root_crosses_with_no_subscriber_is_announced_by_the_next_run()
+    {
+        // A closed run has no stream, and no webhook subscriber listens: a claim here would silence the threshold for the
+        // rest of the day. It is left open, and the next run of the same counter claims it into its own stream.
+        var quota = new EntryRecordingQuotaStore();
+        await using var host = await StartReconcilingAsync(quota, database: null, publishToRunStream: true);
+        await SaveTenantCostRuleAsync(host, maxCost: 0.5m);
+
+        var runId = await SeedOrphanAsync(host, kind: RunKind.Agent, parent: null, events: true, amounts: [], tools: [0.4m]);
+
+        await WaitForReconciliationPassAsync(host, runId);
+
+        EntriesOf(quota, runId).ShouldHaveSingleItem().Cost.ShouldBe(0.4m, "the closed run's share is in the counter: 0.4 of 0.5");
+
+        (await QuotaNoticesOfNextRunAsync(host)).ShouldHaveSingleItem("the threshold the closed run crossed is announced once, by the next run");
+    }
+
+    [Fact]
+    public async Task A_threshold_the_share_of_a_claimed_agent_root_crosses_with_a_subscriber_is_published_once()
+    {
+        var quota = new EntryRecordingQuotaStore();
+        var publisher = new ThresholdRecordingPublisher();
+        await using var host = await StartReconcilingAsync(quota, database: null, publishToRunStream: true, publisher);
+        await SaveTenantCostRuleAsync(host, maxCost: 0.5m);
+
+        var runId = await SeedOrphanAsync(host, kind: RunKind.Agent, parent: null, events: true, amounts: [], tools: [0.4m]);
+
+        await WaitForReconciliationPassAsync(host, runId);
+
+        publisher.Thresholds.ShouldHaveSingleItem().RunId.ShouldBe(runId.ToString());
+
+        (await QuotaNoticesOfNextRunAsync(host)).ShouldBeEmpty("the webhook announced it; the next run's stream does not repeat it");
+        publisher.Thresholds.Count.ShouldBe(1);
+    }
+
+    private static async Task SaveTenantCostRuleAsync(TraconTestHost host, decimal maxCost)
+    {
+        using var response = await host.Client.PutAsJsonAsync(
+            new Uri("/tracon/api/quotas", UriKind.Relative),
+            new QuotaSaveRequest { AgentName = null, Period = QuotaPeriod.Daily, MaxCost = maxCost, Enabled = true });
+
+        response.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>Runs an agent of the same tenant on the streaming endpoint and returns the quota notices its stream carried.</summary>
+    private static async Task<List<SseFrame>> QuotaNoticesOfNextRunAsync(TraconTestHost host)
+    {
+        using var response = await host.Client.PostAsJsonAsync(
+            new Uri("/tracon/api/agents/kod-agent/run", UriKind.Relative),
+            new AgentRunRequest { Message = "next" });
+
+        var frames = await SseReader.ReadAllAsync(await response.Content.ReadAsStreamAsync());
+
+        frames[^1].Event.ShouldBe("done");
+
+        return [.. frames.Where(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal)
+            && frame.Data.Contains(RunEventCustomTypes.QuotaThreshold, StringComparison.Ordinal))];
+    }
+
+    /// <summary>A webhook publisher that keeps the quota thresholds it is given; a subscriber always listens.</summary>
+    private sealed class ThresholdRecordingPublisher : IWebhookPublisher
+    {
+        private readonly List<WebhookQuotaSummary> _thresholds = [];
+
+        public IReadOnlyList<WebhookQuotaSummary> Thresholds
+        {
+            get
+            {
+                lock (_thresholds)
+                {
+                    return [.. _thresholds];
+                }
+            }
+        }
+
+        public ValueTask<int> PublishAsync(string tenantId, string eventType, WebhookEventPayload payload, CancellationToken cancellationToken = default)
+        {
+            if (string.Equals(eventType, WebhookEvents.QuotaThreshold, StringComparison.Ordinal) && payload.Quota is { } quota)
+            {
+                lock (_thresholds)
+                {
+                    _thresholds.Add(quota);
+                }
+            }
+
+            return new ValueTask<int>(1);
+        }
+    }
+
     private const string Orphan = "doomed-workflow";
 
     private static List<QuotaConsumption> EntriesOf(EntryRecordingQuotaStore quota, Guid runId)
@@ -261,7 +351,11 @@ public sealed class WorkflowInterruptionQuotaTests
                 services.AddSingleton<IRunAttributionContext>(new SettableAttribution { UserId = User });
             });
 
-    private static Task<TraconTestHost> StartReconcilingAsync(EntryRecordingQuotaStore quota, TempSqliteDatabase? database)
+    private static Task<TraconTestHost> StartReconcilingAsync(
+        EntryRecordingQuotaStore quota,
+        TempSqliteDatabase? database,
+        bool publishToRunStream = false,
+        IWebhookPublisher? publisher = null)
         => TraconTestHost.StartAsync(
             configureTracon: builder =>
             {
@@ -269,6 +363,8 @@ public sealed class WorkflowInterruptionQuotaTests
                 {
                     builder.UseSqlite(database.ConnectionString);
                 }
+
+                builder.AddAgent(TestData.Definition());
             },
             configureServices: services =>
             {
@@ -281,6 +377,12 @@ public sealed class WorkflowInterruptionQuotaTests
                     options.HeartbeatInterval = TimeSpan.FromSeconds(30);
                 });
                 services.AddSingleton<IQuotaStore>(quota);
+                services.Configure<TraconQuotaOptions>(options => options.PublishThresholdToRunStream = publishToRunStream);
+
+                if (publisher is not null)
+                {
+                    services.AddSingleton(publisher);
+                }
             });
 
     private static async Task<Guid> EnqueueAsync(TraconTestHost host)

@@ -290,7 +290,7 @@ public sealed class ChildAgentInvokerQuotaTests
                 Runs = 1,
                 Cost = cost,
                 OccurredAt = DateTimeOffset.UtcNow,
-            });
+            }, hasOpenStream: true);
     }
 
     /// <summary>An in-memory quota store that counts the reads of the rules.</summary>

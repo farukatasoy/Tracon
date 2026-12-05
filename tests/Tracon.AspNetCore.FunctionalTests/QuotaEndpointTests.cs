@@ -166,7 +166,7 @@ public sealed class QuotaEndpointTests
             AgentName = "ozetleyici",
             Runs = 1,
             OccurredAt = DateTimeOffset.UtcNow,
-        });
+        }, hasOpenStream: true);
 
         using var response = await host.Client.PostAsJsonAsync(
             new Uri("/tracon/api/agents/ozetleyici/run", UriKind.Relative),
@@ -211,7 +211,7 @@ public sealed class QuotaEndpointTests
             AgentName = "ozetleyici",
             Runs = 1,
             OccurredAt = clock.GetUtcNow(),
-        });
+        }, hasOpenStream: true);
 
         using var response = await host.Client.PostAsJsonAsync(
             new Uri("/tracon/api/agents/ozetleyici/run", UriKind.Relative),

@@ -69,7 +69,7 @@ internal sealed class QuotaHarness
             Tokens = tokens,
             Cost = cost == 0m ? null : cost,
             OccurredAt = Clock.GetUtcNow(),
-        });
+        }, hasOpenStream: true);
 
     /// <summary>Reads the tenant-wide counter of today.</summary>
     /// <param name="tenant">The tenant.</param>
