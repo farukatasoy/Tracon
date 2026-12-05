@@ -1,65 +1,65 @@
 {
-  "measuredAt": "2026-11-26T17:17:14Z",
+  "measuredAt": "2026-12-05T12:27:45Z",
   "benchmarks": {
     "Tracon.Benchmarks.AgentDefinitionLookupBenchmarks.ScanOfAListingBuiltEachCall": {
       "allocatedBytes": 200024,
-      "meanNanoseconds": 31642.43076985677
+      "meanNanoseconds": 29960.15411987305
     },
     "Tracon.Benchmarks.AgentDefinitionLookupBenchmarks.ScanOfAListingBuiltOnce": {
       "allocatedBytes": 0,
-      "meanNanoseconds": 2424.0259994506837
+      "meanNanoseconds": 2322.673016230265
     },
     "Tracon.Benchmarks.ChatTelemetryRingBenchmarks.ModelCall": {
       "allocatedBytes": 264,
-      "meanNanoseconds": 46.09084112048149
+      "meanNanoseconds": 43.19507257427488
     },
     "Tracon.Benchmarks.CompiledAgentCacheBenchmarks.CacheHit": {
       "allocatedBytes": 0,
-      "meanNanoseconds": 40.00009408965707
+      "meanNanoseconds": 38.7292412008558
     },
     "Tracon.Benchmarks.CompiledAgentCacheBenchmarks.EvictOnMiss": {
       "allocatedBytes": 124464,
-      "meanNanoseconds": 3780593.38203125
+      "meanNanoseconds": 3522153.947265625
     },
     "Tracon.Benchmarks.InMemoryRunStoreQueryBenchmarks.QueryRuns": {
       "allocatedBytes": 50008,
-      "meanNanoseconds": 438403.6257672991
+      "meanNanoseconds": 408043.5585588728
     },
     "Tracon.Benchmarks.JobLeaseBenchmarks.LeaseWithNoCeiling": {
       "allocatedBytes": 10816,
-      "meanNanoseconds": 615475.3612304687
+      "meanNanoseconds": 334448.111328125
     },
     "Tracon.Benchmarks.JobLeaseBenchmarks.LeaseWithOneCeiling": {
       "allocatedBytes": 13688,
-      "meanNanoseconds": 1918822.696434508
+      "meanNanoseconds": 1296838.72265625
     },
     "Tracon.Benchmarks.JobLeaseBenchmarks.LeaseWithTwoCeilings": {
       "allocatedBytes": 14120,
-      "meanNanoseconds": 2191404.4827008927
+      "meanNanoseconds": 1763791.75390625
     },
     "Tracon.Benchmarks.RunEventWriterBenchmarks.AppendEvent": {
       "allocatedBytes": 112,
-      "meanNanoseconds": 468.4953605333964
+      "meanNanoseconds": 387.09313236236574
     },
     "Tracon.Benchmarks.RunEventWriterStoreBenchmarks.AllChunksAsOneGroup": {
-      "allocatedBytes": 267848,
-      "meanNanoseconds": 1353494.9170572916
+      "allocatedBytes": 267944,
+      "meanNanoseconds": 1390587.4534505208
     },
     "Tracon.Benchmarks.RunEventWriterStoreBenchmarks.BuildOnly": {
-      "allocatedBytes": 41000,
-      "meanNanoseconds": 228696.53050130207
+      "allocatedBytes": 41096,
+      "meanNanoseconds": 219468.1025390625
     },
     "Tracon.Benchmarks.RunEventWriterStoreBenchmarks.EachChunkOnItsOwn": {
-      "allocatedBytes": 1481000,
-      "meanNanoseconds": 14032377.158797555
+      "allocatedBytes": 1481096,
+      "meanNanoseconds": 13210710.085336538
     },
     "Tracon.Benchmarks.RunStoreQueryBenchmarks.QueryRuns": {
-      "allocatedBytes": 60488,
-      "meanNanoseconds": 1175120.902064732
+      "allocatedBytes": 58920,
+      "meanNanoseconds": 1151532.8542131695
     },
     "Tracon.Benchmarks.SqliteConnectionOpenBenchmarks.PooledOpen": {
       "allocatedBytes": 1504,
-      "meanNanoseconds": 2826.8190373738607
+      "meanNanoseconds": 2798.1953506469727
     }
   }
 }
