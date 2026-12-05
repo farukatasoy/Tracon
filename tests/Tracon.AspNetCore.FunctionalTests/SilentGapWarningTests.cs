@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
@@ -95,4 +97,132 @@ public sealed class SilentGapWarningTests
 
         host.Logs.AllText.ShouldNotContain(RetentionFragment);
     }
+
+    [Fact]
+    public async Task Tenant_wide_policies_that_bound_every_target_keep_Production_quiet()
+    {
+        var store = await SeededRetentionStoreAsync(BoundedTargets());
+
+        await using var host = await TraconTestHost.StartAsync(
+            configureServices: services => services.Replace(ServiceDescriptor.Singleton<IRetentionPolicyStore>(store)),
+            environment: Environments.Production);
+
+        host.Logs.AllText.ShouldNotContain(RetentionFragment);
+    }
+
+    [Fact]
+    public async Task A_target_no_tenant_wide_policy_bounds_still_warns_in_Production()
+    {
+        var targets = BoundedTargets();
+        var store = await SeededRetentionStoreAsync(targets.Skip(1).ToArray());
+
+        // A tenant's own policy is that tenant's choice, not the deployment's.
+        await store.SavePolicyAsync(Policy("acme", targets[0]), TestContext.Current.CancellationToken);
+
+        await using var host = await TraconTestHost.StartAsync(
+            configureServices: services => services.Replace(ServiceDescriptor.Singleton<IRetentionPolicyStore>(store)),
+            environment: Environments.Production);
+
+        host.Logs.Entries.Count(entry => entry.Contains(RetentionFragment, StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    private const string AuditChainFragment = "writes its audit trail to a store, not to process memory, without a chain key";
+
+    [Fact]
+    public async Task An_audit_trail_in_a_store_without_a_chain_key_warns_once_in_Production()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            configureServices: services => services.Replace(ServiceDescriptor.Singleton<IAuditLog, StoredAuditLog>()),
+            environment: Environments.Production);
+
+        var matches = host.Logs.Entries
+            .Where(entry => entry.Contains(AuditChainFragment, StringComparison.Ordinal))
+            .ToList();
+
+        matches.Count.ShouldBe(1);
+        matches[0].ShouldStartWith($"{LogLevel.Warning} {nameof(Tracon)}.{nameof(SilentGapWarningService)}");
+        matches[0].ShouldContain("Tracon:Audit:ChainKeyId", Case.Sensitive);
+        matches[0].ShouldContain("a migrator or a worker", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task An_audit_trail_in_a_store_with_a_chain_key_stays_quiet_in_Production()
+    {
+        var keys = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["k1"] = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
+            })
+            .Build();
+
+        await using var host = await TraconTestHost.StartAsync(
+            configureServices: services =>
+            {
+                services.Replace(ServiceDescriptor.Singleton<IAuditLog, StoredAuditLog>());
+                services.Replace(ServiceDescriptor.Singleton(AuditChainKeyRing.FromConfiguration("k1", keys)));
+            },
+            environment: Environments.Production);
+
+        host.Logs.AllText.ShouldNotContain(AuditChainFragment);
+    }
+
+    [Fact]
+    public async Task The_in_memory_audit_trail_and_Development_stay_quiet_about_the_chain_key()
+    {
+        await using (var production = await TraconTestHost.StartAsync(environment: Environments.Production))
+        {
+            production.Logs.AllText.ShouldNotContain(AuditChainFragment);
+        }
+
+        await using var development = await TraconTestHost.StartAsync(
+            configureServices: services => services.Replace(ServiceDescriptor.Singleton<IAuditLog, StoredAuditLog>()),
+            environment: Environments.Development);
+
+        development.Logs.AllText.ShouldNotContain(AuditChainFragment);
+    }
+
+    /// <summary>An audit log that is not the in-memory one, standing for a database-backed log.</summary>
+    private sealed class StoredAuditLog : IAuditLog
+    {
+        private readonly InMemoryAuditLog _inner = new();
+
+        public ValueTask WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
+            => _inner.WriteAsync(entry, cancellationToken);
+
+        public ValueTask<IReadOnlyList<AuditEntry>> QueryAsync(AuditQuery query, CancellationToken cancellationToken = default)
+            => _inner.QueryAsync(query, cancellationToken);
+
+        public ValueTask<AuditChainVerification> VerifyChainAsync(AuditChainQuery query, CancellationToken cancellationToken = default)
+            => _inner.VerifyChainAsync(query, cancellationToken);
+    }
+
+    private static string[] BoundedTargets()
+    {
+        var defaults = new TraconRetentionOptions();
+
+        return RetentionTargets.All.Where(target => defaults.ForTarget(target)?.MaxAgeDays is not null).ToArray();
+    }
+
+    private static async Task<InMemoryRetentionPolicyStore> SeededRetentionStoreAsync(IReadOnlyList<string> targets)
+    {
+        var store = new InMemoryRetentionPolicyStore();
+
+        foreach (var target in targets)
+        {
+            await store.SavePolicyAsync(Policy("*", target), TestContext.Current.CancellationToken);
+        }
+
+        return store;
+    }
+
+    private static RetentionPolicy Policy(string tenant, string target) => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = tenant,
+        Target = target,
+        MaxAgeDays = 90,
+        Enabled = true,
+        CreatedAt = DateTimeOffset.UtcNow,
+        UpdatedAt = DateTimeOffset.UtcNow,
+    };
 }

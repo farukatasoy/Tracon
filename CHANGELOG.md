@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **The Production start warnings read what is stored, and say when an audit trail has no key.** With `Tracon:Retention:Enabled` off, the retention warning now reads the tenant-wide (`"*"`) retention policies once at start, the way `RequireProductionProfile()` answers `UnboundedRetention`, and stays quiet when they bound every target. A database audit log with no chain key (`Tracon:Audit:ChainKeyId`) now writes one warning at start in the `Production` environment, whether or not the host asks for the production profile. `RunAssertions.ForRunAsync(services, runId, tenantId)` reads a run that your own test host recorded and gives the same assertions as `TraconTestHost.RunAsync`.
+  What to do:
+  - **If your retention is a set of tenant-wide policies, nothing.** The warning that said retention was off is gone.
+  - **If a Production process warns that its audit trail has no key, give it the key every other writer has.** A migrator or a worker that writes the same audit table without it leaves unsigned rows in a signed chain.
+
 - **A platform operator who looks at another tenant keeps the rights it was let in with.** With `X-Tracon-Target-Tenant`, Tracon asked the platform policy again inside the target tenant for a route that names a tenant and for `canSwitchTenant` on `GET /api/tenants/current`, and the session management policy inside the target for the session listing. A host whose requirements read the current tenant (per-tenant permission grants) did not find the operator's grant there: `canSwitchTenant` read `false`, a tenant route answered `403`, and the session listing was narrowed to the operator's own sessions, which in another tenant is none. The platform questions are now answered from the check the switch passed in the caller's own tenant, and the session management policy is evaluated there too, before the switch. A session a user owns still opens only for that user. A run your `IRunAuthorizationHandler` refuses is now logged at `Debug` under `Tracon.RunAuthorization`.
   What to do:
   - **If your own run authorization handler, tool or sink checks a host-level permission, check it in the caller's own tenant.** Your `IHostTenantScope` has switched your framework to the target tenant there.

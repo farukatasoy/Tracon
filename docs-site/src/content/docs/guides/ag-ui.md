@@ -273,6 +273,10 @@ app.MapTraconAGUI("/tracon/agui", options =>
   `ParameterValueSource.Host`, so a tool of the run may decide by them what a `Client` value never could. A run that
   repeats them later, such as a resume from the approval inbox or a replay, reads them as `Client`: the source is not
   stored with the values. An approval answered on this endpoint is a new request, and it asks the resolver again.
+- **It belongs to this endpoint.** The management API's `POST /api/agents/{name}/run`, the OpenAI-compatible endpoints
+  and A2A do not call it. A run started there takes its values from its own request (`parameters` in the management
+  API's body), so an agent with a required parameter answers `400 Missing required parameter` there when the body
+  leaves it out.
 - **It fails closed.** A resolver that throws, or returns a null name or value, ends the request with `500` and the error
   type `parameter_resolution_failed`; no run starts. The answer carries neither the exception's text nor anything the
   front end sent. The exception and the thread are in the server log, and the values never are.
@@ -385,7 +389,9 @@ input](/concepts/tools/#a-server-asks-the-user-for-input), end the run with an *
 }
 ```
 
-The `message` and `metadata` come from the tool's approval presenter when one is registered. The answer is the `resume`
+The `message` and `metadata` come from the tool's approval presenter when one is registered. Without a presenter, or
+when it returns no `Message`, the `message` is Tracon's sentence `Approval required for tool call: <toolName>`; a
+presenter's `Message` replaces that sentence, so a front end that matched on it reads the presenter's text instead. The answer is the `resume`
 of the next request, on the same thread. For an approval, `remember: true` saves
 the decision as a standing rule, exactly as it does on the management API; without `rememberArgumentsOnly`
 the rule covers every call of the tool:

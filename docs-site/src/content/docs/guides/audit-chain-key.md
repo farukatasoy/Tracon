@@ -48,7 +48,9 @@ Upgrade every replica to this release **first**, with no key. Then give every re
 same values and restart them together. A replica that writes without the key after another has written a signed entry
 for the same tenant leaves an unsigned entry behind a signed one: the walk reads that as a downgrade and reports
 `Broken` from that entry on, for good, because the entry cannot be re-signed without rewriting history. Two things
-produce it: a replica that has not restarted yet, and a replica still on an older release. Tracon's own tests pin
+produce it: a replica that has not restarted yet, and a replica still on an older release. A replica is any process
+that writes the same audit table, not only the web host: a migrator that saves agent definitions, a job worker of its
+own. Give each of them the key too. Tracon's own tests pin
 this (`AuditLogContract.Two_writers_with_a_mixed_key_configuration_leave_the_chain_broken_at_the_unsigned_entry_for_good`).
 
 ## Rotate the key
@@ -71,6 +73,11 @@ from the first unsigned entry on.
 log is Tracon's in-memory one, because that chain lives in the process and goes with it; a database
 audit log, or one you registered, is asked. See [Make a production decision
 required](/guides/embedding/#make-a-production-decision-required).
+
+A process that does not ask for the profile is not stopped, but in the `Production` environment it says so: a
+database audit log with no key writes one warning at start, in the `Tracon.SilentGapWarningService` category. A
+generic host that sets no environment reports `Production`, so a migrator built on one warns too. A process with no
+host, or one that runs as `Development`, stays quiet: check its configuration as you check the web host's.
 
 ## What the key protects against, and what it does not
 

@@ -295,7 +295,10 @@ the settings screen.
 
 Whatever a tool returns, Tracon turns it into one **canonical text form** before
 anything else — a content guard, the output limit — inspects it. `null`, `string`, and
-`JsonElement` each have one stable text form; a primitive, `Guid`, or date value is
+`JsonElement` each have one stable text form; a `JsonElement` keeps its raw text, so the
+escapes your serializer wrote reach the model as they are. Even a relaxed encoder escapes
+a non-breaking space (`\u00A0`) and an emoji (`\uD83C\uDFA7`); return a `string` when the
+model should read the characters themselves; a primitive, `Guid`, or date value is
 serialized the same, culture-independent way every time. A collection, record, or class
 result is only canonicalized when the tool's generated declaration carries a consumer
 `JsonSerializerContext` for it — code-defined tools using the `[TraconTool]`

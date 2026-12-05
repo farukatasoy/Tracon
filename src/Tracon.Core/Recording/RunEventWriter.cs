@@ -585,6 +585,12 @@ public sealed partial class RunEventWriter
 public readonly record struct RunEventDraft(RunEventType Type)
 {
     /// <summary>Gets the text content.</summary>
+    /// <remarks>
+    /// <see cref="RunEventWriter.AppendAsync"/> cuts it, and <see cref="Payload"/>, at
+    /// <see cref="TraconRunRecordingOptions.MaxPayloadLength"/> characters (8192 by default; zero or less keeps it whole)
+    /// and ends a cut one with <c>…[truncated]</c>. A store writes what it is given. A longer document belongs in a store of
+    /// your own, with its key in the event.
+    /// </remarks>
     public string? Text { get; init; }
 
     /// <summary>Gets the tool name.</summary>

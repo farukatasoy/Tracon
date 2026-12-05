@@ -202,6 +202,21 @@ response.EnsureSuccessStatusCode();
 `host.Services` exposes the built service provider for assertions against public
 stores and services.
 
+### Assert a run your own host recorded
+
+An application that already has its own test host (a `WebApplicationFactory` with Tracon added, and
+`FakeModelProvider` registered there) reads a run with `RunAssertions.ForRunAsync` and gets the same assertions:
+
+```csharp
+var run = await RunAssertions.ForRunAsync(factory.Services, runId, tenantId: "acme");
+
+run.ShouldHaveCompleted().ShouldHaveCalledTool("save_script");
+```
+
+The run store reads in the ambient tenant, and a test thread outside a request usually has the default one or none.
+Pass the run's tenant when it ran in another; a run that is not found there throws `TraconAssertionException` naming the
+tenant. The record, the events and the tool calls are read once, when the call returns.
+
 ## Host defaults and limits
 
 `TraconTestHostOptions` is the host's configuration: `Prefix` sets the mapped

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -6,15 +7,19 @@ namespace Tracon;
 
 /// <summary>
 /// Warns once, while the host starts, when a Production installation leaves an
-/// extension point unregistered that silently disables a feature rather than
-/// failing loudly.
+/// extension point unregistered or a setting off that silently disables a
+/// feature rather than failing loudly: no content guard, no retention, an
+/// audit trail in a store with no chain key.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Mirrors <see cref="NonPersistentStorageWarningService"/>'s three rules: it
-/// warns only in Production, it never throws, and it looks only at which
-/// container registrations and configuration values are already in memory -
-/// it opens no database connection.
+/// Mirrors <see cref="NonPersistentStorageWarningService"/>'s rules: it warns
+/// only in Production and it never throws. It reads one thing beyond what is
+/// already in memory: with the retention flag off, the tenant-wide retention
+/// policies, once, the same way the production profile answers its retention
+/// decision. Policies that bound every target answer the question the warning
+/// asks, so it stays quiet; a store that cannot be read is no answer, and the
+/// warning is written.
 /// </para>
 /// <para>
 /// No content guard and no retention policy are both deliberate, supported
@@ -34,29 +39,68 @@ namespace Tracon;
 /// <param name="contentGuards">The registered content guards.</param>
 /// <param name="retentionOptions">The data retention settings.</param>
 /// <param name="logger">The logger the warnings are written to.</param>
+/// <param name="scopeFactory">The scope the retention policies are read in; without it they are not read.</param>
 internal sealed class SilentGapWarningService(
     IHostEnvironment? environment,
     IEnumerable<IContentGuard> contentGuards,
     IOptions<TraconRetentionOptions> retentionOptions,
-    ILogger<SilentGapWarningService> logger) : ITraconStartupCheck
+    ILogger<SilentGapWarningService> logger,
+    IServiceScopeFactory? scopeFactory = null) : ITraconStartupCheck
 {
     /// <inheritdoc />
     public StartupCheckKind Kind => StartupCheckKind.Advisory;
 
     /// <inheritdoc />
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
-        _ = cancellationToken;
-
         if (environment is null || !environment.IsProduction())
         {
-            return Task.CompletedTask;
+            return;
         }
 
         WarnIfNoContentGuard();
-        WarnIfRetentionDisabled();
+        await WarnIfRetentionDisabledAsync(cancellationToken).ConfigureAwait(false);
+        WarnIfAuditChainUnkeyed();
+    }
 
-        return Task.CompletedTask;
+    private void WarnIfAuditChainUnkeyed()
+    {
+        if (scopeFactory is null)
+        {
+            return;
+        }
+
+        ProductionProfileResult result;
+
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            result = new AuditChainKeyProfileCheck().Evaluate(scope.ServiceProvider);
+        }
+        catch (Exception exception)
+        {
+            // IAuditLog is a public contract, so this can build a consumer's own log. Reporting the gap must never be
+            // the reason a host fails to start; a key that is set but wrong is the start gate's to refuse.
+            logger.LogDebug(
+                exception,
+                "The audit chain key check could not read the audit log or its keys. No warning is reported.");
+
+            return;
+        }
+
+        if (result.State != ProductionProfileState.Permissive)
+        {
+            return;
+        }
+
+        logger.LogWarning(
+            "Tracon is running in the Production environment and writes its audit trail to a store, not to process " +
+            "memory, without a chain key ({Setting} is not set): anyone who can write to the audit table can change " +
+            "an entry and recompute every hash after it. Every process that writes the same audit table needs the " +
+            "same key - a migrator or a worker as well as the web host; one that writes without it leaves unsigned " +
+            "rows in a signed chain. An audit log that protects its entries another way may keep no key; this " +
+            "message reports the configuration, it does not report a broken setup.",
+            AuditChainKeyRing.ChainKeyIdSetting);
     }
 
     private void WarnIfNoContentGuard()
@@ -92,7 +136,7 @@ internal sealed class SilentGapWarningService(
             "not report a broken setup.");
     }
 
-    private void WarnIfRetentionDisabled()
+    private async Task WarnIfRetentionDisabledAsync(CancellationToken cancellationToken)
     {
         bool enabled;
 
@@ -109,22 +153,49 @@ internal sealed class SilentGapWarningService(
             return;
         }
 
-        if (enabled)
+        if (enabled || await TenantWidePoliciesBoundEveryTargetAsync(cancellationToken).ConfigureAwait(false))
         {
             return;
         }
 
         logger.LogWarning(
             "Tracon is running in the Production environment with data retention disabled " +
-            "(Tracon:Retention:Enabled is false): rows accumulate indefinitely unless an " +
-            "explicit database retention policy exists for every target you care about. Set " +
-            "Enabled to true to apply the configuration-based defaults, or register a policy " +
-            "through IRetentionPolicyStore. Either way rows are deleted only when the tracon.retention " +
+            "(Tracon:Retention:Enabled is false), and the tenant-wide (\"*\") retention policies do not " +
+            "show that every target is bounded: rows accumulate indefinitely. Set Enabled to true to apply " +
+            "the configuration-based defaults, or write an enabled tenant-wide policy with a maximum age or " +
+            "a row limit for each target through IRetentionPolicyStore. Either way rows are deleted only when the tracon.retention " +
             "job runs, and nothing schedules it. A retention job cleans only the tenant it was queued for: " +
             "call POST /api/retention/run in each tenant, or add one recurring schedule for " +
             "tracon.retention.fanout in the default tenant, which queues a job for every tenant. " +
             "Both need a host that runs the job worker. " +
             "Unbounded retention is a supported mode; this message " +
             "reports the configuration, it does not report a broken setup.");
+    }
+
+    private async Task<bool> TenantWidePoliciesBoundEveryTargetAsync(CancellationToken cancellationToken)
+    {
+        if (scopeFactory is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            // Resolved inside a scope: a consumer's policy store may be scoped.
+            using var scope = scopeFactory.CreateScope();
+            var result = await new RetentionProfileCheck()
+                .EvaluateAsync(scope.ServiceProvider, cancellationToken)
+                .ConfigureAwait(false);
+
+            return result.State == ProductionProfileState.Satisfied;
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            logger.LogDebug(
+                exception,
+                "The retention warning could not read the tenant-wide retention policies. The warning is reported.");
+
+            return false;
+        }
     }
 }

@@ -68,3 +68,4 @@ static Tracon.Testing.TraconTestHost.StartAsync(System.Action<Tracon.Testing.Tra
 static Tracon.Testing.FakeModelRequest.operator !=(Tracon.Testing.FakeModelRequest? left, Tracon.Testing.FakeModelRequest? right) -> bool
 static Tracon.Testing.FakeModelRequest.operator ==(Tracon.Testing.FakeModelRequest? left, Tracon.Testing.FakeModelRequest? right) -> bool
 Tracon.Testing.FakeModelProvider.SupportedHostedTools.get -> Tracon.HostedToolKinds
+static Tracon.Testing.RunAssertions.ForRunAsync(System.IServiceProvider! services, System.Guid runId, string? tenantId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.Testing.RunAssertions!>

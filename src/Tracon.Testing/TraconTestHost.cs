@@ -133,21 +133,7 @@ public sealed class TraconTestHost : IAsyncDisposable
                 $"Running '{agentName}' did not return a 'run' frame; the run ID could not be resolved.");
         }
 
-        var runs = Services.GetRequiredService<IRunStore>();
-
-        var record = await runs.GetRunAsync(id, cancellationToken).ConfigureAwait(false)
-            ?? throw new TraconAssertionException($"No run record with ID '{id}' was found in the store.");
-
-        var events = new List<RunEvent>();
-
-        await foreach (var runEvent in runs.ReadEventsAsync(id, cancellationToken: cancellationToken).ConfigureAwait(false))
-        {
-            events.Add(runEvent);
-        }
-
-        var invocations = await runs.ListToolInvocationsAsync(id, cancellationToken).ConfigureAwait(false);
-
-        return new RunAssertions(record, events, invocations);
+        return await RunAssertions.ForRunAsync(Services, id, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

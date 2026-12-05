@@ -21,6 +21,11 @@ once, including 30 days for run events and 14 days for spans; the flag cannot tu
 on only some of them. With retention disabled and no policy, nothing is eligible
 for deletion. A policy with `enabled: false` is configured but paused.
 
+In the `Production` environment a host with retention disabled writes one warning at start, unless an enabled
+tenant-wide (`"*"`) policy with an age or a row limit covers every target the defaults bound: the same answer
+[`RequireProductionProfile()`](/guides/embedding/#make-a-production-decision-required) gives for `UnboundedRetention`.
+A tenant's own policy does not count, and a store that cannot be read at start leaves the warning in.
+
 When a policy has `archive: true`, cleanup first sends its batch to the registered
 `IArchiveSink`. If no sink exists, no rows are deleted. This fail-safe trades storage
 growth for protection from silent data loss. A column that

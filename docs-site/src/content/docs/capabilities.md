@@ -339,7 +339,7 @@ template's `.gitignore` already covers it.
 | Store replacement | Register your implementation before Tracon; `TryAdd*` preserves the consumer registration |
 | Provider-free tests | `Tracon.Testing.FakeModelProvider` scripts deterministic model turns |
 | Integrated tests | `TraconTestHost` builds a real catalog and in-memory stores |
-| Assertions | `RunAssertions` checks recorded runs without binding to a unit-test framework |
+| Assertions | `RunAssertions` checks recorded runs without binding to a unit-test framework, from `TraconTestHost` or, with `RunAssertions.ForRunAsync`, from your own test host |
 
 In-memory stores make every contract usable before any database exists.
 

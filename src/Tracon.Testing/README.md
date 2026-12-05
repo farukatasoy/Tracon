@@ -174,6 +174,10 @@ run.ShouldHaveOutputContaining("refunded");
 Streaming runs are covered too: `run_events` fills in on the streaming path as
 well, no separate type is needed.
 
+A run your own host recorded (an application test host with Tracon added) is read
+with `RunAssertions.ForRunAsync(services, runId, tenantId)` and takes the same
+assertions. Pass the run's tenant when it is not the ambient one.
+
 ## Dependencies
 
 The package depends on `Tracon.Core` and `Tracon.AspNetCore`; the

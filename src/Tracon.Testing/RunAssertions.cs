@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+
 namespace Tracon.Testing;
 
 /// <summary>Assertions on a recorded run.</summary>
@@ -17,6 +19,60 @@ public sealed class RunAssertions
         Record = record;
         Events = events;
         ToolInvocations = toolInvocations;
+    }
+
+    /// <summary>
+    /// Reads a run that your own host recorded, so the same assertions work outside <see cref="TraconTestHost"/>.
+    /// </summary>
+    /// <param name="services">
+    /// The services of the host that ran it: the application's own test host (for example a
+    /// <c>WebApplicationFactory</c>'s <c>Services</c>), with Tracon added.
+    /// </param>
+    /// <param name="runId">The run, as the run's response, its <c>run</c> frame or its record named it.</param>
+    /// <param name="tenantId">
+    /// The tenant the run belongs to. The run store reads in the ambient tenant, and a test thread outside a request
+    /// usually has none, or the default one. Pass the run's tenant when it ran in another; <see langword="null"/> reads
+    /// in whatever tenant is ambient.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    /// <returns>An object for building assertions on the run.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
+    /// <exception cref="TraconAssertionException">No run with that ID is found in that tenant.</exception>
+    /// <remarks>
+    /// The store is resolved in a scope of its own, so a host that validates scopes accepts the call. The record, the
+    /// events and the tool calls are read once, when this returns; a run still going on is read as it stands.
+    /// </remarks>
+    public static async ValueTask<RunAssertions> ForRunAsync(
+        IServiceProvider services,
+        Guid runId,
+        string? tenantId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        var scope = services.CreateAsyncScope();
+
+        await using (scope.ConfigureAwait(false))
+        {
+            using var tenant = tenantId is null ? null : AmbientTenantScope.Begin(tenantId);
+            var runs = scope.ServiceProvider.GetRequiredService<IRunStore>();
+
+            var record = await runs.GetRunAsync(runId, cancellationToken).ConfigureAwait(false)
+                ?? throw new TraconAssertionException(tenantId is null
+                    ? $"No run record with ID '{runId}' was found in the store in the ambient tenant. Pass the run's tenant if it ran in another."
+                    : $"No run record with ID '{runId}' was found in the store in tenant '{tenantId}'.");
+
+            var events = new List<RunEvent>();
+
+            await foreach (var runEvent in runs.ReadEventsAsync(runId, cancellationToken: cancellationToken).ConfigureAwait(false))
+            {
+                events.Add(runEvent);
+            }
+
+            var invocations = await runs.ListToolInvocationsAsync(runId, cancellationToken).ConfigureAwait(false);
+
+            return new RunAssertions(record, events, invocations);
+        }
     }
 
     /// <summary>The run record.</summary>

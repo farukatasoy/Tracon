@@ -25,5 +25,9 @@ public sealed record ToolApprovalPresentation
     public string? EntityName { get; init; }
 
     /// <summary>Gets a free-form sentence describing the call, for a reviewer who has none of the above.</summary>
+    /// <remarks>
+    /// It replaces Tracon's own sentence (<c>Approval required for tool call: &lt;tool&gt;</c>) where the request is shown,
+    /// such as the <c>message</c> of an AG-UI interrupt; <see langword="null"/> or blank keeps Tracon's sentence.
+    /// </remarks>
     public string? Message { get; init; }
 }

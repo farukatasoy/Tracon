@@ -693,7 +693,8 @@ public static partial class TraconServiceCollectionExtensions
                 provider.GetService<IHostEnvironment>(),
                 provider.GetServices<IContentGuard>(),
                 provider.GetRequiredService<IOptions<TraconRetentionOptions>>(),
-                provider.GetRequiredService<ILogger<SilentGapWarningService>>())));
+                provider.GetRequiredService<ILogger<SilentGapWarningService>>(),
+                provider.GetRequiredService<IServiceScopeFactory>())));
 
         // What every recorder of a run shares: the agent recorder, the workflow runner and the model judge.
         // One registration, so a dependency of the run path is added in one place. The container-built

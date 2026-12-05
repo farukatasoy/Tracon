@@ -32,6 +32,11 @@ namespace Tracon;
 /// ambient tenant, since a presenter's own scoped lookup must never leak another tenant's
 /// entity name into this one's approval card.
 /// </para>
+/// <para>
+/// <strong>It runs in the run that asks.</strong> A presenter is called from the run whose tool call waits, so
+/// <c>TraconRunContext.Current</c> is that run: its id, agent and parameters, when the context does not carry what the
+/// card needs.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>

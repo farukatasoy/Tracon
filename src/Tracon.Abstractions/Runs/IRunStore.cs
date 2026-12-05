@@ -69,7 +69,7 @@ namespace Tracon;
 /// <list type="table">
 /// <listheader><term>Method</term><description>An id that does not exist</description></listheader>
 /// <item><term><see cref="GetRunAsync"/></term><description><see langword="null"/></description></item>
-/// <item><term><see cref="ReadEventsAsync"/></term><description>An empty sequence — never throws</description></item>
+/// <item><term><see cref="ReadEventsAsync"/></term><description>An empty sequence — never throws; a run of another tenant reads the same</description></item>
 /// <item><term><see cref="AppendEventAsync"/></term><description>Throws <see cref="TraconException"/></description></item>
 /// <item><term><see cref="CompleteRunAsync"/></term><description>Throws <see cref="TraconException"/></description></item>
 /// </list>
@@ -418,6 +418,12 @@ public interface IRunStore
     /// <param name="fromSequence">Reading starts at this sequence number, inclusive.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The ordered event stream.</returns>
+    /// <remarks>
+    /// Reads in the ambient tenant, like <see cref="GetRunAsync"/>: a run of another tenant reads as an empty sequence,
+    /// the same answer as a run that does not exist. Code that reads outside a request (a test, a job of its own) and
+    /// whose run is not in the default tenant opens the run's tenant first:
+    /// <c>using (AmbientTenantScope.Begin(record.TenantId)) { … }</c>.
+    /// </remarks>
     IAsyncEnumerable<RunEvent> ReadEventsAsync(
         Guid runId,
         long fromSequence = 0,
