@@ -99,7 +99,7 @@ attachments, add `UseOpenAIImages(...)`, set `Tracon:Images:Enabled`, and choose
 an image model explicitly — one the provider serves for image generation, which is
 not always the same family as its chat models. An image model is not inferred from
 this agent's chat model; see
-[image generation providers](/guides/model-providers/#image-generation-providers).
+[image generation providers](/guides/image-providers/).
 
 Start the host:
 

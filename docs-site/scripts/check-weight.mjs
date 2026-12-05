@@ -44,6 +44,10 @@ const dist = resolve(here, '../dist');
 // back red" to guides/production-upgrades and weighs 58 190 B. guides/model-providers is the heaviest page at
 // 59 283 B, 217 B under the ceiling.
 //
+// 2026-12-05: guides/model-providers (59 305 B on the runner, 195 B under the ceiling) moved its image generation
+// providers to guides/image-providers; the old heading points to the new page. It weighs 57 952 B here and the new
+// page 35 671 B. concepts/governance is the heaviest page at 59 111 B, 389 B under the ceiling.
+//
 // When a page crosses the ceiling, split it instead of raising the number. Every earlier crossing was settled
 // that way (the build diagnostics, voice, live voice, function nodes, upgrades and the package-level
 // configuration each moved to a page of their own); the ceiling was raised only when a page sat within a few

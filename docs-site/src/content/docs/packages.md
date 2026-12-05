@@ -57,8 +57,8 @@ Add these when you need them.
 
 `Tracon.OpenAI`, `Tracon.Azure`, and `Tracon.Google` also expose optional
 image-generator registrations. They reuse their chat provider's authenticated client,
-but image generation stays off until you configure `Tracon:Images`; see [model
-providers](/guides/model-providers/#image-generation-providers).
+but image generation stays off until you configure `Tracon:Images`; see [image generation
+providers](/guides/image-providers/).
 
 ## Calling Tracon from elsewhere
 

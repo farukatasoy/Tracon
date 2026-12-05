@@ -41,6 +41,7 @@ export const sidebar = [
     items: [
       { label: 'Agents and definitions', slug: 'concepts/agents' },
       { label: 'Model providers', slug: 'guides/model-providers' },
+      { label: 'Image generation providers', slug: 'guides/image-providers' },
       { label: 'Google settings', slug: 'guides/google-settings' },
       { label: 'Add a tool', slug: 'getting-started/tools' },
       { label: 'Tools, skills, and MCP', slug: 'concepts/tools' },

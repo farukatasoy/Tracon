@@ -64,75 +64,6 @@ before the first run. A named compatible endpoint can be keyless, and Azure can 
 credential factory instead of an API key. Tracon trims a provider key; one a header cannot carry stops the host at start.
 A model service with no adapter here is a provider you write: see [Write your own model provider](/guides/write-your-own-provider/).
 
-## Live voice providers
-
-OpenAI can also register an `ILiveVoiceProvider`, which is a different kind of
-registration again: it opens an outbound connection billed by the second, so it is a
-separate call rather than a flag on `UseOpenAI()`.
-
-```csharp title="Program.cs"
-tracon
-    .UseOpenAI(builder.Configuration.GetSection(OpenAIProviderOptions.SectionName))
-    .UseOpenAILive(builder.Configuration.GetSection(OpenAILiveOptions.SectionName))
-    .UseLiveVoice();
-```
-
-The provider runs the whole conversation and your agents handle the work it delegates;
-the API key stays on the server. [Provider-hosted live
-voice](/guides/live-voice/#tenant-policy-and-credentials) has the tenant policy and what
-that trade gives up.
-
-## Image generation providers
-
-OpenAI, Azure OpenAI, and Google can also register an `IImageGenerator`. These are
-separate from chat-model registrations because an image model or Azure deployment is
-not safely inferred from an agent's chat model.
-
-```csharp title="Program.cs"
-tracon
-    .UseOpenAIImages(provider => provider.Model = "gpt-image-1")
-    .ConfigureImages(images => images.Enabled = true);
-
-// Azure uses an image deployment name.
-// tracon.UseAzureOpenAIImages(provider => provider.Model = "image-deployment");
-
-// Google uses a provider image model. It does not support WIDTHxHEIGHT or a media type in this surface.
-// tracon.UseGoogleImages(provider => provider.Model = "gemini-2.5-flash-image");
-```
-
-Each call changes the settings of **its own provider** and nothing else, so two providers registered in one host never
-share a model. The model lives in `Tracon:Images:Providers:{name}:Model` when it comes from configuration.
-
-Each extension shares the authenticated client factory already created by `UseOpenAI`,
-`UseAzureOpenAI`, or `UseGoogle`; it adds no second credential path or package. The
-extensions register generators by provider name. With one registered, it is the default. When more than one is
-registered, set `Tracon:Images:Provider` to `openai`, `azure-openai`, or `google` to select
-the generator and matching price table; the host does not start until you do.
-
-**A preview Google image model needs `GoogleProviderOptions.ApiVersion = "v1beta"`.** Google's default `v1` does not list the
-preview image models, and a call to one fails with a "not found for API version v1" answer. The version belongs to the Google
-provider and is shared by chat and images: raising it moves the chat models to `v1beta` as well. An unkeyed `IImageGenerator` that your
-application registers remains the fallback for a custom provider.
-
-`UseOpenAICompatible()` does not imply image support. Register a supported image
-extension only after you verify that its provider API supports the selected model.
-
-A generated image is billed by the piece or by output tokens, not by the chat model's
-tokens. `generate_image` records the measurement on its tool call with the provider
-and model that made the image, and the amount joins the run's non-token total beside the
-token cost ([Report what a tool spent beyond tokens](/concepts/tools/#report-what-a-tool-spent-beyond-tokens)).
-The speech tools of `Tracon.Voice` record theirs the same way.
-
-Google generates images through the `generateContent` surface, so the model you
-name must be one that supports it — a Gemini image model. The older Imagen
-`predict` surface is not served by the Gemini API, and a model that only
-supports it fails every request. Two option limits follow from that surface:
-`Count` is passed as the candidate count and an image model commonly returns one
-image whatever you ask for, and a requested media type is passed to the model
-and then **checked** — if the model answers in another format the call fails
-rather than handing back bytes that do not match the request. Omit the media
-type to accept the model's own choice.
-
 Then bind an agent to one stable provider name:
 
 ```csharp
@@ -156,6 +87,30 @@ never accepts or displays provider secrets; its Models screen shows the catalog 
 cached health of the providers the host registered. The agent editor selects a provider
 and model but does not edit `ProviderSettings`: set vendor-specific keys in code or
 through the management HTTP API.
+
+## Live voice providers
+
+OpenAI can also register an `ILiveVoiceProvider`, which is a different kind of
+registration again: it opens an outbound connection billed by the second, so it is a
+separate call rather than a flag on `UseOpenAI()`.
+
+```csharp title="Program.cs"
+tracon
+    .UseOpenAI(builder.Configuration.GetSection(OpenAIProviderOptions.SectionName))
+    .UseOpenAILive(builder.Configuration.GetSection(OpenAILiveOptions.SectionName))
+    .UseLiveVoice();
+```
+
+The provider runs the whole conversation and your agents handle the work it delegates;
+the API key stays on the server. [Provider-hosted live
+voice](/guides/live-voice/#tenant-policy-and-credentials) has the tenant policy and what
+that trade gives up.
+
+## Image generation providers
+
+OpenAI, Azure OpenAI, and Google can also register an `IImageGenerator`, separate from the chat-model registrations.
+[Image generation providers](/guides/image-providers/) has the registration of each, how the host selects one,
+and how a generated image is billed.
 
 ## OpenAI and compatible endpoints
 

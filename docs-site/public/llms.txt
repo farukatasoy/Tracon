@@ -320,6 +320,7 @@ columns. Every generated reference page under /api/ and /http-api/ has one too.
 - [Gemini speech and two-voice dialogue](https://tracon.dev/guides/gemini-speech/) — Register a Gemini text-to-speech model, voice one speaker or a two-voice dialogue, and see its limits and formats.
 - [Google settings](https://tracon.dev/guides/google-settings/) — The Gemini thinking depth, how ReasoningEffort maps to it, how thinking tokens are counted, the safety thresholds and how a Gemini error reaches your code.
 - [Hosted tools - web search, code interpreter, file search](https://tracon.dev/guides/hosted-tools/) — Register a web search, code interpreter or file search that the model provider runs, select it by name, and see its calls, cost and limits.
+- [Image generation providers](https://tracon.dev/guides/image-providers/) — Register an OpenAI, Azure OpenAI, or Google image generator, select one when several are registered, and see how a generated image is billed.
 - [Inbound triggers](https://tracon.dev/guides/inbound-triggers/) — Let an external system such as Slack start a queued agent or workflow run over a signed HTTP request, with no bearer token.
 - [Knowledge and RAG](https://tracon.dev/guides/knowledge/) — Ingest, chunk, embed, search, and bind tenant-scoped knowledge so agents can retrieve evidence through a controlled tool.
 - [Provider-hosted live voice](https://tracon.dev/guides/live-voice/) — Let the provider host a full-duplex spoken conversation over WebRTC while Tracon creates the session, applies its gates, and turns delegations into runs.
