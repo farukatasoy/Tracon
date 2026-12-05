@@ -112,10 +112,14 @@ internal static class StoreDeleteRace
 
         barrier.SignalAndWait();
 
-        while (!done.IsSet)
+        // At least one pass, then as long as the writer runs. A writer whose calls cost nothing can make all of its calls
+        // before this thread, descheduled after the barrier on a loaded machine, first looks at the flag; without the
+        // first pass that run listed nothing at all and removed nothing (once on a CI runner).
+        do
         {
             await DeleteListedAsync(list, delete, removed, reappeared);
         }
+        while (!done.IsSet);
 
         // The last write may have put an entry back after the last pass listed the store.
         foreach (var id in await list())

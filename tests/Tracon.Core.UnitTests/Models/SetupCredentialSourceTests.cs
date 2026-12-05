@@ -203,7 +203,8 @@ public sealed class SetupCredentialSourceTests
         var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(
             () =>
             {
-                while (!writer.IsCompleted)
+                // At least one read: a reader started after the writer ended would otherwise check nothing.
+                do
                 {
                     var snapshot = source.Current();
 
@@ -225,6 +226,7 @@ public sealed class SetupCredentialSourceTests
                         }
                     }
                 }
+                while (!writer.IsCompleted);
             },
             TestContext.Current.CancellationToken)).ToArray();
 
