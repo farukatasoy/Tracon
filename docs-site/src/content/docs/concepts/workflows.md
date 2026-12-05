@@ -426,7 +426,9 @@ is `202 Accepted` with a `Location` header and a body that names the run:
 ```
 
 The run's row exists at once with the status `Queued`, so `GET /api/runs/{runId}` and
-`POST /api/runs/{runId}/cancel` work before a worker picks it up. The job id is the
+`POST /api/runs/{runId}/cancel` work before a worker picks it up. A run cancelled
+there stays `Canceled`: a worker that takes its job afterwards does not start the
+graph and writes nothing more. The job id is the
 run id. Read the events from `GET /api/runs/{runId}/events`. A run queued without a
 `sessionId` gets one before the `202`, and the row names it.
 

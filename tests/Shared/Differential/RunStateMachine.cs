@@ -566,6 +566,13 @@ internal sealed class RunModel(RunUniverse universe, ProviderTraits traits) : IS
             return Observation.Of("throws TraconException");
         }
 
+        // The first close wins: a row closed for good is left as it is and the call says it wrote nothing. The one closed row
+        // a close still writes is a cancelled row its job continues (interrupted, no cancel request).
+        if (run.Terminal && !run.LeftToItsJob)
+        {
+            return Observation.Of("false");
+        }
+
         run.Status = spec.Status;
         run.Completed = traits.Ticks(spec.CompletedAt);
         run.EventCount = spec.EventCount;
@@ -578,8 +585,11 @@ internal sealed class RunModel(RunUniverse universe, ProviderTraits traits) : IS
         }
 
         run.Terminal = true;
+        run.LeftToItsJob = spec.Status == RunStatus.Canceled
+            && spec.Error is { } closing
+            && string.Equals(traits.Text(closing[0]), TraconErrorTypes.Interrupted, StringComparison.Ordinal);
 
-        return Observation.Of("ok");
+        return Observation.Of("true");
     }
 
     private Observation Get(GetRunStep s)
@@ -719,6 +729,8 @@ internal sealed class RunModel(RunUniverse universe, ProviderTraits traits) : IS
 
         public bool Terminal { get; set; }
 
+        public bool LeftToItsJob { get; set; }
+
         public SortedDictionary<long, string> Events { get; } = [];
     }
 }
@@ -786,7 +798,7 @@ internal sealed class RunDriver(IRunStore store, Action<string> setAmbientTenant
 
                 return Observation.List("events", events);
             case CompleteRunStep s:
-                await store.CompleteRunAsync(new RunCompletion
+                var wrote = await store.CompleteRunAsync(new RunCompletion
                 {
                     RunId = _runIds[s.Run],
                     Status = s.Spec.Status,
@@ -798,7 +810,7 @@ internal sealed class RunDriver(IRunStore store, Action<string> setAmbientTenant
                     TenantId = ExpectedTenant(s.Spec.ExpectedTenant, s.Run),
                 });
 
-                return Observation.Of("ok");
+                return Observation.Of(wrote ? "true" : "false");
             case GetRunStep s:
                 return Observation.Of(await store.GetRunAsync(_runIds[s.Run]) is { } found ? Render(found) : "null");
             case QueryRunsStep s:

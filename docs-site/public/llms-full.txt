@@ -3886,14 +3886,24 @@ reads it later does not need to have seen the stop happen:
 | The run stopped because | `status` | `error.type` | `cancelRequestedAt` | Closing event text |
 |---|---|---|---|---|
 | Somebody cancelled it (the endpoint, `IRunCancellationService`) | `Canceled` | none | set | `The run was canceled.` |
-| Its host stopped, or its job's lease went to another worker (a queued workflow run) | `Canceled` | `interrupted` | none | names the stop |
+| Its host stopped, or its job's lease went to another worker (a queued agent or workflow run) | `Canceled` | `interrupted` | none | names the stop |
 | It ran out of time (its run timeout, its job's `maxDuration`) | `Canceled` | the limit's type, such as `job_max_duration_exceeded` | none | names the limit |
 | Its process died and recovery or reconciliation closed it | `Failed` | `interrupted` or `orphaned` | set only when somebody had asked | the recovery's sentence |
 
 An interrupted queued workflow run is not over: with `Tracon:Workflows:ResumeInterruptedRuns` on, its job
 continues it from the latest checkpoint as a new run (see
-[continuing an interrupted run](#continuing-an-interrupted-run)). The `interrupted` type is classified
-`Infrastructure`. A run whose job was cancelled carries no error: somebody asked.
+[continuing an interrupted run](#continuing-an-interrupted-run)). An interrupted queued agent run whose job has
+an attempt left (`TraconAsyncRunOptions.MaxAttempts` above 1) is run again by its next attempt under the **same**
+id: the row opens again, and a sink hears a second start and a second end for that id. Cancelling such a run
+before its next attempt starts cancels its job and stamps `cancelRequestedAt`, and from then on the row stays
+closed. The `interrupted` type is classified `Infrastructure`. A run whose job was cancelled carries no error:
+somebody asked.
+
+A closed row keeps its first close. A cancel that reaches a queued run after a worker took its job and before
+the worker opened the row wins: the worker's start leaves the row `Canceled` and the run never calls the model.
+A closer that arrives second (a cancel, an expiry, reconciliation) writes nothing and tells no sink, so a sink
+hears one end per attempt. A run that reconciliation closed as `orphaned` while its process was only silent stays
+`Failed` when that process ends it later; the process's own closing event is still in the run's events.
 
 ```csharp
 public sealed class StopWorkWhenTheRecordIsDeleted(IRunCancellationService cancellation)
@@ -7167,7 +7177,9 @@ is `202 Accepted` with a `Location` header and a body that names the run:
 ```
 
 The run's row exists at once with the status `Queued`, so `GET /api/runs/{runId}` and
-`POST /api/runs/{runId}/cancel` work before a worker picks it up. The job id is the
+`POST /api/runs/{runId}/cancel` work before a worker picks it up. A run cancelled
+there stays `Canceled`: a worker that takes its job afterwards does not start the
+graph and writes nothing more. The job id is the
 run id. Read the events from `GET /api/runs/{runId}/events`. A run queued without a
 `sessionId` gets one before the `202`, and the row names it.
 
@@ -10879,7 +10891,9 @@ runs out counts as an attempt, so when the worker running a one-attempt job dies
 the job fails with `tracon.job.attempts-exhausted` instead of running again; its
 run stays `Running` until [run reconciliation](#singleton-services-and-orphaned-run-recovery) closes it.
 Raise the limit only when every tool in the run is idempotent and you have tested
-replay after a worker crash.
+replay after a worker crash. With a higher limit, a run whose host stopped or whose job lost its
+lease closes `Canceled` with error type `interrupted`, and the job's next attempt runs it again
+under the same run id; a cancel that comes in between cancels the job, and the run stays closed.
 
 A store error after the agent run has finished is not a failed attempt. The worker
 tries the write of the job's outcome again while it still holds the lease, so a
@@ -26382,7 +26396,7 @@ public sealed class MyRunStore : IRunStore
     public ValueTask<RunRecord> StartRunAsync(RunStartInfo info, CancellationToken ct = default) { /* ... */ }
     public ValueTask AppendEventAsync(RunEvent runEvent, CancellationToken ct = default) { /* ... */ }
     public ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken ct = default) { /* ... */ }
-    public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken ct = default) { /* ... */ }
+    public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken ct = default) { /* ... */ }
     public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken ct = default) { /* ... */ }
     public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken ct = default) { /* ... */ }
     public ValueTask<IReadOnlyList<RunRecord>> ListLatestByLabelAsync(LatestRunQuery query, CancellationToken ct = default) { /* ... */ }
@@ -26403,7 +26417,7 @@ public sealed class MyRunStore : IRunStore
 }
 ```
 
-Twenty-one methods, and nine behavior axes the contract suite checks that a compiler
+Twenty-one methods, and twelve behavior axes the contract suite checks that a compiler
 cannot:
 
 | Axis | Rule |
@@ -26411,11 +26425,12 @@ cannot:
 | Idempotency | `StartRunAsync` is an UPSERT. A second call with the same `RunId` updates the row instead of opening a new one; `UserId`, `Labels` and `ContinuedFromRunId` are COALESCED (a `null` value on the call leaves the previous value in place), and the **returned** record reflects that COALESCE, not the raw call arguments. Workflow recovery depends on the link: it writes a continuation's row with `ContinuedFromRunId`, and the engine writes the same row again without it |
 | Tenant behavior | Three modes across the interface: **expected tenant** (`AppendEventAsync`, `CompleteRunAsync`, `UpdateRunCostAsync`, `RequestCancellationAsync` compare the call's tenant against the record's own, ignoring the ambient tenant), **ambient tenant** (the read methods filter by `ITenantContext` unless overridden), **tenant-independent** (`TouchHeartbeatAsync`, `ClaimOrphanedRunsAsync` are maintenance work that scans every tenant) |
 | Thread safety | Registered as a singleton; must be safe under concurrent calls from unrelated runs and must not depend on a scoped service |
-| Null / not-found semantics | `GetRunAsync` returns `null`; `ReadEventsAsync` returns an empty sequence; `AppendEventAsync` and `CompleteRunAsync` throw `TraconException` |
+| Null / not-found semantics | `GetRunAsync` returns `null`; `ReadEventsAsync` returns an empty sequence; `AppendEventAsync` and `CompleteRunAsync` throw `TraconException` for a run that does not exist or belongs to another tenant than the expected one |
+| Closed rows | The first close wins. `CompleteRunAsync` leaves a `Completed`, `Failed` or `Canceled` row as it is and returns `false`; it returns `true` only when it wrote the row, and the check must be part of the write, or two closers both say they closed the run. `StartRunAsync` leaves a `Canceled` row as it is (it writes nothing and returns the row, so the caller reads `Status == Canceled` and does not run), while a `Failed` or `Completed` row opens again for a retry. One `Canceled` row is not closed for good: one whose `Error.Type` is `interrupted` and whose `CancelRequestedAt` is `null`. Its worker stopped or lost the job's lease, and the job's next attempt opens it under the same id, so a start opens it, a close writes over it, and `RequestCancellationAsync` stamps it and returns `true`; the stamp closes it for good |
 | Completion overrides | `CompleteRunAsync` may correct the model attribution a run started with: `RunCompletion.ModelId` and `RunCompletion.ModelProvider` each **overwrite** the stored value when set, and **leave it unchanged** when `null` — the common case, since only a `ModelBinding.Fallbacks` link answering makes a completion carry them. Persisting `ModelId` but forgetting `ModelProvider` costs the run its provider attribution silently, and the cost resolver then falls back to matching by model name alone |
 | Non-token cost | What a run reports beyond tokens is a total of its own, never a term of the token cost. `CompleteRunAsync` stores `RunCompletion.NonTokenCost` on the run, and `RunRecord.NonTokenCost` and `TreeNonTokenCost` read it back: `null` means the run reported nothing and is never `0`, an item that carried no amount keeps its count in `UnsummedItemCount` with an `Amount` of `null`, and the tree total counts the run itself and every run below it once. `RecordNonTokenUsageAsync` writes an item at once, and when `NonTokenUsageRecord.TenantId` is set it writes only for a run of that tenant. `ListNonTokenUsageAsync` returns the run's own items, not its children's, in the order they were reported, and an empty list for a run that does not exist or belongs to another tenant |
 | Promotion out of the queue | A run that waits in its process for a slot has a `Queued` row, and the job that carries it can be cancelled on another instance, which closes the row. `PromoteQueuedRunAsync` writes the same row as `StartRunAsync` (the same COALESCE, the same first heartbeat) only while the row still reads `Queued` or there is no row, and returns `false` and leaves the row as it is otherwise. The default implementation reads the row and then calls `StartRunAsync`, so a closure that lands between the two is overwritten; make the check part of your write to close that window |
-| Cancellation requests | `RequestCancellationAsync` writes the request on a `Running` or `Queued` row of the expected tenant and returns `true`; for a run that does not exist, belongs to another tenant or has ended it writes nothing and returns `false`. A second call keeps the **first** time (`RunRecord.CancelRequestedAt`) and still returns `true`. `TouchHeartbeatAsync` returns, in the same call that writes the heartbeat, a `RunCancellationRequest` for every id you were given whose row is still `Running` or `Queued` and carries a request, with the run's own tenant; the owner cancels the run, so return the same request on every call until the run ends. A second `StartRunAsync` must not clear the request |
+| Cancellation requests | `RequestCancellationAsync` writes the request on a `Running` or `Queued` row of the expected tenant, or on a `Canceled` row its job continues (see *Closed rows*), and returns `true`; for a run that does not exist, belongs to another tenant or has ended it writes nothing and returns `false`. A second call keeps the **first** time (`RunRecord.CancelRequestedAt`) and still returns `true`. `TouchHeartbeatAsync` returns, in the same call that writes the heartbeat, a `RunCancellationRequest` for every id you were given whose row is still `Running` or `Queued` and carries a request, with the run's own tenant; the owner cancels the run, so return the same request on every call until the run ends. A second `StartRunAsync` must not clear the request |
 | Event order | `RunEvent.Sequence` is assigned by the caller, not the store; events are append-only; `ReadEventsAsync`'s `fromSequence` is inclusive |
 | Duplicate `Sequence` | A second `AppendEventAsync` call reusing a sequence number already written for that run is a caller error — reject it with `TraconException`, do not silently accept or silently drop it |
 | Groups of events | `AppendEventsAsync` has a default implementation, so your store works without it; override it to write a group in one call (see below). The rules of `AppendEventAsync` hold for every event of the group |

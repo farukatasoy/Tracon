@@ -81,6 +81,7 @@ public sealed class TenantPredicateTests
         ["InsertNonTokenUsage"] = RunWriter,
         ["UpdateLateToolInvocation"] = RunWriter,
         ["UpdateRunCompletion"] = RunWriter,
+        ["SelectRunStatus"] = RunWriter,
         ["UpdateRunCost"] = RunWriter,
         ["SelectJobs"] = "The tenant filter is optional by contract; the HTTP list always passes the caller's tenant.",
         ["SelectEvalRuns"] = "The tenant filter is optional by contract; the HTTP list always passes the caller's tenant.",

@@ -107,7 +107,7 @@ guides/write-your-own-provider.md#62d1404c | CS0246: The type or namespace name 
 guides/write-your-own-script-executor.md#8ed401d8 | CS0246: The type or namespace name 'HttpClient' could not be found (are you missing a using directive or an assembly reference?)
 guides/write-your-own-script-executor.md#82e8e888 | CS0246: The type or namespace name 'RunnerServiceScriptExecutor' could not be found (are you missing a using directive or an assembly reference?)
 guides/write-your-own-script-executor.md#581ba9b0 | CS0246: The type or namespace name 'RunnerServiceScriptExecutor' could not be found (are you missing a using directive or an assembly reference?)
-guides/write-your-own-store.md#18bb6956 | CS0161: 'MyRunStore.StartRunAsync(RunStartInfo, CancellationToken)': not all code paths return a value
+guides/write-your-own-store.md#8c43129b | CS0161: 'MyRunStore.StartRunAsync(RunStartInfo, CancellationToken)': not all code paths return a value
 guides/write-your-own-store.md#4b4016c5 | CS0246: The type or namespace name 'MyRunStore' could not be found (are you missing a using directive or an assembly reference?)
 guides/write-your-own-store.md#0d255be0 | CS0246: The type or namespace name 'MyRecord' could not be found (are you missing a using directive or an assembly reference?)
 guides/write-your-own-store.md#9227fb6d | CS0246: The type or namespace name 'IDatabase' could not be found (are you missing a using directive or an assembly reference?)
