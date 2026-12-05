@@ -30,7 +30,9 @@ public sealed class UnpricedModelWarningTests
     private static async Task<IReadOnlyList<string>> WarningsAsync(
         IEnumerable<IModelProvider> providers,
         TraconPricingOptions? pricing = null,
-        IEnumerable<IConfiguredMediaModelSource>? mediaSources = null)
+        IEnumerable<IConfiguredMediaModelSource>? mediaSources = null,
+        EmbeddingProviderAccess? embeddingAccess = null,
+        bool vectorSearch = true)
     {
         var logger = new CollectingLogger();
 
@@ -38,7 +40,10 @@ public sealed class UnpricedModelWarningTests
             providers,
             Options.Create(new TraconOptions { Pricing = pricing ?? new TraconPricingOptions() }),
             logger,
-            mediaSources);
+            new ConfiguredModelPricing(
+                mediaSources ?? [],
+                embeddingAccess,
+                new VectorSearchStoreSlot(vectorSearch ? new NoVectorStore() : null)));
 
         await service.StartAsync(CancellationToken.None);
 
@@ -219,6 +224,95 @@ public sealed class UnpricedModelWarningTests
             [],
             pricing,
             [new FixedSource(new ConfiguredMediaModel(MediaPriceKind.Transcription, "elevenlabs", "scribe_v2"))])).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_unpriced_embedding_model_is_named_in_its_own_warning_and_in_the_report()
+    {
+        var access = EmbeddingAccess("openai", "text-embedding-3-small");
+
+        var warning = (await WarningsAsync([], embeddingAccess: access)).ShouldHaveSingleItem();
+
+        warning.ShouldContain("openai/text-embedding-3-small");
+        warning.ShouldContain("search_knowledge");
+        warning.ShouldContain("Tracon:Pricing:<provider>:<model>:Input");
+
+        // One rule, two readers: the diagnostics report lists the same pair.
+        UnpricedModels.FindEmbedding(access, vectorSearchAvailable: true, [], new TraconPricingOptions())
+            .ShouldNotBeNull().Pair.ShouldBe("openai/text-embedding-3-small");
+    }
+
+    [Fact]
+    public async Task A_configured_embedding_price_silences_the_warning()
+    {
+        var pricing = new TraconPricingOptions();
+        pricing.Providers["openai"] = new Dictionary<string, ModelPriceOverride>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["text-embedding-3-small"] = new() { InputCostPerMillionTokens = 0.02m },
+        };
+
+        (await WarningsAsync([], pricing, embeddingAccess: EmbeddingAccess("openai", "text-embedding-3-small"))).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_catalog_price_for_the_embedding_model_silences_the_warning()
+    {
+        var provider = new CatalogProvider("openai", Model("text-embedding-3-small", input: 0.02m));
+
+        (await WarningsAsync([provider], embeddingAccess: EmbeddingAccess("openai", "text-embedding-3-small"))).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_embedding_model_with_no_name_names_the_setting_that_fixes_it()
+    {
+        var warning = (await WarningsAsync([], embeddingAccess: EmbeddingAccess("openai", model: null))).ShouldHaveSingleItem();
+
+        warning.ShouldContain("Tracon:Knowledge:EmbeddingModel");
+        warning.ShouldContain("openai/unknown");
+    }
+
+    [Fact]
+    public async Task No_embedding_model_is_named_while_no_run_can_embed_a_query()
+    {
+        (await WarningsAsync([], embeddingAccess: EmbeddingAccess("openai", "text-embedding-3-small"), vectorSearch: false)).ShouldBeEmpty();
+        (await WarningsAsync([], embeddingAccess: null)).ShouldBeEmpty();
+    }
+
+    private static EmbeddingProviderAccess EmbeddingAccess(string? provider, string? model)
+        => new(Options.Create(new TraconKnowledgeOptions()), new MetadataEmbeddings(provider, model));
+
+    private sealed class MetadataEmbeddings(string? providerName, string? defaultModelId) : IEmbeddingGenerator<string, Embedding<float>>
+    {
+        private readonly EmbeddingGeneratorMetadata _metadata = new(providerName, providerUri: null, defaultModelId, defaultModelDimensions: null);
+
+        public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+            IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null)
+            => serviceType == typeof(EmbeddingGeneratorMetadata) ? _metadata : null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class NoVectorStore : IVectorSearchStore
+    {
+        public int Dimensions => 3;
+
+        public ValueTask UpsertAsync(
+            string tenantId, string collection, string sourceId, IReadOnlyList<VectorChunk> chunks, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<VectorSearchHit>> SearchAsync(VectorSearchRequest request, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public ValueTask<int> DeleteSourceAsync(string tenantId, string collection, string sourceId, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<string>> ListSourcesAsync(string tenantId, string collection, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     /// <summary>A source that names the models it was given.</summary>

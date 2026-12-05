@@ -10,7 +10,7 @@ namespace Tracon.AspNetCore.FunctionalTests;
 
 /// <summary>
 /// <c>search_knowledge</c> runs through the tool chain like every other tool: the authorization
-/// handler decides, the argument validator and the timeout apply, and the query's token count reaches the run record.
+/// handler decides, the argument validator and the timeout apply, and the query's token count reaches the run's usage.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -141,27 +141,23 @@ public sealed class KnowledgeToolGovernanceTests
     }
 
     [Fact]
-    public async Task The_query_embedding_is_reported_as_tokens_with_no_cost_and_the_run_totals_do_not_move()
+    public async Task The_query_embedding_is_counted_in_the_run_and_the_call_carries_no_usage_line()
     {
+        // The query's tokens are the run's tokens on the embedding's own model (KnowledgeEmbeddingSpendTests covers the
+        // cost, the budget and the quota). The call no longer lists them: an item with no amount there was counted as an
+        // unsummed non-token item, which they are not.
         var embeddings = new CountingEmbeddings { InputTokens = 7 };
         await using var host = await StartAsync(embeddings, new CountingKnowledgeStore());
 
         await RunAsync(host, tenant: null);
 
-        var usage = (await CallsAsync(host)).ShouldHaveSingleItem().Usage.ShouldNotBeNull();
-
-        usage.Unit.ShouldBe(ToolUsageUnits.Tokens);
-        usage.Quantity.ShouldBe(7m);
-        usage.Cost.ShouldBeNull("the embedding has no price identity yet; a cost here would reach the budget");
-        usage.IsEstimated.ShouldBeFalse();
+        (await CallsAsync(host)).ShouldHaveSingleItem().Usage.ShouldBeNull();
 
         var run = await RunRecordAsync(host);
 
-        // Documented in TraconToolUsage: an item with no cost is listed and counted, and no amount is added.
-        var nonTokenCost = run.NonTokenCost.ShouldNotBeNull();
-
-        nonTokenCost.Amount.ShouldBeNull("a report with no cost adds nothing to the run's non-token total");
-        nonTokenCost.UnsummedItemCount.ShouldBe(1);
+        // The scripted model reports no usage of its own: the run's usage is the embedding's.
+        run.Usage.ShouldNotBeNull().InputTokens.ShouldBe(7);
+        run.NonTokenCost.ShouldBeNull("nothing beyond tokens was measured");
     }
 
     [Fact]
@@ -232,14 +228,21 @@ public sealed class KnowledgeToolGovernanceTests
     }
 
     [Fact]
-    public async Task A_provider_that_reports_no_usage_leaves_the_call_without_a_usage_line()
+    public async Task A_provider_that_reports_no_usage_leaves_the_run_usage_as_it_was()
     {
         var embeddings = new CountingEmbeddings { InputTokens = null };
         await using var host = await StartAsync(embeddings, new CountingKnowledgeStore());
 
         await RunAsync(host, tenant: null);
 
+        embeddings.Calls.ShouldBe(1);
         (await CallsAsync(host)).ShouldHaveSingleItem().Usage.ShouldBeNull();
+
+        // The scripted model reports no usage either: nothing was measured, and nothing is invented.
+        var run = await RunRecordAsync(host);
+
+        run.Usage.ShouldBeNull();
+        run.Cost?.IncludesOtherModels.ShouldNotBe(true);
     }
 
     private static async Task<string> RunAsync(TraconTestHost host, string? tenant)

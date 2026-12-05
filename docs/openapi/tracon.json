@@ -16240,7 +16240,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Gets the \u0060provider/model\u0060 pairs no price source covers, in catalog\norder. Empty when every model is priced."
+            "description": "Gets the \u0060provider/model\u0060 pairs no price source covers, in catalog\norder, then the embedding model when no price covers it. Empty when every model is priced."
           },
           "unpricedMediaModels": {
             "type": "array",
@@ -17138,6 +17138,13 @@
           "source": {
             "description": "Gets where the price came from.",
             "$ref": "#/components/schemas/PricingSource"
+          },
+          "includesOtherModels": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Gets whether the run\u0027s usage includes tokens spent on a model other than the run\u0027s own\n(the run\u0027s \u0060modelId\u0060), each share priced at the model that spent it."
           }
         },
         "description": "Cost of a run. It is computed and written once when the run ends (a price\nsnapshot) \u2014 a later change to the price list does not change past values."
@@ -17184,7 +17191,7 @@
               "integer",
               "string"
             ],
-            "description": "Gets the number of runs skipped because they already carried a known\nprice. A priced run\u0027s cost is a snapshot and is never rewritten.",
+            "description": "Gets the number of runs skipped because they already carried a known\nprice, or because their usage includes tokens another model spent\n(\u0060includesOtherModels\u0060). A priced run\u0027s cost is a snapshot and is never\nrewritten; a run priced at several models cannot be priced whole at its own model.",
             "format": "int64"
           }
         },

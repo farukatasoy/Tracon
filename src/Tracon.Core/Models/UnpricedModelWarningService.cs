@@ -31,6 +31,10 @@ namespace Tracon;
 /// <c>RunCostRecalculationService</c> once the rates are known.
 /// </para>
 /// <para>
+/// The embedding model a <c>search_knowledge</c> query's tokens are counted under is a third line when no price covers it,
+/// or when its name is not known at all (<see cref="UnpricedModels.FindEmbedding"/>).
+/// </para>
+/// <para>
 /// The speech, transcription and image models the host configured are never in a catalog, so a second line names them
 /// (<see cref="UnpricedMediaModels"/>). Neither line reads a saved definition: those belong to a tenant, and the line a run
 /// writes when it finds no price covers them.
@@ -39,12 +43,14 @@ namespace Tracon;
 /// <param name="providers">The registered providers and their catalogs, read once at startup.</param>
 /// <param name="options">The Tracon options, for the <c>Tracon:Pricing</c> fallback.</param>
 /// <param name="logger">The logger the warning is written to.</param>
-/// <param name="mediaModelSources">The sources of the speech and image models the host configured. Optional.</param>
+/// <param name="configuredModels">
+/// The speech, image and embedding models the host configured outside a catalog. Optional: without it none of them is named.
+/// </param>
 internal sealed partial class UnpricedModelWarningService(
     IEnumerable<IModelProvider> providers,
     IOptions<TraconOptions> options,
     ILogger<UnpricedModelWarningService> logger,
-    IEnumerable<IConfiguredMediaModelSource>? mediaModelSources = null) : ITraconStartupCheck
+    ConfiguredModelPricing? configuredModels = null) : ITraconStartupCheck
 {
     /// <inheritdoc />
     public StartupCheckKind Kind => StartupCheckKind.Advisory;
@@ -67,11 +73,27 @@ internal sealed partial class UnpricedModelWarningService(
             NoPriceForModels(logger, unpriced.Count, string.Join(", ", unpriced));
         }
 
-        var unpricedMedia = UnpricedMediaModels.Find(mediaModelSources ?? [], pricing);
+        if (configuredModels is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        var unpricedMedia = configuredModels.FindUnpricedMedia(pricing);
 
         if (unpricedMedia.Count > 0)
         {
             NoPriceForMediaModels(logger, unpricedMedia.Count, string.Join(", ", unpricedMedia));
+        }
+
+        var embedding = configuredModels.FindUnpricedEmbedding(providers, pricing);
+
+        if (embedding is { IsNamed: true } named)
+        {
+            NoPriceForEmbeddingModel(logger, named.Pair);
+        }
+        else if (embedding is { } unnamed)
+        {
+            EmbeddingModelNotNamed(logger, unnamed.Pair);
         }
 
         return Task.CompletedTask;
@@ -95,4 +117,21 @@ internal sealed partial class UnpricedModelWarningService(
                   "Tracon:Pricing:Voice:<provider>:<model>:PerMillionCharacters (synthesis) or :PerMinute (transcription), or " +
                   "Tracon:Pricing:Images:<provider>:<model>:PerImage or :OutputCostPerMillionTokens. Unpriced: {Models}")]
     private static partial void NoPriceForMediaModels(ILogger logger, int count, string models);
+
+    [LoggerMessage(
+        EventId = 3,
+        Level = LogLevel.Warning,
+        Message = "The embedding model {Model} that search_knowledge queries are counted under carries no price, so the tokens " +
+                  "a query embeds enter the run's usage, token budget and quota but add nothing to its cost. Set " +
+                  "Tracon:Pricing:<provider>:<model>:Input, or a price on the provider's catalog entry for the model.")]
+    private static partial void NoPriceForEmbeddingModel(ILogger logger, string model);
+
+    [LoggerMessage(
+        EventId = 4,
+        Level = LogLevel.Warning,
+        Message = "The embedding model that search_knowledge queries are counted under is not named, so the tokens a query " +
+                  "embeds are kept as {Model}: they enter the run's usage, token budget and quota, and no price can be found " +
+                  "for them. Set Tracon:Knowledge:EmbeddingModel (and Tracon:Knowledge:EmbeddingProvider) to the names the " +
+                  "price table uses.")]
+    private static partial void EmbeddingModelNotNamed(ILogger logger, string model);
 }

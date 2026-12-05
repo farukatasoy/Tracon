@@ -246,6 +246,11 @@ internal sealed partial class SqlRunStore
             CacheWriteCost = DbHelpers.GetNullableDecimal(reader, RunOrdinals.CacheWriteCost),
             CacheWritePricePerMillionTokens = DbHelpers.GetNullableDecimal(reader, RunOrdinals.CacheWritePricePerMillionTokens),
             CacheWriteLongPricePerMillionTokens = DbHelpers.GetNullableDecimal(reader, RunOrdinals.CacheWriteLongPricePerMillionTokens),
+
+            // Appended. NULL on every row written before the column existed: not known.
+            IncludesOtherModels = reader.IsDBNull(RunOrdinals.CostIncludesOtherModels)
+                ? null
+                : DbHelpers.ToBoolean(reader.GetValue(RunOrdinals.CostIncludesOtherModels)),
             Currency = DbHelpers.GetNullableString(reader, RunOrdinals.CostCurrency),
             Source = (PricingSource)reader.GetInt16(RunOrdinals.PricingSource),
         };

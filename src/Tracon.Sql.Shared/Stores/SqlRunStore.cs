@@ -439,6 +439,8 @@ internal sealed partial class SqlRunStore : IRunStore
                 AddNullableDecimal(command, "cache_write_cost", completion.Cost?.CacheWriteCost);
                 AddNullableDecimal(command, "cache_write_price_per_mtok", completion.Cost?.CacheWritePricePerMillionTokens);
                 AddNullableDecimal(command, "cache_write_long_price_per_mtok", completion.Cost?.CacheWriteLongPricePerMillionTokens);
+                // A marker, not an amount: never summed into a cost total. NULL is "not known".
+                Dialect.AddNullableBoolean(command, "cost_includes_other_models", completion.Cost?.IncludesOtherModels);
                 AddNullableText(command, "cost_currency", SqlText.Currency(completion.Cost?.Currency));
                 Dialect.AddInt16(command, "pricing_source", completion.Cost is { } cost ? (short)cost.Source : null);
                 // The run's reported non-token total, a snapshot like the cost above.
@@ -511,6 +513,8 @@ internal sealed partial class SqlRunStore : IRunStore
                 AddNullableDecimal(command, "cache_write_cost", cost?.CacheWriteCost);
                 AddNullableDecimal(command, "cache_write_price_per_mtok", cost?.CacheWritePricePerMillionTokens);
                 AddNullableDecimal(command, "cache_write_long_price_per_mtok", cost?.CacheWriteLongPricePerMillionTokens);
+                // Every cost column is written, the marker too: a caller that leaves it out writes NULL.
+                Dialect.AddNullableBoolean(command, "cost_includes_other_models", cost?.IncludesOtherModels);
                 AddNullableText(command, "cost_currency", SqlText.Currency(cost?.Currency));
                 Dialect.AddInt16(command, "pricing_source", cost is { } value ? (short)value.Source : null);
                 // EXPECTED tenant. The maintenance endpoint

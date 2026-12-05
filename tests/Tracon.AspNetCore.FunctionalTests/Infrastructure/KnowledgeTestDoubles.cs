@@ -19,6 +19,17 @@ internal sealed class CountingEmbeddings : IEmbeddingGenerator<string, Embedding
     /// <summary>Gets the input token count each call reports, or <see langword="null"/> for a provider that reports none.</summary>
     public long? InputTokens { get; init; } = 3;
 
+    /// <summary>
+    /// Gets whether a call reports only the input count, the way some providers do, with no total.
+    /// </summary>
+    public bool InputOnly { get; init; }
+
+    /// <summary>
+    /// Gets the provider and the default model the generator reports, or <see langword="null"/> for a generator that
+    /// reports no metadata.
+    /// </summary>
+    public EmbeddingGeneratorMetadata? Metadata { get; init; }
+
     /// <inheritdoc />
     public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values,
@@ -30,19 +41,30 @@ internal sealed class CountingEmbeddings : IEmbeddingGenerator<string, Embedding
         var generated = new GeneratedEmbeddings<Embedding<float>>(
             values.Select(static _ => new Embedding<float>(new float[] { 0.1f, 0.2f, 0.3f })))
         {
-            Usage = InputTokens is { } tokens ? new UsageDetails { InputTokenCount = tokens, TotalTokenCount = tokens } : null,
+            Usage = InputTokens is { } tokens
+                ? new UsageDetails { InputTokenCount = tokens, TotalTokenCount = InputOnly ? null : tokens }
+                : null,
         };
 
         return Task.FromResult(generated);
     }
 
     /// <inheritdoc />
-    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+    public object? GetService(Type serviceType, object? serviceKey = null)
+        => serviceKey is null && serviceType == typeof(EmbeddingGeneratorMetadata) ? Metadata : null;
 
     /// <inheritdoc />
     public void Dispose()
     {
     }
+}
+
+/// <summary>A knowledge vector store whose every search fails, after the query was embedded.</summary>
+internal sealed class FailingKnowledgeStore : CountingKnowledgeStore
+{
+    /// <inheritdoc />
+    public override ValueTask<IReadOnlyList<VectorSearchHit>> SearchAsync(VectorSearchRequest request, CancellationToken cancellationToken = default)
+        => throw new InvalidOperationException("The vector store is down.");
 }
 
 /// <summary>A knowledge vector store that holds nothing, counts its searches and returns the hits it was given.</summary>

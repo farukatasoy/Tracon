@@ -153,6 +153,13 @@ internal sealed class AgentCompilationServices
         => Provider?.GetService<EmbeddingProviderAccess>();
 
     /// <summary>
+    /// Gets the meter that counts the tokens a <c>search_knowledge</c> query embeds into its run, or
+    /// <see langword="null"/> when none is registered.
+    /// </summary>
+    public EmbeddingUsageMeter? EmbeddingUsage
+        => Provider?.GetService<EmbeddingUsageMeter>();
+
+    /// <summary>
     /// Gets the service that runs a tool Tracon adds to a run through the tool chain, or <see langword="null"/> when
     /// Tracon is not registered.
     /// </summary>

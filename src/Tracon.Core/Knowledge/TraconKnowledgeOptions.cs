@@ -47,4 +47,22 @@ public sealed class TraconKnowledgeOptions
     /// </para>
     /// </remarks>
     public string? EmbeddingProvider { get; set; }
+
+    /// <summary>
+    /// The name of the model the registered embedding generator calls, as the price table keys it
+    /// (<c>Tracon:Pricing:{provider}:{model}</c>, or the provider's model catalog).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The tokens a <c>search_knowledge</c> query embeds are part of the run: they enter the run's
+    /// usage, its token budget and the tenant's quota, and they are priced at this model under
+    /// <see cref="EmbeddingProvider"/>, apart from the agent's own model.
+    /// </para>
+    /// <para>
+    /// When it is not set, the default model the generator reports is used. That name does not
+    /// always match a price key. When neither name is known, the tokens are still counted but carry
+    /// no price, and a warning at startup names this setting.
+    /// </para>
+    /// </remarks>
+    public string? EmbeddingModel { get; set; }
 }

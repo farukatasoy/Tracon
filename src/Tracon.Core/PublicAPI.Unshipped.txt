@@ -404,6 +404,8 @@ Tracon.TraconKnowledgeOptions.ChunkSize.get -> int
 Tracon.TraconKnowledgeOptions.ChunkSize.set -> void
 Tracon.TraconKnowledgeOptions.Dimensions.get -> int
 Tracon.TraconKnowledgeOptions.Dimensions.set -> void
+Tracon.TraconKnowledgeOptions.EmbeddingModel.get -> string?
+Tracon.TraconKnowledgeOptions.EmbeddingModel.set -> void
 Tracon.TraconKnowledgeOptions.EmbeddingProvider.get -> string?
 Tracon.TraconKnowledgeOptions.EmbeddingProvider.set -> void
 Tracon.TraconKnowledgeOptions.MaxResults.get -> int

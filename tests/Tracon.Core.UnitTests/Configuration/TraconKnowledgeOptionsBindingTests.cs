@@ -40,6 +40,7 @@ public sealed class TraconKnowledgeOptionsBindingTests
             ["Tracon:Knowledge:ChunkOverlap"] = "50",
             ["Tracon:Knowledge:MaxResults"] = "8",
             ["Tracon:Knowledge:EmbeddingProvider"] = "azure-openai",
+            ["Tracon:Knowledge:EmbeddingModel"] = "text-embedding-3-small",
         };
 
         var options = Bind(values);
@@ -49,6 +50,7 @@ public sealed class TraconKnowledgeOptionsBindingTests
         options.ChunkOverlap.ShouldBe(50);
         options.MaxResults.ShouldBe(8);
         string.Equals(options.EmbeddingProvider, "azure-openai", StringComparison.Ordinal).ShouldBeTrue();
+        string.Equals(options.EmbeddingModel, "text-embedding-3-small", StringComparison.Ordinal).ShouldBeTrue();
         OptionsKeyCoverage.ShouldCoverEveryMember(values, "Tracon:Knowledge", options);
     }
 
@@ -62,5 +64,25 @@ public sealed class TraconKnowledgeOptionsBindingTests
         options.ChunkOverlap.ShouldBe(100);
         options.MaxResults.ShouldBe(5);
         options.EmbeddingProvider.ShouldBeNull();
+        options.EmbeddingModel.ShouldBeNull();
     }
+
+    [Theory]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void An_embedding_model_of_blanks_or_over_the_length_limit_fails_at_start(string? blanks)
+    {
+        var model = blanks ?? new string('m', TraconKnowledgeOptionsValidator.MaxEmbeddingModelLength + 1);
+
+        var result = new TraconKnowledgeOptionsValidator().Validate(null, new TraconKnowledgeOptions { EmbeddingModel = model });
+
+        result.Failed.ShouldBeTrue();
+        result.FailureMessage.ShouldContain(nameof(TraconKnowledgeOptions.EmbeddingModel));
+    }
+
+    [Fact]
+    public void An_embedding_model_at_the_length_limit_is_accepted()
+        => new TraconKnowledgeOptionsValidator()
+            .Validate(null, new TraconKnowledgeOptions { EmbeddingModel = new string('m', TraconKnowledgeOptionsValidator.MaxEmbeddingModelLength) })
+            .Succeeded.ShouldBeTrue();
 }

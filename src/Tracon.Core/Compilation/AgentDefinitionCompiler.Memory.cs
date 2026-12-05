@@ -220,6 +220,10 @@ public sealed partial class AgentDefinitionCompiler
                 _embeddingGenerator,
                 _tenantEgressPolicies);
 
+        // The registered meter prices the embedding for a budget that measures cost; a compiler built without a
+        // container counts the tokens and prices nothing.
+        var usageMeter = _context.EmbeddingUsage ?? new EmbeddingUsageMeter(access);
+
         // The search sends the tenant's query to the embedding provider, so it runs through the tool chain
         // like every other tool: the authorization handler, the argument validator, the budget gate and the timeout
         // decide before the query leaves the process. The effect is External for the same reason.
@@ -227,7 +231,7 @@ public sealed partial class AgentDefinitionCompiler
 
         tools.Add(governance.Govern(
             VectorSearchToolFactory.Create(
-                _vectorSearchStore, _embeddingGenerator, tenantId, collection, _knowledgeMaxResults, access),
+                _vectorSearchStore, _embeddingGenerator, tenantId, collection, _knowledgeMaxResults, access, usageMeter),
             ToolEffect.External,
             requiresApproval: false));
     }

@@ -11,6 +11,9 @@ namespace Tracon;
 /// </remarks>
 internal sealed class TraconKnowledgeOptionsValidator : IValidateOptions<TraconKnowledgeOptions>
 {
+    /// <summary>The longest embedding model name accepted.</summary>
+    internal const int MaxEmbeddingModelLength = 200;
+
     /// <inheritdoc />
     public ValidateOptionsResult Validate(string? name, TraconKnowledgeOptions options)
     {
@@ -25,6 +28,17 @@ internal sealed class TraconKnowledgeOptionsValidator : IValidateOptions<TraconK
         // The name is looked up at the first embedding call, long after start; a name of blanks finds no provider.
         OptionText.AddWhenOnlyWhiteSpace(
             options.EmbeddingProvider, nameof(TraconKnowledgeOptions), nameof(TraconKnowledgeOptions.EmbeddingProvider), ref failures);
+
+        // A model name of blanks finds no price. The length is the one a tool's usage line allows for a model name.
+        OptionText.AddWhenOnlyWhiteSpace(
+            options.EmbeddingModel, nameof(TraconKnowledgeOptions), nameof(TraconKnowledgeOptions.EmbeddingModel), ref failures);
+
+        if (options.EmbeddingModel is { Length: > MaxEmbeddingModelLength })
+        {
+            (failures ??= []).Add(
+                $"{nameof(TraconKnowledgeOptions)}.{nameof(TraconKnowledgeOptions.EmbeddingModel)} must be at most " +
+                $"{MaxEmbeddingModelLength} characters. Actual length: {options.EmbeddingModel.Length}.");
+        }
 
         if (options.ChunkOverlap < 0 || options.ChunkOverlap >= Math.Max(1, options.ChunkSize))
         {

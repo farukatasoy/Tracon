@@ -71,6 +71,22 @@ internal sealed class EmbeddingProviderAccess
             ? configured
             : _generator?.GetService<EmbeddingGeneratorMetadata>()?.ProviderName is { Length: > 0 } reported ? reported : null;
 
+    /// <summary>
+    /// The model name the embedding's price is looked up under, or <see langword="null"/> when none is known.
+    /// </summary>
+    /// <remarks>
+    /// The same rule as <see cref="ProviderName"/>: <see cref="TraconKnowledgeOptions.EmbeddingModel"/> wins, else
+    /// the default model the generator reports. A price is a key match, and the reported name does not always match
+    /// the price table's.
+    /// </remarks>
+    public string? ModelName
+        => _options.Value.EmbeddingModel is { Length: > 0 } configured
+            ? configured
+            : _generator?.GetService<EmbeddingGeneratorMetadata>()?.DefaultModelId is { Length: > 0 } reported ? reported : null;
+
+    /// <summary>Gets whether an embedding generator is registered.</summary>
+    public bool HasGenerator => _generator is not null;
+
     /// <summary>Refuses an embedding call the tenant's provider checks do not allow.</summary>
     /// <param name="tenantId">The tenant whose text is about to be embedded.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

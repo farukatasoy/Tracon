@@ -9,14 +9,16 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Three sources feed it today. Two of them call ANOTHER model through their own
+/// Four sources feed it today. Two of them call ANOTHER model through their own
 /// <see cref="IChatClient"/>, fully separate from the agent's
 /// <c>AgentResponse</c>: the context compaction summarizer and the
 /// <c>aiJudge</c> loop criterion's judge (both through
 /// <see cref="SideChannelUsageTrackingChatClient"/>; the detector of a content-filtered or truncated
 /// side-channel response adds the response it rejects under the model that answered it). One spends on the
 /// agent's OWN model but throws the response away: a bounded structured-response
-/// repair turn that a repair supersedes (<see cref="StructuredResponseValidatingAgent"/>). None of these
+/// repair turn that a repair supersedes (<see cref="StructuredResponseValidatingAgent"/>). The fourth is not a
+/// chat model at all: the embedding a <c>search_knowledge</c> query makes, added under the embedding's own provider
+/// and model (<see cref="EmbeddingUsageMeter"/>). None of these
 /// tokens enter the normal flow on their own, so this accumulator is available
 /// through <see cref="TraconRunContext"/>.
 /// </para>
@@ -37,7 +39,8 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// The tree budget does NOT read this accumulator: <see cref="RunBudgetChatClient"/>
-/// sits in every pipeline these calls go through and already charged them.
+/// sits in every pipeline these calls go through and already charged them. The embedding generator is not a
+/// chat pipeline, so <see cref="EmbeddingUsageMeter"/> charges the budget itself, with the same count.
 /// </para>
 /// </remarks>
 internal sealed class SideChannelUsageAccumulator

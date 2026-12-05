@@ -64,6 +64,7 @@ internal sealed partial class SqliteQueries
                 cache_write_cost = @cache_write_cost,
                 cache_write_price_per_mtok = @cache_write_price_per_mtok,
                 cache_write_long_price_per_mtok = @cache_write_long_price_per_mtok,
+                cost_includes_other_models = @cost_includes_other_models,
                 cost_currency  = @cost_currency,
                 pricing_source = @pricing_source,
                 non_token_cost      = @non_token_cost,
@@ -89,6 +90,7 @@ internal sealed partial class SqliteQueries
                 cache_write_cost = @cache_write_cost,
                 cache_write_price_per_mtok = @cache_write_price_per_mtok,
                 cache_write_long_price_per_mtok = @cache_write_long_price_per_mtok,
+                cost_includes_other_models = @cost_includes_other_models,
                 cost_currency  = @cost_currency,
                 pricing_source = @pricing_source
             WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id);
@@ -222,7 +224,8 @@ internal sealed partial class SqliteQueries
             (SELECT {TreeSum("cache_write_input_tokens", "sub", false)}      FROM {Schema}runs sub WHERE sub.tenant_id = r.tenant_id AND sub.root_run_id = r.id),
             (SELECT {TreeSum("cache_write_long_input_tokens", "sub", false)} FROM {Schema}runs sub WHERE sub.tenant_id = r.tenant_id AND sub.root_run_id = r.id),
             (SELECT {ExactSum("sub.cache_write_cost")} FROM {Schema}runs sub WHERE sub.tenant_id = r.tenant_id AND sub.root_run_id = r.id),
-            r.cancel_requested_at
+            r.cancel_requested_at,
+            r.cost_includes_other_models
             """;
 
         SelectRun = $"""

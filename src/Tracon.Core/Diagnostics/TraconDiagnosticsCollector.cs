@@ -41,7 +41,7 @@ public sealed class TraconDiagnosticsCollector
     private readonly IToolApprovalPresenter _approvalPresenter;
     private readonly TraconRunRecordingOptions _runRecording;
     private readonly TraconPricingOptions _pricing;
-    private readonly IReadOnlyList<IConfiguredMediaModelSource> _mediaModelSources;
+    private readonly ConfiguredModelPricing? _configuredModels;
     private readonly ILogger<TraconDiagnosticsCollector>? _logger;
 
     /// <summary>Initializes a diagnostics collector.</summary>
@@ -68,8 +68,9 @@ public sealed class TraconDiagnosticsCollector
     /// The logger. When absent, a catalog read failure is ignored and the report
     /// leaves <see cref="TraconDiagnosticsReport.AgentCount"/> empty.
     /// </param>
-    /// <param name="mediaModelSources">
-    /// The sources of the speech and image models the host configured. When absent, the report names no unpriced media model.
+    /// <param name="configuredModels">
+    /// The speech, image and embedding models the host configured outside a catalog. When absent, the report names no
+    /// unpriced media model and no embedding model.
     /// </param>
     /// <exception cref="ArgumentNullException">A required dependency is <see langword="null"/>.</exception>
     internal TraconDiagnosticsCollector(
@@ -90,7 +91,7 @@ public sealed class TraconDiagnosticsCollector
         ModelProviderCircuitBreaker? circuitBreaker = null,
         IOptions<TraconOptions>? options = null,
         ILogger<TraconDiagnosticsCollector>? logger = null,
-        IEnumerable<IConfiguredMediaModelSource>? mediaModelSources = null)
+        ConfiguredModelPricing? configuredModels = null)
     {
         ArgumentNullException.ThrowIfNull(providers);
         ArgumentNullException.ThrowIfNull(healthCache);
@@ -123,7 +124,7 @@ public sealed class TraconDiagnosticsCollector
         _runRecording = options?.Value.RunRecording ?? new TraconRunRecordingOptions();
         _pricing = options?.Value.Pricing ?? new TraconPricingOptions();
         _circuitBreaker = circuitBreaker;
-        _mediaModelSources = [.. mediaModelSources ?? []];
+        _configuredModels = configuredModels;
         _logger = logger;
     }
 
@@ -259,16 +260,26 @@ public sealed class TraconDiagnosticsCollector
         // Counted over the same DISTINCT pairs Find collapses, so a provider
         // registered twice (UseOpenAI registers ChatCompletions and Responses)
         // does not count its catalog twice.
-        var total = _providers
+        var pairs = _providers
             .SelectMany(provider => provider.Models.Select(model => $"{provider.Name}/{model.Name}"))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Count();
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // The embedding model a search_knowledge query is counted under: the same pair and rule as the startup warning.
+        // It is counted once, also when the catalog lists it.
+        if (_configuredModels?.FindUnpricedEmbedding(_providers, _pricing) is { } embedding
+            && !unpriced.Contains(embedding.Pair, StringComparer.OrdinalIgnoreCase))
+        {
+            unpriced = [.. unpriced, embedding.Pair];
+            pairs.Add(embedding.Pair);
+        }
+
+        var total = pairs.Count;
 
         return new PricingDiagnostic
         {
             PricedModels = total - unpriced.Count,
             UnpricedModels = unpriced,
-            UnpricedMediaModels = UnpricedMediaModels.Find(_mediaModelSources, _pricing),
+            UnpricedMediaModels = _configuredModels?.FindUnpricedMedia(_pricing) ?? [],
             Currency = _pricing.Currency,
         };
     }

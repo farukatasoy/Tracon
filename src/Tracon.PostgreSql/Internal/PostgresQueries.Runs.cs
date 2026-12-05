@@ -56,6 +56,7 @@ internal sealed partial class PostgresQueries
                 cache_write_cost = @cache_write_cost,
                 cache_write_price_per_mtok = @cache_write_price_per_mtok,
                 cache_write_long_price_per_mtok = @cache_write_long_price_per_mtok,
+                cost_includes_other_models = @cost_includes_other_models,
                 cost_currency  = @cost_currency,
                 pricing_source = @pricing_source,
                 non_token_cost      = @non_token_cost,
@@ -83,6 +84,7 @@ internal sealed partial class PostgresQueries
                 cache_write_cost = @cache_write_cost,
                 cache_write_price_per_mtok = @cache_write_price_per_mtok,
                 cache_write_long_price_per_mtok = @cache_write_long_price_per_mtok,
+                cost_includes_other_models = @cost_includes_other_models,
                 cost_currency  = @cost_currency,
                 pricing_source = @pricing_source
             WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id);
@@ -242,7 +244,8 @@ internal sealed partial class PostgresQueries
             r.cache_write_input_tokens, r.cache_write_long_input_tokens, r.cache_write_cost,
             r.cache_write_price_per_mtok, r.cache_write_long_price_per_mtok,
             tree.cache_write_input_tokens, tree.cache_write_long_input_tokens, tree.cost_cache_write,
-            r.cancel_requested_at
+            r.cancel_requested_at,
+            r.cost_includes_other_models
             """;
 
         SelectRun = $"""

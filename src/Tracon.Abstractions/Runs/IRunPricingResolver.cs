@@ -28,6 +28,9 @@ public interface IRunPricingResolver
     /// undefined; in that case <see cref="RunCost.Source"/> is
     /// <see cref="PricingSource.Unknown"/> and the cost fields are
     /// <see langword="null"/> — <strong>not zero</strong>.
+    /// The returned cost leaves <see cref="RunCost.IncludesOtherModels"/>
+    /// <see langword="null"/>: this prices one model, and whether a run spent on
+    /// other models is the run's fact, which Tracon sets when it records the run.
     /// </returns>
     RunCost? Resolve(string? provider, string? model, RunUsage? usage);
 }

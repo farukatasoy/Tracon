@@ -6777,7 +6777,7 @@ namespace Tracon.Client.Generated
         /// Runs a schedule immediately, without waiting for the cron schedule.
         /// </summary>
         /// <remarks>
-        /// The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional — without one the schedule's stored payload is used, and a body's payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move 'nextRunAt'. The payload's item count is capped by the same limit that applies on save.
+        /// The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional — without one the schedule's stored payload is used, and a body's payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move 'nextRunAt'. The payload's item count is capped by the same limit that applies on save. An eval schedule's payload names its suite ({"suiteName":"..."}, as POST /api/evals/{name}/run writes it): the trigger opens the eval run before its job and queues one item per case of the suite, and an unknown or empty suite is a 400.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -7057,7 +7057,7 @@ namespace Tracon.Client.Generated
         /// Cancels a job.
         /// </summary>
         /// <remarks>
-        /// Only a job in the Pending, Leased, or Running status can be canceled. A running job's worker reads its status every Tracon:Scheduling:PollInterval (ten seconds by default) and then cancels the token its handler was given: a workflow or agent run the job started ends Canceled. Cancellation is cooperative: a handler that ignores its token keeps running until it returns, but the job stays Canceled.
+        /// Only a job in the Pending, Leased, or Running status can be canceled. A running job's worker reads its status every Tracon:Scheduling:PollInterval (ten seconds by default) and then cancels the token its handler was given: a workflow or agent run the job started ends Canceled. Cancellation is cooperative: a handler that ignores its token keeps running until it returns, but the job stays Canceled. Cancelling an eval job also closes its eval run as Cancelled, unless the run already ended.
         /// </remarks>
         /// <returns>No Content</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -7832,7 +7832,7 @@ namespace Tracon.Client.Generated
         /// Runs an eval suite now.
         /// </summary>
         /// <remarks>
-        /// Each case runs in a new session on the agent being evaluated and produces its own 'runs' row. The run is queued as a job; results are processed in the background. The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and every way a worker ends the job closes it. If the job cannot be queued, the call fails and the eval run is closed as Failed. A job cancelled before a worker picks it up leaves its eval run open.
+        /// Each case runs in a new session on the agent being evaluated and produces its own 'runs' row. The run is queued as a job; results are processed in the background. The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and every way a worker ends the job closes it. If the job cannot be queued, the call fails and the eval run is closed as Failed. Cancelling the job (POST /api/jobs/{id}/cancel) closes the eval run as Cancelled, unless the run already ended; a closed eval run never changes again.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -25981,7 +25981,7 @@ namespace Tracon.Client.Generated
 
         /// <summary>
         /// Gets the `provider/model` pairs no price source covers, in catalog
-        /// <br/>order. Empty when every model is priced.
+        /// <br/>order, then the embedding model when no price covers it. Empty when every model is priced.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("unpricedModels")]
         public System.Collections.Generic.ICollection<string> UnpricedModels { get; set; } = new System.Collections.Generic.List<string>();
@@ -26840,6 +26840,13 @@ namespace Tracon.Client.Generated
         [System.Text.Json.Serialization.JsonPropertyName("source")]
         public PricingSource Source { get; set; } = default!;
 
+        /// <summary>
+        /// Gets whether the run's usage includes tokens spent on a model other than the run's own
+        /// <br/>(the run's `modelId`), each share priced at the model that spent it.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("includesOtherModels")]
+        public bool? IncludesOtherModels { get; set; } = default!;
+
     }
 
     /// <summary>
@@ -26870,7 +26877,9 @@ namespace Tracon.Client.Generated
 
         /// <summary>
         /// Gets the number of runs skipped because they already carried a known
-        /// <br/>price. A priced run's cost is a snapshot and is never rewritten.
+        /// <br/>price, or because their usage includes tokens another model spent
+        /// <br/>(`includesOtherModels`). A priced run's cost is a snapshot and is never
+        /// <br/>rewritten; a run priced at several models cannot be priced whole at its own model.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("runsSkipped")]
         public long RunsSkipped { get; set; } = default!;

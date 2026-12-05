@@ -236,6 +236,32 @@ public sealed record RunCost
     public required PricingSource Source { get; init; }
 
     /// <summary>
+    /// Gets whether the run's usage includes tokens spent on a model other than the run's own
+    /// (the run's <c>modelId</c>), each share priced at the model that spent it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see langword="true"/> when another model spent part of the usage: a context compaction
+    /// summarizer or an <c>aiJudge</c> loop judge on a model of its own, or the embedding of a
+    /// <c>search_knowledge</c> query. The rate fields are then <see langword="null"/>, and a run
+    /// whose models were all unpriced is <see cref="PricingSource.Unknown"/> with this marker set.
+    /// <see langword="false"/> when the run's own model spent all of it.
+    /// </para>
+    /// <para>
+    /// <see langword="null"/> when this is not known: a row written before this field existed, or a
+    /// cost an <see cref="IRunPricingResolver"/> returned for one model, which knows nothing of the
+    /// run's other models. Recalculating past costs never re-prices a row whose marker is
+    /// <see langword="true"/>: its usage cannot be priced whole at the run's own model. A row with no
+    /// marker is re-priced as one model's usage, so an unpriced row written before this field existed
+    /// that also spent on another model is still priced whole at the run's own model.
+    /// </para>
+    /// <para>
+    /// This is not an amount and is never added to <see cref="Total"/>.
+    /// </para>
+    /// </remarks>
+    public bool? IncludesOtherModels { get; init; }
+
+    /// <summary>
     /// Gets the run's total cost — input, output, cache read and cache write together.
     /// </summary>
     /// <returns>
@@ -713,7 +739,10 @@ public sealed record RunTimeSeriesQuery
 /// known price (<see cref="PricingSource.Catalog"/> or
 /// <see cref="PricingSource.Configuration"/>), recalculation never touches it
 /// again. Only rows with <see cref="PricingSource.Unknown"/> — or no cost at
-/// all, from before cost tracking existed — are candidates.
+/// all, from before cost tracking existed — are candidates. A run whose usage
+/// includes another model's tokens (<see cref="RunCost.IncludesOtherModels"/>)
+/// is skipped too, even when it is unpriced: its usage cannot be priced whole at
+/// the run's own model.
 /// </remarks>
 [Description("Result of a cost recalculation.")]
 internal sealed record RunCostRecalculationResult
@@ -731,6 +760,8 @@ internal sealed record RunCostRecalculationResult
 
     [Description(
         "Gets the number of runs skipped because they already carried a known\n" +
-        "price. A priced run's cost is a snapshot and is never rewritten.")]
+        "price, or because their usage includes tokens another model spent\n" +
+        "(`includesOtherModels`). A priced run's cost is a snapshot and is never\n" +
+        "rewritten; a run priced at several models cannot be priced whole at its own model.")]
     public required long RunsSkipped { get; init; }
 }

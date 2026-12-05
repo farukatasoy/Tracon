@@ -572,6 +572,7 @@ Tracon.Testing.Contracts.Storage.RunStoreContract.Completion_leaves_the_model_id
 Tracon.Testing.Contracts.Storage.RunStoreContract.Completion_leaves_the_model_provider_unchanged_when_no_override_is_given() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Completion_overrides_the_model_id_when_a_fallback_answered() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Completion_overrides_the_model_provider_when_a_fallback_answered() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.CompleteRunAsync_keeps_the_cost_marker_of_another_models_usage(bool? includesOtherModels) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Completion_stores_error_class_and_fingerprint() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Completion_updates_the_summary() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.ContinuedFromRunId_round_trips() -> System.Threading.Tasks.Task!
@@ -593,6 +594,7 @@ Tracon.Testing.Contracts.Storage.RunStoreContract.The_cache_write_counters_round
 Tracon.Testing.Contracts.Storage.RunStoreContract.Tree_cost_adds_the_cache_write_charge_of_every_run_in_the_tree() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Tree_usage_keeps_a_cache_write_class_nobody_in_the_tree_reported_null() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Tree_usage_sums_both_cache_write_classes_across_the_runs_of_the_tree() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.UpdateRunCostAsync_writes_the_cost_marker_of_another_models_usage(bool? includesOtherModels) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.UpdateRunCostAsync_writes_the_cache_write_charge_and_its_unit_prices() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Experiment_results_are_summarized_per_arm() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.Experiment_results_average_a_run_level_score_written_with_an_empty_message_id() -> System.Threading.Tasks.Task!

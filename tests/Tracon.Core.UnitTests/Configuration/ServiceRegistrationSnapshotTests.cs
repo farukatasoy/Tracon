@@ -229,6 +229,8 @@ public sealed class ServiceRegistrationSnapshotTests
         "Tracon.VectorSearchStoreSlot | Singleton | Factory",
         "Tracon.InstrumentedEmbeddings | Singleton | Factory",
         "Tracon.EmbeddingProviderAccess | Singleton | Factory",
+        "Tracon.EmbeddingUsageMeter | Singleton | Factory",
+        "Tracon.ConfiguredModelPricing | Singleton | Factory",
         "Tracon.KnowledgeIngestionService | Singleton | Factory",
         "Tracon.AgentDefinitionValidator | Singleton | Factory",
         "Tracon.IAgentDefinitionValidator | Singleton | Factory",

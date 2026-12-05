@@ -154,6 +154,92 @@ public sealed class RunCostRecalculationServiceTests
         cost.InputPricePerMillionTokens.ShouldBeNull();
     }
 
+    /// <summary>
+    /// A run whose models were ALL unpriced is <see cref="PricingSource.Unknown"/>, like an unpriced
+    /// one-model run. Its marker says another model spent part of its usage, so pricing the whole
+    /// usage at the run's own model would bill that model's tokens at the agent's rate — and the
+    /// written cost is a snapshot that is never corrected.
+    /// </summary>
+    [Fact]
+    public async Task An_unknown_run_that_spent_on_another_model_is_skipped_not_repriced()
+    {
+        var store = new InMemoryRunStore(tenantContext: new FixedTenantContext(TenantId));
+
+        var runId = await StartAndCompleteAsync(
+            store,
+            provider: "openai",
+            model: "gpt-x",
+            cost: new RunCost { Source = PricingSource.Unknown, IncludesOtherModels = true });
+
+        var resolver = new FakeRunPricingResolver((_, _, _) =>
+            new RunCost { InputCost = 999m, Currency = "USD", Source = PricingSource.Catalog });
+
+        var result = await new RunCostRecalculationService(store, resolver).RecalculateAsync(TenantId);
+
+        result.RunsSkipped.ShouldBe(1);
+        result.RunsConsidered.ShouldBe(0);
+        result.RunsUpdated.ShouldBe(0);
+        resolver.CallCount.ShouldBe(0);
+
+        var cost = (await store.GetRunAsync(runId))!.Cost!;
+        cost.Source.ShouldBe(PricingSource.Unknown);
+        cost.InputCost.ShouldBeNull();
+        cost.IncludesOtherModels.ShouldBe(true);
+    }
+
+    /// <summary>
+    /// A row with no marker was written before the marker existed: whether another model spent part
+    /// of it cannot be known. It is priced as one model's usage, as before, and the written cost keeps
+    /// the unknown marker — the resolver priced one model and knows nothing of the run's others.
+    /// </summary>
+    [Fact]
+    public async Task A_row_written_before_the_marker_is_repriced_and_keeps_an_unknown_marker()
+    {
+        var store = new InMemoryRunStore(tenantContext: new FixedTenantContext(TenantId));
+
+        var runId = await StartAndCompleteAsync(
+            store,
+            provider: "openai",
+            model: "gpt-x",
+            cost: new RunCost { Source = PricingSource.Unknown });
+
+        // A resolver that claims a marker it cannot know: the service writes the row's own instead.
+        var resolver = new FakeRunPricingResolver((_, _, _) =>
+            new RunCost { InputCost = 4m, Currency = "USD", Source = PricingSource.Catalog, IncludesOtherModels = false });
+
+        var result = await new RunCostRecalculationService(store, resolver).RecalculateAsync(TenantId);
+
+        result.RunsUpdated.ShouldBe(1);
+
+        var cost = (await store.GetRunAsync(runId))!.Cost!;
+        cost.InputCost.ShouldBe(4m);
+        cost.IncludesOtherModels.ShouldBeNull();
+    }
+
+    /// <summary>A one-model row that the run marked as such keeps its marker when it is priced.</summary>
+    [Fact]
+    public async Task A_one_model_row_keeps_its_false_marker_when_it_is_repriced()
+    {
+        var store = new InMemoryRunStore(tenantContext: new FixedTenantContext(TenantId));
+
+        var runId = await StartAndCompleteAsync(
+            store,
+            provider: "openai",
+            model: "gpt-x",
+            cost: new RunCost { Source = PricingSource.Unknown, IncludesOtherModels = false });
+
+        var resolver = new FakeRunPricingResolver((_, _, _) =>
+            new RunCost { InputCost = 4m, Currency = "USD", Source = PricingSource.Catalog });
+
+        var result = await new RunCostRecalculationService(store, resolver).RecalculateAsync(TenantId);
+
+        result.RunsUpdated.ShouldBe(1);
+
+        var cost = (await store.GetRunAsync(runId))!.Cost!;
+        cost.InputCost.ShouldBe(4m);
+        cost.IncludesOtherModels.ShouldBe(false);
+    }
+
     private static async Task<Guid> StartAndCompleteAsync(
         InMemoryRunStore store,
         string? provider,

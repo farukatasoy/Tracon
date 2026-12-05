@@ -6268,7 +6268,7 @@ export interface components {
             pricedModels: number | string;
             /**
              * @description Gets the `provider/model` pairs no price source covers, in catalog
-             *     order. Empty when every model is priced.
+             *     order, then the embedding model when no price covers it. Empty when every model is priced.
              */
             unpricedModels: string[];
             /**
@@ -6745,6 +6745,11 @@ export interface components {
             currency?: null | string;
             /** @description Gets where the price came from. */
             source: components["schemas"]["PricingSource"];
+            /**
+             * @description Gets whether the run's usage includes tokens spent on a model other than the run's own
+             *     (the run's `modelId`), each share priced at the model that spent it.
+             */
+            includesOtherModels?: null | boolean;
         };
         /** @description Result of a cost recalculation. */
         RunCostRecalculationResult: {
@@ -6767,7 +6772,9 @@ export interface components {
             /**
              * Format: int64
              * @description Gets the number of runs skipped because they already carried a known
-             *     price. A priced run's cost is a snapshot and is never rewritten.
+             *     price, or because their usage includes tokens another model spent
+             *     (`includesOtherModels`). A priced run's cost is a snapshot and is never
+             *     rewritten; a run priced at several models cannot be priced whole at its own model.
              */
             runsSkipped: number | string;
         };

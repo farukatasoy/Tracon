@@ -27,6 +27,7 @@ internal static class VectorSearchToolFactory
     /// <param name="collection">The collection name to search.</param>
     /// <param name="maxResults">The maximum number of results to return.</param>
     /// <param name="access">The tenant's provider checks the query passes before it is embedded.</param>
+    /// <param name="usageMeter">Counts the tokens the query embeds into the run that made the call.</param>
     /// <returns>The tool the model can call.</returns>
     public static AIFunction Create(
         IVectorSearchStore store,
@@ -34,11 +35,13 @@ internal static class VectorSearchToolFactory
         string tenantId,
         string collection,
         int maxResults,
-        EmbeddingProviderAccess access)
+        EmbeddingProviderAccess access,
+        EmbeddingUsageMeter usageMeter)
     {
         ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(usageMeter);
 
-        var body = new VectorSearchToolBody(store, embeddings, tenantId, collection, maxResults, access);
+        var body = new VectorSearchToolBody(store, embeddings, tenantId, collection, maxResults, access, usageMeter);
 
         return AIFunctionFactory.Create(
             body.SearchKnowledgeAsync,
@@ -53,7 +56,8 @@ internal static class VectorSearchToolFactory
         string tenantId,
         string collection,
         int maxResults,
-        EmbeddingProviderAccess access)
+        EmbeddingProviderAccess access,
+        EmbeddingUsageMeter usageMeter)
     {
         [Description("Performs a semantic search over the knowledge base.")]
         public async Task<IReadOnlyList<VectorSearchToolResult>> SearchKnowledgeAsync(
@@ -68,18 +72,11 @@ internal static class VectorSearchToolFactory
             var generated = await embeddings.GenerateAsync([query], options: null, cancellationToken)
                 .ConfigureAwait(false);
 
-            // The provider's own count of the query it embedded, with no cost. The embedding has no price
-            // identity yet, so nothing here reaches the budget, the quota or the webhook total, which add
-            // only an amount. The line is for the reader of the run record.
-            if (generated.Usage?.InputTokenCount is { } inputTokens and >= 0)
-            {
-                TraconToolUsage.Report(new ToolCallUsage
-                {
-                    Unit = ToolUsageUnits.Tokens,
-                    Quantity = inputTokens,
-                    Provider = access.ProviderName,
-                });
-            }
+            // The tokens are spent the moment the provider answers: they are counted before the search, so a
+            // store that fails still leaves them in the run. They are the run's tokens on the embedding's own
+            // model -- its usage, cost, budget and quota -- and not a line of this call: an item with no amount
+            // there would be counted as an unsummed non-token item.
+            usageMeter.Record(generated.Usage);
 
             var hits = await store.SearchAsync(
                 new VectorSearchRequest

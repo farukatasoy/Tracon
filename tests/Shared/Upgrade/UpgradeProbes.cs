@@ -224,6 +224,18 @@ internal static class UpgradeProbes
                 failed.CancelRequestedAt.ShouldBeNull();
             }
 
+            // A row the release wrote before the marker existed reads "not known", never false.
+            if (scope.Had("runs", "cost_includes_other_models"))
+            {
+                cost.IncludesOtherModels.ShouldBe(false);
+                failed.Cost.IncludesOtherModels.ShouldBe(true);
+            }
+            else
+            {
+                cost.IncludesOtherModels.ShouldBeNull();
+                failed.Cost.IncludesOtherModels.ShouldBeNull();
+            }
+
             child.ParentRunId.ShouldBe(ProbeScope.Id("run-completed"));
             child.Depth.ShouldBe(1);
             child.ContinuedFromRunId.ShouldBe(ProbeScope.Id("run-failed"));

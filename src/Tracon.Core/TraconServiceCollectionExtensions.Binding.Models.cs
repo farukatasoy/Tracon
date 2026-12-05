@@ -355,6 +355,11 @@ public static partial class TraconServiceCollectionExtensions
         {
             options.EmbeddingProvider = embeddingProvider;
         }
+
+        if (section[nameof(TraconKnowledgeOptions.EmbeddingModel)] is { Length: > 0 } embeddingModel)
+        {
+            options.EmbeddingModel = embeddingModel;
+        }
     }
 
     /// <summary>Gets the price entry stored under a provider and a name, or <see langword="null"/>.</summary>

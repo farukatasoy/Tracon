@@ -176,6 +176,110 @@ public sealed class RunCostCombinerTests
         cost.Total().ShouldBe(2.75m);
     }
 
+    [Fact]
+    public void A_one_model_run_is_marked_as_spending_on_its_own_model_only()
+    {
+        var cost = RunCostCombiner.Resolve(PricedResolver(judgePriced: true), AgentProvider, AgentModel, AgentUsage, [])
+            .ShouldNotBeNull();
+
+        cost.IncludesOtherModels.ShouldBe(false);
+    }
+
+    [Fact]
+    public void A_share_on_the_agents_own_model_does_not_mark_the_run()
+    {
+        var cost = RunCostCombiner.Resolve(
+            PricedResolver(judgePriced: true),
+            AgentProvider,
+            AgentModel,
+            AgentUsage,
+            [new SideChannelModelUsage("LOOPING", "Loop-Model", JudgeUsage)]).ShouldNotBeNull();
+
+        cost.IncludesOtherModels.ShouldBe(false);
+    }
+
+    [Fact]
+    public void A_priced_run_on_two_models_is_marked()
+    {
+        var cost = RunCostCombiner.Resolve(
+            PricedResolver(judgePriced: true),
+            AgentProvider,
+            AgentModel,
+            AgentUsage,
+            [new SideChannelModelUsage(JudgeProvider, JudgeModel, JudgeUsage)]).ShouldNotBeNull();
+
+        cost.Source.ShouldBe(PricingSource.Catalog);
+        cost.IncludesOtherModels.ShouldBe(true);
+    }
+
+    /// <summary>
+    /// The case the marker exists for: no model of the run has a price, so the cost is
+    /// <see cref="PricingSource.Unknown"/> like an unpriced one-model run's. Only the marker tells
+    /// recalculation that the usage is not all the run's own model's.
+    /// </summary>
+    [Fact]
+    public void An_unpriced_run_on_two_models_is_marked()
+    {
+        var resolver = new FakeRunPricingResolver((_, _, _) => new RunCost { Source = PricingSource.Unknown });
+
+        var cost = RunCostCombiner.Resolve(
+            resolver,
+            AgentProvider,
+            AgentModel,
+            AgentUsage,
+            [new SideChannelModelUsage(JudgeProvider, JudgeModel, JudgeUsage)]).ShouldNotBeNull();
+
+        cost.Source.ShouldBe(PricingSource.Unknown);
+        cost.IncludesOtherModels.ShouldBe(true);
+    }
+
+    [Fact]
+    public void A_run_on_two_models_priced_in_two_currencies_is_marked()
+    {
+        var resolver = new FakeRunPricingResolver((provider, _, _) => new RunCost
+        {
+            InputCost = 1m,
+            Currency = string.Equals(provider, JudgeProvider, StringComparison.Ordinal) ? "EUR" : "USD",
+            Source = PricingSource.Catalog,
+        });
+
+        var cost = RunCostCombiner.Resolve(
+            resolver,
+            AgentProvider,
+            AgentModel,
+            AgentUsage,
+            [new SideChannelModelUsage(JudgeProvider, JudgeModel, JudgeUsage)]).ShouldNotBeNull();
+
+        cost.Source.ShouldBe(PricingSource.Unknown);
+        cost.IncludesOtherModels.ShouldBe(true);
+    }
+
+    /// <summary>
+    /// The edge a model count would get wrong: the agent's own share is empty and one other model is
+    /// left, so exactly one model spent — but not the run's own. Re-pricing the row at
+    /// <c>runs.model_id</c> would bill it at the wrong rate.
+    /// </summary>
+    [Fact]
+    public void A_run_whose_only_share_is_another_models_is_marked()
+    {
+        var resolver = new FakeRunPricingResolver((provider, _, usage) =>
+            usage is null ? null : new RunCost { Source = PricingSource.Unknown });
+
+        var cost = RunCostCombiner.Resolve(
+            resolver,
+            AgentProvider,
+            AgentModel,
+            agentUsage: null,
+            [new SideChannelModelUsage(JudgeProvider, JudgeModel, JudgeUsage)]).ShouldNotBeNull();
+
+        cost.IncludesOtherModels.ShouldBe(true);
+    }
+
+    [Fact]
+    public void No_usage_and_no_other_model_leaves_no_cost_to_mark()
+        => RunCostCombiner.Resolve(PricedResolver(judgePriced: true), AgentProvider, AgentModel, agentUsage: null, [])
+            .ShouldBeNull();
+
     /// <summary>
     /// the class guard: every cost term of <see cref="RunCost"/> — each
     /// <c>decimal?</c> property whose name ends in <c>Cost</c> — is summed. A

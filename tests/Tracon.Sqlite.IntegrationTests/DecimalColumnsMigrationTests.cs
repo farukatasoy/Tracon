@@ -165,7 +165,8 @@ public sealed class DecimalColumnsMigrationTests(SqliteFixture fixture)
         }
 
         after.Types.Keys.Where(static name => name.EndsWith("_text", StringComparison.Ordinal)).ShouldBeEmpty("no scratch column is left behind");
-        after.Types.Keys.Order(StringComparer.Ordinal).ShouldBe(before.Types.Keys.Order(StringComparer.Ordinal), "same column set");
+        after.Types.Keys.Except(AddedByLaterMigrations, StringComparer.Ordinal).Order(StringComparer.Ordinal)
+            .ShouldBe(before.Types.Keys.Order(StringComparer.Ordinal), "same column set");
 
         foreach (var (name, type) in before.Types.Where(pair => !Columns.Contains(pair.Key, StringComparer.Ordinal)))
         {
@@ -340,6 +341,10 @@ public sealed class DecimalColumnsMigrationTests(SqliteFixture fixture)
 
         (await context.ScalarAsync<long>($"SELECT COUNT(*) FROM sqlite_master WHERE type = 'view' AND name = '{prefix}runs_v1';")).ShouldBe(0);
     }
+
+    // The runner applies every migration after this one too; a column a later migration adds to the end of runs is not
+    // this migration's doing.
+    private static readonly string[] AddedByLaterMigrations = ["cost_includes_other_models"];
 
     private static int MigrationId => MigrationDescriptor
         .Discover(typeof(MigrationRunner).Assembly, "Tracon.Sqlite.Migrations.")

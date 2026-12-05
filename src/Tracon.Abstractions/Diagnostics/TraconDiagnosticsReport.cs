@@ -97,7 +97,8 @@ public sealed record TraconDiagnosticsReport
 /// </para>
 /// <para>
 /// The report covers two groups of models and no third. <see cref="UnpricedModels"/> lists the models a provider's catalog
-/// names; <see cref="UnpricedMediaModels"/> lists the speech, transcription and image models the host configured in its own
+/// names, and the embedding model the tokens of a <c>search_knowledge</c> query are counted under;
+/// <see cref="UnpricedMediaModels"/> lists the speech, transcription and image models the host configured in its own
 /// options. A model that lives only in a saved agent definition is a tenant's and is in neither list: it is named once in the
 /// log, the first time a run finds no price for it.
 /// </para>
@@ -112,13 +113,21 @@ public sealed record PricingDiagnostic
 
     /// <summary>
     /// Gets the <c>provider/model</c> pairs no price source covers, in catalog
-    /// order. Empty when every model is priced.
+    /// order, then the embedding model when no price covers it. Empty when every model is priced.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The same list the startup warning names. A run answered by one of these
     /// carries no cost that a report can use; set the rate on the catalog entry
     /// or under <c>Tracon:Pricing:{provider}:{model}:Input</c> and <c>:Output</c>,
     /// then recalculate past runs.
+    /// </para>
+    /// <para>
+    /// The embedding model is listed only while a run can embed a query: an embedding generator and a vector search
+    /// store are both registered. Its name comes from <c>Tracon:Knowledge:EmbeddingProvider</c> and
+    /// <c>Tracon:Knowledge:EmbeddingModel</c>, else from the names the generator reports; a part that is known neither
+    /// way is listed as <c>unknown</c>. Its tokens enter the run's usage, budget and quota, and add nothing to its cost.
+    /// </para>
     /// </remarks>
     public required IReadOnlyList<string> UnpricedModels { get; init; }
 

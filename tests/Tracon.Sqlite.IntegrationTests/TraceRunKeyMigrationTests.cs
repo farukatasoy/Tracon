@@ -221,7 +221,8 @@ public sealed class TraceRunKeyMigrationTests(SqliteFixture fixture)
         await using var context = SqliteTestContext.Create(fixture, prefix, Tenant, enableReadViews: true);
 
         await ApplyThroughAsync(context, prefix, MigrationId - 1);
-        await ApplyViewsThroughAsync(context, prefix);
+        // The views as they stood before this migration: a later view reads a column a later migration adds.
+        await ApplyViewsThroughAsync(context, prefix, LastViewBeforeMigration);
         await SeedAsync(context, prefix);
 
         // SQLite parses every view of the file again when a table is renamed; the views the package ships read runs, not traces.
@@ -257,6 +258,9 @@ public sealed class TraceRunKeyMigrationTests(SqliteFixture fixture)
             .ShouldBe(0);
         (await context.ScalarAsync<long>($"SELECT COUNT(*) FROM {prefix}__migrations WHERE set_name = 'core' AND id = {MigrationId};")).ShouldBe(0);
     }
+
+    // The last read view that existed when this migration was added.
+    private const int LastViewBeforeMigration = 3;
 
     private static int MigrationId => MigrationDescriptor
         .Discover(typeof(MigrationRunner).Assembly, "Tracon.Sqlite.Migrations.")
@@ -406,10 +410,11 @@ public sealed class TraceRunKeyMigrationTests(SqliteFixture fixture)
         }
     }
 
-    private static async Task ApplyViewsThroughAsync(SqliteTestContext context, string prefix)
+    private static async Task ApplyViewsThroughAsync(SqliteTestContext context, string prefix, int lastId)
     {
         var migrations = MigrationDescriptor
             .Discover(typeof(MigrationRunner).Assembly, "Tracon.Sqlite.MigrationsViews.")
+            .Where(migration => migration.Id <= lastId)
             .OrderBy(migration => migration.Id)
             .ToArray();
 

@@ -60,6 +60,7 @@ Tracon:InboundTriggers:TimestampTolerance
 Tracon:Knowledge:ChunkOverlap
 Tracon:Knowledge:ChunkSize
 Tracon:Knowledge:Dimensions
+Tracon:Knowledge:EmbeddingModel
 Tracon:Knowledge:EmbeddingProvider
 Tracon:Knowledge:MaxResults
 Tracon:MaxParameterValueLength

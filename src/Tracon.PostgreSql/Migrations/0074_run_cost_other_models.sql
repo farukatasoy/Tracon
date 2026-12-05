@@ -1,0 +1,21 @@
+-- A run's cost says whether its usage includes tokens another model spent.
+--
+-- A run can spend on more than one model: a context compaction summarizer or an aiJudge
+-- loop judge on a model of its own, or the embedding of a search_knowledge query. Each
+-- share is priced at the model that spent it and the shares are summed. A run whose models
+-- were ALL unpriced was written as pricing_source Unknown, like an unpriced one-model run,
+-- and POST /api/stats/recalculate-costs priced its whole usage at runs.model_id -- the
+-- other model's tokens at the agent's rate, as a snapshot that is never corrected.
+--
+-- `cost_includes_other_models` is that fact: true when another model spent part of the
+-- usage, false when the run's own model spent all of it. Recalculation skips a true row.
+-- It is a marker, NOT an amount: it is never summed into a cost total
+-- (SqlQueriesBase.CostAddends does not list it).
+--
+-- 🚨 NULL stays NULL on every existing row and means "not known". There is no backfill:
+-- a past row stored no per-model usage, and the unit-price columns cannot stand in for the
+-- marker (a priced row written before 0042_price_snapshot.sql has NULL prices too).
+--
+-- The column is added AT THE END: the reader uses fixed column ordinals.
+
+ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS cost_includes_other_models boolean;

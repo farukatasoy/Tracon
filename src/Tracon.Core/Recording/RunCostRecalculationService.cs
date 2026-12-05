@@ -16,13 +16,19 @@ namespace Tracon;
 /// as before this field existed; a row written after carries its own provider
 /// and resolves against it directly.
 /// <para>
-/// A row priced at more than one model (<see cref="RunCostCombiner"/>)
-/// is a known price and so is skipped too: its usage includes tokens another
-/// model spent, and re-pricing it whole at <c>runs.model_id</c> would bill
-/// them at the agent's rate. A row whose models were ALL unpriced is
-/// <see cref="PricingSource.Unknown"/> and cannot be told apart from a
-/// single-model row — the row stores no per-model usage — so this service
-/// prices its whole usage at the run's own model.
+/// A row whose usage includes tokens another model spent
+/// (<see cref="RunCost.IncludesOtherModels"/>, stamped by <see cref="RunCostCombiner"/>)
+/// is skipped too, priced or not: re-pricing it whole at <c>runs.model_id</c>
+/// would bill the other model's tokens at the agent's rate, and the row stores no
+/// per-model usage to price them apart. A row with no marker was written before
+/// the marker existed and is priced as one model's usage, as it always was: an
+/// unpriced row of that age that also spent on another model cannot be told
+/// apart from a one-model row.
+/// </para>
+/// <para>
+/// The written cost keeps the row's own marker. The resolver prices one model
+/// and knows nothing of the run's others, and the store writes every cost column,
+/// so a marker left out would be written as unknown.
 /// </para>
 /// </remarks>
 internal sealed class RunCostRecalculationService
@@ -87,7 +93,11 @@ internal sealed class RunCostRecalculationService
                 // pricing to history. A row with no Cost at all predates cost
                 // tracking and is treated the same as Unknown: there is nothing
                 // to protect.
-                if (run.Cost is { Source: not PricingSource.Unknown })
+                //
+                // 🚨 A run whose usage includes another model's tokens is never re-priced whole at
+                // its own model, even when nothing of it was priced: the other model's share would
+                // be billed at the agent's rate, and the written cost is never corrected.
+                if (run.Cost is { Source: not PricingSource.Unknown } or { IncludesOtherModels: true })
                 {
                     skipped++;
                     continue;
@@ -95,11 +105,14 @@ internal sealed class RunCostRecalculationService
 
                 considered++;
 
-                var cost = _resolver.Resolve(run.ModelProvider, run.ModelId, run.Usage);
-                if (cost is null)
+                var resolved = _resolver.Resolve(run.ModelProvider, run.ModelId, run.Usage);
+                if (resolved is null)
                 {
                     continue;
                 }
+
+                // The row's own marker, not the resolver's: the resolver priced one model.
+                var cost = resolved with { IncludesOtherModels = run.Cost?.IncludesOtherModels };
 
                 // The identities came from a query already FILTERED by tenant; we
                 // carry the same tenant into the write as well. On this

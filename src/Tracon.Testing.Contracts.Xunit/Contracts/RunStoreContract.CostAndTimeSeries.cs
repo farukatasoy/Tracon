@@ -310,6 +310,71 @@ public abstract partial class RunStoreContract
         record.Cost.InputCost.ShouldBe(5m);
     }
 
+    /// <summary>
+    /// The marker that says a run's usage includes tokens another model spent is read back as it
+    /// was written: <see langword="true"/>, <see langword="false"/> and <see langword="null"/> are
+    /// three different facts, and recalculation reads the list, not the single row.
+    /// </summary>
+    /// <param name="includesOtherModels">The marker the run is completed with.</param>
+    /// <returns>A task that completes when the check is done.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task CompleteRunAsync_keeps_the_cost_marker_of_another_models_usage(bool? includesOtherModels)
+    {
+        var runId = TraconId.NewId();
+        await Store.StartRunAsync(TestData.Run(runId) with { ModelId = "gpt-x" });
+        await Store.CompleteRunAsync(new RunCompletion
+        {
+            RunId = runId,
+            Status = RunStatus.Completed,
+            CompletedAt = DateTimeOffset.UtcNow,
+            Cost = new RunCost { Source = PricingSource.Unknown, IncludesOtherModels = includesOtherModels },
+        });
+
+        (await Store.GetRunAsync(runId))!.Cost!.IncludesOtherModels.ShouldBe(includesOtherModels);
+
+        var listed = await Store.QueryRunsAsync(new RunQuery { TenantId = AmbientTenant.TenantId, OnlyRootRuns = false });
+        listed.Single(run => run.Id == runId).Cost!.IncludesOtherModels.ShouldBe(includesOtherModels);
+    }
+
+    /// <summary>
+    /// A cost recalculation writes every cost column, the marker too: the value it is given is the
+    /// value read back, not the one the run was completed with.
+    /// </summary>
+    /// <param name="includesOtherModels">The marker the recalculated cost carries.</param>
+    /// <returns>A task that completes when the check is done.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task UpdateRunCostAsync_writes_the_cost_marker_of_another_models_usage(bool? includesOtherModels)
+    {
+        var runId = TraconId.NewId();
+        await Store.StartRunAsync(TestData.Run(runId) with { ModelId = "gpt-x" });
+        await Store.CompleteRunAsync(new RunCompletion
+        {
+            RunId = runId,
+            Status = RunStatus.Completed,
+            CompletedAt = DateTimeOffset.UtcNow,
+            Cost = new RunCost { Source = PricingSource.Unknown, IncludesOtherModels = includesOtherModels is null ? true : !includesOtherModels },
+        });
+
+        await Store.UpdateRunCostAsync(runId, new RunCost
+        {
+            InputCost = 5m,
+            Currency = "USD",
+            Source = PricingSource.Configuration,
+            IncludesOtherModels = includesOtherModels,
+        }, AmbientTenant.TenantId);
+
+        var cost = (await Store.GetRunAsync(runId))!.Cost!;
+
+        cost.IncludesOtherModels.ShouldBe(includesOtherModels);
+        cost.Total().ShouldBe(5m, "the marker is not a cost term");
+    }
+
     private async Task CompleteWithCostAsync(Guid runId, decimal inputCost, decimal outputCost)
         => await Store.CompleteRunAsync(new RunCompletion
         {

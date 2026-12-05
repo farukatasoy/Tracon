@@ -7,7 +7,8 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// A run's agent turns run on the agent's model, but the context compaction
-/// summarizer and the <c>aiJudge</c> loop criterion can call other models
+/// summarizer and the <c>aiJudge</c> loop criterion can call other models, and a
+/// <c>search_knowledge</c> query spends on the embedding model
 /// (<see cref="SideChannelUsageAccumulator"/>). The tree budget prices every
 /// call at its own model (<see cref="RunBudgetChatClient"/>); the run's cost
 /// does the same here, so the two agree. Pricing the whole usage at the
@@ -41,6 +42,13 @@ namespace Tracon;
 /// <see cref="PricingSource.Unknown"/>. Only a custom
 /// <see cref="IRunPricingResolver"/> can produce this; the built-in one prices
 /// every model in <c>Tracon:Pricing:Currency</c>.
+/// </description></item>
+/// <item><description>
+/// <see cref="RunCost.IncludesOtherModels"/> is <see langword="false"/> when the
+/// agent's own model spent all the usage and <see langword="true"/> when another
+/// model spent part of it — on the <see cref="PricingSource.Unknown"/> results too,
+/// so a run whose models were all unpriced is still told apart from a one-model run.
+/// It is not a cost term: <see cref="Combine"/> does not sum it.
 /// </description></item>
 /// </list>
 /// </remarks>
@@ -85,9 +93,12 @@ internal static class RunCostCombiner
 
         var agentCost = resolver.Resolve(agentProvider, agentModel, agentUsage);
 
+        // 🚨 The marker is stamped HERE and nowhere else: only this method knows whether the
+        // run's usage is all its own model's. Recalculation reads it to leave a run priced at
+        // several models alone (RunCostRecalculationService).
         if (distinctModels is null)
         {
-            return agentCost;
+            return agentCost is null ? null : agentCost with { IncludesOtherModels = false };
         }
 
         var parts = new List<RunCost>(distinctModels.Count + 1);
@@ -105,7 +116,7 @@ internal static class RunCostCombiner
             }
         }
 
-        return Combine(parts);
+        return Combine(parts) with { IncludesOtherModels = true };
     }
 
     /// <summary>Sums the priced parts into one cost with no rate fields.</summary>

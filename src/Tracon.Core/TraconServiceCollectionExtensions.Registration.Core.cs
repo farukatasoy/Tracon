@@ -335,8 +335,8 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<IOptions<TraconOptions>>(),
             provider.GetService<Microsoft.Extensions.Logging.ILogger<TraconDiagnosticsCollector>>(),
             // 🚨 Optional on the constructor like the two above: leaving it off compiles, and the report then never names a
-            // configured speech or image model that has no price.
-            provider.GetServices<IConfiguredMediaModelSource>()));
+            // configured speech, image or embedding model that has no price.
+            provider.GetRequiredService<ConfiguredModelPricing>()));
 
         // Chat history provider. Without registration, MAF would set up its own
         // in-memory provider for each agent and that instance would not be
@@ -470,6 +470,17 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetService<ITenantProviderBindingStore>(),
             provider.GetService<TenantProviderCredentialResolver>(),
             provider.GetService<IOptions<TraconTenantProviderOptions>>()));
+
+        // Counts the tokens a search_knowledge query embeds into its run, priced at the embedding's own model.
+        services.TryAddSingleton(static provider => new EmbeddingUsageMeter(
+            provider.GetRequiredService<EmbeddingProviderAccess>(),
+            provider.GetService<IRunPricingResolver>()));
+
+        // The models configured outside a catalog whose price the startup warning and the diagnostics report check.
+        services.TryAddSingleton(static provider => new ConfiguredModelPricing(
+            provider.GetServices<IConfiguredMediaModelSource>(),
+            provider.GetRequiredService<EmbeddingProviderAccess>(),
+            provider.GetRequiredService<VectorSearchStoreSlot>()));
 
         services.TryAddSingleton(static provider => new KnowledgeIngestionService(
             provider.GetRequiredService<ITenantContext>(),

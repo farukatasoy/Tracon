@@ -2494,6 +2494,8 @@ Tracon.RunCost.CacheWritePricePerMillionTokens.init -> void
 Tracon.RunCost.Currency.get -> string?
 Tracon.RunCost.Currency.init -> void
 Tracon.RunCost.Equals(Tracon.RunCost? other) -> bool
+Tracon.RunCost.IncludesOtherModels.get -> bool?
+Tracon.RunCost.IncludesOtherModels.init -> void
 Tracon.RunCost.InputCost.get -> decimal?
 Tracon.RunCost.InputCost.init -> void
 Tracon.RunCost.InputPricePerMillionTokens.get -> decimal?
