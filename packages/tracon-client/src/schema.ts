@@ -971,7 +971,7 @@ export interface paths {
         put?: never;
         /**
          * Runs a schedule immediately, without waiting for the cron schedule.
-         * @description The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional — without one the schedule's stored payload is used, and a body's payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move 'nextRunAt'. The payload's item count is capped by the same limit that applies on save.
+         * @description The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional — without one the schedule's stored payload is used, and a body's payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move 'nextRunAt'. The payload's item count is capped by the same limit that applies on save. An eval schedule's payload names its suite ({"suiteName":"..."}, as POST /api/evals/{name}/run writes it): the trigger opens the eval run before its job and queues one item per case of the suite, and an unknown or empty suite is a 400.
          */
         post: operations["TraconTriggerSchedule"];
         delete?: never;
@@ -1031,7 +1031,7 @@ export interface paths {
         put?: never;
         /**
          * Cancels a job.
-         * @description Only a job in the Pending, Leased, or Running status can be canceled. A running job's worker reads its status every Tracon:Scheduling:PollInterval (ten seconds by default) and then cancels the token its handler was given: a workflow or agent run the job started ends Canceled. Cancellation is cooperative: a handler that ignores its token keeps running until it returns, but the job stays Canceled.
+         * @description Only a job in the Pending, Leased, or Running status can be canceled. A running job's worker reads its status every Tracon:Scheduling:PollInterval (ten seconds by default) and then cancels the token its handler was given: a workflow or agent run the job started ends Canceled. Cancellation is cooperative: a handler that ignores its token keeps running until it returns, but the job stays Canceled. Cancelling an eval job also closes its eval run as Cancelled, unless the run already ended.
          */
         post: operations["TraconCancelJob"];
         delete?: never;
@@ -1147,7 +1147,7 @@ export interface paths {
         put?: never;
         /**
          * Runs an eval suite now.
-         * @description Each case runs in a new session on the agent being evaluated and produces its own 'runs' row. The run is queued as a job; results are processed in the background. The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and every way a worker ends the job closes it. If the job cannot be queued, the call fails and the eval run is closed as Failed. A job cancelled before a worker picks it up leaves its eval run open.
+         * @description Each case runs in a new session on the agent being evaluated and produces its own 'runs' row. The run is queued as a job; results are processed in the background. The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and every way a worker ends the job closes it. If the job cannot be queued, the call fails and the eval run is closed as Failed. Cancelling the job (POST /api/jobs/{id}/cancel) closes the eval run as Cancelled, unless the run already ended; a closed eval run never changes again.
          */
         post: operations["TraconTriggerEvalRun"];
         delete?: never;
