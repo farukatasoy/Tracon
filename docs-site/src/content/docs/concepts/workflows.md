@@ -573,9 +573,10 @@ What the service decides, and what stays yours:
   (`TraconParameterException`, which names the parameters and never a value), a malformed
   session id, a label set over its limits, queuing turned off or a draining process
   (`TraconWorkflowQueueException`, whose `Reason` is the same kind the HTTP status says).
-- **`RunId` makes the call idempotent.** A call that names an id a job already carries
-  returns that job and writes nothing, whatever else it asks for. Derive the id from your
-  domain record. An id that names a run that is not this queued run is refused.
+- **`RunId` makes the call idempotent.** A run that names an id a run's job already
+  carries returns that job and writes nothing; the first call's workflow, session and
+  attribution stand. Derive the id from your domain record. An id belongs to one kind of
+  call: an id that a resume or an answer holds, or that names any other run, is refused.
 - **`Labels` and `UserId`** name the domain record the run is made for. They default to
   the ambient `IRunAttributionContext`, and a set over the limits is refused, never
   trimmed. The labels are written to the queued row and to the job, so the worker's own
@@ -600,8 +601,10 @@ What the service decides, and what stays yours:
 resume and respond endpoints do, with the same refusals: a run of another tenant, a run
 that is still working, a checkpoint or a definition version that does not exist, a request
 that is not pending and an answer of the wrong shape each end the call with
-`TraconWorkflowQueueException` before anything is written. A resume or an answer takes
-the labels of the run it continues when the caller has none of its own.
+`TraconWorkflowQueueException` before anything is written. A queued resume counts as
+work in progress from the moment it is queued: its row names the run it resumes, so a
+second resume of the same run is refused until the first one ends. A resume or an answer
+takes the labels of the run it continues when the caller has none of its own.
 
 ## Checkpoints
 

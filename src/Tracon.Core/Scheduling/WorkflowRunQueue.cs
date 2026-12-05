@@ -24,10 +24,14 @@ namespace Tracon;
 /// <see cref="RunStatus.Failed"/> (<see cref="QueuedRunPlaceholder"/>) and the failure reaches the caller.
 /// </para>
 /// <para>
-/// <strong>Repeats.</strong> The run id is the job's id. A call that names an id a job already carries returns that job
-/// as written and writes nothing: the first call's workflow, session and attribution stand, whatever the second asked
-/// for. An id whose job was never written (the process stopped between the row and the job) gets its job. An id that
-/// names any other run is refused, because writing a job for it would run work twice.
+/// <strong>Repeats.</strong> The run id is the job's id, and a chosen id belongs to one operation. A run or a resume that
+/// names an id a job of the same operation already carries returns that job as written and writes nothing: the first
+/// call's workflow, session and attribution stand. An answer under such an id is judged by the record of the answer that
+/// owns it (<see cref="WorkflowResponseGate.JudgeRepeatAsync"/>): the same answer gets the run, any other answer is
+/// refused. An id whose job was never written (the process stopped between the row and the job) gets its job from the
+/// same operation only: a resume's row names the run it continues, a run's names none, an answer's is named by its
+/// record. An id that names any other run, or a job of another operation, is refused, because writing a job for it, or
+/// returning that job, would run work that was not asked for.
 /// </para>
 /// <para>
 /// <strong>Gates are the caller's.</strong> See <see cref="IWorkflowRunQueue"/>: authorization, session ownership and
@@ -95,7 +99,7 @@ internal sealed class WorkflowRunQueue(
 
         if (request.RunId is { } chosen)
         {
-            (var queued, orphan) = await FindQueuedAsync(chosen, tenantId, cancellationToken).ConfigureAwait(false);
+            (var queued, orphan, _) = await FindQueuedAsync(chosen, tenantId, WorkflowRunJobPayload.RunOperation, cancellationToken).ConfigureAwait(false);
 
             if (queued is not null)
             {
@@ -131,10 +135,12 @@ internal sealed class WorkflowRunQueue(
             throw new TraconWorkflowQueueException(WorkflowQueueRefusal.Invalid, sessionProblem, title: "Session id invalid");
         }
 
-        // A queued row nobody started is this call's only when it is the same workflow and the same session: the id is the
-        // key, and a different call under it would run work that was not asked for.
+        // A queued row nobody started is this call's only when it is a run's row (a resume's names the run it continues), of
+        // the same workflow and the same session: the id is the key, and a different call under it would run work that was
+        // not asked for.
         if (orphan is not null &&
-            (!string.Equals(orphan.WorkflowName, request.WorkflowName, StringComparison.Ordinal) ||
+            (orphan.ContinuedFromRunId is not null ||
+             !string.Equals(orphan.WorkflowName, request.WorkflowName, StringComparison.Ordinal) ||
              (request.SessionId is { Length: > 0 } named && !string.Equals(orphan.SessionId, named, StringComparison.Ordinal)) ||
              await IsAnAnswersRowAsync(orphan.Id).ConfigureAwait(false)))
         {
@@ -168,7 +174,7 @@ internal sealed class WorkflowRunQueue(
 
         if (orphan is null)
         {
-            await jobWriter.OpenRowOrConflictAsync(request.RunId is not null, runId, request.WorkflowName, sessionId, tenantId, caller, cancellationToken)
+            await jobWriter.OpenRowOrConflictAsync(request.RunId is not null, runId, request.WorkflowName, sessionId, tenantId, caller, continuedFromRunId: null, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -188,7 +194,8 @@ internal sealed class WorkflowRunQueue(
             lane,
             CancellationToken.None).ConfigureAwait(false);
 
-        return await ReconcileAsync(job, request.WorkflowName, sessionId, caller, tenantId).ConfigureAwait(false);
+        return await ReconcileAsync(job, new WorkflowRowShape(request.WorkflowName, sessionId, caller.UserId, caller.Labels), tenantId, continuedFromRunId: null)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -218,7 +225,7 @@ internal sealed class WorkflowRunQueue(
 
         if (request.NewRunId is { } chosen)
         {
-            (var queued, orphan) = await FindQueuedAsync(chosen, tenantId, cancellationToken).ConfigureAwait(false);
+            (var queued, orphan, _) = await FindQueuedAsync(chosen, tenantId, WorkflowRunJobPayload.ResumeOperation, cancellationToken).ConfigureAwait(false);
 
             if (queued is not null)
             {
@@ -227,14 +234,17 @@ internal sealed class WorkflowRunQueue(
         }
 
         // The source run and its checkpoint are checked before anything is written. No quota gate: a resume is not a
-        // new run for the quota's count.
+        // new run for the quota's count. A row this resume left without its job is the newest link of the source's chain;
+        // nothing holds it, so the chain's check lets the repeat through to write the job.
         var source = await checks
             .CheckResumeAsync(request.RunId, request.CheckpointId, request.DefinitionVersion, cancellationToken)
             .ConfigureAwait(false);
 
-        // The same rule as a run: a queued row nobody started is this resume's only when it is the source's workflow and session.
+        // The same rule as a run: a queued row nobody started is this resume's only when it continues the same source, in the
+        // source's workflow and session.
         if (orphan is not null &&
-            (!string.Equals(orphan.WorkflowName, source.WorkflowName, StringComparison.Ordinal) ||
+            (orphan.ContinuedFromRunId != request.RunId ||
+             !string.Equals(orphan.WorkflowName, source.WorkflowName, StringComparison.Ordinal) ||
              !string.Equals(orphan.SessionId, source.SessionId, StringComparison.Ordinal) ||
              await IsAnAnswersRowAsync(orphan.Id).ConfigureAwait(false)))
         {
@@ -251,7 +261,8 @@ internal sealed class WorkflowRunQueue(
 
         if (orphan is null)
         {
-            await jobWriter.OpenRowOrConflictAsync(request.NewRunId is not null, runId, source.WorkflowName!, source.SessionId, tenantId, caller, cancellationToken)
+            // The row names its source from the start, so a run under the same id never takes it for its own.
+            await jobWriter.OpenRowOrConflictAsync(request.NewRunId is not null, runId, source.WorkflowName!, source.SessionId, tenantId, caller, request.RunId, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -272,7 +283,8 @@ internal sealed class WorkflowRunQueue(
             lane,
             CancellationToken.None).ConfigureAwait(false);
 
-        return await ReconcileAsync(job, source.WorkflowName!, source.SessionId!, caller, tenantId).ConfigureAwait(false);
+        return await ReconcileAsync(job, new WorkflowRowShape(source.WorkflowName!, source.SessionId!, caller.UserId, caller.Labels), tenantId, request.RunId)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -302,12 +314,40 @@ internal sealed class WorkflowRunQueue(
 
         _ = runner ?? throw EngineNotRegistered();
 
+        var input = new WorkflowAnswerInput
+        {
+            RunId = request.RunId,
+            RequestId = request.RequestId,
+            Approved = request.Approved,
+            Text = request.Text,
+            Json = request.Data is { ValueKind: not (JsonValueKind.Undefined or JsonValueKind.Null) } data ? data.GetRawText() : null,
+            Remember = request.Remember,
+            CheckpointId = request.CheckpointId,
+            DefinitionVersion = request.DefinitionVersion,
+            NewRunId = request.NewRunId ?? TraconId.NewId(),
+            NewRunIdChosen = request.NewRunId is not null,
+            MaxDuration = request.MaxDuration,
+            Lane = request.Lane,
+        };
+
         if (request.NewRunId is { } chosen)
         {
-            var (queued, orphan) = await FindQueuedAsync(chosen, tenants.TenantId, cancellationToken).ConfigureAwait(false);
+            var (queued, orphan, stored) = await FindQueuedAsync(chosen, tenants.TenantId, WorkflowRunJobPayload.RespondOperation, cancellationToken)
+                .ConfigureAwait(false);
 
             if (queued is not null)
             {
+                // The job is an answer's. It must answer the same request of the same run before the record is asked: an
+                // answer under the id of an answer to another request is not a repeat of it, whatever the record says.
+                if (stored!.SourceRunId != request.RunId || !string.Equals(stored.RequestId, request.RequestId, StringComparison.Ordinal))
+                {
+                    throw WorkflowRunJobWriter.RunIdInUse(chosen);
+                }
+
+                // The record owns the id and holds the answer's digest, which the job does not carry in full: the same
+                // answer gets its run, before any check of the waiting run, and a different one is refused.
+                await gate.JudgeRepeatAsync(chosen, input, cancellationToken).ConfigureAwait(false);
+
                 return queued;
             }
 
@@ -326,30 +366,59 @@ internal sealed class WorkflowRunQueue(
 
         var (userId, labels) = ReadCaller();
 
-        var decision = await gate.DecideAsync(
-            new WorkflowAnswerInput
-            {
-                RunId = request.RunId,
-                RequestId = request.RequestId,
-                Approved = request.Approved,
-                Text = request.Text,
-                Json = request.Data is { ValueKind: not (JsonValueKind.Undefined or JsonValueKind.Null) } data ? data.GetRawText() : null,
-                Remember = request.Remember,
-                CheckpointId = request.CheckpointId,
-                DefinitionVersion = request.DefinitionVersion,
-                NewRunId = request.NewRunId ?? TraconId.NewId(),
-                NewRunIdChosen = request.NewRunId is not null,
-                UserId = userId,
-                Labels = labels,
-                MaxDuration = request.MaxDuration,
-                Lane = request.Lane,
-            },
-            queued: true,
-            cancellationToken).ConfigureAwait(false);
+        var decision = await gate.DecideAsync(input with { UserId = userId, Labels = labels }, queued: true, cancellationToken).ConfigureAwait(false);
+
+        if (input.NewRunIdChosen)
+        {
+            await ReconcileAnswerRowAsync(decision.RunId).ConfigureAwait(false);
+        }
 
         // The job carries the run's id. An answer that repeats one the workflow already took gets the identity its first
         // answer got.
         return new WorkflowQueuedRun { RunId = decision.RunId, JobId = decision.RunId, SessionId = decision.Source.SessionId! };
+    }
+
+    /// <summary>
+    /// Puts the job's attribution back on the queued row of an answer's run, which another answer under the same chosen id
+    /// may have opened last.
+    /// </summary>
+    /// <param name="runId">The run the answer started or follows.</param>
+    /// <remarks>
+    /// <para>
+    /// Two identical answers under one chosen id both open the row before the record decides between them, and the one
+    /// that lost may open it after the winner wrote its job. Every answer under a chosen id reads the job after its
+    /// decision, whether it started the run or follows it, so the last answer to touch the row repairs it. An answer
+    /// whose first call was given on a stream has no job, and a row a worker has taken is the worker's: both are left as
+    /// they are. An answer under an id made for it cannot share its row, so it is not asked.
+    /// </para>
+    /// <para>
+    /// The answer is already recorded and its job written when this runs, so a store failure here is logged and the
+    /// queued run is still returned: failing the call would have its caller retry an answer the workflow has taken. Read
+    /// and written on <see cref="CancellationToken.None"/>, like every write after the row is open.
+    /// </para>
+    /// </remarks>
+    private async ValueTask ReconcileAnswerRowAsync(Guid runId)
+    {
+        var tenantId = tenants.TenantId;
+
+        try
+        {
+            if (await jobWriter.GetJobAsync(tenantId, runId, CancellationToken.None).ConfigureAwait(false) is not { } job ||
+                await runs.GetRunAsync(runId, CancellationToken.None).ConfigureAwait(false) is not { Status: RunStatus.Queued, WorkflowName: { } workflow, SessionId: { } session } row)
+            {
+                return;
+            }
+
+            _ = await jobWriter.ReconcileRowAsync(job, new WorkflowRowShape(workflow, session, row.UserId, row.Labels), tenantId, continuedFromRunId: null)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            _logger.LogWarning(
+                exception,
+                "The row of queued workflow run {RunId} could not be checked against its job; it may name the user and labels of another identical answer until a worker takes it.",
+                runId);
+        }
     }
 
     /// <summary>Refuses a lane name the job store would refuse, before anything is written.</summary>
@@ -435,18 +504,24 @@ internal sealed class WorkflowRunQueue(
     /// </summary>
     /// <param name="runId">The run id the caller chose.</param>
     /// <param name="tenantId">The caller's tenant.</param>
+    /// <param name="operation">The operation the caller asks for: <c>run</c>, <c>resume</c> or <c>respond</c>.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// The queued run when a job carries the id; the run's row when only a queued row does (its job was never written);
-    /// both <see langword="null"/> when nothing does.
+    /// The queued run and the operation its job carries when a job of <paramref name="operation"/> carries the id; the
+    /// run's row when only a queued row does (its job was never written); all <see langword="null"/> when nothing does.
     /// </returns>
     /// <exception cref="TraconWorkflowQueueException">
-    /// <see cref="WorkflowQueueRefusal.Conflict"/> when the id names a job of another handler, or a run that is not a
-    /// queued workflow run nobody started.
+    /// <see cref="WorkflowQueueRefusal.Conflict"/> when the id names a job of another handler, a job of another
+    /// operation, a job whose payload cannot be read, or a run that is not a queued workflow run nobody started.
     /// </exception>
-    private async ValueTask<(WorkflowQueuedRun? Queued, RunRecord? Orphan)> FindQueuedAsync(
+    /// <remarks>
+    /// The one place a job found under a chosen id is compared with the call. A payload that cannot be read is refused,
+    /// not returned: nothing says whose job it is.
+    /// </remarks>
+    private async ValueTask<(WorkflowQueuedRun? Queued, RunRecord? Orphan, WorkflowRunJobRequest? Stored)> FindQueuedAsync(
         Guid runId,
         string tenantId,
+        string operation,
         CancellationToken cancellationToken)
     {
         var job = await jobWriter.GetJobAsync(tenantId, runId, cancellationToken).ConfigureAwait(false);
@@ -460,16 +535,20 @@ internal sealed class WorkflowRunQueue(
             }
 
             // The job is what the first call decided; the row is only what the worker has made of it since.
-            var session = WorkflowRunJobPayload.Read(job.Payload, logger: null).Request?.SessionId is { Length: > 0 } fromJob
-                ? fromJob
-                : row?.SessionId ?? string.Empty;
+            if (WorkflowRunJobPayload.Read(job.Payload, logger: null).Request is not { } stored ||
+                !string.Equals(stored.Operation, operation, StringComparison.Ordinal))
+            {
+                throw WorkflowRunJobWriter.RunIdInUse(runId);
+            }
 
-            return (new WorkflowQueuedRun { RunId = runId, JobId = job.Id, SessionId = session }, null);
+            var session = stored.SessionId is { Length: > 0 } fromJob ? fromJob : row?.SessionId ?? string.Empty;
+
+            return (new WorkflowQueuedRun { RunId = runId, JobId = job.Id, SessionId = session }, null, stored);
         }
 
         if (row is null)
         {
-            return (null, null);
+            return (null, null, null);
         }
 
         // A queued workflow row nobody ever started: the process stopped between the row and the job, so the repeat writes
@@ -477,7 +556,7 @@ internal sealed class WorkflowRunQueue(
         if (row is { Kind: RunKind.Workflow, Status: RunStatus.Queued } &&
             !await WorkflowRunJobWriter.HasEventAsync(runs, runId, cancellationToken).ConfigureAwait(false))
         {
-            return (null, row);
+            return (null, row, null);
         }
 
         throw WorkflowRunJobWriter.RunIdInUse(runId);
@@ -487,42 +566,18 @@ internal sealed class WorkflowRunQueue(
     /// Builds the answer from the job the queue holds, the first call's, whoever wrote it.
     /// </summary>
     /// <param name="job">The job the queue holds under the run's id.</param>
-    /// <param name="workflowName">The workflow the run belongs to.</param>
-    /// <param name="session">The session this call asked for.</param>
-    /// <param name="caller">The user and labels this call asked for.</param>
+    /// <param name="written">The workflow, session and attribution this call wrote on the row.</param>
     /// <param name="tenantId">The caller's tenant.</param>
+    /// <param name="continuedFromRunId">The run a resume continues; <see langword="null"/> for a run.</param>
     /// <remarks>
     /// Two calls that name one run id and read "no such run" together both write a row and both ask for the job; the queue
     /// keeps one. The call that lost returns the winner's run and session, never its own, and puts the winner's session and
-    /// attribution back on the row while the row is still queued (a row a worker has taken is left as the worker has it).
+    /// attribution back on the row while the row is still queued (<see cref="WorkflowRunJobWriter.ReconcileRowAsync"/>).
     /// </remarks>
-    private async ValueTask<WorkflowQueuedRun> ReconcileAsync(
-        JobRecord job,
-        string workflowName,
-        string session,
-        (string? UserId, IReadOnlyDictionary<string, string>? Labels) caller,
-        string tenantId)
+    private async ValueTask<WorkflowQueuedRun> ReconcileAsync(JobRecord job, WorkflowRowShape written, string tenantId, Guid? continuedFromRunId)
     {
-        var stored = WorkflowRunJobPayload.Read(job.Payload, logger: null).Request;
-        var storedSession = stored?.SessionId is { Length: > 0 } fromJob ? fromJob : session;
+        var session = await jobWriter.ReconcileRowAsync(job, written, tenantId, continuedFromRunId).ConfigureAwait(false);
 
-        // The workflow is the job's too: a call that lost wrote its own name on the row.
-        var storedWorkflow = job.TargetName is { Length: > 0 } fromTarget ? fromTarget : workflowName;
-
-        if (stored is not null &&
-            (!string.Equals(storedSession, session, StringComparison.Ordinal) ||
-             !string.Equals(storedWorkflow, workflowName, StringComparison.Ordinal) ||
-             !SameAttribution(stored, caller)))
-        {
-            _ = await jobWriter.OpenRowAsync(job.Id, storedWorkflow, storedSession, tenantId, (stored.UserId, stored.Labels), CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-
-        return new WorkflowQueuedRun { RunId = job.Id, JobId = job.Id, SessionId = storedSession };
+        return new WorkflowQueuedRun { RunId = job.Id, JobId = job.Id, SessionId = session };
     }
-
-    private static bool SameAttribution(WorkflowRunJobRequest stored, (string? UserId, IReadOnlyDictionary<string, string>? Labels) caller)
-        => string.Equals(stored.UserId, caller.UserId, StringComparison.Ordinal) &&
-           (stored.Labels?.Count ?? 0) == (caller.Labels?.Count ?? 0) &&
-           (stored.Labels is null || caller.Labels is not null && stored.Labels.All(pair => caller.Labels.TryGetValue(pair.Key, out var value) && string.Equals(value, pair.Value, StringComparison.Ordinal)));
 }

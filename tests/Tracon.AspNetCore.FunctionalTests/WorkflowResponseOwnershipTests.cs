@@ -25,7 +25,7 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// arrive within the same few milliseconds.
 /// </para>
 /// </remarks>
-public sealed class WorkflowResponseOwnershipTests
+public sealed partial class WorkflowResponseOwnershipTests
 {
     [Fact]
     public async Task A_throwing_attribution_getter_does_not_lock_a_streamed_request()

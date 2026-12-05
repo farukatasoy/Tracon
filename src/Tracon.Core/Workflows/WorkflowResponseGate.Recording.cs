@@ -122,7 +122,54 @@ internal sealed partial class WorkflowResponseGate
 
     /// <summary>Whether <paramref name="record"/> answers the same request of the same waiting run as <paramref name="answer"/>.</summary>
     private static bool IsSameRequest(WorkflowResponseRecord record, Answer answer)
-        => record.SourceRunId == answer.Source.Id && string.Equals(record.RequestId, answer.RequestId, StringComparison.Ordinal);
+        => IsSameRequest(record, answer.Source.Id, answer.RequestId);
+
+    /// <summary>Whether <paramref name="record"/> answers request <paramref name="requestId"/> of run <paramref name="sourceRunId"/>.</summary>
+    private static bool IsSameRequest(WorkflowResponseRecord record, Guid sourceRunId, string requestId)
+        => record.SourceRunId == sourceRunId && string.Equals(record.RequestId, requestId, StringComparison.Ordinal);
+
+    /// <summary>The digest two answers are compared by (<see cref="WorkflowAnswerDigest"/>), the one the record stores.</summary>
+    private static string DigestOf(WorkflowAnswerInput input)
+        => WorkflowAnswerDigest.Compute(input.RequestId, input.Approved, input.Text, input.Json, input.Remember is true);
+
+    /// <summary>
+    /// Judges an answer whose chosen run id a queued answer's job already carries: the same answer to the same request
+    /// gets that run back, anything else is refused. Nothing is written.
+    /// </summary>
+    /// <param name="runId">The chosen run id; the job's identifier.</param>
+    /// <param name="input">The answer, as the repeat gives it.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="TraconWorkflowQueueException">
+    /// <see cref="WorkflowQueueRefusal.Conflict"/> when no record names the id, or the record names another request,
+    /// another waiting run or a different answer.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// <strong>Before the checks of <see cref="DecideAsync"/>.</strong> The record has owned the id since the first answer
+    /// was accepted, so a repeat is judged by the record alone: the waiting run may have been cancelled since, or its
+    /// request may no longer be pending, and the same answer still gets the run it started. A different answer under the
+    /// id is a conflict, never an <see cref="WorkflowQueueRefusal.Invalid"/>: the claim's race already judges it so.
+    /// </para>
+    /// <para>
+    /// <strong>A record that cannot be read fails the call.</strong> The read is not <see cref="ReadRecordAsync"/>, which
+    /// logs a failure and reads it as "no record": here that would refuse the same answer with a conflict, and a caller
+    /// that leaves the id for a new one would answer twice. The store's exception reaches the caller with nothing written,
+    /// and the retry gets the run once the store answers.
+    /// </para>
+    /// </remarks>
+    internal async ValueTask JudgeRepeatAsync(Guid runId, WorkflowAnswerInput input, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        var record = await _responses.GetAsync(runId, cancellationToken).ConfigureAwait(false);
+
+        if (record is null ||
+            !IsSameRequest(record, input.RunId, input.RequestId) ||
+            !string.Equals(record.AnswerHash, DigestOf(input), StringComparison.Ordinal))
+        {
+            throw WorkflowRunJobWriter.RunIdInUse(runId);
+        }
+    }
 
     /// <summary>
     /// Closes a run the engine never started. Best-effort: the decision is already made, and a

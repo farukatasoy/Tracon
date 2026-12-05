@@ -18,6 +18,7 @@ namespace Tracon;
 /// </remarks>
 internal sealed class WorkflowContinuationChecks(
     IRunStore runs,
+    IJobStore jobs,
     IWorkflowCheckpointStore checkpoints,
     IWorkflowDefinitionStore definitions,
     ITenantContext tenants,
@@ -99,13 +100,20 @@ internal sealed class WorkflowContinuationChecks(
     /// recovery closed it as interrupted while it ran and counted it against the attempts the chain has left. A run that is
     /// really running cannot be resumed either: the two would do the same work. A run that stopped without anyone closing it
     /// is cancelled first (<c>POST /api/runs/{id}/cancel</c>), or closed by run reconciliation.
+    /// <para>
+    /// A queued resume names its source from the moment its row opens, so it is the newest link while it waits, and a
+    /// second resume of the same run is refused until the first one ends. A queued link that nothing holds is not work in
+    /// progress (<see cref="IsAbandonedAsync"/>): a resume that stopped between its row and its job left it, and no worker,
+    /// recovery or cancel will ever move it. It does not block the run; the same resume repeated under its id writes its job.
+    /// </para>
     /// </remarks>
     public async ValueTask CheckChainIsIdleAsync(RunRecord source, CancellationToken cancellationToken)
     {
         var chain = await WorkflowContinuationChain.ReadAsync(runs, source.Id, tenants.TenantId, cancellationToken).ConfigureAwait(false);
         var last = chain.Count > 0 ? chain[^1] : source;
 
-        if (last.Status is not (RunStatus.Running or RunStatus.Queued))
+        if (last.Status is not (RunStatus.Running or RunStatus.Queued) ||
+            await IsAbandonedAsync(chain, cancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -119,6 +127,84 @@ internal sealed class WorkflowContinuationChecks(
             detail + $"Wait for run '{last.Id}' to end, or cancel it with POST /api/runs/{last.Id}/cancel, and resume again.",
             title: "Run is in progress");
     }
+
+    /// <summary>
+    /// Whether the last link of a chain is a queued row that nothing holds: no job carries its id, it has written no
+    /// event, and no run of the chain, nor any run the chain continues, has a job that is still pending, leased or
+    /// running.
+    /// </summary>
+    /// <param name="chain">The chain, first to last; its last run is <see cref="RunStatus.Queued"/> when this is asked.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when the last link was left between its row and its job.</returns>
+    /// <remarks>
+    /// <para>
+    /// Each condition rules out an owner. A queued resume's own job carries its id. A streamed run that waits for a
+    /// concurrency slot is <see cref="RunStatus.Queued"/> with no job, but the engine writes its first event right after its
+    /// row. A
+    /// recovery continuation is <see cref="RunStatus.Queued"/> with no job and no event until it starts, but the job of the
+    /// run its chain started from is running it, and that run may sit behind the resumed one. A row that passes all three was left by a call that stopped between its two
+    /// writes, the same judgement the answer gate makes of an answer's row (<c>WorkflowResponseGate</c>).
+    /// </para>
+    /// <para>
+    /// The cost is a window, not a lock: a second resume that lands between the first one's row and its job reads the
+    /// first one as abandoned and is let through. Refusing it instead would leave a source whose resume stopped there
+    /// refused for good, because nothing closes a queued workflow row that has no job. The same window opens when a
+    /// streamed run's first event cannot be written: a failing event store does not stop the run, so its row reads as
+    /// abandoned while it waits for its slot.
+    /// </para>
+    /// </remarks>
+    private async ValueTask<bool> IsAbandonedAsync(List<RunRecord> chain, CancellationToken cancellationToken)
+    {
+        if (chain.Count < 2 || chain[^1] is not { Status: RunStatus.Queued } last)
+        {
+            return false;
+        }
+
+        var tenantId = tenants.TenantId;
+
+        if (await jobs.GetAsync(tenantId, last.Id, cancellationToken).ConfigureAwait(false) is not null ||
+            await WorkflowRunJobWriter.HasEventAsync(runs, last.Id, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        foreach (var run in chain)
+        {
+            if (await HasLiveJobAsync(tenantId, run.Id, cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+
+        // The chain is read forward from the resumed run, but a recovery continuation is driven by the job of the run
+        // the whole chain started from. When the resumed run is itself a link, that run sits behind it, so the links it
+        // continues are asked too.
+        var seen = new HashSet<Guid>(chain.Select(static run => run.Id));
+        var previous = chain[0].ContinuedFromRunId;
+
+        while (previous is { } previousId && seen.Count < WorkflowContinuationChain.MaxLength && seen.Add(previousId))
+        {
+            if (await HasLiveJobAsync(tenantId, previousId, cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            var run = await runs.GetRunAsync(previousId, cancellationToken).ConfigureAwait(false);
+
+            if (run is null || !string.Equals(run.TenantId, tenantId, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            previous = run.ContinuedFromRunId;
+        }
+
+        return true;
+    }
+
+    private async ValueTask<bool> HasLiveJobAsync(string tenantId, Guid runId, CancellationToken cancellationToken)
+        => await jobs.GetAsync(tenantId, runId, cancellationToken).ConfigureAwait(false)
+            is { Status: JobStatus.Pending or JobStatus.Leased or JobStatus.Running };
 
     /// <summary>Checks that a resume, queued or streamed, has a checkpoint to resume from.</summary>
     /// <param name="source">The source run.</param>

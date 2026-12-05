@@ -211,7 +211,7 @@ internal sealed partial class WorkflowResponseGate(
         var answer = new Answer(
             source,
             input.RequestId,
-            WorkflowAnswerDigest.Compute(input.RequestId, input.Approved, input.Text, input.Json, input.Remember is true),
+            DigestOf(input),
             mode,
             input.NewRunId,
             tenantId,

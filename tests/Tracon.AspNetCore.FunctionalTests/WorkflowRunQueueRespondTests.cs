@@ -17,7 +17,7 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// <remarks>
 /// The waiting run is itself queued from host code and read from the stores, so no case sends an HTTP request.
 /// </remarks>
-public sealed class WorkflowRunQueueRespondTests
+public sealed partial class WorkflowRunQueueRespondTests
 {
     [Fact]
     public async Task An_answer_queued_from_host_code_continues_the_run_in_the_worker_and_the_waiting_run_keeps_waiting()

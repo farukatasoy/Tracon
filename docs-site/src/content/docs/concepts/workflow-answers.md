@@ -168,13 +168,15 @@ refusal of a repeat that differs. A repeat of the same answer returns the run th
 started and queues nothing.
 
 `NewRunId` lets you choose the answer's run id, for a retry that must not answer twice. The
-record of the answer that names the id owns it. Two calls that name it at the same time (your
-retry racing the first try) are decided by that record: the same answer to the same request
-gets the run back, and anything else (a different answer, or an answer to another request or
-another waiting run) is refused with a conflict and closes no run. If the first call stopped
-after it recorded the answer and before it queued the job, the same answer under the same id
-queues the missing job. A later call that finds the job already queued gets it back as written,
-without comparing the answer.
+record of the answer that names the id owns it, and every call under the id is judged by that
+record, whether it races the first try or comes later: the same answer to the same request gets
+the run back and writes nothing, and anything else (a different answer, the same answer with
+another `Remember`, or an answer to another request or another waiting run) is refused with a
+conflict and closes no run. A repeat is judged before the waiting run is checked, so the same
+answer still gets its run after that run was cancelled or its request expired. If the first
+call stopped after it recorded the answer and before it queued the job, the same answer under
+the same id queues the missing job. A run's or a resume's id is not an answer's. If the record
+store cannot be read, the call fails with the store's error and writes nothing; retry it.
 
 ```csharp
 var queue = provider.GetRequiredService<IWorkflowRunQueue>();

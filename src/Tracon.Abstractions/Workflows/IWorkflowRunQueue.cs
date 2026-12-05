@@ -23,7 +23,8 @@ namespace Tracon;
 /// <see cref="IRunStore.GetRunAsync"/> before a worker leases the job, cancelled from the queue, and followed by its
 /// events. Pass your own <see cref="WorkflowEnqueueRunRequest.RunId"/> (a deterministic identifier derived from your
 /// domain record) to make the call idempotent: a second call with the same identifier queues nothing and returns the
-/// run the first call wrote.
+/// run the first call wrote. An identifier belongs to one kind of call: a run, a resume or an answer under the
+/// identifier of another kind is refused with <see cref="WorkflowQueueRefusal.Conflict"/>.
 /// </para>
 /// <para>
 /// <strong>The caller's gates are the caller's.</strong> This service asks no authorization handler, no session
@@ -136,7 +137,8 @@ public interface IWorkflowRunQueue
     /// <para>
     /// Resuming opens a NEW run in the source run's session; the source run is never rewritten
     /// (<see cref="IWorkflowRunner.ResumeStreamingAsync"/>). A resume of a run that is still working would do its
-    /// work twice, so it is refused: wait for the run to end, or cancel it, and call again.
+    /// work twice, so it is refused: wait for the run to end, or cancel it, and call again. A queued resume is that work
+    /// from the moment it is queued: a second resume of the same run is refused until the first one ends.
     /// </para>
     /// <para>
     /// <strong>The new run is a root of its own and inherits the source's labels.</strong> Its
@@ -186,7 +188,8 @@ public interface IWorkflowRunQueue
     /// <exception cref="TraconWorkflowQueueException">
     /// The run does not exist for this tenant; the run is not waiting, the request is not pending, the answer does
     /// not fit what the request expects, or the definition version does not exist
-    /// (<see cref="WorkflowQueueRefusal.Invalid"/>); a different answer already holds a single-answer request
+    /// (<see cref="WorkflowQueueRefusal.Invalid"/>); a different answer already holds a single-answer request, or
+    /// <see cref="WorkflowEnqueueRespondRequest.NewRunId"/> is held by another answer or by a run or a resume
     /// (<see cref="WorkflowQueueRefusal.Conflict"/>); queuing is turned off or the process is draining.
     /// </exception>
     /// <exception cref="TraconException">
@@ -256,10 +259,11 @@ public sealed record WorkflowEnqueueRunRequest
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Naming it makes the call idempotent: when a job with this identifier already exists, the call writes nothing
-    /// and returns it, whatever else the second call asked for. The identifier is the key, so derive it from your
-    /// domain record. A run row that exists under the identifier with no job (the process stopped between the two
-    /// writes) gets its job; an identifier that names any other run is refused.
+    /// Naming it makes the call idempotent: when a run's job with this identifier already exists, the call writes
+    /// nothing and returns it, and the first call's workflow, session and attribution stand. The identifier is the key,
+    /// so derive it from your domain record. A run's row that exists under the identifier with no job (the process
+    /// stopped between the two writes) gets its job. An identifier that a resume's or an answer's job or row holds, a
+    /// job whose payload cannot be read, and any other run are refused with <see cref="WorkflowQueueRefusal.Conflict"/>.
     /// </para>
     /// <para>
     /// The repeat check comes before the open-session check, so a call that repeats itself is never refused for the
@@ -354,9 +358,15 @@ public sealed record WorkflowEnqueueResumeRequest
     public int? DefinitionVersion { get; init; }
 
     /// <summary>
-    /// Gets the new run's identifier, which is also its job's identifier. A new one is made when left empty. A job
-    /// that already carries it is returned as written.
+    /// Gets the new run's identifier, which is also its job's identifier. A new one is made when left empty. A resume's
+    /// job that already carries it is returned as written.
     /// </summary>
+    /// <remarks>
+    /// The queued row names the run it resumes (<see cref="RunRecord.ContinuedFromRunId"/>) from the moment it is
+    /// written, so a resume's row with no job (the process stopped between the two writes) is finished by the same
+    /// resume and by nothing else. A run's or an answer's job or row under the identifier is refused with
+    /// <see cref="WorkflowQueueRefusal.Conflict"/>.
+    /// </remarks>
     public Guid? NewRunId { get; init; }
 
     /// <summary>
@@ -418,17 +428,24 @@ public sealed record WorkflowEnqueueRespondRequest
     public int? DefinitionVersion { get; init; }
 
     /// <summary>
-    /// Gets the answer's run identifier, which is also its job's identifier. A new one is made when left empty. A job
-    /// that already carries it is returned as written.
+    /// Gets the answer's run identifier, which is also its job's identifier. A new one is made when left empty. The same
+    /// answer under it again returns the run the first one started; any other answer is refused.
     /// </summary>
     /// <remarks>
-    /// The record of the answer that names the identifier owns it. Two answers that name it at the same time are decided by
-    /// that record: the same answer to the same request returns the run the record names, and any other answer (a
-    /// different answer, or an answer to another request or another run) is refused with
-    /// <see cref="WorkflowQueueRefusal.Conflict"/> and closes nothing. A repeat of the same answer whose first call stopped
-    /// after its record and before its job writes the missing job and returns the run. Only the race and the missing job
-    /// compare the answer: a later call that finds the job already written gets that job back as written, whatever it
-    /// answers.
+    /// <para>
+    /// The record of the answer that names the identifier owns it, and every call under the identifier is judged by that
+    /// record: the same answer to the same request returns the run the record names and writes nothing, and any other
+    /// answer (a different answer, the same answer with another <see cref="Remember"/>, or an answer to another request or
+    /// another run) is refused with <see cref="WorkflowQueueRefusal.Conflict"/> and closes nothing. This holds whether the
+    /// two calls meet or follow one another, and a repeat is judged before the waiting run is checked: the same answer still
+    /// gets its run after the waiting run was cancelled or its request expired. A repeat whose first call stopped after its
+    /// record and before its job writes the missing job and returns the run.
+    /// </para>
+    /// <para>
+    /// A run's or a resume's job under the identifier is refused as well. When the record cannot be read the call fails
+    /// with the store's exception and writes nothing; call again, and the same answer gets its run. This holds for an answer
+    /// queued from host code: the HTTP endpoint names no identifier of the caller's.
+    /// </para>
     /// </remarks>
     public Guid? NewRunId { get; init; }
 

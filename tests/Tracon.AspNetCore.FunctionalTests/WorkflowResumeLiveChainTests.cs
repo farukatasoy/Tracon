@@ -67,6 +67,73 @@ public sealed class WorkflowResumeLiveChainTests
         response.StatusCode.ShouldNotBe(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
     }
 
+    /// <summary>
+    /// A recovery continuation waits as a queued row with no job and no event: the job of the run its chain started from
+    /// drives it. Resuming any interrupted link of that chain, the first one or one after it, would do its work twice.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_chain_whose_recovery_continuation_waits_for_the_first_runs_job_is_not_resumed(bool fromTheMiddle)
+    {
+        await using var host = await StartAsync();
+        var first = await SeedAsync(host, RunStatus.Failed);
+        var middle = await SeedAsync(host, RunStatus.Failed, continuesFrom: first);
+        var waiting = await SeedAsync(host, RunStatus.Queued, continuesFrom: middle);
+
+        await HoldJobAsync(host, first);
+
+        var rows = await CountRunsAsync(host);
+
+        using var response = await ResumeAsync(host, fromTheMiddle ? middle : first);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadAsStringAsync()).ShouldContain(waiting.ToString(), Case.Insensitive);
+        (await CountRunsAsync(host)).ShouldBe(rows);
+    }
+
+    /// <summary>A streamed resume waiting for a concurrency slot is queued with no job, but it has written its first event.</summary>
+    [Fact]
+    public async Task A_queued_continuation_that_has_written_an_event_is_not_resumed_past()
+    {
+        await using var host = await StartAsync();
+        var interrupted = await SeedAsync(host, RunStatus.Failed);
+        var waiting = await SeedAsync(host, RunStatus.Queued, continuesFrom: interrupted);
+
+        await host.Services.GetRequiredService<IRunStore>().AppendEventAsync(new RunEvent
+        {
+            RunId = waiting,
+            Sequence = 0,
+            Type = RunEventType.RunStarted,
+            Timestamp = DateTimeOffset.UtcNow,
+        });
+
+        using var response = await ResumeAsync(host, interrupted);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadAsStringAsync()).ShouldContain(waiting.ToString(), Case.Insensitive);
+    }
+
+    /// <summary>A pending job under the run's id, due in the far future so that no worker takes it.</summary>
+    private static async Task HoldJobAsync(TraconTestHost host, Guid runId)
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        await host.Services.GetRequiredService<IJobStore>().EnqueueAsync(
+            new JobRecord
+            {
+                Id = runId,
+                TenantId = "default",
+                HandlerKey = JobHandlerKeys.WorkflowRun,
+                TargetName = Workflow,
+                Status = JobStatus.Pending,
+                Payload = System.Text.Json.JsonSerializer.SerializeToElement(new { runId = runId.ToString(), operation = "run" }),
+                ScheduledFor = now.AddDays(1),
+                CreatedAt = now,
+            },
+            []);
+    }
+
     private static Task<TraconTestHost> StartAsync()
         => TraconTestHost.StartAsync(static builder => builder.UseWorkflows());
 

@@ -71,6 +71,9 @@ internal sealed class WorkflowRunJobWriter(
     /// <param name="sessionId">The execution session the run uses.</param>
     /// <param name="tenantId">The tenant of the run.</param>
     /// <param name="attribution">The user and labels the row carries; the worker's own write keeps them.</param>
+    /// <param name="continuedFromRunId">
+    /// The run a resume continues; <see langword="null"/> for a run and an answer. The worker's own write keeps it.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token; the caller's until the row is open.</param>
     /// <returns>
     /// <see langword="true"/> when the row was written: it read <see cref="RunStatus.Queued"/>, or there was none.
@@ -81,6 +84,10 @@ internal sealed class WorkflowRunJobWriter(
     /// Written with <see cref="IRunStore.PromoteQueuedRunAsync"/>, not <see cref="IRunStore.StartRunAsync"/>: a second call
     /// under the same run id that arrives late (a redelivered event, two callers that read "no such run" together) must
     /// not write <see cref="RunStatus.Queued"/> back over a run the worker has already started or finished.
+    /// <para>
+    /// A resume's row names the run it continues from the start, so the row says which operation owns its id while it
+    /// waits: a run under the same id does not take over a resume's row, nor a resume a run's.
+    /// </para>
     /// </remarks>
     public async ValueTask<bool> OpenRowAsync(
         Guid runId,
@@ -88,6 +95,7 @@ internal sealed class WorkflowRunJobWriter(
         string? sessionId,
         string tenantId,
         (string? UserId, IReadOnlyDictionary<string, string>? Labels) attribution,
+        Guid? continuedFromRunId,
         CancellationToken cancellationToken)
         => await runs.PromoteQueuedRunAsync(
             new RunStartInfo
@@ -103,6 +111,7 @@ internal sealed class WorkflowRunJobWriter(
                 Labels = attribution.Labels,
                 SessionId = sessionId,
                 IsStreaming = true,
+                ContinuedFromRunId = continuedFromRunId,
             },
             cancellationToken).ConfigureAwait(false);
 
@@ -164,6 +173,7 @@ internal sealed class WorkflowRunJobWriter(
     /// <param name="sessionId">The execution session the run uses.</param>
     /// <param name="tenantId">The caller's tenant.</param>
     /// <param name="attribution">The user and labels the row carries.</param>
+    /// <param name="continuedFromRunId">The run a resume continues; <see langword="null"/> for a run and an answer.</param>
     /// <param name="cancellationToken">The cancellation token; the caller's until the row is open.</param>
     /// <exception cref="TraconWorkflowQueueException">
     /// <see cref="WorkflowQueueRefusal.Conflict"/> when a chosen id is held by a run this tenant cannot read.
@@ -186,13 +196,14 @@ internal sealed class WorkflowRunJobWriter(
         string? sessionId,
         string tenantId,
         (string? UserId, IReadOnlyDictionary<string, string>? Labels) attribution,
+        Guid? continuedFromRunId,
         CancellationToken cancellationToken)
     {
         bool opened;
 
         try
         {
-            opened = await OpenRowAsync(runId, workflowName, sessionId, tenantId, attribution, cancellationToken).ConfigureAwait(false);
+            opened = await OpenRowAsync(runId, workflowName, sessionId, tenantId, attribution, continuedFromRunId, cancellationToken).ConfigureAwait(false);
         }
         catch (TraconException exception) when (idWasChosen && exception is not TraconWorkflowQueueException)
         {
@@ -216,6 +227,55 @@ internal sealed class WorkflowRunJobWriter(
             throw RunIdInUse(runId);
         }
     }
+
+    /// <summary>
+    /// Puts the job's workflow, session and attribution back on the run's row while the row is still queued, when the row
+    /// carries what another call under the same id wrote.
+    /// </summary>
+    /// <param name="job">The job the queue holds under the run's id: the authority, whoever wrote it.</param>
+    /// <param name="onRow">The workflow, session and attribution the row is known to carry.</param>
+    /// <param name="tenantId">The tenant of the run.</param>
+    /// <param name="continuedFromRunId">The run a resume continues; <see langword="null"/> for a run and an answer.</param>
+    /// <returns>The session the job names; <paramref name="onRow"/>'s when the job names none.</returns>
+    /// <remarks>
+    /// <para>
+    /// Two calls that name one run id can both open the row before either writes the job, and the queue keeps one job. The
+    /// row then carries whichever call opened it last, which need not be the call whose job the worker runs. The queue
+    /// (a run, a resume) and the answer path both call this after their own job write or follow, so the last writer to the
+    /// row is a repair. The write is a promotion: a row a worker has taken is left as the worker has it.
+    /// </para>
+    /// <para>
+    /// Written on <see cref="CancellationToken.None"/>, like every write after the row is open. A user or a label set the
+    /// job leaves out cannot be taken off the row: the store keeps a value a later write leaves empty.
+    /// </para>
+    /// </remarks>
+    public async ValueTask<string> ReconcileRowAsync(JobRecord job, WorkflowRowShape onRow, string tenantId, Guid? continuedFromRunId)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(onRow);
+
+        var stored = WorkflowRunJobPayload.Read(job.Payload, logger: null).Request;
+        var storedSession = stored?.SessionId is { Length: > 0 } fromJob ? fromJob : onRow.SessionId;
+
+        // The workflow is the job's too: a call that lost wrote its own name on the row.
+        var storedWorkflow = job.TargetName is { Length: > 0 } fromTarget ? fromTarget : onRow.WorkflowName;
+
+        if (stored is not null &&
+            (!string.Equals(storedSession, onRow.SessionId, StringComparison.Ordinal) ||
+             !string.Equals(storedWorkflow, onRow.WorkflowName, StringComparison.Ordinal) ||
+             !SameAttribution(stored, onRow.UserId, onRow.Labels)))
+        {
+            _ = await OpenRowAsync(job.Id, storedWorkflow, storedSession, tenantId, (stored.UserId, stored.Labels), continuedFromRunId, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+
+        return storedSession;
+    }
+
+    private static bool SameAttribution(WorkflowRunJobRequest stored, string? userId, IReadOnlyDictionary<string, string>? labels)
+        => string.Equals(stored.UserId, userId, StringComparison.Ordinal) &&
+           (stored.Labels?.Count ?? 0) == (labels?.Count ?? 0) &&
+           (stored.Labels is null || labels is not null && stored.Labels.All(pair => labels.TryGetValue(pair.Key, out var value) && string.Equals(value, pair.Value, StringComparison.Ordinal)));
 
     /// <summary>The refusal of a run id that names a run which is not the queued operation being asked for.</summary>
     /// <param name="runId">The run identifier.</param>
@@ -310,3 +370,14 @@ internal sealed class WorkflowRunJobWriter(
 
     private DateTimeOffset Now() => (timeProvider ?? TimeProvider.System).GetUtcNow();
 }
+
+/// <summary>What a queued workflow run's row carries that its job decides: the workflow, the session and the attribution.</summary>
+/// <param name="WorkflowName">The workflow the run belongs to.</param>
+/// <param name="SessionId">The execution session the run uses.</param>
+/// <param name="UserId">The user the run is attributed to.</param>
+/// <param name="Labels">The labels the run carries.</param>
+internal sealed record WorkflowRowShape(
+    string WorkflowName,
+    string SessionId,
+    string? UserId,
+    IReadOnlyDictionary<string, string>? Labels);

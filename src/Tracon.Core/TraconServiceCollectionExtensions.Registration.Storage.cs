@@ -285,6 +285,7 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetService<IWorkflowLaneSource>()));
         services.TryAddScoped<WorkflowContinuationChecks>(static provider => new WorkflowContinuationChecks(
             provider.GetRequiredService<IRunStore>(),
+            provider.GetRequiredService<IJobStore>(),
             provider.GetRequiredService<IWorkflowCheckpointStore>(),
             provider.GetRequiredService<IWorkflowDefinitionStore>(),
             provider.GetRequiredService<ITenantContext>(),

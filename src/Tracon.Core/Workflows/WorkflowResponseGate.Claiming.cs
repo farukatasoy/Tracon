@@ -330,6 +330,7 @@ internal sealed partial class WorkflowResponseGate
                 answer.Source.SessionId,
                 answer.TenantId,
                 (answer.UserId, answer.Labels),
+                continuedFromRunId: null,
                 CancellationToken.None).ConfigureAwait(false);
 
             return;
