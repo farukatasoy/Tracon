@@ -208,9 +208,16 @@ An application that already has its own test host (a `WebApplicationFactory` wit
 `FakeModelProvider` registered there) reads a run with `RunAssertions.ForRunAsync` and gets the same assertions:
 
 ```csharp
-var run = await RunAssertions.ForRunAsync(factory.Services, runId, tenantId: "acme");
+using Tracon.Testing;
 
-run.ShouldHaveCompleted().ShouldHaveCalledTool("save_script");
+// services: your test host's services, for example a WebApplicationFactory's Services.
+// runId: the run your test started, as its response named it.
+static async Task AssertTheScriptWasSavedAsync(IServiceProvider services, Guid runId)
+{
+    var run = await RunAssertions.ForRunAsync(services, runId, tenantId: "acme");
+
+    run.ShouldHaveCompleted().ShouldHaveCalledTool("save_script");
+}
 ```
 
 The run store reads in the ambient tenant, and a test thread outside a request usually has the default one or none.

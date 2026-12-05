@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Json;
+using Microsoft.Extensions.AI;
 using Tracon.Testing;
 
 namespace Tracon.Testing.UnitTests;
@@ -93,6 +95,54 @@ public sealed class TraconTestHostTests
         var missing = await Should.ThrowAsync<TraconAssertionException>(async () =>
             await RunAssertions.ForRunAsync(host.Services, Guid.NewGuid(), cancellationToken: TestContext.Current.CancellationToken));
         missing.Message.ShouldContain("ambient tenant", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task ForRunAsync_reads_the_events_and_tool_calls_of_a_run_in_the_tenant_it_is_given()
+    {
+        var model = new FakeModelProvider().CallsTool("lookup").RespondsWith("done");
+
+        await using var host = await TraconTestHost.StartAsync(options =>
+        {
+            options.ModelProvider = model;
+            options.ConfigureTracon = builder => builder
+                .AddTool(AIFunctionFactory.Create(static () => "found", "lookup", "Looks the answer up."))
+                .AddAgent(new AgentDefinition
+                {
+                    Name = "assistant",
+                    Instructions = "Give a short answer.",
+                    Model = new ModelBinding { Provider = model.Name, Model = "fake-model" },
+                    ToolNames = ["lookup"],
+                    Origin = AgentDefinitionOrigin.Code,
+                })
+                .UseTenancy(static tenancy =>
+                {
+                    tenancy.Enabled = true;
+                    tenancy.AllowHeaderResolution = true;
+                });
+        });
+
+        // A run of another tenant than the test thread's: what a multi-tenant application's own test starts.
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/tracon/api/agents/assistant/run")
+        {
+            Content = JsonContent.Create(new { message = "hello" }),
+        };
+        request.Headers.Add("X-Tracon-Tenant", "acme");
+        using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+
+        const string RunIdField = "\"runId\":\"";
+        var runId = Guid.Parse(body.AsSpan(body.IndexOf(RunIdField, StringComparison.Ordinal) + RunIdField.Length, 36));
+
+        var run = await RunAssertions.ForRunAsync(host.Services, runId, "acme", TestContext.Current.CancellationToken);
+
+        run.Record.TenantId.ShouldBe("acme");
+        run.ShouldHaveCompleted().ShouldHaveCalledTool("lookup", times: 1);
+        run.Events.ShouldNotBeEmpty();
+
+        await Should.ThrowAsync<TraconAssertionException>(async () =>
+            await RunAssertions.ForRunAsync(host.Services, runId, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     private static ValueTask<TraconTestHost> StartWithAgentAsync()

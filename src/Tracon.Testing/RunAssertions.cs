@@ -37,6 +37,7 @@ public sealed class RunAssertions
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>An object for building assertions on the run.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="tenantId"/> is not a valid tenant id.</exception>
     /// <exception cref="TraconAssertionException">No run with that ID is found in that tenant.</exception>
     /// <remarks>
     /// The store is resolved in a scope of its own, so a host that validates scopes accepts the call. The record, the

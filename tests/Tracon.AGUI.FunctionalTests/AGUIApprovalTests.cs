@@ -69,6 +69,28 @@ public sealed class AGUIApprovalTests
         record!.Status.ShouldBe(RunStatus.AwaitingApproval);
     }
 
+    [Theory]
+    [InlineData("Cancel order ORD-1 for Priya.", "Cancel order ORD-1 for Priya.")]
+    [InlineData("   ", "Approval required for tool call: ")]
+    [InlineData(null, "Approval required for tool call: ")]
+    public async Task A_presenters_message_replaces_the_interrupt_sentence_and_a_blank_one_keeps_it(string? presented, string expected)
+    {
+        var (host, _, first) = await StartPendingAsync(
+            "t-presented",
+            services => services.AddSingleton<IToolApprovalPresenter>(new FixedPresenter(new ToolApprovalPresentation { Message = presented })));
+        await using var _ = host;
+
+        var interrupt = first.Interrupts.ShouldHaveSingleItem();
+
+        interrupt.Message!.ShouldStartWith(expected, Case.Sensitive);
+    }
+
+    private sealed class FixedPresenter(ToolApprovalPresentation presentation) : IToolApprovalPresenter
+    {
+        public ValueTask<ToolApprovalPresentation?> PresentAsync(ToolApprovalContext context, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<ToolApprovalPresentation?>(presentation);
+    }
+
     [Fact]
     public async Task A_tool_without_the_flag_waits_for_approval_when_its_policy_says_Required_and_runs_once_after_it_is_given()
     {

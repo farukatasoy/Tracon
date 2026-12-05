@@ -76,8 +76,9 @@ required](/guides/embedding/#make-a-production-decision-required).
 
 A process that does not ask for the profile is not stopped, but in the `Production` environment it says so: a
 database audit log with no key writes one warning at start, in the `Tracon.SilentGapWarningService` category. A
-generic host that sets no environment reports `Production`, so a migrator built on one warns too. A process with no
-host, or one that runs as `Development`, stays quiet: check its configuration as you check the web host's.
+generic host that sets no environment reports `Production`, so a migrator that starts one (`RunAsync`, `StartAsync`)
+warns too. A migrator that builds its host and writes through `host.Services` without starting it, a process with no
+host, and one that runs as `Development` stay quiet: check their configuration as you check the web host's.
 
 ## What the key protects against, and what it does not
 

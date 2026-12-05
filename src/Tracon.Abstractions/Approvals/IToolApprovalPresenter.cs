@@ -35,7 +35,8 @@ namespace Tracon;
 /// <para>
 /// <strong>It runs in the run that asks.</strong> A presenter is called from the run whose tool call waits, so
 /// <c>TraconRunContext.Current</c> is that run: its id, agent and parameters, when the context does not carry what the
-/// card needs.
+/// card needs. In a workflow it is the workflow's run (its name, no agent parameters); the agent that asked is
+/// <c>ToolApprovalContext.AgentName</c>.
 /// </para>
 /// </remarks>
 /// <example>

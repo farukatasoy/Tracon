@@ -213,7 +213,7 @@ internal sealed class AGUIInterruptCollector
         return new InterruptRequestContent(requestId)
         {
             Reason = InterruptReasons.ToolCall,
-            Message = announcement?.Message ?? $"Approval required for tool call: {toolName}",
+            Message = string.IsNullOrWhiteSpace(announcement?.Message) ? $"Approval required for tool call: {toolName}" : announcement.Message,
             ToolCallId = toolCall?.CallId,
             ResponseSchema = ApprovalSchema,
             Metadata = announcement is { EntityType: not null } or { EntityId: not null } or { EntityName: not null }

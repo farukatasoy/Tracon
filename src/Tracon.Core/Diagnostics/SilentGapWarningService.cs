@@ -172,6 +172,9 @@ internal sealed class SilentGapWarningService(
             "reports the configuration, it does not report a broken setup.");
     }
 
+    /// <summary>How long the start waits for the tenant-wide retention policies before it writes the warning anyway.</summary>
+    internal static readonly TimeSpan PolicyReadTimeout = TimeSpan.FromSeconds(10);
+
     private async Task<bool> TenantWidePoliciesBoundEveryTargetAsync(CancellationToken cancellationToken)
     {
         if (scopeFactory is null)
@@ -181,10 +184,15 @@ internal sealed class SilentGapWarningService(
 
         try
         {
+            // Bounded: a warning must not hold the start back behind a database that is slow to answer or not there
+            // yet (this runs before the migrations). A read that does not finish in time is no answer: the warning stays.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(PolicyReadTimeout);
+
             // Resolved inside a scope: a consumer's policy store may be scoped.
             using var scope = scopeFactory.CreateScope();
             var result = await new RetentionProfileCheck()
-                .EvaluateAsync(scope.ServiceProvider, cancellationToken)
+                .EvaluateAsync(scope.ServiceProvider, timeout.Token)
                 .ConfigureAwait(false);
 
             return result.State == ProductionProfileState.Satisfied;
