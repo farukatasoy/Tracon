@@ -192,12 +192,12 @@ public sealed class PostgresRunQueryPlanTests(PostgresRunQueryPlanTests.PlanData
             {
                 insert.CommandText = $"""
                     INSERT INTO {table} (id, tenant_id, agent_name, status, started_at, is_streaming, labels)
-                    SELECT gen_random_uuid(), '{Tenant}', 'plan-agent', 1, now() - (g || ' seconds')::interval, false,
+                    SELECT md5(random()::text || clock_timestamp()::text || g)::uuid, '{Tenant}', 'plan-agent', 1, now() - (g || ' seconds')::interval, false,
                            jsonb_build_object('contentId', 'c-' || g, 'team', 'team-' || (g % 50))
                     FROM generate_series(1, 30000) AS g;
 
                     INSERT INTO {table} (id, tenant_id, agent_name, status, started_at, is_streaming, labels)
-                    SELECT gen_random_uuid(), '{Tenant}', 'plan-agent', 2, now() - (g || ' seconds')::interval, false,
+                    SELECT md5(random()::text || clock_timestamp()::text || g)::uuid, '{Tenant}', 'plan-agent', 2, now() - (g || ' seconds')::interval, false,
                            jsonb_build_object('special', 'yes')
                     FROM generate_series(1, 100) AS g;
                     """;
