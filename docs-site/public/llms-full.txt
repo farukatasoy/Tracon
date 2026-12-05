@@ -5708,6 +5708,12 @@ keeps its earlier status. A retry of the job that finds the entry already `Deliv
 stops between the send and the record can send the same event twice, so deduplicate
 on the `X-Tracon-Delivery` header, which carries the delivery id.
 
+A subscription is disabled after `Tracon:Webhooks:DisableAfterConsecutiveFailures`
+consecutive failed deliveries (20 by default); a success sets the count back to zero.
+Each delivery counts once: when the write of a failure is repeated because its answer
+was lost, or the last attempt runs again because its result could not be recorded, the
+subscription does not reach the limit one delivery early.
+
 Address validation happens inside the socket connect callback, so the address
 validated is the address connected to. See
 [securing the endpoints](/getting-started/security/) for why.
@@ -26668,6 +26674,16 @@ checks it:
   same moment, and exactly one of them may win. `MarkRunRunningAsync` also writes only an
   open run, so a cancelled run is never marked `Running` again.
 
+`IWebhookStore` counts a delivery's failure once, and `WebhookStoreContract` checks it:
+
+- **`RecordSubscriptionOutcomeAsync` takes the delivery id.** Keep the delivery whose failure
+  the counter counted last with the subscription. A failure of that same delivery is the
+  delivery job writing it again after a lost answer: change nothing (the update time
+  included) and answer `false`. A success sets the counter to zero and keeps the remembered
+  delivery; `SaveSubscriptionAsync` keeps it too, and reads do not report it. Reject
+  `Guid.Empty`. Read and write the remembered delivery in the same atomic step as the counter,
+  or two concurrent repeats both count.
+
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):
 
@@ -37571,7 +37587,8 @@ loopback even when `AllowInsecureHttp` is true.
 
 ### A webhook stopped after repeated failures
 
-Subscriptions disable after 20 consecutive failures by default. Inspect delivery
+Subscriptions disable after 20 consecutive failures by default; each failed delivery
+counts once, however many attempts it took. Inspect delivery
 attempts and the final response or transport error, fix the receiver, then re-enable
 the subscription.
 
