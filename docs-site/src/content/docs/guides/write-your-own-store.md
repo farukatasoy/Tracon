@@ -278,6 +278,17 @@ both contracts check them:
   correct pages the whole history through `QueryRunsAsync` and groups it in memory, which is the cost the method exists to
   remove, so a store that does not implement it does not compile.
 
+`IEvalStore` follows the run store's closed-row rule for eval runs, and `EvalStoreContract`
+checks it:
+
+- **A closed eval run is final.** `CompleteRunAsync` writes only a run that is still
+  `Pending` or `Running` and returns `ValueTask<bool>`: `true` when this call closed the
+  run, `false` when the run does not exist or was already `Completed`, `Failed` or
+  `Cancelled`, in which case it writes nothing. The check must be part of the write: the
+  job handler, the job worker and the job cancel endpoint can close the same run at the
+  same moment, and exactly one of them may win. `MarkRunRunningAsync` also writes only an
+  open run, so a cancelled run is never marked `Running` again.
+
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):
 

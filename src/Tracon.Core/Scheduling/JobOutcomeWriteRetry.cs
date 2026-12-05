@@ -107,27 +107,73 @@ internal sealed class JobOutcomeWriteRetry
             }
             catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
             {
-                var left = _window - _clock.GetElapsedTime(_openedAt);
-
-                if (left <= TimeSpan.Zero)
+                if (PauseBeforeNextTry(exception, step, ref delay) is not { } pause)
                 {
                     throw;
                 }
 
-                if (delay > left)
-                {
-                    delay = left;
-                }
-
-                if (_logger is not null && _logger.IsEnabled(LogLevel.Warning))
-                {
-                    _logger.LogWarning(exception, "Job {JobId}: could not {Step}; trying again in {Delay}.", _jobId, step, delay);
-                }
+                await Task.Delay(pause, _clock, cancellationToken).ConfigureAwait(false);
             }
-
-            await Task.Delay(delay, _clock, cancellationToken).ConfigureAwait(false);
-
-            delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, MaxDelay.Ticks));
         }
+    }
+
+    /// <summary>
+    /// Runs a write that answers with a value, and tries it again after a store error until it succeeds or the window
+    /// runs out.
+    /// </summary>
+    /// <typeparam name="T">The type of the write's answer.</typeparam>
+    /// <param name="write">The store write. It carries whatever token the caller chose for it.</param>
+    /// <param name="step">What the write records, for the log: "record eval run 123's outcome".</param>
+    /// <param name="cancellationToken">Ends the pauses between tries (the worker's shutdown token).</param>
+    /// <returns>The answer of the try that succeeded.</returns>
+    /// <remarks>The same rules as <see cref="RunAsync(Func{ValueTask}, string, CancellationToken)"/>.</remarks>
+    public async ValueTask<T> RunAsync<T>(Func<ValueTask<T>> write, string step, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+
+        var delay = FirstDelay;
+
+        while (true)
+        {
+            try
+            {
+                return await write().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+            {
+                if (PauseBeforeNextTry(exception, step, ref delay) is not { } pause)
+                {
+                    throw;
+                }
+
+                await Task.Delay(pause, _clock, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Decides whether a failed try is followed by another, and how long to pause before it.</summary>
+    /// <param name="exception">The store error of the failed try.</param>
+    /// <param name="step">What the write records, for the log.</param>
+    /// <param name="delay">The pause the next try waits for; doubled, up to <see cref="MaxDelay"/>, for the try after it.</param>
+    /// <returns>The pause; <see langword="null"/> when the window has run out and the error is thrown on.</returns>
+    private TimeSpan? PauseBeforeNextTry(Exception exception, string step, ref TimeSpan delay)
+    {
+        var left = _window - _clock.GetElapsedTime(_openedAt);
+
+        if (left <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
+        var pause = delay > left ? left : delay;
+
+        if (_logger is not null && _logger.IsEnabled(LogLevel.Warning))
+        {
+            _logger.LogWarning(exception, "Job {JobId}: could not {Step}; trying again in {Delay}.", _jobId, step, pause);
+        }
+
+        delay = TimeSpan.FromTicks(Math.Min(pause.Ticks * 2, MaxDelay.Ticks));
+
+        return pause;
     }
 }

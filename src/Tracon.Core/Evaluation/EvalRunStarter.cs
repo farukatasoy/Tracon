@@ -1,0 +1,241 @@
+using Microsoft.Extensions.Logging;
+
+namespace Tracon;
+
+/// <summary>Why an eval run was not started.</summary>
+internal enum EvalRunRefusal
+{
+    /// <summary>The payload is not an object with a <c>suiteName</c>.</summary>
+    InvalidPayload,
+
+    /// <summary>The tenant has no suite of that name.</summary>
+    SuiteNotFound,
+
+    /// <summary>A version was asked for an agent defined in code, which has no version history.</summary>
+    VersionNotSelectable,
+
+    /// <summary>The agent has no such version.</summary>
+    VersionNotFound,
+
+    /// <summary>The suite has no cases.</summary>
+    NoCases,
+
+    /// <summary>The suite has more cases than one job may carry.</summary>
+    TooManyCases,
+}
+
+/// <summary>What <see cref="EvalRunStarter.StartAsync"/> did.</summary>
+/// <param name="Run">The open run, written before its job; <see langword="null"/> when the run was not started.</param>
+/// <param name="Job">The queued job; <see langword="null"/> when the run was not started.</param>
+/// <param name="Refusal">Why the run was not started; <see langword="null"/> when it was.</param>
+/// <param name="Detail">The refusal in words, for a person; <see langword="null"/> when the run was started.</param>
+internal sealed record EvalRunStart(EvalRun? Run, JobRecord? Job, EvalRunRefusal? Refusal, string? Detail)
+{
+    /// <summary>A start that was refused.</summary>
+    public static EvalRunStart Refused(EvalRunRefusal refusal, string detail) => new(null, null, refusal, detail);
+}
+
+/// <summary>
+/// Starts an eval run: opens its <see cref="EvalRunStatus.Pending"/> row, then queues its job with one item per case of the
+/// suite. Every way an eval run starts goes through here: the eval run endpoint, a schedule's trigger endpoint and a
+/// schedule's cron firing.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The row is written BEFORE its job. A worker can lease the job the moment it is queued; written after it, the row was
+/// missing for a job the worker failed before its handler (nothing to close, so it stayed Pending for ever) and for a
+/// handler that read it. A row write that fails leaves no job behind.
+/// </para>
+/// <para>
+/// A schedule's payload is the payload the eval run endpoint writes on its job. Before this starter, a schedule queued the
+/// job with that payload as its only item and opened no row: the handler found no row and failed the job, and with a row
+/// the single item was no case, so no case ran.
+/// </para>
+/// <para>
+/// The agent version is read through <see cref="IAgentDefinitionStore"/>, which reads the tenant from the ambient
+/// context: a caller outside a request (the cron firing) opens the schedule's tenant scope in its own body first.
+/// </para>
+/// </remarks>
+internal static class EvalRunStarter
+{
+    /// <summary>Starts an eval run, or says why it did not.</summary>
+    /// <param name="tenantId">The tenant the run belongs to.</param>
+    /// <param name="payload">The run's payload; <see langword="null"/> when the caller's payload could not be read.</param>
+    /// <param name="scheduleId">The schedule the run was fired from; <see langword="null"/> for none.</param>
+    /// <param name="lane">The lane the job is queued under; <see langword="null"/> for <see cref="JobLanes.Default"/>.</param>
+    /// <param name="scheduledFor">When the job is due; <see langword="null"/> for now.</param>
+    /// <param name="evalStore">The store the run's row is written to.</param>
+    /// <param name="jobStore">The queue.</param>
+    /// <param name="catalog">Tells whether the suite's agent is defined in code.</param>
+    /// <param name="definitions">Holds the agent's versions.</param>
+    /// <param name="maxItemsPerJob">The most items one job may carry (<see cref="TraconSchedulingOptions.MaxItemsPerJob"/>).</param>
+    /// <param name="clock">Stamps the row and the job.</param>
+    /// <param name="logger">Logs a row that could not be closed after a failed write.</param>
+    /// <param name="cancellationToken">The cancellation token for the reads and the writes. A close after a failed write does not observe it.</param>
+    /// <returns>The run and its job, or the refusal.</returns>
+    /// <remarks>
+    /// A store error is thrown on. If the row write failed, the row (if the store wrote it after all) is closed
+    /// <see cref="EvalRunStatus.Failed"/> first; if the enqueue failed and no job was stored, <see cref="EvalRunPlaceholder"/>
+    /// closes it.
+    /// </remarks>
+    public static async ValueTask<EvalRunStart> StartAsync(
+        string tenantId,
+        EvalJobPayload? payload,
+        Guid? scheduleId,
+        string? lane,
+        DateTimeOffset? scheduledFor,
+        IEvalStore evalStore,
+        IJobStore jobStore,
+        IAgentCatalog catalog,
+        IAgentDefinitionStore definitions,
+        int maxItemsPerJob,
+        TimeProvider clock,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(evalStore);
+        ArgumentNullException.ThrowIfNull(jobStore);
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(definitions);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        if (payload is null || string.IsNullOrWhiteSpace(payload.SuiteName))
+        {
+            return EvalRunStart.Refused(EvalRunRefusal.InvalidPayload, EvalJobPayload.MissingSuiteName);
+        }
+
+        var suite = await evalStore.GetSuiteAsync(tenantId, payload.SuiteName, cancellationToken).ConfigureAwait(false);
+
+        if (suite is null)
+        {
+            return EvalRunStart.Refused(EvalRunRefusal.SuiteNotFound, $"There is no eval suite named '{payload.SuiteName}'.");
+        }
+
+        if (payload.AgentVersion is { } requestedVersion)
+        {
+            var descriptors = await catalog.ListAsync(cancellationToken).ConfigureAwait(false);
+            var descriptor = descriptors.FirstOrDefault(
+                candidate => string.Equals(candidate.Name, suite.AgentName, StringComparison.Ordinal));
+
+            if (descriptor?.Origin == AgentDefinitionOrigin.Code)
+            {
+                return EvalRunStart.Refused(
+                    EvalRunRefusal.VersionNotSelectable,
+                    $"'{suite.AgentName}' is defined in code and has no version history.");
+            }
+
+            if (await definitions.GetVersionAsync(suite.AgentName, requestedVersion, cancellationToken).ConfigureAwait(false) is null)
+            {
+                return EvalRunStart.Refused(
+                    EvalRunRefusal.VersionNotFound,
+                    $"Agent '{suite.AgentName}' has no version {requestedVersion}.");
+            }
+        }
+
+        var cases = await evalStore.ListCasesAsync(suite.Id, cancellationToken).ConfigureAwait(false);
+
+        if (cases.Count == 0)
+        {
+            return EvalRunStart.Refused(EvalRunRefusal.NoCases, $"Suite '{suite.Name}' has no cases.");
+        }
+
+        if (cases.Count > maxItemsPerJob)
+        {
+            return EvalRunStart.Refused(
+                EvalRunRefusal.TooManyCases,
+                $"The suite has {cases.Count} cases; at most {maxItemsPerJob} are supported.");
+        }
+
+        var items = cases.Select(static evalCase => evalCase.Id.ToString()).ToArray();
+        var now = clock.GetUtcNow();
+        var jobId = TraconId.NewId();
+
+        var opened = new EvalRun
+        {
+            Id = TraconId.NewId(),
+            TenantId = tenantId,
+            SuiteId = suite.Id,
+            JobId = jobId,
+            Status = EvalRunStatus.Pending,
+            Total = items.Length,
+            StartedAt = now,
+        };
+
+        EvalRun run;
+
+        try
+        {
+            run = await evalStore.CreateRunAsync(opened, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // A write that failed after the store committed it (the reply was lost, the caller hung up) would leave a row no
+            // job will ever close. No job is queued: the row, if it is there, is closed as failed; if it is not, this does
+            // nothing. A failure here is logged and the write's own exception goes on.
+            await CloseUnqueuedRunAsync(evalStore, opened, clock, logger).ConfigureAwait(false);
+
+            throw;
+        }
+
+        // A queue that refuses the job closes the row above as failed.
+        var job = await EvalRunPlaceholder.EnqueueAsync(
+            jobStore,
+            evalStore,
+            new JobRecord
+            {
+                Id = jobId,
+                TenantId = tenantId,
+                ScheduleId = scheduleId,
+                HandlerKey = JobHandlerKeys.Eval,
+                Lane = lane ?? JobLanes.Default,
+                TargetName = suite.AgentName,
+                Status = JobStatus.Pending,
+                Payload = (payload with { SuiteName = suite.Name }).Write(),
+                ScheduledFor = scheduledFor ?? now,
+                CreatedAt = now,
+            },
+            items,
+            run,
+            clock,
+            logger,
+            cancellationToken).ConfigureAwait(false);
+
+        return new EvalRunStart(run, job, Refusal: null, Detail: null);
+    }
+
+    private static async Task CloseUnqueuedRunAsync(IEvalStore evalStore, EvalRun run, TimeProvider clock, ILogger logger)
+    {
+        try
+        {
+            if (await evalStore.GetRunAsync(run.TenantId, run.Id, CancellationToken.None).ConfigureAwait(false) is not { Status: EvalRunStatus.Pending })
+            {
+                return;
+            }
+
+            var closed = await evalStore.CompleteRunAsync(
+                new EvalRunCompletion
+                {
+                    EvalRunId = run.Id,
+                    Status = EvalRunStatus.Failed,
+                    CompletedAt = clock.GetUtcNow(),
+                    Total = run.Total,
+                    Passed = 0,
+                    Failed = run.Total,
+                },
+                CancellationToken.None).ConfigureAwait(false);
+
+            if (!closed && logger.IsEnabled(LogLevel.Debug))
+            {
+                logger.LogDebug("Eval run {EvalRunId} was closed by another writer before its failed write could close it.", run.Id);
+            }
+        }
+        catch (Exception closeException)
+        {
+            logger.LogWarning(
+                closeException,
+                "Eval run {EvalRunId} could not be checked or closed after its write failed; no job was queued for it.",
+                run.Id);
+        }
+    }
+}

@@ -64,7 +64,7 @@ internal static class EvalRunPlaceholder
 
             try
             {
-                await evalStore.CompleteRunAsync(
+                var closed = await evalStore.CompleteRunAsync(
                     new EvalRunCompletion
                     {
                         EvalRunId = run.Id,
@@ -75,6 +75,14 @@ internal static class EvalRunPlaceholder
                         Failed = run.Total,
                     },
                     CancellationToken.None).ConfigureAwait(false);
+
+                if (!closed)
+                {
+                    logger.LogWarning(
+                        "Eval run {EvalRunId} was already closed when its refused job came to close it; it is left as it is. (ref: {CorrelationId})",
+                        run.Id,
+                        correlationId);
+                }
             }
             catch (Exception closeException)
             {

@@ -1,9 +1,11 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Tracon;
@@ -109,7 +111,10 @@ internal static class SchedulingEndpoints
                 "the schedule's stored payload is used, and a body's payload overrides it for " +
                 "this run only without changing the schedule. A trigger fires even when the " +
                 "schedule is disabled, and it does not move 'nextRunAt'. The payload's item " +
-                "count is capped by the same limit that applies on save.")
+                "count is capped by the same limit that applies on save. An eval schedule's payload " +
+                "names its suite ({\"suiteName\":\"...\"}, as POST /api/evals/{name}/run writes it): the trigger " +
+                "opens the eval run before its job and queues one item per case of the suite, and an unknown " +
+                "or empty suite is a 400.")
             .Accepts<JobTriggerRequest>(true, "application/json");
 
         builder.MapGet("/api/jobs", ListJobsAsync)
@@ -152,7 +157,8 @@ internal static class SchedulingEndpoints
                 "A running job's worker reads its status every Tracon:Scheduling:PollInterval (ten " +
                 "seconds by default) and then cancels the token its handler was given: a workflow or " +
                 "agent run the job started ends Canceled. Cancellation is cooperative: a handler that " +
-                "ignores its token keeps running until it returns, but the job stays Canceled.");
+                "ignores its token keeps running until it returns, but the job stays Canceled. " +
+                "Cancelling an eval job also closes its eval run as Cancelled, unless the run already ended.");
     }
 
     private static async Task<Ok<IReadOnlyList<JobSchedule>>> ListSchedulesAsync(
@@ -421,6 +427,15 @@ internal static class SchedulingEndpoints
         }
 
         var payload = request?.Payload ?? schedule.Payload;
+
+        // An eval job runs one item per case of its suite and needs its eval run row written before it: the eval run
+        // endpoint's own start, not the payload's items.
+        if (string.Equals(schedule.HandlerKey, JobHandlerKeys.Eval, StringComparison.Ordinal))
+        {
+            return await TriggerEvalScheduleAsync(httpContext, schedule, payload, jobStore, tenants, schedulingOptions, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var content = JobPayload.Read(schedule.HandlerKey, payload);
 
         if (content.Problem is { } payloadProblem)
@@ -475,6 +490,40 @@ internal static class SchedulingEndpoints
         return TypedResults.Ok(job);
     }
 
+    private static async Task<Results<Ok<JobRecord>, ProblemHttpResult>> TriggerEvalScheduleAsync(
+        HttpContext httpContext,
+        JobSchedule schedule,
+        JsonElement payload,
+        IJobStore jobStore,
+        ITenantContext tenants,
+        IOptionsMonitor<TraconSchedulingOptions> schedulingOptions,
+        CancellationToken cancellationToken)
+    {
+        var services = httpContext.RequestServices;
+
+        var started = await EvalRunStarter.StartAsync(
+            tenants.TenantId,
+            EvalJobPayload.TryRead(payload),
+            schedule.Id,
+            ScheduledJobLane.Of(schedule, services.GetService<IWorkflowLaneSource>()),
+            scheduledFor: null,
+            services.GetRequiredService<IEvalStore>(),
+            jobStore,
+            services.GetRequiredService<IAgentCatalog>(),
+            services.GetRequiredService<IAgentDefinitionStore>(),
+            schedulingOptions.CurrentValue.MaxItemsPerJob,
+            services.GetService<TimeProvider>() ?? TimeProvider.System,
+            services.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.SchedulingEndpoints"),
+            cancellationToken).ConfigureAwait(false);
+
+        return started.Job is { } job
+            ? TypedResults.Ok(job)
+            : TypedResults.Problem(
+                title: "Trigger failed",
+                detail: started.Detail,
+                statusCode: StatusCodes.Status400BadRequest);
+    }
+
     private static async Task<Ok<IReadOnlyList<JobRecord>>> ListJobsAsync(
         [FromServices] IJobStore store,
         [FromServices] ITenantContext tenants,
@@ -522,12 +571,15 @@ internal static class SchedulingEndpoints
 
     private static async Task<Results<NoContent, ProblemHttpResult>> CancelJobAsync(
         Guid id,
+        HttpContext httpContext,
         [FromServices] IJobStore store,
         [FromServices] ITenantContext tenants,
         CancellationToken cancellationToken)
     {
         if (await store.CancelAsync(tenants.TenantId, id, cancellationToken).ConfigureAwait(false))
         {
+            await CloseCancelledEvalRunAsync(httpContext.RequestServices, tenants.TenantId, id).ConfigureAwait(false);
+
             return TypedResults.NoContent();
         }
 
@@ -543,6 +595,40 @@ internal static class SchedulingEndpoints
                 title: "Job could not be canceled",
                 detail: $"The job is already in status '{job.Status}'.",
                 statusCode: StatusCodes.Status409Conflict);
+    }
+
+    /// <summary>
+    /// Closes the eval run of a job the store just cancelled, as <see cref="EvalRunStatus.Cancelled"/>. A job no worker
+    /// leased yet never reaches one, so nothing else would close its run.
+    /// </summary>
+    /// <remarks>
+    /// The handler key is not read: a job that is not an eval job has no eval run, and the lookup finds none. A run the
+    /// handler or the worker closed first is left as it is (<see cref="EvalRunClosing"/>). The cancel already happened, so a
+    /// failure here is logged and the endpoint still answers 204, and the client hanging up does not stop the close.
+    /// </remarks>
+    private static async Task CloseCancelledEvalRunAsync(IServiceProvider services, string tenantId, Guid jobId)
+    {
+        if (services.GetService<IEvalStore>() is not { } evalStore)
+        {
+            return;
+        }
+
+        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.SchedulingEndpoints");
+
+        try
+        {
+            _ = await EvalRunClosing.CloseOpenAsync(
+                evalStore,
+                tenantId,
+                jobId,
+                EvalRunStatus.Cancelled,
+                services.GetService<TimeProvider>() ?? TimeProvider.System,
+                logger).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            logger.LogWarning(exception, "Job {JobId} was cancelled; its open eval run could not be closed.", jobId);
+        }
     }
 
     /// <summary>The schedule name the handler key list's route already uses.</summary>

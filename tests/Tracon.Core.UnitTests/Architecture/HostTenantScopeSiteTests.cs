@@ -28,6 +28,9 @@ public sealed class HostTenantScopeSiteTests
     {
         ["src/Tracon.Core/Scheduling/JobWorkerBackgroundService.Execution.cs::JobWorkerBackgroundService.ExecuteJobAsync"] =
             ("JobWorkerBackgroundService.ExecuteJobAsync", "runs a job's handler, the agent's tools and the sub-agents it calls"),
+        ["src/Tracon.Core/Scheduling/JobWorkerBackgroundService.Schedules.cs::JobWorkerBackgroundService.DispatchEvalScheduleAsync"] =
+            ("JobWorkerBackgroundService.DispatchEvalScheduleAsync",
+             "starts the eval run a schedule fires; the agent catalog and the definition store it reads may be the application's"),
         ["src/Tracon.AspNetCore/Security/TraconEndpointFilter.cs::TraconEndpointFilter.Proceed"] =
             ("TraconEndpointFilter.Proceed", "runs an endpoint for the tenant a cross-tenant request targets"),
         ["src/Tracon.AspNetCore/Security/TenantScopedResult.cs::TenantScopedResult.ExecuteAsync"] =

@@ -326,11 +326,11 @@ internal sealed class SqlEvalStore : IEvalStore
     /// <inheritdoc />
     [TenantAgnostic(
         "Same rationale as MarkRunRunningAsync: the tenant is inherited from the run.")]
-    public async ValueTask CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
+    public async ValueTask<bool> CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(completion);
 
-        await _context.ExecuteStatementAsync(
+        var affected = await _context.ExecuteStatementAsync(
             _sql.CompleteEvalRun,
             command =>
             {
@@ -345,6 +345,8 @@ internal sealed class SqlEvalStore : IEvalStore
             },
             DbHelpers.ExecuteAsync,
             cancellationToken).ConfigureAwait(false);
+
+        return affected > 0;
     }
 
     /// <inheritdoc />

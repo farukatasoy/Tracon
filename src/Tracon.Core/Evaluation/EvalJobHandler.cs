@@ -52,7 +52,8 @@ internal sealed class EvalJobHandler(
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var (suiteName, modelOverride, numRepetitions, agentVersion) = ParsePayload(context.Job.Payload);
+        var payload = EvalJobPayload.TryRead(context.Job.Payload) ?? throw new TraconException(EvalJobPayload.MissingSuiteName);
+        var (suiteName, modelOverride, numRepetitions, agentVersion) = (payload.SuiteName, payload.ModelId, payload.Repetitions, payload.AgentVersion);
 
         var suite = await evalStore.GetSuiteAsync(context.Job.TenantId, suiteName, cancellationToken).ConfigureAwait(false)
             ?? throw new TraconException($"No eval suite named '{suiteName}' was found.");
@@ -61,6 +62,29 @@ internal sealed class EvalJobHandler(
             .GetRunByJobIdAsync(context.Job.TenantId, context.Job.Id, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new TraconException($"No eval run record was found for job id '{context.Job.Id}'.");
+
+        // A closed run is final (IEvalStore): its outcome is already written, and the store refuses every write this attempt
+        // would make. The cases are not run, so the model is not paid for an outcome nobody records, and the job ends with
+        // the run's own outcome. A Completed run was closed by an earlier attempt whose write landed although the attempt
+        // saw it fail: every case already ran, so the job completes. A Failed or Cancelled run fails the job for good: the
+        // row was closed Failed while the job was written after all (the enqueue and its read back both failed), or the run
+        // was cancelled before this attempt.
+        if (evalRun.Status == EvalRunStatus.Completed)
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("Eval run {EvalRunId} is already Completed; job {JobId} runs no case again.", evalRun.Id, context.Job.Id);
+            }
+
+            return;
+        }
+
+        if (evalRun.Status is not (EvalRunStatus.Pending or EvalRunStatus.Running))
+        {
+            throw new JobPermanentFailureException(
+                ClosedRunCode(evalRun.Status),
+                $"Eval run {evalRun.Id} is already {evalRun.Status}; its cases are not run.");
+        }
 
         SuiteOutcome outcome;
 
@@ -97,24 +121,27 @@ internal sealed class EvalJobHandler(
                 // The write that records the failure is tried again, and a store error it still meets is logged, never
                 // thrown: thrown, it replaced the attempt's own failure, and the worker judged the store error instead
                 // (a final failure was run again).
+                var closed = false;
+
                 try
                 {
-                    await new JobOutcomeWriteRetry(context.Job.Id, schedulingOptions?.CurrentValue, _clock, logger)
+                    var failed = new EvalRunCompletion
+                    {
+                        EvalRunId = evalRun.Id,
+                        Status = EvalRunStatus.Failed,
+                        CompletedAt = _clock.GetUtcNow(),
+                        Total = evalRun.Total,
+                        Passed = 0,
+                        Failed = evalRun.Total,
+                    };
+
+                    closed = await new JobOutcomeWriteRetry(context.Job.Id, schedulingOptions?.CurrentValue, _clock, logger)
                         .RunAsync(
-                            () => evalStore.CompleteRunAsync(
-                                new EvalRunCompletion
-                                {
-                                    EvalRunId = evalRun.Id,
-                                    Status = EvalRunStatus.Failed,
-                                    CompletedAt = _clock.GetUtcNow(),
-                                    Total = evalRun.Total,
-                                    Passed = 0,
-                                    Failed = evalRun.Total,
-                                },
-                                CancellationToken.None),
+                            () => evalStore.CompleteRunAsync(failed, CancellationToken.None),
                             $"record eval run {evalRun.Id} as failed",
                             cancellationToken)
-                        .ConfigureAwait(false);
+                        .ConfigureAwait(false)
+                        || await HoldsAsync(context.Job.TenantId, failed).ConfigureAwait(false);
                 }
                 catch (Exception storeException) when (OperationCancellation.IsFailure(storeException, cancellationToken))
                 {
@@ -124,11 +151,20 @@ internal sealed class EvalJobHandler(
                     }
                 }
 
-                await PublishCompletedAsync(
-                    context.Job.TenantId,
-                    evalRun with { Status = EvalRunStatus.Failed, Passed = 0, Failed = evalRun.Total },
-                    suiteName,
-                    suite.AgentName).ConfigureAwait(false);
+                // Only the write that closed the run tells subscribers how it ended. A run another writer closed first (the
+                // job was cancelled) ended otherwise, and a failed write leaves the worker to close it.
+                if (closed)
+                {
+                    await PublishCompletedAsync(
+                        context.Job.TenantId,
+                        evalRun with { Status = EvalRunStatus.Failed, Passed = 0, Failed = evalRun.Total },
+                        suiteName,
+                        suite.AgentName).ConfigureAwait(false);
+                }
+                else if (logger is not null && logger.IsEnabled(LogLevel.Debug))
+                {
+                    logger.LogDebug("Eval run {EvalRunId} was not recorded as failed: it was closed already, or the write failed.", evalRun.Id);
+                }
             }
 
             throw;
@@ -139,15 +175,80 @@ internal sealed class EvalJobHandler(
         // the store keeps refusing it, the error goes to the worker, and the
         // next attempt runs no case again: every case's item is already
         // reported, so it only repeats this write.
-        await new JobOutcomeWriteRetry(context.Job.Id, schedulingOptions?.CurrentValue, _clock, logger)
+        var recorded = await new JobOutcomeWriteRetry(context.Job.Id, schedulingOptions?.CurrentValue, _clock, logger)
             .RunAsync(
                 () => evalStore.CompleteRunAsync(outcome.Completion, CancellationToken.None),
                 $"record eval run {evalRun.Id}'s outcome",
                 cancellationToken)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            || await HoldsAsync(context.Job.TenantId, outcome.Completion).ConfigureAwait(false);
+
+        // A run another writer closed while the cases ran (the job was cancelled, the endpoint closed the run) keeps that
+        // outcome: the store refused this one, so subscribers are not told an outcome the run does not have. The job still
+        // ends as its handler returned: its cases ran and their items are reported.
+        if (!recorded)
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(
+                    "Eval run {EvalRunId} was closed with another outcome while its cases ran; the outcome {Status} was not written.",
+                    evalRun.Id,
+                    outcome.Completion.Status);
+            }
+
+            return;
+        }
 
         await PublishCompletedAsync(context.Job.TenantId, outcome.Summary, suite.Name, suite.AgentName).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Tells whether a run the store refused to close already holds the outcome a close wrote: a try whose write landed
+    /// but whose answer was lost on the wire is tried again, and the try that answers finds the run closed.
+    /// </summary>
+    /// <param name="tenantId">The tenant of the run.</param>
+    /// <param name="completion">The close that was refused.</param>
+    /// <returns>
+    /// <see langword="true"/> when the run is closed with this close's status and counts; <see langword="false"/> when it
+    /// holds another outcome, or when it cannot be read.
+    /// </returns>
+    /// <remarks>
+    /// The status and the counts are compared, not the close time: a store may keep the time at a coarser precision than
+    /// the clock gave. A run another writer closed with the same status and counts holds the very outcome this close
+    /// would have written, so telling subscribers about it tells them what the run holds.
+    /// </remarks>
+    private async ValueTask<bool> HoldsAsync(string tenantId, EvalRunCompletion completion)
+    {
+        try
+        {
+            var stored = await evalStore.GetRunAsync(tenantId, completion.EvalRunId, CancellationToken.None).ConfigureAwait(false);
+
+            return stored is not null &&
+                stored.Status == completion.Status &&
+                stored.Total == completion.Total &&
+                stored.Passed == completion.Passed &&
+                stored.Failed == completion.Failed;
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(exception, "Eval run {EvalRunId} could not be read back after the store refused its close.", completion.EvalRunId);
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>The stable code a job fails with when its eval run was already closed: <c>eval-run.already-failed</c>.</summary>
+    /// <param name="status">The run's status.</param>
+    /// <returns>The code, which names the status.</returns>
+    internal static string ClosedRunCode(EvalRunStatus status) => status switch
+    {
+        EvalRunStatus.Failed => "eval-run.already-failed",
+        EvalRunStatus.Cancelled => "eval-run.already-cancelled",
+        _ => "eval-run.already-closed",
+    };
 
     /// <summary>Runs the suite's cases and returns what the eval run is closed with.</summary>
     /// <remarks>
@@ -660,33 +761,6 @@ internal sealed class EvalJobHandler(
         return string.IsNullOrWhiteSpace(evalCase.Context)
             ? [query]
             : [.. DocumentChannelMessageBuilder.BuildFromText(evalCase.Context, ContextDocumentName), query];
-    }
-
-    private static (string SuiteName, string? ModelId, int NumRepetitions, int? AgentVersion) ParsePayload(JsonElement payload)
-    {
-        if (payload.ValueKind != JsonValueKind.Object ||
-            !payload.TryGetProperty("suiteName", out var suiteNameElement) ||
-            suiteNameElement.ValueKind != JsonValueKind.String)
-        {
-            throw new TraconException("The eval job payload must carry a 'suiteName' (string) field.");
-        }
-
-        var modelId = payload.TryGetProperty("modelId", out var modelElement) &&
-            modelElement.ValueKind == JsonValueKind.String
-            ? modelElement.GetString()
-            : null;
-
-        var numRepetitions = payload.TryGetProperty("numRepetitions", out var repsElement) &&
-            repsElement.ValueKind == JsonValueKind.Number
-            ? Math.Max(1, repsElement.GetInt32())
-            : 1;
-
-        var agentVersion = payload.TryGetProperty("agentVersion", out var versionElement) &&
-            versionElement.ValueKind == JsonValueKind.Number
-            ? versionElement.GetInt32()
-            : (int?)null;
-
-        return (suiteNameElement.GetString()!, modelId, numRepetitions, agentVersion);
     }
 
     private static string? DescribeFailure(bool passed, IDictionary<string, EvaluationMetric> metrics)

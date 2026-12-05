@@ -2,8 +2,17 @@ namespace Tracon;
 
 /// <summary>The store for evaluation (eval) suites, cases, and runs.</summary>
 /// <remarks>
+/// <para>
 /// <strong>DI lifetime — singleton.</strong> Registered as a singleton with
 /// <c>TryAdd</c>; a consumer's own registration wins.
+/// </para>
+/// <para>
+/// <strong>Closed runs.</strong> A run whose status is <see cref="EvalRunStatus.Completed"/>,
+/// <see cref="EvalRunStatus.Failed"/> or <see cref="EvalRunStatus.Cancelled"/> is final: its status, counters and
+/// completion time never change again. <see cref="CompleteRunAsync"/> and <see cref="MarkRunRunningAsync"/> write only a
+/// run that is still <see cref="EvalRunStatus.Pending"/> or <see cref="EvalRunStatus.Running"/>, and the check and the
+/// write are one operation, so of two closes that race exactly one writes.
+/// </para>
 /// </remarks>
 public interface IEvalStore
 {
@@ -89,17 +98,29 @@ public interface IEvalStore
     /// <param name="modelId">The model identifier being measured.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The completion task.</returns>
+    /// <remarks>
+    /// Writes only a run that is still <see cref="EvalRunStatus.Pending"/> or <see cref="EvalRunStatus.Running"/>; a
+    /// closed run is left as it is.
+    /// </remarks>
     ValueTask MarkRunRunningAsync(
         Guid evalRunId,
         int? agentVersion,
         string? modelId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Finalizes a run and writes its summary counters.</summary>
+    /// <summary>Finalizes an open run and writes its summary counters.</summary>
     /// <param name="completion">The finalization information.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The completion task.</returns>
-    ValueTask CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default);
+    /// <returns>
+    /// <see langword="true"/> if this call closed the run; <see langword="false"/> if the run does not exist or was
+    /// already <see cref="EvalRunStatus.Completed"/>, <see cref="EvalRunStatus.Failed"/> or
+    /// <see cref="EvalRunStatus.Cancelled"/>, in which case nothing is written.
+    /// </returns>
+    /// <remarks>
+    /// A closed run is final: its status, counters and completion time never change again. The check and the write
+    /// are one operation.
+    /// </remarks>
+    ValueTask<bool> CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default);
 
     /// <summary>Fetches a single run record.</summary>
     /// <param name="tenantId">The tenant identifier.</param>

@@ -355,7 +355,8 @@ internal sealed partial class JobWorkerBackgroundService
     /// attempts ran out without calling it, and a time limit or a stop ends the handler before its own close. A job cancelled
     /// while it was leased or running is closed here as cancelled on every path that sees the cancel: the handler saw it
     /// only as its token falling and wrote nothing. A run that is already closed (the handler's own close, a completed
-    /// retry) is left as it is. A failure here is logged and changes nothing about the job.
+    /// retry, the cancel endpoint's close) is left as it is (<see cref="EvalRunClosing"/>). A failure here is logged and changes
+    /// nothing about the job.
     /// </remarks>
     private async Task CloseOpenEvalRunAsync(JobRecord job, EvalRunStatus status)
     {
@@ -370,24 +371,12 @@ internal sealed partial class JobWorkerBackgroundService
 
             await using (scope.ConfigureAwait(false))
             {
-                if (scope.ServiceProvider.GetService<IEvalStore>() is not { } evalStore
-                    || await evalStore.GetRunByJobIdAsync(job.TenantId, job.Id, CancellationToken.None).ConfigureAwait(false)
-                        is not { Status: EvalRunStatus.Pending or EvalRunStatus.Running } open)
+                if (scope.ServiceProvider.GetService<IEvalStore>() is not { } evalStore)
                 {
                     return;
                 }
 
-                await evalStore.CompleteRunAsync(
-                    new EvalRunCompletion
-                    {
-                        EvalRunId = open.Id,
-                        Status = status,
-                        CompletedAt = _clock.GetUtcNow(),
-                        Total = open.Total,
-                        Passed = 0,
-                        Failed = status == EvalRunStatus.Failed ? open.Total : 0,
-                    },
-                    CancellationToken.None).ConfigureAwait(false);
+                _ = await EvalRunClosing.CloseOpenAsync(evalStore, job.TenantId, job.Id, status, _clock, logger).ConfigureAwait(false);
             }
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))

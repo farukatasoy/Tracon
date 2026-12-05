@@ -188,10 +188,13 @@ internal abstract partial class SqlQueriesBase
             WHERE suite_id = @suite_id AND source_run_id = @source_run_id;
             """;
 
+        // An eval run row that is Completed, Failed or Cancelled is final: both writes below touch only an open row
+        // (EvalRunStatus Pending = 0, Running = 1). The values are written into the text, not bound. A new open
+        // status changes this condition and the in-memory store's together.
         MarkEvalRunRunning = $"""
             UPDATE {Table("eval_runs")}
                SET status = 1, agent_version = @agent_version, model_id = @model_id
-             WHERE id = @id;
+             WHERE id = @id AND {EvalRunOpen};
             """;
 
         CompleteEvalRun = $"""
@@ -199,7 +202,7 @@ internal abstract partial class SqlQueriesBase
                SET status = @status, completed_at = @completed_at, total = @total,
                    passed = @passed, failed = @failed, input_tokens = @input_tokens,
                    output_tokens = @output_tokens
-             WHERE id = @id;
+             WHERE id = @id AND {EvalRunOpen};
             """;
 
         SelectEvalRun = $"""

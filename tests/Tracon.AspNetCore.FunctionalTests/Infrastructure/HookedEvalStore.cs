@@ -6,7 +6,11 @@ namespace Tracon.AspNetCore.FunctionalTests.Infrastructure;
 /// </summary>
 /// <param name="inner">The store every call goes to.</param>
 /// <param name="beforeCreateRun">Runs before <see cref="CreateRunAsync"/> writes the row.</param>
-internal sealed class HookedEvalStore(IEvalStore inner, Func<EvalRun, CancellationToken, Task> beforeCreateRun) : IEvalStore
+/// <param name="beforeCompleteRun">Runs before <see cref="CompleteRunAsync"/> closes the row; <see langword="null"/> runs nothing.</param>
+internal sealed class HookedEvalStore(
+    IEvalStore inner,
+    Func<EvalRun, CancellationToken, Task> beforeCreateRun,
+    Func<EvalRunCompletion, Task>? beforeCompleteRun = null) : IEvalStore
 {
     public async ValueTask<EvalRun> CreateRunAsync(EvalRun run, CancellationToken cancellationToken = default)
     {
@@ -39,8 +43,15 @@ internal sealed class HookedEvalStore(IEvalStore inner, Func<EvalRun, Cancellati
     public ValueTask MarkRunRunningAsync(Guid evalRunId, int? agentVersion, string? modelId, CancellationToken cancellationToken = default)
         => inner.MarkRunRunningAsync(evalRunId, agentVersion, modelId, cancellationToken);
 
-    public ValueTask CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
-        => inner.CompleteRunAsync(completion, cancellationToken);
+    public async ValueTask<bool> CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
+    {
+        if (beforeCompleteRun is not null)
+        {
+            await beforeCompleteRun(completion);
+        }
+
+        return await inner.CompleteRunAsync(completion, cancellationToken);
+    }
 
     public ValueTask<EvalRun?> GetRunAsync(string tenantId, Guid evalRunId, CancellationToken cancellationToken = default)
         => inner.GetRunAsync(tenantId, evalRunId, cancellationToken);

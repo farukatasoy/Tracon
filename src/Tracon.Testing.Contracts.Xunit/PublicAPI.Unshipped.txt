@@ -1330,6 +1330,11 @@ Tracon.Testing.Contracts.Storage.AgentDefinitionStoreContract.Names_that_differ_
 Tracon.Testing.Contracts.Storage.AgentSkillStoreContract.Names_that_differ_only_in_case_are_two_skills() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.AgentSkillStoreContract.The_saved_skill_is_the_skill_a_read_reports() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.EvalStoreContract.Names_that_differ_only_in_case_are_two_suites() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.EvalStoreContract.CompleteRunAsync_closes_a_pending_run_and_a_running_run(bool running) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.EvalStoreContract.CompleteRunAsync_leaves_a_closed_run_as_it_is(Tracon.EvalRunStatus closedAs, Tracon.EvalRunStatus askedFor) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.EvalStoreContract.CompleteRunAsync_returns_false_for_an_unknown_run() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.EvalStoreContract.Concurrent_closes_write_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.EvalStoreContract.MarkRunRunningAsync_leaves_a_closed_run_as_it_is(Tracon.EvalRunStatus closedAs) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.ExperimentStoreContract.Names_that_differ_only_in_case_are_two_experiments() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.InboundTriggerStoreContract.Names_that_differ_only_in_case_are_two_triggers() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobScheduleStoreContract.Names_that_differ_only_in_case_are_two_schedules() -> System.Threading.Tasks.Task!

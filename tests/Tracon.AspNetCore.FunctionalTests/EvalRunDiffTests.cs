@@ -348,7 +348,7 @@ public sealed class EvalRunDiffTests
         public ValueTask MarkRunRunningAsync(Guid evalRunId, int? agentVersion, string? modelId, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("store is down");
 
-        public ValueTask CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
+        public ValueTask<bool> CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("store is down");
 
         public ValueTask<EvalRun?> GetRunAsync(string tenantId, Guid evalRunId, CancellationToken cancellationToken = default)

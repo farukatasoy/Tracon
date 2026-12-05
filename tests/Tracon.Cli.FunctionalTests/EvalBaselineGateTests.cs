@@ -278,7 +278,7 @@ public sealed class EvalBaselineGateTests
         return run.Id;
     }
 
-    private static ValueTask CompleteAsync(IEvalStore store, Guid runId, int total, int passed)
+    private static ValueTask<bool> CompleteAsync(IEvalStore store, Guid runId, int total, int passed)
         => store.CompleteRunAsync(new EvalRunCompletion
         {
             EvalRunId = runId,

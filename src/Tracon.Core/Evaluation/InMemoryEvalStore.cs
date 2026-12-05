@@ -219,7 +219,7 @@ internal sealed class InMemoryEvalStore : IEvalStore
 
         _runs.TryReplace(
             evalRunId,
-            run => run with
+            run => !IsOpen(run) ? null : run with
             {
                 Status = EvalRunStatus.Running,
                 AgentVersion = agentVersion,
@@ -230,14 +230,14 @@ internal sealed class InMemoryEvalStore : IEvalStore
     }
 
     /// <inheritdoc />
-    public ValueTask CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
+    public ValueTask<bool> CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(completion);
         cancellationToken.ThrowIfCancellationRequested();
 
-        _runs.TryReplace(
+        var closed = _runs.TryReplace(
             completion.EvalRunId,
-            run => run with
+            run => !IsOpen(run) ? null : run with
             {
                 Status = completion.Status,
                 CompletedAt = completion.CompletedAt,
@@ -248,8 +248,14 @@ internal sealed class InMemoryEvalStore : IEvalStore
                 OutputTokens = completion.OutputTokens,
             });
 
-        return default;
+        return new ValueTask<bool>(closed);
     }
+
+    /// <summary>
+    /// Whether a run's row may still be written: <see cref="EvalRunStatus.Pending"/> or <see cref="EvalRunStatus.Running"/>.
+    /// A Completed, Failed or Cancelled row is final. The SQL stores apply the same rule and the two change together.
+    /// </summary>
+    private static bool IsOpen(EvalRun run) => run.Status is EvalRunStatus.Pending or EvalRunStatus.Running;
 
     /// <inheritdoc />
     public ValueTask<EvalRun?> GetRunAsync(

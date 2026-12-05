@@ -111,10 +111,24 @@ cases already reported; the next attempt runs only the cases left and closes it.
 `Failed` only by the attempt the job ends on, and the job queue closes a run that is still open when
 it ends the job without the handler's own close (its attempts ran out before the handler was called,
 the host could not open the job's tenant, or a time limit cut the handler off). A job cancelled
-while a worker runs it closes its run `Cancelled`. A client that polls `GET /api/evals/runs/{id}`
-can stop at `Completed`, `Failed` or `Cancelled`. One case does not close the run: a job cancelled
-before any worker picks it up (`POST /api/jobs/{id}/cancel` on a pending job) leaves its run open, so
-a client that cancels the job reads the job's status too.
+while a worker runs it closes its run `Cancelled`, and so does `POST /api/jobs/{id}/cancel` on a job
+no worker has picked up yet. A client that polls `GET /api/evals/runs/{id}` can stop at `Completed`,
+`Failed` or `Cancelled`: a closed run is never written again, so the first of these the run reads is
+its outcome. When two parties close the same run at once (the cancel endpoint and the handler that
+was finishing it), the first close is the one on record and the other changes nothing.
+
+An eval can also run on a schedule. Save a schedule with the handler key `tracon.eval` and the same
+payload the run endpoint writes on its job, `{"suiteName":"support"}` (`modelId`, `numRepetitions`
+and `agentVersion` are optional). Each firing, and each `POST /api/schedules/{name}/trigger`, opens
+an eval run before its job and runs every case of the suite, exactly like
+`POST /api/evals/{name}/run`. A trigger whose suite is missing or has no cases answers `400`; a cron
+firing in that case skips that occurrence and logs a warning.
+
+```bash
+curl -X PUT http://localhost:5081/tracon/api/schedules/nightly-support-eval \
+     -H 'Content-Type: application/json' \
+     -d '{"handlerKey":"tracon.eval","targetName":"support","cron":"0 3 * * *","payload":{"suiteName":"support"}}'
+```
 
 The run's `inputTokens` and `outputTokens` add up what its cases' runs spent. A job that is
 picked up again after a worker stopped does not run the cases that were done, so it reads

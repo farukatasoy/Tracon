@@ -4,6 +4,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Tracon.Core.UnitTests.Fakes;
+using Tracon.Tests.Common;
 
 namespace Tracon.Core.UnitTests.Evaluation;
 
@@ -189,6 +190,148 @@ public sealed class EvalJobHandlerFinalWriteTests
         (await store.GetRunAsync(TenantId, run.Id)).ShouldNotBeNull().Status.ShouldBe(EvalRunStatus.Failed);
     }
 
+    /// <summary>
+    /// A run another writer closed while the cases ran keeps that outcome: the store refuses the handler's close, no
+    /// completion event goes out for an outcome the run does not have, and the job still ends as its handler returned.
+    /// </summary>
+    [Fact]
+    public async Task A_completion_the_store_refuses_publishes_no_webhook()
+    {
+        var store = new InMemoryEvalStore();
+        var publisher = new RecordingPublisher();
+        var (context, run, _) = await ArrangeAsync(store);
+        var calls = 0;
+
+        // The job is cancelled while its first case runs: the cancel endpoint closes the run.
+        var chat = new FakeChatClient(_ =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                store.CompleteRunAsync(new EvalRunCompletion
+                {
+                    EvalRunId = run.Id,
+                    Status = EvalRunStatus.Cancelled,
+                    CompletedAt = DateTimeOffset.UtcNow,
+                    Total = 2,
+                    Passed = 0,
+                    Failed = 0,
+                }).AsTask().GetAwaiter().GetResult().ShouldBeTrue();
+            }
+
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, "a long enough answer"));
+        });
+        var handler = CreateHandler(store, chat, publisher, TimeSpan.FromMinutes(5));
+
+        await handler.ExecuteAsync(context);
+
+        publisher.Statuses.ShouldBeEmpty("the run did not end the way the handler would have closed it");
+
+        var closed = (await store.GetRunAsync(TenantId, run.Id)).ShouldNotBeNull();
+
+        closed.Status.ShouldBe(EvalRunStatus.Cancelled);
+        closed.Passed.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// The close lands and its answer is lost: the retry finds the run closed and the store answers that it wrote nothing.
+    /// The run holds the handler's own outcome, so subscribers are told about it.
+    /// </summary>
+    [Fact]
+    public async Task A_completion_whose_answer_was_lost_still_publishes_its_webhook()
+    {
+        var store = new FlakyCompletionEvalStore(new InMemoryEvalStore()) { LostAnswersLeft = 1 };
+        var chat = new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "a long enough answer")));
+        var publisher = new RecordingPublisher();
+        var handler = CreateHandler(store, chat, publisher, TimeSpan.FromMinutes(5));
+        var (context, run, _) = await ArrangeAsync(store);
+
+        await handler.ExecuteAsync(context);
+
+        store.WrittenStatuses.ShouldBe([EvalRunStatus.Completed, EvalRunStatus.Completed], "the second try met a closed run");
+        publisher.Statuses.ShouldBe([nameof(EvalRunStatus.Completed)]);
+        (await store.GetRunAsync(TenantId, run.Id)).ShouldNotBeNull().Passed.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// Three failures in a row: the queue wrote the job and then threw, the read back threw too, so the row was closed
+    /// Failed although the job exists. The worker leases the job; the handler runs no case (no model is paid for an
+    /// outcome nobody records) and fails the job for good with a code that names the run's status.
+    /// </summary>
+    [Fact]
+    public async Task A_row_closed_as_failed_stays_failed_when_the_job_was_written_after_all()
+    {
+        var store = new InMemoryEvalStore();
+        var publisher = new RecordingPublisher();
+        var (context, run, reported) = await ArrangeAsync(store);
+        var inner = new InMemoryJobStore();
+        var items = context.Items.Select(static item => item.Input).ToArray();
+
+        // The write landed and the call failed after it; the read back that would have found it fails as well.
+        _ = await inner.EnqueueAsync(context.Job, items);
+        var jobs = FaultProxy<IJobStore>.Create(
+            inner,
+            new FaultPlan
+            {
+                Fail = static call => call.Method switch
+                {
+                    nameof(IJobStore.EnqueueAsync) => new InvalidOperationException("the queue is down"),
+                    nameof(IJobStore.GetAsync) => new TimeoutException("the read back is down too"),
+                    _ => null,
+                },
+            });
+
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => EvalRunPlaceholder.EnqueueAsync(jobs, store, context.Job, items, run, TimeProvider.System, NullLogger.Instance, CancellationToken.None).AsTask());
+
+        (await store.GetRunAsync(TenantId, run.Id)).ShouldNotBeNull().Status.ShouldBe(EvalRunStatus.Failed);
+        (await inner.GetAsync(TenantId, context.Job.Id)).ShouldNotBeNull("the job was written after all");
+
+        var chat = new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "a long enough answer")));
+        var handler = CreateHandler(store, chat, publisher, TimeSpan.FromMinutes(5));
+
+        var thrown = await Should.ThrowAsync<JobPermanentFailureException>(() => handler.ExecuteAsync(context).AsTask());
+
+        thrown.Code.ShouldBe("eval-run.already-failed");
+        chat.CallCount.ShouldBe(0, "no case runs for a closed run");
+        reported.ShouldBeEmpty();
+        publisher.Statuses.ShouldBeEmpty();
+
+        var stored = (await store.GetRunAsync(TenantId, run.Id)).ShouldNotBeNull();
+
+        stored.Status.ShouldBe(EvalRunStatus.Failed);
+        stored.Failed.ShouldBe(stored.Total);
+    }
+
+    /// <summary>
+    /// A run an earlier attempt completed (its write landed although the attempt saw it fail) is not run again: the job
+    /// completes with the run's outcome, and no case is paid for twice.
+    /// </summary>
+    [Fact]
+    public async Task A_completed_run_runs_no_case_and_its_job_completes()
+    {
+        var store = new InMemoryEvalStore();
+        var publisher = new RecordingPublisher();
+        var (context, run, _) = await ArrangeAsync(store, attempt: 2);
+
+        (await store.CompleteRunAsync(new EvalRunCompletion
+        {
+            EvalRunId = run.Id,
+            Status = EvalRunStatus.Completed,
+            CompletedAt = DateTimeOffset.UtcNow,
+            Total = 2,
+            Passed = 2,
+            Failed = 0,
+        })).ShouldBeTrue();
+
+        var chat = new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "a long enough answer")));
+
+        await CreateHandler(store, chat, publisher, TimeSpan.FromMinutes(5)).ExecuteAsync(context);
+
+        chat.CallCount.ShouldBe(0);
+        publisher.Statuses.ShouldBeEmpty();
+        (await store.GetRunAsync(TenantId, run.Id)).ShouldNotBeNull().Passed.ShouldBe(2);
+    }
+
     private static async Task<(JobContext Context, EvalRun Run, List<JobItemResult> Reported)> ArrangeAsync(IEvalStore store, int attempt = 1, int maxAttempts = 3)
     {
         var suite = await store.SaveSuiteAsync(new EvalSuite
@@ -295,10 +438,13 @@ public sealed class EvalJobHandlerFinalWriteTests
 
         public int FailedWriteFailuresLeft { get; set; }
 
+        /// <summary>How many writes still land in the inner store and then fail, as an answer lost on the wire.</summary>
+        public int LostAnswersLeft { get; set; }
+
         /// <summary>The status of every completion that reached the inner store.</summary>
         public List<EvalRunStatus> WrittenStatuses { get; } = [];
 
-        public ValueTask CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
+        public ValueTask<bool> CompleteRunAsync(EvalRunCompletion completion, CancellationToken cancellationToken = default)
         {
             if (completion.Status == EvalRunStatus.Completed && CompletedWriteFailuresLeft > 0)
             {
@@ -316,11 +462,25 @@ public sealed class EvalJobHandlerFinalWriteTests
 
             WrittenStatuses.Add(completion.Status);
 
+            if (LostAnswersLeft > 0)
+            {
+                LostAnswersLeft--;
+
+                return LoseAnswerAsync(completion, cancellationToken);
+            }
+
             return inner.CompleteRunAsync(completion, cancellationToken);
         }
 
         public ValueTask<IReadOnlyList<EvalSuite>> ListSuitesAsync(string tenantId, CancellationToken cancellationToken = default)
             => inner.ListSuitesAsync(tenantId, cancellationToken);
+
+        private async ValueTask<bool> LoseAnswerAsync(EvalRunCompletion completion, CancellationToken cancellationToken)
+        {
+            (await inner.CompleteRunAsync(completion, cancellationToken)).ShouldBeTrue();
+
+            throw new TimeoutException("The eval store wrote the close and its answer was lost.");
+        }
 
         public ValueTask<EvalSuite?> GetSuiteAsync(string tenantId, string name, CancellationToken cancellationToken = default)
             => inner.GetSuiteAsync(tenantId, name, cancellationToken);

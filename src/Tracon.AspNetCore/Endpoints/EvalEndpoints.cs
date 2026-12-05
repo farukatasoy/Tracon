@@ -155,7 +155,8 @@ internal static class EvalEndpoints
                 "its own 'runs' row. The run is queued as a job; results are processed in the background. " +
                 "The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and " +
                 "every way a worker ends the job closes it. If the job cannot be queued, the call fails and the " +
-                "eval run is closed as Failed. A job cancelled before a worker picks it up leaves its eval run open.");
+                "eval run is closed as Failed. Cancelling the job (POST /api/jobs/{id}/cancel) closes the eval run as " +
+                "Cancelled, unless the run already ended; a closed eval run never changes again.");
 
         builder.MapGet("/api/evals/{name}/runs", ListRunsAsync)
             .RequireRole(roles.Reader)
@@ -620,144 +621,33 @@ internal static class EvalEndpoints
             return bindError;
         }
 
-        var suite = await evalStore.GetSuiteAsync(tenants.TenantId, name, cancellationToken).ConfigureAwait(false);
-
-        if (suite is null)
-        {
-            return SuiteNotFound(name);
-        }
-
-        if (request?.AgentVersion is { } requestedVersion)
-        {
-            var descriptors = await catalog.ListAsync(cancellationToken).ConfigureAwait(false);
-            var descriptor = descriptors.FirstOrDefault(
-                candidate => string.Equals(candidate.Name, suite.AgentName, StringComparison.Ordinal));
-
-            if (descriptor?.Origin == AgentDefinitionOrigin.Code)
-            {
-                return TypedResults.Problem(
-                    title: "Version cannot be selected",
-                    detail: $"'{suite.AgentName}' is defined in code and has no version history.",
-                    statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            if (await definitions.GetVersionAsync(suite.AgentName, requestedVersion, cancellationToken).ConfigureAwait(false) is null)
-            {
-                return TypedResults.Problem(
-                    title: "Version not found",
-                    detail: $"Agent '{suite.AgentName}' has no version {requestedVersion}.",
-                    statusCode: StatusCodes.Status400BadRequest);
-            }
-        }
-
-        var cases = await evalStore.ListCasesAsync(suite.Id, cancellationToken).ConfigureAwait(false);
-
-        if (cases.Count == 0)
-        {
-            return TypedResults.Problem(
-                title: "Run could not be started",
-                detail: $"Suite '{name}' has no cases.",
-                statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        var maxItems = schedulingOptions.CurrentValue.MaxItemsPerJob;
-
-        if (cases.Count > maxItems)
-        {
-            return TypedResults.Problem(
-                title: "Run could not be started",
-                detail: $"The suite has {cases.Count} cases; at most {maxItems} are supported.",
-                statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        var items = cases.Select(static evalCase => evalCase.Id.ToString()).ToArray();
-        var clock = timeProvider ?? TimeProvider.System;
-        var now = clock.GetUtcNow();
-        var jobId = TraconId.NewId();
-
-        // 🚨 The row is written BEFORE its job. A worker can lease the job the moment it is queued; written after it, the
-        // row was missing for a job the worker failed before its handler (nothing to close, so it stayed Pending for ever)
-        // and for a handler that read it. A row write that fails now leaves no job behind.
-        var opened = new EvalRun
-        {
-            Id = TraconId.NewId(),
-            TenantId = tenants.TenantId,
-            SuiteId = suite.Id,
-            JobId = jobId,
-            Status = EvalRunStatus.Pending,
-            Total = items.Length,
-            StartedAt = now,
-        };
-
-        EvalRun run;
-
-        try
-        {
-            run = await evalStore.CreateRunAsync(opened, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // A write that failed after the store committed it (the reply was lost, the caller hung up) would leave a row no
-            // job will ever close. No job is queued: the row, if it is there, is closed as failed; if it is not, this does
-            // nothing. A failure here is logged and the write's own exception goes on.
-            await CloseUnqueuedRunAsync(evalStore, opened, clock, loggerFactory).ConfigureAwait(false);
-
-            throw;
-        }
-
-        // A queue that refuses the job closes the row above as failed.
-        _ = await EvalRunPlaceholder.EnqueueAsync(
-            jobStore,
+        var started = await EvalRunStarter.StartAsync(
+            tenants.TenantId,
+            new EvalJobPayload(name, request?.ModelId, request?.NumRepetitions, request?.AgentVersion),
+            scheduleId: null,
+            lane: null,
+            scheduledFor: null,
             evalStore,
-            new JobRecord
-            {
-                Id = jobId,
-                TenantId = tenants.TenantId,
-                HandlerKey = JobHandlerKeys.Eval,
-                TargetName = suite.AgentName,
-                Status = JobStatus.Pending,
-                Payload = BuildRunPayload(suite.Name, request?.ModelId, request?.NumRepetitions, request?.AgentVersion),
-                ScheduledFor = now,
-                CreatedAt = now,
-            },
-            items,
-            run,
-            clock,
+            jobStore,
+            catalog,
+            definitions,
+            schedulingOptions.CurrentValue.MaxItemsPerJob,
+            timeProvider ?? TimeProvider.System,
             loggerFactory.CreateLogger("Tracon.EvalEndpoints"),
             cancellationToken).ConfigureAwait(false);
 
-        return TypedResults.Ok(run);
+        return started switch
+        {
+            { Run: { } run } => TypedResults.Ok(run),
+            { Refusal: EvalRunRefusal.SuiteNotFound } => SuiteNotFound(name),
+            { Refusal: EvalRunRefusal.VersionNotSelectable } => RunRefused("Version cannot be selected", started.Detail),
+            { Refusal: EvalRunRefusal.VersionNotFound } => RunRefused("Version not found", started.Detail),
+            _ => RunRefused("Run could not be started", started.Detail),
+        };
     }
 
-    private static async Task CloseUnqueuedRunAsync(IEvalStore evalStore, EvalRun run, TimeProvider clock, ILoggerFactory loggerFactory)
-    {
-        try
-        {
-            if (await evalStore.GetRunAsync(run.TenantId, run.Id, CancellationToken.None).ConfigureAwait(false) is not { Status: EvalRunStatus.Pending })
-            {
-                return;
-            }
-
-            await evalStore.CompleteRunAsync(
-                new EvalRunCompletion
-                {
-                    EvalRunId = run.Id,
-                    Status = EvalRunStatus.Failed,
-                    CompletedAt = clock.GetUtcNow(),
-                    Total = run.Total,
-                    Passed = 0,
-                    Failed = run.Total,
-                },
-                CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception closeException)
-        {
-            loggerFactory.CreateLogger("Tracon.EvalEndpoints").LogWarning(
-                closeException,
-                "Eval run {EvalRunId} could not be checked or closed after its write failed; no job was queued for it.",
-                run.Id);
-        }
-    }
+    private static ProblemHttpResult RunRefused(string title, string? detail)
+        => TypedResults.Problem(title: title, detail: detail, statusCode: StatusCodes.Status400BadRequest);
 
     private static async Task<Results<Ok<IReadOnlyList<EvalRun>>, ProblemHttpResult>> ListRunsAsync(
         string name,
@@ -986,15 +876,6 @@ internal static class EvalEndpoints
 
         return TypedResults.Ok(new JudgeRunResponse { Scores = scores, Failures = failures });
     }
-
-    private static JsonElement BuildRunPayload(string suiteName, string? modelId, int? numRepetitions, int? agentVersion)
-        => JsonSerializer.SerializeToElement(new
-        {
-            suiteName,
-            modelId,
-            numRepetitions,
-            agentVersion,
-        });
 
     private static ProblemHttpResult InvalidSuite(string detail)
         => TypedResults.Problem(title: "Eval suite invalid", detail: detail, statusCode: StatusCodes.Status400BadRequest);

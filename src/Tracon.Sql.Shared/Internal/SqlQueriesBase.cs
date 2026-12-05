@@ -75,6 +75,14 @@ internal abstract partial class SqlQueriesBase
     protected static string RunOpensToAStart(string table = "")
         => $"({table}status <> {StatusCanceled} OR {RunLeftToItsJob(table)})";
 
+    /// <summary>
+    /// The condition under which an eval run's row is still open, so a write may change it: <c>Pending</c> or
+    /// <c>Running</c>. A <c>Completed</c>, <c>Failed</c> or <c>Cancelled</c> row is final. Binds nothing.
+    /// </summary>
+    /// <remarks>The in-memory eval store applies the same rule; the two are changed together.</remarks>
+    private static readonly string EvalRunOpen =
+        $"status IN ({((short)EvalRunStatus.Pending).ToString(CultureInfo.InvariantCulture)}, {((short)EvalRunStatus.Running).ToString(CultureInfo.InvariantCulture)})";
+
     private static readonly string StatusCompleted = ((short)RunStatus.Completed).ToString(CultureInfo.InvariantCulture);
 
     private static readonly string StatusFailed = ((short)RunStatus.Failed).ToString(CultureInfo.InvariantCulture);

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Tracon;
 
@@ -72,6 +73,15 @@ internal sealed partial class JobWorkerBackgroundService
             return;
         }
 
+        // An eval job runs one item per case of its suite and needs its eval run row written before it: the eval run
+        // endpoint's own start, not the payload's items.
+        if (string.Equals(schedule.HandlerKey, JobHandlerKeys.Eval, StringComparison.Ordinal))
+        {
+            await DispatchEvalScheduleAsync(schedule, nextRunAt, budget, stoppingToken).ConfigureAwait(false);
+
+            return;
+        }
+
         var queued = new JobRecord
         {
             Id = TraconId.NewId(),
@@ -90,6 +100,112 @@ internal sealed partial class JobWorkerBackgroundService
         var items = JobPayload.Read(schedule.HandlerKey, schedule.Payload).Items;
 
         _ = await CallWithinAsync(job: null, "schedule enqueue", ct => jobStore.EnqueueAsync(queued, items, ct), budget, stoppingToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts the eval run a claimed eval schedule fires (<see cref="EvalRunStarter"/>): its row first, then its job with one
+    /// item per case. A refusal (no such suite, no cases, a payload with no suite name) costs the schedule this tick and is
+    /// logged; <c>nextRunAt</c> has already moved on with the claim.
+    /// </summary>
+    /// <param name="schedule">The claimed schedule.</param>
+    /// <param name="nextRunAt">The occurrence the claim took; the job is due then.</param>
+    /// <param name="budget">How long the start may take.</param>
+    /// <param name="stoppingToken">The worker's shutdown token.</param>
+    /// <remarks>
+    /// The schedule's tenant is opened HERE, in the method that makes the start's calls, not in a helper: an
+    /// <c>AsyncLocal</c> write made in an async helper does not flow back to its caller, and the agent definition store
+    /// reads the tenant from it (a version would be looked up in another tenant). The host's own tenant scope is opened next
+    /// to it, as for a job, and the container scope after both, so a scoped dependency built from it sees the tenant.
+    /// </remarks>
+    private async Task DispatchEvalScheduleAsync(JobSchedule schedule, DateTimeOffset nextRunAt, TimeSpan budget, CancellationToken stoppingToken)
+    {
+        using var tenantScope = AmbientTenantScope.Begin(schedule.TenantId);
+
+        IDisposable? hostScope = null;
+
+        try
+        {
+            if (tenancy?.HostScope is { } hostTenantScope)
+            {
+                // Host code runs off the schedule loop, as for a job: a Begin that waits would hold every due schedule.
+                await Task.Yield();
+
+                hostScope = hostTenantScope.Begin(AmbientTenantScope.Normalize(schedule.TenantId));
+            }
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(
+                    exception,
+                    "Eval schedule '{Name}': the host's tenant scope could not be opened; this tick is skipped.",
+                    schedule.Name);
+            }
+
+            return;
+        }
+
+        try
+        {
+            var scope = scopeFactory.CreateAsyncScope();
+
+            await using (scope.ConfigureAwait(false))
+            {
+                var services = scope.ServiceProvider;
+                var payload = EvalJobPayload.TryRead(schedule.Payload);
+
+                var started = await CallWithinAsync(
+                    job: null,
+                    "eval schedule start",
+                    ct => EvalRunStarter.StartAsync(
+                        schedule.TenantId,
+                        payload,
+                        schedule.Id,
+                        LaneOf(schedule),
+                        nextRunAt,
+                        services.GetRequiredService<IEvalStore>(),
+                        jobStore,
+                        services.GetRequiredService<IAgentCatalog>(),
+                        services.GetRequiredService<IAgentDefinitionStore>(),
+                        optionsMonitor.CurrentValue.MaxItemsPerJob,
+                        _clock,
+                        (ILogger?)logger ?? NullLogger.Instance,
+                        ct),
+                    budget,
+                    stoppingToken).ConfigureAwait(false);
+
+                if (started.Refusal is { } refusal && logger is not null && logger.IsEnabled(LogLevel.Warning))
+                {
+                    logger.LogWarning(
+                        "Eval schedule '{Name}' did not start a run of suite '{SuiteName}' ({Refusal}): {Detail} This tick is skipped.",
+                        schedule.Name,
+                        payload?.SuiteName,
+                        refusal,
+                        started.Detail);
+                }
+            }
+        }
+        finally
+        {
+            EndHostScope(hostScope, schedule, stoppingToken);
+        }
+    }
+
+    /// <summary>Ends the host's tenant scope around an eval schedule's start; a scope that throws is logged.</summary>
+    private void EndHostScope(IDisposable? hostScope, JobSchedule schedule, CancellationToken stoppingToken)
+    {
+        try
+        {
+            hostScope?.Dispose();
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, stoppingToken))
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(exception, "The host's tenant scope threw when it ended for eval schedule '{Name}'.", schedule.Name);
+            }
+        }
     }
 
     /// <summary>

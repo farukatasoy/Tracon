@@ -576,7 +576,7 @@ public abstract class EvalStoreContract : TenantIsolationContract<IEvalStore>
         running.AgentVersion.ShouldBe(4);
         running.ModelId.ShouldBe("gpt-test");
 
-        await Store.CompleteRunAsync(new EvalRunCompletion
+        var closed = await Store.CompleteRunAsync(new EvalRunCompletion
         {
             EvalRunId = run.Id,
             Status = EvalRunStatus.Completed,
@@ -587,6 +587,8 @@ public abstract class EvalStoreContract : TenantIsolationContract<IEvalStore>
             InputTokens = 100,
             OutputTokens = 50,
         });
+
+        closed.ShouldBeTrue("the close of a running run writes it");
 
         var completed = await Store.GetRunAsync("default", run.Id);
         completed!.Status.ShouldBe(EvalRunStatus.Completed);
@@ -599,6 +601,157 @@ public abstract class EvalStoreContract : TenantIsolationContract<IEvalStore>
         var byJob = await Store.GetRunByJobIdAsync("default", jobId);
         byJob!.Id.ShouldBe(run.Id);
     }
+
+    /// <summary>
+    /// A closed run is final: a close of a Completed, Failed or Cancelled run writes nothing and returns
+    /// <see langword="false"/>, whatever status it asks for. A Failed run that took a Completed close read as a passed
+    /// eval although it had failed.
+    /// </summary>
+    /// <param name="closedAs">The status the run was closed with.</param>
+    /// <param name="askedFor">The status the second close asks for.</param>
+    /// <returns>The test task.</returns>
+    [Theory]
+    [InlineData(EvalRunStatus.Completed, EvalRunStatus.Completed)]
+    [InlineData(EvalRunStatus.Completed, EvalRunStatus.Failed)]
+    [InlineData(EvalRunStatus.Completed, EvalRunStatus.Cancelled)]
+    [InlineData(EvalRunStatus.Failed, EvalRunStatus.Completed)]
+    [InlineData(EvalRunStatus.Failed, EvalRunStatus.Failed)]
+    [InlineData(EvalRunStatus.Failed, EvalRunStatus.Cancelled)]
+    [InlineData(EvalRunStatus.Cancelled, EvalRunStatus.Completed)]
+    [InlineData(EvalRunStatus.Cancelled, EvalRunStatus.Failed)]
+    [InlineData(EvalRunStatus.Cancelled, EvalRunStatus.Cancelled)]
+    public async Task CompleteRunAsync_leaves_a_closed_run_as_it_is(EvalRunStatus closedAs, EvalRunStatus askedFor)
+    {
+        var run = await OpenRunAsync();
+        var closedAt = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+
+        (await Store.CompleteRunAsync(Completion(run.Id, closedAs, closedAt, passed: 1, failed: 2))).ShouldBeTrue();
+
+        var refused = await Store.CompleteRunAsync(Completion(run.Id, askedFor, closedAt.AddHours(1), passed: 3, failed: 0));
+
+        refused.ShouldBeFalse("a closed run is final");
+
+        var stored = (await Store.GetRunAsync("default", run.Id)).ShouldNotBeNull();
+
+        stored.Status.ShouldBe(closedAs);
+        stored.Passed.ShouldBe(1);
+        stored.Failed.ShouldBe(2);
+        stored.Total.ShouldBe(3);
+        stored.InputTokens.ShouldBe(10);
+        stored.CompletedAt.ShouldBe(closedAt);
+    }
+
+    /// <summary>
+    /// A closed run is not opened again: marking it running leaves its status, agent version and model as they are.
+    /// </summary>
+    /// <param name="closedAs">The status the run was closed with.</param>
+    /// <returns>The test task.</returns>
+    [Theory]
+    [InlineData(EvalRunStatus.Completed)]
+    [InlineData(EvalRunStatus.Failed)]
+    [InlineData(EvalRunStatus.Cancelled)]
+    public async Task MarkRunRunningAsync_leaves_a_closed_run_as_it_is(EvalRunStatus closedAs)
+    {
+        var run = await OpenRunAsync();
+
+        await Store.MarkRunRunningAsync(run.Id, agentVersion: 1, modelId: "first-model");
+        (await Store.CompleteRunAsync(Completion(run.Id, closedAs, DateTimeOffset.UtcNow, passed: 0, failed: 3))).ShouldBeTrue();
+
+        await Store.MarkRunRunningAsync(run.Id, agentVersion: 2, modelId: "second-model");
+
+        var stored = (await Store.GetRunAsync("default", run.Id)).ShouldNotBeNull();
+
+        stored.Status.ShouldBe(closedAs);
+        stored.AgentVersion.ShouldBe(1);
+        stored.ModelId.ShouldBe("first-model");
+    }
+
+    /// <summary>
+    /// Every open status can be closed: a Pending run (cancelled before a worker took its job) and a Running run (its
+    /// cases ran). A store whose condition names too few open statuses refuses these closes.
+    /// </summary>
+    /// <param name="running">Whether the run is marked running before its close.</param>
+    /// <returns>The test task.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompleteRunAsync_closes_a_pending_run_and_a_running_run(bool running)
+    {
+        var run = await OpenRunAsync();
+
+        if (running)
+        {
+            await Store.MarkRunRunningAsync(run.Id, agentVersion: null, modelId: null);
+
+            // A retried attempt marks a running run again; that is still an open run.
+            await Store.MarkRunRunningAsync(run.Id, agentVersion: 5, modelId: "retried-model");
+            (await Store.GetRunAsync("default", run.Id)).ShouldNotBeNull().AgentVersion.ShouldBe(5);
+        }
+
+        (await Store.CompleteRunAsync(Completion(run.Id, EvalRunStatus.Cancelled, DateTimeOffset.UtcNow, passed: 0, failed: 0))).ShouldBeTrue();
+        (await Store.GetRunAsync("default", run.Id)).ShouldNotBeNull().Status.ShouldBe(EvalRunStatus.Cancelled);
+    }
+
+    /// <summary>A close of a run that does not exist writes nothing and returns <see langword="false"/>; it does not throw.</summary>
+    /// <returns>The test task.</returns>
+    [Fact]
+    public async Task CompleteRunAsync_returns_false_for_an_unknown_run()
+        => (await Store.CompleteRunAsync(Completion(TraconId.NewId(), EvalRunStatus.Completed, DateTimeOffset.UtcNow, passed: 1, failed: 0)))
+            .ShouldBeFalse();
+
+    /// <summary>
+    /// Of closes that race on one open run, exactly one writes, and the run carries that close's values. The handler, the
+    /// worker and the cancel endpoint can each close the same run at the same moment.
+    /// </summary>
+    /// <returns>The test task.</returns>
+    [Fact]
+    public async Task Concurrent_closes_write_once()
+    {
+        const int Closers = 8;
+        const int Rounds = 10;
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var run = await OpenRunAsync();
+            var closedAt = DateTimeOffset.UtcNow;
+
+            var results = SimultaneousCalls.Run(
+                Closers,
+                index => Store.CompleteRunAsync(
+                        Completion(run.Id, (EvalRunStatus)(2 + (index % 3)), closedAt, passed: index, failed: 0))
+                    .AsTask().GetAwaiter().GetResult());
+
+            var winners = Enumerable.Range(0, Closers).Where(index => results[index]).ToArray();
+
+            winners.Length.ShouldBe(1, $"round {round}: exactly one close writes");
+
+            var winner = winners[0];
+            var stored = (await Store.GetRunAsync("default", run.Id)).ShouldNotBeNull();
+
+            stored.Passed.ShouldBe(winner, $"round {round}: the run carries the winner's counters");
+            stored.Status.ShouldBe((EvalRunStatus)(2 + (winner % 3)), $"round {round}: the run carries the winner's status");
+        }
+    }
+
+    private async ValueTask<EvalRun> OpenRunAsync()
+    {
+        var suite = await Store.SaveSuiteAsync(TestData.EvalSuite(name: $"closing-{TraconId.NewId():N}"));
+
+        return await Store.CreateRunAsync(TestData.EvalRun("default", suite.Id) with { JobId = TraconId.NewId(), Total = 3 });
+    }
+
+    private static EvalRunCompletion Completion(Guid runId, EvalRunStatus status, DateTimeOffset closedAt, int passed, int failed)
+        => new()
+        {
+            EvalRunId = runId,
+            Status = status,
+            CompletedAt = closedAt,
+            Total = 3,
+            Passed = passed,
+            Failed = failed,
+            InputTokens = 10,
+            OutputTokens = 5,
+        };
 
     [Fact]
     public async Task QueryRunsAsync_filters_by_suite_and_puts_the_newest_first()
@@ -946,7 +1099,7 @@ public abstract class EvalStoreContract : TenantIsolationContract<IEvalStore>
         return run.Id;
     }
 
-    private ValueTask CompleteAsync(Guid runId, int total, int passed, int failed)
+    private ValueTask<bool> CompleteAsync(Guid runId, int total, int passed, int failed)
         => Store.CompleteRunAsync(new EvalRunCompletion
         {
             EvalRunId = runId,
