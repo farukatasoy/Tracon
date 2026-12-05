@@ -243,9 +243,15 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
         // the model pipeline observed for such a run (AgentModelUsage), so the tokens the provider billed before the
         // failure or the cancellation reach the row, the cost and the quota entry. The same holds at every
         // failure and cancellation site of the streaming path below.
+        catch (RunStartRefusedException)
+        {
+            // Before the filters below: nothing of ours was cancelled, and the run did not fail. It never began.
+            EndRefusedScope(scope);
+            throw;
+        }
         catch (OperationCanceledException) when (cancellationSource.IsCancellationRequested)
         {
-            await CompleteAsync(scope, RunStatus.Canceled, null, null, CancellationToken.None).ConfigureAwait(false);
+            await CompleteAsync(scope, RunStatus.Canceled, null, StopReason(cancellationToken), CancellationToken.None).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex)
@@ -354,6 +360,13 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
             {
                 await WriteRunStartAsync(start, messages, cancellationToken).ConfigureAwait(false);
             }
+            catch (RunStartRefusedException)
+            {
+                // The row was cancelled before this start: the run never began, and its end is the canceller's.
+                completedByCatch = true;
+                EndRefusedScope(scope);
+                throw;
+            }
             catch (OperationCanceledException) when (cancellationSource.IsCancellationRequested)
             {
                 // Left to the finally, which writes Canceled: that IS the truthful
@@ -406,7 +419,7 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                 catch (OperationCanceledException) when (cancellationSource.IsCancellationRequested)
                 {
                     completedByCatch = true;
-                    await CompleteAsync(scope, RunStatus.Canceled, null, null, CancellationToken.None).ConfigureAwait(false);
+                    await CompleteAsync(scope, RunStatus.Canceled, null, StopReason(cancellationToken), CancellationToken.None).ConfigureAwait(false);
                     throw;
                 }
                 catch (Exception ex)
@@ -464,7 +477,7 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
             // will NEVER run after this point.
             if (!naturalEnd && !completedByCatch)
             {
-                await CompleteAsync(scope, RunStatus.Canceled, ToRunUsage(usage), null, CancellationToken.None)
+                await CompleteAsync(scope, RunStatus.Canceled, ToRunUsage(usage), StopReason(cancellationToken), CancellationToken.None)
                     .ConfigureAwait(false);
             }
         }
@@ -526,8 +539,66 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
         }
         catch (OperationCanceledException) when (cancellationSource.IsCancellationRequested)
         {
-            await CompleteAsync(scope, RunStatus.Canceled, ToRunUsage(usage), null, CancellationToken.None).ConfigureAwait(false);
+            await CompleteAsync(scope, RunStatus.Canceled, ToRunUsage(usage), StopReason(cancellationToken), CancellationToken.None).ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>
+    /// The reason a cancelled run carries when the job that runs it stopped it and nobody asked: the host stopping, or the
+    /// worker losing the job's lease. <see langword="null"/> for every other stop.
+    /// </summary>
+    /// <param name="cancellationToken">The caller's token: the job's token when a job runs the run.</param>
+    /// <returns>An <see cref="TraconErrorTypes.Interrupted"/> error, or <see langword="null"/>.</returns>
+    /// <remarks>
+    /// <para>
+    /// The job continues such a run: its next attempt runs it again under the same id, and the store opens the row again for
+    /// it because of this type (see <see cref="IRunStore.StartRunAsync"/>). A stop somebody asked for (a cancel, the job's
+    /// cancel) and every other stop carry nothing, and the row stays cancelled for good.
+    /// </para>
+    /// <para>
+    /// Read only when the caller's token stopped: a run the registry cancelled (an operator's cancel) shares the source but
+    /// not the token. A synchronous read of the attempt the worker opened around the handler, in the caller's own frame;
+    /// nothing is written to it.
+    /// </para>
+    /// </remarks>
+    private static RunError? StopReason(CancellationToken cancellationToken)
+    {
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+
+        return AmbientJobAttempt.Current?.Reason switch
+        {
+            JobStopReason.WorkerStopping => Interrupted("The host stopped while this run was executing; its job will run it again if it has attempts left."),
+            JobStopReason.LeaseLost => Interrupted("The worker lost the lease on this run's job; the worker that holds the job now runs it."),
+            _ => null,
+        };
+
+        static RunError Interrupted(string message) => new() { Type = TraconErrorTypes.Interrupted, Message = message };
+    }
+
+    /// <summary>
+    /// Ends the span of a run that did not begin because its row was cancelled first, without a close: nothing of the run is
+    /// written, counted or announced, and the spans it opened are dropped rather than written under a run that did not run.
+    /// </summary>
+    /// <param name="scope">The run's recording scope.</param>
+    private void EndRefusedScope(RunRecordingScope scope)
+    {
+        if (scope.Activity is not { } activity)
+        {
+            return;
+        }
+
+        activity.SetTag(TraconDiagnostics.Tags.Status, nameof(RunStatus.Canceled));
+        activity.Stop();
+
+        if (scope.OwnsTrace)
+        {
+            _services.TraceCollector?.AbandonRun(activity.TraceId.ToString(), activity.SpanId.ToString());
+        }
+
+        activity.Dispose();
     }
 }

@@ -57,9 +57,11 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// <strong>A cancelled run says why it stopped.</strong> <see cref="RunRecord.CancelRequestedAt"/> is set when somebody
-/// asked (<see cref="IRunCancellationService"/>, the cancel endpoint); a queued workflow run that its host stopping or a
-/// lost job lease cut short carries <see cref="RunRecord.Error"/> with <see cref="TraconErrorTypes.Interrupted"/>
-/// instead, and its job may continue it; a run that ran out of time carries the type of the limit it reached.
+/// asked (<see cref="IRunCancellationService"/>, the cancel endpoint); a queued run that its host stopping or a lost job
+/// lease cut short carries <see cref="RunRecord.Error"/> with <see cref="TraconErrorTypes.Interrupted"/> instead, and its
+/// job may continue it; a run that ran out of time carries the type of the limit it reached. A queued agent run is
+/// continued under the same id: after the interrupted end the sink hears the run start again and end a second time, as it
+/// does for a run whose failed attempt the job retries.
 /// </para>
 /// <para>
 /// <strong>Every run that ends is told to the sink, however it ends.</strong> The runner writes the closing event of a run

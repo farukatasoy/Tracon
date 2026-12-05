@@ -235,6 +235,20 @@ internal sealed partial class WorkflowRunner
                 stoppedBeforeStart = true;
             }
 
+            // 🚨 The row was cancelled before this start (the job was cancelled on an instance that does not hold the run, after
+            // a worker took it): the store left it cancelled, and the graph must not start. The end is the canceller's, so the
+            // writer stores no closing event and tells no sink; the stream still gets its end.
+            if (writer.StartRefused)
+            {
+                var refusedEvent = await CompleteAsync(execution, scope, writer, RunStatus.Canceled, error: null, activity, startedAt, requestTimeout)
+                    .ConfigureAwait(false);
+
+                closed = true;
+
+                yield return refusedEvent;
+                yield break;
+            }
+
             // 🚨 A stop that came before the row opened (the caller, an operator's cancel, the deadline while the run's
             // reads ran) does not escape as an exception: the stream read it as a failure and closed a row that an
             // endpoint opened ahead of the run as Failed, while this runner told the sinks and the webhooks Canceled. The

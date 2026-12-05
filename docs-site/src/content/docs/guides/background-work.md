@@ -216,7 +216,9 @@ runs out counts as an attempt, so when the worker running a one-attempt job dies
 the job fails with `tracon.job.attempts-exhausted` instead of running again; its
 run stays `Running` until [run reconciliation](#singleton-services-and-orphaned-run-recovery) closes it.
 Raise the limit only when every tool in the run is idempotent and you have tested
-replay after a worker crash.
+replay after a worker crash. With a higher limit, a run whose host stopped or whose job lost its
+lease closes `Canceled` with error type `interrupted`, and the job's next attempt runs it again
+under the same run id; a cancel that comes in between cancels the job, and the run stays closed.
 
 A store error after the agent run has finished is not a failed attempt. The worker
 tries the write of the job's outcome again while it still holds the lease, so a

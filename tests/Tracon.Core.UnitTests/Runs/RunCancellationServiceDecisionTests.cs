@@ -59,7 +59,7 @@ public sealed class RunCancellationServiceDecisionTests
     }
 
     [Fact]
-    public async Task The_result_of_a_cancelled_waiting_run_is_the_row_its_close_wrote_and_a_row_another_closer_wrote_last_is_returned_as_it_is()
+    public async Task The_result_of_a_cancelled_waiting_run_is_the_row_its_close_wrote_and_a_row_another_closer_closed_first_is_returned_as_it_is()
     {
         var harness = new Harness();
         var asking = await harness.OpenAskingRunAsync();
@@ -73,32 +73,40 @@ public sealed class RunCancellationServiceDecisionTests
         result.Run.EventCount.ShouldBe(stored.EventCount, "the close adds its event to the count");
         result.Run.CompletedAt.ShouldBe(stored.CompletedAt);
 
-        // Another closer that wrote the row last: the answer is the stored row, whatever it says.
-        var other = new Harness(runFaults: static runs => new FaultPlan
+        // Another closer that closed the row just before this call's close: the store leaves the row as that closer wrote it,
+        // and the answer is that the run had already ended, with the stored row.
+        var otherClosed = 0;
+        var raced = await RaceAsync();
+
+        raced.Outcome.ShouldBe(RunCancellationOutcome.AlreadyEnded, "the other closer closed the run first");
+        raced.Run.ShouldNotBeNull().Status.ShouldBe(RunStatus.Failed, "the stored row is the answer");
+        otherClosed.ShouldBe(1);
+
+        async Task<RunCancellationResult> RaceAsync()
         {
-            OnCall = call =>
+            var racing = new Harness(runFaults: runs => new FaultPlan
             {
-                if (string.Equals(call.Method, nameof(IRunStore.GetRunAsync), StringComparison.Ordinal)
-                    && runs.GetRunAsync((Guid)call.Arguments[0]!).AsTask().GetAwaiter().GetResult() is { Status: RunStatus.Canceled } closed)
+                OnCall = call =>
                 {
-                    runs.CompleteRunAsync(new RunCompletion
+                    if (string.Equals(call.Method, nameof(IRunStore.CompleteRunAsync), StringComparison.Ordinal)
+                        && call.Arguments[0] is RunCompletion { Status: RunStatus.Canceled } closing
+                        && Interlocked.Exchange(ref otherClosed, 1) == 0)
                     {
-                        RunId = closed.Id,
-                        Status = RunStatus.Failed,
-                        CompletedAt = closed.CompletedAt!.Value,
-                        EventCount = closed.EventCount,
-                        TenantId = closed.TenantId,
-                    }).AsTask().GetAwaiter().GetResult();
-                }
-            },
-        });
-        var waiting = await other.OpenAskingRunAsync();
-        _ = await other.ApprovalAsync(waiting, approved: null);
+                        runs.CompleteRunAsync(new RunCompletion
+                        {
+                            RunId = closing.RunId,
+                            Status = RunStatus.Failed,
+                            CompletedAt = closing.CompletedAt,
+                            TenantId = closing.TenantId,
+                        }).AsTask().GetAwaiter().GetResult();
+                    }
+                },
+            });
+            var waiting = await racing.OpenAskingRunAsync();
+            _ = await racing.ApprovalAsync(waiting, approved: null);
 
-        var raced = await other.Service.CancelAsync(waiting);
-
-        raced.Outcome.ShouldBe(RunCancellationOutcome.Canceled, "this call closed the run");
-        raced.Run.ShouldNotBeNull().Status.ShouldBe(RunStatus.Failed, "the stored row is the answer, even when another closer wrote it last");
+            return await racing.Service.CancelAsync(waiting);
+        }
     }
 
     [Fact]
@@ -196,6 +204,72 @@ public sealed class RunCancellationServiceDecisionTests
         (await harness.StatusAsync(unreachable)).ShouldBe(RunStatus.Running);
         (await harness.StatusAsync(finished)).ShouldBe(RunStatus.Completed);
         (await harness.StatusAsync(asking)).ShouldBe(RunStatus.AwaitingApproval);
+    }
+
+    [Fact]
+    public async Task A_run_its_worker_left_to_its_job_is_cancelled_its_job_is_cancelled_and_the_next_attempt_cannot_open_it()
+    {
+        // The worker that ran the run stopped: the row reads Canceled with the interrupted mark, and the job waits for its
+        // next attempt, which would open the row again under the same id. A cancel now is a cancel of the work, not an
+        // answer that the run ended: the job is cancelled, and the row is stamped, which closes it for good.
+        var harness = new Harness();
+        var runId = await harness.OpenQueuedRunWithJobAsync();
+
+        await harness.Runs.StartRunAsync(new RunStartInfo { RunId = runId, AgentName = "support", StartedAt = Now, TenantId = "default" });
+        (await harness.Runs.CompleteRunAsync(new RunCompletion
+        {
+            RunId = runId,
+            Status = RunStatus.Canceled,
+            CompletedAt = Now,
+            Error = new RunError { Type = TraconErrorTypes.Interrupted, Message = "The host stopped while this run was executing." },
+            TenantId = "default",
+        })).ShouldBeTrue();
+
+        var result = await harness.Service.CancelAsync(runId, "the order was withdrawn");
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.Canceled);
+        result.Run.ShouldNotBeNull().CancelRequestedAt.ShouldNotBeNull();
+        (await harness.Jobs.GetAsync("default", runId)).ShouldNotBeNull().Status.ShouldBe(JobStatus.Cancelled);
+        (await harness.AuditedRunsAsync()).ShouldBe([runId]);
+
+        // The next attempt, had a worker leased the job a moment before, finds the row closed for good.
+        (await harness.Runs.StartRunAsync(new RunStartInfo { RunId = runId, AgentName = "support", StartedAt = Now, TenantId = "default" }))
+            .Status.ShouldBe(RunStatus.Canceled);
+        (await harness.ClosingEventsAsync(runId)).ShouldBe(0, "the cancel writes no end: the run had stopped already");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_run_its_worker_stopped_with_no_attempt_left_has_ended_and_a_cancel_writes_nothing(bool withJob)
+    {
+        // The stop marked the row as its job's to continue, but nothing will: the job ran out of attempts, or the run never
+        // had a job of its own (a run started under another run's job). A cancel answers that the run ended, and neither
+        // stamps the row nor records an entry.
+        var harness = new Harness();
+        var runId = withJob ? await harness.OpenQueuedRunWithJobAsync() : Guid.NewGuid();
+
+        await harness.Runs.StartRunAsync(new RunStartInfo { RunId = runId, AgentName = "support", StartedAt = Now, TenantId = "default" });
+        (await harness.Runs.CompleteRunAsync(new RunCompletion
+        {
+            RunId = runId,
+            Status = RunStatus.Canceled,
+            CompletedAt = Now,
+            Error = new RunError { Type = TraconErrorTypes.Interrupted, Message = "The host stopped while this run was executing." },
+            TenantId = "default",
+        })).ShouldBeTrue();
+
+        if (withJob)
+        {
+            (await harness.Jobs.CancelAsync("default", runId)).ShouldBeTrue("the job is over before the cancel");
+        }
+
+        var result = await harness.Service.CancelAsync(runId, "too late");
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.AlreadyEnded);
+        result.Run.ShouldNotBeNull().CancelRequestedAt.ShouldBeNull();
+        (await harness.Runs.GetRunAsync(runId)).ShouldNotBeNull().CancelRequestedAt.ShouldBeNull();
+        (await harness.AuditedRunsAsync()).ShouldBeEmpty();
     }
 
     [Fact]

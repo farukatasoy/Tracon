@@ -10,7 +10,7 @@ internal sealed class FlakyCompletionRunStore(IRunStore inner, int failures) : I
     public int FailuresLeft { get; private set; } = failures;
 
     /// <inheritdoc />
-    public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+    public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
     {
         if (FailuresLeft > 0)
         {

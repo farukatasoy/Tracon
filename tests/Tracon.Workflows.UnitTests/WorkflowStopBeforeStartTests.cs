@@ -96,6 +96,38 @@ public sealed class WorkflowStopBeforeStartTests
         row.Error.ShouldNotBeNull("the deadline is the one stop nobody asked for, so it names itself").Message.ShouldNotBeNullOrEmpty();
     }
 
+    [Fact]
+    public async Task A_run_whose_row_was_cancelled_before_it_opened_does_not_start_its_graph_and_writes_nothing()
+    {
+        // The job of a queued workflow run is cancelled on an instance that does not hold the run, after a worker took it:
+        // that instance closes the row and announces the end. The worker's open then finds the row cancelled. The graph does
+        // not start; the stream still ends, but the store and the sinks get no second end.
+        var host = await HostAsync();
+        var sink = new CountingSink();
+        var runId = await OpenAheadAsync(host);
+        var runner = Runner(host, host.RunStore, sink);
+
+        (await host.RunStore.CompleteRunAsync(new RunCompletion
+        {
+            RunId = runId,
+            Status = RunStatus.Canceled,
+            CompletedAt = DateTimeOffset.UtcNow,
+            TenantId = Tenant,
+        })).ShouldBeTrue();
+
+        var events = await ReadAsync(runner.RunStreamingAsync(Request(runId), CancellationToken.None));
+
+        var closing = events.ShouldHaveSingleItem("the graph did not start: the stream carries only its end");
+        closing.Type.ShouldBe(RunEventType.RunFailed);
+
+        var row = (await host.RunStore.GetRunAsync(runId)).ShouldNotBeNull();
+        row.Status.ShouldBe(RunStatus.Canceled);
+        row.Error.ShouldBeNull();
+        (await StoredAsync(host, runId)).ShouldBeEmpty("the canceller's end is the one on record");
+        sink.Terminal(runId).ShouldBe(0, "the canceller told the sinks");
+        (await host.RunStore.QueryRunsAsync(new RunQuery { OnlyRootRuns = false, Take = 10 })).ShouldHaveSingleItem("no participant run was opened");
+    }
+
     private static WorkflowRunRequest Request(Guid runId) => new() { WorkflowName = "chain", Message = "hello", RunId = runId };
 
     private static async Task<WorkflowTestHost> HostAsync()

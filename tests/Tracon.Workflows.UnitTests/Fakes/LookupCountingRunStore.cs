@@ -16,7 +16,7 @@ internal sealed class LookupCountingRunStore(IRunStore inner) : IRunStore
         => inner.GetRunAsync(runId, cancellationToken);
 
     /// <inheritdoc />
-    public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+    public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
         => inner.CompleteRunAsync(completion, cancellationToken);
 
     /// <inheritdoc />

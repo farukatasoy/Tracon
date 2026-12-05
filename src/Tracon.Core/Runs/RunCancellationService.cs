@@ -117,8 +117,91 @@ internal sealed class RunCancellationService(
                 => await CancelActiveAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false),
             RunStatus.AwaitingInput or RunStatus.AwaitingApproval
                 => await CancelWaitingAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false),
+            RunStatus.Canceled when ClosedRunRow.IsLeftToItsJob(run)
+                => await CancelLeftToItsJobAsync(run, tenantId, reason, cancellationToken).ConfigureAwait(false),
             _ => new RunCancellationResult { Outcome = RunCancellationOutcome.AlreadyEnded, Run = run },
         };
+
+    /// <summary>
+    /// Cancels a run whose worker stopped or lost the lease, and whose job would run it again under the same id: the job is
+    /// cancelled, and the request on the row closes the row for good.
+    /// </summary>
+    /// <remarks>
+    /// The row reads <see cref="RunStatus.Canceled"/> with the <c>interrupted</c> type, and the store opens such a row again
+    /// for the job's next attempt (<see cref="IRunStore.StartRunAsync"/>). Answering that the run had ended would lose the
+    /// cancel: the next attempt would run the work. The job's cancel keeps the queue from leasing it again; the request on the
+    /// row keeps a start that comes anyway (a worker that leased the job a moment before) from opening the row. Each is enough
+    /// alone, so the cancel holds when one of the two writes fails.
+    /// </remarks>
+    private async ValueTask<RunCancellationResult> CancelLeftToItsJobAsync(
+        RunRecord run,
+        string tenantId,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        var jobCanceled = false;
+        Exception? jobStoreFailure = null;
+
+        try
+        {
+            jobCanceled = await _jobs.CancelAsync(tenantId, run.Id, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            jobStoreFailure = exception;
+
+            _logger.LogWarning(exception, "Could not cancel the job of run {RunId}; the run is still marked as cancelled.", run.Id);
+        }
+
+        // 🚨 A job that is over (its attempts ran out) or that never existed (a run that ran under another run's job) runs
+        // nothing again: the row stays as the stop left it, and the run had ended. Only a job this call cancelled, or one the
+        // job store could not be asked about, makes the stamp worth writing.
+        if (!jobCanceled && jobStoreFailure is null)
+        {
+            return new RunCancellationResult
+            {
+                Outcome = RunCancellationOutcome.AlreadyEnded,
+                Run = await _runs.GetRunAsync(run.Id, cancellationToken).ConfigureAwait(false) ?? run,
+            };
+        }
+
+        var now = Now();
+
+        if (!await TryStampCancelRequestedAsync(run.Id, tenantId, now).ConfigureAwait(false))
+        {
+            // The row moved on between the read and the write: the job's next attempt opened it, or a close wrote over it. It is
+            // cancelled the way its status asks now.
+            var current = await _runs.GetRunAsync(run.Id, cancellationToken).ConfigureAwait(false);
+
+            if (current is not null && !ClosedRunRow.IsLeftToItsJob(current))
+            {
+                return await CancelByStatusAsync(current, tenantId, reason, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!jobCanceled)
+            {
+                // Neither write held: nothing keeps the next attempt from running the work.
+                if (jobStoreFailure is not null)
+                {
+                    ExceptionDispatchInfo.Capture(jobStoreFailure).Throw();
+                }
+
+                return new RunCancellationResult { Outcome = RunCancellationOutcome.AlreadyEnded, Run = current ?? run };
+            }
+        }
+
+        await WriteAuditAsync(tenantId, run.Id, reason).ConfigureAwait(false);
+
+        var stored = await ReadClosedAsync(run with { CancelRequestedAt = run.CancelRequestedAt ?? now }).ConfigureAwait(false);
+
+        // A worker that had leased the job a moment before may have opened the row already: its run is stopped by the job's
+        // cancel at its next check, so the cancel is only requested.
+        return new RunCancellationResult
+        {
+            Outcome = stored.Status is RunStatus.Running or RunStatus.Queued ? RunCancellationOutcome.Requested : RunCancellationOutcome.Canceled,
+            Run = stored,
+        };
+    }
 
     /// <summary>Cancels a run that is queued or running: its job, its source here, or its row for the instance that owns it.</summary>
     private async ValueTask<RunCancellationResult> CancelActiveAsync(
@@ -174,7 +257,7 @@ internal sealed class RunCancellationService(
         {
             // The worker never picked the job up, so no recorder will ever close this row. The job is already cancelled, and
             // a caller that goes away now must not leave the row Queued.
-            await closure.CloseAsync(
+            var closedHere = await closure.CloseAsync(
                 new RunClosureRequest
                 {
                     // `run` came from a read already FILTERED by tenant; the expected tenant is its own record.
@@ -183,6 +266,11 @@ internal sealed class RunCancellationService(
                     Status = RunStatus.Canceled,
                 },
                 CancellationToken.None).ConfigureAwait(false);
+
+            if (!closedHere)
+            {
+                return await EndedFirstAsync(run).ConfigureAwait(false);
+            }
 
             await WriteAuditAsync(tenantId, runId, reason).ConfigureAwait(false);
 
@@ -273,15 +361,18 @@ internal sealed class RunCancellationService(
         // The request is stamped first, so the sinks that hear the end read who stopped the run.
         await TryStampCancelRequestedAsync(current.Id, tenantId, now).ConfigureAwait(false);
 
-        await closure.CloseAsync(
-            new RunClosureRequest
-            {
-                RunId = current.Id,
-                TenantId = current.TenantId,
-                Status = RunStatus.Canceled,
-                Row = current,
-            },
-            CancellationToken.None).ConfigureAwait(false);
+        if (!await closure.CloseAsync(
+                new RunClosureRequest
+                {
+                    RunId = current.Id,
+                    TenantId = current.TenantId,
+                    Status = RunStatus.Canceled,
+                    Row = current,
+                },
+                CancellationToken.None).ConfigureAwait(false))
+        {
+            return await EndedFirstAsync(current).ConfigureAwait(false);
+        }
 
         if (waitsOnWorkflowRequests)
         {
@@ -375,11 +466,14 @@ internal sealed class RunCancellationService(
         {
             await TryStampCancelRequestedAsync(asking.Id, tenantId, Now()).ConfigureAwait(false);
 
-            await closure.CloseAsync(
-                new RunClosureRequest { RunId = asking.Id, TenantId = asking.TenantId, Status = RunStatus.Canceled, Row = asking },
-                CancellationToken.None).ConfigureAwait(false);
-
-            await WriteAuditAsync(tenantId, asking.Id, reason).ConfigureAwait(false);
+            // Another party may close the run that asked first (an expiry); its end is then the one on record, and this call
+            // records nothing for it.
+            if (await closure.CloseAsync(
+                    new RunClosureRequest { RunId = asking.Id, TenantId = asking.TenantId, Status = RunStatus.Canceled, Row = asking },
+                    CancellationToken.None).ConfigureAwait(false))
+            {
+                await WriteAuditAsync(tenantId, asking.Id, reason).ConfigureAwait(false);
+            }
         }
 
         // The hand-off may have written the job in the meantime: the queue holds the run now, and it is cancelled the way a
@@ -400,9 +494,15 @@ internal sealed class RunCancellationService(
 
         await TryStampCancelRequestedAsync(current.Id, tenantId, now).ConfigureAwait(false);
 
-        await closure.CloseAsync(
-            new RunClosureRequest { RunId = current.Id, TenantId = current.TenantId, Status = RunStatus.Canceled, Row = current },
-            CancellationToken.None).ConfigureAwait(false);
+        // 🚨 The resume can take the job the repeat of the decision wrote, find the run that asked cancelled and close this run
+        // too, between the read above and this close. The store closes the row for one of the two: the one that comes second
+        // writes no closing event, tells no sink and records no audit entry, and says the run had ended.
+        if (!await closure.CloseAsync(
+                new RunClosureRequest { RunId = current.Id, TenantId = current.TenantId, Status = RunStatus.Canceled, Row = current },
+                CancellationToken.None).ConfigureAwait(false))
+        {
+            return await EndedFirstAsync(current).ConfigureAwait(false);
+        }
 
         await WriteAuditAsync(tenantId, current.Id, reason).ConfigureAwait(false);
 
@@ -445,6 +545,12 @@ internal sealed class RunCancellationService(
 
         return expected;
     }
+
+    /// <summary>The answer to a close the store left alone: another party closed the run first, and the stored row says how.</summary>
+    /// <param name="read">The row as this call read it before the close; returned when the stored one cannot be read.</param>
+    /// <returns>An <see cref="RunCancellationOutcome.AlreadyEnded"/> result with the stored row.</returns>
+    private async ValueTask<RunCancellationResult> EndedFirstAsync(RunRecord read)
+        => new() { Outcome = RunCancellationOutcome.AlreadyEnded, Run = await ReadClosedAsync(read).ConfigureAwait(false) };
 
     private static int Rank(RunCancellationOutcome outcome) => outcome switch
     {

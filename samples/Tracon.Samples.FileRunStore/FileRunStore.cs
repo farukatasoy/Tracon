@@ -136,6 +136,15 @@ public sealed class JsonFileRunStore : IRunStore
                     throw new TraconException($"A run with id '{record.Id}' already exists.");
                 }
 
+                // A cancelled row stays cancelled: a cancel that landed before this start (the job was cancelled after a
+                // worker took it) is not undone, and the caller reads the row as it is. The exception is a row whose job
+                // continues the run: its worker stopped or lost the lease and nobody asked for the stop
+                // (IRunStore.StartRunAsync).
+                if (previous!.Status == RunStatus.Canceled && !IsLeftToItsJob(previous))
+                {
+                    return new ValueTask<RunRecord>(previous);
+                }
+
                 record = record with
                 {
                     UserId = record.UserId ?? previous!.UserId,
@@ -224,7 +233,7 @@ public sealed class JsonFileRunStore : IRunStore
     }
 
     /// <inheritdoc />
-    public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+    public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(completion);
         cancellationToken.ThrowIfCancellationRequested();
@@ -237,6 +246,13 @@ public sealed class JsonFileRunStore : IRunStore
             }
 
             EnsureExpectedTenant(completion.RunId, completion.TenantId, "The run was not completed.");
+
+            // A closed row keeps the close it has: the first close wins, and a later one is told it changed nothing
+            // (IRunStore.CompleteRunAsync). A row left to its job is not closed for good: its next attempt closes it.
+            if ((existing.Status is RunStatus.Completed or RunStatus.Failed or RunStatus.Canceled) && !IsLeftToItsJob(existing))
+            {
+                return new ValueTask<bool>(false);
+            }
 
             _runs[completion.RunId] = existing with
             {
@@ -264,8 +280,15 @@ public sealed class JsonFileRunStore : IRunStore
             Save();
         }
 
-        return default;
+        return new ValueTask<bool>(true);
     }
+
+    // A Canceled row whose job continues the run: the worker that ran it stopped or lost the lease, and nobody asked for the
+    // stop. It is the one closed row a start opens again and a close or a cancel request may still write.
+    private static bool IsLeftToItsJob(RunRecord run)
+        => run.Status == RunStatus.Canceled
+            && string.Equals(run.Error?.Type, TraconErrorTypes.Interrupted, StringComparison.Ordinal)
+            && run.CancelRequestedAt is null;
 
     /// <inheritdoc />
     public ValueTask UpdateRunCostAsync(
@@ -351,9 +374,10 @@ public sealed class JsonFileRunStore : IRunStore
         lock (_gate)
         {
             // Only a run of the EXPECTED tenant that has not ended takes a request (a run that waits
-            // for a person included); anything else is "no row".
+            // for a person included), or a row left to its job, whose stamp closes it for good; anything else is "no row".
             if (!_runs.TryGetValue(runId, out var run)
-                || run.Status is not (RunStatus.Running or RunStatus.Queued or RunStatus.AwaitingInput or RunStatus.AwaitingApproval)
+                || (run.Status is not (RunStatus.Running or RunStatus.Queued or RunStatus.AwaitingInput or RunStatus.AwaitingApproval)
+                    && !IsLeftToItsJob(run))
                 || !string.Equals(run.TenantId, tenantId, StringComparison.Ordinal))
             {
                 return new ValueTask<bool>(false);

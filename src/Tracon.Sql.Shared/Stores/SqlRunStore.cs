@@ -136,7 +136,12 @@ internal sealed partial class SqlRunStore : IRunStore
         }
         else
         {
-            bind = command => BindStart(command, record);
+            // The ordinary start leaves a cancelled row as it is, unless the row's job continues it.
+            bind = command =>
+            {
+                BindStart(command, record);
+                BindLeftToItsJob(command);
+            };
         }
 
         // The UPSERT's OUTPUT/RETURNING clause reports what the row holds after the
@@ -171,14 +176,42 @@ internal sealed partial class SqlRunStore : IRunStore
         }
 
         // The statement returns the row it wrote; no row means it left the row alone. The write that leaves the queue says so. An
-        // ordinary start gets a row unless the id is held by a run of another tenant: a row never changes hands, and the caller
-        // is told its start did not happen.
+        // ordinary start gets a row unless the row is the tenant's and cancelled, or the id is held by a run of another tenant.
+        // The cancelled row is returned as it is, so the caller reads that its start did not happen. Nothing writes over a
+        // cancelled row once it is closed for good, so the read cannot find it changed. A row never changes hands: an id another
+        // tenant holds is not found by the read, and the caller is told its start did not happen.
         if (stored is null && !onlyIfQueued)
         {
+            var held = await ReadRunAsync(info.RunId, record.TenantId!, cancellationToken).ConfigureAwait(false);
+
+            if (held is { Status: RunStatus.Canceled })
+            {
+                return (held, false);
+            }
+
             throw new TraconException($"A run with id '{info.RunId}' already exists.");
         }
 
         return (record, stored is not null);
+    }
+
+    /// <summary>Reads a run of the named tenant, whatever the ambient tenant is.</summary>
+    private async ValueTask<RunRecord?> ReadRunAsync(Guid runId, string tenantId, CancellationToken cancellationToken)
+        => await _context.ExecuteStatementAsync(
+            _sql.SelectRun,
+            command =>
+            {
+                DbHelpers.Add(command, "id", runId);
+                DbHelpers.AddTenant(command, tenantId);
+            },
+            (command, token) => DbHelpers.ReadSingleAsync(command, ReadRun, token),
+            cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Binds what <c>SqlQueriesBase.RunLeftToItsJob</c> reads: a cancelled row whose job continues it.</summary>
+    private static void BindLeftToItsJob(DbCommand command)
+    {
+        DbHelpers.Add(command, "status_canceled", (short)RunStatus.Canceled);
+        DbHelpers.Add(command, "error_type_interrupted", TraconErrorTypes.Interrupted);
     }
 
     /// <summary>Binds the parameters of the statement that writes the start of a run.</summary>
@@ -378,7 +411,7 @@ internal sealed partial class SqlRunStore : IRunStore
     }
 
     /// <inheritdoc />
-    public async ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+    public async ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(completion);
 
@@ -433,18 +466,43 @@ internal sealed partial class SqlRunStore : IRunStore
                 AddNullableText(command, "model_provider", completion.ModelProvider);
                 // EXPECTED tenant. NULL means no check.
                 AddNullableText(command, "tenant_id", AmbientTenantScope.NormalizeOrNull(completion.TenantId));
+
+                // A row that is closed for good is left as it is.
+                DbHelpers.Add(command, "status_completed", (short)RunStatus.Completed);
+                DbHelpers.Add(command, "status_failed", (short)RunStatus.Failed);
+                BindLeftToItsJob(command);
             },
             DbHelpers.ExecuteAsync,
             cancellationToken).ConfigureAwait(false);
 
-        if (affected == 0)
+        if (affected > 0)
         {
-            throw new TraconException(
-                $"Run with id '{completion.RunId}' was not found" +
-                (completion.TenantId is null
-                    ? "."
-                    : $" or does not belong to the expected tenant ('{completion.TenantId}')."));
+            return true;
         }
+
+        // No row written: either the row was closed already, or there is no such row of the expected tenant. Only a row that is
+        // closed for good is left alone, and nothing opens a closed row but a start, so a row found here was closed when the
+        // statement ran, or was opened again since: either way this call did not close it.
+        var status = await _context.ExecuteStatementAsync(
+            _sql.SelectRunStatus,
+            command =>
+            {
+                DbHelpers.Add(command, "id", completion.RunId);
+                AddNullableText(command, "tenant_id", AmbientTenantScope.NormalizeOrNull(completion.TenantId));
+            },
+            DbHelpers.ExecuteScalarAsync,
+            cancellationToken).ConfigureAwait(false);
+
+        if (status is not null)
+        {
+            return false;
+        }
+
+        throw new TraconException(
+            $"Run with id '{completion.RunId}' was not found" +
+            (completion.TenantId is null
+                ? "."
+                : $" or does not belong to the expected tenant ('{completion.TenantId}')."));
     }
 
     /// <inheritdoc />

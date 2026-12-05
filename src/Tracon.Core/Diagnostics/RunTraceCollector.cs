@@ -117,6 +117,17 @@ internal sealed class RunTraceCollector : IDisposable
         return _buffers.TryAdd(new TraceBufferKey(traceId, rootSpanId), new RunSpanBuffer());
     }
 
+    /// <summary>Ends collection without writing anything: the run did not run, so its spans are not kept.</summary>
+    /// <param name="traceId">The W3C trace id of the root span.</param>
+    /// <param name="rootSpanId">The span id of the activity this run opened.</param>
+    public void AbandonRun(string traceId, string rootSpanId)
+    {
+        if (!string.IsNullOrEmpty(traceId) && !string.IsNullOrEmpty(rootSpanId))
+        {
+            _buffers.TryRemove(new TraceBufferKey(traceId, rootSpanId), out _);
+        }
+    }
+
     /// <summary>
     /// Ends collection and writes the spans if the sampling decision is
     /// positive. The buffer is released in every case.

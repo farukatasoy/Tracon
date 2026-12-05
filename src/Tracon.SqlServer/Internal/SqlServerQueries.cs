@@ -160,7 +160,9 @@ internal sealed partial class SqlServerQueries : SqlQueriesBase
         // variable first, because the EXISTS is a statement of its own and T-SQL does not say which half of an AND comes first.
         // A row never changes hands: an id another tenant's run holds is left as it is, so the update finds nothing and the insert
         // is not tried against a key that is taken. The statement returns no row then.
-        var where = onlyIfQueued ? " AND tenant_id = @tenant_id AND status = @status_queued" : " AND tenant_id = @tenant_id";
+        // A cancelled row is left as it is to an ordinary start too, unless its job continues it: a cancel that lands before the
+        // start stays.
+        var where = onlyIfQueued ? " AND tenant_id = @tenant_id AND status = @status_queued" : $" AND tenant_id = @tenant_id AND {RunOpensToAStart()}";
         var insertWhenNone = $"DECLARE @updated int = @@ROWCOUNT;\n\nIF @updated = 0 AND NOT EXISTS (SELECT 1 FROM {Schema}.runs WHERE id = @id)";
 
         return $"""

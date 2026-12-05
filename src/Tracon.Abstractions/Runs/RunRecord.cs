@@ -83,8 +83,9 @@ public sealed record RunRecord
     /// <remarks>
     /// Always set for <see cref="RunStatus.Failed"/>. A <see cref="RunStatus.Canceled"/> run carries one when the stop
     /// was not asked for: the run's own timeout, the time limit of the job that ran it
-    /// (<see cref="TraconErrorTypes.JobMaxDurationExceeded"/>), or, for a queued workflow run, its host stopping or its
-    /// job's lease going to another worker (<see cref="TraconErrorTypes.Interrupted"/>; the job may continue the work). A
+    /// (<see cref="TraconErrorTypes.JobMaxDurationExceeded"/>), or, for a queued run, its host stopping or its job's lease
+    /// going to another worker (<see cref="TraconErrorTypes.Interrupted"/>; the job may continue the work: a queued agent
+    /// run's next attempt opens this row again under the same id, a queued workflow run is continued under a new id). A
     /// run somebody cancelled carries none and has <see cref="CancelRequestedAt"/> set instead.
     /// </remarks>
     public RunError? Error { get; init; }

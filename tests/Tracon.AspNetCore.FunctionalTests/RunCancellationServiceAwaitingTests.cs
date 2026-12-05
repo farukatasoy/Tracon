@@ -457,6 +457,99 @@ public sealed class RunCancellationServiceAwaitingTests
     }
 
     [Fact]
+    public async Task A_resume_that_closes_the_decisions_run_while_the_cancel_closes_it_leaves_one_end_and_the_cancel_says_it_ended()
+    {
+        // The hand-off stopped before the job was written, and the cancel closes the run that asked. Just before the cancel
+        // closes the run that carries the decision, the client repeats the decision: its job is written, a worker takes it,
+        // finds the run that asked cancelled and closes the decision's run itself. Then the cancel's close goes on. The store
+        // closes the row for one of the two: the cancel's close comes second, writes no closing event, tells no sink and
+        // records no audit entry, and the cancel says the run had ended.
+        var failEnqueue = false;
+        var closes = 0;
+        TraconTestHost? started = null;
+        Uri? decide = null;
+        Guid resumeRun = default;
+        var sink = new RecordingRunEventSink();
+        var calls = new ToolCalls();
+        await using var host = await StartApprovalHostAsync(
+            sink,
+            calls,
+            configure: builder =>
+            {
+                builder.Services.RunBefore<IJobStore>(
+                    nameof(IJobStore.EnqueueAsync),
+                    () =>
+                    {
+                        if (!failEnqueue)
+                        {
+                            return Task.CompletedTask;
+                        }
+
+                        failEnqueue = false;
+
+                        throw new InvalidOperationException("the process stopped between the run and its job");
+                    },
+                    times: int.MaxValue);
+
+                // Counted from the cancel: its first close is the run that asked, its second the decision's run. The worker's
+                // own close, made inside the hook, is the third and goes through untouched.
+                builder.Services.RunBefore<IRunStore>(
+                    nameof(IRunStore.CompleteRunAsync),
+                    async () =>
+                    {
+                        if (Interlocked.Increment(ref closes) != 2)
+                        {
+                            return;
+                        }
+
+                        using (var repeated = await started!.Client.PostAsJsonAsync(decide!, new ApprovalDecisionRequest { Approved = true }))
+                        {
+                            repeated.StatusCode.ShouldBe(HttpStatusCode.OK);
+                        }
+
+                        await started.WaitForRunStatusAsync(resumeRun, nameof(RunStatus.Canceled));
+                    },
+                    times: int.MaxValue);
+            });
+        started = host;
+
+        var runId = await QueueApprovalRunAsync(host, "session-crossed-close");
+
+        await host.WaitForRunStatusAsync(runId, "AwaitingApproval");
+
+        var approval = (await PendingAsync(host)).ShouldHaveSingleItem();
+        decide = new Uri($"/tracon/api/approvals/{approval}/decide", UriKind.Relative);
+
+        failEnqueue = true;
+
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => host.Client.PostAsJsonAsync(decide, new ApprovalDecisionRequest { Approved = true }));
+
+        resumeRun = (await RunsOfSessionAsync(host, "session-crossed-close")).Single(id => id != runId);
+
+        // Only the closes the cancel makes are counted from here.
+        Volatile.Write(ref closes, 0);
+
+        var result = await RunCancellationServiceTests.CancelAsync(host, runId);
+
+        result.Outcome.ShouldBe(RunCancellationOutcome.AlreadyEnded, "the resume closed the decision's run first");
+        result.Run.ShouldNotBeNull().Id.ShouldBe(resumeRun);
+        result.Run.Status.ShouldBe(RunStatus.Canceled);
+
+        var runs = host.Services.GetRequiredService<IRunStore>();
+
+        (await runs.GetRunAsync(resumeRun)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+        (await runs.GetRunAsync(runId)).ShouldNotBeNull().Status.ShouldBe(RunStatus.Canceled);
+        calls.Count.ShouldBe(0, "the approved tool must not run after the cancel");
+
+        // One end for each run, and the cancel records only the close it made.
+        sink.ClosingOf(resumeRun).ShouldHaveSingleItem();
+        sink.ClosingOf(runId).ShouldHaveSingleItem();
+        (await RunCancellationServiceTests.AuditAsync(host, resumeRun)).ShouldBeEmpty();
+        (await RunCancellationServiceTests.AuditAsync(host, runId)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task A_cancel_reaches_the_run_a_worker_runs_for_a_decision_and_stops_a_tool_that_waits_on_its_token()
     {
         var sink = new RecordingRunEventSink();

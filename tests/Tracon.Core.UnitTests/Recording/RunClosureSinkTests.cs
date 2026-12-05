@@ -436,17 +436,18 @@ public sealed class RunClosureSinkTests
         var world = new World();
         var runId = await world.OpenQueuedAsync();
 
-        // Both closers read the last event number before either of them writes its event, so each numbers its closing event
-        // the same. The store refuses the second of them: it is told nothing of the sinks, and the sinks hear one end.
+        // Both closers read the last event number before either of them writes, so each numbers its closing event the same.
+        // A closer from outside writes the row first: the store closes it for one of them and tells the other the row was
+        // closed already, and that one appends nothing and tells the sinks nothing, so the sinks hear one end.
         // The two meet just before their first write, after both reads: a meeting before the read let one closer read,
-        // number and write while the other waited to be scheduled, and the second then read the first one's event.
+        // number and write while the other waited to be scheduled, and the second then read the first one's close.
         using var both = new Barrier(2);
         var writes = 0;
         var plan = new FaultPlan
         {
             OnCall = call =>
             {
-                if (string.Equals(call.Method, nameof(IRunStore.AppendEventAsync), StringComparison.Ordinal)
+                if (string.Equals(call.Method, nameof(IRunStore.CompleteRunAsync), StringComparison.Ordinal)
                     && Interlocked.Increment(ref writes) <= 2)
                 {
                     both.SignalAndWait(TimeSpan.FromSeconds(30)).ShouldBeTrue("the two closers to meet before they write");
@@ -462,10 +463,11 @@ public sealed class RunClosureSinkTests
             metrics: null);
         var request = new RunClosureRequest { RunId = runId, TenantId = "default", Status = RunStatus.Canceled };
 
-        await Task.WhenAll(
+        var closed = await Task.WhenAll(
             Task.Run(() => closure.CloseAsync(request, CancellationToken.None).AsTask(), TestContext.Current.CancellationToken),
             Task.Run(() => closure.CloseAsync(request, CancellationToken.None).AsTask(), TestContext.Current.CancellationToken));
 
+        closed.Count(static wrote => wrote).ShouldBe(1, "exactly one of the two closers closed the row");
         (await world.Runs.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Canceled);
         (await world.EventsAsync(runId)).ShouldHaveSingleItem().Type.ShouldBe(RunEventType.RunFailed);
         await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 0);

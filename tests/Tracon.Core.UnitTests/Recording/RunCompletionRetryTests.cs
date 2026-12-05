@@ -73,6 +73,41 @@ public sealed class RunCompletionRetryTests
     }
 
     [Fact]
+    public async Task A_second_try_that_finds_the_row_closed_already_is_not_a_failure()
+    {
+        // The first try failed, and before the second one another party closed the row (or the first try was committed and
+        // only reported as failed). The store leaves the row as it is and says so: the row says the run ended, so nothing was
+        // lost, the writer stays usable and does not ask a third time.
+        using var factory = new TestMeterFactory();
+        using var collector = new MetricCollector(factory.Meter);
+        using var metrics = new TraconMetrics(factory, TenantTaggedMetricsOptions.Create());
+
+        var inner = new InMemoryRunStore();
+        var store = new FaultyRunStore(inner) { FailNextCompletes = 1 };
+        var clock = new ManualClock();
+        var writer = NewWriter(store, metrics, clock);
+
+        await writer.StartAsync(Start(writer), "hello");
+
+        store.BeforeComplete = () => inner.CompleteRunAsync(new RunCompletion
+        {
+            RunId = writer.RunId,
+            Status = RunStatus.Failed,
+            CompletedAt = DateTimeOffset.UtcNow,
+        }).AsTask().GetAwaiter().GetResult().ShouldBeTrue("the other party closes the row");
+
+        var pauses = await CloseAsync(writer, clock);
+
+        store.CompleteAttempts.ShouldBe(2);
+        pauses.ShouldBe(1);
+        writer.ClosingRefused.ShouldBeTrue();
+        writer.IsDisabled.ShouldBeFalse();
+        writer.ClosingFailure.ShouldBeNull();
+        collector.Values(Counter).ShouldBeEmpty();
+        (await inner.GetRunAsync(writer.RunId))!.Status.ShouldBe(RunStatus.Failed, "the first close is the one on record");
+    }
+
+    [Fact]
     public async Task A_closing_write_that_keeps_failing_is_tried_twice_and_counted_once()
     {
         using var factory = new TestMeterFactory();
@@ -206,6 +241,37 @@ public sealed class RunCompletionRetryTests
 
         store.CompleteAttempts.ShouldBe(1);
         (await inner.GetRunAsync(writer.RunId, TestContext.Current.CancellationToken))!.Status.ShouldBe(RunStatus.Canceled);
+    }
+
+    [Fact]
+    public async Task A_start_that_got_no_answer_on_a_row_closed_elsewhere_closes_nothing_and_tells_no_sink()
+    {
+        // Another party cancelled the run before its start; the store left the row cancelled, and a stop arrived before the
+        // writer read the answer. The writer cannot tell, so it closes the row first: the store says it was closed already,
+        // and the run gets no second closing event and no second end at the sinks.
+        var inner = new InMemoryRunStore();
+        var store = new FaultyRunStore(inner);
+        var clock = new ManualClock();
+        var sink = new RecordingSink();
+        var writer = NewWriter(store, metrics: null, clock, sink);
+
+        await inner.StartRunAsync(Start(writer) with { Status = RunStatus.Queued });
+        (await inner.CompleteRunAsync(new RunCompletion { RunId = writer.RunId, Status = RunStatus.Canceled, CompletedAt = DateTimeOffset.UtcNow }))
+            .ShouldBeTrue();
+
+        using var stopped = new CancellationTokenSource();
+        store.AfterStart = () => stopped.Cancel();
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => writer.StartAsync(Start(writer), "hello", stopped.Token).AsTask());
+
+        await CloseAsync(writer, clock, RunStatus.Canceled);
+
+        store.CompleteAttempts.ShouldBe(1);
+        writer.ClosingRefused.ShouldBeTrue();
+        sink.Types.ShouldBeEmpty("the party that closed the row told the sinks");
+        (await inner.GetRunAsync(writer.RunId, TestContext.Current.CancellationToken))!.EventCount.ShouldBe(0);
+        (await inner.GetLastEventSequenceAsync(writer.RunId, TestContext.Current.CancellationToken)).ShouldBeNull("no closing event was stored");
     }
 
     [Fact]

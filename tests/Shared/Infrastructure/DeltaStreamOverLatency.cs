@@ -310,10 +310,10 @@ internal static class DeltaStreamOverLatency
             await inner.AppendEventsAsync(events, cancellationToken).ConfigureAwait(false);
         }
 
-        public async ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+        public async ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
         {
             await Trip().ConfigureAwait(false);
-            await inner.CompleteRunAsync(completion, cancellationToken).ConfigureAwait(false);
+            return await inner.CompleteRunAsync(completion, cancellationToken).ConfigureAwait(false);
         }
 
         public ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken cancellationToken = default) => inner.GetLastEventSequenceAsync(runId, cancellationToken);

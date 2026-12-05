@@ -534,14 +534,24 @@ reads it later does not need to have seen the stop happen:
 | The run stopped because | `status` | `error.type` | `cancelRequestedAt` | Closing event text |
 |---|---|---|---|---|
 | Somebody cancelled it (the endpoint, `IRunCancellationService`) | `Canceled` | none | set | `The run was canceled.` |
-| Its host stopped, or its job's lease went to another worker (a queued workflow run) | `Canceled` | `interrupted` | none | names the stop |
+| Its host stopped, or its job's lease went to another worker (a queued agent or workflow run) | `Canceled` | `interrupted` | none | names the stop |
 | It ran out of time (its run timeout, its job's `maxDuration`) | `Canceled` | the limit's type, such as `job_max_duration_exceeded` | none | names the limit |
 | Its process died and recovery or reconciliation closed it | `Failed` | `interrupted` or `orphaned` | set only when somebody had asked | the recovery's sentence |
 
 An interrupted queued workflow run is not over: with `Tracon:Workflows:ResumeInterruptedRuns` on, its job
 continues it from the latest checkpoint as a new run (see
-[continuing an interrupted run](#continuing-an-interrupted-run)). The `interrupted` type is classified
-`Infrastructure`. A run whose job was cancelled carries no error: somebody asked.
+[continuing an interrupted run](#continuing-an-interrupted-run)). An interrupted queued agent run whose job has
+an attempt left (`TraconAsyncRunOptions.MaxAttempts` above 1) is run again by its next attempt under the **same**
+id: the row opens again, and a sink hears a second start and a second end for that id. Cancelling such a run
+before its next attempt starts cancels its job and stamps `cancelRequestedAt`, and from then on the row stays
+closed. The `interrupted` type is classified `Infrastructure`. A run whose job was cancelled carries no error:
+somebody asked.
+
+A closed row keeps its first close. A cancel that reaches a queued run after a worker took its job and before
+the worker opened the row wins: the worker's start leaves the row `Canceled` and the run never calls the model.
+A closer that arrives second (a cancel, an expiry, reconciliation) writes nothing and tells no sink, so a sink
+hears one end per attempt. A run that reconciliation closed as `orphaned` while its process was only silent stays
+`Failed` when that process ends it later; the process's own closing event is still in the run's events.
 
 ```csharp
 public sealed class StopWorkWhenTheRecordIsDeleted(IRunCancellationService cancellation)

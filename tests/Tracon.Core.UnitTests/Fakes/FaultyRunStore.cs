@@ -86,13 +86,13 @@ internal sealed class FaultyRunStore(InMemoryRunStore inner) : IRunStore
     /// </summary>
     public Action? BeforeComplete { get; set; }
 
-    public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+    public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
     {
         CompleteAttempts++;
 
         if (HangCompletes)
         {
-            return new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)); // delay: simulated
+            return HangAsync(cancellationToken);
         }
 
         if (RefuseCompletes)
@@ -116,6 +116,13 @@ internal sealed class FaultyRunStore(InMemoryRunStore inner) : IRunStore
         cancellationToken.ThrowIfCancellationRequested();
 
         return inner.CompleteRunAsync(completion, cancellationToken);
+
+        static async ValueTask<bool> HangAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false); // delay: simulated
+
+            return true;
+        }
     }
 
     public ValueTask<IReadOnlyList<RunRecord>> QueryRunsAsync(RunQuery query, CancellationToken cancellationToken = default)

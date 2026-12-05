@@ -160,7 +160,7 @@ internal sealed class GroupSpyRunStore(InMemoryRunStore inner) : IRunStore
         return inner.GetLastEventSequenceAsync(runId, cancellationToken);
     }
 
-    public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default) => inner.CompleteRunAsync(completion, cancellationToken);
+    public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default) => inner.CompleteRunAsync(completion, cancellationToken);
 
     public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken cancellationToken = default) => inner.GetRunAsync(runId, cancellationToken);
 

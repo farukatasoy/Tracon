@@ -516,7 +516,7 @@ public sealed class StructuredResponseValidatingAgentTests
         public ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken cancellationToken = default)
             => ValueTask.FromResult<long?>(null);
 
-        public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+        public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
             => _inner.CompleteRunAsync(completion, cancellationToken);
 
         public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken cancellationToken = default)

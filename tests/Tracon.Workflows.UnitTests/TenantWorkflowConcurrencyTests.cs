@@ -649,7 +649,7 @@ public sealed class TenantWorkflowConcurrencyTests
         public ValueTask AppendEventAsync(RunEvent runEvent, CancellationToken cancellationToken = default)
             => inner.AppendEventAsync(runEvent, cancellationToken);
 
-        public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+        public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
             => inner.CompleteRunAsync(completion, cancellationToken);
 
         public ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken cancellationToken = default)

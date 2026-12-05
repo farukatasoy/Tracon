@@ -98,6 +98,14 @@ public sealed partial class RunRecordingAgent
             ExtractQuery(input),
             cancellationToken).ConfigureAwait(false);
 
+        // 🚨 The row was cancelled before this start (a cancel on an instance that does not hold the run): the store left it
+        // cancelled, and the run must not call the model or a tool. The caller ends the scope without a close: the end on
+        // record is the canceller's.
+        if (start.Writer.StartRefused)
+        {
+            throw new RunStartRefusedException(start.Scope.RunId);
+        }
+
         // The row now exists, so the caller can close the run as Failed. Nothing
         // else is written: the input never passed a guard. The ORIGINAL exception
         // is rethrown with its stack intact - the caller and the guard's own

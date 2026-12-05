@@ -96,8 +96,10 @@ internal sealed partial class InMemoryRunStore
                 }
 
                 // The delegate runs again when another writer got in first, so it sets the flag on every pass. A row that
-                // left the queue is returned as it is: the one step that reads the status is the one that writes.
-                applied = !onlyIfQueued || previous.Status == RunStatus.Queued;
+                // left the queue is returned as it is: the one step that reads the status is the one that writes. A cancelled
+                // row is returned as it is to an ordinary start too: a cancel that lands just before the start is not written
+                // over (unless the row's job continues it).
+                applied = onlyIfQueued ? previous.Status == RunStatus.Queued : !ClosedRunRow.RefusesStart(previous);
 
                 if (!applied)
                 {
@@ -145,7 +147,7 @@ internal sealed partial class InMemoryRunStore
     }
 
     /// <inheritdoc />
-    public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+    public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(completion);
         cancellationToken.ThrowIfCancellationRequested();
@@ -159,8 +161,9 @@ internal sealed partial class InMemoryRunStore
         EnsureExpectedTenant(completion.RunId, completion.TenantId, "The run was not completed.");
 
         // One step: a cost update, a cancellation request or a heartbeat that lands between the read and the
-        // write must not be undone by a copy of the record that predates it.
-        _runs.TryReplace(completion.RunId, existing => existing with
+        // write must not be undone by a copy of the record that predates it. A row that is closed is left as it is in the same
+        // step, so of two closers exactly one writes.
+        var closed = _runs.TryReplace(completion.RunId, existing => ClosedRunRow.IsClosedForGood(existing) ? null : existing with
         {
             Status = completion.Status,
             CompletedAt = completion.CompletedAt,
@@ -177,7 +180,7 @@ internal sealed partial class InMemoryRunStore
             ModelProvider = completion.ModelProvider ?? existing.ModelProvider,
         });
 
-        return default;
+        return new ValueTask<bool>(closed);
     }
 
     /// <inheritdoc />
@@ -258,7 +261,9 @@ internal sealed partial class InMemoryRunStore
         // not be overwritten by a stale copy of the record.
         while (_runs.TryGetValue(runId, out var existing))
         {
-            if (existing.Status is not (RunStatus.Running or RunStatus.Queued or RunStatus.AwaitingInput or RunStatus.AwaitingApproval)
+            // A cancelled row its job continues takes the request too: the request is what closes it for good.
+            if ((existing.Status is not (RunStatus.Running or RunStatus.Queued or RunStatus.AwaitingInput or RunStatus.AwaitingApproval)
+                    && !ClosedRunRow.IsLeftToItsJob(existing))
                 || !string.Equals(existing.TenantId, tenantId, StringComparison.Ordinal))
             {
                 return new ValueTask<bool>(false);

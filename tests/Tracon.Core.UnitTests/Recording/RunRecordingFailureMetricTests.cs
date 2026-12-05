@@ -548,13 +548,13 @@ public sealed class RunRecordingFailureMetricTests
                 : ValueTask.FromResult(true);
         }
 
-        public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+        public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _storeCalls);
 
             return failAt is FailAt.CompleteRun
                 ? throw new InvalidOperationException("store unavailable")
-                : ValueTask.CompletedTask;
+                : ValueTask.FromResult(true);
         }
 
         public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken cancellationToken = default)
@@ -637,8 +637,8 @@ public sealed class RunRecordingFailureMetricTests
         public ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken cancellationToken = default)
             => ValueTask.FromResult<long?>(null);
 
-        public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(true);
 
         public async ValueTask RecordToolInvocationAsync(ToolInvocationRecord invocation, CancellationToken cancellationToken = default)
         {

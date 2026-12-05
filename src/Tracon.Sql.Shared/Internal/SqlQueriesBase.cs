@@ -43,6 +43,36 @@ internal abstract partial class SqlQueriesBase
         BuildSharedQueries();
     }
 
+    /// <summary>
+    /// The condition under which a run's row is a <c>Canceled</c> row its job continues: the worker that ran it stopped or
+    /// lost the lease (<c>error_type</c> is <c>interrupted</c>) and nobody asked for the stop (no <c>cancel_requested_at</c>).
+    /// Binds <c>@status_canceled</c> and <c>@error_type_interrupted</c>.
+    /// </summary>
+    /// <param name="table">The table name the columns are qualified with, with its separator (<c>"runs."</c>); empty for none.</param>
+    /// <returns>The condition, in parentheses.</returns>
+    /// <remarks>The in-memory store applies the same rule (<c>ClosedRunRow</c>); the two are changed together.</remarks>
+    protected static string RunLeftToItsJob(string table = "")
+        => $"({table}status = @status_canceled AND {table}error_type = @error_type_interrupted AND {table}cancel_requested_at IS NULL)";
+
+    /// <summary>
+    /// The condition under which a run's row is closed for good, so a close leaves it as it is: <c>Completed</c>,
+    /// <c>Failed</c>, or <c>Canceled</c> unless its job continues it (<see cref="RunLeftToItsJob"/>). Binds
+    /// <c>@status_completed</c>, <c>@status_failed</c>, <c>@status_canceled</c> and <c>@error_type_interrupted</c>.
+    /// </summary>
+    /// <param name="table">As for <see cref="RunLeftToItsJob"/>.</param>
+    /// <returns>The condition, in parentheses.</returns>
+    protected static string RunClosedForGood(string table = "")
+        => $"({table}status IN (@status_completed, @status_failed, @status_canceled) AND NOT {RunLeftToItsJob(table)})";
+
+    /// <summary>
+    /// The condition under which an ordinary start may write a run's row: any row but a <c>Canceled</c> one, unless its job
+    /// continues it (<see cref="RunLeftToItsJob"/>). Binds <c>@status_canceled</c> and <c>@error_type_interrupted</c>.
+    /// </summary>
+    /// <param name="table">As for <see cref="RunLeftToItsJob"/>.</param>
+    /// <returns>The condition, in parentheses.</returns>
+    protected static string RunOpensToAStart(string table = "")
+        => $"({table}status <> @status_canceled OR {RunLeftToItsJob(table)})";
+
     /// <summary>Qualifies a bare table name for this provider.</summary>
     /// <param name="name">The table name without schema or prefix.</param>
     /// <returns>The qualified name, ready to embed into runnable SQL.</returns>

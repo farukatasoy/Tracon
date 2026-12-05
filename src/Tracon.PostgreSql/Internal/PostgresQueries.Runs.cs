@@ -27,6 +27,8 @@ internal sealed partial class PostgresQueries
             ORDER BY e.seq;
             """;
 
+        // A row that is closed for good is left as it is and the statement affects no row; the store reads the status then to
+        // tell a closed row from a missing one.
         UpdateRunCompletion = $"""
             UPDATE {Schema}.runs
             SET status         = @status,
@@ -62,7 +64,8 @@ internal sealed partial class PostgresQueries
                 non_token_unsummed  = @non_token_unsummed,
                 model_id       = COALESCE(@model_id, model_id),
                 model_provider = COALESCE(@model_provider, model_provider)
-            WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id);
+            WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id)
+              AND NOT {RunClosedForGood()};
             """;
 
         // Used only by the maintenance endpoint (POST /api/stats/recalculate-costs);

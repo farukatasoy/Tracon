@@ -59,11 +59,19 @@ internal abstract partial class SqlQueriesBase
         // The expected tenant is part of the WHERE, so a row of another tenant
         // is simply not found (zero rows). COALESCE keeps the FIRST request time on
         // a repeated call, and the call still counts as a hit (idempotent).
+        // A cancelled row its job continues takes the request too: the request is what closes it for good.
         RequestRunCancellation = $"""
             UPDATE {Table("runs")}
                SET cancel_requested_at = COALESCE(cancel_requested_at, @at)
              WHERE id = @id AND tenant_id = @tenant_id
-               AND status IN (@status_running, @status_queued, @status_awaiting_input, @status_awaiting_approval);
+               AND (status IN (@status_running, @status_queued, @status_awaiting_input, @status_awaiting_approval)
+                    OR {RunLeftToItsJob()});
+            """;
+
+        SelectRunStatus = $"""
+            SELECT status
+            FROM {Table("runs")}
+            WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id);
             """;
 
         InsertAgentDefinitionVersion = $"""

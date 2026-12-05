@@ -97,8 +97,17 @@ internal abstract partial class SqlQueriesBase
     /// </summary>
     public string PromoteQueuedRun { get; protected set; } = string.Empty;
 
-    /// <summary>Gets the query that finishes a run.</summary>
+    /// <summary>
+    /// Gets the query that finishes a run. A row that is closed for good (<see cref="RunClosedForGood"/>) is left as it is,
+    /// and the statement affects no row then.
+    /// </summary>
     public string UpdateRunCompletion { get; protected set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the query that reads the status of a run by its id and the expected tenant (<c>NULL</c>: any tenant): the answer
+    /// to a close that affected no row, which tells a row that was closed already from a row that is not there.
+    /// </summary>
+    public string SelectRunStatus { get; protected set; } = string.Empty;
 
     /// <summary>Gets the query that updates the cost of a run (the maintenance path only).</summary>
     public string UpdateRunCost { get; protected set; } = string.Empty;
@@ -111,8 +120,9 @@ internal abstract partial class SqlQueriesBase
     public string TouchRunHeartbeat { get; protected set; } = string.Empty;
 
     /// <summary>
-    /// Gets the query that records a cancellation request on a <c>Running</c> or
-    /// <c>Queued</c> row of the expected tenant. It keeps the first request time.
+    /// Gets the query that records a cancellation request on a <c>Running</c>, <c>Queued</c>, <c>AwaitingInput</c> or
+    /// <c>AwaitingApproval</c> row of the expected tenant, or on a <c>Canceled</c> row its job continues
+    /// (<see cref="RunLeftToItsJob"/>). It keeps the first request time.
     /// </summary>
     public string RequestRunCancellation { get; protected set; } = string.Empty;
 

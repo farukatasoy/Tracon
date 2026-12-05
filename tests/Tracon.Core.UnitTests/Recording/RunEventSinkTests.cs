@@ -351,7 +351,7 @@ public sealed class RunEventSinkTests
         public ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken cancellationToken = default)
             => ValueTask.FromResult<long?>(null);
 
-        public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+        public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("store unavailable");
 
         public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken cancellationToken = default)
@@ -474,7 +474,7 @@ public sealed class RunEventSinkTests
         public ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken cancellationToken = default)
             => ValueTask.FromResult<long?>(null);
 
-        public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+        public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("store unavailable");
 
         public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken cancellationToken = default)

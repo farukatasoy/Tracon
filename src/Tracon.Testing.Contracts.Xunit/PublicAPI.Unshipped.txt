@@ -1457,3 +1457,13 @@ Tracon.Testing.Contracts.Storage.RunStoreContract.Label_values_that_differ_only_
 Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_breaks_a_tie_with_the_identifier_in_its_text_order_in_every_store() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_keeps_values_that_differ_only_in_a_trailing_space_in_two_groups() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.ListLatestByLabelAsync_reads_the_value_of_the_exact_key_when_a_run_carries_two_keys_that_differ_in_a_trailing_space() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.A_cancel_request_closes_a_row_its_job_continues_for_good() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.A_cancel_request_does_not_reach_a_canceled_row_nobody_continues() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.CompleteRunAsync_leaves_a_closed_row_as_it_is_and_says_false(Tracon.RunStatus closedAs) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.CompleteRunAsync_throws_for_a_closed_row_of_another_tenant() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.CompleteRunAsync_two_closers_at_once_one_wins() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.CompleteRunAsync_writes_over_a_canceled_row_its_job_continues() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_leaves_a_canceled_row_as_it_is_and_returns_it() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_on_another_tenants_canceled_row_throws_and_leaves_it_as_it_is() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_opens_a_canceled_row_its_job_continues() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_opens_a_completed_or_failed_row_again(Tracon.RunStatus closedAs) -> System.Threading.Tasks.Task!

@@ -225,21 +225,29 @@ internal sealed class RunContinuationJobHandler(
             sessions, approvalStore, options, approvalOptionsMonitor, webhookPublisher, _clock, logger,
             context, continuationRunId, agent, session);
 
-        await agent.RunAsync(
-            input.Messages,
-            session,
-            new TraconRunOptions
-            {
-                RunId = continuationRunId,
-                SessionId = sessionId,
-                AgentVersion = agentVersion,
-                ExperimentId = experimentId,
-                Variant = variant,
-                ContinuedFromRunId = sourceRunId,
-                ParameterValues = parameterValues,
-                BeforePendingApprovalIsPublished = turn.BeforePendingApprovalIsPublishedAsync,
-            },
-            cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await agent.RunAsync(
+                input.Messages,
+                session,
+                new TraconRunOptions
+                {
+                    RunId = continuationRunId,
+                    SessionId = sessionId,
+                    AgentVersion = agentVersion,
+                    ExperimentId = experimentId,
+                    Variant = variant,
+                    ContinuedFromRunId = sourceRunId,
+                    ParameterValues = parameterValues,
+                    BeforePendingApprovalIsPublished = turn.BeforePendingApprovalIsPublishedAsync,
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (RunStartRefusedException)
+        {
+            // The run was cancelled after this job was taken and before the run began; the run is over and so is the job.
+            return;
+        }
 
         await turn.SaveSessionAsync(cancellationToken).ConfigureAwait(false);
     }

@@ -143,7 +143,8 @@ public sealed class WorkflowInterruptionQuotaTests
     public async Task An_agent_run_that_ends_after_the_reconciliation_closed_its_row_adds_its_tokens_and_not_the_run_again()
     {
         // A process that was only silent: the reconciliation closes its row and counts the run, and the process then ends its
-        // run. The run is in the counter once, and what only the process knows (its tokens) is added.
+        // run. The run is in the counter once, and what only the process knows (its tokens) is added. The row keeps the close
+        // the reconciliation wrote: a closed row is not written over, so the process's own end is in its events only.
         var quota = new EntryRecordingQuotaStore();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -211,8 +212,13 @@ public sealed class WorkflowInterruptionQuotaTests
         }
 
         await WaitUntil.TrueAsync(
-            async () => (await runs.GetRunAsync(claimed.Id))?.Status == RunStatus.Completed,
+            () => Task.FromResult(EntriesOf(quota, claimed.Id).Any(static entry => entry.Tokens > 0)),
             "the run that was only silent to end its own run");
+
+        var row = (await runs.GetRunAsync(claimed.Id)).ShouldNotBeNull();
+
+        row.Status.ShouldBe(RunStatus.Failed, "the first close is the one on record");
+        row.Error.ShouldNotBeNull().Type.ShouldBe(TraconErrorTypes.Orphaned);
 
         var entries = EntriesOf(quota, claimed.Id);
 

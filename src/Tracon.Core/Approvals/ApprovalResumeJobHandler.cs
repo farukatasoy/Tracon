@@ -209,22 +209,30 @@ internal sealed class ApprovalResumeJobHandler(
             throw;
         }
 
-        await agent.RunAsync(
-            [approvalMessage],
-            session,
-            new TraconRunOptions
-            {
-                RunId = newRunId,
-                SessionId = approval.SessionId,
-                AgentVersion = pinnedVersion,
+        try
+        {
+            await agent.RunAsync(
+                [approvalMessage],
+                session,
+                new TraconRunOptions
+                {
+                    RunId = newRunId,
+                    SessionId = approval.SessionId,
+                    AgentVersion = pinnedVersion,
 
-                // An arm names a version; a run on the current version is in none.
-                ExperimentId = pinnedVersion is null ? null : source.ExperimentId,
-                Variant = pinnedVersion is null ? null : source.Variant,
-                ParameterValues = parameterValues,
-                BeforePendingApprovalIsPublished = turn.BeforePendingApprovalIsPublishedAsync,
-            },
-            cancellationToken).ConfigureAwait(false);
+                    // An arm names a version; a run on the current version is in none.
+                    ExperimentId = pinnedVersion is null ? null : source.ExperimentId,
+                    Variant = pinnedVersion is null ? null : source.Variant,
+                    ParameterValues = parameterValues,
+                    BeforePendingApprovalIsPublished = turn.BeforePendingApprovalIsPublishedAsync,
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (RunStartRefusedException)
+        {
+            // The run was cancelled after this job was taken and before the run began; the run is over and so is the job.
+            return;
+        }
 
         await turn.SaveSessionAsync(cancellationToken).ConfigureAwait(false);
     }

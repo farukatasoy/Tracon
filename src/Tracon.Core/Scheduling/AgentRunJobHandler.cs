@@ -183,22 +183,32 @@ internal sealed class AgentRunJobHandler(
             sessions, approvalStore, options, approvalOptionsMonitor, webhookPublisher, _clock, logger,
             context, runId, agent, session);
 
-        var response = await agent.RunAsync(
-            messages,
-            session,
-            new TraconRunOptions
-            {
-                RunId = runId,
-                AgentVersion = arm.Version,
-                ExperimentId = arm.ExperimentId,
-                Variant = arm.Variant,
-                ParameterValues = recordedValues,
+        Microsoft.Agents.AI.AgentResponse response;
 
-                // The agent above was resolved with this culture; the sub-agents it calls resolve with it too.
-                Culture = culture,
-                BeforePendingApprovalIsPublished = turn.BeforePendingApprovalIsPublishedAsync,
-            },
-            cancellationToken).ConfigureAwait(false);
+        try
+        {
+            response = await agent.RunAsync(
+                messages,
+                session,
+                new TraconRunOptions
+                {
+                    RunId = runId,
+                    AgentVersion = arm.Version,
+                    ExperimentId = arm.ExperimentId,
+                    Variant = arm.Variant,
+                    ParameterValues = recordedValues,
+
+                    // The agent above was resolved with this culture; the sub-agents it calls resolve with it too.
+                    Culture = culture,
+                    BeforePendingApprovalIsPublished = turn.BeforePendingApprovalIsPublishedAsync,
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (RunStartRefusedException)
+        {
+            // The run was cancelled after this job was taken and before the run began; the run is over and so is the job.
+            return;
+        }
 
         await turn.SaveSessionAsync(cancellationToken).ConfigureAwait(false);
 

@@ -142,6 +142,19 @@ public sealed partial class RunEventWriter
     // (a run closed from outside the runner) can read it: the writer swallows the failure like every other store error.
     private Exception? _closingFailure;
 
+    // Set when the run's row turned out to be closed by another party before this run began: the start found it cancelled,
+    // or the move out of the queue found it closed. The run does not begin, and its end is that party's: the closing write,
+    // the closing event and the sinks are all left out (see CompleteAsync).
+    private volatile bool _closedElsewhere;
+
+    // Set when the closing write found the row closed already: the store left it as it was.
+    private volatile bool _closingRefused;
+
+    // Whether the store answered the call that opened this run's row, or the row was adopted open. A row that was sent and
+    // got no answer (a stop that arrived during the call, a store that failed) may be a row the store refused to open
+    // because another party had closed it: such a run is closed row first, and announced only when its close wrote the row.
+    private volatile bool _startAnswered;
+
     // Backs IsDisabled. An int rather than a bool so that the transition can be
     // claimed exactly once: two writes racing into the same failure must log
     // twice (they are two different diagnostics) but count once, because the
@@ -255,9 +268,10 @@ public sealed partial class RunEventWriter
     /// </item>
     /// </list>
     /// <para>
-    /// Two closers of the same run at once each write the row (a store does not protect a closed row) and each numbers its
-    /// closing event the same: one is stored, and the other finds the number taken and stays silent, so the sinks hear one
-    /// end. The row holds whatever the last of them wrote.
+    /// Two closers of the same run, at once or one after the other, are told apart by the store: it closes the row for one of
+    /// them and leaves a closed row as it is for the other (<see cref="IRunStore.CompleteRunAsync"/> returns
+    /// <see langword="false"/>), which then appends nothing and tells no sink, so the sinks hear one end and the row holds
+    /// what the first of them wrote.
     /// </para>
     /// <para>
     /// The writer's own second try after a pause is dropped as well: each caller already answers a store that refuses (a
@@ -275,6 +289,22 @@ public sealed partial class RunEventWriter
     /// was closed or the write was not tried.
     /// </summary>
     internal Exception? ClosingFailure => Volatile.Read(ref _closingFailure);
+
+    /// <summary>
+    /// Gets whether the start found the run's row cancelled by another party, so the run must not begin
+    /// (<see cref="IRunStore.StartRunAsync"/> leaves such a row as it is).
+    /// </summary>
+    /// <remarks>
+    /// The writer wrote nothing: no start event, nothing to the sinks. <see cref="CompleteAsync"/> leaves the row, the stream
+    /// and the sinks alone too: the run's end is the one the party that cancelled it wrote and announced.
+    /// </remarks>
+    internal bool StartRefused { get; private set; }
+
+    /// <summary>
+    /// Gets whether the closing write of <see cref="CompleteAsync"/> found the row closed already, so the store left it as it
+    /// was (<see cref="IRunStore.CompleteRunAsync"/> returned <see langword="false"/>).
+    /// </summary>
+    internal bool ClosingRefused => _closingRefused;
 
     /// <summary>Opens the run record and writes the first event.</summary>
     /// <param name="info">The start information.</param>
@@ -309,7 +339,25 @@ public sealed partial class RunEventWriter
         {
             _rowSent = true;
 
-            await _store.StartRunAsync(info, cancellationToken).ConfigureAwait(false);
+            var row = await _store.StartRunAsync(info, cancellationToken).ConfigureAwait(false);
+
+            // 🚨 A cancelled row is not opened again: the store left it as it was and returned it. The run was cancelled
+            // after its job was taken and before this start (the cancel came from an instance that does not hold the run),
+            // and its end is the canceller's: nothing is written, no sink is told, and the run must not begin.
+            if (row is { Status: RunStatus.Canceled } && info.Status != RunStatus.Canceled)
+            {
+                StartRefused = true;
+                _closedElsewhere = true;
+
+                if (_logger.IsEnabled(LogLevel.Information))
+                {
+                    _logger.LogInformation("Run {RunId} was cancelled before it started; it does not start.", RunId);
+                }
+
+                return null;
+            }
+
+            _startAnswered = true;
 
             // 🚨 A retried run keeps its identity: StartRunAsync UPSERTS the row
             // rather than opening a second one. The event stream has no such
@@ -362,6 +410,7 @@ public sealed partial class RunEventWriter
     {
         TenantId = tenantId;
         _rowSent = true;
+        _startAnswered = true;
 
         var last = await _store.GetLastEventSequenceAsync(RunId, cancellationToken).ConfigureAwait(false);
 
@@ -438,6 +487,9 @@ public sealed partial class RunEventWriter
 
             if (row is { Status: RunStatus.Completed or RunStatus.Failed or RunStatus.Canceled })
             {
+                // The row's end is the party's that closed it: the close of this run writes and announces nothing.
+                _closedElsewhere = true;
+
                 _logger.LogWarning(
                     "Run {RunId} has its concurrency slot but its record was closed as {Status} while it waited; the run does not start.",
                     RunId,

@@ -73,6 +73,24 @@ namespace Tracon;
 /// <item><term><see cref="AppendEventAsync"/></term><description>Throws <see cref="TraconException"/></description></item>
 /// <item><term><see cref="CompleteRunAsync"/></term><description>Throws <see cref="TraconException"/></description></item>
 /// </list>
+/// <para>
+/// <strong>Closed rows.</strong> A row that reads <see cref="RunStatus.Completed"/>, <see cref="RunStatus.Failed"/> or
+/// <see cref="RunStatus.Canceled"/> is closed, and a close that comes second does not write over it:
+/// <see cref="CompleteRunAsync"/> leaves it as it is and returns <see langword="false"/>. Several parties may close the same
+/// run (the runner, a cancel, an expiry, the orphan sweep) and each reads the row before it closes it; the check and the write
+/// are one step in the store, so exactly one of them closes it and the others are told. A
+/// <see cref="RunStatus.Canceled"/> row is not opened again either: <see cref="StartRunAsync"/> leaves it as it is and
+/// returns it, so a cancelled run stays cancelled whoever starts it afterwards. A row closed <see cref="RunStatus.Completed"/>
+/// or <see cref="RunStatus.Failed"/> is opened again by a start, because a job that has attempts left runs the same run again
+/// under its id.
+/// </para>
+/// <para>
+/// One kind of <see cref="RunStatus.Canceled"/> row is not closed for good: a row whose <see cref="RunRecord.Error"/> has the
+/// type <see cref="TraconErrorTypes.Interrupted"/> and whose <see cref="RunRecord.CancelRequestedAt"/> is
+/// <see langword="null"/>. Its run was stopped by the worker that ran it (the host stopped, or the worker lost the job's
+/// lease), nobody asked for the stop, and the job continues the run: a start opens the row again and a close writes over it.
+/// A cancellation request (<see cref="RequestCancellationAsync"/>) on such a row makes it closed for good.
+/// </para>
 /// </remarks>
 public interface IRunStore
 {
@@ -131,6 +149,16 @@ public interface IRunStore
     /// store keeps them. A caller that reads the return value instead of
     /// re-querying the record must see what a <see cref="GetRunAsync"/> call
     /// would report.
+    /// </para>
+    /// <para>
+    /// <strong>A Canceled row is not reopened.</strong> When the tenant's row reads <see cref="RunStatus.Canceled"/>, the
+    /// call writes nothing and returns the row as it is, so its <see cref="RunRecord.Status"/> reads
+    /// <see cref="RunStatus.Canceled"/>: a caller that asked for another status learns that its start did not happen. The
+    /// check and the write are one step, so a cancel that lands just before the start is never written over. The exception
+    /// is a row whose <see cref="RunRecord.Error"/> has the type <see cref="TraconErrorTypes.Interrupted"/> and that carries
+    /// no <see cref="RunRecord.CancelRequestedAt"/>: its job's worker stopped or lost the lease, and the job continues the run
+    /// under the same id, so the row is opened again. A row that reads <see cref="RunStatus.Completed"/> or
+    /// <see cref="RunStatus.Failed"/> is opened again as before.
     /// </para>
     /// </remarks>
     ValueTask<RunRecord> StartRunAsync(RunStartInfo info, CancellationToken cancellationToken = default);
@@ -294,11 +322,28 @@ public interface IRunStore
     /// </remarks>
     ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken cancellationToken = default);
 
-    /// <summary>Closes the run and updates its summary.</summary>
+    /// <summary>Closes the run and updates its summary, unless the run is closed already.</summary>
     /// <param name="completion">The completion information.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A task that completes when the record is updated.</returns>
-    ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default);
+    /// <returns>
+    /// <see langword="true"/> when this call closed the row. <see langword="false"/> when the row was already closed
+    /// (<see cref="RunStatus.Completed"/>, <see cref="RunStatus.Failed"/> or <see cref="RunStatus.Canceled"/>) and was left
+    /// as it is.
+    /// </returns>
+    /// <exception cref="TraconException">There is no run with the id, or the run belongs to another tenant than the expected one.</exception>
+    /// <remarks>
+    /// <para>
+    /// The check and the write are one step: of two parties that close the same run at the same time, exactly one is told
+    /// <see langword="true"/>, and the row holds what that one wrote. A caller that announces the end of the run (writes its
+    /// closing event, tells the sinks) does so only on <see langword="true"/>, so the end is announced once.
+    /// </para>
+    /// <para>
+    /// A <see cref="RunStatus.Canceled"/> row whose job continues it (see <strong>Closed rows</strong> on the interface) is
+    /// not closed for good, and a close writes over it. The non-terminal statuses <see cref="RunStatus.AwaitingInput"/> and
+    /// <see cref="RunStatus.AwaitingApproval"/> are written and written over like a running row.
+    /// </para>
+    /// </remarks>
+    ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default);
 
     /// <summary>Gets a run record.</summary>
     /// <param name="runId">The run id.</param>
@@ -588,7 +633,8 @@ public interface IRunStore
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// <see langword="true"/> when the run is <c>Running</c>, <c>Queued</c>, <c>AwaitingInput</c> or
-    /// <c>AwaitingApproval</c> and belongs to <paramref name="tenantId"/>, so a request is now on the row.
+    /// <c>AwaitingApproval</c>, or is a <c>Canceled</c> row its job continues (see <strong>Closed rows</strong> on the
+    /// interface), and belongs to <paramref name="tenantId"/>, so a request is now on the row.
     /// <see langword="false"/> when the run does not exist, belongs to another tenant, or
     /// has already ended.
     /// </returns>
@@ -609,6 +655,11 @@ public interface IRunStore
     /// owner that beats, and the heartbeat does not return it: the cancellation closes it
     /// itself, and the request on its row is what tells a reader of the closed run that
     /// somebody asked. Closing the row (<see cref="CompleteRunAsync"/>) keeps the request.
+    /// </para>
+    /// <para>
+    /// A <c>Canceled</c> row its job continues takes the request too, and the request closes it for good: the job's next
+    /// attempt does not open it again (<see cref="StartRunAsync"/>), so a cancel that lands while the job waits for that
+    /// attempt is not lost.
     /// </para>
     /// <para>
     /// <strong>Tenant behavior — EXPECTED tenant.</strong> The ambient tenant

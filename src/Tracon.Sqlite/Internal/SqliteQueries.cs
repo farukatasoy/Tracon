@@ -133,10 +133,11 @@ internal sealed partial class SqliteQueries : SqlQueriesBase
     /// </summary>
     private string InsertRunText(bool onlyIfQueued)
     {
-        // A row never changes hands: an id another tenant's run holds is left as it is, and the statement returns no row.
+        // A row never changes hands: an id another tenant's run holds is left as it is, and the statement returns no row. A
+        // cancelled row is left as it is too, unless its job continues it: a cancel that lands before the start stays.
         var guard = onlyIfQueued
             ? "\nWHERE tenant_id = excluded.tenant_id AND status = @status_queued"
-            : "\nWHERE tenant_id = excluded.tenant_id";
+            : $"\nWHERE tenant_id = excluded.tenant_id AND {RunOpensToAStart()}";
 
         return $"""
             INSERT INTO {Schema}runs (id, tenant_id, agent_name, session_id, model_id, model_provider, status, started_at, is_streaming, event_count,

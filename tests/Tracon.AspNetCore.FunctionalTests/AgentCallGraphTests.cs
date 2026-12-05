@@ -268,7 +268,7 @@ public sealed class AgentCallGraphTests
         return (rootId, childId);
     }
 
-    private static ValueTask CompleteAsync(IRunStore runs, Guid runId, long tokens)
+    private static ValueTask<bool> CompleteAsync(IRunStore runs, Guid runId, long tokens)
         => runs.CompleteRunAsync(new RunCompletion
         {
             RunId = runId,

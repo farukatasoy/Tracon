@@ -123,14 +123,20 @@ internal sealed class RunClosure
     /// </summary>
     /// <param name="request">The run and how it ends.</param>
     /// <param name="cancellationToken">The cancellation token of the caller's writes.</param>
-    /// <returns>The completion task.</returns>
+    /// <returns>
+    /// <see langword="true"/> when this call closed the row, and the closing event was appended and handed to the sinks;
+    /// <see langword="false"/> when the row was closed already (another party closed the run between the caller's read and
+    /// this close), so nothing was written, appended or announced.
+    /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">The status is not one a run ends with.</exception>
     /// <exception cref="Exception">The store refused the closing write; nothing was appended and no sink was told.</exception>
     /// <remarks>
-    /// The caller decides whether a run should be closed at all: this does not read the row to find out, because each
-    /// caller closes a different state (a queued row, a waiting run, an orphan) and its own read is the one that matters.
+    /// The caller reads the row and decides whether a run should be closed at all, because each caller closes a different
+    /// state (a queued row, a waiting run, an orphan). Another party can close the run between that read and this close: the
+    /// store does not write over a closed row (<see cref="IRunStore.CompleteRunAsync"/>), and the answer says so, so a caller
+    /// that records what it did (an audit entry, a result) records it only on <see langword="true"/>.
     /// </remarks>
-    public async ValueTask CloseAsync(RunClosureRequest request, CancellationToken cancellationToken = default)
+    public async ValueTask<bool> CloseAsync(RunClosureRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -160,6 +166,8 @@ internal sealed class RunClosure
         {
             ExceptionDispatchInfo.Capture(failure).Throw();
         }
+
+        return !writer.ClosingRefused;
     }
 
     /// <summary>

@@ -55,6 +55,8 @@ internal sealed partial class SqlServerQueries
             ORDER BY e.seq;
             """;
 
+        // A row that is closed for good is left as it is and the statement affects no row; the store reads the status then to
+        // tell a closed row from a missing one.
         UpdateRunCompletion = $"""
             UPDATE {Schema}.runs
                SET status         = @status,
@@ -90,7 +92,8 @@ internal sealed partial class SqlServerQueries
                    non_token_unsummed  = @non_token_unsummed,
                    model_id       = COALESCE(@model_id, model_id),
                    model_provider = COALESCE(@model_provider, model_provider)
-             WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id);
+             WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id)
+               AND NOT {RunClosedForGood()};
             """;
 
         // Never touches model_provider: recalculation resolves the cost of an

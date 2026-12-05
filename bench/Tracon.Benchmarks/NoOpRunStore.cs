@@ -39,7 +39,7 @@ internal sealed class NoOpRunStore : IRunStore
     public ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken cancellationToken = default)
         => ValueTask.FromResult<long?>(null);
 
-    public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default) => default;
+    public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default) => new(true);
 
     public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken cancellationToken = default)
         => new((RunRecord?)null);

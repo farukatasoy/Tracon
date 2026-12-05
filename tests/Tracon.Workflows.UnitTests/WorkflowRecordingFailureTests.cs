@@ -64,8 +64,8 @@ public sealed class WorkflowRecordingFailureTests
         public ValueTask<long?> GetLastEventSequenceAsync(Guid runId, CancellationToken cancellationToken = default)
             => ValueTask.FromResult<long?>(null);
 
-        public ValueTask CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        public ValueTask<bool> CompleteRunAsync(RunCompletion completion, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(true);
 
         public ValueTask RecordToolInvocationAsync(ToolInvocationRecord invocation, CancellationToken cancellationToken = default)
             => ValueTask.CompletedTask;

@@ -40,12 +40,16 @@ public sealed partial class RunEventWriter
     /// <returns>
     /// The closing event as it was numbered, cut and stamped for the store and the sinks, so a caller that hands the end to
     /// its own reader (a stream) hands over the same event; <see langword="null"/> when a writer that closes from outside
-    /// found its row refused and wrote no event.
+    /// found its row refused or closed already and wrote no event. A run whose row another party closed before it began
+    /// (<see cref="StartRefused"/>, or a move out of the queue that found the row closed) gets an event built for its own
+    /// reader only: it is not stored and no sink is told, because the end is the other party's.
     /// </returns>
     /// <remarks>
     /// The runner's order is event, row, then sinks: a reader that reads the status before the events still finds the
     /// closing event once the row says the run ended, and a sink that reads the run back from the store finds the state it
-    /// was told about. The sinks are told whatever the store did.
+    /// was told about. The sinks are told whatever the store did, with one exception: a run whose start got no answer from the
+    /// store is closed row first, and a row the store found closed already (another party closed it and told the sinks) gets
+    /// no event and no sink call.
     /// </remarks>
     internal async ValueTask<RunEvent?> CompleteAsync(
         RunStatus status,
@@ -91,6 +95,13 @@ public sealed partial class RunEventWriter
         // that never existed, and the closing write would wait a pause before it asked a second time. A row that WAS
         // sent keeps both writes, whatever happened to the call: see _rowSent.
         var rowSent = _rowSent;
+
+        // The row was closed by another party before this run began, and that party wrote the closing event and told the
+        // sinks: a second end would reach every sink twice. The caller's own reader still gets an end.
+        if (_closedElsewhere)
+        {
+            return BuildEvent(closingEvent, allowReserved: false);
+        }
 
         if (ClosesFromOutside)
         {
@@ -155,10 +166,29 @@ public sealed partial class RunEventWriter
             }
 
             var runEvent = BuildEvent(closingEvent, allowReserved: false);
+            var announce = true;
 
             try
             {
-                if (rowSent)
+                if (rowSent && !_startAnswered)
+                {
+                    // 🚨 The start was sent and got no answer: a stop came during the call, or the store failed. The store
+                    // may have refused to open the row because another party had closed it (a cancel that came first), and
+                    // that party wrote the closing event and told the sinks. The row is written first, as a close from
+                    // outside writes it, and only a close that wrote the row stores its event and tells the sinks: a row
+                    // closed already gets no second end. A store that fails still lets the sinks hear the end.
+                    await WriteClosingAsync(completion(), cancellationToken).ConfigureAwait(false);
+
+                    if (_closingRefused)
+                    {
+                        announce = false;
+
+                        return runEvent;
+                    }
+
+                    await StoreAsync(runEvent, cancellationToken).ConfigureAwait(false);
+                }
+                else if (rowSent)
                 {
                     // A runner's writer never closes from outside, so no other closer can hold the number.
                     await StoreAsync(runEvent, cancellationToken).ConfigureAwait(false);
@@ -188,8 +218,12 @@ public sealed partial class RunEventWriter
             }
             finally
             {
-                // The run is over: the sinks are owed the end even when the caller that closes it is stopping.
-                await DispatchToSinksAsync(runEvent, CancellationToken.None).ConfigureAwait(false);
+                // The run is over: the sinks are owed the end even when the caller that closes it is stopping. A row another
+                // party closed first owes them nothing: that party told them.
+                if (announce)
+                {
+                    await DispatchToSinksAsync(runEvent, CancellationToken.None).ConfigureAwait(false);
+                }
             }
 
             return runEvent;
@@ -239,7 +273,9 @@ public sealed partial class RunEventWriter
 
         await WriteClosingAsync(completion, cancellationToken).ConfigureAwait(false);
 
-        if (ClosingFailure is not null)
+        // A row the store refused, or found closed already, leaves nothing behind: the party that closed it first announced
+        // the end.
+        if (ClosingFailure is not null || _closingRefused)
         {
             return null;
         }
@@ -285,9 +321,24 @@ public sealed partial class RunEventWriter
                         await Task.Delay(CompletionRetryPause, _timeProvider, token).ConfigureAwait(false);
                     }
 
-                    // Writing the same closing state twice is harmless: a first try that was committed but reported
-                    // as failed (a timeout after the commit) is overwritten with the same values.
-                    await _store.CompleteRunAsync(completion, token).ConfigureAwait(false);
+                    // A row that is closed already is left as it is, and the store says so: another party closed the run
+                    // first (a cancel, an expiry, the orphan sweep), or a first try that was committed but reported as failed
+                    // (a timeout after the commit) closed it. Either way the row says the run ended, so the answer is not a
+                    // failure: the writer stays usable and does not ask again.
+                    if (!await _store.CompleteRunAsync(completion, token).ConfigureAwait(false))
+                    {
+                        _closingRefused = true;
+
+                        if (_logger.IsEnabled(LogLevel.Information))
+                        {
+                            _logger.LogInformation(
+                                "Tracon run recording found run {RunId} closed already when it wrote its end as {Status}; the row was left as it was.",
+                                RunId,
+                                completion.Status);
+                        }
+
+                        return;
+                    }
 
                     if (attempt > 1 && _logger.IsEnabled(LogLevel.Information))
                     {
