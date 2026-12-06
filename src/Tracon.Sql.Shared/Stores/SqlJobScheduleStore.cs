@@ -77,6 +77,11 @@ internal sealed class SqlJobScheduleStore : IJobScheduleStore
                 nameof(schedule));
         }
 
+        if (RunLabels.ValidateUserId(schedule.UserId) is { } userProblem)
+        {
+            throw new ArgumentException(userProblem, nameof(schedule));
+        }
+
         var id = schedule.Id == Guid.Empty ? TraconId.NewId() : schedule.Id;
 
         var written = await _context.ExecuteUpsertAsync(
@@ -98,6 +103,7 @@ internal sealed class SqlJobScheduleStore : IJobScheduleStore
                 Dialect.AddTimestamp(command, "created_at", schedule.CreatedAt);
                 Dialect.AddTimestamp(command, "updated_at", schedule.UpdatedAt);
                 DbHelpers.Add(command, "lane", schedule.Lane);
+                AddNullableText(command, "user_id", schedule.UserId);
             },
             (command, token) => DbHelpers.ReadSingleAsync(command, ReadSchedule, token),
             cancellationToken).ConfigureAwait(false)
@@ -187,6 +193,7 @@ internal sealed class SqlJobScheduleStore : IJobScheduleStore
             CreatedAt = DbHelpers.GetTimestamp(reader, 12),
             UpdatedAt = DbHelpers.GetTimestamp(reader, 13),
             Lane = reader.GetString(14),
+            UserId = DbHelpers.GetNullableString(reader, 15),
         };
 
     /// <summary>

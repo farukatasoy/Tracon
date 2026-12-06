@@ -55,6 +55,12 @@ internal sealed class InMemoryJobScheduleStore : IJobScheduleStore
                 nameof(schedule));
         }
 
+        // The SQL column is as wide as a run's user; the bound is the same in every store.
+        if (RunLabels.ValidateUserId(schedule.UserId) is { } userProblem)
+        {
+            throw new ArgumentException(userProblem, nameof(schedule));
+        }
+
         schedule = schedule with { TenantId = AmbientTenantScope.Normalize(schedule.TenantId) };
 
         lock (_schedules)

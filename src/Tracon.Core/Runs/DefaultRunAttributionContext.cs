@@ -12,14 +12,16 @@ namespace Tracon;
 /// no-surprises default.
 /// </para>
 /// <para>
-/// The ambient scope is still honoured here so that a queued job, a scheduled
-/// run or a direct .NET call can attribute itself without the consumer having
-/// to write an implementation first — the same courtesy
-/// <c>HttpTenantContext</c> extends to <see cref="AmbientTenantScope"/>.
+/// The ambient scope is reflected here so that code reading the interface
+/// directly sees what a queued job, a scheduled run or a direct .NET call
+/// opened. Tracon's own reads do not depend on it: they give an open
+/// <see cref="AmbientRunAttributionScope"/> precedence over any registered
+/// context, this one or yours.
 /// </para>
 /// <para>
 /// The registration uses <c>TryAdd</c>, so a consumer implementation that binds
-/// the interface to a real identity pipeline always wins.
+/// the interface to a real identity pipeline replaces this one wherever no
+/// ambient scope is open.
 /// </para>
 /// </remarks>
 public sealed class DefaultRunAttributionContext : IRunAttributionContext

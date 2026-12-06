@@ -111,6 +111,7 @@ internal static class ClientTextColumns
             "job_schedules.time_zone",
             Id,
             body: [Prop<JobScheduleSaveRequest>(nameof(JobScheduleSaveRequest.TimeZone))]),
+        Elsewhere("job_schedules.user_id", "The user of a schedule is the attribution of the caller who saves it, checked against the limits of the run labels (RunLabels) where the attribution is read."),
         Elsewhere("jobs.handler_key", "A handler key is a lower-case name of at most 128 characters (JobHandlerKeys)."),
         Elsewhere("jobs.lane", "A lane is a lower-case name of at most 64 characters (JobLanes)."),
         Generated("jobs.lease_owner", "The identity Tracon gives a worker instance."),

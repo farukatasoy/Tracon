@@ -251,11 +251,7 @@ public sealed class RunAdmission
 
     private string? ReadUserId()
     {
-        if (AmbientRunAttributionScope.IsActive)
-        {
-            return AmbientRunAttributionScope.CurrentUserId;
-        }
-
+        // An open ambient scope wins inside the reader: a queued run is admitted as whoever queued it.
         var (userId, _) = RunAttributionReader.Read(
             _attribution,
             (message, exception) => _logger.LogWarning(

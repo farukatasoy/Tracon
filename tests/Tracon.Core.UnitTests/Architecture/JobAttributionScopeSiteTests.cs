@@ -37,7 +37,7 @@ public sealed partial class JobAttributionScopeSiteTests
         ["src/Tracon.Core/Approvals/ApprovalResumeJobHandler.cs"] =
             (true, "replays the user and labels of the run that asked for approval"),
         ["src/Tracon.Core/Evaluation/EvalJobHandler.cs"] =
-            (false, "starts eval case runs with no user and no labels; whether an eval carries the attribution of whoever queued it is an open decision"),
+            (true, "replays the user and labels of whoever queued the eval, or of the user a schedule records"),
         ["src/Tracon.Core/Evaluation/OnlineEvalJobHandler.cs"] =
             (false, "runs a judge over a finished run; the judge rows belong to the platform, not to a user"),
         ["src/Tracon.Core/Retention/RetentionFanOutJobHandler.cs"] =

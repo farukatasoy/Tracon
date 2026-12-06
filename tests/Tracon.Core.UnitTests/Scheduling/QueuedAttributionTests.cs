@@ -107,19 +107,26 @@ public sealed class QueuedAttributionTests
         // Written straight to a store: the boundaries refuse this, the worker must not fail on it.
         await handler.ExecuteAsync(Context(Json("""{"items":["input"],"userId":7}"""), reported));
 
-        runner.ActiveAtStart.ShouldBe([false]);
+        // The dropped attribution is no user, stated by an open scope: the host's own context is not read in its place.
+        runner.ActiveAtStart.ShouldBe([true]);
+        runner.Seen.ShouldBe([(null, null)]);
         reported.ShouldHaveSingleItem().Status.ShouldBe(JobItemStatus.Completed);
     }
 
+    /// <summary>
+    /// A job that names nobody belongs to nobody. Without a scope, a host context that answers with a fixed service
+    /// identity outside a request would be read for it, and the runs would be charged and authorized as that identity.
+    /// </summary>
     [Fact]
-    public async Task A_payload_without_an_attribution_opens_no_scope()
+    public async Task A_payload_without_an_attribution_opens_a_scope_with_no_user()
     {
         var runner = new AmbientCapturingRunner();
         var handler = new WorkflowJobHandler(runner, TestWorkflowRecovery.Off(), NullLogger<WorkflowJobHandler>.Instance);
 
         await handler.ExecuteAsync(Context(Json("""["input"]"""), []));
 
-        runner.ActiveAtStart.ShouldBe([false]);
+        runner.ActiveAtStart.ShouldBe([true]);
+        runner.Seen.ShouldBe([(null, null)]);
     }
 
     private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();

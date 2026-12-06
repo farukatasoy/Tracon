@@ -10,9 +10,9 @@ internal sealed partial class PostgresQueries
         UpsertJobSchedule = $"""
             INSERT INTO {Schema}.job_schedules
                 (id, tenant_id, name, handler_key, target_name, cron, time_zone, payload, enabled,
-                 next_run_at, last_run_at, created_by, created_at, updated_at, lane)
+                 next_run_at, last_run_at, created_by, created_at, updated_at, lane, user_id)
             VALUES (@id, @tenant_id, @name, @handler_key, @target_name, @cron, @time_zone, @payload, @enabled,
-                    @next_run_at, @last_run_at, @created_by, @created_at, @updated_at, @lane)
+                    @next_run_at, @last_run_at, @created_by, @created_at, @updated_at, @lane, @user_id)
             ON CONFLICT (tenant_id, name) DO UPDATE
                 SET handler_key = EXCLUDED.handler_key,
                     target_name = EXCLUDED.target_name,
@@ -23,7 +23,8 @@ internal sealed partial class PostgresQueries
                     next_run_at = EXCLUDED.next_run_at,
                     last_run_at = EXCLUDED.last_run_at,
                     updated_at  = EXCLUDED.updated_at,
-                    lane        = EXCLUDED.lane
+                    lane        = EXCLUDED.lane,
+                    user_id     = EXCLUDED.user_id
             RETURNING {ScheduleColumns};
             """;
 

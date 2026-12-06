@@ -67,7 +67,13 @@ internal static class SchedulingEndpoints
                 "GET /api/schedules/handler-keys uses it. The key 'tracon.retention.fanout' queues " +
                 "a retention job for every tenant, so only the default tenant may schedule it, and " +
                 "it is not in the default list of keys: name it in " +
-                "TraconSchedulingOptions.HttpSchedulableHandlerKeys first.");
+                "TraconSchedulingOptions.HttpSchedulableHandlerKeys first. The keys 'tracon.workflow-run', " +
+                "'tracon.agent-run', 'tracon.approval-resume' and 'tracon.run-continuation' each carry one run that " +
+                "was checked when it was queued, so they are refused (400) whatever the list says. The runs the " +
+                "schedule starts are attributed to the caller who saves it: the response's 'userId' is that " +
+                "caller's user, every save writes it again, and a payload that names a 'userId' (the envelope of " +
+                "'tracon.agent-batch' and 'tracon.workflow', or an eval payload) is refused (400). The payload's " +
+                "'labels' are kept as written.");
 
         builder.MapGet("/api/schedules/handler-keys", ListHandlerKeysAsync)
             .RequireRole(roles.Admin)
@@ -83,7 +89,9 @@ internal static class SchedulingEndpoints
                 "set of registered handlers: a handler with no entry here runs jobs queued in " +
                 "process but cannot be scheduled from outside. The default list leaves out " +
                 "'tracon.retention.fanout', and a host-only key the host names is listed only " +
-                "to the default tenant. Admin only — a consumer's key " +
+                "to the default tenant. 'tracon.workflow-run', 'tracon.agent-run', " +
+                "'tracon.approval-resume' and 'tracon.run-continuation' are never listed, even when the " +
+                "host names them: each carries one run, and no schedule may fire it. Admin only — a consumer's key " +
                 "names are deployment detail, so this list is deliberately not on the " +
                 "unauthenticated meta endpoint.");
 
@@ -111,7 +119,11 @@ internal static class SchedulingEndpoints
                 "the schedule's stored payload is used, and a body's payload overrides it for " +
                 "this run only without changing the schedule. A trigger fires even when the " +
                 "schedule is disabled, and it does not move 'nextRunAt'. The payload's item " +
-                "count is capped by the same limit that applies on save. An eval schedule's payload " +
+                "count is capped by the same limit that applies on save. The runs are attributed to the caller " +
+                "of the trigger, not to the schedule's 'userId', and a body payload that names a 'userId' is " +
+                "refused (400); the labels are the body payload's, or the schedule's without one. A schedule " +
+                "for 'tracon.workflow-run', 'tracon.agent-run', 'tracon.approval-resume' or " +
+                "'tracon.run-continuation' is refused (400): each carries one run. An eval schedule's payload " +
                 "names its suite ({\"suiteName\":\"...\"}, as POST /api/evals/{name}/run writes it): the trigger " +
                 "opens the eval run before its job and queues one item per case of the suite, and an unknown " +
                 "or empty suite is a 400.")
@@ -197,7 +209,7 @@ internal static class SchedulingEndpoints
             : allowed.Where(key => isDefaultTenant || !HostOnlyJobHandlerKeys.Contains(key));
 
         return TypedResults.Ok<IReadOnlyList<string>>(
-            [.. keys.Where(static key => !IsNeverSchedulable(key))]);
+            [.. keys.Where(static key => !NeverSchedulableHandlerKeys.Contains(key))]);
     }
 
     private static async Task<Results<Ok<JobSchedule>, ProblemHttpResult>> SaveScheduleAsync(
@@ -239,15 +251,12 @@ internal static class SchedulingEndpoints
         // consumer registered for its own background work -- into an externally
         // callable surface. Only an explicitly allowed key gets through; the
         // default list is Tracon's own built-in keys.
-        // A queued workflow run's payload names the run and the
-        // operation; the HTTP layer checks the caller only when it queues one.
-        // A schedule would replay a hand-written payload past every gate, so no
-        // allow-list can open this key.
-        if (IsNeverSchedulable(request.HandlerKey))
+        // A key that carries one run already checked when it was queued is refused
+        // before the list is read: a schedule would replay a hand-written payload
+        // past every gate, so no allow-list can open it.
+        if (NeverSchedulableHandlerKeys.Contains(request.HandlerKey))
         {
-            return InvalidSchedule(
-                $"'{request.HandlerKey}' cannot be scheduled: it carries one queued workflow run, which is " +
-                "checked when it is queued. Schedule 'tracon.workflow' to run a workflow on a schedule.");
+            return InvalidSchedule(NeverSchedulableHandlerKeys.Refusal(request.HandlerKey));
         }
 
         // 🚨 A host-only key queues work for every tenant, so a tenant other than the default one is refused
@@ -303,6 +312,20 @@ internal static class SchedulingEndpoints
         // envelope. One that is malformed, or breaks a RunLabels limit, is
         // refused here rather than run without its attribution.
         var payload = request.Payload ?? default;
+
+        // 🚨 The user a schedule's runs belong to is the caller who saves it, read below from the identity pipeline. A
+        // 'userId' in the payload would let one administrator spend under another person's name.
+        if (JobPayload.DeclaresUser(request.HandlerKey, payload))
+        {
+            return InvalidSchedule(DeclaredUserRefusal);
+        }
+
+        if (string.Equals(request.HandlerKey, JobHandlerKeys.Eval, StringComparison.Ordinal)
+            && EvalJobPayload.LabelsProblem(payload) is { } labelsProblem)
+        {
+            return InvalidSchedule($"The payload's attribution is not valid: {labelsProblem}");
+        }
+
         var content = JobPayload.Read(request.HandlerKey, payload);
 
         if (content.Problem is { } payloadProblem)
@@ -331,6 +354,9 @@ internal static class SchedulingEndpoints
         var existing = await store.GetAsync(tenants.TenantId, name, cancellationToken).ConfigureAwait(false);
         var now = (httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
 
+        // Every save writes the saver's user, an edit included: whoever last saved a schedule is who its runs belong to.
+        var userId = ReadCallerUser(httpContext, "The schedule is saved with no user; its runs are attributed to no one.");
+
         var schedule = new JobSchedule
         {
             Id = existing?.Id ?? Guid.Empty,
@@ -345,9 +371,12 @@ internal static class SchedulingEndpoints
             Enabled = request.Enabled,
             NextRunAt = nextRunAt,
             LastRunAt = existing?.LastRunAt,
-            CreatedBy = existing?.CreatedBy,
+
+            // The audit actor (a claim), recorded once when the schedule is created; not the user its runs belong to.
+            CreatedBy = existing is null ? httpContext.RequestServices.GetService<IAuditActorResolver>()?.Resolve() : existing.CreatedBy,
             CreatedAt = existing?.CreatedAt ?? now,
             UpdatedAt = now,
+            UserId = userId,
         };
 
         var saved = await store.SaveAsync(schedule, cancellationToken).ConfigureAwait(false);
@@ -426,15 +455,41 @@ internal static class SchedulingEndpoints
             return ScheduleNotFound(name);
         }
 
+        // A schedule for one of these keys could only have been written by code or before the save refused them. A trigger
+        // would queue its single, already-checked run again with whatever payload the caller sends.
+        if (NeverSchedulableHandlerKeys.Contains(schedule.HandlerKey))
+        {
+            return TriggerFailed(NeverSchedulableHandlerKeys.Refusal(schedule.HandlerKey));
+        }
+
+        if (request?.Payload is { } bodyPayload && JobPayload.DeclaresUser(schedule.HandlerKey, bodyPayload))
+        {
+            return TriggerFailed(DeclaredUserRefusal);
+        }
+
+        // A trigger runs as its caller: the person who pressed it is the person who spends.
+        var userId = ReadCallerUser(httpContext, "The trigger runs with no user.");
         var payload = request?.Payload ?? schedule.Payload;
 
         // An eval job runs one item per case of its suite and needs its eval run row written before it: the eval run
         // endpoint's own start, not the payload's items.
         if (string.Equals(schedule.HandlerKey, JobHandlerKeys.Eval, StringComparison.Ordinal))
         {
-            return await TriggerEvalScheduleAsync(httpContext, schedule, payload, jobStore, tenants, schedulingOptions, cancellationToken)
+            // The labels an eval payload names are checked here as the save endpoint checks them, so a bad label answers
+            // 400 instead of starting case runs that carry none.
+            if (EvalJobPayload.LabelsProblem(payload) is { } labelsProblem)
+            {
+                return TypedResults.Problem(
+                    title: "Trigger failed",
+                    detail: $"The payload's attribution is not valid: {labelsProblem}",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            return await TriggerEvalScheduleAsync(httpContext, schedule, payload, userId, jobStore, tenants, schedulingOptions, cancellationToken)
                 .ConfigureAwait(false);
         }
+
+        payload = JobPayload.Stamp(schedule.HandlerKey, payload, userId);
 
         var content = JobPayload.Read(schedule.HandlerKey, payload);
 
@@ -494,6 +549,7 @@ internal static class SchedulingEndpoints
         HttpContext httpContext,
         JobSchedule schedule,
         JsonElement payload,
+        string? userId,
         IJobStore jobStore,
         ITenantContext tenants,
         IOptionsMonitor<TraconSchedulingOptions> schedulingOptions,
@@ -504,6 +560,7 @@ internal static class SchedulingEndpoints
         var started = await EvalRunStarter.StartAsync(
             tenants.TenantId,
             EvalJobPayload.TryRead(payload),
+            userId,
             schedule.Id,
             ScheduledJobLane.Of(schedule, services.GetService<IWorkflowLaneSource>()),
             scheduledFor: null,
@@ -634,6 +691,30 @@ internal static class SchedulingEndpoints
     /// <summary>The schedule name the handler key list's route already uses.</summary>
     private const string ReservedHandlerKeyListName = "handler-keys";
 
+    /// <summary>The refusal of a payload that names the user its runs are attributed to.</summary>
+    private const string DeclaredUserRefusal =
+        "The user a schedule runs as is the caller who saves it; remove 'userId' from the payload.";
+
+    /// <summary>Reads the caller's user from the host's identity pipeline; a faulty pipeline reads as no user, and is logged.</summary>
+    /// <param name="httpContext">The request.</param>
+    /// <param name="consequence">What happens without a user, for the log.</param>
+    /// <returns>The user, or <see langword="null"/>.</returns>
+    private static string? ReadCallerUser(HttpContext httpContext, string consequence)
+    {
+        var services = httpContext.RequestServices;
+
+        var (userId, _) = RunAttributionReader.Read(
+            services.GetService<IRunAttributionContext>(),
+            (message, exception) => services.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("Tracon.SchedulingEndpoints")
+                .LogWarning(exception, "{Message} {Consequence}", message, consequence));
+
+        return userId;
+    }
+
+    private static ProblemHttpResult TriggerFailed(string detail)
+        => TypedResults.Problem(title: "Trigger failed", detail: detail, statusCode: StatusCodes.Status400BadRequest);
+
     private static ProblemHttpResult InvalidSchedule(string detail)
         => TypedResults.Problem(title: "Schedule invalid", detail: detail, statusCode: StatusCodes.Status400BadRequest);
 
@@ -666,7 +747,7 @@ internal static class SchedulingEndpoints
     /// </remarks>
     private static bool IsSchedulableOverHttp(string? handlerKey, TraconSchedulingOptions options)
     {
-        if (IsNeverSchedulable(handlerKey))
+        if (NeverSchedulableHandlerKeys.Contains(handlerKey))
         {
             return false;
         }
@@ -682,14 +763,5 @@ internal static class SchedulingEndpoints
             ? JobHandlerKeys.BuiltIn.Contains(handlerKey, StringComparer.Ordinal) && !HostOnlyJobHandlerKeys.Contains(handlerKey)
             : allowed.Contains(handlerKey, StringComparer.Ordinal);
     }
-
-    /// <summary>
-    /// Whether <paramref name="handlerKey"/> is refused whatever
-    /// <see cref="TraconSchedulingOptions.HttpSchedulableHandlerKeys"/> says.
-    /// </summary>
-    /// <param name="handlerKey">The key from the request body.</param>
-    /// <returns><see langword="true"/> for <see cref="JobHandlerKeys.WorkflowRun"/>.</returns>
-    private static bool IsNeverSchedulable(string? handlerKey)
-        => string.Equals(handlerKey, JobHandlerKeys.WorkflowRun, StringComparison.Ordinal);
 
 }

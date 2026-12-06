@@ -223,6 +223,15 @@ public sealed class TraconSchedulingOptions
     /// (<c>IJobScheduleStore</c>) needs no entry.
     /// </para>
     /// <para>
+    /// <see cref="JobHandlerKeys.WorkflowRun"/>, <see cref="JobHandlerKeys.AgentRun"/>,
+    /// <see cref="JobHandlerKeys.ApprovalResume"/> and <see cref="JobHandlerKeys.RunContinuation"/> are never
+    /// schedulable, whatever this list names: each carries ONE run that was checked when it was queued, and a schedule
+    /// would run it again past those checks, under the identity of whoever owned it. A list that names them (one built
+    /// from <see cref="JobHandlerKeys.BuiltIn"/> does) is accepted at startup; the endpoint still refuses the four keys,
+    /// the key list leaves them out, and the worker queues no job from a schedule row that names one, however that row
+    /// was written. To run an agent on a schedule, schedule <see cref="JobHandlerKeys.AgentBatch"/>.
+    /// </para>
+    /// <para>
     /// It restricts only the HTTP schedule endpoint. Code paths inside the
     /// process (<see cref="IJobDispatcher"/>, the built-in producers) are not
     /// affected, and neither is reading: <c>GET /api/jobs?handlerKey=</c>

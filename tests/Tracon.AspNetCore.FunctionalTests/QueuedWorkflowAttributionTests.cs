@@ -112,27 +112,55 @@ public sealed class QueuedWorkflowAttributionTests
         run.Labels.ShouldNotBeNull()["team"].ShouldBe("payments");
     }
 
+    /// <summary>
+    /// A schedule's payload no longer names the user: the user is the caller's, read from the identity pipeline. The
+    /// payload's labels still travel to every node.
+    /// </summary>
     [Fact]
-    public async Task A_scheduled_workflow_runs_with_the_attribution_its_payload_names()
+    public async Task A_scheduled_workflow_runs_as_its_caller_with_the_labels_its_payload_names()
     {
         var probe = new Probe();
 
-        await using var host = await StartAsync(probe);
+        await using var host = await StartAsync(probe, requestBoundAttribution: true);
         await SaveWorkflowAsync(host);
 
-        using (var saved = await host.Client.PutAsJsonAsync(
+        using (var refused = await SendAsUserAsync(
+                   host,
+                   HttpMethod.Put,
                    "/tracon/api/schedules/attributed-nightly",
-                   new JobScheduleSaveRequest
+                   "ada",
+                   JsonContent.Create(new JobScheduleSaveRequest
                    {
                        HandlerKey = JobHandlerKeys.Workflow,
                        TargetName = Workflow,
-                       Payload = JsonDocument.Parse("""{"items":["hello"],"userId":"ada","labels":{"team":"payments"}}""").RootElement,
-                   }))
+                       Payload = JsonDocument.Parse("""{"items":["hello"],"userId":"bob","labels":{"team":"payments"}}""").RootElement,
+                   })))
         {
-            saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, "a payload never names the user");
         }
 
-        using var triggered = await host.Client.PostAsJsonAsync("/tracon/api/schedules/attributed-nightly/trigger", new { });
+        using (var saved = await SendAsUserAsync(
+                   host,
+                   HttpMethod.Put,
+                   "/tracon/api/schedules/attributed-nightly",
+                   "ada",
+                   JsonContent.Create(new JobScheduleSaveRequest
+                   {
+                       HandlerKey = JobHandlerKeys.Workflow,
+                       TargetName = Workflow,
+                       Payload = JsonDocument.Parse("""{"items":["hello"],"labels":{"team":"payments"}}""").RootElement,
+                   })))
+        {
+            saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+            (await TraconTestHost.ReadJsonAsync(saved)).GetProperty("userId").GetString().ShouldBe("ada");
+        }
+
+        using var triggered = await SendAsUserAsync(
+            host,
+            HttpMethod.Post,
+            "/tracon/api/schedules/attributed-nightly/trigger",
+            "ada",
+            JsonContent.Create(new { }));
 
         triggered.StatusCode.ShouldBe(HttpStatusCode.OK, await triggered.Content.ReadAsStringAsync());
 
@@ -278,6 +306,14 @@ public sealed class QueuedWorkflowAttributionTests
         request.Headers.Add(WebhookSigner.SignatureHeader, WebhookSigner.Sign(body, timestamp, Secret));
         request.Headers.Add(RequestOrAmbientAttribution.UserHeader, user);
         request.Headers.Add(RequestOrAmbientAttribution.TeamHeader, team);
+
+        return await host.Client.SendAsync(request);
+    }
+
+    private static async Task<HttpResponseMessage> SendAsUserAsync(TraconTestHost host, HttpMethod method, string path, string user, HttpContent content)
+    {
+        using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = content };
+        request.Headers.Add(RequestOrAmbientAttribution.UserHeader, user);
 
         return await host.Client.SendAsync(request);
     }

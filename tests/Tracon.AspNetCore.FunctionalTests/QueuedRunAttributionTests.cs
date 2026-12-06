@@ -40,10 +40,17 @@ public sealed class QueuedRunAttributionTests
     private static readonly IReadOnlyDictionary<string, string> Payments =
         new Dictionary<string, string>(StringComparer.Ordinal) { ["team"] = "payments" };
 
-    [Fact]
-    public async Task A_queued_runs_sub_agent_carries_the_user_and_labels_the_request_resolved()
+    /// <param name="contextFallsBackToTheScope">
+    /// Whether the host's context reports the ambient scope outside a request. A context that does not answers with a
+    /// fixed service identity there: the queued run must still carry the user who queued it, because an open scope wins
+    /// over any registered context.
+    /// </param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_queued_runs_sub_agent_carries_the_user_and_labels_the_request_resolved(bool contextFallsBackToTheScope)
     {
-        await using var host = await StartAsync(builder =>
+        await using var host = await StartAsync(contextFallsBackToTheScope, builder =>
         {
             builder.AddModelProvider(new FakeModelProvider("routing")
                 .ForModel("router-model", static cfg => cfg
@@ -86,12 +93,14 @@ public sealed class QueuedRunAttributionTests
         child.Labels.ShouldNotBeNull().ShouldContainKeyAndValue("team", "payments");
     }
 
-    [Fact]
-    public async Task An_approval_resume_runs_under_the_user_and_labels_of_the_run_that_asked()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_approval_resume_runs_under_the_user_and_labels_of_the_run_that_asked(bool contextFallsBackToTheScope)
     {
         AgentRunScope? seen = null;
 
-        await using var host = await StartAsync(builder => builder
+        await using var host = await StartAsync(contextFallsBackToTheScope, builder => builder
             .AddModelProvider(new FakeModelProvider("approval-model")
                 .CallsTool("cancel_order", new { orderId = "ORD-7" })
                 .EchoesLastToolResult())
@@ -145,21 +154,21 @@ public sealed class QueuedRunAttributionTests
         seen.Labels.ShouldNotBeNull().ShouldContainKeyAndValue("team", "payments");
     }
 
-    private static Task<TraconTestHost> StartAsync(Action<ITraconBuilder> configureTracon)
+    private static Task<TraconTestHost> StartAsync(bool contextFallsBackToTheScope, Action<ITraconBuilder> configureTracon)
         => TraconTestHost.StartAsync(
             tracon =>
             {
                 configureTracon(tracon);
                 tracon.UseScheduling(static options => options.PollInterval = TimeSpan.FromMilliseconds(20));
             },
-            configureServices: static services =>
+            configureServices: services =>
             {
                 services.AddHttpContextAccessor();
 
                 // Registered BEFORE Tracon's own TryAdd, the way a consumer
                 // binding its identity pipeline would.
-                services.AddSingleton<IRunAttributionContext>(static provider =>
-                    new RequestBoundAttribution(provider.GetRequiredService<IHttpContextAccessor>()));
+                services.AddSingleton<IRunAttributionContext>(provider =>
+                    new RequestBoundAttribution(provider.GetRequiredService<IHttpContextAccessor>(), contextFallsBackToTheScope));
 
             });
 
@@ -179,13 +188,20 @@ public sealed class QueuedRunAttributionTests
 
     /// <summary>
     /// Answers from the request, the way a claims-bound context does. Outside a
-    /// request (the worker) it reports the ambient scope Tracon opens from the job.
+    /// request (the worker) it reports the ambient scope Tracon opens from the job,
+    /// or, when it does not fall back to it, a fixed service identity.
     /// </summary>
-    private sealed class RequestBoundAttribution(IHttpContextAccessor accessor) : IRunAttributionContext
+    private sealed class RequestBoundAttribution(IHttpContextAccessor accessor, bool fallsBackToTheScope) : IRunAttributionContext
     {
-        public string? UserId => accessor.HttpContext is null ? AmbientRunAttributionScope.CurrentUserId : "ada";
+        private static readonly IReadOnlyDictionary<string, string> Service =
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["team"] = "platform" };
 
-        public IReadOnlyDictionary<string, string>? Labels
-            => accessor.HttpContext is null ? AmbientRunAttributionScope.CurrentLabels : Payments;
+        public string? UserId => accessor.HttpContext is not null
+            ? "ada"
+            : fallsBackToTheScope ? AmbientRunAttributionScope.CurrentUserId : "svc";
+
+        public IReadOnlyDictionary<string, string>? Labels => accessor.HttpContext is not null
+            ? Payments
+            : fallsBackToTheScope ? AmbientRunAttributionScope.CurrentLabels : Service;
     }
 }

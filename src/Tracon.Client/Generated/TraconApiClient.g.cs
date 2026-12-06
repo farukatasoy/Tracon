@@ -6748,7 +6748,7 @@ namespace Tracon.Client.Generated
         /// Creates or updates a schedule.
         /// </summary>
         /// <remarks>
-        /// The cron expression, time zone, and lane are validated here; the next run time is computed at save time. The payload cannot exceed the MaxItemsPerJob limit. 'lane' defaults to 'default' and every job this schedule produces — cron-dispatched or manually triggered — inherits it. The name 'handler-keys' is reserved (400): GET /api/schedules/handler-keys uses it. The key 'tracon.retention.fanout' queues a retention job for every tenant, so only the default tenant may schedule it, and it is not in the default list of keys: name it in TraconSchedulingOptions.HttpSchedulableHandlerKeys first.
+        /// The cron expression, time zone, and lane are validated here; the next run time is computed at save time. The payload cannot exceed the MaxItemsPerJob limit. 'lane' defaults to 'default' and every job this schedule produces — cron-dispatched or manually triggered — inherits it. The name 'handler-keys' is reserved (400): GET /api/schedules/handler-keys uses it. The key 'tracon.retention.fanout' queues a retention job for every tenant, so only the default tenant may schedule it, and it is not in the default list of keys: name it in TraconSchedulingOptions.HttpSchedulableHandlerKeys first. The keys 'tracon.workflow-run', 'tracon.agent-run', 'tracon.approval-resume' and 'tracon.run-continuation' each carry one run that was checked when it was queued, so they are refused (400) whatever the list says. The runs the schedule starts are attributed to the caller who saves it: the response's 'userId' is that caller's user, every save writes it again, and a payload that names a 'userId' (the envelope of 'tracon.agent-batch' and 'tracon.workflow', or an eval payload) is refused (400). The payload's 'labels' are kept as written.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -6921,7 +6921,7 @@ namespace Tracon.Client.Generated
         /// Lists the handler keys a schedule may be created for.
         /// </summary>
         /// <remarks>
-        /// The allow-list PUT /api/schedules/{name} enforces, so a client can offer exactly the keys that will be accepted rather than guessing. It is Tracon's own built-in keys unless the host set TraconSchedulingOptions.HttpSchedulableHandlerKeys, and it is NOT the full set of registered handlers: a handler with no entry here runs jobs queued in process but cannot be scheduled from outside. The default list leaves out 'tracon.retention.fanout', and a host-only key the host names is listed only to the default tenant. Admin only — a consumer's key names are deployment detail, so this list is deliberately not on the unauthenticated meta endpoint.
+        /// The allow-list PUT /api/schedules/{name} enforces, so a client can offer exactly the keys that will be accepted rather than guessing. It is Tracon's own built-in keys unless the host set TraconSchedulingOptions.HttpSchedulableHandlerKeys, and it is NOT the full set of registered handlers: a handler with no entry here runs jobs queued in process but cannot be scheduled from outside. The default list leaves out 'tracon.retention.fanout', and a host-only key the host names is listed only to the default tenant. 'tracon.workflow-run', 'tracon.agent-run', 'tracon.approval-resume' and 'tracon.run-continuation' are never listed, even when the host names them: each carries one run, and no schedule may fire it. Admin only — a consumer's key names are deployment detail, so this list is deliberately not on the unauthenticated meta endpoint.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -6998,7 +6998,7 @@ namespace Tracon.Client.Generated
         /// Runs a schedule immediately, without waiting for the cron schedule.
         /// </summary>
         /// <remarks>
-        /// The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional — without one the schedule's stored payload is used, and a body's payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move 'nextRunAt'. The payload's item count is capped by the same limit that applies on save. An eval schedule's payload names its suite ({"suiteName":"..."}, as POST /api/evals/{name}/run writes it): the trigger opens the eval run before its job and queues one item per case of the suite, and an unknown or empty suite is a 400.
+        /// The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional — without one the schedule's stored payload is used, and a body's payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move 'nextRunAt'. The payload's item count is capped by the same limit that applies on save. The runs are attributed to the caller of the trigger, not to the schedule's 'userId', and a body payload that names a 'userId' is refused (400); the labels are the body payload's, or the schedule's without one. A schedule for 'tracon.workflow-run', 'tracon.agent-run', 'tracon.approval-resume' or 'tracon.run-continuation' is refused (400): each carries one run. An eval schedule's payload names its suite ({"suiteName":"..."}, as POST /api/evals/{name}/run writes it): the trigger opens the eval run before its job and queues one item per case of the suite, and an unknown or empty suite is a 400.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -24581,10 +24581,16 @@ namespace Tracon.Client.Generated
         public System.DateTimeOffset? LastRunAt { get; set; } = default!;
 
         /// <summary>
-        /// The identifier of the user/service that created the schedule.
+        /// The audit actor that created the schedule.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("createdBy")]
         public string? CreatedBy { get; set; } = default!;
+
+        /// <summary>
+        /// The user the runs this schedule starts are attributed to, or `null` for none.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("userId")]
+        public string? UserId { get; set; } = default!;
 
         /// <summary>
         /// The creation time (UTC).
@@ -24644,6 +24650,9 @@ namespace Tracon.Client.Generated
 
         /// <summary>
         /// Input set or parameters. Left out or null, the schedule has no payload.
+        /// <br/>It must not name a `userId` (the envelope of `tracon.agent-batch` and
+        /// <br/>`tracon.workflow`, or an eval payload): the runs belong to the caller who
+        /// <br/>saves the schedule. Its `labels` are kept as written.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("payload")]
         public System.Text.Json.JsonElement? Payload { get; set; } = default!;
@@ -24693,7 +24702,8 @@ namespace Tracon.Client.Generated
 
         /// <summary>
         /// Payload to use for this run. If left empty, the schedule's own payload
-        /// <br/>is used.
+        /// <br/>is used. It must not name a `userId`: the run belongs to the caller of
+        /// <br/>the trigger.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("payload")]
         public System.Text.Json.JsonElement? Payload { get; set; } = default!;

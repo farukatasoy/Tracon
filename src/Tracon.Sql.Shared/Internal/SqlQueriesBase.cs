@@ -132,7 +132,7 @@ internal abstract partial class SqlQueriesBase
 
     protected const string ScheduleColumns = """
             id, tenant_id, name, handler_key, target_name, cron, time_zone, payload, enabled,
-            next_run_at, last_run_at, created_by, created_at, updated_at, lane
+            next_run_at, last_run_at, created_by, created_at, updated_at, lane, user_id
             """;
 
     // SqlWorkflowResponseStore reads these by fixed ordinal; a new column is

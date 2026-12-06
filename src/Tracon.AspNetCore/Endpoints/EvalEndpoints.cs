@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -621,9 +622,19 @@ internal static class EvalEndpoints
             return bindError;
         }
 
+        // The worker sees no request: the caller's attribution is read HERE and travels in the job, so the case runs are
+        // recorded and charged as the caller. Never from the body.
+        var (userId, labels) = RunAttributionReader.Read(
+            httpContext.RequestServices.GetService<IRunAttributionContext>(),
+            (message, exception) => loggerFactory.CreateLogger("Tracon.EvalEndpoints").LogWarning(
+                exception,
+                "{Message} The eval run's cases run with no user and no labels.",
+                message));
+
         var started = await EvalRunStarter.StartAsync(
             tenants.TenantId,
-            new EvalJobPayload(name, request?.ModelId, request?.NumRepetitions, request?.AgentVersion),
+            new EvalJobPayload(name, request?.ModelId, request?.NumRepetitions, request?.AgentVersion) { Labels = labels },
+            userId,
             scheduleId: null,
             lane: null,
             scheduledFor: null,

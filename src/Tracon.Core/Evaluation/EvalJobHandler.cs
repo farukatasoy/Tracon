@@ -55,6 +55,12 @@ internal sealed class EvalJobHandler(
         var payload = EvalJobPayload.TryRead(context.Job.Payload) ?? throw new TraconException(EvalJobPayload.MissingSuiteName);
         var (suiteName, modelOverride, numRepetitions, agentVersion) = (payload.SuiteName, payload.ModelId, payload.Repetitions, payload.AgentVersion);
 
+        // 🚨 Opened in THIS method's own body and held across every case run: an AsyncLocal written in a helper would not
+        // flow back here. The case runs spend real model tokens, so they are recorded, charged and authorized as whoever
+        // queued the eval. Opened even with no user: a job that names nobody belongs to nobody, and the host's own context
+        // is not read in its place. The payload reader already dropped a value that breaks a limit, so this cannot throw.
+        using var attribution = AmbientRunAttributionScope.Begin(payload.UserId, payload.Labels);
+
         var suite = await evalStore.GetSuiteAsync(context.Job.TenantId, suiteName, cancellationToken).ConfigureAwait(false)
             ?? throw new TraconException($"No eval suite named '{suiteName}' was found.");
 

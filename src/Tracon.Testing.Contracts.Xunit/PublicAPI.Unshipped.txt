@@ -1340,6 +1340,9 @@ Tracon.Testing.Contracts.Storage.EvalStoreContract.MarkRunRunningAsync_leaves_a_
 Tracon.Testing.Contracts.Storage.ExperimentStoreContract.Names_that_differ_only_in_case_are_two_experiments() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.InboundTriggerStoreContract.Names_that_differ_only_in_case_are_two_triggers() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobScheduleStoreContract.Names_that_differ_only_in_case_are_two_schedules() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobScheduleStoreContract.A_user_longer_than_a_runs_user_is_refused() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobScheduleStoreContract.The_user_a_schedule_runs_as_round_trips_and_follows_the_last_save() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.JobScheduleStoreContract.The_user_a_schedule_runs_as_stays_in_its_tenant() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.QuotaStoreContract.Agent_names_that_differ_only_in_case_are_two_quotas() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.QuotaStoreContract.Cost_added_in_small_steps_is_the_exact_sum() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.QuotaStoreContract.Cost_with_ten_decimals_is_added_without_losing_a_digit() -> System.Threading.Tasks.Task!

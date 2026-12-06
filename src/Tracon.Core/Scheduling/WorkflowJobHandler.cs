@@ -93,7 +93,9 @@ internal sealed class WorkflowJobHandler(
         // Without it a workflow queued by a trigger, a schedule or
         // IJobDispatcher ran with no user and no labels.
         var queued = QueuedRunAttribution.Read(context.Job, logger);
-        using var attribution = queued is null ? null : AmbientRunAttributionScope.Begin(queued.UserId, queued.Labels);
+        // Opened with no user too: a job that names nobody belongs to nobody, and the host's own context (which may answer
+        // with a fixed service identity outside a request) is not read in its place.
+        using var attribution = AmbientRunAttributionScope.Begin(queued?.UserId, queued?.Labels);
 
         foreach (var item in context.Items)
         {

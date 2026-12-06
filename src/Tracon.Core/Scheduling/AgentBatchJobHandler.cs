@@ -54,7 +54,9 @@ internal sealed class AgentBatchJobHandler(
         // run; an AsyncLocal written in a helper would not flow back here.
         // Without it a batch queued under a user ran every item unattributed.
         var queued = QueuedRunAttribution.Read(context.Job, logger);
-        using var attribution = queued is null ? null : AmbientRunAttributionScope.Begin(queued.UserId, queued.Labels);
+        // Opened with no user too: a job that names nobody belongs to nobody, and the host's own context (which may answer
+        // with a fixed service identity outside a request) is not read in its place.
+        using var attribution = AmbientRunAttributionScope.Begin(queued?.UserId, queued?.Labels);
 
         // Resolved once up front so a job naming no agent fails as a whole, as before.
         var probe = await catalog.ResolveAsync(context.Job.TargetName, cancellationToken: cancellationToken).ConfigureAwait(false)

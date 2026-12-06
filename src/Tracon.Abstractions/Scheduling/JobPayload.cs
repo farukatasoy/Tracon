@@ -169,6 +169,73 @@ internal static class JobPayload
             => new() { Items = [], Problem = $"The payload is an attribution envelope, but {reason}." };
     }
 
+    /// <summary>
+    /// Writes the user a job runs as into a workflow or agent batch payload, over whatever user the payload names.
+    /// </summary>
+    /// <param name="handlerKey">The handler the payload is for.</param>
+    /// <param name="payload">The payload as a schedule stores it, or as a trigger request sends it.</param>
+    /// <param name="userId">
+    /// The trusted user: the one a schedule records for whoever last saved it, or the caller of a trigger. <see langword="null"/>
+    /// for no user, which removes any user the payload names.
+    /// </param>
+    /// <returns>
+    /// The payload the job is queued with. Its labels are kept as written: they are a statement of what the work is for, not
+    /// an identity. A payload of any other handler key, and a malformed envelope, are returned unchanged: the handler of a
+    /// malformed envelope drops its attribution whole.
+    /// </returns>
+    /// <remarks>
+    /// A schedule's payload is written by an administrator, so a <c>userId</c> in it would let one person spend under
+    /// another's name. The endpoints refuse such a payload (<see cref="DeclaresUser"/>); this stamp covers the rows saved
+    /// before they did and the rows host code wrote, so the user a scheduled run is recorded, charged and authorized as is
+    /// always the trusted one.
+    /// </remarks>
+    public static JsonElement Stamp(string handlerKey, JsonElement payload, string? userId)
+    {
+        ArgumentNullException.ThrowIfNull(handlerKey);
+
+        if (!CarriesAttribution(handlerKey))
+        {
+            return payload;
+        }
+
+        var content = Read(handlerKey, payload);
+
+        if (content.Problem is not null || (userId is null && !IsEnvelope(payload)))
+        {
+            return payload;
+        }
+
+        return Envelope(content.Items, userId, content.Labels);
+    }
+
+    /// <summary>
+    /// Gets whether a payload names the user its runs are attributed to: the <c>userId</c> of a workflow or agent batch
+    /// envelope, or the top-level <c>userId</c> of an eval payload.
+    /// </summary>
+    /// <param name="handlerKey">The handler the payload is for.</param>
+    /// <param name="payload">The payload.</param>
+    /// <returns>
+    /// <see langword="true"/> when the payload carries a <c>userId</c> that is not JSON <c>null</c>. Another handler key's
+    /// payload is free text to its handler and never names a user here.
+    /// </returns>
+    public static bool DeclaresUser(string handlerKey, JsonElement payload)
+    {
+        ArgumentNullException.ThrowIfNull(handlerKey);
+
+        if (payload.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var readsUser = CarriesAttribution(handlerKey)
+            ? IsEnvelope(payload)
+            : string.Equals(handlerKey, JobHandlerKeys.Eval, StringComparison.Ordinal);
+
+        return readsUser
+            && payload.TryGetProperty(UserIdMember, out var user)
+            && user.ValueKind != JsonValueKind.Null;
+    }
+
     /// <summary>Writes an attribution envelope.</summary>
     /// <param name="items">The job's items, each written as a JSON string.</param>
     /// <param name="userId">The user, or <see langword="null"/>.</param>

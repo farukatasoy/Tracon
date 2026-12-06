@@ -52,7 +52,8 @@ internal sealed partial class SqlServerQueries
                    next_run_at = @next_run_at,
                    last_run_at = @last_run_at,
                    updated_at  = @updated_at,
-                   lane        = @lane
+                   lane        = @lane,
+                   user_id     = @user_id
              OUTPUT {QualifiedColumns(ScheduleColumns, "inserted")}
              WHERE tenant_id = @tenant_id AND name = @name;
 
@@ -60,7 +61,7 @@ internal sealed partial class SqlServerQueries
             INSERT INTO {Schema}.job_schedules ({ScheduleColumns})
             OUTPUT {QualifiedColumns(ScheduleColumns, "inserted")}
             VALUES (@id, @tenant_id, @name, @handler_key, @target_name, @cron, @time_zone, @payload, @enabled,
-                    @next_run_at, @last_run_at, @created_by, @created_at, @updated_at, @lane);
+                    @next_run_at, @last_run_at, @created_by, @created_at, @updated_at, @lane, @user_id);
             """;
 
         // Not scoped by tenant: this query belongs to the worker, not to an

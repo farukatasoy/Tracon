@@ -47,11 +47,12 @@ internal sealed class DemoRunAttributionContext(IHttpContextAccessor accessor, I
 
     /// <inheritdoc />
     /// <remarks>
-    /// Outside a request there is no header to read: a queued run, an approval
-    /// continuation or a run continuation runs on the background worker. Tracon
-    /// replays the user the job recorded through
-    /// <see cref="AmbientRunAttributionScope"/>, and a context that answers there
-    /// must read it, or the run's sub-agents and tools run under no user.
+    /// Outside a request there is no header to read, and this context answers
+    /// nothing. A queued run, a scheduled run, an approval continuation or a run
+    /// continuation runs on the background worker, where Tracon replays the user
+    /// the job recorded through <see cref="AmbientRunAttributionScope"/>; an open
+    /// scope wins over this context on every read, so the context does not have
+    /// to look at it.
     /// </remarks>
     public string? UserId
     {
@@ -59,7 +60,7 @@ internal sealed class DemoRunAttributionContext(IHttpContextAccessor accessor, I
         {
             if (accessor.HttpContext is not { } httpContext)
             {
-                return AmbientRunAttributionScope.CurrentUserId;
+                return null;
             }
 
             // A manual-test switch: Tracon must record the run with no attribution, never fail it,
@@ -82,7 +83,7 @@ internal sealed class DemoRunAttributionContext(IHttpContextAccessor accessor, I
     /// sample that silently trimmed the header first would hide the very
     /// behaviour it exists to demonstrate. Outside a request, the labels the job
     /// recorded come from <see cref="AmbientRunAttributionScope"/>, as the user
-    /// does.
+    /// does, without this context reading it.
     /// </remarks>
     public IReadOnlyDictionary<string, string>? Labels
     {
@@ -90,7 +91,7 @@ internal sealed class DemoRunAttributionContext(IHttpContextAccessor accessor, I
         {
             if (accessor.HttpContext is not { } httpContext)
             {
-                return AmbientRunAttributionScope.CurrentLabels;
+                return null;
             }
 
             var raw = httpContext.Request.Headers[LabelHeader].ToString();

@@ -210,6 +210,14 @@ internal static class LiveVoiceEndpoints
 
         var actor = services.GetRequiredService<IAuditActorResolver>();
 
+        // The pump runs after this request ends and opens the attribution scope itself, so the user is read HERE, from the
+        // host's identity pipeline; the audit actor above is a claim and is a different value.
+        var (attributedUserId, _) = RunAttributionReader.Read(
+            services.GetService<IRunAttributionContext>(),
+            (message, exception) => services.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("Tracon.LiveVoiceEndpoints")
+                .LogWarning(exception, "{Message} The voice session's delegated runs run with no user.", message));
+
         LiveVoiceLaunchResult result;
 
         try
@@ -222,6 +230,7 @@ internal static class LiveVoiceEndpoints
                         SessionId = request.SessionId,
                         AgentName = request.Agent,
                         CreatedBy = actor.Resolve(),
+                        AttributedUserId = attributedUserId,
                     },
                     request.Sdp,
                     request.Voice,

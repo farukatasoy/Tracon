@@ -3194,7 +3194,7 @@
           "Scheduling"
         ],
         "summary": "Creates or updates a schedule.",
-        "description": "The cron expression, time zone, and lane are validated here; the next run time is computed at save time. The payload cannot exceed the MaxItemsPerJob limit. \u0027lane\u0027 defaults to \u0027default\u0027 and every job this schedule produces \u2014 cron-dispatched or manually triggered \u2014 inherits it. The name \u0027handler-keys\u0027 is reserved (400): GET /api/schedules/handler-keys uses it. The key \u0027tracon.retention.fanout\u0027 queues a retention job for every tenant, so only the default tenant may schedule it, and it is not in the default list of keys: name it in TraconSchedulingOptions.HttpSchedulableHandlerKeys first.",
+        "description": "The cron expression, time zone, and lane are validated here; the next run time is computed at save time. The payload cannot exceed the MaxItemsPerJob limit. \u0027lane\u0027 defaults to \u0027default\u0027 and every job this schedule produces \u2014 cron-dispatched or manually triggered \u2014 inherits it. The name \u0027handler-keys\u0027 is reserved (400): GET /api/schedules/handler-keys uses it. The key \u0027tracon.retention.fanout\u0027 queues a retention job for every tenant, so only the default tenant may schedule it, and it is not in the default list of keys: name it in TraconSchedulingOptions.HttpSchedulableHandlerKeys first. The keys \u0027tracon.workflow-run\u0027, \u0027tracon.agent-run\u0027, \u0027tracon.approval-resume\u0027 and \u0027tracon.run-continuation\u0027 each carry one run that was checked when it was queued, so they are refused (400) whatever the list says. The runs the schedule starts are attributed to the caller who saves it: the response\u0027s \u0027userId\u0027 is that caller\u0027s user, every save writes it again, and a payload that names a \u0027userId\u0027 (the envelope of \u0027tracon.agent-batch\u0027 and \u0027tracon.workflow\u0027, or an eval payload) is refused (400). The payload\u0027s \u0027labels\u0027 are kept as written.",
         "operationId": "TraconSaveSchedule",
         "parameters": [
           {
@@ -3271,7 +3271,7 @@
           "Scheduling"
         ],
         "summary": "Lists the handler keys a schedule may be created for.",
-        "description": "The allow-list PUT /api/schedules/{name} enforces, so a client can offer exactly the keys that will be accepted rather than guessing. It is Tracon\u0027s own built-in keys unless the host set TraconSchedulingOptions.HttpSchedulableHandlerKeys, and it is NOT the full set of registered handlers: a handler with no entry here runs jobs queued in process but cannot be scheduled from outside. The default list leaves out \u0027tracon.retention.fanout\u0027, and a host-only key the host names is listed only to the default tenant. Admin only \u2014 a consumer\u0027s key names are deployment detail, so this list is deliberately not on the unauthenticated meta endpoint.",
+        "description": "The allow-list PUT /api/schedules/{name} enforces, so a client can offer exactly the keys that will be accepted rather than guessing. It is Tracon\u0027s own built-in keys unless the host set TraconSchedulingOptions.HttpSchedulableHandlerKeys, and it is NOT the full set of registered handlers: a handler with no entry here runs jobs queued in process but cannot be scheduled from outside. The default list leaves out \u0027tracon.retention.fanout\u0027, and a host-only key the host names is listed only to the default tenant. \u0027tracon.workflow-run\u0027, \u0027tracon.agent-run\u0027, \u0027tracon.approval-resume\u0027 and \u0027tracon.run-continuation\u0027 are never listed, even when the host names them: each carries one run, and no schedule may fire it. Admin only \u2014 a consumer\u0027s key names are deployment detail, so this list is deliberately not on the unauthenticated meta endpoint.",
         "operationId": "TraconListSchedulableHandlerKeys",
         "responses": {
           "200": {
@@ -3297,7 +3297,7 @@
           "Scheduling"
         ],
         "summary": "Runs a schedule immediately, without waiting for the cron schedule.",
-        "description": "The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional \u2014 without one the schedule\u0027s stored payload is used, and a body\u0027s payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move \u0027nextRunAt\u0027. The payload\u0027s item count is capped by the same limit that applies on save. An eval schedule\u0027s payload names its suite ({\u0022suiteName\u0022:\u0022...\u0022}, as POST /api/evals/{name}/run writes it): the trigger opens the eval run before its job and queues one item per case of the suite, and an unknown or empty suite is a 400.",
+        "description": "The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional \u2014 without one the schedule\u0027s stored payload is used, and a body\u0027s payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move \u0027nextRunAt\u0027. The payload\u0027s item count is capped by the same limit that applies on save. The runs are attributed to the caller of the trigger, not to the schedule\u0027s \u0027userId\u0027, and a body payload that names a \u0027userId\u0027 is refused (400); the labels are the body payload\u0027s, or the schedule\u0027s without one. A schedule for \u0027tracon.workflow-run\u0027, \u0027tracon.agent-run\u0027, \u0027tracon.approval-resume\u0027 or \u0027tracon.run-continuation\u0027 is refused (400): each carries one run. An eval schedule\u0027s payload names its suite ({\u0022suiteName\u0022:\u0022...\u0022}, as POST /api/evals/{name}/run writes it): the trigger opens the eval run before its job and queues one item per case of the suite, and an unknown or empty suite is a 400.",
         "operationId": "TraconTriggerSchedule",
         "parameters": [
           {
@@ -14843,7 +14843,14 @@
               "null",
               "string"
             ],
-            "description": "The identifier of the user/service that created the schedule."
+            "description": "The audit actor that created the schedule."
+          },
+          "userId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The user the runs this schedule starts are attributed to, or \u0060null\u0060 for none."
           },
           "createdAt": {
             "type": "string",
@@ -14898,7 +14905,7 @@
                 "type": "null"
               },
               {
-                "description": "Input set or parameters. Left out or null, the schedule has no payload.",
+                "description": "Input set or parameters. Left out or null, the schedule has no payload.\nIt must not name a \u0060userId\u0060 (the envelope of \u0060tracon.agent-batch\u0060 and\n\u0060tracon.workflow\u0060, or an eval payload): the runs belong to the caller who\nsaves the schedule. Its \u0060labels\u0060 are kept as written.",
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]
@@ -14931,7 +14938,7 @@
                 "type": "null"
               },
               {
-                "description": "Payload to use for this run. If left empty, the schedule\u0027s own payload\nis used.",
+                "description": "Payload to use for this run. If left empty, the schedule\u0027s own payload\nis used. It must not name a \u0060userId\u0060: the run belongs to the caller of\nthe trigger.",
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]

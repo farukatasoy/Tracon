@@ -30,8 +30,15 @@ internal sealed record LiveVoiceSessionRequest
     /// <summary>Gets the agent being talked to.</summary>
     public required string AgentName { get; init; }
 
-    /// <summary>Gets the actor who created the session.</summary>
+    /// <summary>Gets the actor who created the session, for the session record (the audit actor).</summary>
     public string? CreatedBy { get; init; }
+
+    /// <summary>
+    /// Gets the user the delegated runs are attributed to: the run attribution of the caller who started the session,
+    /// read when it started. Not <see cref="CreatedBy"/>: the audit actor comes from a claim, and a run's user, its quota
+    /// and its tool authorization come from the host's own identity pipeline.
+    /// </summary>
+    public string? AttributedUserId { get; init; }
 }
 
 /// <summary>
@@ -48,7 +55,7 @@ internal sealed record LiveVoiceSessionRequest
 /// </para>
 /// <para>
 /// The pump runs <strong>outside the HTTP request</strong> that created the
-/// session. The ambient tenant and the audit actor are therefore re-established on
+/// session. The ambient tenant and the attributed user are therefore re-established on
 /// the pump itself, before the first event is handled: without that the delegated
 /// runs land in the default tenant, every test stays green, and the defect shows up
 /// only in a multi-tenant installation.
@@ -320,7 +327,7 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
         // out of a child.
         using var tenant = AmbientTenantScope.Begin(_request.TenantId);
         using var attribution = AmbientRunAttributionScope.Begin(
-            _request.CreatedBy,
+            _request.AttributedUserId,
             new Dictionary<string, string>(StringComparer.Ordinal) { ["tracon.voice"] = "live-delegation" });
 
         var reason = VoiceSessionEndReason.Client;

@@ -10,7 +10,7 @@ internal sealed partial class SqliteQueries
         UpsertJobSchedule = $"""
             INSERT INTO {Schema}job_schedules ({ScheduleColumns})
             VALUES (@id, @tenant_id, @name, @handler_key, @target_name, @cron, @time_zone, @payload, @enabled,
-                    @next_run_at, @last_run_at, @created_by, @created_at, @updated_at, @lane)
+                    @next_run_at, @last_run_at, @created_by, @created_at, @updated_at, @lane, @user_id)
             ON CONFLICT (tenant_id, name) DO UPDATE
                 SET handler_key = excluded.handler_key,
                     target_name = excluded.target_name,
@@ -21,7 +21,8 @@ internal sealed partial class SqliteQueries
                     next_run_at = excluded.next_run_at,
                     last_run_at = excluded.last_run_at,
                     updated_at  = excluded.updated_at,
-                    lane        = excluded.lane
+                    lane        = excluded.lane,
+                    user_id     = excluded.user_id
             RETURNING {ScheduleColumns};
             """;
 

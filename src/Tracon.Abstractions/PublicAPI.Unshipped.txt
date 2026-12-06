@@ -1827,6 +1827,8 @@ Tracon.JobSchedule.TimeZone.get -> string!
 Tracon.JobSchedule.TimeZone.init -> void
 Tracon.JobSchedule.UpdatedAt.get -> System.DateTimeOffset
 Tracon.JobSchedule.UpdatedAt.init -> void
+Tracon.JobSchedule.UserId.get -> string?
+Tracon.JobSchedule.UserId.init -> void
 Tracon.JobStatus
 Tracon.JobStatus.Cancelled = 5 -> Tracon.JobStatus
 Tracon.JobStatus.Completed = 3 -> Tracon.JobStatus

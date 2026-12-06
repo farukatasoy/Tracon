@@ -25,6 +25,17 @@ namespace Tracon;
 /// NULL and nothing else changes.
 /// </para>
 /// <para>
+/// <strong>An open <see cref="AmbientRunAttributionScope"/> takes precedence over
+/// this context on every read.</strong> Tracon opens that scope where the identity
+/// of the work is already known and the current request is not its source: a
+/// queued, scheduled or continued run replays whoever queued it, an A2A reply
+/// keeps the caller it was bound to, and a live voice session keeps the user who
+/// started it. Your implementation is read only when no scope is open, so it does
+/// not have to look at the scope itself. A scope opened with no user is the
+/// statement "this work belongs to nobody" and wins too: an implementation that
+/// returns a fixed service identity outside a request is NOT read there.
+/// </para>
+/// <para>
 /// The implementation must be a <strong>singleton</strong>, for the same
 /// reason as <see cref="ITenantContext"/>: singleton services take a
 /// dependency on it, and a scoped registration would be a captive dependency.
@@ -95,10 +106,22 @@ internal static class RunAttributionReader
     /// a live request object, and a run record must not change under whoever
     /// reads it later.
     /// </returns>
+    /// <remarks>
+    /// An open <see cref="AmbientRunAttributionScope"/> wins over <paramref name="context"/>, whole: its user AND its
+    /// labels, never one from each source. The test is whether a scope is OPEN, not whether it names a user: a scope
+    /// opened with no user says the work belongs to nobody, and falling through to the context there would let the
+    /// identity the context sees (a fixed service identity, another caller) back in. The scope's values were checked
+    /// when it was opened, so <paramref name="onFault"/> is never called for them.
+    /// </remarks>
     public static (string? UserId, IReadOnlyDictionary<string, string>? Labels) Read(
         IRunAttributionContext? context,
         Action<string, Exception?>? onFault = null)
     {
+        if (AmbientRunAttributionScope.IsActive)
+        {
+            return (AmbientRunAttributionScope.CurrentUserId, AmbientRunAttributionScope.CurrentLabels);
+        }
+
         if (context is null)
         {
             return (null, null);

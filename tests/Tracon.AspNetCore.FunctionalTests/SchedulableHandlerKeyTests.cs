@@ -110,15 +110,76 @@ public sealed class SchedulableHandlerKeyTests
         var keys = (await TraconTestHost.ReadJsonAsync(response))
             .EnumerateArray().Select(static key => key.GetString()).ToArray();
 
-        // A queued workflow run is never schedulable, and the retention fan-out is host-only and opt-in, so the
-        // default list leaves both out.
+        // The four keys that carry one run are never schedulable, and the retention fan-out is host-only and opt-in,
+        // so the default list leaves them out.
         keys.ShouldBe(
             [.. JobHandlerKeys.BuiltIn.Where(static key =>
-                !string.Equals(key, JobHandlerKeys.WorkflowRun, StringComparison.Ordinal)
+                !SingleRunKeys.Contains(key, StringComparer.Ordinal)
                 && !string.Equals(key, JobHandlerKeys.RetentionFanOut, StringComparison.Ordinal))],
             ignoreOrder: true);
-        keys.ShouldNotContain(static key => string.Equals(key, JobHandlerKeys.WorkflowRun, StringComparison.Ordinal));
+        keys.ShouldNotContain(static key => SingleRunKeys.Contains(key, StringComparer.Ordinal));
         keys.ShouldNotContain(static key => string.Equals(key, JobHandlerKeys.RetentionFanOut, StringComparison.Ordinal));
+        keys.ShouldContain(static key => string.Equals(key, JobHandlerKeys.Eval, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A queued agent run, a resumed approval and a continued run each carry ONE run that was checked when it was
+    /// queued; the last two replay the identity of the run their payload names. A schedule would run that one run again
+    /// past every gate, under another user's quota and tool authorization.
+    /// </summary>
+    [Theory]
+    [InlineData(JobHandlerKeys.AgentRun, JobHandlerKeys.AgentBatch)]
+    [InlineData(JobHandlerKeys.ApprovalResume, "continues one run")]
+    [InlineData(JobHandlerKeys.RunContinuation, "continues one run")]
+    public async Task A_key_that_carries_one_run_is_refused_by_default(string handlerKey, string guidance)
+    {
+        await using var host = await TraconTestHost.StartAsync();
+
+        using var response = await host.Client.PutAsJsonAsync(Schedule, Request(handlerKey));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(guidance);
+
+        using var read = await host.Client.GetAsync(Schedule);
+        read.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_list_built_from_every_built_in_key_starts_and_still_refuses_the_single_run_keys()
+    {
+        // The documented way to keep the built-in keys beside a consumer key spreads JobHandlerKeys.BuiltIn, which
+        // names the four keys: the host starts, the endpoint refuses them, and the key list leaves them out.
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: static tracon => tracon.UseScheduling(static options =>
+            {
+                foreach (var key in JobHandlerKeys.BuiltIn)
+                {
+                    options.HttpSchedulableHandlerKeys.Add(key);
+                }
+            }));
+
+        foreach (var key in SingleRunKeys)
+        {
+            using var response = await host.Client.PutAsJsonAsync(Schedule, Request(key));
+            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, key);
+        }
+
+        using var keys = await host.Client.GetAsync(HandlerKeys);
+
+        (await TraconTestHost.ReadJsonAsync(keys)).EnumerateArray().Select(static key => key.GetString())
+            .ShouldNotContain(static key => SingleRunKeys.Contains(key, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_eval_schedule_stays_schedulable()
+    {
+        await using var host = await TraconTestHost.StartAsync();
+
+        using var response = await host.Client.PutAsJsonAsync(
+            Schedule,
+            Request(JobHandlerKeys.Eval) with { Payload = JsonDocument.Parse("""{"suiteName":"nightly"}""").RootElement });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     /// <summary>
@@ -199,6 +260,14 @@ public sealed class SchedulableHandlerKeyTests
 
         exception.Message.ShouldContain("contoso.probe");
     }
+
+    private static readonly string[] SingleRunKeys =
+    [
+        JobHandlerKeys.WorkflowRun,
+        JobHandlerKeys.AgentRun,
+        JobHandlerKeys.ApprovalResume,
+        JobHandlerKeys.RunContinuation,
+    ];
 
     private static JobScheduleSaveRequest Request(string handlerKey) => new()
     {

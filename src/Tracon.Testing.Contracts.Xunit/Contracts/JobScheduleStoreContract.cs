@@ -84,6 +84,59 @@ public abstract class JobScheduleStoreContract : TenantIsolationContract<IJobSch
         saved.UpdatedAt.ShouldBe(read.UpdatedAt);
         saved.CreatedBy.ShouldBe(read.CreatedBy);
         saved.Lane.ShouldBe(read.Lane);
+        saved.UserId.ShouldBe(read.UserId);
+    }
+
+    /// <summary>
+    /// The user a schedule's runs are attributed to survives the store, is replaced by the next save with the payload of
+    /// that same save, and is read back as no user when none is set. It sits last among the columns a SQL store reads, so
+    /// a reader that miscounts the ordinals reads the lane or the user wrong.
+    /// </summary>
+    [Fact]
+    public async Task The_user_a_schedule_runs_as_round_trips_and_follows_the_last_save()
+    {
+        var first = await Store.SaveAsync(TestData.Schedule() with { UserId = "ada", Lane = "nightly" });
+
+        first.UserId.ShouldBe("ada");
+        first.Lane.ShouldBe("nightly");
+
+        var second = await Store.SaveAsync(TestData.Schedule() with { UserId = "cem", Payload = TestData.State("[\"edited\"]") });
+        var read = (await Store.GetAsync("default", "night-report")).ShouldNotBeNull();
+
+        second.Id.ShouldBe(first.Id);
+        read.UserId.ShouldBe("cem");
+        read.Payload.EnumerateArray().Single().GetString().ShouldBe("edited", "the user and the payload come from the same save");
+        read.Lane.ShouldBe(JobLanes.Default);
+
+        var cleared = await Store.SaveAsync(TestData.Schedule() with { UserId = null, NextRunAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
+
+        cleared.UserId.ShouldBeNull();
+        (await Store.GetAsync("default", "night-report")).ShouldNotBeNull().UserId.ShouldBeNull();
+
+        // The worker reads due schedules through its own query; it sees the same user.
+        await Store.SaveAsync(TestData.Schedule() with { UserId = "ada", NextRunAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
+        (await Store.ListDueAsync(DateTimeOffset.UtcNow)).Single(schedule => schedule.Id == first.Id).UserId.ShouldBe("ada");
+    }
+
+    /// <summary>A user longer than a run's user may be is refused, in every store: the SQL Server column holds 200 characters.</summary>
+    [Fact]
+    public async Task A_user_longer_than_a_runs_user_is_refused()
+    {
+        await Should.ThrowAsync<ArgumentException>(
+            async () => await Store.SaveAsync(TestData.Schedule() with { UserId = new string('u', RunLabels.MaxUserIdLength + 1) }));
+
+        (await Store.GetAsync("default", "night-report")).ShouldBeNull();
+    }
+
+    /// <summary>The user a schedule records is the tenant's: another tenant reads neither the schedule nor its user.</summary>
+    [Fact]
+    public async Task The_user_a_schedule_runs_as_stays_in_its_tenant()
+    {
+        await Store.SaveAsync(TestData.Schedule(tenantId: "tenant-a") with { UserId = "ada" });
+
+        (await Store.GetAsync("tenant-b", "night-report")).ShouldBeNull();
+        (await Store.ListAsync("tenant-b")).ShouldBeEmpty();
+        (await Store.GetAsync("tenant-a", "night-report")).ShouldNotBeNull().UserId.ShouldBe("ada");
     }
 
     /// <summary>

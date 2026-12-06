@@ -868,20 +868,13 @@ public sealed class AgentSessionManager
     /// would let the wrong identity back in through the same door.
     /// </para>
     /// <para>
-    /// This precedence governs OWNERSHIP only. Attribution's own reader is
-    /// untouched, so a run's <c>user_id</c> column keeps resolving exactly as
-    /// it did.
+    /// The precedence lives in <see cref="RunAttributionReader"/>, so ownership,
+    /// a run's <c>user_id</c> column, its quota and its tool authorization all
+    /// read the same identity by the same rule.
     /// </para>
     /// </remarks>
     private string? ResolveClaimingIdentity()
     {
-        if (AmbientRunAttributionScope.IsActive)
-        {
-            // Already validated against RunLabels by Begin, so it needs no
-            // second pass through RunAttributionReader.
-            return AmbientRunAttributionScope.CurrentUserId;
-        }
-
         var (userId, _) = RunAttributionReader.Read(_attributionContext);
 
         return userId;

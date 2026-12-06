@@ -966,7 +966,7 @@ export interface paths {
         get: operations["TraconGetSchedule"];
         /**
          * Creates or updates a schedule.
-         * @description The cron expression, time zone, and lane are validated here; the next run time is computed at save time. The payload cannot exceed the MaxItemsPerJob limit. 'lane' defaults to 'default' and every job this schedule produces — cron-dispatched or manually triggered — inherits it. The name 'handler-keys' is reserved (400): GET /api/schedules/handler-keys uses it. The key 'tracon.retention.fanout' queues a retention job for every tenant, so only the default tenant may schedule it, and it is not in the default list of keys: name it in TraconSchedulingOptions.HttpSchedulableHandlerKeys first.
+         * @description The cron expression, time zone, and lane are validated here; the next run time is computed at save time. The payload cannot exceed the MaxItemsPerJob limit. 'lane' defaults to 'default' and every job this schedule produces — cron-dispatched or manually triggered — inherits it. The name 'handler-keys' is reserved (400): GET /api/schedules/handler-keys uses it. The key 'tracon.retention.fanout' queues a retention job for every tenant, so only the default tenant may schedule it, and it is not in the default list of keys: name it in TraconSchedulingOptions.HttpSchedulableHandlerKeys first. The keys 'tracon.workflow-run', 'tracon.agent-run', 'tracon.approval-resume' and 'tracon.run-continuation' each carry one run that was checked when it was queued, so they are refused (400) whatever the list says. The runs the schedule starts are attributed to the caller who saves it: the response's 'userId' is that caller's user, every save writes it again, and a payload that names a 'userId' (the envelope of 'tracon.agent-batch' and 'tracon.workflow', or an eval payload) is refused (400). The payload's 'labels' are kept as written.
          */
         put: operations["TraconSaveSchedule"];
         post?: never;
@@ -989,7 +989,7 @@ export interface paths {
         };
         /**
          * Lists the handler keys a schedule may be created for.
-         * @description The allow-list PUT /api/schedules/{name} enforces, so a client can offer exactly the keys that will be accepted rather than guessing. It is Tracon's own built-in keys unless the host set TraconSchedulingOptions.HttpSchedulableHandlerKeys, and it is NOT the full set of registered handlers: a handler with no entry here runs jobs queued in process but cannot be scheduled from outside. The default list leaves out 'tracon.retention.fanout', and a host-only key the host names is listed only to the default tenant. Admin only — a consumer's key names are deployment detail, so this list is deliberately not on the unauthenticated meta endpoint.
+         * @description The allow-list PUT /api/schedules/{name} enforces, so a client can offer exactly the keys that will be accepted rather than guessing. It is Tracon's own built-in keys unless the host set TraconSchedulingOptions.HttpSchedulableHandlerKeys, and it is NOT the full set of registered handlers: a handler with no entry here runs jobs queued in process but cannot be scheduled from outside. The default list leaves out 'tracon.retention.fanout', and a host-only key the host names is listed only to the default tenant. 'tracon.workflow-run', 'tracon.agent-run', 'tracon.approval-resume' and 'tracon.run-continuation' are never listed, even when the host names them: each carries one run, and no schedule may fire it. Admin only — a consumer's key names are deployment detail, so this list is deliberately not on the unauthenticated meta endpoint.
          */
         get: operations["TraconListSchedulableHandlerKeys"];
         put?: never;
@@ -1011,7 +1011,7 @@ export interface paths {
         put?: never;
         /**
          * Runs a schedule immediately, without waiting for the cron schedule.
-         * @description The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional — without one the schedule's stored payload is used, and a body's payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move 'nextRunAt'. The payload's item count is capped by the same limit that applies on save. An eval schedule's payload names its suite ({"suiteName":"..."}, as POST /api/evals/{name}/run writes it): the trigger opens the eval run before its job and queues one item per case of the suite, and an unknown or empty suite is a 400.
+         * @description The job is queued, not executed inline: the response is the queued job record, so poll the job endpoint for the outcome. The body is optional — without one the schedule's stored payload is used, and a body's payload overrides it for this run only without changing the schedule. A trigger fires even when the schedule is disabled, and it does not move 'nextRunAt'. The payload's item count is capped by the same limit that applies on save. The runs are attributed to the caller of the trigger, not to the schedule's 'userId', and a body payload that names a 'userId' is refused (400); the labels are the body payload's, or the schedule's without one. A schedule for 'tracon.workflow-run', 'tracon.agent-run', 'tracon.approval-resume' or 'tracon.run-continuation' is refused (400): each carries one run. An eval schedule's payload names its suite ({"suiteName":"..."}, as POST /api/evals/{name}/run writes it): the trigger opens the eval run before its job and queues one item per case of the suite, and an unknown or empty suite is a 400.
          */
         post: operations["TraconTriggerSchedule"];
         delete?: never;
@@ -5453,8 +5453,10 @@ export interface components {
              * @description The last run time (UTC). `null` if it never ran.
              */
             lastRunAt?: null | string;
-            /** @description The identifier of the user/service that created the schedule. */
+            /** @description The audit actor that created the schedule. */
             createdBy?: null | string;
+            /** @description The user the runs this schedule starts are attributed to, or `null` for none. */
+            userId?: null | string;
             /**
              * Format: date-time
              * @description The creation time (UTC).

@@ -40,7 +40,11 @@ internal sealed record JobScheduleSaveRequest
         "HandlerKey to).")]
     public string? Lane { get; init; }
 
-    [Description("Input set or parameters. Left out or null, the schedule has no payload.")]
+    [Description(
+        "Input set or parameters. Left out or null, the schedule has no payload.\n" +
+        "It must not name a `userId` (the envelope of `tracon.agent-batch` and\n" +
+        "`tracon.workflow`, or an eval payload): the runs belong to the caller who\n" +
+        "saves the schedule. Its `labels` are kept as written.")]
     public JsonElement? Payload { get; init; }
 
     [Description("Whether the schedule is enabled. Left out, the schedule is saved paused: set `true` to start running it.")]
@@ -53,7 +57,8 @@ internal sealed record JobTriggerRequest
 {
     [Description(
         "Payload to use for this run. If left empty, the schedule's own payload\n" +
-        "is used.")]
+        "is used. It must not name a `userId`: the run belongs to the caller of\n" +
+        "the trigger.")]
     public JsonElement? Payload { get; init; }
 }
 

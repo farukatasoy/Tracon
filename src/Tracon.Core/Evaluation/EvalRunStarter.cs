@@ -61,6 +61,11 @@ internal static class EvalRunStarter
     /// <summary>Starts an eval run, or says why it did not.</summary>
     /// <param name="tenantId">The tenant the run belongs to.</param>
     /// <param name="payload">The run's payload; <see langword="null"/> when the caller's payload could not be read.</param>
+    /// <param name="userId">
+    /// The user the case runs are attributed to: the caller of the eval run endpoint or of a trigger, or the user a schedule
+    /// records. Written into the job over any user <paramref name="payload"/> names; <see langword="null"/> for none. The
+    /// payload's labels are kept.
+    /// </param>
     /// <param name="scheduleId">The schedule the run was fired from; <see langword="null"/> for none.</param>
     /// <param name="lane">The lane the job is queued under; <see langword="null"/> for <see cref="JobLanes.Default"/>.</param>
     /// <param name="scheduledFor">When the job is due; <see langword="null"/> for now.</param>
@@ -81,6 +86,7 @@ internal static class EvalRunStarter
     public static async ValueTask<EvalRunStart> StartAsync(
         string tenantId,
         EvalJobPayload? payload,
+        string? userId,
         Guid? scheduleId,
         string? lane,
         DateTimeOffset? scheduledFor,
@@ -191,7 +197,7 @@ internal static class EvalRunStarter
                 Lane = lane ?? JobLanes.Default,
                 TargetName = suite.AgentName,
                 Status = JobStatus.Pending,
-                Payload = (payload with { SuiteName = suite.Name }).Write(),
+                Payload = (payload with { SuiteName = suite.Name, UserId = userId }).Write(),
                 ScheduledFor = scheduledFor ?? now,
                 CreatedAt = now,
             },

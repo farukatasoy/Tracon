@@ -73,6 +73,22 @@ internal sealed partial class JobWorkerBackgroundService
             return;
         }
 
+        // 🚨 Claimed first, so nextRunAt moves on and the row is not due again on the next tick; then nothing is queued. A
+        // row for one of these keys was saved before the endpoint refused them, or written by code: either way it would run
+        // one already-gated run again under the identity that run carries. The row is kept, for a person to delete.
+        if (NeverSchedulableHandlerKeys.Contains(schedule.HandlerKey))
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(
+                    "Schedule '{Name}' names the handler key '{HandlerKey}', which no schedule may fire; no job was queued. Delete the schedule.",
+                    schedule.Name,
+                    schedule.HandlerKey);
+            }
+
+            return;
+        }
+
         // An eval job runs one item per case of its suite and needs its eval run row written before it: the eval run
         // endpoint's own start, not the payload's items.
         if (string.Equals(schedule.HandlerKey, JobHandlerKeys.Eval, StringComparison.Ordinal))
@@ -81,6 +97,9 @@ internal sealed partial class JobWorkerBackgroundService
 
             return;
         }
+
+        // The user the schedule records is written over any user its payload names; its labels travel as written.
+        var payload = JobPayload.Stamp(schedule.HandlerKey, schedule.Payload, schedule.UserId);
 
         var queued = new JobRecord
         {
@@ -91,13 +110,12 @@ internal sealed partial class JobWorkerBackgroundService
             Lane = LaneOf(schedule),
             TargetName = schedule.TargetName,
             Status = JobStatus.Pending,
-            Payload = schedule.Payload,
+            Payload = payload,
             ScheduledFor = nextRunAt,
             CreatedAt = now,
         };
 
-        // The schedule's payload is copied as written; an attribution envelope in it travels to the handler with the job.
-        var items = JobPayload.Read(schedule.HandlerKey, schedule.Payload).Items;
+        var items = JobPayload.Read(schedule.HandlerKey, payload).Items;
 
         _ = await CallWithinAsync(job: null, "schedule enqueue", ct => jobStore.EnqueueAsync(queued, items, ct), budget, stoppingToken).ConfigureAwait(false);
     }
@@ -161,6 +179,7 @@ internal sealed partial class JobWorkerBackgroundService
                     ct => EvalRunStarter.StartAsync(
                         schedule.TenantId,
                         payload,
+                        schedule.UserId,
                         schedule.Id,
                         LaneOf(schedule),
                         nextRunAt,

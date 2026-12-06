@@ -545,6 +545,9 @@ internal static class UpgradeProbes
             var schedule = (await schedules.GetAsync(scope.TenantId, "nightly-report")).ShouldNotBeNull();
 
             schedule.HandlerKey.ShouldBe("tracon.agent-run");
+
+            // The user a schedule runs as was added with no backfill: an upgraded row has none until it is saved again.
+            schedule.UserId.ShouldBeNull();
             (await schedules.ListAsync(scope.TenantId)).Count.ShouldBe(1);
 
             (await jobs.GetAsync(scope.TenantId, ProbeScope.Id("job-1"))).ShouldNotBeNull().HandlerKey.ShouldBe("tracon.agent-batch");
