@@ -61,7 +61,7 @@ public sealed class ToolUsageReportingTests
             IsEstimated = true,
         });
 
-        var record = tracker.OnResult(new FunctionResultContent("call-voice", "ok"));
+        var record = tracker.OnResult(new FunctionResultContent("call-voice", "ok"), out _);
 
         record.Usage.ShouldNotBeNull();
         record.Usage.Quantity.ShouldBe(42m);
@@ -80,7 +80,7 @@ public sealed class ToolUsageReportingTests
 
         tracker.OnCall(new FunctionCallContent("call-1", "get_order", arguments: null), source: null, arguments: null);
 
-        tracker.OnResult(new FunctionResultContent("call-1", "in transit")).Usage.ShouldBeNull();
+        tracker.OnResult(new FunctionResultContent("call-1", "in transit"), out _).Usage.ShouldBeNull();
     }
 
     [Fact]

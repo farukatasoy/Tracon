@@ -435,7 +435,7 @@ public sealed partial class RunRecordingAgent
         DateTimeOffset? at,
         CancellationToken cancellationToken)
     {
-        var arguments = FormatArguments(call);
+        var arguments = ToolInvocationRecords.FormatArguments(call);
 
         at ??= scope.Tools.StartedAtOf(call.CallId);
 
@@ -460,7 +460,7 @@ public sealed partial class RunRecordingAgent
         DateTimeOffset? at,
         CancellationToken cancellationToken)
     {
-        var record = scope.Tools.OnResult(result);
+        var record = scope.Tools.OnResult(result, out var stored);
 
         await scope.Writer.AppendAsync(
             // The RECORD decides, not the result: a call whose explanation became
@@ -476,7 +476,12 @@ public sealed partial class RunRecordingAgent
             },
             cancellationToken).ConfigureAwait(false);
 
-        await scope.Writer.RecordToolInvocationAsync(record, cancellationToken).ConfigureAwait(false);
+        // A call that reported a measurement had its row written by the tool chain when it ended; the events and the
+        // metric are this path's, the row is not written twice.
+        if (!stored)
+        {
+            await scope.Writer.RecordToolInvocationAsync(record, cancellationToken).ConfigureAwait(false);
+        }
 
         _services.Metrics?.RecordToolInvocation(record.ToolName, record.Succeeded, record.Duration);
     }
@@ -587,18 +592,6 @@ public sealed partial class RunRecordingAgent
     /// <param name="Index">The place of the call among the calls the ledger held.</param>
     /// <param name="Call">The call.</param>
     private readonly record struct LedgerStep(DateTimeOffset At, long Order, bool Ends, int Index, ToolCallSnapshot Call);
-
-    private static string? FormatArguments(FunctionCallContent call)
-    {
-        if (call.Arguments is null || call.Arguments.Count == 0)
-        {
-            return null;
-        }
-
-        // The arguments are formatted by hand to stay AOT compatible; JSON serialization
-        // that relies on reflection is not used.
-        return string.Join(", ", call.Arguments.Select(static pair => $"{pair.Key}={pair.Value}"));
-    }
 
     // AgentSessionManager stamps the session identifier onto the session. When the stamp is
     // absent, the session was opened outside Tracon; instead of writing a placeholder

@@ -216,4 +216,93 @@ public sealed class ToolCallLedgerTests
         calls.ShouldAllBe(static call => call.IsSettled);
         calls.Select(static call => call.Call.CallId).Distinct(StringComparer.Ordinal).Count().ShouldBe(200);
     }
+
+    // --- A call stored when it ended ---
+
+    private static ToolInvocationRecord Row(ToolCallSnapshot call)
+        => new()
+        {
+            Id = TraconId.NewId(),
+            RunId = TraconId.NewId(),
+            ToolName = call.Call.Name,
+            ToolCallId = call.Call.CallId,
+            Duration = call.Duration,
+            CreatedAt = call.EndedAtUtc!.Value,
+        };
+
+    [Fact]
+    public void A_row_kept_for_a_call_is_handed_back_by_its_claim_and_not_kept_twice()
+    {
+        var clock = new ManualClock();
+        var ledger = new ToolCallLedger(clock);
+        var entry = ledger.Begin(Call("call-1")).ShouldNotBeNull();
+
+        clock.Advance(TimeSpan.FromMilliseconds(250));
+        ledger.Settle(entry, "sunny");
+
+        var row = ledger.Record(entry, Row).ShouldNotBeNull();
+
+        row.Duration.ShouldBe(TimeSpan.FromMilliseconds(250), "the row is built from what the ledger holds");
+        ledger.Record(entry, Row).ShouldBeNull("a call has one row");
+
+        // Still listed, so a run that closes without an answer writes the call's events; the claim hands the row back.
+        ledger.Unclaimed().ShouldHaveSingleItem().Recorded.ShouldBeSameAs(row);
+        ledger.Claim("call-1").ShouldNotBeNull().Recorded.ShouldBeSameAs(row);
+        ledger.Unclaimed().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void No_row_is_kept_for_a_call_that_has_not_ended_or_was_claimed_first()
+    {
+        var ledger = new ToolCallLedger(new ManualClock());
+        var open = ledger.Begin(Call("call-open")).ShouldNotBeNull();
+
+        ledger.Record(open, Row).ShouldBeNull("a call that has not ended has no row yet");
+
+        var claimed = ledger.Begin(Call("call-claimed")).ShouldNotBeNull();
+        ledger.Settle(claimed, "sunny");
+        ledger.Claim("call-claimed").ShouldNotBeNull().Recorded.ShouldBeNull();
+
+        ledger.Record(claimed, Row).ShouldBeNull("the claimer writes the row");
+    }
+
+    [Fact]
+    public void Two_calls_with_one_identity_each_keep_their_own_row_and_are_claimed_in_order()
+    {
+        var clock = new ManualClock();
+        var ledger = new ToolCallLedger(clock);
+
+        var first = ledger.Begin(Call("call-1")).ShouldNotBeNull();
+        ledger.Settle(first, "first");
+        var firstRow = ledger.Record(first, Row).ShouldNotBeNull();
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var second = ledger.Begin(Call("call-1")).ShouldNotBeNull();
+        ledger.Settle(second, "second");
+
+        ledger.Claim("call-1").ShouldNotBeNull().Recorded.ShouldBeSameAs(firstRow);
+
+        var other = ledger.Claim("call-1").ShouldNotBeNull();
+
+        other.Result.ShouldBe("second");
+        other.Recorded.ShouldBeNull("the second call reported nothing and is written by its claimer");
+    }
+
+    [Fact]
+    public async Task Calls_stored_at_the_same_time_each_keep_the_row_of_their_own_call()
+    {
+        var ledger = new ToolCallLedger(TimeProvider.System);
+
+        await Task.WhenAll(Enumerable.Range(0, 200).Select(index => Task.Run(() =>
+        {
+            var entry = ledger.Begin(Call($"call-{index}")).ShouldNotBeNull();
+            ledger.Settle(entry, index);
+            ledger.Record(entry, Row).ShouldNotBeNull();
+        })));
+
+        var calls = ledger.Unclaimed();
+
+        calls.Count.ShouldBe(200);
+        calls.ShouldAllBe(static call => call.Recorded != null && call.Recorded.ToolCallId == call.Call.CallId);
+    }
 }

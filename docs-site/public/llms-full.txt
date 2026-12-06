@@ -2945,12 +2945,16 @@ closes it: the recovery that continues a workflow, or the reconciliation that cl
 The counter gets one run and the amount the run reported beyond tokens, under the run's name
 and its user. For a workflow that is the amount its function nodes reported, and the agent steps
 of the run had added their own tokens as they ended. For an agent run it is the amount its tools
-reported, read from the records of its calls: a run that streamed wrote each call as its result
-arrived, and a run that did not stream wrote none before it stopped. The tokens of an agent run
-were on its own process, which is gone, so they are not counted. A run that wrote no event never
-started and adds nothing, and neither does a step of a workflow or a child agent. If the process
-was only silent and ends its run later, the run is not counted a second time: it adds its tokens
-and what they cost. A closed run has no stream, so a threshold its share crosses is announced by
+reported, read from the records of its calls: a call that reported an amount is recorded the
+moment it ends, whether the run streams or not. A call still running when the process stopped had
+not ended, so what it reported is not counted, and neither is the amount of a hosted tool (one the
+provider runs inside the model call) in a run that did not stream. A child agent run (an agent step
+of a workflow, or an agent another agent called) adds the amount its tools reported to its root's
+counter, with no run: the run is the root's to count. A step of a workflow that is itself a workflow
+adds nothing. The tokens of an agent run were on its own process, which is gone, so they are not
+counted. A run that wrote no event never started and adds nothing. If the process was only silent
+and ends its run later, neither the run nor the amount its tools reported is counted a second time:
+it adds its tokens and what they cost. A closed run has no stream, so a threshold its share crosses is announced by
 the `quota.threshold` webhook, or, with no subscription, left open for the next run that adds to
 the same counter to announce in its own stream.
 

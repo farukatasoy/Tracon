@@ -21,11 +21,22 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// <strong>It records and changes nothing.</strong> The result, the exception and their order reach the loop exactly
-/// as they would without this layer; the layer adds no wait. Its one <c>catch</c> notes an exception in the ledger
-/// and throws it again as it is, so the exception travels on unchanged. A call that is cancelled stays open in the
+/// as they would without this layer. Its one <c>catch</c> notes an exception in the ledger and throws it again as it
+/// is, so the exception travels on unchanged. A call that is cancelled stays open in the
 /// ledger on purpose: the run ended before the result, and the run record says so. A cancellation is told from a
 /// failure by the call's own token, the way the run recorder does (the same rule as
 /// <see cref="OperationCancellation.IsFailure"/>).
+/// </para>
+/// <para>
+/// <strong>A call that reported a measurement is stored when it ends.</strong> Its row is written to the store before
+/// the result goes back to the loop, so the one wait this layer adds is that write, and only for such a call. The
+/// amount a tool reports is money the provider has billed; a run that does not stream wrote its rows when it closed,
+/// so a process that died before that left the amount in no row, and the closer that counts the run found nothing
+/// (<c>InterruptedRunQuotaWriter</c>). The row is kept in the ledger first (<see cref="ToolCallLedger.Record"/>), so the
+/// run recorder that reads the call later writes its events and not a second row. The write is not cancelled with the
+/// call or the run: the work was done. A write that fails closes the run's record, as any record write does
+/// (<see cref="RunEventWriter"/>), and the call and the run go on. A call that reported nothing is written when the run
+/// closes, as before.
 /// </para>
 /// <para>
 /// The ledger and the call identity are both read in the synchronous part of the call, from
@@ -53,9 +64,9 @@ internal sealed class CallRecordingAIFunction(AIFunction innerFunction)
         // changes no result; only where the refusal is kept.
         ToolGateRefusals.Claim(FunctionInvokingChatClient.CurrentContext?.CallContent.CallId, Name);
 
-        var ledger = TraconRunContext.Current?.ToolCalls;
+        var run = TraconRunContext.Current;
 
-        if (ledger is null ||
+        if (run?.ToolCalls is not { } ledger ||
             FunctionInvokingChatClient.CurrentContext?.CallContent is not { CallId: { Length: > 0 } } call ||
             ledger.Begin(call) is not { } entry)
         {
@@ -73,11 +84,61 @@ internal sealed class CallRecordingAIFunction(AIFunction innerFunction)
         {
             ledger.Fail(entry, ex);
 
+            // A call that failed after it reported an amount spent it all the same.
+            await StoreIfMeasuredAsync(run, ledger, entry, call).ConfigureAwait(false);
+
             throw;
         }
 
         ledger.Settle(entry, result);
 
+        await StoreIfMeasuredAsync(run, ledger, entry, call).ConfigureAwait(false);
+
         return result;
+    }
+
+    /// <summary>Writes the row of a call that ended, when the call reported a measurement.</summary>
+    /// <param name="run">The run's scope, read in the synchronous part of the call; only read here.</param>
+    /// <param name="ledger">The run's ledger.</param>
+    /// <param name="entry">The call's entry, settled or failed.</param>
+    /// <param name="call">The model's call.</param>
+    /// <returns>A task that completes when the row is in the store, or at once when there is none to write.</returns>
+    private static async ValueTask StoreIfMeasuredAsync(
+        AgentRunScope run,
+        ToolCallLedger ledger,
+        ToolCallLedger.Entry entry,
+        FunctionCallContent call)
+    {
+        // Most calls report nothing: they keep the path they always had and add no store write.
+        if (run.Writer is not { } writer || run.ToolUsage is not { } usage || !usage.Holds(call.CallId))
+        {
+            return;
+        }
+
+        var record = ledger.Record(
+            entry,
+            settled => ToolInvocationRecords.Create(
+                run.RunId,
+                call.Name,
+                call.CallId,
+                source: null,
+                ToolInvocationRecords.FormatArguments(call),
+                settled.Result,
+                settled.Failure,
+                settled.Duration,
+                settled.EndedAtUtc!.Value,
+                run.TenantId,
+                usage,
+                run.ToolAuthorization,
+                run.ToolExplainedFailures));
+
+        if (record is null)
+        {
+            return;
+        }
+
+        // Not the call's token and not the run's: the provider billed the work, and a run cancelled one line later keeps
+        // the row. A failure is swallowed by the writer, which closes the run's record.
+        await writer.RecordToolInvocationAsync(record, CancellationToken.None).ConfigureAwait(false);
     }
 }

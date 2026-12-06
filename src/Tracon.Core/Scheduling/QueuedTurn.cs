@@ -337,7 +337,7 @@ internal sealed class QueuedTurn
                 RequestId = request.RequestId,
                 ToolName = request.ToolCall is FunctionCallContent call ? call.Name : "unknown",
                 Arguments = _options.RunRecording.RecordToolPayloads && request.ToolCall is FunctionCallContent argsCall
-                    ? FormatArguments(argsCall)
+                    ? ToolInvocationRecords.FormatArguments(argsCall)
                     : null,
                 Presentation = presentations.GetValueOrDefault(request.RequestId),
                 Status = ApprovalStatus.Pending,
@@ -384,18 +384,5 @@ internal sealed class QueuedTurn
                     cancellationToken).ConfigureAwait(false);
             }
         }
-    }
-
-    private static string? FormatArguments(FunctionCallContent call)
-    {
-        if (call.Arguments is null || call.Arguments.Count == 0)
-        {
-            return null;
-        }
-
-        // SAME rationale as RunRecordingAgent.FormatArguments: formatted by
-        // hand to stay AOT compatible; reflection-based JSON serialization is
-        // not used.
-        return string.Join(", ", call.Arguments.Select(static pair => $"{pair.Key}={pair.Value}"));
     }
 }

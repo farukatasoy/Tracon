@@ -19,9 +19,11 @@ namespace Tracon;
 /// before it settled is written when the run closes, as failed. A run that does
 /// not stream writes its records when it closes: from the messages of the
 /// answer when it answered, and, when it failed or was cancelled, from the calls
-/// the tool chain noted in memory while the run was open. Nothing is stored
-/// before the run closes in that case, so a process that stops with the run
-/// open leaves no record for those calls.
+/// the tool chain noted in memory while the run was open. A call that reported
+/// a <see cref="Usage"/> is the exception, in either kind of run: its record is
+/// written the moment the call ends, so a process that stops with the run open
+/// keeps it. Every other call of a run that does not stream is stored when the
+/// run closes, so a process that stops with the run open leaves no record for it.
 /// </para>
 /// <para>
 /// A call that went through the tool chain has its duration measured whether the

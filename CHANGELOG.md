@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **What a tool reported is counted when a process stops in the middle of a run that does not stream, and in a child agent run.** A tool call that reported an amount (`TraconToolUsage.Report`) is now recorded the moment it ends, before its result goes back to the model, in a run that streams or not; before, a run that did not stream (a queued run, a workflow agent step, a run through the `/v1/*` endpoints) recorded its calls when it ended, so a process that stopped first left the amount in no record and the reconciliation counted the run at zero. When the reconciliation closes a child agent run, the amount its tools reported now goes to its root's quota counter, with no run and no token; before, a child closed this way added nothing. A process that was only silent and ends the child later does not add that amount again. A call that reported nothing is recorded when the run ends, as before. A call that reported an amount now waits for one store write before the model reads its result. No migration is needed.
+  What to do:
+  - **Nothing, unless your quota sits close to what a run spends on paid tools.** A run cut short by a restart now counts the amounts its tools had reported, so the counter can be higher than before after a restart.
+
 - **The Production start warnings read what is stored, and say when an audit trail has no key.** With `Tracon:Retention:Enabled` off, the retention warning now reads the tenant-wide (`"*"`) retention policies once at start, the way `RequireProductionProfile()` answers `UnboundedRetention`, and stays quiet when they bound every target. A database audit log with no chain key (`Tracon:Audit:ChainKeyId`) now writes one warning at start in the `Production` environment, whether or not the host asks for the production profile. `RunAssertions.ForRunAsync(services, runId, tenantId)` reads a run that your own test host recorded and gives the same assertions as `TraconTestHost.RunAsync`.
   What to do:
   - **If your retention is a set of tenant-wide policies, nothing.** The warning that said retention was off is gone.

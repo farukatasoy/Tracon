@@ -248,9 +248,13 @@ internal sealed class RunCompletionNotifier
             return;
         }
 
-        var closedByACloser = scope.Depth == 0 && await ClosedByACloserAsync(scope).ConfigureAwait(false);
+        // A child is asked only when it has an amount the closer could have counted: a child without one adds its tokens either
+        // way, and the read would cost every child a round trip for nothing.
+        var closedByACloser = (scope.Depth == 0 || nonTokenCost is { Amount: > 0m })
+            && await ClosedByACloserAsync(scope).ConfigureAwait(false);
 
-        // The closer counted the run and what the tools measured; what only this process knows is the tokens and their price.
+        // The closer counted the run (a root's) and what the tools measured; what only this process knows is the tokens and their
+        // price.
         var amount = closedByACloser
             ? QuotaAmount(scope, RunSpend.Total(cost is { Source: not PricingSource.Unknown } ? cost : null, null), cost, null)
             : QuotaAmount(scope, own.Cost, cost, nonTokenCost);
@@ -282,8 +286,8 @@ internal sealed class RunCompletionNotifier
     }
 
     /// <summary>
-    /// Whether the reconciliation closed this root's row after its process went silent, and so wrote the run's share to the quota
-    /// counter (<c>InterruptedRunQuotaWriter</c>).
+    /// Whether the reconciliation closed this run's row after its process went silent, and so wrote the run's share to the quota
+    /// counter (<c>InterruptedRunQuotaWriter</c>): a root's run and what its tools measured, or what a child's tools measured.
     /// </summary>
     /// <returns>
     /// <see langword="true"/> when the row is failed with the type the reconciliation closes with; <see langword="false"/> when it is

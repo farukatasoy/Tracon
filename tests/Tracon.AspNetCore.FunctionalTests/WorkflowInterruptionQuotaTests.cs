@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 using static Tracon.AspNetCore.FunctionalTests.Infrastructure.QueuedWorkflowHarness;
 // The same alias reason as ApprovalAnsweredAfterDisconnectTests.
@@ -230,7 +232,7 @@ public sealed class WorkflowInterruptionQuotaTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_row_that_the_reconciliation_claimed_is_counted_when_it_is_a_root_that_ran_and_not_otherwise(bool sqlite)
+    public async Task A_row_that_the_reconciliation_claimed_is_counted_when_it_ran_and_is_a_root_or_an_agent_below_one(bool sqlite)
     {
         var quota = new EntryRecordingQuotaStore();
         using var database = sqlite ? new TempSqliteDatabase("interruption-quota-scope") : null;
@@ -239,16 +241,188 @@ public sealed class WorkflowInterruptionQuotaTests
         var parent = await SeedOrphanAsync(host, kind: RunKind.Workflow, parent: null, events: true, amounts: []);
         var step = await SeedOrphanAsync(host, kind: RunKind.Workflow, parent: parent, events: true, amounts: [0.4m]);
         var agentStep = await SeedOrphanAsync(host, kind: RunKind.Agent, parent: parent, events: true, amounts: [], tools: [0.4m]);
+        var silentStep = await SeedOrphanAsync(host, kind: RunKind.Agent, parent: parent, events: false, amounts: [], tools: [0.4m]);
         var neverRan = await SeedOrphanAsync(host, kind: RunKind.Agent, parent: null, events: false, amounts: [], tools: [0.4m]);
 
         await WaitForReconciliationPassAsync(host, neverRan);
 
         quota.Entries.Select(static entry => entry.RunId).ShouldBe(
-            [parent],
-            "a root that ran writes its run even with nothing reported; a step of a workflow, an agent run below a root and a row that never wrote an event write nothing");
-        quota.Entries.Single().Cost.ShouldBeNull();
+            [parent, agentStep],
+            ignoreOrder: true,
+            "a root that ran writes its run even with nothing reported, and an agent below it what its tools reported; a step of a " +
+            "workflow and a row that never wrote an event write nothing");
+        EntriesOf(quota, parent).Single().Cost.ShouldBeNull();
 
-        _ = (step, agentStep);
+        var child = EntriesOf(quota, agentStep).Single();
+
+        child.Runs.ShouldBe(0, "the run is the root's to count");
+        child.Tokens.ShouldBe(0);
+        child.Cost.ShouldBe(0.4m);
+        child.AgentName.ShouldBe(Orphan, "the share lands in the root's counter");
+        child.UserId.ShouldBe(User);
+
+        _ = (step, silentStep);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_child_agent_that_was_claimed_writes_what_its_tools_reported_to_its_roots_counter_once(bool sqlite)
+    {
+        // A workflow [function that reports 0.10 -> agent]; the agent's first tool reports 0.30 and its second never returns, as
+        // if the process had died in it. The claim closes both rows. Then the process, which was only silent, ends the run.
+        var quota = new EntryRecordingQuotaStore();
+        var held = new HeldTool();
+        using var database = sqlite ? new TempSqliteDatabase("interruption-quota-child") : null;
+        await using var host = await StartLiveAsync(quota, held, database);
+        await SaveLiveWorkflowAsync(host);
+
+        var call = host.Client.PostAsJsonAsync(
+            new Uri($"/tracon/api/workflows/{LiveWorkflow}/run", UriKind.Relative),
+            new WorkflowRunHttpRequest { Message = "go" },
+            TestContext.Current.CancellationToken);
+
+        await held.Started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        var claimed = await ClaimSilentRunsAsync(host, count: 2);
+        var root = claimed.Single(static row => row.ParentRunId is null);
+        var child = claimed.Single(static row => row.ParentRunId is not null);
+
+        root.Kind.ShouldBe(RunKind.Workflow);
+        child.Kind.ShouldBe(RunKind.Agent);
+
+        var writer = host.Services.GetRequiredService<InterruptedRunQuotaWriter>();
+
+        foreach (var row in claimed)
+        {
+            await writer.RecordAsync(row, ran: null, TestContext.Current.CancellationToken);
+        }
+
+        var rootEntry = EntriesOf(quota, root.Id).ShouldHaveSingleItem();
+
+        rootEntry.Runs.ShouldBe(1);
+        rootEntry.Cost.ShouldBe(0.1m, "the function step reported 0.10");
+
+        var childEntry = EntriesOf(quota, child.Id).ShouldHaveSingleItem("the claim writes the child's share");
+
+        childEntry.Runs.ShouldBe(0);
+        childEntry.Tokens.ShouldBe(0, "the tokens of the child were in its process");
+        childEntry.Cost.ShouldBe(0.3m, "the paid tool settled before the process went silent");
+        childEntry.AgentName.ShouldBe(LiveWorkflow, "the share lands in the root's counter");
+        childEntry.UserId.ShouldBe(User);
+
+        (await HttpCostAsync(host, LiveWorkflow)).ShouldBe(0.4m);
+
+        // The process was only silent: it ends the child and the workflow.
+        held.Release.TrySetResult();
+        using (await call)
+        {
+        }
+
+        await WaitUntil.TrueAsync(
+            () => Task.FromResult(EntriesOf(quota, child.Id).Any(static entry => entry.Tokens > 0)),
+            "the process that was only silent to end its child");
+
+        var childEntries = EntriesOf(quota, child.Id);
+
+        childEntries.Sum(static entry => entry.Cost ?? 0m).ShouldBe(0.3m, "the tool amount is counted once, by the claim");
+        childEntries.Sum(static entry => entry.Runs).ShouldBe(0);
+        EntriesOf(quota, root.Id).Sum(static entry => entry.Runs).ShouldBe(1, "the workflow is counted once");
+        (await HttpCostAsync(host, LiveWorkflow)).ShouldBe(0.4m);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_agent_root_that_does_not_stream_and_was_claimed_writes_what_its_tools_reported_once(bool sqlite)
+    {
+        // The rows of a run that does not stream used to be written when the run ended, so a claim found none and counted 0.
+        var quota = new EntryRecordingQuotaStore();
+        var held = new HeldTool();
+        using var database = sqlite ? new TempSqliteDatabase("interruption-quota-root") : null;
+        await using var host = await StartLiveAsync(quota, held, database);
+
+        var agent = (await host.Services.GetRequiredService<IAgentCatalog>()
+                .ResolveAsync(LiveAgent, cancellationToken: TestContext.Current.CancellationToken))
+            .ShouldNotBeNull();
+
+        var run = agent.RunAsync("go", cancellationToken: TestContext.Current.CancellationToken);
+
+        await held.Started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        var claimed = (await ClaimSilentRunsAsync(host, count: 1)).ShouldHaveSingleItem();
+
+        await host.Services.GetRequiredService<InterruptedRunQuotaWriter>().RecordAsync(claimed, ran: null, TestContext.Current.CancellationToken);
+
+        var entry = EntriesOf(quota, claimed.Id).ShouldHaveSingleItem();
+
+        entry.Runs.ShouldBe(1);
+        entry.Cost.ShouldBe(0.3m, "the paid tool settled before the process went silent");
+        (await HttpCostAsync(host, LiveAgent)).ShouldBe(0.3m);
+
+        held.Release.TrySetResult();
+        _ = await run;
+
+        await WaitUntil.TrueAsync(
+            () => Task.FromResult(EntriesOf(quota, claimed.Id).Any(static entry => entry.Tokens > 0)),
+            "the process that was only silent to end its run");
+
+        var entries = EntriesOf(quota, claimed.Id);
+
+        entries.Sum(static entry => entry.Runs).ShouldBe(1);
+        entries.Sum(static entry => entry.Cost ?? 0m).ShouldBe(0.3m, "the tool amount is counted once, by the claim");
+        (await host.Services.GetRequiredService<IRunStore>().ListToolInvocationsAsync(claimed.Id, TestContext.Current.CancellationToken))
+            .Count(static row => string.Equals(row.ToolName, Paid, StringComparison.Ordinal))
+            .ShouldBe(1, "the row written when the call settled is not written again when the run ends");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_share_of_a_claimed_child_lands_in_its_own_tenants_root_counter(bool sqlite)
+    {
+        // The claim has no tenant of its own: each child is read under its row's tenant and written to its root's counter.
+        var quota = new EntryRecordingQuotaStore();
+        using var database = sqlite ? new TempSqliteDatabase("interruption-quota-tenants") : null;
+        await using var host = await StartReconcilingAsync(quota, database);
+
+        var ownRoot = await SeedOrphanAsync(host, kind: RunKind.Workflow, parent: null, events: true, amounts: [], name: "own-root");
+        var ownChild = await SeedOrphanAsync(host, kind: RunKind.Agent, parent: ownRoot, events: true, amounts: [], tools: [0.3m], name: "own-step");
+        var otherRoot = await SeedOrphanAsync(host, kind: RunKind.Workflow, parent: null, events: true, amounts: [], name: "other-root", tenant: OtherTenant);
+        var otherChild = await SeedOrphanAsync(host, kind: RunKind.Agent, parent: otherRoot, events: true, amounts: [], tools: [0.5m], name: "other-step", tenant: OtherTenant);
+
+        await WaitForReconciliationPassAsync(host, otherChild, OtherTenant);
+
+        var tenant = host.Services.GetRequiredService<ITenantContext>().TenantId;
+        var own = EntriesOf(quota, ownChild).ShouldHaveSingleItem();
+
+        own.TenantId.ShouldBe(tenant);
+        own.AgentName.ShouldBe("own-root");
+        own.Cost.ShouldBe(0.3m);
+
+        var other = EntriesOf(quota, otherChild).ShouldHaveSingleItem();
+
+        other.TenantId.ShouldBe(OtherTenant);
+        other.AgentName.ShouldBe("other-root");
+        other.Cost.ShouldBe(0.5m);
+    }
+
+    [Fact]
+    public async Task A_claimed_child_whose_root_row_is_gone_writes_nothing_and_the_pass_goes_on()
+    {
+        var quota = new EntryRecordingQuotaStore();
+        using var logs = new RecordingLoggerProvider();
+        await using var host = await StartReconcilingAsync(quota, database: null, logs: logs);
+
+        // A root that the retention removed: the child names it and nothing else does.
+        var orphanChild = await SeedOrphanAsync(host, kind: RunKind.Agent, parent: TraconId.NewId(), events: true, amounts: [], tools: [0.3m]);
+        var root = await SeedOrphanAsync(host, kind: RunKind.Agent, parent: null, events: true, amounts: [], tools: [0.2m]);
+
+        await WaitForReconciliationPassAsync(host, root);
+
+        EntriesOf(quota, orphanChild).ShouldBeEmpty("there is no root counter to name");
+        EntriesOf(quota, root).ShouldHaveSingleItem().Cost.ShouldBe(0.2m, "the same pass goes on to the next row");
+        logs.AllText.ShouldContain($"The root of interrupted run {orphanChild} is gone", Case.Sensitive);
     }
 
     [Fact]
@@ -342,6 +516,12 @@ public sealed class WorkflowInterruptionQuotaTests
     }
 
     private const string Orphan = "doomed-workflow";
+    private const string OtherTenant = "other-tenant";
+    private const string LiveWorkflow = "paid-workflow";
+    private const string LiveAgent = "paid-agent";
+    private const string ChargeStep = "charge";
+    private const string Paid = "pay";
+    private const string Hold = "hold";
 
     private static List<QuotaConsumption> EntriesOf(EntryRecordingQuotaStore quota, Guid runId)
         => [.. quota.Entries.Where(entry => entry.RunId == runId)];
@@ -361,7 +541,8 @@ public sealed class WorkflowInterruptionQuotaTests
         EntryRecordingQuotaStore quota,
         TempSqliteDatabase? database,
         bool publishToRunStream = false,
-        IWebhookPublisher? publisher = null)
+        IWebhookPublisher? publisher = null,
+        RecordingLoggerProvider? logs = null)
         => TraconTestHost.StartAsync(
             configureTracon: builder =>
             {
@@ -389,7 +570,140 @@ public sealed class WorkflowInterruptionQuotaTests
                 {
                     services.AddSingleton(publisher);
                 }
+
+                if (logs is not null)
+                {
+                    services.AddSingleton<ILoggerProvider>(logs);
+                }
             });
+
+    /// <summary>
+    /// Starts a host whose agent calls a tool that reports 0.30 and then a tool that waits for the test, and whose workflow runs a
+    /// function step that reports 0.10 and then that agent. The test claims the rows itself, once.
+    /// </summary>
+    private static Task<TraconTestHost> StartLiveAsync(EntryRecordingQuotaStore quota, HeldTool held, TempSqliteDatabase? database)
+        => TraconTestHost.StartAsync(
+            configureTracon: builder =>
+            {
+                if (database is not null)
+                {
+                    builder.UseSqlite(database.ConnectionString);
+                }
+
+                builder.UseWorkflows();
+                builder
+                    .AddModelProvider(new FakeModelProvider("quota-model")
+                        .CallsTool(Paid, new { }, inputTokens: 40, outputTokens: 12)
+                        .CallsTool(Hold, new { }, inputTokens: 30, outputTokens: 6)
+                        .RespondsWith("done", inputTokens: 55, outputTokens: 4))
+                    .AddTool(
+                        (Func<string>)(() =>
+                        {
+                            TraconToolUsage.Report(RecoveryProbe.Spent(0.3m)).ShouldBeTrue();
+
+                            return "paid";
+                        }),
+                        name: Paid,
+                        description: "Reports what it spent.")
+                    .AddTool(
+                        (Func<CancellationToken, Task<string>>)(async cancellationToken =>
+                        {
+                            held.Started.TrySetResult();
+                            await held.Release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+                            return "held";
+                        }),
+                        name: Hold,
+                        description: "Waits until the test lets it go.")
+                    .AddAgent(new AgentDefinition
+                    {
+                        Name = LiveAgent,
+                        Description = "Pays and waits.",
+                        Instructions = "Give a short answer.",
+                        Model = new ModelBinding { Provider = "quota-model", Model = "quota-1" },
+                        ToolNames = [Paid, Hold],
+                    });
+
+                builder.AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>(
+                    ChargeStep,
+                    _ => async (messages, context, _) =>
+                    {
+                        await context.ReportUsageAsync(RecoveryProbe.Spent(0.1m)).ConfigureAwait(false);
+
+                        return messages;
+                    });
+            },
+            configureServices: services =>
+            {
+                services.Configure<TraconOptions>(static options => options.Pricing.Currency = "USD");
+                services.Configure<RunReconciliationOptions>(static options =>
+                {
+                    options.Enabled = true;
+                    options.ScanInterval = TimeSpan.FromHours(1);
+                });
+                services.AddSingleton<IQuotaStore>(quota);
+                services.AddSingleton<IRunAttributionContext>(new SettableAttribution { UserId = User });
+            });
+
+    private static async Task SaveLiveWorkflowAsync(TraconTestHost host)
+    {
+        using var saved = await host.Client.PutAsJsonAsync(
+            new Uri($"/tracon/api/workflows/{LiveWorkflow}", UriKind.Relative),
+            new WorkflowSaveRequest
+            {
+                Kind = WorkflowKind.Sequential,
+                Nodes =
+                [
+                    new WorkflowNodeReference { Name = ChargeStep, Kind = WorkflowNodeKind.Function },
+                    new WorkflowNodeReference { Name = LiveAgent, Kind = WorkflowNodeKind.Agent },
+                ],
+            });
+
+        saved.StatusCode.ShouldBe(System.Net.HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// Claims running rows until <paramref name="count"/> are claimed. A run beats its heart when it starts, and a claim that asks
+    /// for one millisecond of silence can land inside that moment; a claim that finds nothing changes nothing, so it is repeated.
+    /// </summary>
+    private static async Task<List<RunRecord>> ClaimSilentRunsAsync(TraconTestHost host, int count)
+    {
+        var runs = host.Services.GetRequiredService<IRunStore>();
+        var claimed = new List<RunRecord>();
+
+        await WaitUntil.TrueAsync(
+            async () =>
+            {
+                claimed.AddRange(await runs.ClaimOrphanedRunsAsync(TimeSpan.FromMilliseconds(1), 10, TestContext.Current.CancellationToken));
+
+                return claimed.Count >= count;
+            },
+            $"{count} running rows to be silent for the threshold");
+
+        claimed.Count.ShouldBe(count);
+
+        return claimed;
+    }
+
+    /// <summary>Reads the daily cost of a counter through <c>GET /api/quotas/usage</c>, the answer a consumer sees.</summary>
+    private static async Task<decimal> HttpCostAsync(TraconTestHost host, string agentName)
+    {
+        using var response = await host.Client.GetAsync(new Uri($"/tracon/api/quotas/usage?agentName={agentName}&period=Daily", UriKind.Relative));
+        var body = await TraconTestHost.ReadJsonAsync(response);
+
+        return body.GetProperty("usage").EnumerateArray()
+            .Select(static record => record.GetProperty("cost").GetDecimal())
+            .DefaultIfEmpty(0m)
+            .Sum();
+    }
+
+    /// <summary>The tool that waits: it says when it started and returns when the test lets it go.</summary>
+    private sealed class HeldTool
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private static async Task<Guid> EnqueueAsync(TraconTestHost host)
     {
@@ -415,17 +729,22 @@ public sealed class WorkflowInterruptionQuotaTests
         Guid? parent,
         bool events,
         decimal[] amounts,
-        decimal[]? tools = null)
+        decimal[]? tools = null,
+        string name = Orphan,
+        string? tenant = null)
     {
         var runs = host.Services.GetRequiredService<IRunStore>();
-        var tenant = host.Services.GetRequiredService<ITenantContext>().TenantId;
+        tenant ??= host.Services.GetRequiredService<ITenantContext>().TenantId;
         var runId = TraconId.NewId();
+
+        // A row of another tenant is written under that tenant, the way its own process would have written it.
+        using var tenantScope = AmbientTenantScope.Begin(tenant);
 
         var start = new RunStartInfo
         {
             RunId = runId,
-            AgentName = Orphan,
-            WorkflowName = kind == RunKind.Workflow ? Orphan : null,
+            AgentName = name,
+            WorkflowName = kind == RunKind.Workflow ? name : null,
             Kind = kind,
             ParentRunId = parent,
             RootRunId = parent,
@@ -487,10 +806,11 @@ public sealed class WorkflowInterruptionQuotaTests
     /// Waits until a reconciliation pass has closed the run and a LATER pass has closed a sentinel: passes run one at a time,
     /// and a pass writes the quota of the runs it claimed before it ends, so the earlier pass is over.
     /// </summary>
-    private static async Task WaitForReconciliationPassAsync(TraconTestHost host, Guid runId)
+    private static async Task WaitForReconciliationPassAsync(TraconTestHost host, Guid runId, string? tenant = null)
     {
         var runs = host.Services.GetRequiredService<IRunStore>();
-        var tenant = host.Services.GetRequiredService<ITenantContext>().TenantId;
+        var defaultTenant = host.Services.GetRequiredService<ITenantContext>().TenantId;
+        tenant ??= defaultTenant;
 
         await WaitUntil.TrueAsync(
             async () =>
@@ -510,7 +830,7 @@ public sealed class WorkflowInterruptionQuotaTests
             AgentName = "sentinel",
             Status = RunStatus.Running,
             StartedAt = DateTimeOffset.UtcNow.AddMinutes(-10),
-            TenantId = tenant,
+            TenantId = defaultTenant,
         });
 
         await WaitUntil.TrueAsync(

@@ -6,12 +6,13 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A gate, not a convenience. Five writers add to the same counter — the agent root,
-/// a child agent run, the workflow root, a workflow root that an interruption closed
-/// (<see cref="RecordClosedRootAsync"/>) and a tool call that ends after its run — and
+/// A gate, not a convenience. Six writers add to the same counter — the agent root,
+/// a child agent run, the workflow root, a root that an interruption closed
+/// (<see cref="RecordClosedRootAsync"/>), a child agent run that an interruption closed
+/// (<see cref="RecordClosedChildAsync"/>) and a tool call that ends after its run — and
 /// each one that builds its own <see cref="QuotaConsumption"/> is a place the next term
-/// (the next thing a run spends) can be added in four of them and forgotten in the
-/// fifth, which is how a charge goes missing from a tenant's ceiling. The identity is
+/// (the next thing a run spends) can be added in five of them and forgotten in the
+/// sixth, which is how a charge goes missing from a tenant's ceiling. The identity is
 /// also here once: the root's tenant, name and user, from the tree's
 /// <see cref="TreeAccount"/>, never from whoever happens to be calling.
 /// </para>
@@ -58,6 +59,45 @@ internal static class TreeQuota
             new TreeAccount(tenantId, root.WorkflowName ?? root.AgentName, root.UserId, quota),
             root.Id,
             runs: 1,
+            tokens: 0,
+            amount,
+            occurredAt,
+            hasOpenStream: false,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Adds the share of a child agent run that someone else closed after its process stopped: what its tools reported, in its
+    /// root's counter.
+    /// </summary>
+    /// <param name="quota">The recorder; <see langword="null"/> when none is registered.</param>
+    /// <param name="tenantId">The tenant of the tree.</param>
+    /// <param name="root">The root of the child's tree: its name and its user name the counter.</param>
+    /// <param name="childRunId">The child that spent: the run a threshold webhook names.</param>
+    /// <param name="amount">What the child's tools reported, or <see langword="null"/> when nothing was priced.</param>
+    /// <param name="occurredAt">When the share is settled; the period is computed from it.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the entry is written.</returns>
+    /// <remarks>
+    /// No run and no token: the run is the root's to count, and the child's tokens were in the process that is gone. The account
+    /// is the one the child would have written under, its root's (<c>TreeAccount(tenant, name, user)</c>), read from the root's
+    /// row because the closer has no tree of its own.
+    /// </remarks>
+    internal static ValueTask<IReadOnlyList<QuotaThresholdCrossing>> RecordClosedChildAsync(
+        IQuotaRecorder? quota,
+        string tenantId,
+        RunRecord root,
+        Guid childRunId,
+        decimal? amount,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+
+        return RecordAsync(
+            new TreeAccount(tenantId, root.WorkflowName ?? root.AgentName, root.UserId, quota),
+            childRunId,
+            runs: 0,
             tokens: 0,
             amount,
             occurredAt,

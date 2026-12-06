@@ -217,12 +217,15 @@ internal sealed class RunReconciliationService(
         }
     }
 
-    /// <summary>Writes the quota share of a claimed root run, if it ran; a failure, or a budget that ran out, is logged and the pass goes on.</summary>
+    /// <summary>
+    /// Writes the quota share of a claimed run, if it ran: a root's, or what a child agent run's tools reported; a failure, or a budget
+    /// that ran out, is logged and the pass goes on. The writer tells the kinds of rows apart.
+    /// </summary>
     /// <param name="record">The run the claim closed.</param>
     /// <param name="budget">The run's own budget for the work after the claim.</param>
     private async ValueTask RecordQuotaShareAsync(RunRecord record, CancellationToken budget)
     {
-        if (quotaShare is null || record.ParentRunId is not null)
+        if (quotaShare is null)
         {
             return;
         }

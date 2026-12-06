@@ -39,6 +39,11 @@ internal sealed class ToolUsageAccumulator
     /// </remarks>
     public void Report(string callId, ToolCallUsage usage) => _byCallId[callId] = usage;
 
+    /// <summary>Reads whether a metric was reported for a call, without taking it.</summary>
+    /// <param name="callId">The call identity.</param>
+    /// <returns><see langword="true"/> when a metric waits for the call's row.</returns>
+    public bool Holds(string callId) => _byCallId.ContainsKey(callId);
+
     /// <summary>Takes the metric for a call and removes it from the dictionary.</summary>
     /// <param name="callId">The call identity.</param>
     /// <returns>The reported metric; <see langword="null"/> if none.</returns>

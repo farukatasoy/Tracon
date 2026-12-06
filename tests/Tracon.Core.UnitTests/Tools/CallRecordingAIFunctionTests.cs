@@ -167,6 +167,177 @@ public sealed class CallRecordingAIFunctionTests
         call.Result.ShouldBeOfType<string>().ShouldContain("The tool call did not start.", Case.Sensitive);
     }
 
+    // --- A call that reported a measurement is stored when it ends ---
+
+    private static readonly ToolCallUsage Spent = new()
+    {
+        Unit = ToolUsageUnits.Characters,
+        Quantity = 100m,
+        Cost = 0.3m,
+        Currency = "USD",
+    };
+
+    [Fact]
+    public async Task A_call_that_reported_a_measurement_is_stored_when_it_ends_and_its_row_kept_in_the_ledger()
+    {
+        var (store, writer) = await StartedWriterAsync();
+        var ledger = new ToolCallLedger(TimeProvider.System);
+        var usage = new ToolUsageAccumulator();
+        var rowsWhenTheModelReadTheResult = -1;
+
+        await RunAsync(
+            new CallRecordingAIFunction(AIFunctionFactory.Create(() => { TraconToolUsage.Report(Spent).ShouldBeTrue(); return "spoken"; }, "speak")),
+            ledger,
+            StoringScope(writer, ledger, usage),
+            toolName: "speak",
+            onSecondTurn: () => rowsWhenTheModelReadTheResult = RowsAsync(store, writer.RunId).Result.Count);
+
+        rowsWhenTheModelReadTheResult.ShouldBe(1, "the row is in the store before the result goes back to the loop");
+
+        var row = (await RowsAsync(store, writer.RunId)).ShouldHaveSingleItem();
+
+        row.ToolName.ShouldBe("speak");
+        row.ToolCallId.ShouldBe("call-1");
+        row.Usage.ShouldBe(Spent);
+        row.Duration.ShouldNotBeNull();
+        ledger.Unclaimed().ShouldHaveSingleItem().Recorded.ShouldNotBeNull().Id.ShouldBe(row.Id);
+        usage.Holds("call-1").ShouldBeFalse("the row took the measurement");
+    }
+
+    [Fact]
+    public async Task A_call_that_reported_nothing_adds_no_store_write()
+    {
+        var (store, writer) = await StartedWriterAsync();
+        var ledger = new ToolCallLedger(TimeProvider.System);
+
+        await RunAsync(
+            new CallRecordingAIFunction(AIFunctionFactory.Create(() => "sunny", "lookup")),
+            ledger,
+            StoringScope(writer, ledger, new ToolUsageAccumulator()));
+
+        (await RowsAsync(store, writer.RunId)).ShouldBeEmpty();
+        ledger.Unclaimed().ShouldHaveSingleItem().Recorded.ShouldBeNull("the recorder writes it when the run closes, as before");
+    }
+
+    [Fact]
+    public async Task A_call_that_failed_after_it_reported_a_measurement_is_stored_with_its_failure()
+    {
+        var (store, writer) = await StartedWriterAsync();
+        var ledger = new ToolCallLedger(TimeProvider.System);
+        var failure = new InvalidOperationException("upstream connection reset");
+
+        await RunAsync(
+            new CallRecordingAIFunction(AIFunctionFactory.Create(
+                (Func<string>)(() =>
+                {
+                    TraconToolUsage.Report(Spent).ShouldBeTrue();
+
+                    throw failure;
+                }),
+                "speak")),
+            ledger,
+            StoringScope(writer, ledger, new ToolUsageAccumulator()),
+            toolName: "speak");
+
+        var row = (await RowsAsync(store, writer.RunId)).ShouldHaveSingleItem();
+
+        row.Succeeded.ShouldBeFalse();
+        row.Error.ShouldNotBeNull();
+        row.Result.ShouldBeNull();
+        row.Usage.ShouldBe(Spent, "the amount was spent before the call failed");
+    }
+
+    [Fact]
+    public async Task The_row_written_when_a_call_ends_is_field_for_field_the_row_the_recorder_would_write()
+    {
+        // The same call twice: once stored by the chain, once written by the recorder from the messages of a run that does
+        // not stream. Every field but the identity must match, or the row would read differently by who wrote it.
+        var clock = new ManualClock();
+        var arguments = new Dictionary<string, object?>(StringComparer.Ordinal) { ["city"] = "Ankara" };
+
+        var (_, writer) = await StartedWriterAsync();
+        var storedLedger = new ToolCallLedger(clock);
+
+        await RunAsync(
+            new CallRecordingAIFunction(AIFunctionFactory.Create((string city) => { TraconToolUsage.Report(Spent); return "sunny"; }, "lookup")),
+            storedLedger,
+            StoringScope(writer, storedLedger, new ToolUsageAccumulator()),
+            arguments: arguments);
+
+        var stored = storedLedger.Unclaimed().ShouldHaveSingleItem().Recorded.ShouldNotBeNull();
+
+        var ledger = new ToolCallLedger(clock);
+        var usage = new ToolUsageAccumulator();
+        var scope = StoringScope(writer: null, ledger, usage) with { RunId = writer.RunId };
+
+        var response = await RunAsync(
+            new CallRecordingAIFunction(AIFunctionFactory.Create((string city) => { TraconToolUsage.Report(Spent); return "sunny"; }, "lookup")),
+            ledger,
+            scope,
+            arguments: arguments);
+
+        var contents = response.Messages.SelectMany(static message => message.Contents).ToList();
+        var tracker = new ToolInvocationTracker(
+            scope.RunId,
+            measureDuration: false,
+            clock,
+            usage,
+            scope.TenantId,
+            scope.ToolAuthorization,
+            scope.ToolExplainedFailures,
+            ledger);
+        var call = contents.OfType<FunctionCallContent>().Single();
+
+        tracker.OnCall(call, source: null, ToolInvocationRecords.FormatArguments(call));
+
+        var written = tracker.OnResult(contents.OfType<FunctionResultContent>().Single(), out var alreadyStored);
+
+        alreadyStored.ShouldBeFalse();
+        written.Arguments.ShouldBe("city=Ankara");
+        written.Usage.ShouldBe(Spent);
+        written.TenantId.ShouldBe("tenant-a");
+        written.Duration.ShouldNotBeNull();
+
+        foreach (var property in typeof(ToolInvocationRecord).GetProperties())
+        {
+            if (string.Equals(property.Name, nameof(ToolInvocationRecord.Id), StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            property.GetValue(stored).ShouldBe(property.GetValue(written), $"{property.Name} differs by who wrote the row");
+        }
+    }
+
+    private static async Task<(InMemoryRunStore Store, RunEventWriter Writer)> StartedWriterAsync()
+    {
+        // The store answers for the run's tenant, as the host's store does.
+        var store = new InMemoryRunStore(tenantContext: new FixedTenantContext("tenant-a"));
+        var writer = new RunEventWriter(store, new TraconRunRecordingOptions(), NullLogger.Instance, TraconId.NewId(), metrics: null);
+
+        await writer.StartAsync(
+            new RunStartInfo { RunId = writer.RunId, AgentName = "test-agent", StartedAt = DateTimeOffset.UtcNow, TenantId = "tenant-a" },
+            query: "go");
+
+        return (store, writer);
+    }
+
+    private static async Task<IReadOnlyList<ToolInvocationRecord>> RowsAsync(InMemoryRunStore store, Guid runId)
+        => await store.ListToolInvocationsAsync(runId, TestContext.Current.CancellationToken);
+
+    private static AgentRunScope StoringScope(RunEventWriter? writer, ToolCallLedger ledger, ToolUsageAccumulator usage)
+        => new()
+        {
+            RunId = writer?.RunId ?? TraconId.NewId(),
+            RootRunId = writer?.RunId ?? TraconId.NewId(),
+            TenantId = "tenant-a",
+            Writer = writer,
+            ToolCalls = ledger,
+            ToolUsage = usage,
+            ToolAuthorization = new ToolAuthorizationAccumulator(),
+            ToolExplainedFailures = new ToolExplainedFailureAccumulator(),
+        };
+
     private static AgentRunScope Scope(ToolCallLedger? ledger)
         => new()
         {
@@ -185,13 +356,23 @@ public sealed class CallRecordingAIFunctionTests
         ToolCallLedger? ledger,
         AgentRunScope? scope = null,
         string toolName = "lookup",
+        Action? onSecondTurn = null,
+        IDictionary<string, object?>? arguments = null,
         CancellationToken cancellationToken = default)
     {
         var turn = 0;
 
-        using var inner = new FakeChatClient(_ => ++turn == 1
-            ? new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", toolName, arguments: null)]))
-            : new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
+        using var inner = new FakeChatClient(_ =>
+        {
+            if (++turn == 1)
+            {
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", toolName, arguments)]));
+            }
+
+            onSecondTurn?.Invoke();
+
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, "done"));
+        });
         using var client = new FunctionInvokingChatClient(inner);
 
         TraconRunContext.SetCurrent(scope ?? Scope(ledger));

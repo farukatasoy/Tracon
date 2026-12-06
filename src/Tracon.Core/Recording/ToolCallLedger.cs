@@ -12,8 +12,10 @@ namespace Tracon;
 /// next model call, a provider outage, a cancellation) wrote no row and no event for the calls it had made, and a
 /// run that succeeded could not tell how long a call took. The outermost layer of the tool chain
 /// (<see cref="CallRecordingAIFunction"/>) notes each call here, in memory, the moment it starts and the moment it
-/// ends; the recorder reads the ledger once, when the run closes. Nothing is stored before that: a process that dies
-/// while the run is open leaves no row for the calls only this ledger knew.
+/// ends; the recorder reads the ledger once, when the run closes. A call that reported a measurement (an amount the
+/// quota counts) is the exception: the chain writes its row the moment it ends and keeps it here
+/// (<see cref="Record"/>), so a process that dies while the run is open leaves that row behind for the closer to count.
+/// Every other call is stored when the run closes, and a process that dies first leaves no row for it.
 /// </para>
 /// <para>
 /// The same ambient-write/scoped-read pattern as <see cref="ToolExplainedFailureAccumulator"/>: the ledger is made
@@ -29,6 +31,8 @@ namespace Tracon;
 /// writes what the ledger still holds (<see cref="Unclaimed"/>) only for a run that failed or was cancelled, because
 /// only such a run has no messages. In a run that answered, an unclaimed call is one that an earlier model link ran
 /// and a later link had answered again from its result: no row is written for it, so the call is not shown twice.
+/// A call whose row the chain wrote early is claimed like any other, and the claim hands that row back
+/// (<see cref="ToolCallSnapshot.Recorded"/>): the claimer writes the call's events and not a second row.
 /// </para>
 /// <para>
 /// Calls that run at the same time (<see cref="ToolLoopSettings.AllowConcurrentToolCalls"/>) write concurrently, so
@@ -92,6 +96,36 @@ internal sealed class ToolCallLedger
         ArgumentNullException.ThrowIfNull(failure);
 
         End(entry, result: null, failure);
+    }
+
+    /// <summary>Keeps the row the tool chain wrote for a call the moment it ended.</summary>
+    /// <param name="entry">The entry <see cref="Begin"/> returned, settled or failed.</param>
+    /// <param name="build">Builds the row from what the ledger holds for the call; called under the ledger's lock.</param>
+    /// <returns>
+    /// The row to write, or <see langword="null"/> when there is none to write: the call has not ended, or its row was
+    /// written already (by an earlier call of this method or by a claim).
+    /// </returns>
+    /// <remarks>
+    /// The row is kept before it is written, so a claim that comes while the write is in flight finds it and does not
+    /// build a second one. A write that then fails leaves the row kept: the run's record is closed by that failure, and
+    /// no second attempt is made.
+    /// </remarks>
+    public ToolInvocationRecord? Record(Entry entry, Func<ToolCallSnapshot, ToolInvocationRecord> build)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(build);
+
+        lock (_entries)
+        {
+            if (entry.EndedAtUtc is null || entry.Claimed || entry.Recorded is not null)
+            {
+                return null;
+            }
+
+            entry.Recorded = build(Snapshot(entry));
+
+            return entry.Recorded;
+        }
     }
 
     /// <summary>Claims the oldest call with this identity that nobody has written yet.</summary>
@@ -174,7 +208,8 @@ internal sealed class ToolCallLedger
             entry.EndedAtUtc,
             entry.EndedAtUtc is null ? null : _timeProvider.GetElapsedTime(entry.StartedAt, entry.EndedAt),
             entry.Result,
-            entry.Failure);
+            entry.Failure,
+            entry.Recorded);
 
     /// <summary>One call of the ledger. Its state changes only under the ledger's lock.</summary>
     internal sealed class Entry(FunctionCallContent call, long startedAt, DateTimeOffset startedAtUtc)
@@ -195,6 +230,9 @@ internal sealed class ToolCallLedger
 
         public bool Claimed { get; set; }
 
+        /// <summary>Gets or sets the row the tool chain wrote when the call ended, if it wrote one.</summary>
+        public ToolInvocationRecord? Recorded { get; set; }
+
         /// <summary>Gets whether the call neither ended nor was written: it may still be running.</summary>
         public bool IsOpen => EndedAtUtc is null && !Claimed;
     }
@@ -213,6 +251,10 @@ internal sealed class ToolCallLedger
 /// <param name="Duration">How long the call took, or <see langword="null"/> while it had not ended.</param>
 /// <param name="Result">The result the chain handed back, when the call ended with one.</param>
 /// <param name="Failure">The exception that left the chain, when the call ended with one.</param>
+/// <param name="Recorded">
+/// The row the tool chain wrote when the call ended (<see cref="ToolCallLedger.Record"/>), or <see langword="null"/> when
+/// the row is still to be written.
+/// </param>
 internal sealed record ToolCallSnapshot(
     FunctionCallContent Call,
     long StartedAt,
@@ -221,7 +263,8 @@ internal sealed record ToolCallSnapshot(
     DateTimeOffset? EndedAtUtc,
     TimeSpan? Duration,
     object? Result,
-    Exception? Failure)
+    Exception? Failure,
+    ToolInvocationRecord? Recorded = null)
 {
     /// <summary>Gets whether the call ended: with a result or with an exception.</summary>
     public bool IsSettled => EndedAtUtc is not null;

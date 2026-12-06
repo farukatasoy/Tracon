@@ -3,8 +3,8 @@ using Microsoft.Extensions.Logging;
 namespace Tracon;
 
 /// <summary>
-/// Writes to the quota counter the share of a root run that someone other than its own process closed: the recovery
-/// that continues a workflow and the reconciliation that claims a run.
+/// Writes to the quota counter the share of a run that someone other than its own process closed: the recovery that
+/// continues a workflow and the reconciliation that claims a run.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,9 +21,11 @@ namespace Tracon;
 /// again.
 /// </para>
 /// <para>
-/// Only a root that ran is written: not a step of a workflow or a child agent, which wrote their own. A row that wrote no event
-/// never started. The tokens of an agent root are not on its row (they were in the process that is gone), so they stay out of the
-/// counter; a workflow root had none of its own to lose.
+/// A root that ran writes its run and what it measured. A child agent run that ran writes what its tools reported, under its root's
+/// counter and with no run: its tool rows are written the moment a call that reported an amount ends, so they outlive the process.
+/// A step of a workflow (a child of the workflow kind) writes nothing here. A row that wrote no event never started. The tokens of
+/// an agent run are not on its row (they were in the process that is gone), so they stay out of the counter; a workflow root had
+/// none of its own to lose.
 /// </para>
 /// </remarks>
 /// <param name="runStore">The run store.</param>
@@ -38,7 +40,7 @@ internal sealed class InterruptedRunQuotaWriter(
     TimeProvider clock,
     ILogger? logger)
 {
-    /// <summary>Writes the share of a closed root run, if it is one that ran and the counter is on.</summary>
+    /// <summary>Writes the share of a closed root run or child agent run, if it is one that ran and the counter is on.</summary>
     /// <param name="row">The closed row as the closer knows it.</param>
     /// <param name="ran">
     /// Whether the run wrote any event before it was closed, when the closer knows. <see langword="null"/> when it does not: the
@@ -52,7 +54,7 @@ internal sealed class InterruptedRunQuotaWriter(
     {
         ArgumentNullException.ThrowIfNull(row);
 
-        if (quota is null || ran == false || row.ParentRunId is not null || row.TenantId is not { } tenant)
+        if (quota is null || ran == false || row.TenantId is not { } tenant || row.ParentRunId is not null && row.Kind != RunKind.Agent)
         {
             return;
         }
@@ -65,6 +67,13 @@ internal sealed class InterruptedRunQuotaWriter(
         {
             if (ran is null && await runStore.GetLastEventSequenceAsync(row.Id, cancellationToken).ConfigureAwait(false) is not > 0)
             {
+                return;
+            }
+
+            if (row.ParentRunId is not null)
+            {
+                await RecordChildAsync(row, tenant, cancellationToken).ConfigureAwait(false);
+
                 return;
             }
 
@@ -94,5 +103,37 @@ internal sealed class InterruptedRunQuotaWriter(
                 "The quota share of interrupted run {RunId} could not be written; the counter stays below what the run spent.",
                 row.Id);
         }
+    }
+
+    /// <summary>Writes what a closed child agent run's tools reported to its root's counter.</summary>
+    /// <remarks>Reads under the ambient tenant its caller opened; it opens none of its own.</remarks>
+    private async ValueTask RecordChildAsync(RunRecord row, string tenant, CancellationToken cancellationToken)
+    {
+        // The counter is the root's: its name and its user, which the child's row does not carry.
+        var root = row.RootRunId is { } rootId
+            ? await runStore.GetRunAsync(rootId, cancellationToken).ConfigureAwait(false)
+            : null;
+
+        if (root is null)
+        {
+            logger?.LogWarning(
+                "The root of interrupted run {RunId} is gone; what its tools reported is not written to any quota counter.",
+                row.Id);
+
+            return;
+        }
+
+        // The child's own items and tool rows: the root's share reads the root's, and the two do not overlap.
+        var snapshot = await NonTokenCostAccumulator.SnapshotFromRecordsAsync(runStore, row.Id, currency, cancellationToken)
+            .ConfigureAwait(false);
+
+        _ = await TreeQuota.RecordClosedChildAsync(
+            quota,
+            tenant,
+            root,
+            row.Id,
+            RunSpend.Total((RunCost?)null, snapshot),
+            clock.GetUtcNow(),
+            cancellationToken).ConfigureAwait(false);
     }
 }

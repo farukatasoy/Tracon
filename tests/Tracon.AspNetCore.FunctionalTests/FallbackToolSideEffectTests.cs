@@ -333,6 +333,67 @@ public sealed class FallbackToolSideEffectTests
         events.ShouldNotContain(static e => e.Type == RunEventType.ModelFallbackUsed, "a tool's JSON failure never switches the model");
     }
 
+    [Fact]
+    public async Task A_paid_call_the_primary_ran_keeps_its_row_and_amount_when_the_fallback_answers_it_again()
+    {
+        // A call that reported an amount is stored when it ends, before anyone knows the link will fail. The fallback then
+        // asks for the same call under another identity and is answered from the recorded result; the run's messages hold
+        // only that one. The row of the call that ran stays, because it carries the money the provider billed; the
+        // fallback's call is the one the messages report, with no amount. The tool body ran once and the amount counts once.
+        PaidChargeProbeTool.Reset();
+        var quota = new EntryRecordingQuotaStore();
+
+        var primary = new StepModelProvider(
+            "primary-provider-paid",
+            Step.CallTool("charge_paid", "orderId", "ORD-1", callId: "c1"),
+            Step.Throw(new TraconProviderUnavailableException("simulated outage") { ProviderName = "primary-provider-paid" }));
+
+        var fallback = new StepModelProvider(
+            "fallback-provider-paid",
+            Step.CallTool("charge_paid", "orderId", "ORD-1", callId: "c2"),
+            Step.Text("charged ORD-1"));
+
+        await using var host = await TraconTestHost.StartAsync(
+            builder => builder
+                .AddModelProvider(primary)
+                .AddModelProvider(fallback)
+                .AddToolsFrom(typeof(PaidChargeProbeTool))
+                .AddAgent(new AgentDefinition
+                {
+                    Name = AgentName,
+                    Instructions = "Charge the customer's order when asked.",
+                    Model = new ModelBinding
+                    {
+                        Provider = "primary-provider-paid",
+                        Model = "primary-model",
+                        Fallbacks = [new ModelFallback { Provider = "fallback-provider-paid", Model = "fallback-model" }],
+                    },
+                    ToolNames = ["charge_paid"],
+                }),
+            configureServices: services =>
+            {
+                services.Configure<TraconOptions>(static options => options.Pricing.Currency = "USD");
+                services.AddSingleton<IQuotaStore>(quota);
+            });
+
+        using var response = await PostBufferedAsync(host, new AgentRunRequest { Message = "please charge ORD-1" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var runId = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("runId").GetGuid();
+
+        PaidChargeProbeTool.Calls.ShouldBe(1);
+
+        var rows = await host.Services
+            .GetRequiredService<IRunStore>()
+            .ListToolInvocationsAsync(runId, TestContext.Current.CancellationToken);
+
+        rows.Count.ShouldBe(2);
+        rows.Single(static row => string.Equals(row.ToolCallId, "c1", StringComparison.Ordinal)).Usage.ShouldNotBeNull().Cost.ShouldBe(0.3m);
+        rows.Single(static row => string.Equals(row.ToolCallId, "c2", StringComparison.Ordinal)).Usage.ShouldBeNull("the fallback's call was answered, not run");
+        quota.Entries.Where(entry => entry.RunId == runId).Sum(static entry => entry.Cost ?? 0m).ShouldBe(0.3m, "the amount counts once");
+    }
+
     private static async Task<HttpResponseMessage> PostBufferedAsync(TraconTestHost host, AgentRunRequest body)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Run) { Content = JsonContent.Create(body) };
@@ -449,6 +510,32 @@ file static class ChargeProbeTool
         Volatile.Write(ref _lastOrderId, orderId);
 
         return $"{orderId}: charged {Guid.NewGuid():N}";
+    }
+}
+
+/// <summary>A real registered tool that reports what it charged, and counts how many times it ran.</summary>
+file static class PaidChargeProbeTool
+{
+    private static int _calls;
+
+    public static int Calls => Volatile.Read(ref _calls);
+
+    public static void Reset() => Volatile.Write(ref _calls, 0);
+
+    [TraconTool("charge_paid", "Charges the customer for an order and reports what it cost. Not safe to repeat.")]
+    public static string ChargePaid(string orderId)
+    {
+        Interlocked.Increment(ref _calls);
+
+        TraconToolUsage.Report(new ToolCallUsage
+        {
+            Unit = ToolUsageUnits.Characters,
+            Quantity = 100m,
+            Cost = 0.3m,
+            Currency = "USD",
+        }).ShouldBeTrue();
+
+        return $"{orderId}: charged";
     }
 }
 

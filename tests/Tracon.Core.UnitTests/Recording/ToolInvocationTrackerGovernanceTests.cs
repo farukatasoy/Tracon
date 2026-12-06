@@ -26,7 +26,7 @@ public sealed class ToolInvocationTrackerGovernanceTests
         // through the accumulator marker.
         authorization.RecordDenied("call-1");
 
-        var record = tracker.OnResult(new FunctionResultContent("call-1", "This call was not authorized."));
+        var record = tracker.OnResult(new FunctionResultContent("call-1", "This call was not authorized."), out _);
 
         record.AuthorizationDenied.ShouldBeTrue();
         record.TimedOut.ShouldBeFalse();
@@ -45,7 +45,7 @@ public sealed class ToolInvocationTrackerGovernanceTests
 
         tracker.OnCall(new FunctionCallContent("call-1", "get_order", arguments: null), source: null, arguments: null);
 
-        var record = tracker.OnResult(new FunctionResultContent("call-1", "in transit"));
+        var record = tracker.OnResult(new FunctionResultContent("call-1", "in transit"), out _);
 
         record.AuthorizationDenied.ShouldBeFalse();
         record.TimedOut.ShouldBeFalse();
@@ -64,7 +64,7 @@ public sealed class ToolInvocationTrackerGovernanceTests
             Timeout = TimeSpan.FromSeconds(1),
         };
 
-        var record = tracker.OnResult(new FunctionResultContent("call-1", result: null) { Exception = timeoutException });
+        var record = tracker.OnResult(new FunctionResultContent("call-1", result: null) { Exception = timeoutException }, out _);
 
         record.TimedOut.ShouldBeTrue();
         record.AuthorizationDenied.ShouldBeFalse();
@@ -81,6 +81,6 @@ public sealed class ToolInvocationTrackerGovernanceTests
 
         tracker.OnCall(new FunctionCallContent("call-1", "get_order", arguments: null), source: null, arguments: null);
 
-        tracker.OnResult(new FunctionResultContent("call-1", "in transit")).AuthorizationDenied.ShouldBeFalse();
+        tracker.OnResult(new FunctionResultContent("call-1", "in transit"), out _).AuthorizationDenied.ShouldBeFalse();
     }
 }

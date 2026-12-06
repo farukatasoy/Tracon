@@ -30,6 +30,11 @@ namespace Tracon;
 /// the ledger. The run's close step writes the calls nobody claimed only when the run failed or was cancelled.
 /// </para>
 /// <para>
+/// A call that reported a measurement has its row written by the tool chain the moment it ends, so a process that dies
+/// before the run closes leaves the row behind (<see cref="CallRecordingAIFunction"/>). The ledger keeps that row, and
+/// the methods here hand it back instead of producing a second one.
+/// </para>
+/// <para>
 /// This class is <strong>not thread-safe</strong>; each run has its own
 /// instance and it is used from a single read loop. The ledger it reads is.
 /// </para>
@@ -152,11 +157,16 @@ internal sealed class ToolInvocationTracker
     /// Records that a tool call finished and produces the persistent record.
     /// </summary>
     /// <param name="result">The result content.</param>
+    /// <param name="stored">
+    /// <see langword="true"/> when the row of the call is already in the store: the tool chain wrote it when the call ended,
+    /// because the call reported a measurement (<see cref="CallRecordingAIFunction"/>). The record returned is then that
+    /// row, for the event and the metric; the caller does not write it again.
+    /// </param>
     /// <returns>
     /// The persistent record. A record is produced even if no matching call
     /// is found; in that case the tool name is written as <c>unknown</c>.
     /// </returns>
-    public ToolInvocationRecord OnResult(FunctionResultContent result)
+    public ToolInvocationRecord OnResult(FunctionResultContent result, out bool stored)
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -168,8 +178,20 @@ internal sealed class ToolInvocationTracker
         // The row is written now, so the ledger's copy of the call is spoken for. What it holds is read
         // below: null for a call that did not pass through the tool chain.
         var settled = _ledger?.Claim(result.CallId);
+        var hadPending = _pending.Remove(result.CallId, out var call);
 
-        if (_pending.Remove(result.CallId, out var call))
+        // The chain wrote this call's row when it ended. Its measurement, its denial and its failure are on that row and
+        // were taken then: taking them again here would take the ones of a later call with the same identity.
+        if (settled?.Recorded is { } recorded)
+        {
+            stored = true;
+
+            return recorded;
+        }
+
+        stored = false;
+
+        if (hadPending)
         {
             toolName = call.ToolName;
             source = call.Source;
@@ -190,43 +212,23 @@ internal sealed class ToolInvocationTracker
             duration = settled!.Duration;
         }
 
-        // A call whose explanation became its RESULT carries no exception here:
-        // that is the price of letting the model read why it failed. The record
-        // must not read it as a success, so the failure travels beside the
-        // result and is taken exactly once, by call identity.
-        var failure = result.Exception ?? _explainedFailures?.TakeFailure(result.CallId);
-
-        return new ToolInvocationRecord
-        {
-            Id = TraconId.NewId(),
-            RunId = _runId,
-            ToolName = toolName,
-            ToolCallId = result.CallId,
-            Source = source,
-            Arguments = arguments,
-            Result = failure is null && ToolResultText.TryGetText(result.Result, out var text) ? text : null,
-            Duration = duration,
-            Error = ToolFailureText.Get(failure),
+        return ToolInvocationRecords.Create(
+            _runId,
+            toolName,
+            result.CallId,
+            source,
+            arguments,
+            result.Result,
+            result.Exception,
+            duration,
 
             // The moment the call settled. A run that does not stream learns of the call after the run, so the
             // time the call really ended (the ledger's) is the one that puts the rows in the order they ran.
-            CreatedAt = settledByLedger ? settled!.EndedAtUtc!.Value : _timeProvider.GetUtcNow(),
-
-            // The tool may have reported its own metric under the call
-            // identity. The vast majority of calls carry no metric and the
-            // field stays empty.
-            Usage = _usage?.Take(result.CallId),
-
-            // A denial returns a normal (non-exceptional) result, so it can
-            // only be told apart from an ordinary success through this marker.
-            AuthorizationDenied = _authorization?.TakeDenied(result.CallId) ?? false,
-
-            // A timeout is an exception with a stable, known identity.
-            TimedOut = failure is TraconToolTimeoutException,
-
-            // Expected tenant stamp.
-            TenantId = _tenantId,
-        };
+            settledByLedger ? settled!.EndedAtUtc!.Value : _timeProvider.GetUtcNow(),
+            _tenantId,
+            _usage,
+            _authorization,
+            _explainedFailures);
     }
 
     /// <summary>
@@ -285,6 +287,12 @@ internal sealed class ToolInvocationTracker
         {
             // The row is written now: the ledger's copy of the call is spoken for.
             var held = _ledger?.Claim(callId);
+
+            // The call ended and the tool chain wrote its row then; only its result content had not arrived.
+            if (held?.Recorded is not null)
+            {
+                continue;
+            }
 
             records.Add(new ToolInvocationRecord
             {

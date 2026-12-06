@@ -28,7 +28,7 @@ public sealed class ToolInvocationTrackerLedgerTests
         clock.Advance(TimeSpan.FromMinutes(1));
         tracker.OnCall(call, source: null, arguments: null);
 
-        var record = tracker.OnResult(new FunctionResultContent("call-1", "sunny"));
+        var record = tracker.OnResult(new FunctionResultContent("call-1", "sunny"), out _);
 
         record.Duration.ShouldBe(TimeSpan.FromMilliseconds(250));
         record.CreatedAt.ShouldBe(settledAt, "the row carries the moment the call settled, not the moment it was read");
@@ -48,7 +48,7 @@ public sealed class ToolInvocationTrackerLedgerTests
         tracker.OnCall(call, source: null, arguments: null);
         clock.Advance(TimeSpan.FromSeconds(2));
 
-        var record = tracker.OnResult(new FunctionResultContent("call-1", "sunny"));
+        var record = tracker.OnResult(new FunctionResultContent("call-1", "sunny"), out _);
 
         record.Duration.ShouldBe(TimeSpan.FromSeconds(2), "the streaming path measures between the two contents, as before");
         record.CreatedAt.ShouldBe(clock.GetUtcNow());
@@ -62,7 +62,7 @@ public sealed class ToolInvocationTrackerLedgerTests
 
         tracker.OnCall(Call("hosted-1"), source: null, arguments: null);
 
-        var record = tracker.OnResult(new FunctionResultContent("hosted-1", "result"));
+        var record = tracker.OnResult(new FunctionResultContent("hosted-1", "result"), out _);
 
         record.Duration.ShouldBeNull();
         record.CreatedAt.ShouldBe(clock.GetUtcNow());
@@ -79,7 +79,7 @@ public sealed class ToolInvocationTrackerLedgerTests
         ledger.Settle(ledger.Begin(call).ShouldNotBeNull(), "sunny");
         tracker.OnCall(call, source: null, arguments: null);
 
-        tracker.OnResult(new FunctionResultContent("call-1", "sunny"));
+        tracker.OnResult(new FunctionResultContent("call-1", "sunny"), out _);
 
         ledger.Unclaimed().ShouldBeEmpty();
     }
@@ -95,7 +95,7 @@ public sealed class ToolInvocationTrackerLedgerTests
         tracker.OnCall(Call("call-1"), source: null, arguments: null);
         tracker.IsPending("call-1").ShouldBeTrue();
 
-        tracker.OnResult(new FunctionResultContent("call-1", "sunny"));
+        tracker.OnResult(new FunctionResultContent("call-1", "sunny"), out _);
         tracker.IsPending("call-1").ShouldBeFalse();
     }
 
@@ -129,5 +129,62 @@ public sealed class ToolInvocationTrackerLedgerTests
         tracker.OnCall(Call("call-1"), source: null, arguments: null);
 
         tracker.DrainUnfinished("The run ended before the tool result arrived.").ShouldHaveSingleItem().Duration.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_call_whose_row_the_tool_chain_wrote_is_handed_back_as_stored_and_takes_nothing_again()
+    {
+        var clock = new ManualClock();
+        var ledger = new ToolCallLedger(clock);
+        var usage = new ToolUsageAccumulator();
+        var tracker = new ToolInvocationTracker(TraconId.NewId(), measureDuration: false, clock, usage, ledger: ledger);
+
+        var call = Call("call-1");
+        var entry = ledger.Begin(call).ShouldNotBeNull();
+        ledger.Settle(entry, "sunny");
+        var early = ledger.Record(entry, static settled => new ToolInvocationRecord
+        {
+            Id = TraconId.NewId(),
+            RunId = TraconId.NewId(),
+            ToolName = settled.Call.Name,
+            ToolCallId = settled.Call.CallId,
+            CreatedAt = settled.EndedAtUtc!.Value,
+        }).ShouldNotBeNull();
+
+        // A later call with the same identity has reported; its measurement is not this row's to take.
+        var later = new ToolCallUsage { Unit = ToolUsageUnits.Characters, Quantity = 5m };
+        usage.Report("call-1", later);
+
+        tracker.OnCall(call, source: null, arguments: null);
+
+        tracker.OnResult(new FunctionResultContent("call-1", "sunny"), out var stored).ShouldBeSameAs(early);
+
+        stored.ShouldBeTrue();
+        usage.Take("call-1").ShouldBeSameAs(later);
+        tracker.IsPending("call-1").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_streaming_call_whose_row_the_tool_chain_wrote_is_not_closed_again_when_the_run_ends_first()
+    {
+        // The result content had not arrived when the run ended, but the call had: its row is in the store.
+        var clock = new ManualClock();
+        var ledger = new ToolCallLedger(clock);
+        var tracker = new ToolInvocationTracker(TraconId.NewId(), measureDuration: true, clock, ledger: ledger);
+
+        var call = Call("call-1");
+        var entry = ledger.Begin(call).ShouldNotBeNull();
+        tracker.OnCall(call, source: null, arguments: null);
+        ledger.Settle(entry, "sunny");
+        ledger.Record(entry, static settled => new ToolInvocationRecord
+        {
+            Id = TraconId.NewId(),
+            RunId = TraconId.NewId(),
+            ToolName = settled.Call.Name,
+            ToolCallId = settled.Call.CallId,
+            CreatedAt = settled.EndedAtUtc!.Value,
+        }).ShouldNotBeNull();
+
+        tracker.DrainUnfinished("The run ended before the tool result arrived.").ShouldBeEmpty();
     }
 }

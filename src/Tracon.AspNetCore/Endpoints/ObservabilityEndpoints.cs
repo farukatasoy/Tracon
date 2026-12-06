@@ -113,8 +113,9 @@ internal static class ObservabilityEndpoints
                 "A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the " +
                 "knowledge search, the conversation memory search) is noted in memory where it happens and " +
                 "written when the run closes, so its row exists whether the run streams or not and whether it " +
-                "ends, fails or is cancelled, and its duration is measured. A process that stops while the run " +
-                "is open leaves no row for such a call. Some tools are outside the chain, among them a hosted " +
+                "ends, fails or is cancelled, and its duration is measured. A call that reported a usage is " +
+                "written the moment it ends, so a process that stops while the run is open keeps its row; a " +
+                "process that stops while the run is open leaves no row for any other such call. Some tools are outside the chain, among them a hosted " +
                 "tool, a tool of the framework (such as run_skill_script), an agent called as a tool, the " +
                 "background agents, the harness mode tools and the providers an agent extension adds: their " +
                 "rows come from the messages of the answer, so a run that does not stream has a duration for " +
