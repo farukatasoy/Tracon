@@ -407,6 +407,8 @@ public sealed class LayoutTests(BrowserFixture browsers)
 
             await session.Page.GotoAsync($"{host.UiAddress}/models");
             await Expect(session.Page.GetByRole(AriaRole.Heading, new() { Name = "Models", Exact = true })).ToBeVisibleAsync();
+            // The heading renders before the model list loads; read the badge only once it is on the page.
+            await Expect(session.Page.Locator("main span[aria-describedby][tabindex=\"0\"]").First).ToBeVisibleAsync();
             var badgeRadius = await session.Page.EvaluateAsync<double[]>("""
                 () => {
                   const badge = document.querySelector('main span[aria-describedby][tabindex="0"]');
