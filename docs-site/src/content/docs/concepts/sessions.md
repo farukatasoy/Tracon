@@ -291,6 +291,7 @@ client open a session under someone else's name.
 | `GET`/`DELETE`/`POST …/branch` on another user's session | `404`, byte for byte identical to a session that does not exist |
 | Starting a run against another user's session over HTTP | `403` — continuing a conversation reads its whole history back, so the run surface is guarded too. A run you start from .NET code is not compared with the owner; ask [`RunAdmission`](/guides/runs-from-host-code/#check-the-run-gates-before-you-run-an-agent) first |
 | A branch of your own session | The copy inherits **your** ownership; branching is a copy, not a handover |
+| A run under another user's [workflow session](#delete-what-a-workflow-kept) id | `403`, for a workflow, an agent, an OpenAI Responses `conversation` and an A2A conversation alike: the run would reach the memory and the files the workflow's steps kept |
 | No identity can be resolved | The session is not opened at all: `403` with `errorType` `session_owner_required` |
 
 Three properties are worth knowing before you turn it on:
@@ -328,6 +329,12 @@ caller's list from the moment it is written.
 
 Sessionless runs are unaffected — there is nothing to own.
 
+A workflow's session has no record, so nobody is written down as its owner. Its owner is
+the user of the workflow runs that carry its id. When those runs belong to more than one
+user, nobody owns it: a delete answers `404` for each of them, and a run started under
+the id answers `403` for each of them. A workflow run with no user counts as an unowned
+session under the rules below.
+
 #### Refusing the unowned rows too
 
 An unowned row is not discoverable — it appears in no user's list — but by
@@ -353,6 +360,7 @@ default it is still readable by anyone in the tenant who knows its id.
 | Starting a run against an unowned session | `403` with `errorType` `session_owner_required` |
 | A caller who satisfies `ManagementPolicy` reading one | Still `200` — support keeps the access it already had in the management listing |
 | A caller who satisfies `ManagementPolicy` starting a run on one | `403` — that exemption covers reading a conversation, never appending to it |
+| `DELETE /api/sessions/{id}` on a workflow session with a run that has no user | `404`, except for a caller who satisfies `ManagementPolicy` |
 | A session that **does not exist yet** | Unchanged: the first turn opens it and claims it |
 
 The last row is the one to hold on to. "Never created" and "created without an
@@ -441,6 +449,57 @@ upload can exist before its session does.
 Downloads are served with `Content-Disposition: attachment` and
 `X-Content-Type-Options: nosniff` together, so uploaded HTML can never execute in the
 console's origin.
+
+## Delete what a workflow kept
+
+How do you delete what the agent steps of a workflow kept, when the workflow's session has
+no record? Send the workflow's `sessionId` to the same endpoint as a session:
+
+```bash
+curl -i -X DELETE http://localhost:5081/tracon/api/sessions/episode-12
+```
+
+A [workflow](/concepts/workflows/) run names a `sessionId` (or gets one), and its agent
+steps keep [conversation memory](/guides/context-and-memory/#remember-a-user-across-sessions),
+[workspace files](/guides/context-and-memory/#give-an-agent-files-in-each-session) and
+attachments under that id. A workflow step never writes a session record. The workflow's
+top-level runs that carry the id take the place of the record: they are how a delete,
+[retention](/concepts/retention/) and a
+[data subject erasure](/concepts/governance/#data-subject-rights) find what the steps kept.
+
+```mermaid
+flowchart TD
+    accTitle: How a session delete answers for a workflow session
+    accDescr: The endpoint first looks for a session record. Without one it reads the workflow runs of the tenant that carry the id. No runs gives 404, a run of another user gives 404, a run still going gives 409, and otherwise the memory records, workspace files and attachments are deleted and the runs stay.
+    A["DELETE /api/sessions/{id}"] --> B{"Session record?"}
+    B -->|yes| C["Delete the session and what it kept"]
+    B -->|no| D{"Workflow runs in this tenant carry the id?"}
+    D -->|no| E["404"]
+    D -->|yes| F{"Ownership allows the caller?"}
+    F -->|no| E
+    F -->|yes| G{"A run still going?"}
+    G -->|yes| H["409 with activeRunIds"]
+    G -->|no| I["Delete memory, files, attachments; keep the runs; 204"]
+```
+
+| What happens | Answer |
+|---|---|
+| No session record, and no workflow run of the tenant carries the id | `404` |
+| A workflow run under the id is `Running`, `Queued`, `AwaitingInput` or `AwaitingApproval` | `409`; `activeRunIds` names those runs, and nothing is deleted |
+| Every workflow run under the id has ended | `204`: the memory records, the workspace files and the attachments are deleted; the runs stay |
+| The same delete again | `204` again: the runs still carry the id, and there is nothing left to delete |
+| A store cannot delete | The request fails and the rest stays; repeat it to finish |
+
+A run still going would write the memory and the files again after the delete, so the
+delete waits for every run. A workflow run that was answered stays `AwaitingInput`, because
+it can be [answered again](/concepts/workflow-answers/#the-run-that-waits-keeps-waiting).
+Such a run blocks the delete until you cancel it with `POST /api/runs/{runId}/cancel` or its
+request expires.
+
+The runs are run history, not the session's content: their events, inputs and checkpoints
+stay, and [retention](/concepts/retention/) removes them by age. An id that a session record
+also carries, because an agent was called directly with it, is deleted as a session: the
+record goes, and the memory and the files under the id go with it, whichever run kept them.
 
 ## Read next
 

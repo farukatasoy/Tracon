@@ -48,6 +48,36 @@ The batch is read first, the memory records, the files and the histories of its 
 deleted tenant by tenant, and only then are the session rows deleted. If a store cannot
 delete, the run fails with the rows still in place, and the next run reads the same sessions.
 
+A [workflow's session](/concepts/sessions/#delete-what-a-workflow-kept) has no session row, so
+the `sessions` target does not reach what its agent steps kept. The
+`workflow_session_content` target does. It is user data and off by default: set
+`Tracon:Retention:WorkflowSessionContent:MaxAgeDays` with retention enabled, or save a policy
+with `maxAgeDays`. A
+workflow's session is due when every top-level workflow run that carries its id has ended
+before the cutoff; a run that waits for input or approval has not ended. Its conversation
+memory records and workspace files are erased, and no row is deleted: the runs stay, and
+the preview and the history count sessions, not rows. The `attachments` target removes the
+session's attachments, as above. A run started later under the same id makes the session due
+again once it ends. A failed erasure leaves the session due, and the next run tries again.
+
+```mermaid
+flowchart TD
+    accTitle: Which retention target erases what a session kept
+    accDescr: A session id with a session row belongs to the sessions target, which deletes the row and its copies. An id that only workflow runs carry belongs to the workflow_session_content target, which waits until every workflow run under it has ended before the cutoff, then erases the memory records and workspace files and keeps the runs.
+    A["A session id"] --> B{"Session row?"}
+    B -->|yes| C["sessions target: delete the row, its memory records and its workspace files"]
+    B -->|no, only workflow runs| D{"Every workflow run ended before the cutoff?"}
+    D -->|no| E["Not due"]
+    D -->|yes| F["workflow_session_content target: erase memory records and workspace files, keep the runs"]
+```
+
+There is no row to archive and no row count to keep, so `archive: true` and `maxRows` are
+refused for this target: `PUT /api/retention/{target}` answers `400`, an `Archive` of
+`true` in configuration stops the host at start, and the job refuses a stored policy that
+asks for either. An id that a session row also carries belongs to the `sessions` target,
+which erases what the workflow's steps kept under it when the row expires, even while a
+workflow run under the id is still going.
+
 The `attachments` target deletes only **orphaned** attachments: those with no
 session id, or whose session id has no owner in the same tenant. An owner is a
 session, or a [workflow](/concepts/workflows/#checkpoints) run with that session id

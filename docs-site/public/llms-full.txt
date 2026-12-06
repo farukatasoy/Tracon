@@ -60,8 +60,8 @@ workflow, MCP, voice, and external protocol packages add their own explicit call
 | Harness mode | Context and iteration limits plus todo, file-memory, web-search, skill, and mode providers | `AgentDefinition.Harness` | The harness extends the agent; it does not replace MAF types. Its providers are on by default — each has its own `Disable...` flag |
 | Harness loop | The agent is re-invoked until a declared stop criterion says the work is finished | `HarnessSettings.Loop`, plus `AddLoopEvaluator()` for a criterion written in code | Off unless the definition sets it. Five built-in criterion kinds take data only (`agentReview` makes another agent of the catalog the reviewer, as a child run); an unknown kind is refused at compile time. A factory gets the root services on the first compilation that names its kind. `GET /api/loop-criteria` lists the kinds and the judge model; the console edits the loop, and validation reports each loop problem with a path. The iteration ceiling is never open — an unset `MaxIterations` takes Tracon's own default — and every iteration writes a `LoopIterationCompleted` run event that lists each evaluated criterion and names the judge model or the reviewer. `OnExhausted` / `OnCriterionError` set to `LoopOutcome.FailRun` fail the run instead of returning the last response (`LoopUnsatisfied`) |
 | Context compaction | Trigger-based truncation or summarization with preserved turns and an optional utility model | `AgentDefinition.Compaction` and `Tracon:UtilityModel` | Compaction is per definition and can be disabled by harness settings |
-| Working memory | Todo state, file memory, text search, vector search tools, and conversation memory (what a user said in earlier sessions) | `AgentDefinition.Memory` | Vector search also needs PostgreSQL and an embedding generator. Conversation memory is off by default, needs `UseConversationMemory()` and a registered `VectorStore`, is scoped by tenant, agent, and user, and its records go with their session. See [Context and memory](/guides/context-and-memory/#remember-a-user-across-sessions) |
-| Workspace | A private file area for one session of one agent, with the eight `file_access_*` tools | `AgentDefinition.Workspace` | Off by default. The tools run through the Tracon tool chain; a tool that changes a file always asks for approval. Size limits per file, session and tenant. The files go with the session. An exposed A2A or MCP agent needs a read-only workspace with no read approval. See [Context and memory](/guides/context-and-memory/#give-an-agent-files-in-each-session) |
+| Working memory | Todo state, file memory, text search, vector search tools, and conversation memory (what a user said in earlier sessions) | `AgentDefinition.Memory` | Vector search also needs PostgreSQL and an embedding generator. Conversation memory is off by default, needs `UseConversationMemory()` and a registered `VectorStore`, is scoped by tenant, agent, and user, and its records go with their session, a workflow's session included. See [Context and memory](/guides/context-and-memory/#remember-a-user-across-sessions) |
+| Workspace | A private file area for one session of one agent, with the eight `file_access_*` tools | `AgentDefinition.Workspace` | Off by default. The tools run through the Tracon tool chain; a tool that changes a file always asks for approval. Size limits per file, session and tenant. The files go with the session, a workflow's session included. An exposed A2A or MCP agent needs a read-only workspace with no read approval. See [Context and memory](/guides/context-and-memory/#give-an-agent-files-in-each-session) |
 | Response caching | A tenant-, provider-, and tool-set-aware cache; a hit spends no tokens and opens no new trace span | `ModelBinding.ResponseCache` | Needs a registered `IDistributedCache`, or the agent fails to compile |
 | Request fields | Temperature, top-p, seed, top-k, stop sequences, penalties, tool mode, parallel tool calls, and reasoning output are part of the definition | `ModelBinding` | Unset sends nothing; a provider states what its API surface sends (`ISamplingSupport`), and a field it would drop, on the primary model or a fallback, fails to compile and validation |
 | Tool-call loop | The loop that runs a turn's tool calls: concurrency, tolerated failed turns, and what an unknown tool does | `ModelBinding.ToolLoop` | `AllowConcurrentToolCalls` is off by default; each call still gets its own authorization, result, and metric; a fallback link takes the whole object |
@@ -2563,6 +2563,13 @@ the request deletes the rest, and its audit entry counts only what was left. The
 export lists them (for a workspace file: `sessionId`, `agent`, `path` and `content`). Records the store keeps for its
 own reasons, such as backups, are outside Tracon's reach.
 
+A [workflow's session](/concepts/sessions/#delete-what-a-workflow-kept) has no session row. When
+your resolver names a top-level workflow run in `RunIds`, the memory records and workspace files
+its agent steps kept under the workflow's session id go with it, in the erasure, its preview and
+the export. An id a session row carries is left to that session, which your resolver did not
+name. Only those copies widen: the rows erased by session id stay the ones your
+`SessionIds` name, so another user's runs under the same id stay.
+
 Attachment bytes held in a registered `IAttachmentStorage` go too. They are deleted
 inside the erasure: after the rows are deleted, before the audit write and the
 commit. If a byte delete fails, the erasure rolls back and the request fails —
@@ -3064,6 +3071,36 @@ and, on SQL storage, the chat history of the session (its conversation and items
 The batch is read first, the memory records, the files and the histories of its sessions are
 deleted tenant by tenant, and only then are the session rows deleted. If a store cannot
 delete, the run fails with the rows still in place, and the next run reads the same sessions.
+
+A [workflow's session](/concepts/sessions/#delete-what-a-workflow-kept) has no session row, so
+the `sessions` target does not reach what its agent steps kept. The
+`workflow_session_content` target does. It is user data and off by default: set
+`Tracon:Retention:WorkflowSessionContent:MaxAgeDays` with retention enabled, or save a policy
+with `maxAgeDays`. A
+workflow's session is due when every top-level workflow run that carries its id has ended
+before the cutoff; a run that waits for input or approval has not ended. Its conversation
+memory records and workspace files are erased, and no row is deleted: the runs stay, and
+the preview and the history count sessions, not rows. The `attachments` target removes the
+session's attachments, as above. A run started later under the same id makes the session due
+again once it ends. A failed erasure leaves the session due, and the next run tries again.
+
+```mermaid
+flowchart TD
+    accTitle: Which retention target erases what a session kept
+    accDescr: A session id with a session row belongs to the sessions target, which deletes the row and its copies. An id that only workflow runs carry belongs to the workflow_session_content target, which waits until every workflow run under it has ended before the cutoff, then erases the memory records and workspace files and keeps the runs.
+    A["A session id"] --> B{"Session row?"}
+    B -->|yes| C["sessions target: delete the row, its memory records and its workspace files"]
+    B -->|no, only workflow runs| D{"Every workflow run ended before the cutoff?"}
+    D -->|no| E["Not due"]
+    D -->|yes| F["workflow_session_content target: erase memory records and workspace files, keep the runs"]
+```
+
+There is no row to archive and no row count to keep, so `archive: true` and `maxRows` are
+refused for this target: `PUT /api/retention/{target}` answers `400`, an `Archive` of
+`true` in configuration stops the host at start, and the job refuses a stored policy that
+asks for either. An id that a session row also carries belongs to the `sessions` target,
+which erases what the workflow's steps kept under it when the row expires, even while a
+workflow run under the id is still going.
 
 The `attachments` target deletes only **orphaned** attachments: those with no
 session id, or whose session id has no owner in the same tenant. An owner is a
@@ -4505,6 +4542,7 @@ client open a session under someone else's name.
 | `GET`/`DELETE`/`POST …/branch` on another user's session | `404`, byte for byte identical to a session that does not exist |
 | Starting a run against another user's session over HTTP | `403` — continuing a conversation reads its whole history back, so the run surface is guarded too. A run you start from .NET code is not compared with the owner; ask [`RunAdmission`](/guides/runs-from-host-code/#check-the-run-gates-before-you-run-an-agent) first |
 | A branch of your own session | The copy inherits **your** ownership; branching is a copy, not a handover |
+| A run under another user's [workflow session](#delete-what-a-workflow-kept) id | `403`, for a workflow, an agent, an OpenAI Responses `conversation` and an A2A conversation alike: the run would reach the memory and the files the workflow's steps kept |
 | No identity can be resolved | The session is not opened at all: `403` with `errorType` `session_owner_required` |
 
 Three properties are worth knowing before you turn it on:
@@ -4542,6 +4580,12 @@ caller's list from the moment it is written.
 
 Sessionless runs are unaffected — there is nothing to own.
 
+A workflow's session has no record, so nobody is written down as its owner. Its owner is
+the user of the workflow runs that carry its id. When those runs belong to more than one
+user, nobody owns it: a delete answers `404` for each of them, and a run started under
+the id answers `403` for each of them. A workflow run with no user counts as an unowned
+session under the rules below.
+
 #### Refusing the unowned rows too
 
 An unowned row is not discoverable — it appears in no user's list — but by
@@ -4567,6 +4611,7 @@ default it is still readable by anyone in the tenant who knows its id.
 | Starting a run against an unowned session | `403` with `errorType` `session_owner_required` |
 | A caller who satisfies `ManagementPolicy` reading one | Still `200` — support keeps the access it already had in the management listing |
 | A caller who satisfies `ManagementPolicy` starting a run on one | `403` — that exemption covers reading a conversation, never appending to it |
+| `DELETE /api/sessions/{id}` on a workflow session with a run that has no user | `404`, except for a caller who satisfies `ManagementPolicy` |
 | A session that **does not exist yet** | Unchanged: the first turn opens it and claims it |
 
 The last row is the one to hold on to. "Never created" and "created without an
@@ -4655,6 +4700,57 @@ upload can exist before its session does.
 Downloads are served with `Content-Disposition: attachment` and
 `X-Content-Type-Options: nosniff` together, so uploaded HTML can never execute in the
 console's origin.
+
+## Delete what a workflow kept
+
+How do you delete what the agent steps of a workflow kept, when the workflow's session has
+no record? Send the workflow's `sessionId` to the same endpoint as a session:
+
+```bash
+curl -i -X DELETE http://localhost:5081/tracon/api/sessions/episode-12
+```
+
+A [workflow](/concepts/workflows/) run names a `sessionId` (or gets one), and its agent
+steps keep [conversation memory](/guides/context-and-memory/#remember-a-user-across-sessions),
+[workspace files](/guides/context-and-memory/#give-an-agent-files-in-each-session) and
+attachments under that id. A workflow step never writes a session record. The workflow's
+top-level runs that carry the id take the place of the record: they are how a delete,
+[retention](/concepts/retention/) and a
+[data subject erasure](/concepts/governance/#data-subject-rights) find what the steps kept.
+
+```mermaid
+flowchart TD
+    accTitle: How a session delete answers for a workflow session
+    accDescr: The endpoint first looks for a session record. Without one it reads the workflow runs of the tenant that carry the id. No runs gives 404, a run of another user gives 404, a run still going gives 409, and otherwise the memory records, workspace files and attachments are deleted and the runs stay.
+    A["DELETE /api/sessions/{id}"] --> B{"Session record?"}
+    B -->|yes| C["Delete the session and what it kept"]
+    B -->|no| D{"Workflow runs in this tenant carry the id?"}
+    D -->|no| E["404"]
+    D -->|yes| F{"Ownership allows the caller?"}
+    F -->|no| E
+    F -->|yes| G{"A run still going?"}
+    G -->|yes| H["409 with activeRunIds"]
+    G -->|no| I["Delete memory, files, attachments; keep the runs; 204"]
+```
+
+| What happens | Answer |
+|---|---|
+| No session record, and no workflow run of the tenant carries the id | `404` |
+| A workflow run under the id is `Running`, `Queued`, `AwaitingInput` or `AwaitingApproval` | `409`; `activeRunIds` names those runs, and nothing is deleted |
+| Every workflow run under the id has ended | `204`: the memory records, the workspace files and the attachments are deleted; the runs stay |
+| The same delete again | `204` again: the runs still carry the id, and there is nothing left to delete |
+| A store cannot delete | The request fails and the rest stays; repeat it to finish |
+
+A run still going would write the memory and the files again after the delete, so the
+delete waits for every run. A workflow run that was answered stays `AwaitingInput`, because
+it can be [answered again](/concepts/workflow-answers/#the-run-that-waits-keeps-waiting).
+Such a run blocks the delete until you cancel it with `POST /api/runs/{runId}/cancel` or its
+request expires.
+
+The runs are run history, not the session's content: their events, inputs and checkpoints
+stay, and [retention](/concepts/retention/) removes them by age. An id that a session record
+also carries, because an agent was called directly with it, is deleted as a session: the
+record goes, and the memory and the files under the id go with it, whichever run kept them.
 
 ## Read next
 
@@ -7549,7 +7645,11 @@ the workflow's session id. That id never gets a session row, so the workflow run
 owns the attachments instead: retention keeps them while a run with that session id
 waits for input, is still running, or finished after the retention cutoff. After
 that they are orphaned, and the `attachments` retention target removes them
-together with their stored content.
+together with their stored content. The conversation memory and the workspace files of
+an agent step are kept under the same session id; `DELETE /api/sessions/{id}` with that id
+deletes them and the attachments once no run under it is still going
+([Delete what a workflow kept](/concepts/sessions/#delete-what-a-workflow-kept)), and the
+`workflow_session_content` retention target erases them by age.
 
 Turning off `EnableCheckpointing` does not silently disable resumption: a workflow
 that stops to wait for a human answer fails outright instead of hanging with no way
@@ -8377,6 +8477,14 @@ SQL Server and `0062` on SQLite. It appends one nullable column to `runs`,
 `cost_includes_other_models`, which says whether another model spent part of the run's usage
 ([Runs](/concepts/runs/#what-a-run-carries)). Rows written before it read back with `null`. With
 `EnableReadViews` on, `runs_v1` is defined again with the column at its end.
+
+The `run_content_erased` migration is of that shape too: `0076` on PostgreSQL, `0069` on
+SQL Server and `0064` on SQLite. It appends one nullable column to `runs`,
+`content_erased_at`, which the `workflow_session_content` retention target writes on a
+workflow's runs once it has erased what the workflow's steps kept under its session
+([Retention](/concepts/retention/)). It is not backfilled, so with that target on, a workflow
+session that ended before the upgrade is due on the first round. The column is internal:
+`runs_v1` does not publish it and the API does not return it.
 
 Set `AutoApplyMigrations = false` when schema changes are their own deployment step.
 Tracon then reads the migration ledger at startup, writes nothing, and logs a warning
@@ -13286,7 +13394,7 @@ new session still finds the old one.
 | has a user and a session | reads and writes |
 | has no user (an anonymous run) | neither reads nor writes |
 | has no session id | neither reads nor writes — a record with no session could not be deleted with its session |
-| is a workflow run, or runs below one | neither reads nor writes — the workflow's session has no record to delete it with |
+| is an agent step of a workflow | reads; writes once the workflow's run is recorded |
 | belongs to another tenant, agent, or user | never sees the record |
 
 The user is the one your [run attribution](/concepts/governance/) resolves, never a
@@ -13294,11 +13402,13 @@ field in the request body. Name a `sessionId` in the request; a request without 
 opens no session and remembers nothing.
 
 A sub-agent and a queued run remember for the same user and session as the run that
-started them. A [workflow](/concepts/workflows/) run remembers nothing, and neither does
-an agent step below it. The workflow's session id never gets a session record, so nothing
-could delete what the step kept: session delete, the sessions retention target and a
-session-keyed erasure all start from that record. Call the same agent directly, with a
-`sessionId` of its own, and it remembers.
+started them. An agent step of a [workflow](/concepts/workflows/) remembers for the user of
+the workflow run and under the workflow's `sessionId`. That id never gets a session record:
+the workflow's own run records carry it, and session delete, retention and a data subject
+erasure find the step's records through them (see [Deleting memory](#deleting-memory)). So
+a step searches at once, but it writes only after the workflow's run is in the run store. If
+the store could not write that run, the workflow still runs, and its steps remember nothing.
+A workflow step never creates a session record.
 
 A user with the same `sessionId` as another user keeps a separate memory. Tracon
 reads the scope from the run on every call, not from the session, so the first user
@@ -13345,7 +13455,9 @@ The records are a copy of the session's content, so they go when their session g
   records of an expired session before the session row.
 
 All three begin at the session's record, so a run writes that record before it remembers
-anything in a new session. If another request opened the same session first, or session
+anything in a new session. A workflow's session is the exception: it has no record, and the
+workflow's runs take its place. See
+[Delete what a workflow kept](/concepts/sessions/#delete-what-a-workflow-kept). If another request opened the same session first, or session
 ownership is on and no user can own the new session, the run keeps its answer and does not
 remember that turn. A record that is never written would leave records that none of these
 can find.
@@ -13425,8 +13537,15 @@ the workspace tools do not see the file memory.
 |---|---|
 | names a `sessionId` | has one |
 | names no session | has none: the agent is offered no file tool |
-| is a workflow run, or runs below one | has none — the workflow's session has no record to delete the files with |
+| is an agent step of a workflow | has the workflow's, once the workflow's run is recorded; before that, none |
 | belongs to another tenant, agent or session | never sees the files |
+
+An agent step of a workflow keeps its files under the workflow's `sessionId`, so the same
+agent, called directly with that `sessionId`, sees the same files. A write in a step asks for
+approval like any other write: the workflow waits for input, and the
+[answer](/concepts/workflow-answers/#a-tool-that-asks-for-approval) continues the work in a
+new run. The run that asked stays `AwaitingInput`, because it can be answered again; this
+matters when you [delete the session](/concepts/sessions/#delete-what-a-workflow-kept).
 
 A path leaves the workspace through nothing: a path with `..`, a rooted path, or a path
 over 400 characters is refused, and the model reads the reason as the result of the
@@ -13472,7 +13591,10 @@ The files go when their session goes:
   of an expired session before the session row.
 
 All three begin at the session's record, so the first file an agent keeps in a new session
-also writes that record, before the file. A run that fails right after it wrote a file
+also writes that record, before the file. An agent step of a workflow writes no record: the
+workflow's runs anchor its session, and the step gets the file tools only after the
+workflow's run is recorded. See
+[Delete what a workflow kept](/concepts/sessions/#delete-what-a-workflow-kept). A run that fails right after it wrote a file
 (a provider outage, a stopped request) therefore leaves a session that these three can
 find, not files under a session that does not exist. If another request opened the same
 session first, or session ownership is on and no user can own the new session, the write is
@@ -20254,7 +20376,8 @@ cleans only the tenant it was queued for; on a multi-tenant host, save one sched
 ([Cleaning every tenant](/getting-started/persistence/#cleaning-every-tenant)). When you enable configuration defaults, run events
 default to 30 days, tool invocations to 90 days, traces to 14 days, completed jobs to
 30 days, idempotency keys to one day, and run inputs to 30 days. Session and
-conversation deletion still need an age you set yourself, in configuration or in a
+conversation deletion, and the erasure of what a workflow's steps kept under its session
+(`workflow_session_content`), still need an age you set yourself, in configuration or in a
 database policy.
 
 Expiring a session also deletes its chat history, which is a conversation of its own
@@ -29848,6 +29971,7 @@ only after retention is enabled. A database policy for a target takes precedence
 | `RunScores` | 180 days | `false` |
 | `DocumentEmbeddings` | Disabled, `null` | `false` |
 | `WorkflowRequests` | 30 days after the request expired; closed rows only | `false` |
+| `WorkflowSessionContent` | Disabled, `null`; erases the memory records and workspace files a workflow's steps kept, once every workflow run under the session has ended; deletes no row | `false`; `true` fails at startup |
 
 A workflow run waiting for a human answer (`AwaitingInput`) keeps its pending
 request event, its checkpoints and its run input row for as long as it waits,

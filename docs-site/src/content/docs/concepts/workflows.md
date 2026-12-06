@@ -738,7 +738,11 @@ the workflow's session id. That id never gets a session row, so the workflow run
 owns the attachments instead: retention keeps them while a run with that session id
 waits for input, is still running, or finished after the retention cutoff. After
 that they are orphaned, and the `attachments` retention target removes them
-together with their stored content.
+together with their stored content. The conversation memory and the workspace files of
+an agent step are kept under the same session id; `DELETE /api/sessions/{id}` with that id
+deletes them and the attachments once no run under it is still going
+([Delete what a workflow kept](/concepts/sessions/#delete-what-a-workflow-kept)), and the
+`workflow_session_content` retention target erases them by age.
 
 Turning off `EnableCheckpointing` does not silently disable resumption: a workflow
 that stops to wait for a human answer fails outright instead of hanging with no way

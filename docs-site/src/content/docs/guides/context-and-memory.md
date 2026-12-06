@@ -246,7 +246,7 @@ new session still finds the old one.
 | has a user and a session | reads and writes |
 | has no user (an anonymous run) | neither reads nor writes |
 | has no session id | neither reads nor writes — a record with no session could not be deleted with its session |
-| is a workflow run, or runs below one | neither reads nor writes — the workflow's session has no record to delete it with |
+| is an agent step of a workflow | reads; writes once the workflow's run is recorded |
 | belongs to another tenant, agent, or user | never sees the record |
 
 The user is the one your [run attribution](/concepts/governance/) resolves, never a
@@ -254,11 +254,13 @@ field in the request body. Name a `sessionId` in the request; a request without 
 opens no session and remembers nothing.
 
 A sub-agent and a queued run remember for the same user and session as the run that
-started them. A [workflow](/concepts/workflows/) run remembers nothing, and neither does
-an agent step below it. The workflow's session id never gets a session record, so nothing
-could delete what the step kept: session delete, the sessions retention target and a
-session-keyed erasure all start from that record. Call the same agent directly, with a
-`sessionId` of its own, and it remembers.
+started them. An agent step of a [workflow](/concepts/workflows/) remembers for the user of
+the workflow run and under the workflow's `sessionId`. That id never gets a session record:
+the workflow's own run records carry it, and session delete, retention and a data subject
+erasure find the step's records through them (see [Deleting memory](#deleting-memory)). So
+a step searches at once, but it writes only after the workflow's run is in the run store. If
+the store could not write that run, the workflow still runs, and its steps remember nothing.
+A workflow step never creates a session record.
 
 A user with the same `sessionId` as another user keeps a separate memory. Tracon
 reads the scope from the run on every call, not from the session, so the first user
@@ -305,7 +307,9 @@ The records are a copy of the session's content, so they go when their session g
   records of an expired session before the session row.
 
 All three begin at the session's record, so a run writes that record before it remembers
-anything in a new session. If another request opened the same session first, or session
+anything in a new session. A workflow's session is the exception: it has no record, and the
+workflow's runs take its place. See
+[Delete what a workflow kept](/concepts/sessions/#delete-what-a-workflow-kept). If another request opened the same session first, or session
 ownership is on and no user can own the new session, the run keeps its answer and does not
 remember that turn. A record that is never written would leave records that none of these
 can find.
@@ -385,8 +389,15 @@ the workspace tools do not see the file memory.
 |---|---|
 | names a `sessionId` | has one |
 | names no session | has none: the agent is offered no file tool |
-| is a workflow run, or runs below one | has none — the workflow's session has no record to delete the files with |
+| is an agent step of a workflow | has the workflow's, once the workflow's run is recorded; before that, none |
 | belongs to another tenant, agent or session | never sees the files |
+
+An agent step of a workflow keeps its files under the workflow's `sessionId`, so the same
+agent, called directly with that `sessionId`, sees the same files. A write in a step asks for
+approval like any other write: the workflow waits for input, and the
+[answer](/concepts/workflow-answers/#a-tool-that-asks-for-approval) continues the work in a
+new run. The run that asked stays `AwaitingInput`, because it can be answered again; this
+matters when you [delete the session](/concepts/sessions/#delete-what-a-workflow-kept).
 
 A path leaves the workspace through nothing: a path with `..`, a rooted path, or a path
 over 400 characters is refused, and the model reads the reason as the result of the
@@ -432,7 +443,10 @@ The files go when their session goes:
   of an expired session before the session row.
 
 All three begin at the session's record, so the first file an agent keeps in a new session
-also writes that record, before the file. A run that fails right after it wrote a file
+also writes that record, before the file. An agent step of a workflow writes no record: the
+workflow's runs anchor its session, and the step gets the file tools only after the
+workflow's run is recorded. See
+[Delete what a workflow kept](/concepts/sessions/#delete-what-a-workflow-kept). A run that fails right after it wrote a file
 (a provider outage, a stopped request) therefore leaves a session that these three can
 find, not files under a session that does not exist. If another request opened the same
 session first, or session ownership is on and no user can own the new session, the write is

@@ -755,6 +755,7 @@ only after retention is enabled. A database policy for a target takes precedence
 | `RunScores` | 180 days | `false` |
 | `DocumentEmbeddings` | Disabled, `null` | `false` |
 | `WorkflowRequests` | 30 days after the request expired; closed rows only | `false` |
+| `WorkflowSessionContent` | Disabled, `null`; erases the memory records and workspace files a workflow's steps kept, once every workflow run under the session has ended; deletes no row | `false`; `true` fails at startup |
 
 A workflow run waiting for a human answer (`AwaitingInput`) keeps its pending
 request event, its checkpoints and its run input row for as long as it waits,

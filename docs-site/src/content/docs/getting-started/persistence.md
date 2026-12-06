@@ -334,6 +334,14 @@ SQL Server and `0062` on SQLite. It appends one nullable column to `runs`,
 ([Runs](/concepts/runs/#what-a-run-carries)). Rows written before it read back with `null`. With
 `EnableReadViews` on, `runs_v1` is defined again with the column at its end.
 
+The `run_content_erased` migration is of that shape too: `0076` on PostgreSQL, `0069` on
+SQL Server and `0064` on SQLite. It appends one nullable column to `runs`,
+`content_erased_at`, which the `workflow_session_content` retention target writes on a
+workflow's runs once it has erased what the workflow's steps kept under its session
+([Retention](/concepts/retention/)). It is not backfilled, so with that target on, a workflow
+session that ended before the upgrade is due on the first round. The column is internal:
+`runs_v1` does not publish it and the API does not return it.
+
 Set `AutoApplyMigrations = false` when schema changes are their own deployment step.
 Tracon then reads the migration ledger at startup, writes nothing, and logs a warning
 when migrations are pending or the database cannot be reached; the host starts either

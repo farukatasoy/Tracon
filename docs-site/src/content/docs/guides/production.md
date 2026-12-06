@@ -320,7 +320,8 @@ cleans only the tenant it was queued for; on a multi-tenant host, save one sched
 ([Cleaning every tenant](/getting-started/persistence/#cleaning-every-tenant)). When you enable configuration defaults, run events
 default to 30 days, tool invocations to 90 days, traces to 14 days, completed jobs to
 30 days, idempotency keys to one day, and run inputs to 30 days. Session and
-conversation deletion still need an age you set yourself, in configuration or in a
+conversation deletion, and the erasure of what a workflow's steps kept under its session
+(`workflow_session_content`), still need an age you set yourself, in configuration or in a
 database policy.
 
 Expiring a session also deletes its chat history, which is a conversation of its own

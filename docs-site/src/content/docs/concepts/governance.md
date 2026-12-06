@@ -650,6 +650,13 @@ the request deletes the rest, and its audit entry counts only what was left. The
 export lists them (for a workspace file: `sessionId`, `agent`, `path` and `content`). Records the store keeps for its
 own reasons, such as backups, are outside Tracon's reach.
 
+A [workflow's session](/concepts/sessions/#delete-what-a-workflow-kept) has no session row. When
+your resolver names a top-level workflow run in `RunIds`, the memory records and workspace files
+its agent steps kept under the workflow's session id go with it, in the erasure, its preview and
+the export. An id a session row carries is left to that session, which your resolver did not
+name. Only those copies widen: the rows erased by session id stay the ones your
+`SessionIds` name, so another user's runs under the same id stay.
+
 Attachment bytes held in a registered `IAttachmentStorage` go too. They are deleted
 inside the erasure: after the rows are deleted, before the audit write and the
 commit. If a byte delete fails, the erasure rolls back and the request fails —
