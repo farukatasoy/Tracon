@@ -407,9 +407,12 @@ reached" and the run goes on, so the agent can delete a file or write less.
 A file counts its content and also 1 KiB for its row, in the limit of the session and of
 the tenant: a model that writes thousands of empty files reaches the limit instead of
 filling your table. The limits are soft: two writes at the same moment can pass a limit by
-one file. The sizes are what the store keeps. PostgreSQL and SQLite count the UTF-8 bytes. SQL Server
-keeps text as UTF-16, so it counts two bytes for each ASCII character and reaches a limit
-with half as many characters. The default store is in memory and loses the files when the
+one file. A size is the UTF-8 bytes of the text, on every store and with or without content
+protection: the same setting holds the same text on PostgreSQL, SQL Server and SQLite. The SQL
+stores keep the size of each file in its row, so a size check reads no content. A file written by
+an earlier version has no size yet; the first size check of its workspace reads it once and records
+it. The defaults are starting values, not measured ones: set them for the text your agents write.
+The default store is in memory and loses the files when the
 process restarts; use a SQL provider for a workspace that must last. With a custom
 `AgentFileStore`, a size check reads every file under the prefix, and deleting a session lists the
 workspace directory outside any run: a store that only works inside a run (a wrapper around the SQL

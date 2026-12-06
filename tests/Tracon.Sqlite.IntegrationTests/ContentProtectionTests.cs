@@ -433,7 +433,7 @@ public sealed class ContentProtectionTests(SqliteFixture fixture)
 
         try
         {
-            await agentFiles.WriteAsync("/notes/plan.md", "Ağaç 🙂");
+            await agentFiles.WriteAsync("/notes/plan.md", "A\u011Fa\u00E7 \U0001F642");
         }
         finally
         {
@@ -444,7 +444,7 @@ public sealed class ContentProtectionTests(SqliteFixture fixture)
             $"SELECT content FROM {baseContext.TablePrefix}agent_files WHERE agent_name = 'cp-test-agent' AND path = '/notes/plan.md';");
         raw.ShouldNotBeNull().ShouldContain("$apEnc");
 
-        // A 1 + ğ 2 + a 1 + ç 2 + space 1 + the emoji 4: the envelope is many times longer.
+        // 1 + 2 + 1 + 2 + 1 + 4 bytes of text (two two-byte letters and a four-byte emoji): the envelope is many times longer.
         (await agentFiles.MeasureAsync(baseContext.TenantContext.TenantId, "notes", CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 11));
     }
 
@@ -479,6 +479,41 @@ public sealed class ContentProtectionTests(SqliteFixture fixture)
         {
             TraconRunContext.SetCurrent(null);
         }
+    }
+
+    [Fact]
+    public async Task The_size_of_an_agent_file_is_the_size_of_the_text_a_read_gives_back_even_with_a_NUL_in_it()
+    {
+        // A text column keeps a NUL as U+FFFD (3 bytes in UTF-8); protected content keeps the NUL itself (1 byte).
+        // Either way the size matches what a read returns, so a later sizing of the same row finds the same number.
+        await using var baseContext = await SqliteTestContext.CreateAsync(fixture);
+        var tenant = baseContext.TenantContext.TenantId;
+        var plain = new SqlAgentFileStore(baseContext.StoreContext, baseContext.TenantContext);
+        var protectedStore = new SqlAgentFileStore(
+            BuildProtectingContext(baseContext, "k1", new HashSet<ProtectedColumn> { ProtectedColumn.AgentFileContent }),
+            baseContext.TenantContext);
+        TraconRunContext.SetCurrent(new AgentRunScope { RunId = Guid.NewGuid(), RootRunId = Guid.NewGuid(), AgentName = "drafter" });
+
+        try
+        {
+            await plain.WriteAsync("/plain/a.md", "a\0b");
+            await protectedStore.WriteAsync("/protected/a.md", "a\0b");
+
+            (await plain.ReadAsync("/plain/a.md")).ShouldBe("a\uFFFDb");
+            (await protectedStore.ReadAsync("/protected/a.md")).ShouldBe("a\0b");
+        }
+        finally
+        {
+            TraconRunContext.SetCurrent(null);
+        }
+
+        (await plain.MeasureAsync(tenant, "plain", CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 1 + 3 + 1));
+        (await protectedStore.MeasureAsync(tenant, "protected", CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 3));
+
+        // The sizing of a row that has none reads the same text back and finds the same numbers.
+        await baseContext.ExecuteAsync($"UPDATE {baseContext.TablePrefix}agent_files SET content_bytes = NULL;");
+        (await plain.MeasureAsync(tenant, "plain", CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 5));
+        (await protectedStore.MeasureAsync(tenant, "protected", CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 3));
     }
 
     [Fact]

@@ -31,8 +31,8 @@ public sealed class AgentFileContentBytesMigrationTests(SqlServerFixture fixture
         await ApplyThroughAsync(context, prefix, ContentBytesMigrationId - 1);
         var protecting = ContentProtectionTests.BuildProtectingContext(context, "k1", new HashSet<ProtectedColumn> { ProtectedColumn.AgentFileContent });
 
-        await SeedFileAsync(context, prefix, "tenant-a", "/" + Directory + "/drafter/plain.md", "Ağaç 🙂");
-        await SeedFileAsync(context, prefix, "tenant-a", "/" + Directory + "/drafter/secret.md", ProtectedValue.Write(protecting, ProtectedColumn.AgentFileContent, "ışık")!);
+        await SeedFileAsync(context, prefix, "tenant-a", "/" + Directory + "/drafter/plain.md", "A\u011Fa\u00E7 \U0001F642");
+        await SeedFileAsync(context, prefix, "tenant-a", "/" + Directory + "/drafter/secret.md", ProtectedValue.Write(protecting, ProtectedColumn.AgentFileContent, "\u0131\u015F\u0131k")!);
         await SeedFileAsync(context, prefix, "tenant-b", "/" + Directory + "/drafter/plain.md", "the same path in another tenant");
         await SeedFileAsync(context, prefix, "tenant-a", "/tenant-a/drafter/memory.md", "the file memory of the agent");
 
@@ -41,7 +41,8 @@ public sealed class AgentFileContentBytesMigrationTests(SqlServerFixture fixture
 
         var store = new SqlAgentFileStore(protecting, new FixedTenantContext("tenant-a"));
 
-        // "Ağaç 🙂" is 1 + 2 + 1 + 2 + 1 + 4 = 11 bytes; "ışık" is 2 + 2 + 2 + 1 = 7, though it is kept as ciphertext.
+        // The plain text is 1 + 2 + 1 + 2 + 1 + 4 = 11 bytes (two two-byte letters and a four-byte emoji); the protected one is
+        // 2 + 2 + 2 + 1 = 7, though it is kept as ciphertext.
         (await store.MeasureAsync("tenant-a", Directory, CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(2, 18));
 
         (await SizeAsync(context, prefix, "tenant-a", "/" + Directory + "/drafter/plain.md")).ShouldBe(11);

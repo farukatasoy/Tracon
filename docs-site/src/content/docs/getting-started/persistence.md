@@ -172,6 +172,11 @@ A migration may move data and drop a column in the same file, and Tracon ships n
 downgrade. After such a migration an older build of the application cannot read the
 table. Back up the database before you upgrade; the release notes name every migration
 that drops or rewrites data.
+
+A migration can also add a column that an older build does not write. During a rolling
+upgrade, an instance of the older build that writes a workspace file leaves its size
+column as it was, so the workspace limits count that file at its earlier size until a
+newer instance writes it again.
 :::
 
 :::danger[Do not edit an applied migration]

@@ -331,7 +331,7 @@ public sealed class ContentProtectionTests(SqlServerSchemaFixture schema) : ICla
 
         try
         {
-            await agentFiles.WriteAsync("/notes/plan.md", "Ağaç 🙂");
+            await agentFiles.WriteAsync("/notes/plan.md", "A\u011Fa\u00E7 \U0001F642");
         }
         finally
         {
@@ -342,7 +342,7 @@ public sealed class ContentProtectionTests(SqlServerSchemaFixture schema) : ICla
             $"SELECT content FROM {baseContext.SchemaName}.agent_files WHERE agent_name = 'cp-test-agent' AND path = '/notes/plan.md';");
         raw.ShouldNotBeNull().ShouldContain("$apEnc");
 
-        // A 1 + ğ 2 + a 1 + ç 2 + space 1 + the emoji 4: the envelope is many times longer.
+        // 1 + 2 + 1 + 2 + 1 + 4 bytes of text (two two-byte letters and a four-byte emoji): the envelope is many times longer.
         (await agentFiles.MeasureAsync(baseContext.TenantContext.TenantId, "notes", CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 11));
     }
 

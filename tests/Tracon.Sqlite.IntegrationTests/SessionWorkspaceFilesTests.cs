@@ -61,10 +61,11 @@ public sealed class SessionWorkspaceFilesTests(SqliteFixture fixture) : IDisposa
         await using var context = await SqliteTestContext.CreateAsync(fixture);
         var root = SessionWorkspacePaths.SessionRoot(Tenant, "session-1");
 
-        await WriteAsync(context, "drafter", root + "/drafter/tree.md", "Ağaç 🙂");
-        await WriteAsync(context, "drafter", root + "/drafter/light.md", "ışık");
+        await WriteAsync(context, "drafter", root + "/drafter/tree.md", "A\u011Fa\u00E7 \U0001F642");
+        await WriteAsync(context, "drafter", root + "/drafter/light.md", "\u0131\u015F\u0131k");
 
-        // "Ağaç 🙂": A 1 + ğ 2 + a 1 + ç 2 + space 1 + the emoji 4 (a surrogate pair) = 11. "ışık": ı 2 + ş 2 + ı 2 + k 1 = 7.
+        // U+011F and U+00E7 take two bytes each and the emoji four (a surrogate pair): 1 + 2 + 1 + 2 + 1 + 4 = 11.
+        // U+0131 and U+015F take two bytes each: 2 + 2 + 2 + 1 = 7.
         (await context.AgentFiles.MeasureAsync(Tenant, root, CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(2, 11 + 7));
     }
 
@@ -90,7 +91,7 @@ public sealed class SessionWorkspaceFilesTests(SqliteFixture fixture) : IDisposa
     {
         await using var context = await SqliteTestContext.CreateAsync(fixture);
         var root = SessionWorkspacePaths.SessionRoot(Tenant, "session-1");
-        await WriteAsync(context, "drafter", root + "/drafter/notes.md", "Ağaç");
+        await WriteAsync(context, "drafter", root + "/drafter/notes.md", "A\u011Fa\u00E7");
         await context.ExecuteAsync($"UPDATE {context.TablePrefix}agent_files SET content_bytes = NULL;");
 
         // The preview of an erasure counts the files and must neither decrypt nor write.
@@ -106,13 +107,14 @@ public sealed class SessionWorkspaceFilesTests(SqliteFixture fixture) : IDisposa
     public async Task A_write_that_brings_the_session_exactly_to_its_limit_is_taken_and_one_byte_more_is_refused()
     {
         await using var context = await SqliteTestContext.CreateAsync(fixture);
-        // "ğüşıöç🙂abc" is 6 × 2 + 4 + 3 = 19 bytes in UTF-8 (22 in UTF-16, which a SQL Server store used to count).
+        // Six two-byte letters, a four-byte emoji and three ASCII letters: 6 × 2 + 4 + 3 = 19 bytes in UTF-8 (22 in UTF-16,
+        // which a SQL Server store used to count).
         var options = new FixedWorkspaceOptions(new TraconWorkspaceOptions { MaxFileBytes = 1000, MaxSessionBytes = 22, MaxTenantBytes = 1_000_000, FileOverheadBytes = 0 });
         var workspace = new SessionWorkspaceFileStore(new SqlAgentFileStore(context.StoreContext, new FixedTenantContext(Tenant)), context.AgentFiles, Tenant, "drafter", options);
 
         using (new RunScope("drafter", Tenant, "s1"))
         {
-            await workspace.WriteAsync("first.md", "ğüşıöç🙂abc");
+            await workspace.WriteAsync("first.md", "\u011F\u00FC\u015F\u0131\u00F6\u00E7\U0001F642abc");
             await workspace.WriteAsync("second.md", "xyz");
 
             (await Should.ThrowAsync<TraconException>(async () => await workspace.WriteAsync("third.md", "q")))
