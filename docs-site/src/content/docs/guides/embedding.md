@@ -171,6 +171,13 @@ Attributes a run to a user and, optionally, job labels — see
 [Starting runs: who ran it and for what](/concepts/starting-runs/#who-ran-it-and-for-what) for the
 full contract, including why the value is never read from the run request body.
 
+An open `AmbientRunAttributionScope` wins over your context on every read, user and labels
+together. Tracon opens one for each of its own background jobs (a queued or scheduled run,
+an approval resume, a run continuation, an eval) and for live voice delegations, so your
+context answers inside a request and in your own code that opens no scope. It does not
+have to read the scope itself. A fixed service identity it returns outside a request is not
+used in Tracon's jobs: a job that names no user runs with no user.
+
 ### 3 — Tool authorization
 
 Decides whether a caller may invoke a specific tool at all, separately from
@@ -447,8 +454,8 @@ public static string CurrentAccount()
 ```
 
 This is the only place a tool can read the run's identity — there is no parameter
-Tracon injects for it. `scope.UserId` is the same value `IRunAttributionContext`
-resolved for the run record, not a new concept — just a second place to read it
+Tracon injects for it. `scope.UserId` is the same user the run record names
+(the one your `IRunAttributionContext` resolved, or an open `AmbientRunAttributionScope`'s), not a new concept — just a second place to read it
 from. `AgentRunScope` also carries `RootRunId` (the top of an
 agent-calls-agent tree) and `Budget` (the shared token/depth/count ceiling for that
 tree).

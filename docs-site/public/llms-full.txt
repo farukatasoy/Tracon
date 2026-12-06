@@ -1524,6 +1524,10 @@ curl -X POST http://localhost:5081/tracon/api/evals/support/run
 curl http://localhost:5081/tracon/api/evals/support/runs
 ```
 
+The case runs belong to the caller: they carry the user and the labels your
+[identity pipeline](/concepts/starting-runs/#who-ran-it-and-for-what) names for the request, so
+they are recorded, counted against the quota and have their tools authorized as that user.
+
 The eval run is stored before its job is queued, so `GET /api/evals/runs/{id}` finds it at once
 and every worker that picks up the job finds its run. If the job cannot be queued, the call fails
 and the run is closed `Failed` with no case passed.
@@ -1545,7 +1549,10 @@ payload the run endpoint writes on its job, `{"suiteName":"support"}` (`modelId`
 and `agentVersion` are optional). Each firing, and each `POST /api/schedules/{name}/trigger`, opens
 an eval run before its job and runs every case of the suite, exactly like
 `POST /api/evals/{name}/run`. A trigger whose suite is missing or has no cases answers `400`; a cron
-firing in that case skips that occurrence and logs a warning.
+firing in that case skips that occurrence and logs a warning. A cron firing runs the cases as the
+user who last saved the schedule, and a trigger as its caller. The payload may carry `labels` for
+the case runs, but not a `userId` (`400`); see
+[Attribute the runs a schedule starts](/guides/schedules/#attribute-the-runs-a-schedule-starts).
 
 ```bash
 curl -X PUT http://localhost:5081/tracon/api/schedules/nightly-support-eval \
@@ -2079,6 +2086,12 @@ taken from the run request body. A `userId` field there would let any client
 write spend against another user's name and forge the cost record outright, so
 the body is not a source of attribution at all — the server resolves it from your
 identity pipeline, and a `userId` sent in the body is ignored.
+
+Work that runs after its request keeps the user it was started with. A queued run, an approval
+resume and a run continuation carry the user of the request that queued them; a schedule's runs
+carry the user who last saved the schedule, and a schedule payload that names a `userId` is
+refused. On the worker, the quota and your `IToolAuthorizationHandler` see that user, never one
+your context would answer outside a request.
 
 The recorded user id is an **opaque string**. Tracon does not resolve it,
 does not validate it, and stores no personal detail of its own; what it
@@ -4840,17 +4853,14 @@ pipeline:
 public sealed class ClaimsRunAttributionContext(IHttpContextAccessor accessor)
     : IRunAttributionContext
 {
-    // Outside a request there is no HttpContext: read the ambient scope, which
-    // is how a queued or scheduled run gets the identity it was queued with.
-    public string? UserId => accessor.HttpContext is { } http
-        ? http.User.FindFirst("sub")?.Value
-        : AmbientRunAttributionScope.CurrentUserId;
+    // Outside a request there is no HttpContext, and this context answers nothing.
+    // A queued or scheduled run is not read here: Tracon opens an ambient scope for it.
+    public string? UserId => accessor.HttpContext?.User.FindFirst("sub")?.Value;
 
-    public IReadOnlyDictionary<string, string>? Labels => accessor.HttpContext is { } http
-        ? http.Request.Headers.TryGetValue("X-Job", out var job)
+    public IReadOnlyDictionary<string, string>? Labels =>
+        accessor.HttpContext?.Request.Headers.TryGetValue("X-Job", out var job) == true
             ? new Dictionary<string, string> { ["job"] = job.ToString() }
-            : null
-        : AmbientRunAttributionScope.CurrentLabels;
+            : null;
 }
 
 // Registered BEFORE AddTracon(); Tracon uses TryAdd, so yours wins.
@@ -4858,9 +4868,11 @@ builder.Services.AddSingleton<IRunAttributionContext, ClaimsRunAttributionContex
 ```
 
 Register nothing and nothing changes: both columns stay `NULL` and no behaviour
-differs. For work that runs outside a request — a queued job, a scheduled run, a
-direct .NET call — use the ambient scope instead. The built-in context reads it; a
-context of your own reads it only if it falls back to it, as the one above does:
+differs. For work that runs outside a request — a direct .NET call, a job of your own —
+open the ambient scope instead. An open `AmbientRunAttributionScope` wins over every
+`IRunAttributionContext`, the built-in one and yours, on every read: its user and its
+labels are read together, and your context is not asked while it is open. Your context
+does not have to read the scope itself:
 
 ```csharp
 using (AmbientRunAttributionScope.Begin("user-42", labels: null))
@@ -4891,14 +4903,22 @@ the request arrives, and both travel with the job, so the run's sub-agents and
 tools see them on the worker. A run that resumes after an approval decision, or
 that continues an interrupted run, runs under the user and labels of the run it
 continues. On the worker, Tracon replays these values through
-`AmbientRunAttributionScope`, which the built-in `IRunAttributionContext` reads.
-A context you register yourself reads them only if it asks: when there is no
-request, return `AmbientRunAttributionScope.CurrentUserId` and `CurrentLabels`.
+`AmbientRunAttributionScope`, which wins over any context you register.
 
 A run an inbound trigger starts, and a workflow or agent batch queued through
-`IJobDispatcher`, also carry the user and labels resolved when they were queued. A
-schedule has no caller: its runs carry the attribution its payload names, or none
-([schedule payloads](/guides/schedules/#attribute-the-runs-a-schedule-starts)).
+`IJobDispatcher`, also carry the user and labels resolved when they were queued. An eval
+started with `POST /api/evals/{name}/run` runs its cases as the caller, with the caller's
+labels. A schedule has no caller when it fires: its runs belong to the user who last saved
+it, and **Trigger now** runs as the user who pressed it
+([Attribute the runs a schedule starts](/guides/schedules/#attribute-the-runs-a-schedule-starts)).
+A live voice session's delegated runs belong to the user your context named when the
+session started.
+
+Tracon opens the scope on every job that starts runs (a queued agent or workflow run,
+an approval resume, a run continuation, an agent batch, a workflow batch, an eval) and for live voice
+delegations, even when the job names no user. A job with no user therefore runs with no
+user: a context of yours that answers a fixed service identity outside a request is not
+read there. Code of your own that should run as a service identity opens a scope with it.
 
 :::caution
 Labels and user ids are **query** dimensions, not **metric** dimensions. They
@@ -8417,6 +8437,12 @@ The `job_max_duration` migration only adds: a nullable `max_duration_ms` column 
 `Scheduling:MaxDurationByHandlerKey` maps the job's handler key to applies, and a key
 the map does not list has none ([Background work](/guides/background-work/)).
 
+The `job_schedule_user` migration only adds: `0077` on PostgreSQL, `0070` on SQL Server and
+`0065` on SQLite. It adds a nullable `user_id` column on `job_schedules`, the user the runs of a
+schedule belong to. Existing schedules keep `NULL`: neither a `userId` in their payload nor
+`created_by` is copied into it, so their runs run with no user until someone saves each schedule
+again ([Recurring schedules](/guides/schedules/#attribute-the-runs-a-schedule-starts)).
+
 The `non_token_cost` migration only adds. It creates the `run_non_token_usage` table, whose
 rows belong to a run and are deleted with it, and appends four nullable snapshot columns to
 `runs` and two (`usage_provider`, `usage_model`) to `tool_invocations`. Existing rows keep
@@ -11251,8 +11277,11 @@ refused with `400` before the job exists. See
 
 `tracon.workflow-run` cannot be scheduled, with or without
 `HttpSchedulableHandlerKeys`: its payload names a run and the operation to apply, and
-the caller is checked only when the HTTP endpoint queues it. A schedule that runs a
-workflow uses `tracon.workflow`.
+the caller is checked only when the HTTP endpoint queues it. The same holds for the
+other keys that carry one run: `tracon.agent-run`, `tracon.approval-resume` and
+`tracon.run-continuation`. A schedule that runs a workflow uses `tracon.workflow`, and
+one that runs an agent uses `tracon.agent-batch`
+([Recurring schedules](/guides/schedules/#create-a-recurring-schedule)).
 
 While `Tracon:Workflows:ResumeInterruptedRuns` is off, a queued workflow run's job
 gets `AsyncRun.MaxAttempts`, like a queued agent run. While it is on, the job gets
@@ -11432,8 +11461,8 @@ once. The six jobs run as the tenant's own jobs end: held-back jobs stay `Pendin
 ## Create a recurring schedule
 
 A schedule has a page of its own: [Recurring schedules](/guides/schedules/) covers the
-`PUT /api/schedules/{name}` request, the cron grammar, the values and the attribution an item
-can carry, and how to save a schedule from code. A job a schedule creates is an ordinary job,
+`PUT /api/schedules/{name}` request, the cron grammar, the values an item can carry, the user
+its runs belong to (the caller who last saved it), and how to save a schedule from code. A job a schedule creates is an ordinary job,
 so everything on this page applies to it.
 
 ## Separate API and worker processes
@@ -11636,7 +11665,7 @@ too. A store having lease semantics is not a cluster-support guarantee.
 | `Scheduling.Lanes` | `null` | `null` leases from every lane; a list scopes the worker to only those lanes |
 | `Scheduling.MaxConcurrentJobsPerLane` | empty | Per-lane concurrency; a lane not listed shares `MaxConcurrentJobs` |
 | `Scheduling.LaneByHandlerKey` | empty | Maps a handler key to a lane when the caller left it unset |
-| `Scheduling.HttpSchedulableHandlerKeys` | empty | Handler keys `PUT /api/schedules/{name}` accepts; empty means the built-in keys, and a non-empty list replaces that default. `tracon.workflow-run` is never accepted, and `tracon.retention.fanout` is accepted only when named here, from the default tenant |
+| `Scheduling.HttpSchedulableHandlerKeys` | empty | Handler keys `PUT /api/schedules/{name}` accepts; empty means the built-in keys, and a non-empty list replaces that default. `tracon.workflow-run`, `tracon.agent-run`, `tracon.approval-resume` and `tracon.run-continuation` are never accepted, and `tracon.retention.fanout` is accepted only when named here, from the default tenant |
 | `Scheduling.TenantCaps` | empty | One entry for each per-tenant ceiling: `HandlerKeys` (every key belongs to a registered handler) and `MaxLeasedPerTenant` (the most jobs of those keys one tenant may hold leased at once, at least `1`). Each ceiling counts by itself; the key sets must not overlap, with each other or with the workflow ceiling. Soft |
 | `Workflows.LaneByWorkflow` | empty | Maps a workflow's name to the lane its queued jobs are written to; a lane name that is not valid stops the host, and a lane no worker of the process leases is logged once at startup |
 | `AsyncRun.Enabled` | `true` | A queued run request returns `501` when disabled |
@@ -14253,6 +14282,13 @@ Attributes a run to a user and, optionally, job labels — see
 [Starting runs: who ran it and for what](/concepts/starting-runs/#who-ran-it-and-for-what) for the
 full contract, including why the value is never read from the run request body.
 
+An open `AmbientRunAttributionScope` wins over your context on every read, user and labels
+together. Tracon opens one for each of its own background jobs (a queued or scheduled run,
+an approval resume, a run continuation, an eval) and for live voice delegations, so your
+context answers inside a request and in your own code that opens no scope. It does not
+have to read the scope itself. A fixed service identity it returns outside a request is not
+used in Tracon's jobs: a job that names no user runs with no user.
+
 ### 3 — Tool authorization
 
 Decides whether a caller may invoke a specific tool at all, separately from
@@ -14529,8 +14565,8 @@ public static string CurrentAccount()
 ```
 
 This is the only place a tool can read the run's identity — there is no parameter
-Tracon injects for it. `scope.UserId` is the same value `IRunAttributionContext`
-resolved for the run record, not a new concept — just a second place to read it
+Tracon injects for it. `scope.UserId` is the same user the run record names
+(the one your `IRunAttributionContext` resolved, or an open `AmbientRunAttributionScope`'s), not a new concept — just a second place to read it
 from. `AgentRunScope` also carries `RootRunId` (the top of an
 agent-calls-agent tree) and `Budget` (the shared token/depth/count ceiling for that
 tree).
@@ -16456,7 +16492,8 @@ Tracon stands in exactly two places on that path:
    When the model hands work back — a lookup, a calculation, anything needing your
    tools — Tracon turns that delegation into an **ordinary run**, with the same
    tool registry, content guard, quota, cost accounting and audit trail as
-   `POST /api/agents/{name}/run`.
+   `POST /api/agents/{name}/run`. The run belongs to the user your
+   `IRunAttributionContext` named when the session started.
 
 The provider runs the conversation; your agents do the work.
 
@@ -22384,7 +22421,7 @@ A schedule turns a cron expression into jobs. When it is due, the worker creates
 it, with the items its payload names, and that job runs on the
 [job queue](/guides/background-work/) like any other: leased, retried, cancelled, and recorded.
 This page covers the schedule itself: the request that creates it, the cron grammar, the
-values and the attribution an item can carry, and how to save one from code.
+values an item can carry, the user its runs belong to, and how to save one from code.
 
 ```mermaid
 flowchart LR
@@ -22438,6 +22475,18 @@ key turn every built-in key off. See
 
 The schedule name `handler-keys` is reserved for that list: a schedule saved under it
 could not be read back, so `PUT /api/schedules/handler-keys` answers `400`.
+
+Four built-in keys can never be scheduled: `tracon.workflow-run`, `tracon.agent-run`,
+`tracon.approval-resume` and `tracon.run-continuation`. Each carries **one** run that was
+checked when it was queued, so a schedule would run it again past those checks, under the
+identity of the user it belongs to. `PUT` refuses them with `400` even when
+`Scheduling.HttpSchedulableHandlerKeys` names them (a list built from `JobHandlerKeys.BuiltIn`
+does, and the host still starts), `GET /api/schedules/handler-keys` leaves them out, and
+**Trigger now** refuses a schedule that names one with `400`. A schedule for one of them that
+is already stored, saved by an earlier version or written from code, stays in the store but no
+longer fires: when it comes due, the worker moves its next run time on, queues no job and logs
+a warning that asks you to delete it. To run an agent on a schedule, use
+`tracon.agent-batch`; to run a workflow, use `tracon.workflow`.
 
 One built-in key is left out of that default list: `tracon.retention.fanout`, which
 queues a `tracon.retention` job for every tenant. It runs only in the default tenant:
@@ -22516,28 +22565,49 @@ is ever a real input.
 
 ### Attribute the runs a schedule starts
 
-A schedule has no caller when it fires, so its runs carry no
-[user or labels](/concepts/starting-runs/#who-ran-it-and-for-what) unless the payload names
-them. For `tracon.workflow` and `tracon.agent-batch`, wrap the items in an envelope —
-an object whose only members are `items`, `userId`, and `labels`:
+A schedule has no caller when it fires, so its runs belong to the user who **last saved**
+it. Every `PUT /api/schedules/{name}` reads the caller's
+[user](/concepts/starting-runs/#who-ran-it-and-for-what) from `IRunAttributionContext`, as a
+run request does, and stores it on the schedule; the `userId` field of the schedule shows it.
+An edit writes it again, and so does a save that only sets `enabled` to `false`: the last
+person to save the schedule is the user its runs belong to. A caller with no user saves a
+schedule whose runs have no user. `createdBy` is a different value: the audit actor of the
+first save.
+
+Each time the schedule fires, the worker writes that user into the job it queues. The runs
+are recorded under that user, counted against that user's quota, and their tools are
+authorized for that user; a workflow's nodes and tools read it from
+`TraconRunContext.Current`.
+
+The payload cannot name the user. For `tracon.workflow` and `tracon.agent-batch`, a payload
+that is an object whose only members are `items`, `userId` and `labels` is an
+**envelope**, and an envelope with a `userId` is refused with `400`: "The user a schedule
+runs as is the caller who saves it; remove 'userId' from the payload." A `tracon.eval`
+payload with a `userId` is refused the same way. The labels of the payload are kept, so
+wrap the items in an envelope to give the runs labels:
 
 ```json
 "payload": {
   "items": [ "Summarize yesterday's escalations." ],
-  "userId": "user-42",
   "labels": { "job": "nightly-digest" }
 }
 ```
 
 The items read exactly as a top-level array does, and every run the job starts carries
-that user and those labels; the workflow's nodes and tools read them from
-`TraconRunContext.Current`. The labels obey the same limits as on every run — at most
-8, keys up to 64 characters, values up to 256 — and saving or triggering a schedule
-whose envelope breaks one, or names a member of the wrong type, is a `400`. An object
-with any other member keeps its old meaning: one item. Only the Admin role can write a
-schedule, so the attribution it names is an administrator's statement; Tracon does not
-check it against your identity pipeline. **Trigger now** runs with the schedule's own
-attribution, or with the one the trigger request's payload names, not the caller's.
+those labels. A `tracon.eval` payload takes `labels` next to `suiteName`. The labels obey
+the same limits as on every run — at most 8, keys up to 64 characters, values up to 256 —
+and saving or triggering a schedule whose labels break one, or whose envelope names a
+member of the wrong type, is a `400`. An object with any other member keeps its old
+meaning: one item.
+
+**Trigger now** (`POST /api/schedules/{name}/trigger`) runs as **its caller**, the user who
+pressed it, and not as the schedule's user. A trigger body whose payload names a `userId`
+is refused with `400` too. The labels are the ones the trigger body's payload names, or the
+schedule's when the body has no payload.
+
+A schedule saved by an earlier version has no user until it is saved again, so its runs run
+with no user. A `userId` its stored payload names is not read. Save again each schedule
+whose runs must belong to a user.
 
 Work you queue yourself carries an attribution without an envelope. A workflow or agent
 batch queued through `IJobDispatcher` keeps the user and labels `IRunAttributionContext`
@@ -22570,6 +22640,7 @@ await schedules.SaveAsync(
         Cron = "30 0,6,12,18 * * *",
         TimeZone = zone.Id,
         Enabled = true,
+        UserId = "reporting-service",
         NextRunAt = cron.GetNextOccurrence(now, zone),
         CreatedAt = now,
         UpdatedAt = now,
@@ -22578,9 +22649,16 @@ await schedules.SaveAsync(
 
 `CronExpression.Parse` throws `FormatException` for an expression outside the subset above, and
 `CronExpression.TryParse` answers `false` instead. `GetNextOccurrence` takes the instant to search
-after and the time zone the expression is read in, and answers a UTC time. The checks of
-`PUT /api/schedules/{name}`, such as the handler-key allow-list, do not apply to a schedule you
-write yourself.
+after and the time zone the expression is read in, and answers a UTC time.
+
+`UserId` is the user the schedule's runs belong to; leave it `null` for runs with no user. The
+payload never decides it: each time the schedule fires, the worker writes `UserId` over any
+`userId` the payload names, and keeps the payload's labels.
+
+The checks of `PUT /api/schedules/{name}`, such as the handler-key allow-list, do not apply to a
+schedule you write yourself, with one exception: a schedule for one of the four keys that carry
+one run (`tracon.workflow-run`, `tracon.agent-run`, `tracon.approval-resume`,
+`tracon.run-continuation`) is saved but never fires.
 
 ## Manage schedules
 
@@ -38442,8 +38520,9 @@ runs the job, so it is also the most useful thing to filter the queue by.
 
 Schedules live on the same screen. A schedule is a cron expression, a handler key,
 and the payload to run; leaving the expression empty makes it manual-only, which is
-the honest way to park one. Triggering a schedule by hand queues exactly the job the
-timer would have. The handler dropdown lists only the keys this server accepts over
+the honest way to park one. Triggering a schedule by hand queues the job the
+timer would have, with one difference: its runs belong to you, the user who pressed
+the button, and not to the user who last saved the schedule. The handler dropdown lists only the keys this server accepts over
 HTTP, so a schedule the form lets you save is one the server will take.
 
 Every job and schedule shows its lane — a plain text tag that keeps unrelated kinds

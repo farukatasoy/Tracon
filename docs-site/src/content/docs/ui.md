@@ -282,8 +282,9 @@ runs the job, so it is also the most useful thing to filter the queue by.
 
 Schedules live on the same screen. A schedule is a cron expression, a handler key,
 and the payload to run; leaving the expression empty makes it manual-only, which is
-the honest way to park one. Triggering a schedule by hand queues exactly the job the
-timer would have. The handler dropdown lists only the keys this server accepts over
+the honest way to park one. Triggering a schedule by hand queues the job the
+timer would have, with one difference: its runs belong to you, the user who pressed
+the button, and not to the user who last saved the schedule. The handler dropdown lists only the keys this server accepts over
 HTTP, so a schedule the form lets you save is one the server will take.
 
 Every job and schedule shows its lane — a plain text tag that keeps unrelated kinds

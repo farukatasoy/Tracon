@@ -26,17 +26,14 @@ pipeline:
 public sealed class ClaimsRunAttributionContext(IHttpContextAccessor accessor)
     : IRunAttributionContext
 {
-    // Outside a request there is no HttpContext: read the ambient scope, which
-    // is how a queued or scheduled run gets the identity it was queued with.
-    public string? UserId => accessor.HttpContext is { } http
-        ? http.User.FindFirst("sub")?.Value
-        : AmbientRunAttributionScope.CurrentUserId;
+    // Outside a request there is no HttpContext, and this context answers nothing.
+    // A queued or scheduled run is not read here: Tracon opens an ambient scope for it.
+    public string? UserId => accessor.HttpContext?.User.FindFirst("sub")?.Value;
 
-    public IReadOnlyDictionary<string, string>? Labels => accessor.HttpContext is { } http
-        ? http.Request.Headers.TryGetValue("X-Job", out var job)
+    public IReadOnlyDictionary<string, string>? Labels =>
+        accessor.HttpContext?.Request.Headers.TryGetValue("X-Job", out var job) == true
             ? new Dictionary<string, string> { ["job"] = job.ToString() }
-            : null
-        : AmbientRunAttributionScope.CurrentLabels;
+            : null;
 }
 
 // Registered BEFORE AddTracon(); Tracon uses TryAdd, so yours wins.
@@ -44,9 +41,11 @@ builder.Services.AddSingleton<IRunAttributionContext, ClaimsRunAttributionContex
 ```
 
 Register nothing and nothing changes: both columns stay `NULL` and no behaviour
-differs. For work that runs outside a request — a queued job, a scheduled run, a
-direct .NET call — use the ambient scope instead. The built-in context reads it; a
-context of your own reads it only if it falls back to it, as the one above does:
+differs. For work that runs outside a request — a direct .NET call, a job of your own —
+open the ambient scope instead. An open `AmbientRunAttributionScope` wins over every
+`IRunAttributionContext`, the built-in one and yours, on every read: its user and its
+labels are read together, and your context is not asked while it is open. Your context
+does not have to read the scope itself:
 
 ```csharp
 using (AmbientRunAttributionScope.Begin("user-42", labels: null))
@@ -77,14 +76,22 @@ the request arrives, and both travel with the job, so the run's sub-agents and
 tools see them on the worker. A run that resumes after an approval decision, or
 that continues an interrupted run, runs under the user and labels of the run it
 continues. On the worker, Tracon replays these values through
-`AmbientRunAttributionScope`, which the built-in `IRunAttributionContext` reads.
-A context you register yourself reads them only if it asks: when there is no
-request, return `AmbientRunAttributionScope.CurrentUserId` and `CurrentLabels`.
+`AmbientRunAttributionScope`, which wins over any context you register.
 
 A run an inbound trigger starts, and a workflow or agent batch queued through
-`IJobDispatcher`, also carry the user and labels resolved when they were queued. A
-schedule has no caller: its runs carry the attribution its payload names, or none
-([schedule payloads](/guides/schedules/#attribute-the-runs-a-schedule-starts)).
+`IJobDispatcher`, also carry the user and labels resolved when they were queued. An eval
+started with `POST /api/evals/{name}/run` runs its cases as the caller, with the caller's
+labels. A schedule has no caller when it fires: its runs belong to the user who last saved
+it, and **Trigger now** runs as the user who pressed it
+([Attribute the runs a schedule starts](/guides/schedules/#attribute-the-runs-a-schedule-starts)).
+A live voice session's delegated runs belong to the user your context named when the
+session started.
+
+Tracon opens the scope on every job that starts runs (a queued agent or workflow run,
+an approval resume, a run continuation, an agent batch, a workflow batch, an eval) and for live voice
+delegations, even when the job names no user. A job with no user therefore runs with no
+user: a context of yours that answers a fixed service identity outside a request is not
+read there. Code of your own that should run as a service identity opens a scope with it.
 
 :::caution
 Labels and user ids are **query** dimensions, not **metric** dimensions. They

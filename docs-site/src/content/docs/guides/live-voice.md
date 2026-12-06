@@ -17,7 +17,8 @@ Tracon stands in exactly two places on that path:
    When the model hands work back — a lookup, a calculation, anything needing your
    tools — Tracon turns that delegation into an **ordinary run**, with the same
    tool registry, content guard, quota, cost accounting and audit trail as
-   `POST /api/agents/{name}/run`.
+   `POST /api/agents/{name}/run`. The run belongs to the user your
+   `IRunAttributionContext` named when the session started.
 
 The provider runs the conversation; your agents do the work.
 

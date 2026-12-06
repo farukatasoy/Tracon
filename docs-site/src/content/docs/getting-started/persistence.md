@@ -218,6 +218,12 @@ The `job_max_duration` migration only adds: a nullable `max_duration_ms` column 
 `Scheduling:MaxDurationByHandlerKey` maps the job's handler key to applies, and a key
 the map does not list has none ([Background work](/guides/background-work/)).
 
+The `job_schedule_user` migration only adds: `0077` on PostgreSQL, `0070` on SQL Server and
+`0065` on SQLite. It adds a nullable `user_id` column on `job_schedules`, the user the runs of a
+schedule belong to. Existing schedules keep `NULL`: neither a `userId` in their payload nor
+`created_by` is copied into it, so their runs run with no user until someone saves each schedule
+again ([Recurring schedules](/guides/schedules/#attribute-the-runs-a-schedule-starts)).
+
 The `non_token_cost` migration only adds. It creates the `run_non_token_usage` table, whose
 rows belong to a run and are deleted with it, and appends four nullable snapshot columns to
 `runs` and two (`usage_provider`, `usage_model`) to `tool_invocations`. Existing rows keep

@@ -101,6 +101,10 @@ curl -X POST http://localhost:5081/tracon/api/evals/support/run
 curl http://localhost:5081/tracon/api/evals/support/runs
 ```
 
+The case runs belong to the caller: they carry the user and the labels your
+[identity pipeline](/concepts/starting-runs/#who-ran-it-and-for-what) names for the request, so
+they are recorded, counted against the quota and have their tools authorized as that user.
+
 The eval run is stored before its job is queued, so `GET /api/evals/runs/{id}` finds it at once
 and every worker that picks up the job finds its run. If the job cannot be queued, the call fails
 and the run is closed `Failed` with no case passed.
@@ -122,7 +126,10 @@ payload the run endpoint writes on its job, `{"suiteName":"support"}` (`modelId`
 and `agentVersion` are optional). Each firing, and each `POST /api/schedules/{name}/trigger`, opens
 an eval run before its job and runs every case of the suite, exactly like
 `POST /api/evals/{name}/run`. A trigger whose suite is missing or has no cases answers `400`; a cron
-firing in that case skips that occurrence and logs a warning.
+firing in that case skips that occurrence and logs a warning. A cron firing runs the cases as the
+user who last saved the schedule, and a trigger as its caller. The payload may carry `labels` for
+the case runs, but not a `userId` (`400`); see
+[Attribute the runs a schedule starts](/guides/schedules/#attribute-the-runs-a-schedule-starts).
 
 ```bash
 curl -X PUT http://localhost:5081/tracon/api/schedules/nightly-support-eval \

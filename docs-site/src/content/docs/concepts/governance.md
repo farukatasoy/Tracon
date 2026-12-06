@@ -121,6 +121,12 @@ write spend against another user's name and forge the cost record outright, so
 the body is not a source of attribution at all — the server resolves it from your
 identity pipeline, and a `userId` sent in the body is ignored.
 
+Work that runs after its request keeps the user it was started with. A queued run, an approval
+resume and a run continuation carry the user of the request that queued them; a schedule's runs
+carry the user who last saved the schedule, and a schedule payload that names a `userId` is
+refused. On the worker, the quota and your `IToolAuthorizationHandler` see that user, never one
+your context would answer outside a request.
+
 The recorded user id is an **opaque string**. Tracon does not resolve it,
 does not validate it, and stores no personal detail of its own; what it
 identifies is your application's decision.

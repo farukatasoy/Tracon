@@ -254,8 +254,11 @@ refused with `400` before the job exists. See
 
 `tracon.workflow-run` cannot be scheduled, with or without
 `HttpSchedulableHandlerKeys`: its payload names a run and the operation to apply, and
-the caller is checked only when the HTTP endpoint queues it. A schedule that runs a
-workflow uses `tracon.workflow`.
+the caller is checked only when the HTTP endpoint queues it. The same holds for the
+other keys that carry one run: `tracon.agent-run`, `tracon.approval-resume` and
+`tracon.run-continuation`. A schedule that runs a workflow uses `tracon.workflow`, and
+one that runs an agent uses `tracon.agent-batch`
+([Recurring schedules](/guides/schedules/#create-a-recurring-schedule)).
 
 While `Tracon:Workflows:ResumeInterruptedRuns` is off, a queued workflow run's job
 gets `AsyncRun.MaxAttempts`, like a queued agent run. While it is on, the job gets
@@ -435,8 +438,8 @@ once. The six jobs run as the tenant's own jobs end: held-back jobs stay `Pendin
 ## Create a recurring schedule
 
 A schedule has a page of its own: [Recurring schedules](/guides/schedules/) covers the
-`PUT /api/schedules/{name}` request, the cron grammar, the values and the attribution an item
-can carry, and how to save a schedule from code. A job a schedule creates is an ordinary job,
+`PUT /api/schedules/{name}` request, the cron grammar, the values an item can carry, the user
+its runs belong to (the caller who last saved it), and how to save a schedule from code. A job a schedule creates is an ordinary job,
 so everything on this page applies to it.
 
 ## Separate API and worker processes
@@ -639,7 +642,7 @@ too. A store having lease semantics is not a cluster-support guarantee.
 | `Scheduling.Lanes` | `null` | `null` leases from every lane; a list scopes the worker to only those lanes |
 | `Scheduling.MaxConcurrentJobsPerLane` | empty | Per-lane concurrency; a lane not listed shares `MaxConcurrentJobs` |
 | `Scheduling.LaneByHandlerKey` | empty | Maps a handler key to a lane when the caller left it unset |
-| `Scheduling.HttpSchedulableHandlerKeys` | empty | Handler keys `PUT /api/schedules/{name}` accepts; empty means the built-in keys, and a non-empty list replaces that default. `tracon.workflow-run` is never accepted, and `tracon.retention.fanout` is accepted only when named here, from the default tenant |
+| `Scheduling.HttpSchedulableHandlerKeys` | empty | Handler keys `PUT /api/schedules/{name}` accepts; empty means the built-in keys, and a non-empty list replaces that default. `tracon.workflow-run`, `tracon.agent-run`, `tracon.approval-resume` and `tracon.run-continuation` are never accepted, and `tracon.retention.fanout` is accepted only when named here, from the default tenant |
 | `Scheduling.TenantCaps` | empty | One entry for each per-tenant ceiling: `HandlerKeys` (every key belongs to a registered handler) and `MaxLeasedPerTenant` (the most jobs of those keys one tenant may hold leased at once, at least `1`). Each ceiling counts by itself; the key sets must not overlap, with each other or with the workflow ceiling. Soft |
 | `Workflows.LaneByWorkflow` | empty | Maps a workflow's name to the lane its queued jobs are written to; a lane name that is not valid stops the host, and a lane no worker of the process leases is logged once at startup |
 | `AsyncRun.Enabled` | `true` | A queued run request returns `501` when disabled |
