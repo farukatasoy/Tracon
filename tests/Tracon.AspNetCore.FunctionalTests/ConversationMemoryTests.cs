@@ -740,6 +740,110 @@ public sealed class ConversationMemoryTests
     }
 
     [Fact]
+    public async Task A_continuation_plays_back_the_recorded_memory_search()
+    {
+        // The search tool comes from the memory provider and is made again on every call. The continuation hands the
+        // provider its player, so the search the interrupted run recorded is answered from the record: the store is not
+        // read again, and the model reads what the interrupted run read.
+        var provider = new FakeModelProvider(ProviderName)
+            .ForModel("memory-1", static cfg => cfg
+                .CallsTool("search_conversation_memory", new { userQuestion = "favourite colour" })
+                .EchoesLastToolResult("Found: "));
+        var store = new InMemoryVectorStore();
+        await SeedAsync(store, "tenant-a", "stored-memory-agent", "ada", "ada-session", Colour);
+        var searches = CountSearches(store);
+
+        await using var host = await StartHostAsync(
+            store,
+            builder => builder.AddModelProvider(provider),
+            static services =>
+            {
+                services.Configure<RunReconciliationOptions>(static options =>
+                {
+                    options.Enabled = true;
+                    options.ScanInterval = TimeSpan.FromMilliseconds(30);
+                    options.OrphanThreshold = TimeSpan.FromMinutes(5);
+                    options.HeartbeatInterval = TimeSpan.FromSeconds(30);
+                });
+                services.Configure<TraconRunContinuationOptions>(static options =>
+                {
+                    options.Enabled = true;
+                    options.MaxAttempts = 1;
+                });
+            });
+
+        var runs = host.Services.GetRequiredService<IRunStore>();
+        var sourceRunId = TraconId.NewId();
+
+        using (AmbientTenantScope.Begin("tenant-a"))
+        {
+            await host.Services.GetRequiredService<IAgentDefinitionStore>().SaveAsync(
+                MemoryAgent("stored-memory-agent", OnDemand) with { Origin = AgentDefinitionOrigin.Database },
+                TestContext.Current.CancellationToken);
+
+            await host.Services.GetRequiredService<IRunInputStore>().SaveAsync(
+                new RunInputRecord
+                {
+                    RunId = sourceRunId,
+                    TenantId = "tenant-a",
+                    Messages = [new ChatMessage(ChatRole.User, ColourQuestion)],
+                    CreatedAt = DateTimeOffset.UtcNow,
+                },
+                TestContext.Current.CancellationToken);
+
+            await runs.StartRunAsync(
+                new RunStartInfo
+                {
+                    RunId = sourceRunId,
+                    AgentName = "stored-memory-agent",
+                    Status = RunStatus.Running,
+                    StartedAt = DateTimeOffset.UtcNow.AddMinutes(-10),
+                    TenantId = "tenant-a",
+                    SessionId = "continued-session",
+                    UserId = "ada",
+                    ModelId = "memory-1",
+                },
+                TestContext.Current.CancellationToken);
+
+            await runs.RecordToolInvocationAsync(
+                new ToolInvocationRecord
+                {
+                    Id = TraconId.NewId(),
+                    RunId = sourceRunId,
+                    ToolName = "search_conversation_memory",
+                    Arguments = "userQuestion=favourite colour",
+                    Result = "what the interrupted run found",
+                    CreatedAt = DateTimeOffset.UtcNow,
+                },
+                TestContext.Current.CancellationToken);
+        }
+
+        var continuation = await WaitUntil.ValueAsync(
+            async () =>
+            {
+                using (AmbientTenantScope.Begin("tenant-a"))
+                {
+                    return (await runs.QueryRunsAsync(new RunQuery { SessionId = "continued-session" }, TestContext.Current.CancellationToken))
+                        .FirstOrDefault(record => record.ContinuedFromRunId == sourceRunId);
+                }
+            },
+            static record => record is { Status: RunStatus.Completed or RunStatus.Failed or RunStatus.AwaitingApproval },
+            "the continuation to settle");
+
+        continuation!.Status.ShouldBe(RunStatus.Completed, continuation.Error?.Message);
+        continuation.UserId.ShouldBe("ada");
+        searches().ShouldBe(0, "the recorded search read the store again");
+        string.Join(
+            "\n",
+            provider.Requests[^1].Messages
+                .SelectMany(static message => message.Contents)
+                .OfType<FunctionResultContent>()
+                .Select(static result => result.Result?.ToString())).ShouldContain("what the interrupted run found");
+
+        store.Dispose();
+    }
+
+    [Fact]
     public async Task An_on_demand_search_does_not_start_once_the_cost_budget_is_spent()
     {
         // The first tool of the turn spends the ceiling; the search is the second call of the same turn.

@@ -251,6 +251,79 @@ public sealed class RunContinuationTests
         resumed!.Status.ShouldBe(RunStatus.Completed, resumed.Error?.Message);
     }
 
+    /// <summary>
+    /// A continued turn makes again a call the interrupted run had already approved and run. The call is answered from
+    /// the record, so no one is asked to approve it a second time; asked, the decision ran it again in a run compiled
+    /// without the player.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_recorded_call_of_an_approval_tool_is_played_back_without_asking_again(bool withFallback)
+    {
+        var bodies = 0;
+        var provider = new FakeModelProvider("cont-model")
+            .CallsTool("cancel_order", new { orderId = "ORD-7" })
+            .EchoesLastToolResult();
+
+        await using var host = await StartHostAsync(
+            o =>
+            {
+                o.Enabled = true;
+                o.MaxAttempts = 1;
+            },
+            provider,
+            builder => builder.AddTool(
+                (Func<string, string>)(orderId =>
+                {
+                    Interlocked.Increment(ref bodies);
+
+                    return $"{orderId} canceled.";
+                }),
+                name: "cancel_order",
+                description: "Cancels an order.",
+                configure: static options => options.RequiresApproval = true));
+
+        var runs = host.Services.GetRequiredService<IRunStore>();
+        var sourceRunId = await SeedCrashedRunAsync(
+            host,
+            new AgentDefinition
+            {
+                Name = AgentName,
+                Instructions = "Give a short answer.",
+                Model = new ModelBinding
+                {
+                    Provider = "cont-model",
+                    Model = ModelId,
+
+                    // A fallback chain wraps every tool once more, outside the continuation's player.
+                    Fallbacks = withFallback ? [new ModelFallback { Provider = "cont-model", Model = ModelId }] : [],
+                },
+                ToolNames = ["cancel_order"],
+            },
+            recordedCall: new ToolInvocationRecord
+            {
+                Id = TraconId.NewId(),
+                RunId = Guid.Empty,
+                ToolName = "cancel_order",
+                Arguments = "orderId=ORD-7",
+                Result = "RECORDED: ORD-7 canceled.",
+                CreatedAt = DateTimeOffset.UtcNow,
+            });
+
+        var continuation = await WaitUntil.ValueAsync(
+            async () => (await runs.QueryRunsAsync(new RunQuery { SessionId = SessionId }))
+                .FirstOrDefault(record => record.Id != sourceRunId),
+            static record => record is { Status: RunStatus.AwaitingApproval or RunStatus.Completed or RunStatus.Failed },
+            $"a continuation of run '{sourceRunId}' to settle");
+
+        continuation!.Status.ShouldBe(RunStatus.Completed, continuation.Error?.Message);
+        Volatile.Read(ref bodies).ShouldBe(0, "the recorded call ran again");
+
+        using var pending = await host.Client.GetAsync(new Uri("/tracon/api/approvals/pending", UriKind.Relative));
+        (await TraconTestHost.ReadJsonAsync(pending)).GetArrayLength().ShouldBe(0);
+    }
+
     [Fact]
     public async Task A_parameterized_agent_is_not_continued_with_values_its_run_never_had()
     {
@@ -390,38 +463,6 @@ public sealed class RunContinuationTests
         var blocked = await WaitForBlockedEventAsync(host, sourceRunId);
 
         blocked.ShouldContain("skills or callable sub-agents", Case.Sensitive);
-        await AssertNoContinuationOpenedAsync(host);
-        ContinuationProbeTools.Calls.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task An_agent_with_a_session_workspace_is_not_continued_and_writes_nothing()
-    {
-        // The file tools of a workspace come from a context provider. They never pass through the playback wrapper,
-        // so a continuation could write or delete a second time what the first run already wrote or deleted.
-        ContinuationProbeTools.Reset();
-
-        await using var host = await StartHostAsync(
-            o =>
-            {
-                o.Enabled = true;
-                o.MaxAttempts = 1;
-            });
-
-        var sourceRunId = await SeedCrashedRunAsync(
-            host,
-            new AgentDefinition
-            {
-                Name = AgentName,
-                Instructions = "Give a short answer.",
-                Model = new ModelBinding { Provider = "cont-model", Model = ModelId },
-                ToolNames = ["get_order_status"],
-                Workspace = new WorkspaceSettings { Enabled = true },
-            });
-
-        var blocked = await WaitForBlockedEventAsync(host, sourceRunId);
-
-        blocked.ShouldContain("session workspace", Case.Sensitive);
         await AssertNoContinuationOpenedAsync(host);
         ContinuationProbeTools.Calls.ShouldBe(0);
     }
@@ -1163,7 +1204,8 @@ public sealed class RunContinuationTests
         string? userId = null,
         IReadOnlyDictionary<string, string>? labels = null,
         bool recordInput = true,
-        bool emptyInput = false)
+        bool emptyInput = false,
+        ToolInvocationRecord? recordedCall = null)
     {
         // A given definition replaces the seed: it has to be the ONLY version
         // before the crashed run exists, or the reconciler (scanning every
@@ -1197,6 +1239,12 @@ public sealed class RunContinuationTests
             UserId = userId,
             Labels = labels,
         });
+
+        // Right after the run row: the store keeps a call only for a run it knows.
+        if (recordedCall is not null)
+        {
+            await runs.RecordToolInvocationAsync(recordedCall with { RunId = runId });
+        }
 
         if (recordInput)
         {

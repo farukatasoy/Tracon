@@ -419,10 +419,20 @@ run tree can see that a run continued another rather than starting fresh.
 
 An agent whose tools do not all pass through the tool-calling pipeline is not continued
 either, because a continuation could repeat a call that already completed: an agent with
-skills, callable sub-agents, agent extensions or a session workspace, and one that has no
-stored definition (a code-defined or deleted agent). The interrupted run stays `Failed`
-and a `RunContinuationBlocked` event on it names the agent and the reason; no second run
-is opened.
+skills, callable sub-agents or agent extensions, and one that has no stored definition (a
+code-defined or deleted agent). The interrupted run stays `Failed` and a
+`RunContinuationBlocked` event on it names the agent and the reason; no second run is
+opened.
+
+An agent with a [session workspace](/guides/context-and-memory/#continue-a-run-after-a-crash)
+is continued. Its file calls and its conversation memory search are answered from the
+record like any other tool call. A recorded delete stops the continuation, as a destructive
+tool does.
+
+A recorded call of a tool that asks for approval is answered from the record without asking
+again. No request is opened and no decision is written for it, because nothing runs. A call
+with no record asks as it always does. A call whose tool name or any argument value differs
+from the record is a call with no record.
 
 An agent that declares [parameters](/concepts/agents/#parameters) continues with the
 values the interrupted run recorded. A run that recorded none — input recording was

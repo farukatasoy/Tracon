@@ -113,8 +113,9 @@ internal sealed class BuiltInToolGovernance
     /// anything changes.
     /// </returns>
     /// <remarks>
-    /// The workspace tools are not here: a write or a delete among them is an effect, and a run with a workspace is not
-    /// continued at all (<c>RunContinuationEligibility</c>).
+    /// The workspace tools are not here: a write or a delete among them is an effect. The reconciler judges them by the
+    /// effect the workspace gives them (<see cref="SessionWorkspaceProvider.EffectOf"/>), and a continuation plays a
+    /// recorded one back instead of running it.
     /// </remarks>
     internal static bool IsRepeatableRead(string toolName)
         => string.Equals(toolName, VectorSearchToolFactory.ToolName, StringComparison.Ordinal)

@@ -129,12 +129,17 @@ public sealed class RunContinuationEligibilityTests
     }
 
     [Fact]
-    public void An_agent_with_an_extension_or_a_session_workspace_is_refused()
+    public void An_agent_with_an_extension_is_refused()
     {
         RunContinuationEligibility.DefinitionRefusal(Definition() with { ExtensionNames = ["adds-a-tool"] }, "support", null)
             .ShouldNotBeNull().ShouldContain("agent extensions", Case.Sensitive);
+    }
+
+    [Fact]
+    public void An_agent_with_a_session_workspace_is_not_refused_because_its_file_tools_are_played_back()
+    {
         RunContinuationEligibility.DefinitionRefusal(Definition() with { Workspace = new WorkspaceSettings { Enabled = true } }, "support", null)
-            .ShouldNotBeNull().ShouldContain("session workspace", Case.Sensitive);
+            .ShouldBeNull();
     }
 
     private static AgentDefinition Definition()

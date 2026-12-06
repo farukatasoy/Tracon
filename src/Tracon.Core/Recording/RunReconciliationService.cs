@@ -401,10 +401,14 @@ internal sealed class RunReconciliationService(
     /// <remarks>
     /// A tool no longer in the registry (renamed or removed since the run)
     /// is treated as unsafe: its effect and <c>SafeToRepeat</c> declaration
-    /// can no longer be read, so safety cannot be verified. Two kinds of tool are the exception. A hosted tool: the
-    /// provider ran its call inside a model turn that already answered, and a continuation does not run it again. And
-    /// the two searches Tracon adds to a run itself (the knowledge search, the search of the conversation memory): they
-    /// were never in the registry and they only read, so a repeat has no effect to undo.
+    /// can no longer be read, so safety cannot be verified. Three kinds of tool are the exception. A hosted tool: the
+    /// provider ran its call inside a model turn that already answered, and a continuation does not run it again. The
+    /// two searches Tracon adds to a run itself (the knowledge search, the search of the conversation memory): they
+    /// were never in the registry and they only read, so a repeat has no effect to undo. And the file tools of a session
+    /// workspace, judged by the effect the workspace gives them: a read or a write passes, because the continuation plays
+    /// a recorded call back from the record and asks for approval again for one it has no record of; a delete stops the
+    /// continuation, as a destructive registry tool does, because a workspace delete cannot declare that it is safe to
+    /// repeat. A <c>file_access_</c> name the workspace does not offer is an unknown tool.
     /// </remarks>
     private async ValueTask<string?> FindUnsafeToolAsync(Guid runId, CancellationToken cancellationToken)
     {
@@ -433,6 +437,16 @@ internal sealed class RunReconciliationService(
             // own declaration, not excused by the name.
             if (descriptor is null && BuiltInToolGovernance.IsRepeatableRead(invocation.ToolName))
             {
+                continue;
+            }
+
+            if (descriptor is null && SessionWorkspaceProvider.ToolNames.Contains(invocation.ToolName, StringComparer.Ordinal))
+            {
+                if (SessionWorkspaceProvider.EffectOf(invocation.ToolName) == ToolEffect.Destructive)
+                {
+                    return invocation.ToolName;
+                }
+
                 continue;
             }
 

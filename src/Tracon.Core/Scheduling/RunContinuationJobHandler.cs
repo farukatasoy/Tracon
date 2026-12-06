@@ -44,6 +44,15 @@ namespace Tracon;
 /// silent repeat.
 /// </para>
 /// <para>
+/// The file tools of a session workspace and the conversation memory search
+/// also come from a context provider, but the compiler hands those two
+/// providers the wrapper as well, so their calls are played back like a
+/// registry tool's. A played-back call that waits for approval is let
+/// through the approval step (<see cref="RecordedCallApproval"/>): it runs
+/// nothing, and its approval is the interrupted run's. A call with no record
+/// asks for approval as it always does.
+/// </para>
+/// <para>
 /// The continued turn runs under the user and labels of the interrupted run,
 /// through <see cref="AmbientRunAttributionScope"/>, so its row, its tools and
 /// its sub-agents carry them. It ends like any queued turn

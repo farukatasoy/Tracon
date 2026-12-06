@@ -24,7 +24,9 @@ public sealed partial class AgentDefinitionCompiler
     internal const int MaxConversationMemoryResults = 20;
 
     /// <summary>Builds a list of <see cref="AIContextProvider"/> from a definition's memory settings.</summary>
-    private List<AIContextProvider> CreateMemoryProviders(AgentDefinition definition)
+    /// <param name="definition">The definition.</param>
+    /// <param name="toolTransform">The transform the compile applies to every server-side tool; passed to the conversation memory.</param>
+    private List<AIContextProvider> CreateMemoryProviders(AgentDefinition definition, Func<AIFunction, AIFunction>? toolTransform)
     {
         var memory = definition.Memory;
 
@@ -52,7 +54,7 @@ public sealed partial class AgentDefinitionCompiler
 
         if (memory.EnableConversationMemory)
         {
-            providers.Add(CreateConversationMemoryProvider(definition, memory));
+            providers.Add(CreateConversationMemoryProvider(definition, memory, toolTransform));
         }
 
         return providers;
@@ -65,7 +67,10 @@ public sealed partial class AgentDefinitionCompiler
     /// <exception cref="TraconCompilationException">
     /// <c>UseConversationMemory</c> was not called, or no <c>VectorStore</c> is registered.
     /// </exception>
-    private ConversationMemoryScopeProvider CreateConversationMemoryProvider(AgentDefinition definition, MemorySettings memory)
+    private ConversationMemoryScopeProvider CreateConversationMemoryProvider(
+        AgentDefinition definition,
+        MemorySettings memory,
+        Func<AIFunction, AIFunction>? toolTransform)
     {
         var settings = _context.ConversationMemoryOptions
             is { Value: { VectorDimensions: > 0 } configured }
@@ -106,7 +111,8 @@ public sealed partial class AgentDefinitionCompiler
                 ? RequireBuiltInToolGovernance(definition, "on-demand conversation memory")
                 : null,
             _loggerFactory,
-            _context.Provider);
+            _context.Provider,
+            toolTransform);
     }
 
     /// <summary>

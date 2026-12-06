@@ -20,7 +20,8 @@ namespace Tracon;
 /// <c>ToolApprovalRequestContent</c> instead of running the call. This class only
 /// applies <em>automatic approval</em> rules: first the pre-check
 /// (<see cref="ToolApprovalPreCheck"/>), which lets a call the tool chain would refuse through the approval step so that
-/// no one is asked to approve it, then the persistent rules and policies.
+/// no one is asked to approve it, then the rule that lets a recorded call of a continuation through
+/// (<see cref="RecordedCallApproval"/>), then the persistent rules and policies.
 /// </para>
 /// </remarks>
 internal sealed class ToolApprovalAgentDecorator : IAgentDecorator
@@ -54,6 +55,10 @@ internal sealed class ToolApprovalAgentDecorator : IAgentDecorator
             AutoApprovalRules =
             [
                 ToolApprovalPreCheck.RefusesAsync,
+
+                // Second: a call of a continuation that the interrupted run recorded is answered from the record and runs
+                // nothing, so no one is asked to approve it again. After the pre-check, so a refusal still comes first.
+                RecordedCallApproval.PassesAsync,
                 context => _evaluator.IsAutoApprovedAsync(agentName, context.FunctionCallContent),
             ],
         };

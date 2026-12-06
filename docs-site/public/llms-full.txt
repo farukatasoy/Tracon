@@ -5081,6 +5081,13 @@ The tool chain then refuses the call with its own text, so the run record shows 
 draws its approval cards from that history (the console's transcript does) draws that card as
 approved.
 
+A run continued after a crash is the other case where a call goes on without a person. When the
+interrupted run recorded the same call (same tool, same arguments), the call is answered from that
+record and its body does not run, so no one is asked to approve it again; its one approval is the
+interrupted run's, and the continuation writes no request and no decision for it. A call the record
+does not hold asks for approval as usual. See
+[Continue a run after a crash](/guides/context-and-memory/#continue-a-run-after-a-crash).
+
 When the refused call came in the same answer as a call that waits, the history keeps the refused
 call's request without an answer until the next run of the session: the framework hands the refused
 call's answer to the tool-call loop at the start of that run, whether or not the other request was
@@ -13478,6 +13485,34 @@ approval to read one. Set `readOnly` and `disableReadApproval` together, or turn
 workspace off, or leave the agent off the allow list. See
 [External agents](/guides/external-agents/).
 
+### Continue a run after a crash
+
+The [run continuation](/guides/reliability/) that resumes an orphaned run
+(`Tracon:RunContinuation`) continues an agent with a workspace. It sends the interrupted
+turn again, and the model makes its calls again. The interrupted run's record decides
+what each call does:
+
+- **A file call the interrupted run recorded is answered from the record.** The tool does
+  not run: a write is not made a second time, and a read returns what the file held then,
+  even if the file has changed since. No one is asked to approve the call again, and no
+  approval decision is written for it. Its approval is the one the interrupted run had.
+- **A file call with no record runs.** The interrupted run stopped before the call ended,
+  or the model makes another call. A write or a delete asks for approval again. A call
+  whose arguments differ from the record in any value is another call.
+- **A recorded delete stops the continuation.** A delete cannot declare that it is safe to
+  repeat. The run stays `Failed`, and a `RunContinuationBlocked` event names
+  `file_access_delete`.
+- **A recorded call answers once.** When the model makes the same recorded call twice in one
+  turn, the first is answered from the record. The second does not run, and the model reads
+  an error. The second time the model asks, the call asks for approval. The same holds for a
+  recorded call that waited in a turn where a person had to answer another request: the
+  run that carries out the decision does not run it.
+
+A recorded call is answered from the record whether or not it asked for approval in the
+interrupted run: an answer from the record changes nothing. The search of the conversation
+memory (`search_conversation_memory`) is answered from the record in the same way and does
+not read the store again.
+
 ### Things that do not work
 
 - **A tool of your own with the name of one of the eight file tools** (`file_access_read`,
@@ -13486,10 +13521,6 @@ workspace off, or leave the agent off the allow list. See
 - **An agent named `~workspace`, or with a `/` in its name.** The first cannot have file
   memory, because its memory would be every workspace of the tenant. The second cannot
   have a workspace.
-- **Run continuation after a crash.** The [run continuation](/capabilities/) that resumes an
-  orphaned run (`Tracon:RunContinuation`) refuses an agent with a workspace: the file tools do not go
-  through the recorded tool playback, and a continuation could repeat a write or a delete. The run stays closed
-  as it was.
 - **A replay with its recorded tools.** A replay has no session, so the agent has no workspace in it.
 - **A call to the Responses endpoint that chains with `previous_response_id`.** Every response saves a
   session of its own, and the files of a workspace sit under the session's identifier, so the second turn
@@ -21285,10 +21316,20 @@ run tree can see that a run continued another rather than starting fresh.
 
 An agent whose tools do not all pass through the tool-calling pipeline is not continued
 either, because a continuation could repeat a call that already completed: an agent with
-skills, callable sub-agents, agent extensions or a session workspace, and one that has no
-stored definition (a code-defined or deleted agent). The interrupted run stays `Failed`
-and a `RunContinuationBlocked` event on it names the agent and the reason; no second run
-is opened.
+skills, callable sub-agents or agent extensions, and one that has no stored definition (a
+code-defined or deleted agent). The interrupted run stays `Failed` and a
+`RunContinuationBlocked` event on it names the agent and the reason; no second run is
+opened.
+
+An agent with a [session workspace](/guides/context-and-memory/#continue-a-run-after-a-crash)
+is continued. Its file calls and its conversation memory search are answered from the
+record like any other tool call. A recorded delete stops the continuation, as a destructive
+tool does.
+
+A recorded call of a tool that asks for approval is answered from the record without asking
+again. No request is opened and no decision is written for it, because nothing runs. A call
+with no record asks as it always does. A call whose tool name or any argument value differs
+from the record is a call with no record.
 
 An agent that declares [parameters](/concepts/agents/#parameters) continues with the
 values the interrupted run recorded. A run that recorded none — input recording was

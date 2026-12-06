@@ -129,6 +129,53 @@ public sealed class RecordedToolPlaybackTests
         replayed.ShouldNotBeNull().ToString()!.ShouldContain("live-sunny", Case.Sensitive);
     }
 
+    [Fact]
+    public async Task HasRecord_only_looks_and_the_player_still_takes_the_record()
+    {
+        var liveCalls = 0;
+        var playback = new RecordedToolPlayback([Record("weather", "city=Paris", result: "sunny")], ToolPlaybackMismatchPolicy.RunLive);
+        var wrapped = playback.Wrap(CountingFunction("weather", () => liveCalls++));
+
+        playback.HasRecord("weather", Arguments("city", "Paris")).ShouldBeTrue();
+        playback.HasRecord("weather", Arguments("city", "Paris")).ShouldBeTrue("a look consumed the record");
+
+        (await wrapped.InvokeAsync(Arguments("city", "Paris"), TestContext.Current.CancellationToken)).ShouldBe("sunny");
+        liveCalls.ShouldBe(0);
+        playback.HasRecord("weather", Arguments("city", "Paris")).ShouldBeFalse("the player took the one record");
+    }
+
+    [Fact]
+    public void HasRecord_needs_the_same_tool_and_every_argument_value()
+    {
+        var playback = new RecordedToolPlayback([Record("weather", "city=Paris", result: "sunny")], ToolPlaybackMismatchPolicy.RunLive);
+
+        playback.HasRecord("weather", Arguments("city", "Lyon")).ShouldBeFalse();
+        playback.HasRecord("forecast", Arguments("city", "Paris")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HasRecord_does_not_count_an_entry_a_live_call_wrote_back()
+    {
+        // A fallback ledger starts empty and holds only what this process ran: none of it is a record of an earlier run.
+        var playback = new RecordedToolPlayback([], ToolPlaybackMismatchPolicy.RunLive, recordLiveCalls: true);
+
+        await playback.Wrap(CountingFunction("weather", static () => { }))
+            .InvokeAsync(Arguments("city", "Paris"), TestContext.Current.CancellationToken);
+
+        playback.HasRecord("weather", Arguments("city", "Paris")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_player_hands_its_ledger_to_a_caller_that_asks_and_everything_else_comes_from_the_tool()
+    {
+        var playback = new RecordedToolPlayback([], ToolPlaybackMismatchPolicy.RunLive);
+        var inner = new ApprovalRequiredAIFunction(CountingFunction("weather", static () => { }));
+        var wrapped = playback.Wrap(inner);
+
+        wrapped.GetService<RecordedToolPlayback>().ShouldBeSameAs(playback);
+        wrapped.GetService<ApprovalRequiredAIFunction>().ShouldBeSameAs(inner);
+    }
+
     private static AIFunctionArguments Arguments(string key, string value)
         => new(StringComparer.Ordinal) { [key] = value };
 

@@ -118,6 +118,39 @@ internal sealed class RecordedToolPlayback
     public AIFunction Wrap(AIFunction function) => new PlaybackFunction(function, this);
 
     /// <summary>
+    /// Tells whether the source run recorded a call with this tool name and these arguments, without taking it.
+    /// </summary>
+    /// <param name="toolName">The tool the call names.</param>
+    /// <param name="arguments">The call's arguments, as the model made them.</param>
+    /// <returns>
+    /// <see langword="true"/> when the next entry <see cref="Take"/> would hand out under the same key came from the source
+    /// run's record; <see langword="false"/> when there is none, or the next one was written by a live call of this process.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The key is the one <see cref="Take"/> builds, from the same <see cref="CreateKey"/> and <see cref="FormatArguments"/>
+    /// with the same order rule, so a look and a take can never disagree about which call a record belongs to. A call whose
+    /// name or any argument differs from the record has no record here.
+    /// </para>
+    /// <para>
+    /// It only peeks: the one place that consumes a record is the player itself. An entry a live call wrote back
+    /// (<c>recordLiveCalls</c>) is not a record of the source run and does not count.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="toolName"/> or <paramref name="arguments"/> is <see langword="null"/>.</exception>
+    public bool HasRecord(string toolName, AIFunctionArguments arguments)
+    {
+        ArgumentNullException.ThrowIfNull(toolName);
+        ArgumentNullException.ThrowIfNull(arguments);
+
+        var key = CreateKey(toolName, FormatArguments(arguments, anyOrder: _recordLiveCalls));
+
+        return _byKey.TryGetValue(key, out var queue)
+            && queue.TryPeek(out var front)
+            && front.Owner is null;
+    }
+
+    /// <summary>
     /// Consumes the recorded result; if none is found, applies
     /// <see cref="ToolPlaybackMismatchPolicy"/>.
     /// </summary>
@@ -282,6 +315,31 @@ internal sealed class RecordedToolPlayback
     private sealed class PlaybackFunction(AIFunction inner, RecordedToolPlayback playback)
         : DelegatingAIFunction(inner)
     {
+        /// <summary>Returns the ledger to a caller that asks for it, and every other service from the wrapped tool.</summary>
+        /// <param name="serviceType">The type of the service.</param>
+        /// <param name="serviceKey">The key of the service.</param>
+        /// <returns>The ledger, or what the wrapped tool returns.</returns>
+        /// <remarks>
+        /// <para>
+        /// The approval rule that lets a recorded call through finds the tool the model was offered and asks it for its
+        /// ledger here. Every other service (the approval marker the tool-call loop looks for, the layers of the tool chain)
+        /// still comes from the wrapped tool.
+        /// </para>
+        /// <para>
+        /// A ledger that writes live calls back (the one a fallback chain builds for each request, wrapped outside the
+        /// continuation's player) holds no record of an earlier run, so it does not answer; the question goes on to the
+        /// wrapped tool and reaches the player that was built from the store.
+        /// </para>
+        /// </remarks>
+        public override object? GetService(Type serviceType, object? serviceKey = null)
+        {
+            ArgumentNullException.ThrowIfNull(serviceType);
+
+            return serviceKey is null && serviceType == typeof(RecordedToolPlayback) && !playback._recordLiveCalls
+                ? playback
+                : base.GetService(serviceType, serviceKey);
+        }
+
         protected override ValueTask<object?> InvokeCoreAsync(
             AIFunctionArguments arguments,
             CancellationToken cancellationToken)
@@ -309,6 +367,10 @@ internal sealed class RecordedToolPlayback
                 return new ValueTask<object?>(
                     $"[Tracon] Replay stopped: no recorded result for call '{Name}'.");
             }
+
+            // The call is answered from the record, so a pass the approval rule
+            // made for it is spent here and never reaches a later call.
+            RecordedCallApproval.Forget(FunctionInvokingChatClient.CurrentContext?.CallContent.CallId, Name);
 
             // If the recorded call failed, the error is replayed too: a
             // faithful repeat must not show a failed tool as successful.

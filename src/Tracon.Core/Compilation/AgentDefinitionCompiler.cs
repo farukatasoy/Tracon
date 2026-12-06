@@ -189,8 +189,10 @@ public sealed partial class AgentDefinitionCompiler
     /// Sub-agent summaries resolved beforehand via <see cref="ResolveCallableAgentsAsync"/>.
     /// </param>
     /// <param name="toolTransform">
-    /// Transform applied to every tool resolved from the registry. When <see langword="null"/>,
-    /// tools are bound as-is.
+    /// Transform applied to every server-side tool Tracon gives the agent: registry tools, the
+    /// knowledge search, the session workspace's file tools and the conversation memory search.
+    /// Tools that skills, callable sub-agents or agent extensions add are not transformed.
+    /// When <see langword="null"/>, tools are bound as-is.
     /// </param>
     /// <param name="culture">
     /// The requested culture, resolved against <see cref="AgentDefinition.InstructionsByCulture"/>:
@@ -213,11 +215,14 @@ public sealed partial class AgentDefinitionCompiler
     /// <em>exactly as before</em> but no body actually runs.
     /// </para>
     /// <para>
-    /// The transform applies only to tools resolved from the
-    /// <see cref="IToolRegistry"/> registry. Tools opened by skills,
-    /// callable sub-agents and agent extensions come through an
-    /// <c>AIContextProvider</c> and do not pass through here; the caller must
-    /// disable them <em>at the definition level</em> instead.
+    /// The transform applies to the tools resolved from the
+    /// <see cref="IToolRegistry"/> registry, to the knowledge search, and to the
+    /// tools the session workspace and the conversation memory add through their
+    /// <c>AIContextProvider</c>; each of those is transformed after the tool
+    /// chain, so the transform is the outermost layer the model sees. Tools
+    /// opened by skills, callable sub-agents and agent extensions do not pass
+    /// through here; the caller must disable them <em>at the definition
+    /// level</em> instead.
     /// </para>
     /// <para>
     /// The compiled agent cache (<see cref="CompiledAgentCache"/>) is
@@ -314,7 +319,7 @@ public sealed partial class AgentDefinitionCompiler
     /// Sub-agent summaries resolved beforehand via <see cref="ResolveCallableAgentsAsync"/>.
     /// </param>
     /// <param name="toolTransform">
-    /// Transform applied to every tool resolved from the registry. See
+    /// Transform applied to every server-side tool Tracon gives the agent. See
     /// <see cref="Compile(AgentDefinition, ResolvedCallableAgents, Func{AIFunction, AIFunction}, string)"/>.
     /// </param>
     /// <param name="culture">
@@ -435,7 +440,10 @@ public sealed partial class AgentDefinitionCompiler
     /// <param name="definition">The source definition.</param>
     /// <param name="culture">The culture to resolve instructions with before binding.</param>
     /// <param name="values">The parameter values for this one compilation.</param>
-    /// <param name="toolTransform">The transform applied to every registry tool; <see langword="null"/> for none.</param>
+    /// <param name="toolTransform">
+    /// The transform applied to every server-side tool Tracon gives the agent (registry tools, the knowledge search, the
+    /// session workspace's file tools and the conversation memory search); <see langword="null"/> for none.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The compiled agent.</returns>
     internal async ValueTask<AIAgent> CompileParameterizedAsync(
@@ -624,8 +632,8 @@ public sealed partial class AgentDefinitionCompiler
         {
             ThrowOnSubAgentToolConflict(definition);
 
-            // After toolTransform on purpose: the transform wraps registry tools, and an agent
-            // tool is not one. The wrapper owns the depth, budget, tenant and wait limits.
+            // After toolTransform on purpose: the transform wraps the tools Tracon gives the agent,
+            // and an agent tool is not one of them. The wrapper owns the depth, budget, tenant and wait limits.
             tools.AddRange(SubAgentToolNames.CreateFunctions(childAgents.Children));
             backgroundAgents = null;
         }
@@ -637,8 +645,8 @@ public sealed partial class AgentDefinitionCompiler
         var chatOptions = BuildChatOptions(definition, tools, culture, sharedInstructions);
 
         AIAgent agent = definition.Harness is null
-            ? CompileChatAgent(definition, pendingClient, secondaryClients, chatOptions, backgroundAgents)
-            : CompileHarnessAgent(definition, pendingClient, secondaryClients, chatOptions, backgroundAgents);
+            ? CompileChatAgent(definition, pendingClient, secondaryClients, chatOptions, backgroundAgents, toolTransform)
+            : CompileHarnessAgent(definition, pendingClient, secondaryClients, chatOptions, backgroundAgents, toolTransform);
 
         return unbound is null ? agent : new UnboundParameterGuard(agent, definition.Name, unbound, defaults);
     }

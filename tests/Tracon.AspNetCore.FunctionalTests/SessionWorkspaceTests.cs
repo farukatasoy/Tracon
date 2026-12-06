@@ -122,6 +122,33 @@ public sealed class SessionWorkspaceTests
     }
 
     [Fact]
+    public async Task A_replay_with_played_back_tools_is_offered_no_file_tool()
+    {
+        // The compiler hands the workspace the replay's player too, but a replay has no session, so the workspace offers
+        // nothing: the player changes nothing for a replay.
+        var provider = Script();
+
+        await using var host = await StartAsync(provider);
+
+        // Played-back tools need a definition to compile again: a stored one.
+        await host.Services.GetRequiredService<IAgentDefinitionStore>().SaveAsync(
+            Agent("stored-drafter", new WorkspaceSettings { Enabled = true }) with { Origin = AgentDefinitionOrigin.Database });
+
+        await RunAsync(host, "session-1", agent: "stored-drafter");
+        ToolNames(provider.Requests[0]).ShouldContain(static name => string.Equals(name, "file_access_write", StringComparison.Ordinal));
+
+        RunRecord live = (await host.Services.GetRequiredService<IRunStore>().QueryRunsAsync(new RunQuery { AgentName = "stored-drafter" }))
+            .ShouldHaveSingleItem();
+
+        using var replay = await host.Client.PostAsJsonAsync(
+            new Uri($"/tracon/api/runs/{live.Id}/replay", UriKind.Relative), new { toolMode = "ReplayTools" });
+        replay.StatusCode.ShouldBe(HttpStatusCode.OK, await replay.Content.ReadAsStringAsync());
+
+        provider.Requests.Count.ShouldBe(2);
+        ToolNames(provider.Requests[1]).ShouldNotContain(static name => name.StartsWith("file_access_", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_run_with_a_session_is_offered_the_eight_file_tools_and_their_instructions()
     {
         var provider = Script();

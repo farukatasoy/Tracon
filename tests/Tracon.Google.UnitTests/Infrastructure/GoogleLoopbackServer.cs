@@ -61,9 +61,10 @@ internal sealed class GoogleLoopbackServer : IAsyncDisposable
         {
             await _accept;
         }
-        catch (Exception exception) when (exception is OperationCanceledException or SocketException or ObjectDisposedException or IOException)
+        catch (Exception exception) when (exception is OperationCanceledException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
         {
-            // The listener was stopped while the server waited; that is the normal end.
+            // The listener was stopped while the server waited; that is the normal end. An accept that starts after the
+            // listener stopped throws InvalidOperationException, which is the same end.
         }
 
         _stop.Dispose();

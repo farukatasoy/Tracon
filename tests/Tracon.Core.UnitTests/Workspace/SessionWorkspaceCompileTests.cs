@@ -1,4 +1,5 @@
 using Microsoft.Agents.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Tracon.Core.UnitTests.Fakes;
 using Tracon.Tests.Common;
 
@@ -161,6 +162,52 @@ public sealed class SessionWorkspaceCompileTests
     public void An_agent_with_a_tilde_in_its_name_and_no_file_memory_compiles()
     {
         Should.NotThrow(() => Compiler().Compile(Definition() with { Name = "~workspace" }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_tool_transform_reaches_the_workspace_and_memory_tools_of_chat_and_harness_agents(bool harness)
+    {
+        // Four places build the two providers (chat and harness, workspace and memory). A place that does not pass the
+        // transform on lets a continuation run a recorded file call or memory search again.
+        IEnumerable<AIContextProvider>? providers = null;
+        var compiler = new AgentDefinitionCompiler(
+            TestData.Providers(new FakeModelProvider()),
+            TestData.Registry(),
+            new AgentCompilationServices
+            {
+                Provider = WorkspaceTestSupport.Services(static services => services
+                    .AddSingleton<Microsoft.Extensions.VectorData.VectorStore>(new InMemoryVectorStore())
+                    .AddOptions<TraconConversationMemoryOptions>().Configure(static options => options.VectorDimensions = 8)),
+                TenantContext = new FixedTenantContext("tenant-a"),
+                FileStore = new InMemoryAgentFileStore(),
+                AgentExtensions =
+                [
+                    new DelegateAgentExtension(
+                        "probe",
+                        context => providers = harness
+                            ? context.HarnessAgentOptions!.AIContextProviders
+                            : context.ChatAgentOptions!.AIContextProviders,
+                        null),
+                ],
+            });
+        Func<Microsoft.Extensions.AI.AIFunction, Microsoft.Extensions.AI.AIFunction> transform = static function => function;
+
+        _ = compiler.Compile(
+            Definition() with
+            {
+                Workspace = On,
+                Memory = new MemorySettings { EnableConversationMemory = true, ConversationMemorySearch = ConversationMemorySearch.OnDemand },
+                Harness = harness ? new HarnessSettings() : null,
+                ExtensionNames = ["probe"],
+            },
+            ResolvedCallableAgents.Empty,
+            transform);
+
+        providers.ShouldNotBeNull();
+        providers.OfType<SessionWorkspaceProvider>().ShouldHaveSingleItem().ToolTransform.ShouldBeSameAs(transform);
+        providers.OfType<ConversationMemoryScopeProvider>().ShouldHaveSingleItem().ToolTransform.ShouldBeSameAs(transform);
     }
 
     private static AgentDefinition Definition() => TestData.Definition();

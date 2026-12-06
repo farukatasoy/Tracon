@@ -17,12 +17,14 @@ public sealed partial class AgentDefinitionCompiler
     /// Builds the provider that gives the agent the file tools of the session it runs in
     /// (<see cref="WorkspaceSettings.Enabled"/>).
     /// </summary>
+    /// <param name="definition">The definition.</param>
+    /// <param name="toolTransform">The transform the compile applies to every server-side tool; applied to the file tools.</param>
     /// <returns>The provider, or <see langword="null"/> when the definition has no workspace.</returns>
     /// <exception cref="TraconCompilationException">
     /// The agent's name holds a <c>/</c>, no file store is registered, or the services the workspace needs
     /// are not registered.
     /// </exception>
-    private SessionWorkspaceProvider? CreateWorkspaceProvider(AgentDefinition definition)
+    private SessionWorkspaceProvider? CreateWorkspaceProvider(AgentDefinition definition, Func<AIFunction, AIFunction>? toolTransform)
     {
         if (definition.Workspace is not { Enabled: true } workspace)
         {
@@ -75,7 +77,7 @@ public sealed partial class AgentDefinitionCompiler
         var tree = _fileStore as IAgentFileTree ?? new GenericAgentFileTree(_fileStore);
         var store = new SessionWorkspaceFileStore(_fileStore, tree, ResolveTenantId(definition), definition.Name, limits, _context.Provider);
 
-        return new SessionWorkspaceProvider(store, workspace, governance);
+        return new SessionWorkspaceProvider(store, workspace, governance, toolTransform);
     }
 
     /// <summary>

@@ -46,6 +46,10 @@ internal sealed class ExplainedFailureAIFunction(AIFunction innerFunction)
     {
         try
         {
+            // A call a continuation let through approval because the interrupted run recorded it is answered from the
+            // record before it reaches the chain. One that reaches the chain found no record left, and runs nothing.
+            RecordedCallApproval.ThrowIfPassedWithoutRecord(Name);
+
             return await base.InvokeCoreAsync(arguments, cancellationToken).ConfigureAwait(false);
         }
         catch (TraconException ex)

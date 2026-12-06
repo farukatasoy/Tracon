@@ -20,6 +20,11 @@ namespace Tracon;
 /// reads the session from the run on every call, so the wrapped tools are built once and shared by every run of the
 /// compiled agent.
 /// </para>
+/// <para>
+/// A transform given at construction (a continuation's player) wraps each governed tool, so a continuation answers a
+/// file call the interrupted run recorded from the record. The transform belongs to this instance: a continuation
+/// compiles its own agent and never reaches the compiled agent cache.
+/// </para>
 /// </remarks>
 // MAAI001: the context provider contexts and FileAccessProvider are marked "evaluation purposes only" - the
 // rationale is the same as in AgentDefinitionCompiler.Memory.cs.
@@ -36,7 +41,15 @@ internal sealed class SessionWorkspaceProvider : AIContextProvider, IDisposable
     /// <param name="store">The store of the workspace.</param>
     /// <param name="settings">The settings of the definition.</param>
     /// <param name="governance">Runs each tool through the tool chain.</param>
-    public SessionWorkspaceProvider(SessionWorkspaceFileStore store, WorkspaceSettings settings, BuiltInToolGovernance governance)
+    /// <param name="toolTransform">
+    /// The transform the compile applies to every server-side tool (a continuation's player), applied to each tool after the
+    /// chain, so it is the outermost layer the model sees, as it is for a registry tool. <see langword="null"/> for none.
+    /// </param>
+    public SessionWorkspaceProvider(
+        SessionWorkspaceFileStore store,
+        WorkspaceSettings settings,
+        BuiltInToolGovernance governance,
+        Func<AIFunction, AIFunction>? toolTransform = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
@@ -45,6 +58,7 @@ internal sealed class SessionWorkspaceProvider : AIContextProvider, IDisposable
         _store = store;
         _governance = governance;
         _disableReadApproval = settings.DisableReadApproval;
+        ToolTransform = toolTransform;
 
         _inner = new FileAccessProvider(
             store,
@@ -74,6 +88,9 @@ internal sealed class SessionWorkspaceProvider : AIContextProvider, IDisposable
         FileAccessProvider.ReplaceToolName,
         FileAccessProvider.ReplaceLinesToolName,
     ];
+
+    /// <summary>Gets the transform applied to each tool after the chain; <see langword="null"/> when there is none.</summary>
+    internal Func<AIFunction, AIFunction>? ToolTransform { get; }
 
     /// <summary>Gets no state keys: the provider keeps nothing in the session.</summary>
     public override IReadOnlyList<string> StateKeys => [];
@@ -128,8 +145,10 @@ internal sealed class SessionWorkspaceProvider : AIContextProvider, IDisposable
         }
 
         var effect = EffectOf(function.Name);
+        var governed = _governance.Govern(function, effect, requiresApproval: effect != ToolEffect.Read || !_disableReadApproval);
 
-        return _governance.Govern(function, effect, requiresApproval: effect != ToolEffect.Read || !_disableReadApproval);
+        // The transform wraps the governed tool, outside its approval marker, in the place it has on a registry tool.
+        return ToolTransform is not null && governed is AIFunction invocable ? ToolTransform(invocable) : governed;
     }
 
     // A tool this code does not know (a future framework version adds one) is treated as one that changes a file:

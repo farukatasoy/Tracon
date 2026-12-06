@@ -450,6 +450,34 @@ approval to read one. Set `readOnly` and `disableReadApproval` together, or turn
 workspace off, or leave the agent off the allow list. See
 [External agents](/guides/external-agents/).
 
+### Continue a run after a crash
+
+The [run continuation](/guides/reliability/) that resumes an orphaned run
+(`Tracon:RunContinuation`) continues an agent with a workspace. It sends the interrupted
+turn again, and the model makes its calls again. The interrupted run's record decides
+what each call does:
+
+- **A file call the interrupted run recorded is answered from the record.** The tool does
+  not run: a write is not made a second time, and a read returns what the file held then,
+  even if the file has changed since. No one is asked to approve the call again, and no
+  approval decision is written for it. Its approval is the one the interrupted run had.
+- **A file call with no record runs.** The interrupted run stopped before the call ended,
+  or the model makes another call. A write or a delete asks for approval again. A call
+  whose arguments differ from the record in any value is another call.
+- **A recorded delete stops the continuation.** A delete cannot declare that it is safe to
+  repeat. The run stays `Failed`, and a `RunContinuationBlocked` event names
+  `file_access_delete`.
+- **A recorded call answers once.** When the model makes the same recorded call twice in one
+  turn, the first is answered from the record. The second does not run, and the model reads
+  an error. The second time the model asks, the call asks for approval. The same holds for a
+  recorded call that waited in a turn where a person had to answer another request: the
+  run that carries out the decision does not run it.
+
+A recorded call is answered from the record whether or not it asked for approval in the
+interrupted run: an answer from the record changes nothing. The search of the conversation
+memory (`search_conversation_memory`) is answered from the record in the same way and does
+not read the store again.
+
 ### Things that do not work
 
 - **A tool of your own with the name of one of the eight file tools** (`file_access_read`,
@@ -458,10 +486,6 @@ workspace off, or leave the agent off the allow list. See
 - **An agent named `~workspace`, or with a `/` in its name.** The first cannot have file
   memory, because its memory would be every workspace of the tenant. The second cannot
   have a workspace.
-- **Run continuation after a crash.** The [run continuation](/capabilities/) that resumes an
-  orphaned run (`Tracon:RunContinuation`) refuses an agent with a workspace: the file tools do not go
-  through the recorded tool playback, and a continuation could repeat a write or a delete. The run stays closed
-  as it was.
 - **A replay with its recorded tools.** A replay has no session, so the agent has no workspace in it.
 - **A call to the Responses endpoint that chains with `previous_response_id`.** Every response saves a
   session of its own, and the files of a workspace sit under the session's identifier, so the second turn

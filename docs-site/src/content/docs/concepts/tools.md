@@ -160,6 +160,13 @@ The tool chain then refuses the call with its own text, so the run record shows 
 draws its approval cards from that history (the console's transcript does) draws that card as
 approved.
 
+A run continued after a crash is the other case where a call goes on without a person. When the
+interrupted run recorded the same call (same tool, same arguments), the call is answered from that
+record and its body does not run, so no one is asked to approve it again; its one approval is the
+interrupted run's, and the continuation writes no request and no decision for it. A call the record
+does not hold asks for approval as usual. See
+[Continue a run after a crash](/guides/context-and-memory/#continue-a-run-after-a-crash).
+
 When the refused call came in the same answer as a call that waits, the history keeps the refused
 call's request without an answer until the next run of the session: the framework hands the refused
 call's answer to the tool-call loop at the start of that run, whether or not the other request was

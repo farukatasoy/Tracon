@@ -117,9 +117,10 @@ public sealed class TraconClientTimeoutTests
 
                 await Task.Delay(Timeout.InfiniteTimeSpan, _stopping.Token).ConfigureAwait(false); // delay: simulated
             }
-            catch (Exception exception) when (exception is OperationCanceledException or SocketException or ObjectDisposedException)
+            catch (Exception exception) when (exception is OperationCanceledException or SocketException or ObjectDisposedException or InvalidOperationException)
             {
-                // The test finished and stopped the listener.
+                // The test finished and stopped the listener. An accept that starts after it stopped throws
+                // InvalidOperationException.
             }
         }
     }

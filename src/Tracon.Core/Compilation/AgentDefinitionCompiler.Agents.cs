@@ -15,7 +15,8 @@ public sealed partial class AgentDefinitionCompiler
         PendingChatClient pendingClient,
         SecondaryChatClients secondaryClients,
         ChatOptions chatOptions,
-        ChildAgentsBuild? backgroundAgents)
+        ChildAgentsBuild? backgroundAgents,
+        Func<AIFunction, AIFunction>? toolTransform)
     {
         var options = new ChatClientAgentOptions
         {
@@ -47,9 +48,11 @@ public sealed partial class AgentDefinitionCompiler
 #pragma warning restore MAAI001
         }
 
-        providers.AddRange(CreateMemoryProviders(definition));
+        // The transform reaches the tools the two providers add, as it reaches the registry's: a continuation plays the
+        // file tools and the memory search back from the interrupted run's record too.
+        providers.AddRange(CreateMemoryProviders(definition, toolTransform));
 
-        if (CreateWorkspaceProvider(definition) is { } workspace)
+        if (CreateWorkspaceProvider(definition, toolTransform) is { } workspace)
         {
             providers.Add(workspace);
         }
@@ -337,7 +340,8 @@ public sealed partial class AgentDefinitionCompiler
         PendingChatClient pendingClient,
         SecondaryChatClients secondaryClients,
         ChatOptions chatOptions,
-        ChildAgentsBuild? backgroundAgents)
+        ChildAgentsBuild? backgroundAgents,
+        Func<AIFunction, AIFunction>? toolTransform)
     {
         var harness = definition.Harness!;
 
@@ -499,13 +503,13 @@ public sealed partial class AgentDefinitionCompiler
         // chat agent. Without this line a harness agent with the setting on neither read nor wrote the memory.
         if (definition.Memory is { EnableConversationMemory: true } memory)
         {
-            harnessProviders.Add(CreateConversationMemoryProvider(definition, memory));
+            harnessProviders.Add(CreateConversationMemoryProvider(definition, memory, toolTransform));
         }
 
         // The harness builds its own FileAccessProvider only when FileAccessStore is assigned
         // (measured, MAF 1.25). Tracon leaves it unassigned and adds its own wrapped provider here, as
         // it does for skills, so the file tools run through the Tracon tool chain.
-        if (CreateWorkspaceProvider(definition) is { } workspace)
+        if (CreateWorkspaceProvider(definition, toolTransform) is { } workspace)
         {
             harnessProviders.Add(workspace);
         }

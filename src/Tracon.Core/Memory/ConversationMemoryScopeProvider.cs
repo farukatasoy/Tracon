@@ -35,7 +35,9 @@ namespace Tracon;
 /// The search tool of <see cref="ConversationMemorySearch.OnDemand"/> is made by the inner provider and is not in the
 /// tool registry, so the wrapper runs it through the tool chain (<see cref="BuiltInToolGovernance"/>) before the model
 /// sees it. The inner provider makes a new function on every call, so the chain is built on every call too. A tool
-/// the inner provider adds that the wrapper does not know is refused: it would run outside the chain.
+/// the inner provider adds that the wrapper does not know is refused: it would run outside the chain. A transform given
+/// at construction (a continuation's player) wraps the governed tool, so a continuation answers a search the interrupted
+/// run recorded from the record.
 /// </para>
 /// </remarks>
 // MAAI001: the context provider contexts are marked "evaluation purposes only" - the rationale is the
@@ -67,6 +69,10 @@ internal sealed class ConversationMemoryScopeProvider : AIContextProvider, IDisp
     /// The services of the host, from which the provider reads the session manager that writes a session's record. When
     /// <see langword="null"/> memory is written without asking for the record, as it was.
     /// </param>
+    /// <param name="toolTransform">
+    /// The transform the compile applies to every server-side tool (a continuation's player), applied to the search tool
+    /// after the chain. <see langword="null"/> for none.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="governance"/> is <see langword="null"/> for <see cref="ConversationMemorySearch.OnDemand"/>.</exception>
     public ConversationMemoryScopeProvider(
         VectorStore store,
@@ -77,7 +83,8 @@ internal sealed class ConversationMemoryScopeProvider : AIContextProvider, IDisp
         int? maxResults,
         BuiltInToolGovernance? governance,
         ILoggerFactory? loggerFactory,
-        IServiceProvider? services = null)
+        IServiceProvider? services = null,
+        Func<AIFunction, AIFunction>? toolTransform = null)
     {
         // A search tool with no chain to run through is not offered: the provider does not build.
         if (search == ConversationMemorySearch.OnDemand)
@@ -91,6 +98,7 @@ internal sealed class ConversationMemoryScopeProvider : AIContextProvider, IDisp
         _governance = governance;
         _logger = loggerFactory?.CreateLogger<ConversationMemoryScopeProvider>();
         _services = services;
+        ToolTransform = toolTransform;
 
         _inner = new ChatHistoryMemoryProvider(
             store,
@@ -124,6 +132,9 @@ internal sealed class ConversationMemoryScopeProvider : AIContextProvider, IDisp
     /// <summary>The name of the search tool of <see cref="ConversationMemorySearch.OnDemand"/>.</summary>
     public const string SearchToolName = "search_conversation_memory";
 
+    /// <summary>Gets the transform applied to the search tool after the chain; <see langword="null"/> when there is none.</summary>
+    internal Func<AIFunction, AIFunction>? ToolTransform { get; }
+
     /// <summary>Gets no state keys: the provider keeps nothing in the session.</summary>
     public override IReadOnlyList<string> StateKeys => [];
 
@@ -147,7 +158,7 @@ internal sealed class ConversationMemoryScopeProvider : AIContextProvider, IDisp
 
         return before is null
             ? provided
-            : GovernAddedTools(before, provided, _governance!);
+            : GovernAddedTools(before, provided, _governance!, ToolTransform);
     }
 
     /// <summary>
@@ -156,12 +167,20 @@ internal sealed class ConversationMemoryScopeProvider : AIContextProvider, IDisp
     /// <param name="before">The context the inner provider was given.</param>
     /// <param name="after">The context the inner provider returned; its tools are replaced.</param>
     /// <param name="governance">Runs a tool through the tool chain.</param>
+    /// <param name="toolTransform">
+    /// Applied to the governed search tool, outside the chain; <see langword="null"/> for none. The inner provider makes a
+    /// new tool on every call, so the transform is applied on every call too.
+    /// </param>
     /// <returns><paramref name="after"/>, with the search tool wrapped.</returns>
     /// <exception cref="InvalidOperationException">
     /// The inner provider added a tool that is not <see cref="SearchToolName"/>. It would reach the model outside the
     /// tool chain (no authorization handler, no budget gate, no timeout), so the run stops instead of offering it.
     /// </exception>
-    internal static AIContext GovernAddedTools(AIContext before, AIContext after, BuiltInToolGovernance governance)
+    internal static AIContext GovernAddedTools(
+        AIContext before,
+        AIContext after,
+        BuiltInToolGovernance governance,
+        Func<AIFunction, AIFunction>? toolTransform = null)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
@@ -193,7 +212,9 @@ internal sealed class ConversationMemoryScopeProvider : AIContextProvider, IDisp
                     $"chain, so it is not offered. Tracon runs only '{SearchToolName}' through the chain; update Tracon with the framework.");
             }
 
-            tools.Add(governance.Govern(search, ToolEffect.External, requiresApproval: false));
+            var governed = governance.Govern(search, ToolEffect.External, requiresApproval: false);
+
+            tools.Add(toolTransform is not null && governed is AIFunction invocable ? toolTransform(invocable) : governed);
         }
 
         after.Tools = tools;

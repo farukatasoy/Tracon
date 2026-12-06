@@ -77,9 +77,11 @@ internal sealed class StubHttpServer : IAsyncDisposable
         {
             await _serve;
         }
-        catch (Exception exception) when (exception is OperationCanceledException or SocketException or ObjectDisposedException or IOException)
+        catch (Exception exception) when (exception is OperationCanceledException or SocketException or ObjectDisposedException or IOException or InvalidOperationException)
         {
-            // The listener was stopped while the server waited; that is the normal end.
+            // The listener was stopped while the server waited; that is the normal end. A server that answers every
+            // request can also be between two requests when the listener stops: its next accept then finds the
+            // listener no longer listening and throws InvalidOperationException, which is the same end.
         }
 
         _stop.Dispose();

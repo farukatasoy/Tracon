@@ -22,6 +22,11 @@ namespace Tracon;
 /// depending on which session object the tool-call loop sees.
 /// </para>
 /// <para>
+/// <strong>The record passes.</strong> The calls the approval rule of a continuation let through because the interrupted
+/// run had recorded them (<see cref="RecordedCallApproval"/>). Such a call is answered from the record; one that finds no
+/// record left must not run, and this mark is how the tool chain knows.
+/// </para>
+/// <para>
 /// The same ambient-write/scoped-read pattern as <see cref="ToolAuthorizationAccumulator"/>: the ledger is made with the
 /// scope, so one run's tools and refusals never reach another run.
 /// </para>
@@ -29,6 +34,7 @@ namespace Tracon;
 internal sealed class ToolCallGateLedger
 {
     private readonly ConcurrentDictionary<string, HeldToolRefusal> _refusals = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _recordPasses = new(StringComparer.Ordinal);
 
     private volatile Offer? _offer;
 
@@ -76,6 +82,25 @@ internal sealed class ToolCallGateLedger
     /// <param name="callId">The identity of the call.</param>
     /// <returns>The refusal; <see langword="null"/> when the run holds none for the call.</returns>
     public HeldToolRefusal? Take(string callId) => _refusals.TryRemove(callId, out var held) ? held : null;
+
+    /// <summary>Marks a call the approval rule let through because the interrupted run recorded it.</summary>
+    /// <param name="callId">The identity of the call, as the model made it.</param>
+    /// <param name="toolName">The name of the tool the call names.</param>
+    /// <remarks>See <see cref="RecordedCallApproval"/>: a marked call that finds no record must not run.</remarks>
+    public void MarkRecordPass(string callId, string toolName) => _recordPasses[callId] = toolName;
+
+    /// <summary>Tells whether a call was let through approval because of a record.</summary>
+    /// <param name="callId">The identity of the call.</param>
+    /// <param name="toolName">The name of the tool the call names.</param>
+    /// <returns><see langword="true"/> when the call was marked for this tool.</returns>
+    public bool IsRecordPass(string callId, string toolName)
+        => _recordPasses.TryGetValue(callId, out var marked) && string.Equals(marked, toolName, StringComparison.Ordinal);
+
+    /// <summary>Removes the mark of a call, when it names this tool.</summary>
+    /// <param name="callId">The identity of the call.</param>
+    /// <param name="toolName">The name of the tool the call names.</param>
+    public void ForgetRecordPass(string callId, string toolName)
+        => _recordPasses.TryRemove(new KeyValuePair<string, string>(callId, toolName));
 
     private sealed record Offer(IList<AITool>? Tools, CancellationToken Token);
 }

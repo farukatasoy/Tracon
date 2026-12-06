@@ -44,9 +44,9 @@ public sealed class McpToolCatalogRefreshTimeTests
                     }
                 }
             }
-            catch (Exception ex) when (ex is ObjectDisposedException or SocketException or OperationCanceledException)
+            catch (Exception ex) when (ex is ObjectDisposedException or SocketException or OperationCanceledException or InvalidOperationException)
             {
-                // The listener stopped.
+                // The listener stopped. An accept that starts after it stopped throws InvalidOperationException.
             }
         });
 
