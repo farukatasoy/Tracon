@@ -109,7 +109,7 @@ public sealed class QueuedAttributionTests
 
         // The dropped attribution is no user, stated by an open scope: the host's own context is not read in its place.
         runner.ActiveAtStart.ShouldBe([true]);
-        runner.Seen.ShouldBe([(null, null)]);
+        runner.Seen.ShouldBe([(null, null), (null, null)]);
         reported.ShouldHaveSingleItem().Status.ShouldBe(JobItemStatus.Completed);
     }
 
@@ -126,7 +126,7 @@ public sealed class QueuedAttributionTests
         await handler.ExecuteAsync(Context(Json("""["input"]"""), []));
 
         runner.ActiveAtStart.ShouldBe([true]);
-        runner.Seen.ShouldBe([(null, null)]);
+        runner.Seen.ShouldBe([(null, null), (null, null)]);
     }
 
     private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();

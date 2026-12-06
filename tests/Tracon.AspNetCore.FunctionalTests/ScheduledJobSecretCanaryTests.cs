@@ -6,8 +6,9 @@ using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 namespace Tracon.AspNetCore.FunctionalTests;
 
 /// <summary>
-/// The provider's key is in no output of a job that a cron schedule opens and the built-in handlers run: a queued agent
-/// run, an agent batch and a workflow batch, while the provider accepts and while it refuses and quotes the key.
+/// The provider's key is in no output of a job that a cron schedule opens and the built-in handlers run: an agent batch
+/// and a workflow batch, while the provider accepts and while it refuses and quotes the key. A queued agent run carries one
+/// run that was checked when it was queued, so no schedule may open one.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -77,14 +78,14 @@ public sealed class ScheduledJobSecretCanaryTests
 
             var schedules = new (string Name, object Body)[]
             {
-                ($"{name}-run", new
+                ($"{name}-single", new
                 {
-                    handlerKey = "tracon.agent-run",
+                    handlerKey = "tracon.agent-batch",
                     targetName = KeyedCanaryHost.AgentName,
                     cron = "* * * * *",
                     timeZone = "UTC",
                     enabled = true,
-                    payload = new { runId = Guid.NewGuid(), message = "hello" },
+                    payload = new[] { "hello" },
                 }),
                 ($"{name}-batch", new
                 {
@@ -161,7 +162,7 @@ public sealed class ScheduledJobSecretCanaryTests
             .ShouldBe(3, "the jobs of the accepted round did not all complete: " + string.Join(", ", statuses));
         statuses.Count(static status => status.StartsWith("refused:", StringComparison.Ordinal) && status.EndsWith(":Failed", StringComparison.Ordinal))
             .ShouldBeGreaterThanOrEqualTo(2, "the jobs of the refused round did not fail: " + string.Join(", ", statuses));
-        SecretHits.FindInBytes(bytes, "refused-run").ShouldNotBeEmpty("the schedules are not in the database, so the scan reads the wrong place");
+        SecretHits.FindInBytes(bytes, "refused-batch").ShouldNotBeEmpty("the schedules are not in the database, so the scan reads the wrong place");
 
         var outputs = canary.Outputs([new("operator reads (jobs, schedules, runs)", reader.Seen)]);
         var hits = SecretHits.Find(outputs, [new("provider key", canary.Stem)]);

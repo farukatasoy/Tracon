@@ -182,7 +182,7 @@ public sealed class KeyCollationCatalogTests(SqlServerSchemaFixture schema) : IC
     {
         var context = await schema.ResetAsync(tenantId: "default");
 
-        // The owner of a session, the user of a run and the actor of an audit entry are identities an identity provider
+        // The owner of a session, the user of a run or a schedule and the actor of an audit entry are identities an identity provider
         // hands out, and providers keep letter case. A column that folds it lists the sessions of "Bs7" for "bs7" and
         // counts two people as one. The pattern finds a column a later migration adds under one of these names, so the
         // family cannot grow a member the check does not see.
@@ -190,7 +190,7 @@ public sealed class KeyCollationCatalogTests(SqlServerSchemaFixture schema) : IC
             context,
             "c.name IN (N'owner_id', N'user_id', N'actor') AND t.name <> N'singleton_leases'");
 
-        columns.Count.ShouldBe(3, "the query has to find the identity columns it guards: sessions.owner_id, runs.user_id and audit_log.actor");
+        columns.Count.ShouldBe(4, "the query has to find the identity columns it guards: sessions.owner_id, runs.user_id, job_schedules.user_id and audit_log.actor");
         columns
             .Where(static column => !string.Equals(column.Collation, Ordinal, StringComparison.Ordinal))
             .Select(static column => $"{column.Name} ({column.Collation})")

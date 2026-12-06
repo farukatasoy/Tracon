@@ -235,14 +235,16 @@ public abstract class SecretCanaryAcceptanceContract
 
             foreach (var (drive, agent, label) in ((CanaryDrive, string, string)[])[(setup, SetupAgent, "setup"), (tenant, TenantAgent, "tenant")])
             {
-                schedules.Add((drive, $"{phase}-{label}-run", new
+                // A queued agent run carries one run that was checked when it was queued, so no schedule may open one; a
+                // one-item batch takes its place.
+                schedules.Add((drive, $"{phase}-{label}-single", new
                 {
-                    handlerKey = "tracon.agent-run",
+                    handlerKey = "tracon.agent-batch",
                     targetName = agent,
                     cron = "* * * * *",
                     timeZone = "UTC",
                     enabled = true,
-                    payload = new { runId = Guid.NewGuid(), message = "hello" },
+                    payload = new[] { "hello" },
                 }));
                 schedules.Add((drive, $"{phase}-{label}-batch", new
                 {
@@ -326,7 +328,7 @@ public abstract class SecretCanaryAcceptanceContract
 
         var dump = await database.DumpTextAsync();
 
-        dump.ShouldContain("refused-setup-run", Case.Sensitive, "the schedules are not in the database, so the dump reads the wrong place");
+        dump.ShouldContain("refused-setup-single", Case.Sensitive, "the schedules are not in the database, so the dump reads the wrong place");
         dump.ShouldContain(SetupToolAgent, Case.Sensitive, "the runs are not in the database");
 
         var outputs = new Dictionary<string, string>(StringComparer.Ordinal)

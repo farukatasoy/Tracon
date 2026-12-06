@@ -352,8 +352,6 @@ public sealed class DefinitionNameUpgradeTests(SqlServerFixture fixture)
             UpdatedAt = now,
         });
 
-        await context.JobSchedules.SaveAsync(TestData.Schedule(Tenant, "Night-Report") with { TargetName = "Writer" });
-
         await context.Quotas.SaveAsync(new QuotaDefinition
         {
             Id = Guid.NewGuid(),
@@ -405,6 +403,9 @@ public sealed class DefinitionNameUpgradeTests(SqlServerFixture fixture)
 
         string[] statements =
         [
+            // A schedule row of plain SQL: the store of this release writes a column the older schema did not have yet.
+            $"INSERT INTO {schema}.job_schedules (id, tenant_id, name, handler_key, target_name, time_zone, payload, enabled, created_at, updated_at) " +
+            $"VALUES (NEWID(), N'{Tenant}', N'Night-Report', N'tracon.agent-batch', N'Writer', N'UTC', N'[]', 1, SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET());",
             $"INSERT INTO {schema}.agent_files (id, tenant_id, agent_name, path, content, created_at, updated_at) " +
             $"VALUES (NEWID(), N'{Tenant}', N'Writer', N'/Notes/Plan.md', N'text', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET());",
             $"INSERT INTO {schema}.pending_approvals (id, tenant_id, run_id, session_id, request_id, tool_name, status, expires_at, created_at) " +

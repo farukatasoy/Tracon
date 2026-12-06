@@ -546,8 +546,9 @@ internal static class UpgradeProbes
 
             schedule.HandlerKey.ShouldBe("tracon.agent-run");
 
-            // The user a schedule runs as was added with no backfill: an upgraded row has none until it is saved again.
-            schedule.UserId.ShouldBeNull();
+            // The user a schedule runs as was added with no backfill: a row the release wrote has none until it is saved
+            // again, and a row written with the column keeps the user it holds.
+            schedule.UserId.ShouldBe(scope.Had("job_schedules", "user_id") ? "alice" : null);
             (await schedules.ListAsync(scope.TenantId)).Count.ShouldBe(1);
 
             (await jobs.GetAsync(scope.TenantId, ProbeScope.Id("job-1"))).ShouldNotBeNull().HandlerKey.ShouldBe("tracon.agent-batch");
