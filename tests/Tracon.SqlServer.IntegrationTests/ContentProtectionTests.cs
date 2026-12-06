@@ -322,6 +322,31 @@ public sealed class ContentProtectionTests(SqlServerSchemaFixture schema) : ICla
     }
 
     [Fact]
+    public async Task The_size_of_a_protected_agent_file_is_the_UTF8_bytes_of_its_text_not_of_the_ciphertext()
+    {
+        var baseContext = await schema.ResetAsync(tenantId: "default");
+        var protectingContext = BuildProtectingContext(baseContext, "k1", new HashSet<ProtectedColumn> { ProtectedColumn.AgentFileContent });
+        var agentFiles = new SqlAgentFileStore(protectingContext, baseContext.TenantContext);
+        TraconRunContext.SetCurrent(new AgentRunScope { RunId = Guid.NewGuid(), RootRunId = Guid.NewGuid(), AgentName = "cp-test-agent" });
+
+        try
+        {
+            await agentFiles.WriteAsync("/notes/plan.md", "Ağaç 🙂");
+        }
+        finally
+        {
+            TraconRunContext.SetCurrent(null);
+        }
+
+        var raw = await baseContext.ScalarAsync<string>(
+            $"SELECT content FROM {baseContext.SchemaName}.agent_files WHERE agent_name = 'cp-test-agent' AND path = '/notes/plan.md';");
+        raw.ShouldNotBeNull().ShouldContain("$apEnc");
+
+        // A 1 + ğ 2 + a 1 + ç 2 + space 1 + the emoji 4: the envelope is many times longer.
+        (await agentFiles.MeasureAsync(baseContext.TenantContext.TenantId, "notes", CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 11));
+    }
+
+    [Fact]
     public async Task Agent_file_content_is_encrypted_at_rest_and_search_still_finds_matches()
     {
         var baseContext = await schema.ResetAsync(tenantId: "default");
@@ -449,7 +474,7 @@ public sealed class ContentProtectionTests(SqlServerSchemaFixture schema) : ICla
     }
 
 
-    private static SqlStoreContext BuildProtectingContext(SqlServerTestContext baseContext, string activeKeyId, IReadOnlySet<ProtectedColumn> columns)
+    internal static SqlStoreContext BuildProtectingContext(SqlServerTestContext baseContext, string activeKeyId, IReadOnlySet<ProtectedColumn> columns)
     {
         var options = new TraconContentProtectionOptions { Enabled = true, ActiveKeyId = activeKeyId };
         options.Keys[activeKeyId] = $"Keys:{activeKeyId}";

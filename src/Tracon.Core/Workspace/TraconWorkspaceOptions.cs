@@ -7,9 +7,8 @@ namespace Tracon;
 /// <para>
 /// Read from the <c>Tracon:Workspace</c> configuration section. A write that would pass a limit
 /// is refused, and the agent reads "workspace quota reached" as the result of the tool call; the
-/// run goes on. The limits are measured against the files as the store keeps them: a SQL Server
-/// store keeps text as UTF-16, so it reaches a limit with half as many ASCII characters as another
-/// store does.
+/// run goes on. The limits count the UTF-8 bytes of the text of the files, on every store and whether or
+/// not the content is protected at rest: the same setting holds the same text everywhere.
 /// </para>
 /// <para>
 /// A file counts its content and also a fixed 1 KiB for its row in the limit of a session and of a tenant, so a model

@@ -360,11 +360,12 @@ internal sealed partial class PostgresQueries
         // --- Persistent agent file memory ---
 
         UpsertAgentFile = $"""
-            INSERT INTO {Schema}.agent_files (id, tenant_id, agent_name, path, content, created_at, updated_at)
-            VALUES (@id, @tenant_id, @agent_name, @path, @content, @now, @now)
+            INSERT INTO {Schema}.agent_files (id, tenant_id, agent_name, path, content, created_at, updated_at, content_bytes)
+            VALUES (@id, @tenant_id, @agent_name, @path, @content, @now, @now, @content_bytes)
             ON CONFLICT (tenant_id, agent_name, path) DO UPDATE
-                SET content    = EXCLUDED.content,
-                    updated_at = EXCLUDED.updated_at;
+                SET content       = EXCLUDED.content,
+                    content_bytes = EXCLUDED.content_bytes,
+                    updated_at    = EXCLUDED.updated_at;
             """;
 
         // Work Item A: the prefix, depth limit, and glob go down to
@@ -380,13 +381,6 @@ internal sealed partial class PostgresQueries
               AND (@name_like IS NULL OR path LIKE @name_like ESCAPE '\')
               AND (@regex_pattern IS NULL OR content ~ @regex_pattern)
             ORDER BY path;
-            """;
-
-        // The session workspace is measured by the bytes the text takes (UTF-8).
-        SelectAgentFileTreeUsage = $"""
-            SELECT COUNT(*), COALESCE(SUM(octet_length(content)), 0)
-            FROM {Schema}.agent_files
-            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\';
             """;
 
         // --- Workflows ---

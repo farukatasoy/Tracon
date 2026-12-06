@@ -45,8 +45,9 @@ internal sealed class SessionWorkspaceEraser(IServiceProvider services) : ISubje
 
         foreach (var sessionId in sessionIds.Where(static id => id.Length > 0))
         {
-            var usage = await Tree.MeasureAsync(Canonical(tenantId), SessionWorkspacePaths.SessionRoot(tenantId, sessionId), cancellationToken).ConfigureAwait(false);
-            count += usage.Files;
+            // A count, not a measure: a measure of the SQL store can write sizes and decrypt content, and a preview
+            // does neither.
+            count += await Tree.CountAsync(Canonical(tenantId), SessionWorkspacePaths.SessionRoot(tenantId, sessionId), cancellationToken).ConfigureAwait(false);
         }
 
         return count;

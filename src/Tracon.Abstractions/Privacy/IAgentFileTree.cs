@@ -27,8 +27,23 @@ internal interface IAgentFileTree
     /// <param name="tenantId">The tenant that owns the files.</param>
     /// <param name="directory">The directory, with every directory below it.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The number of files and their size in bytes.</returns>
+    /// <returns>
+    /// The number of files and their size: the UTF-8 bytes of their text, whichever database keeps them and whether or
+    /// not their content is protected at rest. The SQL store first records the size of a file written before it kept
+    /// one, so a measure can write.
+    /// </returns>
     ValueTask<AgentFileTreeUsage> MeasureAsync(string tenantId, string directory, CancellationToken cancellationToken);
+
+    /// <summary>Counts the files under a directory, with no read of their content.</summary>
+    /// <param name="tenantId">The tenant that owns the files.</param>
+    /// <param name="directory">The directory, with every directory below it.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The number of files.</returns>
+    /// <remarks>
+    /// A count writes nothing and decrypts nothing, so it answers when the key of protected content is missing: the
+    /// preview of an erasure must not fail where the erasure itself succeeds.
+    /// </remarks>
+    ValueTask<int> CountAsync(string tenantId, string directory, CancellationToken cancellationToken);
 
     /// <summary>Reads every file under a directory.</summary>
     /// <param name="tenantId">The tenant that owns the files.</param>

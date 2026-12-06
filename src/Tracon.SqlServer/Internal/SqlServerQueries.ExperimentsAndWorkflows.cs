@@ -441,13 +441,14 @@ internal sealed partial class SqlServerQueries
 
         UpsertAgentFile = $"""
             UPDATE {Schema}.agent_files WITH (UPDLOCK, SERIALIZABLE)
-               SET content    = @content,
-                   updated_at = @now
+               SET content       = @content,
+                   content_bytes = @content_bytes,
+                   updated_at    = @now
              WHERE tenant_id = @tenant_id AND agent_name = @agent_name AND path = @path;
 
             IF @@ROWCOUNT = 0
-            INSERT INTO {Schema}.agent_files (id, tenant_id, agent_name, path, content, created_at, updated_at)
-            VALUES (@id, @tenant_id, @agent_name, @path, @content, @now, @now);
+            INSERT INTO {Schema}.agent_files (id, tenant_id, agent_name, path, content, created_at, updated_at, content_bytes)
+            VALUES (@id, @tenant_id, @agent_name, @path, @content, @now, @now, @content_bytes);
             """;
 
         // Work Item A: the prefix, depth limit, and glob go down to
@@ -463,14 +464,6 @@ internal sealed partial class SqlServerQueries
               AND (@prefix_deep_like IS NULL OR path NOT LIKE @prefix_deep_like ESCAPE '\')
               AND (@name_like IS NULL OR path LIKE @name_like ESCAPE '\')
             ORDER BY path;
-            """;
-
-        // The session workspace is measured by the bytes the column stores. SQL Server keeps text
-        // as UTF-16, so DATALENGTH counts two bytes for an ASCII character.
-        SelectAgentFileTreeUsage = $"""
-            SELECT COUNT(*), COALESCE(SUM(CAST(DATALENGTH(content) AS bigint)), 0)
-            FROM {Schema}.agent_files
-            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\';
             """;
 
         // --- Workflow'lar ---

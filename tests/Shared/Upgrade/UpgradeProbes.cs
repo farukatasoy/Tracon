@@ -867,6 +867,9 @@ internal static class UpgradeProbes
             var files = new SqlAgentFileStore(scope.Context, scope.Tenant);
 
             (await files.ReadAsync(scope.TenantId, "/Notes", CancellationToken.None)).ShouldNotBeEmpty();
+
+            // A file the release wrote has no size; the first measure records it from the text.
+            (await files.MeasureAsync(scope.TenantId, "Notes", CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 6));
         }),
 
         Read("idempotency keys", ["idempotency_keys"], async scope =>

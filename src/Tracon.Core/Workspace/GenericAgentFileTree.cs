@@ -33,6 +33,10 @@ internal sealed class GenericAgentFileTree(AgentFileStore store) : IAgentFileTre
     }
 
     /// <inheritdoc />
+    public async ValueTask<int> CountAsync(string tenantId, string directory, CancellationToken cancellationToken)
+        => (await ListFilesAsync(directory, string.Empty, cancellationToken).ConfigureAwait(false)).Count;
+
+    /// <inheritdoc />
     public async ValueTask<IReadOnlyList<AgentFileTreeEntry>> ReadAsync(string tenantId, string directory, CancellationToken cancellationToken)
     {
         var entries = new List<AgentFileTreeEntry>();

@@ -75,6 +75,12 @@ internal sealed class SqlAgentFileStore : AgentFileStore, IAgentFileTree
         ArgumentNullException.ThrowIfNull(content);
 
         var now = DateTimeOffset.UtcNow;
+        var stored = ProtectedValue.Write(_context, ProtectedColumn.AgentFileContent, content)!;
+
+        // The size is the UTF-8 bytes of the text a read gives back, taken here once so that a measure never reads
+        // the content: ciphertext when protection is on, the text with each NUL replaced (as every text column keeps
+        // it) when it is off.
+        var size = Encoding.UTF8.GetByteCount(ReferenceEquals(stored, content) ? SqlText.WithoutNul(content)! : content);
 
         await _context.ExecuteUpsertAsync(
             _sql.UpsertAgentFile,
@@ -84,7 +90,8 @@ internal sealed class SqlAgentFileStore : AgentFileStore, IAgentFileTree
                 DbHelpers.AddTenant(command, _tenantContext.TenantId);
                 DbHelpers.Add(command, "agent_name", RequireAgentName());
                 DbHelpers.Add(command, "path", NormalizePath(path));
-                DbHelpers.Add(command, "content", ProtectedValue.Write(_context, ProtectedColumn.AgentFileContent, content)!);
+                DbHelpers.Add(command, "content", stored);
+                Dialect.AddInt64(command, "content_bytes", size);
                 Dialect.AddTimestamp(command, "now", now);
             },
             (command, token) => DbHelpers.ExecuteAsync(command, token),
@@ -245,23 +252,98 @@ internal sealed class SqlAgentFileStore : AgentFileStore, IAgentFileTree
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The size of a file is the UTF-8 bytes of its text, kept in a column the write fills. A file written before the
+    /// column existed has no size yet: the first measure of its directory reads and decrypts those files, records
+    /// their size, and then measures. A later measure is one query that the index on the tenant and the path answers.
+    /// </remarks>
     public async ValueTask<AgentFileTreeUsage> MeasureAsync(string tenantId, string directory, CancellationToken cancellationToken)
     {
+        var prefixLike = TreePrefixLike(directory);
+        var usage = await ReadUsageAsync(tenantId, prefixLike, cancellationToken).ConfigureAwait(false);
 
+        if (usage.Unsized == 0)
+        {
+            return new AgentFileTreeUsage(usage.Files, usage.Bytes);
+        }
+
+        await SizeUnsizedFilesAsync(tenantId, prefixLike, cancellationToken).ConfigureAwait(false);
+        usage = await ReadUsageAsync(tenantId, prefixLike, cancellationToken).ConfigureAwait(false);
+
+        return new AgentFileTreeUsage(usage.Files, usage.Bytes);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>It reads neither the content nor the size, and writes nothing.</remarks>
+    public async ValueTask<int> CountAsync(string tenantId, string directory, CancellationToken cancellationToken)
+        => (await ReadUsageAsync(tenantId, TreePrefixLike(directory), cancellationToken).ConfigureAwait(false)).Files;
+
+    /// <summary>
+    /// Records the size of one file whose size is not known yet. A file that has a size keeps it: a write that came
+    /// after the content was read has recorded the size of the newer content.
+    /// </summary>
+    /// <param name="tenantId">The tenant that owns the file.</param>
+    /// <param name="agentName">The agent the file belongs to.</param>
+    /// <param name="path">The path as the store keeps it.</param>
+    /// <param name="contentBytes">The UTF-8 bytes of the text that was read.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when the size was recorded; <see langword="false"/> when the file had one, or is gone.</returns>
+    internal async ValueTask<bool> RecordSizeAsync(string tenantId, string agentName, string path, long contentBytes, CancellationToken cancellationToken)
+        => await _context.ExecuteStatementAsync(
+            _sql.UpdateAgentFileContentBytes,
+            command =>
+            {
+                DbHelpers.AddTenant(command, tenantId);
+                DbHelpers.Add(command, "agent_name", agentName);
+                DbHelpers.Add(command, "path", path);
+                Dialect.AddInt64(command, "content_bytes", contentBytes);
+            },
+            DbHelpers.ExecuteAsync,
+            cancellationToken).ConfigureAwait(false) > 0;
+
+    /// <summary>Counts the files under a prefix, adds up their size, and counts the files that have no size yet.</summary>
+    private async ValueTask<(int Files, long Bytes, long Unsized)> ReadUsageAsync(string tenantId, string prefixLike, CancellationToken cancellationToken)
+    {
         // An aggregate query returns exactly one row.
         var rows = await _context.ExecuteStatementAsync(
             _sql.SelectAgentFileTreeUsage,
             command =>
             {
                 DbHelpers.AddTenant(command, tenantId);
-                Dialect.AddText(command, "prefix_like", TreePrefixLike(directory));
+                Dialect.AddText(command, "prefix_like", prefixLike);
             },
-            (command, token) => DbHelpers.ReadListAsync(command, static reader => new AgentFileTreeUsage(
+            (command, token) => DbHelpers.ReadListAsync(command, static reader => (
                 Convert.ToInt32(reader.GetValue(0), CultureInfo.InvariantCulture),
-                Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture)), token),
+                Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture),
+                Convert.ToInt64(reader.GetValue(2), CultureInfo.InvariantCulture)), token),
             cancellationToken).ConfigureAwait(false);
 
         return rows.Count == 0 ? default : rows[0];
+    }
+
+    /// <summary>
+    /// Reads the files under a prefix that have no size yet, and records the size of each, one statement per file. A
+    /// cancellation leaves the files sized so far with their right size; the next measure sizes the rest.
+    /// </summary>
+    private async ValueTask SizeUnsizedFilesAsync(string tenantId, string prefixLike, CancellationToken cancellationToken)
+    {
+        var unsized = await _context.ExecuteStatementAsync(
+            _sql.SelectUnsizedAgentFileTree,
+            command =>
+            {
+                DbHelpers.AddTenant(command, tenantId);
+                Dialect.AddText(command, "prefix_like", prefixLike);
+            },
+            (command, token) => DbHelpers.ReadListAsync(command, static reader => (Agent: reader.GetString(0), Path: reader.GetString(1), Stored: reader.GetString(2)), token),
+            cancellationToken).ConfigureAwait(false);
+
+        foreach (var file in unsized)
+        {
+            // The text, not what the column holds: with content protection on the column holds ciphertext.
+            var text = ProtectedValue.Read(_context, file.Stored)!;
+
+            await RecordSizeAsync(tenantId, file.Agent, file.Path, Encoding.UTF8.GetByteCount(text), cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />

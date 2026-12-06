@@ -464,6 +464,27 @@ internal abstract partial class SqlQueriesBase
             WHERE tenant_id = @tenant_id AND agent_name = @agent_name AND path = @path;
             """;
 
+        // The size is the column the writer fills, never the content: the content can be ciphertext, and SQL Server
+        // keeps text as UTF-16. The third column counts the rows written before the column existed.
+        SelectAgentFileTreeUsage = $"""
+            SELECT COUNT(*), COALESCE(SUM(content_bytes), 0), COUNT(*) - COUNT(content_bytes)
+            FROM {Table("agent_files")}
+            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\';
+            """;
+
+        SelectUnsizedAgentFileTree = $"""
+            SELECT agent_name, path, content
+            FROM {Table("agent_files")}
+            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\' AND content_bytes IS NULL;
+            """;
+
+        // A write that came after the row was read has sized it already; the stale size then changes no row.
+        UpdateAgentFileContentBytes = $"""
+            UPDATE {Table("agent_files")}
+            SET content_bytes = @content_bytes
+            WHERE tenant_id = @tenant_id AND agent_name = @agent_name AND path = @path AND content_bytes IS NULL;
+            """;
+
         SelectAgentFileTree = $"""
             SELECT path, content
             FROM {Table("agent_files")}

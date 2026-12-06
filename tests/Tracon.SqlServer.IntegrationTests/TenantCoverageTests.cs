@@ -39,10 +39,11 @@ public sealed class TenantCoverageTests
         // PeekNextVersionAsync is asserted per tenant by AgentDefinitionStoreContract (the numbering of the tenant it is asked in).
         ["SqlAgentDefinitionStore"] =
             ["GetAsync", "GetVersionAsync", "ListAsync", "ListVersionsAsync", "SaveAsync", "DeleteAsync", "RollbackAsync", "PeekNextVersionAsync"],
-        // MeasureAsync, and the tenant-and-directory overloads of ReadAsync and DeleteAsync (IAgentFileTree), name the tenant in
-        // every query: SessionWorkspaceFilesTests.A_delete_never_reaches_another_tenant_that_has_the_same_path.
+        // MeasureAsync, CountAsync, and the tenant-and-directory overloads of ReadAsync and DeleteAsync (IAgentFileTree), name the
+        // tenant in every query: SessionWorkspaceFilesTests.A_delete_never_reaches_another_tenant_that_has_the_same_path. The sizing
+        // of files a measure does is filtered by the same tenant: AgentFileContentBytesMigrationTests.
         ["SqlAgentFileStore"] =
-            ["ReadAsync", "WriteAsync", "DeleteAsync", "FileExistsAsync", "ListChildrenAsync", "SearchAsync", "CreateDirectoryAsync", "MeasureAsync"],
+            ["ReadAsync", "WriteAsync", "DeleteAsync", "FileExistsAsync", "ListChildrenAsync", "SearchAsync", "CreateDirectoryAsync", "MeasureAsync", "CountAsync"],
         // Not an Sql* type, which is exactly why it used to sit outside this
         // gate. All four methods are asserted cross-tenant by
         // PgVectorSearchStoreTests.Tenant_does_not_see_the_others_collection.

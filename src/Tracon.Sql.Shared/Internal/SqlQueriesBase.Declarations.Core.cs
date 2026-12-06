@@ -408,12 +408,21 @@ internal abstract partial class SqlQueriesBase
     public string SelectAgentFilesFiltered { get; protected set; } = string.Empty;
 
     /// <summary>
-    /// Gets the query that counts the files of a tenant under a path prefix and adds up the size of their
-    /// content in bytes. It names no agent: the session workspace is one directory per session,
-    /// whichever agent wrote the files, and it is read outside any run. Set by each provider, because the byte
-    /// length function differs.
+    /// Gets the query that counts the files of a tenant under a path prefix, adds up the UTF-8 bytes of their text
+    /// and counts the files whose size is not known yet. It names no agent: the session workspace is one directory
+    /// per session, whichever agent wrote the files, and it is read outside any run. It reads the size column, not
+    /// the content, so the index on the tenant and the path answers it alone.
     /// </summary>
     public string SelectAgentFileTreeUsage { get; protected set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the query that reads the agent, path and content of every file of a tenant under a path prefix whose size
+    /// is not known yet: a row written before the size column existed.
+    /// </summary>
+    public string SelectUnsizedAgentFileTree { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that records the size of one file whose size is not known yet, and of no other.</summary>
+    public string UpdateAgentFileContentBytes { get; protected set; } = string.Empty;
 
     /// <summary>Gets the query that reads the path and content of every file of a tenant under a path prefix.</summary>
     public string SelectAgentFileTree { get; protected set; } = string.Empty;

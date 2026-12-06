@@ -1757,6 +1757,7 @@
     "agent_name": "support-agent",
     "path": "/Notes/Plan.md",
     "content": "# Plan",
+    "content_bytes": 6,
     "created_at": "ts:2026-03-01T10:43:00.000000Z",
     "updated_at": "ts:2026-03-01T10:43:00.000000Z"
    }

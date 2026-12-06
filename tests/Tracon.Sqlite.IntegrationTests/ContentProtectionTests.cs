@@ -424,6 +424,31 @@ public sealed class ContentProtectionTests(SqliteFixture fixture)
     }
 
     [Fact]
+    public async Task The_size_of_a_protected_agent_file_is_the_UTF8_bytes_of_its_text_not_of_the_ciphertext()
+    {
+        await using var baseContext = await SqliteTestContext.CreateAsync(fixture);
+        var protectingContext = BuildProtectingContext(baseContext, "k1", new HashSet<ProtectedColumn> { ProtectedColumn.AgentFileContent });
+        var agentFiles = new SqlAgentFileStore(protectingContext, baseContext.TenantContext);
+        TraconRunContext.SetCurrent(new AgentRunScope { RunId = Guid.NewGuid(), RootRunId = Guid.NewGuid(), AgentName = "cp-test-agent" });
+
+        try
+        {
+            await agentFiles.WriteAsync("/notes/plan.md", "Ağaç 🙂");
+        }
+        finally
+        {
+            TraconRunContext.SetCurrent(null);
+        }
+
+        var raw = await baseContext.ScalarAsync<string>(
+            $"SELECT content FROM {baseContext.TablePrefix}agent_files WHERE agent_name = 'cp-test-agent' AND path = '/notes/plan.md';");
+        raw.ShouldNotBeNull().ShouldContain("$apEnc");
+
+        // A 1 + ğ 2 + a 1 + ç 2 + space 1 + the emoji 4: the envelope is many times longer.
+        (await agentFiles.MeasureAsync(baseContext.TenantContext.TenantId, "notes", CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 11));
+    }
+
+    [Fact]
     public async Task Agent_file_content_is_encrypted_at_rest_and_search_still_finds_matches()
     {
         await using var baseContext = await SqliteTestContext.CreateAsync(fixture);
@@ -454,6 +479,50 @@ public sealed class ContentProtectionTests(SqliteFixture fixture)
         {
             TraconRunContext.SetCurrent(null);
         }
+    }
+
+    [Fact]
+    public async Task A_protected_file_with_no_size_and_no_key_fails_a_measure_and_a_write_but_not_a_count_or_a_delete()
+    {
+        await using var baseContext = await SqliteTestContext.CreateAsync(fixture);
+        var tenant = baseContext.TenantContext.TenantId;
+        var root = SessionWorkspacePaths.SessionRoot(tenant, "s1");
+        var writer = new SqlAgentFileStore(
+            BuildProtectingContext(baseContext, "k1", new HashSet<ProtectedColumn> { ProtectedColumn.AgentFileContent }),
+            baseContext.TenantContext);
+        TraconRunContext.SetCurrent(new AgentRunScope { RunId = Guid.NewGuid(), RootRunId = Guid.NewGuid(), AgentName = "drafter" });
+
+        try
+        {
+            await writer.WriteAsync(root + "/drafter/notes.md", "kept secret");
+        }
+        finally
+        {
+            TraconRunContext.SetCurrent(null);
+        }
+
+        // A row written before the size column existed, read by a process that has no key.
+        await baseContext.ExecuteAsync($"UPDATE {baseContext.TablePrefix}agent_files SET content_bytes = NULL;");
+        var keyless = new SqlAgentFileStore(ProtectingStoreContext.Keyless(baseContext), baseContext.TenantContext);
+
+        await Should.ThrowAsync<TraconException>(async () => await keyless.MeasureAsync(tenant, root, CancellationToken.None));
+
+        var options = new StaticWorkspaceOptions(new TraconWorkspaceOptions { MaxFileBytes = 1000, MaxSessionBytes = 100_000, MaxTenantBytes = 1_000_000 });
+        var workspace = new SessionWorkspaceFileStore(keyless, keyless, tenant, "drafter", options);
+        TraconRunContext.SetCurrent(new AgentRunScope { RunId = Guid.NewGuid(), RootRunId = Guid.NewGuid(), AgentName = "drafter", TenantId = tenant, SessionId = "s1" });
+
+        try
+        {
+            await Should.ThrowAsync<TraconException>(async () => await workspace.WriteAsync("other.md", "more"));
+        }
+        finally
+        {
+            TraconRunContext.SetCurrent(null);
+        }
+
+        // The preview and the erasure of the session still work: neither reads the content.
+        (await keyless.CountAsync(tenant, root, CancellationToken.None)).ShouldBe(1);
+        (await keyless.DeleteAsync(tenant, root, CancellationToken.None)).ShouldBe(1);
     }
 
     [Fact]
@@ -549,6 +618,15 @@ public sealed class ContentProtectionTests(SqliteFixture fixture)
         loaded.State.GetProperty("turn").GetString().ShouldBe("still-readable");
     }
 
+
+    private sealed class StaticWorkspaceOptions(TraconWorkspaceOptions value) : IOptionsMonitor<TraconWorkspaceOptions>
+    {
+        public TraconWorkspaceOptions CurrentValue => value;
+
+        public TraconWorkspaceOptions Get(string? name) => value;
+
+        public IDisposable? OnChange(Action<TraconWorkspaceOptions, string?> listener) => null;
+    }
 
     private static SqlStoreContext BuildProtectingContext(SqliteTestContext baseContext, string activeKeyId, IReadOnlySet<ProtectedColumn> columns)
         => ProtectingStoreContext.Build(baseContext, activeKeyId, columns);

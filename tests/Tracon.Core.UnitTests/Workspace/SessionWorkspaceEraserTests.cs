@@ -123,6 +123,8 @@ public sealed class SessionWorkspaceEraserTests : IDisposable
             ("acme", SessionWorkspacePaths.SessionRoot("acme", "session-2")),
         ]);
         tree.Walked.ShouldBeFalse("the tree interface replaces the walk");
+        tree.Counted.ShouldBe([("acme", SessionWorkspacePaths.SessionRoot("acme", "session-1"))]);
+        tree.Measured.ShouldBeFalse("a count is asked for the number of files: a measure can decrypt content and write sizes");
     }
 
     private SessionWorkspaceEraser Eraser(AgentFileStore? store = null)
@@ -222,10 +224,25 @@ public sealed class SessionWorkspaceEraserTests : IDisposable
     {
         public List<(string Tenant, string Directory)> Deleted { get; } = [];
 
+        public List<(string Tenant, string Directory)> Counted { get; } = [];
+
         public bool Walked { get; private set; }
 
+        public bool Measured { get; private set; }
+
         public ValueTask<AgentFileTreeUsage> MeasureAsync(string tenantId, string directory, CancellationToken cancellationToken)
-            => new(new AgentFileTreeUsage(3, 30));
+        {
+            Measured = true;
+
+            return new(new AgentFileTreeUsage(3, 30));
+        }
+
+        public ValueTask<int> CountAsync(string tenantId, string directory, CancellationToken cancellationToken)
+        {
+            Counted.Add((tenantId, directory));
+
+            return new(3);
+        }
 
         public ValueTask<IReadOnlyList<AgentFileTreeEntry>> ReadAsync(string tenantId, string directory, CancellationToken cancellationToken)
             => new([]);

@@ -53,6 +53,72 @@ public sealed class SessionWorkspaceFilesTests(PostgresFixture fixture) : IDispo
     }
 
     [Fact]
+    public async Task Text_outside_ASCII_is_counted_in_UTF8_bytes()
+    {
+        await using var context = await PostgresTestContext.CreateAsync(fixture);
+        var root = SessionWorkspacePaths.SessionRoot(Tenant, "session-1");
+
+        await WriteAsync(context, "drafter", root + "/drafter/tree.md", "Ağaç 🙂");
+        await WriteAsync(context, "drafter", root + "/drafter/light.md", "ışık");
+
+        // "Ağaç 🙂": A 1 + ğ 2 + a 1 + ç 2 + space 1 + the emoji 4 (a surrogate pair) = 11. "ışık": ı 2 + ş 2 + ı 2 + k 1 = 7.
+        (await context.AgentFiles.MeasureAsync(Tenant, root, CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(2, 11 + 7));
+    }
+
+    [Fact]
+    public async Task A_file_written_again_takes_the_size_of_its_new_content_each_time()
+    {
+        await using var context = await PostgresTestContext.CreateAsync(fixture);
+        var root = SessionWorkspacePaths.SessionRoot(Tenant, "session-1");
+        var path = root + "/drafter/notes.md";
+
+        await WriteAsync(context, "drafter", path, "a");
+        (await context.AgentFiles.MeasureAsync(Tenant, root, CancellationToken.None)).Bytes.ShouldBe(1);
+
+        await WriteAsync(context, "drafter", path, "a much longer text");
+        (await context.AgentFiles.MeasureAsync(Tenant, root, CancellationToken.None)).Bytes.ShouldBe(18);
+
+        await WriteAsync(context, "drafter", path, "ab");
+        (await context.AgentFiles.MeasureAsync(Tenant, root, CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 2));
+    }
+
+    [Fact]
+    public async Task A_file_with_no_size_is_sized_by_the_first_measure_and_a_count_leaves_it_as_it_is()
+    {
+        await using var context = await PostgresTestContext.CreateAsync(fixture);
+        var root = SessionWorkspacePaths.SessionRoot(Tenant, "session-1");
+        await WriteAsync(context, "drafter", root + "/drafter/notes.md", "Ağaç");
+        await context.ExecuteAsync($"UPDATE {context.SchemaName}.agent_files SET content_bytes = NULL;");
+
+        // The preview of an erasure counts the files and must neither decrypt nor write.
+        (await Eraser(context).CountAsync(Tenant, ["session-1"], CancellationToken.None)).ShouldBe(1);
+        (await context.AgentFiles.CountAsync(Tenant, root, CancellationToken.None)).ShouldBe(1);
+        (await UnsizedAsync(context)).ShouldBe(1, "a count writes no size");
+
+        (await context.AgentFiles.MeasureAsync(Tenant, root, CancellationToken.None)).ShouldBe(new AgentFileTreeUsage(1, 6));
+        (await UnsizedAsync(context)).ShouldBe(0, "the measure recorded the size");
+    }
+
+    [Fact]
+    public async Task A_write_that_brings_the_session_exactly_to_its_limit_is_taken_and_one_byte_more_is_refused()
+    {
+        await using var context = await PostgresTestContext.CreateAsync(fixture);
+        // "ğüşıöç🙂abc" is 6 × 2 + 4 + 3 = 19 bytes in UTF-8 (22 in UTF-16, which a SQL Server store used to count).
+        var options = new FixedWorkspaceOptions(new TraconWorkspaceOptions { MaxFileBytes = 1000, MaxSessionBytes = 22, MaxTenantBytes = 1_000_000, FileOverheadBytes = 0 });
+        var workspace = new SessionWorkspaceFileStore(new SqlAgentFileStore(context.StoreContext, new FixedTenantContext(Tenant)), context.AgentFiles, Tenant, "drafter", options);
+
+        using (new RunScope("drafter", Tenant, "s1"))
+        {
+            await workspace.WriteAsync("first.md", "ğüşıöç🙂abc");
+            await workspace.WriteAsync("second.md", "xyz");
+
+            (await Should.ThrowAsync<TraconException>(async () => await workspace.WriteAsync("third.md", "q")))
+                .Message.ShouldStartWith("Workspace quota reached");
+            (await workspace.ReadAsync("third.md")).ShouldBeNull();
+        }
+    }
+
+    [Fact]
     public async Task A_directory_with_no_files_measures_zero()
     {
         await using var context = await PostgresTestContext.CreateAsync(fixture);
@@ -103,6 +169,8 @@ public sealed class SessionWorkspaceFilesTests(PostgresFixture fixture) : IDispo
         (await tree.DeleteAsync("tenant-a", "shared/~workspace/key", CancellationToken.None)).ShouldBe(1);
 
         (await tree.MeasureAsync("tenant-b", "shared/~workspace/key", CancellationToken.None)).Files.ShouldBe(1);
+        (await tree.CountAsync("tenant-b", "shared/~workspace/key", CancellationToken.None)).ShouldBe(1);
+        (await tree.CountAsync("tenant-a", "shared/~workspace/key", CancellationToken.None)).ShouldBe(0);
     }
 
     [Fact]
@@ -243,6 +311,9 @@ public sealed class SessionWorkspaceFilesTests(PostgresFixture fixture) : IDispo
         deleted.ShouldBe(1);
         (await context.AgentFiles.MeasureAsync(Tenant, root, CancellationToken.None)).Files.ShouldBe(0);
     }
+
+    private static async Task<long> UnsizedAsync(PostgresTestContext context)
+        => await context.ScalarAsync<long>($"SELECT CAST(COUNT(*) AS bigint) FROM {context.SchemaName}.agent_files WHERE content_bytes IS NULL;");
 
     private static SessionWorkspaceEraser Eraser(PostgresTestContext context)
     {
