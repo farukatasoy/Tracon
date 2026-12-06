@@ -258,6 +258,59 @@ public sealed class CrossTenantSwitchingTests
         withoutHeader.Status.ShouldBe(HttpStatusCode.NotFound);
     }
 
+    [Theory]
+    [InlineData(CrossTenantAccessMode.ReadOnly)]
+    [InlineData(CrossTenantAccessMode.ReadWrite)]
+    [InlineData(CrossTenantAccessMode.Off)]
+    public async Task The_target_tenant_header_reads_that_tenants_workspace_only_when_cross_tenant_access_allows_it(CrossTenantAccessMode mode)
+    {
+        await using var host = await StartAsync(mode);
+        var sessions = host.Services.GetRequiredService<ISessionStore>();
+
+        using (AmbientTenantScope.Begin("tenant-b"))
+        {
+            await sessions.SaveAsync(new SessionRecord
+            {
+                Id = "shared-session",
+                AgentName = Agent,
+                State = JsonDocument.Parse("{}").RootElement.Clone(),
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+                TenantId = "tenant-b",
+            });
+        }
+
+        // MAAI001: AgentFileStore is marked "evaluation purposes only" - the same rationale as the product code.
+#pragma warning disable MAAI001
+        await host.Services.GetRequiredService<Microsoft.Agents.AI.AgentFileStore>()
+            .WriteAsync(SessionWorkspacePaths.AgentRoot("tenant-b", "shared-session", Agent) + "/notes.md", "kept in tenant-b");
+#pragma warning restore MAAI001
+
+        const string Listing = "/tracon/api/sessions/shared-session/workspace";
+        var file = $"/tracon/api/sessions/shared-session/workspace/file?agent={Agent}&path=notes.md";
+
+        var listed = await SendAsync(host, As(HttpMethod.Get, Listing, "tenant-a", platform: true, target: "tenant-b"));
+        var read = await SendAsync(host, As(HttpMethod.Get, file, "tenant-a", platform: true, target: "tenant-b"));
+
+        if (mode == CrossTenantAccessMode.Off)
+        {
+            listed.Status.ShouldBe(HttpStatusCode.Forbidden);
+            read.Status.ShouldBe(HttpStatusCode.Forbidden);
+            read.Body.ShouldNotContain("kept in tenant-b");
+
+            return;
+        }
+
+        listed.Status.ShouldBe(HttpStatusCode.OK, listed.Body);
+        JsonDocument.Parse(listed.Body).RootElement.GetProperty("totalFiles").GetInt32().ShouldBe(1);
+        read.Status.ShouldBe(HttpStatusCode.OK, read.Body);
+        read.Body.ShouldBe("kept in tenant-b");
+
+        // Without the header the caller's own tenant answers, and it has no such session.
+        var own = await SendAsync(host, As(HttpMethod.Get, Listing, "tenant-a", platform: true));
+        own.Status.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     [Fact]
     public async Task Read_only_streams_the_target_tenants_events_for_the_whole_stream()
     {

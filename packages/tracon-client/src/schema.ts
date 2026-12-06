@@ -400,6 +400,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{sessionId}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the files of a session's workspace and the quota they use.
+         * @description Each file names the agent whose workspace holds it, its path in that workspace, its size and when it last changed; the content is read from the file endpoint. Files are ordered by agent and then by path, both compared ordinally. Paging is offset based: 'skip' defaults to 0 and 'take' to 100, and 'take' is clamped to the 1..500 range rather than rejected; 'totalFiles' counts the whole workspace. A size is the UTF-8 bytes of the file's text, whichever database keeps it and whether or not its content is protected at rest. 'usage' counts the way a write is checked: the bytes of every file and a fixed amount for each, against the session limit and the tenant limit. 'usage.tenantBytes' is null when session ownership is on and the caller does not satisfy the session management policy. A session with no files answers 200 with an empty list. An id no session record carries may be a workflow's session: the root workflow runs of this tenant that carry it anchor the files its agent steps wrote. If a registered IRunAuthorizationHandler denies the caller, the response is 404, identical to a session that does not exist; with session ownership turned on, another user's session answers that same 404.
+         */
+        get: operations["TraconGetSessionWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{sessionId}/workspace/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the text of one file of a session's workspace.
+         * @description 'agent' names the agent whose workspace holds the file and 'path' its path there, as the listing gives them. The value of 'path' is cleaned the way the file tools clean it: a backslash is a slash and a leading or trailing slash goes. A '.' or '..' segment, a control character, an 'agent' that is not one segment, or a path longer than the store keeps answers 400, before the session is looked up. Encode both values: a '+' that is not encoded reads as a space. The answer is the text as 'text/plain; charset=utf-8' with 'Content-Disposition: attachment' and 'X-Content-Type-Options: nosniff', so a browser downloads it instead of rendering it: the file is model output and may hold HTML. The text comes back as written, also when content protection is on and whatever RecordToolPayloads says. A file that is not there answers 404 'Workspace file not found'. The session gates are the listing's: a denied, missing or another user's session answers the same 404 'Session not found'.
+         */
+        get: operations["TraconGetSessionWorkspaceFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs": {
         parameters: {
             query?: never;
@@ -7784,6 +7824,75 @@ export interface components {
              */
             version?: number | string;
         };
+        /** @description A file of a session's workspace, without its content. */
+        SessionWorkspaceFile: {
+            /** @description The agent whose workspace holds the file. Each agent of a session has a workspace of its own. */
+            agent: string;
+            /** @description The path of the file inside the agent's workspace, with '/' between directories and no leading '/'. */
+            path: string;
+            /**
+             * Format: int64
+             * @description The size of the file: the UTF-8 bytes of its text, whether or not its content is protected at rest.
+             */
+            bytes: number | string;
+            /**
+             * Format: date-time
+             * @description When the file last changed. Null when the file store does not keep the time (the in-memory store).
+             */
+            updatedAt?: null | string;
+        };
+        /** @description The files of a session's workspace and the quota they use. */
+        SessionWorkspaceResponse: {
+            /** @description Session identifier. */
+            sessionId: string;
+            /**
+             * @description One page of the files, ordered by agent and then by path, both compared ordinally (by character code, the same
+             *     on every database).
+             */
+            files: components["schemas"]["SessionWorkspaceFile"][];
+            /**
+             * Format: int32
+             * @description The number of files in the whole workspace, whatever page was asked for.
+             */
+            totalFiles: number | string;
+            /** @description What the workspace uses against its limits, counted the way a write is checked. */
+            usage: components["schemas"]["SessionWorkspaceUsage"];
+        };
+        /** @description What a session's workspace uses against its limits. */
+        SessionWorkspaceUsage: {
+            /**
+             * Format: int32
+             * @description The number of files of the session, every agent included.
+             */
+            sessionFiles: number | string;
+            /**
+             * Format: int64
+             * @description What the files of the session use against 'maxSessionBytes': the UTF-8 bytes of their text and a fixed
+             *     amount for each file. A write is refused when this number and what it adds would pass the limit.
+             */
+            sessionBytes: number | string;
+            /**
+             * Format: int64
+             * @description The limit of one session, in the unit of 'sessionBytes'.
+             */
+            maxSessionBytes: number | string;
+            /**
+             * Format: int64
+             * @description What the workspaces of the whole tenant use, in the unit of 'sessionBytes'. Null when session ownership is on
+             *     and the caller does not satisfy the session management policy: the total would show how much other users keep.
+             */
+            tenantBytes?: null | number | string;
+            /**
+             * Format: int64
+             * @description The limit of the workspaces of the whole tenant, in the unit of 'sessionBytes'.
+             */
+            maxTenantBytes: number | string;
+            /**
+             * Format: int64
+             * @description The limit of one file: the UTF-8 bytes of its text.
+             */
+            maxFileBytes: number | string;
+        };
         /** @description The record carrying permission to execute a skill script. */
         SkillScriptGrant: {
             /**
@@ -9866,6 +9975,9 @@ export type SessionBranchRequest = components['schemas']['SessionBranchRequest']
 export type SessionBranchResult = components['schemas']['SessionBranchResult'];
 export type SessionDetailResponse = components['schemas']['SessionDetailResponse'];
 export type SessionRecord = components['schemas']['SessionRecord'];
+export type SessionWorkspaceFile = components['schemas']['SessionWorkspaceFile'];
+export type SessionWorkspaceResponse = components['schemas']['SessionWorkspaceResponse'];
+export type SessionWorkspaceUsage = components['schemas']['SessionWorkspaceUsage'];
 export type SkillScriptGrant = components['schemas']['SkillScriptGrant'];
 export type SkillScriptGrantRequest = components['schemas']['SkillScriptGrantRequest'];
 export type SkillSettings = components['schemas']['SkillSettings'];
@@ -10905,6 +11017,83 @@ export interface operations {
             };
             /** @description Not Implemented */
             501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TraconGetSessionWorkspace: {
+        parameters: {
+            query?: {
+                skip?: number | string;
+                take?: number | string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionWorkspaceResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TraconGetSessionWorkspaceFile: {
+        parameters: {
+            query?: {
+                agent?: string;
+                path?: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

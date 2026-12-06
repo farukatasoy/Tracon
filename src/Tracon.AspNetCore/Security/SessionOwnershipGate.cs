@@ -270,6 +270,31 @@ internal static class SessionOwnershipGate
     }
 
     /// <summary>
+    /// Answers whether the caller must not see the totals of the whole tenant beside one session: the size of the session
+    /// workspaces of every user.
+    /// </summary>
+    /// <param name="options">The ownership settings, or <see langword="null"/> when unregistered.</param>
+    /// <param name="httpContext">The request, used to evaluate the management policy.</param>
+    /// <returns>
+    /// <see langword="true"/> when ownership is on and the caller does not satisfy the management policy;
+    /// <see langword="false"/> when ownership is off, or the caller manages sessions.
+    /// </returns>
+    /// <remarks>
+    /// With ownership on, a user sees only the sessions it owns, and a tenant total would tell it how much the other users
+    /// keep. A caller who manages sessions already sees every session of the tenant. Every failure of the policy evaluation
+    /// lands on the hiding side.
+    /// </remarks>
+    public static async ValueTask<bool> HidesTenantTotalsAsync(
+        IOptionsMonitor<TraconSessionOwnershipOptions>? options,
+        HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        return options?.CurrentValue is { Enabled: true } settings
+            && !await SatisfiesManagementPolicyAsync(settings, httpContext, sessionId: null).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Answers whether a run that names a session may start.
     /// </summary>
     /// <param name="options">The ownership settings, or <see langword="null"/> when unregistered.</param>

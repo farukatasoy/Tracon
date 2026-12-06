@@ -108,6 +108,7 @@ namespace Tracon.Client.Generated;
 [JsonSerializable(typeof(SessionBranchRequest))]
 [JsonSerializable(typeof(SessionBranchResult))]
 [JsonSerializable(typeof(SessionDetailResponse))]
+[JsonSerializable(typeof(SessionWorkspaceResponse))]
 [JsonSerializable(typeof(SkillScriptGrant))]
 [JsonSerializable(typeof(SkillScriptGrantRequest))]
 [JsonSerializable(typeof(SpeakRequest))]

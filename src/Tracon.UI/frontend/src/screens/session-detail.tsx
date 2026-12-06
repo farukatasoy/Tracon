@@ -22,8 +22,9 @@ import {
 } from '../components/ui';
 import { TranscriptView } from '../components/transcript';
 import { BranchButton } from '../components/branch-button';
+import { SessionWorkspaceTab } from './session-workspace-tab';
 
-type Tab = 'history' | 'state';
+type Tab = 'history' | 'state' | 'workspace';
 
 export function SessionDetailScreen({ id }: { id: string }): ReactNode {
   const t = useT();
@@ -179,6 +180,12 @@ export function SessionDetailScreen({ id }: { id: string }): ReactNode {
                 )}
               </Panel>
             ),
+          },
+          {
+            // Its own query runs only while the tab is open: the history tab asks nothing more of the server.
+            id: 'workspace',
+            label: t('sessionDetail.workspace'),
+            render: () => <SessionWorkspaceTab sessionId={detail.id} />,
           },
           {
             id: 'state',

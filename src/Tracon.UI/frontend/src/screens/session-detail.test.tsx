@@ -1,6 +1,7 @@
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixture, installApiMock } from '../test/api-fixtures';
-import { renderScreen, screen, within } from '../test/render';
+import { renderScreen, screen, waitFor, within } from '../test/render';
 import { SessionDetailScreen } from './session-detail';
 
 const sessionId = 'session-1';
@@ -91,5 +92,190 @@ describe('SessionDetailScreen', () => {
     const card = await screen.findByTestId('approval-card');
 
     expect(within(card).getByText('approval required')).toBeTruthy();
+  });
+});
+
+function usage(tenantBytes: number | null = 2048) {
+  return {
+    sessionFiles: 2,
+    sessionBytes: 3072,
+    maxSessionBytes: 52428800,
+    tenantBytes,
+    maxTenantBytes: 524288000,
+    maxFileBytes: 1048576,
+  };
+}
+
+function workspaceFile(agent: string, path: string, bytes = 12) {
+  return { agent, path, bytes, updatedAt: '2026-11-13T10:02:00Z' };
+}
+
+function textResponse(text: string): Response {
+  return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+}
+
+async function openWorkspace() {
+  const user = userEvent.setup();
+
+  renderScreen(<SessionDetailScreen id={sessionId} />);
+  await user.click(await screen.findByRole('tab', { name: 'Workspace' }));
+
+  return user;
+}
+
+describe('SessionDetailScreen workspace tab', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  it('lists the files grouped by agent with the quota the session and the tenant use', async () => {
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      fixture('GET', 'api/sessions/:sessionId/workspace', {
+        sessionId,
+        files: [workspaceFile('drafter', 'notes/plan.md'), workspaceFile('reviewer', 'review.md', 4096)],
+        totalFiles: 2,
+        usage: usage(),
+      }),
+    ]);
+
+    await openWorkspace();
+
+    const files = await screen.findAllByTestId('workspace-file');
+
+    expect(files.map((file) => file.textContent)).toEqual(['notes/plan.md', 'review.md']);
+    expect(screen.getByText('drafter')).toBeTruthy();
+    expect(screen.getByText('reviewer')).toBeTruthy();
+    expect(screen.getByText('3 KiB')).toBeTruthy();
+    expect(screen.getByText('4 KiB')).toBeTruthy();
+    expect(screen.getByText('2 KiB')).toBeTruthy();
+  });
+
+  it('draws a file that holds HTML and a script as text, with no element made from it', async () => {
+    const hostile = '<script>window.__pwned = true</script><img src=x onerror="window.__pwned = true">';
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      fixture('GET', 'api/sessions/:sessionId/workspace', {
+        sessionId,
+        files: [workspaceFile('drafter', 'page.html')],
+        totalFiles: 1,
+        usage: usage(),
+      }),
+      { method: 'GET', pattern: 'api/sessions/:sessionId/workspace/file', handler: () => textResponse(hostile) },
+    ]);
+
+    const user = await openWorkspace();
+
+    await user.click(await screen.findByTestId('workspace-file'));
+
+    const shown = await screen.findByText(hostile);
+
+    expect(shown.closest('pre')).not.toBeNull();
+    expect(document.querySelector('script')).toBeNull();
+    expect(document.querySelector('img')).toBeNull();
+    expect((window as { __pwned?: boolean }).__pwned).toBeUndefined();
+  });
+
+  it('says what the workspace is for when a session has no files', async () => {
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      fixture('GET', 'api/sessions/:sessionId/workspace', { sessionId, files: [], totalFiles: 0, usage: usage(0) }),
+    ]);
+
+    await openWorkspace();
+
+    expect(await screen.findByText('This session has no workspace files')).toBeTruthy();
+    expect(screen.queryByTestId('workspace-file')).toBeNull();
+  });
+
+  it('keeps the tenant total out of sight when the server withholds it', async () => {
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      fixture('GET', 'api/sessions/:sessionId/workspace', {
+        sessionId,
+        files: [workspaceFile('drafter', 'a.md')],
+        totalFiles: 1,
+        usage: usage(null),
+      }),
+    ]);
+
+    await openWorkspace();
+
+    expect(await screen.findByText(/Shown only to callers who manage sessions/)).toBeTruthy();
+  });
+
+  it('asks the server for the next page with the skip of the page it shows', async () => {
+    const skips: string[] = [];
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      {
+        method: 'GET',
+        pattern: 'api/sessions/:sessionId/workspace',
+        handler: (_params, url) => {
+          const skip = url.searchParams.get('skip') ?? '';
+          skips.push(skip);
+          const first = skip === '0';
+
+          return {
+            sessionId,
+            files: first
+              ? Array.from({ length: 100 }, (_, index) => workspaceFile('drafter', `f${String(index).padStart(3, '0')}.md`))
+              : [workspaceFile('drafter', 'f100.md')],
+            totalFiles: 101,
+            usage: usage(),
+          };
+        },
+      },
+    ]);
+
+    const user = await openWorkspace();
+
+    expect(await screen.findAllByTestId('workspace-file')).toHaveLength(100);
+
+    await user.click(screen.getByRole('button', { name: /next/i }));
+
+    await waitFor(() => expect(screen.getAllByTestId('workspace-file')).toHaveLength(1));
+    expect(skips).toEqual(['0', '100']);
+    expect(screen.getByText('f100.md')).toBeTruthy();
+  });
+
+  it('offers no next page when the files fill the last page exactly', async () => {
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      fixture('GET', 'api/sessions/:sessionId/workspace', {
+        sessionId,
+        files: Array.from({ length: 100 }, (_, index) => workspaceFile('drafter', `f${String(index).padStart(3, '0')}.md`)),
+        totalFiles: 100,
+        usage: usage(),
+      }),
+    ]);
+
+    await openWorkspace();
+
+    expect(await screen.findAllByTestId('workspace-file')).toHaveLength(100);
+    expect(screen.queryByRole('button', { name: /next/i })).toBeNull();
+  });
+
+  it('shows the error of a listing that failed, with a retry', async () => {
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', session([])),
+      fixture('GET', 'api/runs', []),
+      fixture('GET', 'api/sessions/:sessionId/workspace', { title: 'Service unavailable', status: 503 }, 503),
+    ]);
+
+    await openWorkspace();
+
+    expect(await screen.findByTestId('error-retry')).toBeTruthy();
+    expect(screen.queryByTestId('workspace-file')).toBeNull();
   });
 });

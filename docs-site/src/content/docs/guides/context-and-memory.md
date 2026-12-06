@@ -431,6 +431,57 @@ store, for example) makes `DELETE /api/sessions/{id}` fail, and the session stay
 turn a failed listing into "nothing to delete", because the erasure would then tell the audit trail
 that files were deleted that were not.
 
+`GET /api/sessions/{id}/workspace` shows how much of each limit a session uses, counted the
+same way a write is checked; see the next section.
+
+### See what a session's workspace holds
+
+Two read-only endpoints show the files the agents of a session wrote. They take the Reader
+role and the `runs:read` scope of an API key, they stay inside the caller's tenant, and they
+follow [session ownership](/concepts/sessions/#session-ownership) like
+`GET /api/sessions/{id}`: another user's session answers `404`, byte for byte the same as a
+session that does not exist. A workflow's session has no session record, and its files are
+listed too.
+
+```bash
+# The files and the quota they use
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://your-host/tracon/api/sessions/$SESSION/workspace?skip=0&take=100"
+
+# The text of one file
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://your-host/tracon/api/sessions/$SESSION/workspace/file?agent=drafter&path=notes%2Fplan.md"
+```
+
+| Field of the listing | Holds |
+|---|---|
+| `files[]` | One page of files: `agent` (whose workspace holds it), `path`, `bytes` and `updatedAt`. Ordered by agent, then by path, both compared ordinally |
+| `totalFiles` | The number of files in the whole workspace, for paging. `take` is 100 by default; a value over 500 is cut to 500, not refused |
+| `usage.sessionFiles`, `usage.sessionBytes`, `usage.maxSessionBytes` | What the session uses against `MaxSessionBytes`: the UTF-8 bytes of each file's text and 1 KiB for each file |
+| `usage.tenantBytes`, `usage.maxTenantBytes` | The same for every workspace of the tenant. `tenantBytes` is `null` when session ownership is on and the caller does not satisfy its `ManagementPolicy`, because the total counts what other users keep |
+| `usage.maxFileBytes` | The limit of one file |
+
+`bytes` of a file is the UTF-8 bytes of its text, without the 1 KiB, so the files of a
+listing add up to less than `usage.sessionBytes`.
+
+The file endpoint answers the text as `text/plain; charset=utf-8`, with
+`Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`: the file is model
+output and may hold HTML, so a browser downloads it instead of showing it. A file name
+outside ASCII travels in `filename*`. With content protection on, the text comes back as
+the agent wrote it. `RecordToolPayloads` does not apply: it decides what the run record keeps,
+and these files are not the run record. If the files must not be kept, turn the workspace off.
+
+- **Encode `agent` and `path`.** In a query string a `+` reads as a space, so `a+b.txt`
+  sent as it is asks for `a b.txt`. Send `%2B` (`encodeURIComponent` in JavaScript,
+  `Uri.EscapeDataString` in .NET).
+- **A bad `agent` or `path` answers `400` before the session is looked up**, the same for
+  every session, and the answer does not repeat the value: a `.` or `..` segment, a control
+  character, an `agent` with a `/`, or a path longer than the store keeps.
+- **A file that is not there answers `404` `Workspace file not found`**; a session you cannot
+  read answers `404` `Session not found`. A store that cannot answer gives `503`.
+
+Nothing here writes or deletes a file. A file goes with its session (next section).
+
 ### Deleting a workspace
 
 The files go when their session goes:

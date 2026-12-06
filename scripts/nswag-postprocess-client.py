@@ -551,12 +551,18 @@ def read_event_stream_operations(document_path: str) -> list[tuple[str, bool]]:
     return operations
 
 
+# The text media type NSwag already reads as a plain string; see count_plain_text_operations.
+PLAIN_TEXT_MEDIA_TYPE = "text/plain"
+
+
 def count_plain_text_operations(document_path: str) -> int:
     """How many operations answer 200 with a text media type other than the event stream and nothing else.
 
     NSwag types such a 200 as `string` and reads it through the JSON helper, exactly like a pure event stream, so
     the pass that reads the body as plain text has to cover them too. A 200 that also declares JSON is a JSON
-    operation; one that declares no content is no text operation.
+    operation; one that declares no content is no text operation. A 200 that declares only `text/plain` is not
+    counted either: NSwag reads that one as plain text itself (`ReadAsStringAsync`), so the pass finds nothing to
+    fix there.
     """
     with open(document_path, encoding="utf-8") as f:
         document = json.load(f)
@@ -570,7 +576,7 @@ def count_plain_text_operations(document_path: str) -> int:
 
             media_types = set(operation.get("responses", {}).get("200", {}).get("content", {}))
 
-            if media_types and EVENT_STREAM_MEDIA_TYPE not in media_types and all(
+            if media_types and media_types != {PLAIN_TEXT_MEDIA_TYPE} and EVENT_STREAM_MEDIA_TYPE not in media_types and all(
                     media_type.startswith("text/") for media_type in media_types):
                 count += 1
 

@@ -363,6 +363,63 @@ internal sealed class SqlAgentFileStore : AgentFileStore, IAgentFileTree
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// It reads the size column, never the content. A file written before the column existed is sized first, the way
+    /// <see cref="MeasureAsync"/> sizes it, so a listing and a measure of the same directory always add up alike.
+    /// </remarks>
+    public async ValueTask<IReadOnlyList<AgentFileTreeItem>> ListAsync(string tenantId, string directory, CancellationToken cancellationToken)
+    {
+        var prefixLike = TreePrefixLike(directory);
+        var rows = await ReadItemsAsync(tenantId, directory, prefixLike, cancellationToken).ConfigureAwait(false);
+
+        if (rows.TrueForAll(static row => row.Bytes is not null))
+        {
+            return [.. rows.Select(static row => new AgentFileTreeItem(row.Path, row.Bytes!.Value, row.UpdatedAt))];
+        }
+
+        await SizeUnsizedFilesAsync(tenantId, prefixLike, cancellationToken).ConfigureAwait(false);
+        rows = await ReadItemsAsync(tenantId, directory, prefixLike, cancellationToken).ConfigureAwait(false);
+
+        // A row still unsized was written by a writer older than the size column between the two reads; it counts as
+        // empty until the next listing sizes it.
+        return [.. rows.Select(static row => new AgentFileTreeItem(row.Path, row.Bytes ?? 0, row.UpdatedAt))];
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<string?> ReadFileAsync(string tenantId, string path, CancellationToken cancellationToken)
+        => await _context.ExecuteStatementAsync(
+            _sql.SelectAgentFileTreeFile,
+            command =>
+            {
+                DbHelpers.AddTenant(command, tenantId);
+                DbHelpers.Add(command, "path", NormalizePath(path));
+            },
+            (command, token) => DbHelpers.ReadSingleAsync(command, reader => ProtectedValue.Read(_context, reader.GetString(0))!, token),
+            cancellationToken).ConfigureAwait(false);
+
+    private async ValueTask<List<(string Path, long? Bytes, DateTimeOffset UpdatedAt)>> ReadItemsAsync(
+        string tenantId,
+        string directory,
+        string prefixLike,
+        CancellationToken cancellationToken)
+    {
+        var prefix = NormalizeDirectory(directory);
+
+        return await _context.ExecuteStatementAsync(
+            _sql.SelectAgentFileTreeItems,
+            command =>
+            {
+                DbHelpers.AddTenant(command, tenantId);
+                Dialect.AddText(command, "prefix_like", prefixLike);
+            },
+            (command, token) => DbHelpers.ReadListAsync(command, reader => (
+                reader.GetString(0)[prefix.Length..],
+                reader.IsDBNull(1) ? (long?)null : Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture),
+                DbHelpers.GetTimestamp(reader, 2)), token),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async ValueTask<int> DeleteAsync(string tenantId, string directory, CancellationToken cancellationToken)
     {
         return await _context.ExecuteStatementAsync(

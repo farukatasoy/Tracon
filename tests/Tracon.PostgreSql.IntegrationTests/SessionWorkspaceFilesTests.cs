@@ -176,6 +176,23 @@ public sealed class SessionWorkspaceFilesTests(PostgresFixture fixture) : IDispo
     }
 
     [Fact]
+    public async Task A_listing_and_a_read_never_reach_another_tenant_that_has_the_same_path()
+    {
+        await using var context = await PostgresTestContext.CreateAsync(fixture);
+        var tree = context.AgentFiles;
+        var path = "shared/~workspace/key/drafter/notes.md";
+        await WriteAsync(context, "drafter", path, "alpha", tenant: "tenant-a");
+        await WriteAsync(context, "drafter", path, "beta-beta", tenant: "tenant-b");
+
+        var listed = await tree.ListAsync("tenant-a", "shared/~workspace/key", CancellationToken.None);
+        listed.Select(static item => (item.Path, item.Bytes)).ShouldBe([("drafter/notes.md", 5L)]);
+        (await tree.ReadFileAsync("tenant-a", path, CancellationToken.None)).ShouldBe("alpha");
+
+        (await tree.ListAsync("tenant-c", "shared/~workspace/key", CancellationToken.None)).ShouldBeEmpty();
+        (await tree.ReadFileAsync("tenant-c", path, CancellationToken.None)).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task A_character_that_LIKE_reads_as_a_wildcard_matches_only_itself()
     {
         await using var context = await PostgresTestContext.CreateAsync(fixture);
@@ -312,6 +329,81 @@ public sealed class SessionWorkspaceFilesTests(PostgresFixture fixture) : IDispo
 
         deleted.ShouldBe(1);
         (await context.AgentFiles.MeasureAsync(Tenant, root, CancellationToken.None)).Files.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Listing_a_directory_returns_each_file_with_its_size_and_change_time()
+    {
+        await using var context = await PostgresTestContext.CreateAsync(fixture);
+        var root = SessionWorkspacePaths.SessionRoot(Tenant, "session-1");
+        await WriteAsync(context, "drafter", root + "/drafter/notes.md", "alpha");
+        await WriteAsync(context, "reviewer", root + "/reviewer/reports/q3.md", "\u00E9\u20AC");
+        await WriteAsync(context, "drafter", SessionWorkspacePaths.SessionRoot(Tenant, "session-2") + "/drafter/notes.md", "another session");
+        await WriteAsync(context, "drafter", root + "/drafter/notes.md", "alpha", tenant: "tenant-b");
+
+        // A fixed change time, written by hand: the store stamps the write with the clock, and the claim is that the listing
+        // gives back what the row holds.
+        await context.ExecuteAsync($"UPDATE {context.SchemaName}.agent_files SET updated_at = '2026-12-01 10:00:00+00' WHERE tenant_id = '{Tenant}';");
+
+        var items = await context.AgentFiles.ListAsync(Tenant, root, CancellationToken.None);
+
+        var expected = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+        items.OrderBy(static item => item.Path, StringComparer.Ordinal).ShouldBe(
+        [
+            new AgentFileTreeItem("drafter/notes.md", 5, expected),
+            new AgentFileTreeItem("reviewer/reports/q3.md", 2 + 3, expected),
+        ]);
+    }
+
+    [Fact]
+    public async Task A_listing_sizes_a_file_written_before_sizes_were_kept_and_adds_up_to_the_measure()
+    {
+        await using var context = await PostgresTestContext.CreateAsync(fixture);
+        var root = SessionWorkspacePaths.SessionRoot(Tenant, "session-1");
+        await WriteAsync(context, "drafter", root + "/drafter/notes.md", "A\u011Fa\u00E7");
+        await WriteAsync(context, "drafter", root + "/drafter/other.md", "abc");
+        await context.ExecuteAsync($"UPDATE {context.SchemaName}.agent_files SET content_bytes = NULL;");
+
+        var items = await context.AgentFiles.ListAsync(Tenant, root, CancellationToken.None);
+
+        items.Select(static item => (item.Path, item.Bytes)).OrderBy(static item => item.Path, StringComparer.Ordinal)
+            .ShouldBe([("drafter/notes.md", 6L), ("drafter/other.md", 3L)]);
+        (await UnsizedAsync(context)).ShouldBe(0, "the listing recorded the sizes");
+        (await context.AgentFiles.MeasureAsync(Tenant, root, CancellationToken.None)).Bytes.ShouldBe(items.Sum(static item => item.Bytes));
+    }
+
+    [Fact]
+    public async Task A_file_is_read_by_its_full_path_with_no_agent_in_scope()
+    {
+        await using var context = await PostgresTestContext.CreateAsync(fixture);
+        var path = SessionWorkspacePaths.AgentRoot(Tenant, "session-1", "drafter") + "/notes.md";
+        await WriteAsync(context, "drafter", path, "alpha");
+        await WriteAsync(context, "drafter", path, "another tenant", tenant: "tenant-b");
+
+        // No run scope: the SQL store reads the agent of a run for its own reads, and this read has none.
+        TraconRunContext.SetCurrent(null);
+
+        (await context.AgentFiles.ReadFileAsync(Tenant, path, CancellationToken.None)).ShouldBe("alpha");
+        (await context.AgentFiles.ReadFileAsync(Tenant, "/" + path, CancellationToken.None)).ShouldBe("alpha", "a leading slash names the same file");
+        (await context.AgentFiles.ReadFileAsync("tenant-b", path, CancellationToken.None)).ShouldBe("another tenant");
+        (await context.AgentFiles.ReadFileAsync("tenant-c", path, CancellationToken.None)).ShouldBeNull();
+        (await context.AgentFiles.ReadFileAsync(Tenant, path + ".bak", CancellationToken.None)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_directory_name_with_like_wildcards_matches_only_itself()
+    {
+        await using var context = await PostgresTestContext.CreateAsync(fixture);
+        await WriteAsync(context, "drafter", "acme_1/~workspace/key/drafter/notes.md", "underscore");
+        await WriteAsync(context, "drafter", "acmeX1/~workspace/key/drafter/notes.md", "other");
+        await WriteAsync(context, "drafter", "100%/~workspace/key/drafter/notes.md", "percent");
+        await WriteAsync(context, "drafter", "100x/~workspace/key/drafter/notes.md", "another");
+        await WriteAsync(context, "drafter", "[a]/~workspace/key/drafter/notes.md", "bracket");
+        await WriteAsync(context, "drafter", "a/~workspace/key/drafter/notes.md", "no bracket");
+
+        (await context.AgentFiles.ListAsync(Tenant, "acme_1/~workspace/key", CancellationToken.None)).ShouldHaveSingleItem().Bytes.ShouldBe(10);
+        (await context.AgentFiles.ListAsync(Tenant, "100%/~workspace/key", CancellationToken.None)).ShouldHaveSingleItem().Bytes.ShouldBe(7);
+        (await context.AgentFiles.ListAsync(Tenant, "[a]/~workspace/key", CancellationToken.None)).ShouldHaveSingleItem().Bytes.ShouldBe(7);
     }
 
     private static async Task<long> UnsizedAsync(PostgresTestContext context)

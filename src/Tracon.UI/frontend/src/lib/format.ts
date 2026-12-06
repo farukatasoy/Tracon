@@ -120,6 +120,27 @@ export function count(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : formatNumber(value);
 }
 
+/**
+ * A size in bytes in binary units (`512 B`, `1.5 KiB`, `5 MiB`), or an em dash when unknown. The number follows the
+ * active language; the unit symbol is not translated, like the SI symbols above.
+ */
+export function bytes(value: number | null | undefined): string {
+  if (value === null || value === undefined) {
+    return '—';
+  }
+
+  const units = ['B', 'KiB', 'MiB', 'GiB'] as const;
+  let amount = value;
+  let unit = 0;
+
+  while (Math.abs(amount) >= 1024 && unit < units.length - 1) {
+    amount /= 1024;
+    unit++;
+  }
+
+  return `${formatNumber(amount, { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]}`;
+}
+
 /** Percentage with one decimal, or an em dash when the ratio is unknown. */
 export function percent(value: number | null | undefined): string {
   return value === null || value === undefined

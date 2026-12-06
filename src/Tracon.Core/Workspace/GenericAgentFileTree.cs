@@ -4,7 +4,7 @@ using Microsoft.Agents.AI;
 namespace Tracon;
 
 /// <summary>
-/// Reads, measures and deletes a directory of any <see cref="AgentFileStore"/> by walking it file by file.
+/// Reads, lists, measures and deletes a directory of any <see cref="AgentFileStore"/> by walking it file by file.
 /// </summary>
 /// <remarks>
 /// The fallback for a store that does not implement <see cref="IAgentFileTree"/>: the in-memory store, and a
@@ -52,6 +52,16 @@ internal sealed class GenericAgentFileTree(AgentFileStore store) : IAgentFileTre
 
         return entries;
     }
+
+    /// <inheritdoc />
+    /// <remarks>It reads every file to size it. The store keeps no change time, so none is given.</remarks>
+    public async ValueTask<IReadOnlyList<AgentFileTreeItem>> ListAsync(string tenantId, string directory, CancellationToken cancellationToken)
+        => [.. (await ReadAsync(tenantId, directory, cancellationToken).ConfigureAwait(false))
+            .Select(static entry => new AgentFileTreeItem(entry.Path, Encoding.UTF8.GetByteCount(entry.Content), UpdatedAt: null))];
+
+    /// <inheritdoc />
+    public async ValueTask<string?> ReadFileAsync(string tenantId, string path, CancellationToken cancellationToken)
+        => await store.ReadAsync(path, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async ValueTask<int> DeleteAsync(string tenantId, string directory, CancellationToken cancellationToken)

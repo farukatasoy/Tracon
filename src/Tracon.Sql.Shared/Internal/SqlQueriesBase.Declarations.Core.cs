@@ -427,6 +427,18 @@ internal abstract partial class SqlQueriesBase
     /// <summary>Gets the query that reads the path and content of every file of a tenant under a path prefix.</summary>
     public string SelectAgentFileTree { get; protected set; } = string.Empty;
 
+    /// <summary>
+    /// Gets the query that reads the path, size and change time of every file of a tenant under a path prefix, without
+    /// the content. A size is <c>NULL</c> for a row written before the size column existed.
+    /// </summary>
+    public string SelectAgentFileTreeItems { get; protected set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the query that reads the content of one file of a tenant by its whole path. It names no agent: the session
+    /// workspace is read outside any run, and its path already names the agent's directory.
+    /// </summary>
+    public string SelectAgentFileTreeFile { get; protected set; } = string.Empty;
+
     /// <summary>Gets the query that deletes every file of a tenant under a path prefix.</summary>
     public string DeleteAgentFileTree { get; protected set; } = string.Empty;
 

@@ -550,7 +550,10 @@ Three limits are worth knowing before you rely on this:
   discarded disk, or a misconfigured table permission, not a compromised
   application server. What leaves the process is plaintext too: a data subject
   export, and the rows a retention policy hands to your `IArchiveSink`. Encrypt the
-  archive in the sink if it must stay encrypted at rest. The same holds for
+  archive in the sink if it must stay encrypted at rest. A session's
+  [workspace files](/guides/context-and-memory/#see-what-a-sessions-workspace-holds)
+  come back as plain text from `GET /api/sessions/{id}/workspace/file` to any
+  `Reader` with the `runs:read` scope who may read that session. The same holds for
   [conversation memory](/guides/context-and-memory/#remember-a-user-across-sessions):
   it stores the text of what a user and the agent said in your own vector store, in
   plain text, whatever protects the session tables. Protect that store yourself.

@@ -14,7 +14,7 @@ namespace Tracon;
 /// <summary>
 /// Session listing, reading, and deletion endpoints.
 /// </summary>
-internal static class SessionEndpoints
+internal static partial class SessionEndpoints
 {
     /// <summary>Maps the session endpoints.</summary>
     /// <param name="builder">The endpoint group.</param>
@@ -161,6 +161,8 @@ internal static class SessionEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status501NotImplemented);
+
+        MapWorkspace(builder, roles);
     }
 
     /// <summary>

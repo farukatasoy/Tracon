@@ -2898,6 +2898,217 @@ namespace Tracon.Client.Generated
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
+        /// Lists the files of a session's workspace and the quota they use.
+        /// </summary>
+        /// <remarks>
+        /// Each file names the agent whose workspace holds it, its path in that workspace, its size and when it last changed; the content is read from the file endpoint. Files are ordered by agent and then by path, both compared ordinally. Paging is offset based: 'skip' defaults to 0 and 'take' to 100, and 'take' is clamped to the 1..500 range rather than rejected; 'totalFiles' counts the whole workspace. A size is the UTF-8 bytes of the file's text, whichever database keeps it and whether or not its content is protected at rest. 'usage' counts the way a write is checked: the bytes of every file and a fixed amount for each, against the session limit and the tenant limit. 'usage.tenantBytes' is null when session ownership is on and the caller does not satisfy the session management policy. A session with no files answers 200 with an empty list. An id no session record carries may be a workflow's session: the root workflow runs of this tenant that carry it anchor the files its agent steps wrote. If a registered IRunAuthorizationHandler denies the caller, the response is 404, identical to a session that does not exist; with session ownership turned on, another user's session answers that same 404.
+        /// </remarks>
+        /// <returns>OK</returns>
+        /// <exception cref="TraconApiException">A server side error occurred.</exception>
+        public virtual async System.Threading.Tasks.Task<SessionWorkspaceResponse> TraconGetSessionWorkspaceAsync(string sessionId, int? skip = null, int? take = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        {
+            if (sessionId == null)
+                throw new System.ArgumentNullException("sessionId");
+
+            var client_ = _httpClient;
+            var disposeClient_ = false;
+            try
+            {
+                using (var request_ = new System.Net.Http.HttpRequestMessage())
+                {
+                    request_.Method = new System.Net.Http.HttpMethod("GET");
+                    request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
+
+                    var urlBuilder_ = new System.Text.StringBuilder();
+                
+                    // Operation Path: "api/sessions/{sessionId}/workspace"
+                    urlBuilder_.Append("api/sessions/");
+                    urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(sessionId, System.Globalization.CultureInfo.InvariantCulture)));
+                    urlBuilder_.Append("/workspace");
+                    urlBuilder_.Append('?');
+                    if (skip != null)
+                    {
+                        urlBuilder_.Append(System.Uri.EscapeDataString("skip")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(skip, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                    }
+                    if (take != null)
+                    {
+                        urlBuilder_.Append(System.Uri.EscapeDataString("take")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(take, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                    }
+                    urlBuilder_.Length--;
+
+                    PrepareRequest(client_, request_, urlBuilder_);
+
+                    var url_ = urlBuilder_.ToString();
+                    request_.RequestUri = new System.Uri(url_, System.UriKind.RelativeOrAbsolute);
+
+                    PrepareRequest(client_, request_, url_);
+
+                    var response_ = await client_.SendAsync(request_, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    var disposeResponse_ = true;
+                    try
+                    {
+                        var headers_ = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IEnumerable<string>>();
+                        foreach (var item_ in response_.Headers)
+                            headers_[item_.Key] = item_.Value;
+                        if (response_.Content != null && response_.Content.Headers != null)
+                        {
+                            foreach (var item_ in response_.Content.Headers)
+                                headers_[item_.Key] = item_.Value;
+                        }
+
+                        ProcessResponse(client_, response_);
+
+                        var status_ = (int)response_.StatusCode;
+                        if (status_ == 200)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<SessionWorkspaceResponse>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            return objectResponse_.Object;
+                        }
+                        else
+                        if (status_ == 404)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Not Found", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        {
+                            var responseData_ = response_.Content == null ? null : await ReadAsStringAsync(response_.Content, cancellationToken).ConfigureAwait(false);
+                            throw new TraconApiException("The HTTP status code of the response was not expected (" + status_ + ").", status_, responseData_, headers_, null);
+                        }
+                    }
+                    finally
+                    {
+                        if (disposeResponse_)
+                            response_.Dispose();
+                    }
+                }
+            }
+            finally
+            {
+                if (disposeClient_)
+                    client_.Dispose();
+            }
+        }
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
+        /// Returns the text of one file of a session's workspace.
+        /// </summary>
+        /// <remarks>
+        /// 'agent' names the agent whose workspace holds the file and 'path' its path there, as the listing gives them. The value of 'path' is cleaned the way the file tools clean it: a backslash is a slash and a leading or trailing slash goes. A '.' or '..' segment, a control character, an 'agent' that is not one segment, or a path longer than the store keeps answers 400, before the session is looked up. Encode both values: a '+' that is not encoded reads as a space. The answer is the text as 'text/plain; charset=utf-8' with 'Content-Disposition: attachment' and 'X-Content-Type-Options: nosniff', so a browser downloads it instead of rendering it: the file is model output and may hold HTML. The text comes back as written, also when content protection is on and whatever RecordToolPayloads says. A file that is not there answers 404 'Workspace file not found'. The session gates are the listing's: a denied, missing or another user's session answers the same 404 'Session not found'.
+        /// </remarks>
+        /// <returns>OK</returns>
+        /// <exception cref="TraconApiException">A server side error occurred.</exception>
+        public virtual async System.Threading.Tasks.Task<string> TraconGetSessionWorkspaceFileAsync(string sessionId, string? agent = null, string? path = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        {
+            if (sessionId == null)
+                throw new System.ArgumentNullException("sessionId");
+
+            var client_ = _httpClient;
+            var disposeClient_ = false;
+            try
+            {
+                using (var request_ = new System.Net.Http.HttpRequestMessage())
+                {
+                    request_.Method = new System.Net.Http.HttpMethod("GET");
+                    request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("text/plain"));
+
+                    var urlBuilder_ = new System.Text.StringBuilder();
+                
+                    // Operation Path: "api/sessions/{sessionId}/workspace/file"
+                    urlBuilder_.Append("api/sessions/");
+                    urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(sessionId, System.Globalization.CultureInfo.InvariantCulture)));
+                    urlBuilder_.Append("/workspace/file");
+                    urlBuilder_.Append('?');
+                    if (agent != null)
+                    {
+                        urlBuilder_.Append(System.Uri.EscapeDataString("agent")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(agent, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                    }
+                    if (path != null)
+                    {
+                        urlBuilder_.Append(System.Uri.EscapeDataString("path")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(path, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                    }
+                    urlBuilder_.Length--;
+
+                    PrepareRequest(client_, request_, urlBuilder_);
+
+                    var url_ = urlBuilder_.ToString();
+                    request_.RequestUri = new System.Uri(url_, System.UriKind.RelativeOrAbsolute);
+
+                    PrepareRequest(client_, request_, url_);
+
+                    var response_ = await client_.SendAsync(request_, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    var disposeResponse_ = true;
+                    try
+                    {
+                        var headers_ = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IEnumerable<string>>();
+                        foreach (var item_ in response_.Headers)
+                            headers_[item_.Key] = item_.Value;
+                        if (response_.Content != null && response_.Content.Headers != null)
+                        {
+                            foreach (var item_ in response_.Content.Headers)
+                                headers_[item_.Key] = item_.Value;
+                        }
+
+                        ProcessResponse(client_, response_);
+
+                        var status_ = (int)response_.StatusCode;
+                        if (status_ == 200)
+                        {
+                            var responseData_ = response_.Content == null ? null : await ReadAsStringAsync(response_.Content, cancellationToken).ConfigureAwait(false);
+                            var result_ = (string)System.Convert.ChangeType(responseData_, typeof(string));
+                            return result_;
+                        }
+                        else
+                        if (status_ == 400)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Bad Request", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        if (status_ == 404)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Not Found", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        {
+                            var responseData_ = response_.Content == null ? null : await ReadAsStringAsync(response_.Content, cancellationToken).ConfigureAwait(false);
+                            throw new TraconApiException("The HTTP status code of the response was not expected (" + status_ + ").", status_, responseData_, headers_, null);
+                        }
+                    }
+                    finally
+                    {
+                        if (disposeResponse_)
+                            response_.Dispose();
+                    }
+                }
+            }
+            finally
+            {
+                if (disposeClient_)
+                    client_.Dispose();
+            }
+        }
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
         /// Lists runs from newest to oldest.
         /// </summary>
         /// <remarks>
@@ -28665,6 +28876,120 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("version")]
         public long Version { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// A file of a session's workspace, without its content.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class SessionWorkspaceFile
+    {
+
+        /// <summary>
+        /// The agent whose workspace holds the file. Each agent of a session has a workspace of its own.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("agent")]
+        public string Agent { get; set; } = default!;
+
+        /// <summary>
+        /// The path of the file inside the agent's workspace, with '/' between directories and no leading '/'.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("path")]
+        public string Path { get; set; } = default!;
+
+        /// <summary>
+        /// The size of the file: the UTF-8 bytes of its text, whether or not its content is protected at rest.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("bytes")]
+        public long Bytes { get; set; } = default!;
+
+        /// <summary>
+        /// When the file last changed. Null when the file store does not keep the time (the in-memory store).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("updatedAt")]
+        public System.DateTimeOffset? UpdatedAt { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// The files of a session's workspace and the quota they use.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class SessionWorkspaceResponse
+    {
+
+        /// <summary>
+        /// Session identifier.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("sessionId")]
+        public string SessionId { get; set; } = default!;
+
+        /// <summary>
+        /// One page of the files, ordered by agent and then by path, both compared ordinally (by character code, the same
+        /// <br/>on every database).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("files")]
+        public System.Collections.Generic.ICollection<SessionWorkspaceFile> Files { get; set; } = new System.Collections.Generic.List<SessionWorkspaceFile>();
+
+        /// <summary>
+        /// The number of files in the whole workspace, whatever page was asked for.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("totalFiles")]
+        public int TotalFiles { get; set; } = default!;
+
+        /// <summary>
+        /// What the workspace uses against its limits, counted the way a write is checked.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("usage")]
+        public SessionWorkspaceUsage Usage { get; set; } = new SessionWorkspaceUsage();
+
+    }
+
+    /// <summary>
+    /// What a session's workspace uses against its limits.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class SessionWorkspaceUsage
+    {
+
+        /// <summary>
+        /// The number of files of the session, every agent included.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("sessionFiles")]
+        public int SessionFiles { get; set; } = default!;
+
+        /// <summary>
+        /// What the files of the session use against 'maxSessionBytes': the UTF-8 bytes of their text and a fixed
+        /// <br/>amount for each file. A write is refused when this number and what it adds would pass the limit.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("sessionBytes")]
+        public long SessionBytes { get; set; } = default!;
+
+        /// <summary>
+        /// The limit of one session, in the unit of 'sessionBytes'.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("maxSessionBytes")]
+        public long MaxSessionBytes { get; set; } = default!;
+
+        /// <summary>
+        /// What the workspaces of the whole tenant use, in the unit of 'sessionBytes'. Null when session ownership is on
+        /// <br/>and the caller does not satisfy the session management policy: the total would show how much other users keep.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("tenantBytes")]
+        public long? TenantBytes { get; set; } = default!;
+
+        /// <summary>
+        /// The limit of the workspaces of the whole tenant, in the unit of 'sessionBytes'.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("maxTenantBytes")]
+        public long MaxTenantBytes { get; set; } = default!;
+
+        /// <summary>
+        /// The limit of one file: the UTF-8 bytes of its text.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("maxFileBytes")]
+        public long MaxFileBytes { get; set; } = default!;
 
     }
 

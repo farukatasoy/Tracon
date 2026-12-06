@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { count, duration, latencyText, money, percent, prettyJson, relativeTime, shortId } from './format';
+import { bytes, count, duration, latencyText, money, percent, prettyJson, relativeTime, shortId } from './format';
 import { matchRoute, splitTarget, toRelativePath } from './router';
 import { initialiseLocale } from './i18n';
 
@@ -51,6 +51,18 @@ describe('count and percent', () => {
 
   it('formats an error rate', () => {
     expect(percent(0.125)).toBe('12.5%');
+  });
+});
+
+describe('bytes', () => {
+  it('writes a size in binary units and distinguishes zero from unknown', () => {
+    expect(bytes(0)).toBe('0 B');
+    expect(bytes(1023)).toBe('1,023 B');
+    expect(bytes(1024)).toBe('1 KiB');
+    expect(bytes(1536)).toBe('1.5 KiB');
+    expect(bytes(5 * 1024 * 1024)).toBe('5 MiB');
+    expect(bytes(500 * 1024 * 1024)).toBe('500 MiB');
+    expect(bytes(null)).toBe('—');
   });
 });
 

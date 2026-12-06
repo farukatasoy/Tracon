@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Tracon;
 
 /// <summary>
-/// Reads, measures and deletes a whole directory of an agent file store in one step, with no run
+/// Reads, lists, measures and deletes a whole directory of an agent file store in one step, with no run
 /// in scope.
 /// </summary>
 /// <remarks>
@@ -52,6 +52,24 @@ internal interface IAgentFileTree
     /// <returns>The files, each with its path relative to <paramref name="directory"/>.</returns>
     ValueTask<IReadOnlyList<AgentFileTreeEntry>> ReadAsync(string tenantId, string directory, CancellationToken cancellationToken);
 
+    /// <summary>Lists every file under a directory with its size and the time it last changed, without its content.</summary>
+    /// <param name="tenantId">The tenant that owns the files.</param>
+    /// <param name="directory">The directory, with every directory below it.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// The files, each with its path relative to <paramref name="directory"/>, in no particular order. The size is the unit
+    /// <see cref="MeasureAsync"/> adds up. Like a measure, the SQL store first records the size of a file written before it
+    /// kept one, so a listing can write.
+    /// </returns>
+    ValueTask<IReadOnlyList<AgentFileTreeItem>> ListAsync(string tenantId, string directory, CancellationToken cancellationToken);
+
+    /// <summary>Reads one file by its whole path, whichever agent wrote it.</summary>
+    /// <param name="tenantId">The tenant that owns the file.</param>
+    /// <param name="path">The path, written the way the store is given paths, with no leading <c>/</c>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The text of the file; <see langword="null"/> when there is no such file.</returns>
+    ValueTask<string?> ReadFileAsync(string tenantId, string path, CancellationToken cancellationToken);
+
     /// <summary>Deletes every file under a directory.</summary>
     /// <param name="tenantId">The tenant that owns the files.</param>
     /// <param name="directory">The directory, with every directory below it.</param>
@@ -71,3 +89,10 @@ internal readonly record struct AgentFileTreeUsage(int Files, long Bytes);
 /// <param name="Content">The text of the file.</param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct AgentFileTreeEntry(string Path, string Content);
+
+/// <summary>A file under a directory, without its content.</summary>
+/// <param name="Path">The path relative to the directory that was listed, with no leading <c>/</c>.</param>
+/// <param name="Bytes">The UTF-8 bytes of its text.</param>
+/// <param name="UpdatedAt">When it last changed; <see langword="null"/> when the store does not keep the time.</param>
+[StructLayout(LayoutKind.Auto)]
+internal readonly record struct AgentFileTreeItem(string Path, long Bytes, DateTimeOffset? UpdatedAt);

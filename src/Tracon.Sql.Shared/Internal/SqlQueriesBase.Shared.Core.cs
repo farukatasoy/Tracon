@@ -492,6 +492,19 @@ internal abstract partial class SqlQueriesBase
             ORDER BY path;
             """;
 
+        // No ORDER BY: the caller sorts by ordinal, which no collation of the three databases does alike.
+        SelectAgentFileTreeItems = $"""
+            SELECT path, content_bytes, updated_at
+            FROM {Table("agent_files")}
+            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\';
+            """;
+
+        SelectAgentFileTreeFile = $"""
+            SELECT content
+            FROM {Table("agent_files")}
+            WHERE tenant_id = @tenant_id AND path = @path;
+            """;
+
         DeleteAgentFileTree = $"""
             DELETE FROM {Table("agent_files")}
             WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\';

@@ -1355,6 +1355,140 @@
         }
       }
     },
+    "/tracon/api/sessions/{sessionId}/workspace": {
+      "get": {
+        "tags": [
+          "Tracon",
+          "Sessions"
+        ],
+        "summary": "Lists the files of a session\u0027s workspace and the quota they use.",
+        "description": "Each file names the agent whose workspace holds it, its path in that workspace, its size and when it last changed; the content is read from the file endpoint. Files are ordered by agent and then by path, both compared ordinally. Paging is offset based: \u0027skip\u0027 defaults to 0 and \u0027take\u0027 to 100, and \u0027take\u0027 is clamped to the 1..500 range rather than rejected; \u0027totalFiles\u0027 counts the whole workspace. A size is the UTF-8 bytes of the file\u0027s text, whichever database keeps it and whether or not its content is protected at rest. \u0027usage\u0027 counts the way a write is checked: the bytes of every file and a fixed amount for each, against the session limit and the tenant limit. \u0027usage.tenantBytes\u0027 is null when session ownership is on and the caller does not satisfy the session management policy. A session with no files answers 200 with an empty list. An id no session record carries may be a workflow\u0027s session: the root workflow runs of this tenant that carry it anchor the files its agent steps wrote. If a registered IRunAuthorizationHandler denies the caller, the response is 404, identical to a session that does not exist; with session ownership turned on, another user\u0027s session answers that same 404.",
+        "operationId": "TraconGetSessionWorkspace",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionWorkspaceResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tracon/api/sessions/{sessionId}/workspace/file": {
+      "get": {
+        "tags": [
+          "Tracon",
+          "Sessions"
+        ],
+        "summary": "Returns the text of one file of a session\u0027s workspace.",
+        "description": "\u0027agent\u0027 names the agent whose workspace holds the file and \u0027path\u0027 its path there, as the listing gives them. The value of \u0027path\u0027 is cleaned the way the file tools clean it: a backslash is a slash and a leading or trailing slash goes. A \u0027.\u0027 or \u0027..\u0027 segment, a control character, an \u0027agent\u0027 that is not one segment, or a path longer than the store keeps answers 400, before the session is looked up. Encode both values: a \u0027\u002B\u0027 that is not encoded reads as a space. The answer is the text as \u0027text/plain; charset=utf-8\u0027 with \u0027Content-Disposition: attachment\u0027 and \u0027X-Content-Type-Options: nosniff\u0027, so a browser downloads it instead of rendering it: the file is model output and may hold HTML. The text comes back as written, also when content protection is on and whatever RecordToolPayloads says. A file that is not there answers 404 \u0027Workspace file not found\u0027. The session gates are the listing\u0027s: a denied, missing or another user\u0027s session answers the same 404 \u0027Session not found\u0027.",
+        "operationId": "TraconGetSessionWorkspaceFile",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tracon/api/runs": {
       "get": {
         "tags": [
@@ -19127,6 +19261,146 @@
           }
         },
         "description": "A stored session."
+      },
+      "SessionWorkspaceFile": {
+        "required": [
+          "agent",
+          "path",
+          "bytes"
+        ],
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent whose workspace holds the file. Each agent of a session has a workspace of its own."
+          },
+          "path": {
+            "type": "string",
+            "description": "The path of the file inside the agent\u0027s workspace, with \u0027/\u0027 between directories and no leading \u0027/\u0027."
+          },
+          "bytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The size of the file: the UTF-8 bytes of its text, whether or not its content is protected at rest.",
+            "format": "int64"
+          },
+          "updatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When the file last changed. Null when the file store does not keep the time (the in-memory store).",
+            "format": "date-time"
+          }
+        },
+        "description": "A file of a session\u0027s workspace, without its content."
+      },
+      "SessionWorkspaceResponse": {
+        "required": [
+          "sessionId",
+          "files",
+          "totalFiles",
+          "usage"
+        ],
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Session identifier."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionWorkspaceFile"
+            },
+            "description": "One page of the files, ordered by agent and then by path, both compared ordinally (by character code, the same\non every database)."
+          },
+          "totalFiles": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The number of files in the whole workspace, whatever page was asked for.",
+            "format": "int32"
+          },
+          "usage": {
+            "description": "What the workspace uses against its limits, counted the way a write is checked.",
+            "$ref": "#/components/schemas/SessionWorkspaceUsage"
+          }
+        },
+        "description": "The files of a session\u0027s workspace and the quota they use."
+      },
+      "SessionWorkspaceUsage": {
+        "required": [
+          "sessionFiles",
+          "sessionBytes",
+          "maxSessionBytes",
+          "maxTenantBytes",
+          "maxFileBytes"
+        ],
+        "type": "object",
+        "properties": {
+          "sessionFiles": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The number of files of the session, every agent included.",
+            "format": "int32"
+          },
+          "sessionBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "What the files of the session use against \u0027maxSessionBytes\u0027: the UTF-8 bytes of their text and a fixed\namount for each file. A write is refused when this number and what it adds would pass the limit.",
+            "format": "int64"
+          },
+          "maxSessionBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The limit of one session, in the unit of \u0027sessionBytes\u0027.",
+            "format": "int64"
+          },
+          "tenantBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "What the workspaces of the whole tenant use, in the unit of \u0027sessionBytes\u0027. Null when session ownership is on\nand the caller does not satisfy the session management policy: the total would show how much other users keep.",
+            "format": "int64"
+          },
+          "maxTenantBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The limit of the workspaces of the whole tenant, in the unit of \u0027sessionBytes\u0027.",
+            "format": "int64"
+          },
+          "maxFileBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The limit of one file: the UTF-8 bytes of its text.",
+            "format": "int64"
+          }
+        },
+        "description": "What a session\u0027s workspace uses against its limits."
       },
       "SkillScriptGrant": {
         "required": [

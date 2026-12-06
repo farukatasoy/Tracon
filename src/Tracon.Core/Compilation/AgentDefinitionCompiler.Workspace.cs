@@ -74,7 +74,7 @@ public sealed partial class AgentDefinitionCompiler
                 definition.Name);
         }
 
-        var tree = _fileStore as IAgentFileTree ?? new GenericAgentFileTree(_fileStore);
+        var tree = AgentFileTreeResolver.Resolve(_fileStore);
         var store = new SessionWorkspaceFileStore(_fileStore, tree, ResolveTenantId(definition), definition.Name, limits, _context.Provider);
 
         return new SessionWorkspaceProvider(store, workspace, governance, toolTransform);

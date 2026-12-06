@@ -29,8 +29,7 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// A write is refused when the file, the files of the session, or the workspaces of the tenant would pass the
-/// limit in <see cref="TraconWorkspaceOptions"/>. A file counts its content and a fixed amount for its row
-/// (<c>FileOverheadBytes</c>), so empty files cannot pile up for free. The check reads the size at the moment of the
+/// limit in <see cref="TraconWorkspaceOptions"/>, counted by <see cref="SessionWorkspaceQuota"/>. The check reads the size at the moment of the
 /// write and does not lock, so two writes that run together can pass a limit by one file (the limits are soft).
 /// </para>
 /// </remarks>
@@ -113,7 +112,7 @@ internal sealed class SessionWorkspaceFileStore : AgentFileStore
         {
             var session = await _tree.MeasureAsync(_tenantId, SessionRoot(), cancellationToken).ConfigureAwait(false);
 
-            if (session.Bytes + (session.Files * overhead) + added > limits.MaxSessionBytes)
+            if (SessionWorkspaceQuota.Used(session, overhead) + added > limits.MaxSessionBytes)
             {
                 throw new TraconException(
                     $"Workspace quota reached: the files of this session may hold at most {limits.MaxSessionBytes} bytes, " +
@@ -122,7 +121,7 @@ internal sealed class SessionWorkspaceFileStore : AgentFileStore
 
             var tenant = await _tree.MeasureAsync(_tenantId, SessionWorkspacePaths.TenantRoot(_tenantId), cancellationToken).ConfigureAwait(false);
 
-            if (tenant.Bytes + (tenant.Files * overhead) + added > limits.MaxTenantBytes)
+            if (SessionWorkspaceQuota.Used(tenant, overhead) + added > limits.MaxTenantBytes)
             {
                 throw new TraconException("Workspace quota reached: the workspaces of this tenant are full. Delete files you no longer need.");
             }

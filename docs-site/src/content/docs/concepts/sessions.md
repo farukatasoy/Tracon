@@ -289,6 +289,7 @@ client open a session under someone else's name.
 |---|---|
 | `GET /api/sessions` | Only the caller's own sessions, narrowed **before** paging, so `take=3` returns three of *their* sessions |
 | `GET`/`DELETE`/`POST …/branch` on another user's session | `404`, byte for byte identical to a session that does not exist |
+| `GET …/workspace` or `GET …/workspace/file` on another user's session, or on another user's workflow session | The same `404`, also for a caller who satisfies `ManagementPolicy`. On a session the caller may read, `usage.tenantBytes` is `null` unless the caller satisfies `ManagementPolicy`, because it counts what other users keep |
 | Starting a run against another user's session over HTTP | `403` — continuing a conversation reads its whole history back, so the run surface is guarded too. A run you start from .NET code is not compared with the owner; ask [`RunAdmission`](/guides/runs-from-host-code/#check-the-run-gates-before-you-run-an-agent) first |
 | A branch of your own session | The copy inherits **your** ownership; branching is a copy, not a handover |
 | A run under another user's [workflow session](#delete-what-a-workflow-kept) id | `403`, for a workflow, an agent, an OpenAI Responses `conversation` and an A2A conversation alike: the run would reach the memory and the files the workflow's steps kept |
@@ -355,6 +356,7 @@ default it is still readable by anyone in the tenant who knows its id.
 | With strict mode on | What happens |
 |---|---|
 | `GET`/`DELETE`/`POST …/branch` on an unowned session | `404`, byte for byte identical to a session that does not exist |
+| `GET …/workspace` or `GET …/workspace/file` on an unowned session, or on a workflow session with a run that has no user | The same `404`, except for a caller who satisfies `ManagementPolicy` |
 | `GET`/`DELETE` `/v1/conversations/{id}` on an unowned session | The same `404` — the OpenAI-compatible routes reach the same sessions |
 | A voice socket on an unowned session | Refused with `404` |
 | Starting a run against an unowned session | `403` with `errorType` `session_owner_required` |

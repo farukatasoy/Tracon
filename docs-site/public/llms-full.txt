@@ -61,7 +61,7 @@ workflow, MCP, voice, and external protocol packages add their own explicit call
 | Harness loop | The agent is re-invoked until a declared stop criterion says the work is finished | `HarnessSettings.Loop`, plus `AddLoopEvaluator()` for a criterion written in code | Off unless the definition sets it. Five built-in criterion kinds take data only (`agentReview` makes another agent of the catalog the reviewer, as a child run); an unknown kind is refused at compile time. A factory gets the root services on the first compilation that names its kind. `GET /api/loop-criteria` lists the kinds and the judge model; the console edits the loop, and validation reports each loop problem with a path. The iteration ceiling is never open — an unset `MaxIterations` takes Tracon's own default — and every iteration writes a `LoopIterationCompleted` run event that lists each evaluated criterion and names the judge model or the reviewer. `OnExhausted` / `OnCriterionError` set to `LoopOutcome.FailRun` fail the run instead of returning the last response (`LoopUnsatisfied`) |
 | Context compaction | Trigger-based truncation or summarization with preserved turns and an optional utility model | `AgentDefinition.Compaction` and `Tracon:UtilityModel` | Compaction is per definition and can be disabled by harness settings |
 | Working memory | Todo state, file memory, text search, vector search tools, and conversation memory (what a user said in earlier sessions) | `AgentDefinition.Memory` | Vector search also needs PostgreSQL and an embedding generator. Conversation memory is off by default, needs `UseConversationMemory()` and a registered `VectorStore`, is scoped by tenant, agent, and user, and its records go with their session, a workflow's session included. See [Context and memory](/guides/context-and-memory/#remember-a-user-across-sessions) |
-| Workspace | A private file area for one session of one agent, with the eight `file_access_*` tools | `AgentDefinition.Workspace` | Off by default. The tools run through the Tracon tool chain; a tool that changes a file always asks for approval. Size limits per file, session and tenant. The files go with the session, a workflow's session included. An exposed A2A or MCP agent needs a read-only workspace with no read approval. See [Context and memory](/guides/context-and-memory/#give-an-agent-files-in-each-session) |
+| Workspace | A private file area for one session of one agent, with the eight `file_access_*` tools | `AgentDefinition.Workspace` | Off by default. The tools run through the Tracon tool chain; a tool that changes a file always asks for approval. Size limits per file, session and tenant. The files go with the session, a workflow's session included. `GET /api/sessions/{id}/workspace` lists the files and the quota they use, `…/workspace/file` returns one as text, and the console shows them in a Workspace tab; neither writes. An exposed A2A or MCP agent needs a read-only workspace with no read approval. See [Context and memory](/guides/context-and-memory/#give-an-agent-files-in-each-session) |
 | Response caching | A tenant-, provider-, and tool-set-aware cache; a hit spends no tokens and opens no new trace span | `ModelBinding.ResponseCache` | Needs a registered `IDistributedCache`, or the agent fails to compile |
 | Request fields | Temperature, top-p, seed, top-k, stop sequences, penalties, tool mode, parallel tool calls, and reasoning output are part of the definition | `ModelBinding` | Unset sends nothing; a provider states what its API surface sends (`ISamplingSupport`), and a field it would drop, on the primary model or a fallback, fails to compile and validation |
 | Tool-call loop | The loop that runs a turn's tool calls: concurrency, tolerated failed turns, and what an unknown tool does | `ModelBinding.ToolLoop` | `AllowConcurrentToolCalls` is off by default; each call still gets its own authorization, result, and metric; a fallback link takes the whole object |
@@ -282,7 +282,7 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-187-operation HTTP reference.
+189-operation HTTP reference.
 
 ## Embedding points
 
@@ -4540,6 +4540,7 @@ client open a session under someone else's name.
 |---|---|
 | `GET /api/sessions` | Only the caller's own sessions, narrowed **before** paging, so `take=3` returns three of *their* sessions |
 | `GET`/`DELETE`/`POST …/branch` on another user's session | `404`, byte for byte identical to a session that does not exist |
+| `GET …/workspace` or `GET …/workspace/file` on another user's session, or on another user's workflow session | The same `404`, also for a caller who satisfies `ManagementPolicy`. On a session the caller may read, `usage.tenantBytes` is `null` unless the caller satisfies `ManagementPolicy`, because it counts what other users keep |
 | Starting a run against another user's session over HTTP | `403` — continuing a conversation reads its whole history back, so the run surface is guarded too. A run you start from .NET code is not compared with the owner; ask [`RunAdmission`](/guides/runs-from-host-code/#check-the-run-gates-before-you-run-an-agent) first |
 | A branch of your own session | The copy inherits **your** ownership; branching is a copy, not a handover |
 | A run under another user's [workflow session](#delete-what-a-workflow-kept) id | `403`, for a workflow, an agent, an OpenAI Responses `conversation` and an A2A conversation alike: the run would reach the memory and the files the workflow's steps kept |
@@ -4606,6 +4607,7 @@ default it is still readable by anyone in the tenant who knows its id.
 | With strict mode on | What happens |
 |---|---|
 | `GET`/`DELETE`/`POST …/branch` on an unowned session | `404`, byte for byte identical to a session that does not exist |
+| `GET …/workspace` or `GET …/workspace/file` on an unowned session, or on a workflow session with a run that has no user | The same `404`, except for a caller who satisfies `ManagementPolicy` |
 | `GET`/`DELETE` `/v1/conversations/{id}` on an unowned session | The same `404` — the OpenAI-compatible routes reach the same sessions |
 | A voice socket on an unowned session | Refused with `404` |
 | Starting a run against an unowned session | `403` with `errorType` `session_owner_required` |
@@ -8005,7 +8007,7 @@ pin the exact package version when reproducibility matters.
 |---|---|
 | **Definitions** | An agent as data: model, prompt, tools, skills, callable agents. Versioned, with rollback |
 | **Runs** | Default-on recording — status, timings, tokens, cost, tool calls, traces, and an ordered event stream |
-| **HTTP API** | 187 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
+| **HTTP API** | 189 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
 | **Console** | 31 screens embedded when you add `Tracon.UI` and call `UseUI()` |
 | **Workflows** | Multi-agent execution with checkpoints and human-in-the-loop |
 | **Evaluation** | Suites, cases, automatic judges, and A/B experiments between agent versions |
@@ -9271,7 +9273,10 @@ Three limits are worth knowing before you rely on this:
   discarded disk, or a misconfigured table permission, not a compromised
   application server. What leaves the process is plaintext too: a data subject
   export, and the rows a retention policy hands to your `IArchiveSink`. Encrypt the
-  archive in the sink if it must stay encrypted at rest. The same holds for
+  archive in the sink if it must stay encrypted at rest. A session's
+  [workspace files](/guides/context-and-memory/#see-what-a-sessions-workspace-holds)
+  come back as plain text from `GET /api/sessions/{id}/workspace/file` to any
+  `Reader` with the `runs:read` scope who may read that session. The same holds for
   [conversation memory](/guides/context-and-memory/#remember-a-user-across-sessions):
   it stores the text of what a user and the agent said in your own vector store, in
   plain text, whatever protects the session tables. Protect that store yourself.
@@ -13578,6 +13583,57 @@ workspace directory outside any run: a store that only works inside a run (a wra
 store, for example) makes `DELETE /api/sessions/{id}` fail, and the session stays. Tracon does not
 turn a failed listing into "nothing to delete", because the erasure would then tell the audit trail
 that files were deleted that were not.
+
+`GET /api/sessions/{id}/workspace` shows how much of each limit a session uses, counted the
+same way a write is checked; see the next section.
+
+### See what a session's workspace holds
+
+Two read-only endpoints show the files the agents of a session wrote. They take the Reader
+role and the `runs:read` scope of an API key, they stay inside the caller's tenant, and they
+follow [session ownership](/concepts/sessions/#session-ownership) like
+`GET /api/sessions/{id}`: another user's session answers `404`, byte for byte the same as a
+session that does not exist. A workflow's session has no session record, and its files are
+listed too.
+
+```bash
+# The files and the quota they use
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://your-host/tracon/api/sessions/$SESSION/workspace?skip=0&take=100"
+
+# The text of one file
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://your-host/tracon/api/sessions/$SESSION/workspace/file?agent=drafter&path=notes%2Fplan.md"
+```
+
+| Field of the listing | Holds |
+|---|---|
+| `files[]` | One page of files: `agent` (whose workspace holds it), `path`, `bytes` and `updatedAt`. Ordered by agent, then by path, both compared ordinally |
+| `totalFiles` | The number of files in the whole workspace, for paging. `take` is 100 by default; a value over 500 is cut to 500, not refused |
+| `usage.sessionFiles`, `usage.sessionBytes`, `usage.maxSessionBytes` | What the session uses against `MaxSessionBytes`: the UTF-8 bytes of each file's text and 1 KiB for each file |
+| `usage.tenantBytes`, `usage.maxTenantBytes` | The same for every workspace of the tenant. `tenantBytes` is `null` when session ownership is on and the caller does not satisfy its `ManagementPolicy`, because the total counts what other users keep |
+| `usage.maxFileBytes` | The limit of one file |
+
+`bytes` of a file is the UTF-8 bytes of its text, without the 1 KiB, so the files of a
+listing add up to less than `usage.sessionBytes`.
+
+The file endpoint answers the text as `text/plain; charset=utf-8`, with
+`Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`: the file is model
+output and may hold HTML, so a browser downloads it instead of showing it. A file name
+outside ASCII travels in `filename*`. With content protection on, the text comes back as
+the agent wrote it. `RecordToolPayloads` does not apply: it decides what the run record keeps,
+and these files are not the run record. If the files must not be kept, turn the workspace off.
+
+- **Encode `agent` and `path`.** In a query string a `+` reads as a space, so `a+b.txt`
+  sent as it is asks for `a b.txt`. Send `%2B` (`encodeURIComponent` in JavaScript,
+  `Uri.EscapeDataString` in .NET).
+- **A bad `agent` or `path` answers `400` before the session is looked up**, the same for
+  every session, and the answer does not repeat the value: a `.` or `..` segment, a control
+  character, an `agent` with a `/`, or a path longer than the store keeps.
+- **A file that is not there answers `404` `Workspace file not found`**; a session you cannot
+  read answers `404` `Session not found`. A store that cannot answer gives `503`.
+
+Nothing here writes or deletes a file. A file goes with its session (next section).
 
 ### Deleting a workspace
 
@@ -27678,7 +27734,7 @@ public void All_tool_contracts_are_covered()
 
 Source: https://tracon.dev/http-api/
 
-187 operations across 146 paths. This page is the shape they all share; the groups in
+189 operations across 148 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as
@@ -28888,7 +28944,7 @@ method exists to prevent.
 
 ## HTTP surface compatibility
 
-The generated HTTP reference contains 187 management and OpenAI-compatible
+The generated HTTP reference contains 189 management and OpenAI-compatible
 operations grouped under 23 domain tags.
 
 Being in the reference and being live in your process are different questions.
@@ -38281,6 +38337,15 @@ Two things are only visible here. A session can be **branched** from any address
 item, which forks the conversation without touching the original — the fork opens as
 a new session with its own id. And attachments referenced by a message are listed with
 their type and size, so you can see what actually reached the provider.
+
+A session's **Workspace** tab lists the files its agents wrote with their
+[session workspace](/guides/context-and-memory/#give-an-agent-files-in-each-session),
+grouped by agent, 100 to a page. Three tiles show the session quota used, the tenant
+quota used and the largest file a write may make. The tenant tile stays empty for a user
+who does not manage sessions when session ownership is on, because it counts what other
+users keep. Opening a file shows its text as plain text, never rendered, since a file is
+model output and may hold HTML; **Download** saves it. The tab only reads: a file goes when
+its session is deleted. A workflow's session opens here too.
 
 In-memory storage keeps sessions only for the life of the process. Reading a
 conversation back, and branching it, need a SQL store.

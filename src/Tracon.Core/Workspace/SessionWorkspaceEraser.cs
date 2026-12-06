@@ -27,12 +27,7 @@ namespace Tracon;
 #pragma warning disable MAAI001
 internal sealed class SessionWorkspaceEraser(IServiceProvider services) : ISubjectContentEraser
 {
-    private readonly Lazy<IAgentFileTree> _tree = new(() =>
-    {
-        var store = services.GetRequiredService<AgentFileStore>();
-
-        return store as IAgentFileTree ?? new GenericAgentFileTree(store);
-    });
+    private readonly Lazy<IAgentFileTree> _tree = new(() => AgentFileTreeResolver.Resolve(services.GetRequiredService<AgentFileStore>()));
 
     /// <inheritdoc />
     public string Target => "session_workspace";

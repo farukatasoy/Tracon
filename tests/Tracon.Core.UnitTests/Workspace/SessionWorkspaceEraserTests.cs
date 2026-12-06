@@ -247,6 +247,12 @@ public sealed class SessionWorkspaceEraserTests : IDisposable
         public ValueTask<IReadOnlyList<AgentFileTreeEntry>> ReadAsync(string tenantId, string directory, CancellationToken cancellationToken)
             => new([]);
 
+        public ValueTask<IReadOnlyList<AgentFileTreeItem>> ListAsync(string tenantId, string directory, CancellationToken cancellationToken)
+            => new([]);
+
+        public ValueTask<string?> ReadFileAsync(string tenantId, string path, CancellationToken cancellationToken)
+            => new((string?)null);
+
         public ValueTask<int> DeleteAsync(string tenantId, string directory, CancellationToken cancellationToken)
         {
             Deleted.Add((tenantId, directory));

@@ -258,6 +258,15 @@ item, which forks the conversation without touching the original — the fork op
 a new session with its own id. And attachments referenced by a message are listed with
 their type and size, so you can see what actually reached the provider.
 
+A session's **Workspace** tab lists the files its agents wrote with their
+[session workspace](/guides/context-and-memory/#give-an-agent-files-in-each-session),
+grouped by agent, 100 to a page. Three tiles show the session quota used, the tenant
+quota used and the largest file a write may make. The tenant tile stays empty for a user
+who does not manage sessions when session ownership is on, because it counts what other
+users keep. Opening a file shows its text as plain text, never rendered, since a file is
+model output and may hold HTML; **Download** saves it. The tab only reads: a file goes when
+its session is deleted. A workflow's session opens here too.
+
 In-memory storage keeps sessions only for the life of the process. Reading a
 conversation back, and branching it, need a SQL store.
 
