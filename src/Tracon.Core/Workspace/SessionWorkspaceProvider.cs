@@ -15,8 +15,9 @@ namespace Tracon;
 /// member reaches the others).
 /// </para>
 /// <para>
-/// A run that has no session, or whose session has no record (a workflow run and everything below it: nothing
-/// could delete what it kept), gets no tool and no instruction. The store (<see cref="SessionWorkspaceFileStore"/>)
+/// A run that has no session gets no tool and no instruction, and neither does a run below a workflow whose root run's row
+/// is not in the store: that row anchors the workflow's session, and session delete and retention find the files through
+/// it. The store (<see cref="SessionWorkspaceFileStore"/>)
 /// reads the session from the run on every call, so the wrapped tools are built once and shared by every run of the
 /// compiled agent.
 /// </para>

@@ -59,6 +59,7 @@ internal static class OpenAIResponsesEndpoints
                 HttpContext httpContext,
                 IAgentCatalog catalog,
                 ISessionStore sessions,
+                IRunStore runs,
                 ITenantContext tenantContext,
                 IAttachmentStore attachmentStore,
                 AttachmentTypeGuard attachmentGuard,
@@ -73,6 +74,7 @@ internal static class OpenAIResponsesEndpoints
                     catalog,
                     sessionStore,
                     sessions,
+                    runs,
                     tenantContext,
                     attachmentStore,
                     attachmentGuard,
@@ -142,6 +144,7 @@ internal static class OpenAIResponsesEndpoints
         IAgentCatalog catalog,
         AgentSessionStore sessionStore,
         ISessionStore sessions,
+        IRunStore runs,
         ITenantContext tenantContext,
         IAttachmentStore attachmentStore,
         AttachmentTypeGuard attachmentGuard,
@@ -288,7 +291,7 @@ internal static class OpenAIResponsesEndpoints
         // call that names another user's conversation would otherwise replay
         // its whole history into the model. Inert while ownership is off.
         if (await SessionOwnershipGate
-                .CheckRunSessionAsync(sessionOwnershipOptions, attributionContext, sessions, loadId, httpContext, cancellationToken)
+                .CheckRunSessionAsync(sessionOwnershipOptions, attributionContext, sessions, runs, loadId, httpContext, cancellationToken)
                 .ConfigureAwait(false) is { } ownershipProblem)
         {
             return OpenAICompatSupport.Error(

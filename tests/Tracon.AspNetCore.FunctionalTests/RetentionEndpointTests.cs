@@ -129,6 +129,35 @@ public sealed class RetentionEndpointTests
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    /// <summary>
+    /// The workflow session target erases copies kept outside the database and deletes no row: archiving it or keeping it
+    /// under a row count would silently do nothing, so the save is refused.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, 100L)]
+    public async Task The_workflow_session_target_refuses_archive_and_max_rows(bool archive, long? maxRows)
+    {
+        await using var host = await TraconTestHost.StartAsync();
+        var policy = new Uri($"/tracon/api/retention/{RetentionTargets.WorkflowSessionContent}", UriKind.Relative);
+
+        using (var refused = await host.Client.PutAsJsonAsync(
+            policy,
+            new RetentionPolicySaveRequest { MaxAgeDays = 30, MaxRows = maxRows, Archive = archive, Enabled = true }))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await refused.Content.ReadAsStringAsync());
+        }
+
+        using (var listed = await host.Client.GetAsync(Policies))
+        {
+            (await listed.Content.ReadAsStringAsync()).ShouldNotContain(RetentionTargets.WorkflowSessionContent, Case.Sensitive);
+        }
+
+        // An age alone is the target's policy.
+        using var saved = await host.Client.PutAsJsonAsync(policy, Request(maxAgeDays: 30));
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task Preview_shows_disabled_when_no_policy_exists()
     {

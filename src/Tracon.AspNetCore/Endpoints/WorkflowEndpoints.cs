@@ -223,6 +223,7 @@ internal static partial class WorkflowEndpoints
                     [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
                     [FromServices] IRunAttributionContext? attributionContext,
                     [FromServices] ISessionStore sessionStore,
+                    [FromServices] IRunStore runStore,
                     [FromServices] IOptionsMonitor<TraconSessionOwnershipOptions>? sessionOwnershipOptions,
                     [FromServices] IOptionsMonitor<TraconOptions> traconOptions,
                     [FromServices] ITenantContext tenantContext,
@@ -230,7 +231,7 @@ internal static partial class WorkflowEndpoints
                     HttpContext httpContext,
                     CancellationToken cancellationToken)
                 => RunAsync(
-                    name, runner, quotaEnforcer, runAuthorizationHandler, attributionContext, sessionStore,
+                    name, runner, quotaEnforcer, runAuthorizationHandler, attributionContext, sessionStore, runStore,
                     sessionOwnershipOptions, traconOptions, tenantContext, drainState, prefix, httpContext, cancellationToken))
             .RequireRole(roles.Operator)
             .RequireApiKeyScope(ApiKeyScope.RunsWrite)
@@ -246,7 +247,9 @@ internal static partial class WorkflowEndpoints
                 "the caller, the run does not start and a 403 is returned, before the quota check. " +
                 "When session ownership is turned on, naming another user's session in 'sessionId' " +
                 "is refused the same way, and so is opening a NEW session when no authenticated " +
-                "identity can be resolved to own it. The values in 'parameters' are checked against the " +
+                "identity can be resolved to own it. A 'sessionId' no session record carries but another " +
+                "user's workflow runs do is that user's workflow session, and is refused the same way. " +
+                "The values in 'parameters' are checked against the " +
                 "parameter schema the workflow declares before the stream opens or the run is queued: a " +
                 "required parameter that has no default and was not supplied, a name the workflow does " +
                 "not declare, and a value longer than Tracon:MaxParameterValueLength (4096 bytes of " +

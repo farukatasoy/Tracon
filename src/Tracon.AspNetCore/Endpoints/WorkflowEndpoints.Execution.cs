@@ -20,6 +20,7 @@ internal static partial class WorkflowEndpoints
         [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
         [FromServices] IRunAttributionContext? attributionContext,
         [FromServices] ISessionStore sessionStore,
+        [FromServices] IRunStore runStore,
         [FromServices] IOptionsMonitor<TraconSessionOwnershipOptions>? sessionOwnershipOptions,
         [FromServices] IOptionsMonitor<TraconOptions> traconOptions,
         [FromServices] ITenantContext tenantContext,
@@ -75,7 +76,7 @@ internal static partial class WorkflowEndpoints
         // 🚨 Ownership guards the run surface too; see
         // AgentEndpoints for why the session endpoints alone are not enough.
         if (await SessionOwnershipGate
-                .CheckRunSessionAsync(sessionOwnershipOptions, attributionContext, sessionStore, request?.SessionId, httpContext, cancellationToken)
+                .CheckRunSessionAsync(sessionOwnershipOptions, attributionContext, sessionStore, runStore, request?.SessionId, httpContext, cancellationToken)
                 .ConfigureAwait(false) is { } ownershipProblem)
         {
             return ownershipProblem;

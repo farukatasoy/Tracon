@@ -135,7 +135,7 @@ public sealed class RunAdmission
         }
 
         var ownership = await RunAdmissionRules
-            .CheckSessionAsync(_ownership?.CurrentValue, _sessions, sessionId, () => userId, cancellationToken)
+            .CheckSessionAsync(_ownership?.CurrentValue, _sessions, _runs, sessionId, () => userId, cancellationToken)
             .ConfigureAwait(false);
 
         switch (ownership)

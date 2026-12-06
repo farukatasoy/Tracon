@@ -1,0 +1,22 @@
+-- A workflow run records when the copies of its workflow session's content were erased.
+--
+-- A workflow's session id never gets a sessions row. Its anchor is the root workflow runs that
+-- carry it: what an agent step kept under the id (conversation memory records in the host's
+-- vector store, session workspace files) is found again through them by DELETE
+-- /api/sessions/{id} and by the workflow_session_content retention target.
+--
+-- `content_erased_at` is that target's mark. The runs are run history and stay, so a target
+-- that left no mark would find the same sessions on every round and its loop would never end.
+-- It is set on the root workflow runs of a session AFTER every eraser finished, and only on a
+-- run that ended before the cutoff; a run started later under the same id has none and makes
+-- the session due again once it ends.
+--
+-- It is an internal column: RunRecord does not carry it and the run reader's column list
+-- (SqlQueriesBase.RunColumnOrder) does not name it, so it is NOT part of runs_v1 either.
+--
+-- 🚨 NULL on every existing row, no backfill: a workflow session that ended before the upgrade
+-- had its copies erased by nothing, so it is due on the first round.
+--
+-- Nullable with no default: a metadata-only change. The column is added AT THE END.
+
+ALTER TABLE {schema}.runs ADD COLUMN IF NOT EXISTS content_erased_at timestamptz;

@@ -69,4 +69,34 @@ internal sealed class SessionDeletion
             async token => await _attachments.DeleteBySessionAsync(tenantId, sessionId, token).ConfigureAwait(false),
             cancellationToken);
     }
+
+    /// <summary>
+    /// Deletes what the steps of a workflow kept under its session in the current tenant: the copies of the session's content
+    /// (conversation memory, the session workspace) and the attachments of the session.
+    /// </summary>
+    /// <param name="sessionId">The workflow's session identity.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The completion task.</returns>
+    /// <exception cref="ArgumentException"><paramref name="sessionId"/> is empty.</exception>
+    /// <remarks>
+    /// <para>
+    /// A workflow's session has no record: its anchor is the root workflow runs that carry the id, and the caller has read
+    /// them, found none still going and passed the gates. The runs are kept: they are the run history, not the session's
+    /// content, and they keep anchoring the id.
+    /// </para>
+    /// <para>
+    /// Copies first, then attachments. A step that fails fails the call and leaves the rest in place; every step is
+    /// idempotent, so a repeat call finishes.
+    /// </para>
+    /// </remarks>
+    public async ValueTask DeleteWorkflowSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+
+        // Read once, when the call starts: the attachments go in the tenant the call was made in.
+        var tenantId = _tenantContext.TenantId;
+
+        await _sessions.EraseSessionContentAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        await _attachments.DeleteBySessionAsync(tenantId, sessionId, cancellationToken).ConfigureAwait(false);
+    }
 }

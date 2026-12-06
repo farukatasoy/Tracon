@@ -125,8 +125,19 @@ internal static class SessionEndpoints
                 "session still existing. If a registered IRunAuthorizationHandler denies the " +
                 "caller, the response is also 404, identical to a session that does not exist; with " +
                 "session ownership turned on, another user's session answers that same 404 and is " +
-                "left untouched.")
-            .ProducesProblem(StatusCodes.Status404NotFound);
+                "left untouched. An id no session record carries may be a workflow's session: the " +
+                "root workflow runs of this tenant that carry it anchor what the workflow's agent steps " +
+                "kept under it (conversation memory, session workspace files, attachments). Deleting it " +
+                "deletes those and keeps the runs, which go on anchoring the id, so a repeat call " +
+                "answers 204 again. While any of those runs is still Running, Queued, AwaitingInput or " +
+                "AwaitingApproval the answer is 409, naming them in 'activeRunIds', and nothing is " +
+                "deleted. A workflow run that was answered stays AwaitingInput (it can be answered " +
+                "again), so it counts too: cancel it with POST /api/runs/{runId}/cancel. With session ownership " +
+                "turned on, every one of those runs must belong to the caller, or the answer is the " +
+                "same 404; a run with no user is refused only when unowned sessions are refused, and a " +
+                "caller who satisfies the management policy is exempt from that refusal.")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         builder.MapPost("/api/sessions/{sessionId}/branch", BranchSessionAsync)
             .RequireRole(roles.Operator)
@@ -386,6 +397,7 @@ internal static class SessionEndpoints
         HttpContext httpContext,
         SessionDeletion deletion,
         ISessionStore store,
+        IRunStore runs,
         ITenantContext tenantContext,
         [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
         [FromServices] IRunAttributionContext? attributionContext,
@@ -397,6 +409,21 @@ internal static class SessionEndpoints
                 .ConfigureAwait(false) is { } authorizationProblem)
         {
             return authorizationProblem;
+        }
+
+        // An id no record carries may be a workflow's session, anchored by the root workflow runs that carry it.
+        if (await store.GetAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
+        {
+            var workflowRuns = await WorkflowSessionRuns
+                .ReadAsync(runs, tenantContext.TenantId, sessionId, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (workflowRuns.Count > 0)
+            {
+                return await DeleteWorkflowSessionAsync(
+                        sessionId, workflowRuns, httpContext, deletion, attributionContext, ownershipOptions, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
 
         // 🚨 Checked BEFORE the delete, not after: a denial must leave the
@@ -412,6 +439,56 @@ internal static class SessionEndpoints
         {
             return SessionNotFound(sessionId);
         }
+
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>Deletes what a workflow's steps kept under its session, once the gates pass.</summary>
+    /// <remarks>
+    /// <para>
+    /// Ownership is asked first, so another user's workflow session answers the same <c>404</c> whether or not its runs are
+    /// still going: a <c>409</c> would tell that user the session exists.
+    /// </para>
+    /// <para>
+    /// A run still going is read from its status, never from its completion time: a run that waits for input already has
+    /// one. A run that is still going writes memory and files again after the delete, so nothing is deleted until none is.
+    /// </para>
+    /// </remarks>
+    private static async Task<Results<NoContent, ProblemHttpResult>> DeleteWorkflowSessionAsync(
+        string sessionId,
+        IReadOnlyList<RunRecord> workflowRuns,
+        HttpContext httpContext,
+        SessionDeletion deletion,
+        IRunAttributionContext? attributionContext,
+        IOptionsMonitor<TraconSessionOwnershipOptions>? ownershipOptions,
+        CancellationToken cancellationToken)
+    {
+        if (await SessionOwnershipGate
+                .DeniesWorkflowSessionAsync(ownershipOptions, attributionContext, workflowRuns, httpContext)
+                .ConfigureAwait(false))
+        {
+            return SessionNotFound(sessionId);
+        }
+
+        var live = workflowRuns
+            .Where(static run => WorkflowSessionRuns.IsLive(run.Status))
+            .Select(static run => run.Id)
+            .Order()
+            .ToArray();
+
+        if (live.Length > 0)
+        {
+            return TypedResults.Problem(
+                title: "Workflow session has runs in progress",
+                detail: $"{live.Length} workflow run(s) of session '{sessionId}' are still Running, Queued, AwaitingInput " +
+                        "or AwaitingApproval, and a run in progress writes the session's memory and files again after a " +
+                        "delete. A workflow run that was answered still waits for input, because it can be answered again. " +
+                        "Cancel the runs (POST /api/runs/{runId}/cancel) or wait for them to end, then delete.",
+                statusCode: StatusCodes.Status409Conflict,
+                extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["activeRunIds"] = live });
+        }
+
+        await deletion.DeleteWorkflowSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
 
         return TypedResults.NoContent();
     }

@@ -43,7 +43,7 @@ internal sealed class NullDataSubjectStore : IDataSubjectStore
 
         foreach (var eraser in _contentErasers)
         {
-            counts[eraser.Target] = await eraser.CountAsync(tenantId, scope.SessionIds, cancellationToken).ConfigureAwait(false);
+            counts[eraser.Target] = await eraser.CountAsync(tenantId, scope.ContentSessionIds, cancellationToken).ConfigureAwait(false);
         }
 
         return counts;
@@ -74,7 +74,7 @@ internal sealed class NullDataSubjectStore : IDataSubjectStore
 
             foreach (var eraser in _contentErasers)
             {
-                await eraser.WriteExportAsync(tenantId, scope.SessionIds, writer, cancellationToken).ConfigureAwait(false);
+                await eraser.WriteExportAsync(tenantId, scope.ContentSessionIds, writer, cancellationToken).ConfigureAwait(false);
             }
 
             writer.WriteEndObject();
@@ -110,7 +110,7 @@ internal sealed class NullDataSubjectStore : IDataSubjectStore
 
         foreach (var eraser in _contentErasers)
         {
-            counts[eraser.Target] = await eraser.EraseAsync(tenantId, scope.SessionIds, cancellationToken).ConfigureAwait(false);
+            counts[eraser.Target] = await eraser.EraseAsync(tenantId, scope.ContentSessionIds, cancellationToken).ConfigureAwait(false);
         }
 
         await beforeCommitAsync(counts, cancellationToken).ConfigureAwait(false);

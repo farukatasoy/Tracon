@@ -107,15 +107,48 @@ public sealed class ConversationMemoryScopeProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_whose_session_has_no_record_neither_writes_nor_reads()
+    public async Task A_step_of_a_workflow_whose_row_is_not_written_reads_but_writes_nothing()
     {
-        // A workflow run's session id, and every run below it: nothing could delete what they kept.
+        // The workflow's session has no record; its anchor is the root workflow run's row. Until that row is in the store
+        // nothing could find a record kept under the id again, so none is written. The search names no session, so it reads.
         var provider = Provider("agent-a");
         await RememberAsync(provider, Run("tenant-a", "agent-a", "ada", "session-1"), "My favourite colour is teal.");
         var before = _store.Records(Collection).Count;
+        var anchor = new WorkflowSessionAnchor();
 
-        await RememberAsync(provider, Run("tenant-a", "agent-a", "ada", "workflow-session", sessionHasNoRecord: true), "The workflow secret is plum.");
-        var found = await RecallAsync(provider, Run("tenant-a", "agent-a", "ada", "workflow-session", sessionHasNoRecord: true), "What is my favourite colour?");
+        await RememberAsync(provider, Run("tenant-a", "agent-a", "ada", "workflow-session", anchor), "The workflow secret is plum.");
+        var found = await RecallAsync(provider, Run("tenant-a", "agent-a", "ada", "workflow-session", anchor), "What is my favourite colour?");
+
+        _store.Records(Collection).Count.ShouldBe(before);
+        found.ShouldContain("teal");
+    }
+
+    [Fact]
+    public async Task A_step_of_a_workflow_whose_row_is_written_reads_and_writes_under_the_workflows_session()
+    {
+        var provider = Provider("agent-a");
+        var anchor = new WorkflowSessionAnchor();
+        anchor.MarkWritten();
+
+        await RememberAsync(provider, Run("tenant-a", "agent-a", "ada", "workflow-session", anchor), "The workflow secret is plum.");
+        var found = await RecallAsync(provider, Run("tenant-a", "agent-a", "ada", "other-session"), "What is the workflow secret?");
+
+        _store.Records(Collection).Select(static record => (string?)record["SessionId"]).Distinct(StringComparer.Ordinal)
+            .ShouldBe(["workflow-session"]);
+        found.ShouldContain("plum");
+    }
+
+    [Fact]
+    public async Task A_step_of_a_workflow_with_no_user_neither_writes_nor_reads_even_with_its_row_written()
+    {
+        var provider = Provider("agent-a");
+        await RememberAsync(provider, Run("tenant-a", "agent-a", "ada", "session-1"), "My favourite colour is teal.");
+        var before = _store.Records(Collection).Count;
+        var anchor = new WorkflowSessionAnchor();
+        anchor.MarkWritten();
+
+        await RememberAsync(provider, Run("tenant-a", "agent-a", user: null, "workflow-session", anchor), "The anonymous secret is plum.");
+        var found = await RecallAsync(provider, Run("tenant-a", "agent-a", user: null, "workflow-session", anchor), "What is my favourite colour?");
 
         _store.Records(Collection).Count.ShouldBe(before);
         found.ShouldNotContain("teal");
@@ -477,7 +510,7 @@ public sealed class ConversationMemoryScopeProviderTests : IDisposable
         return () => Volatile.Read(ref searches);
     }
 
-    private static AgentRunScope Run(string tenant, string agent, string? user, string? session, bool sessionHasNoRecord = false)
+    private static AgentRunScope Run(string tenant, string agent, string? user, string? session, WorkflowSessionAnchor? workflowSession = null)
         => new()
         {
             RunId = Guid.NewGuid(),
@@ -486,7 +519,7 @@ public sealed class ConversationMemoryScopeProviderTests : IDisposable
             TenantId = tenant,
             UserId = user,
             SessionId = session,
-            SessionHasNoRecord = sessionHasNoRecord,
+            WorkflowSession = workflowSession,
         };
 
     private readonly Dictionary<string, AgentSession> _sessions = new(StringComparer.Ordinal);

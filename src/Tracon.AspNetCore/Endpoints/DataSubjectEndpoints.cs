@@ -106,6 +106,8 @@ internal static class DataSubjectEndpoints
         string id,
         [FromServices] IDataSubjectResolver? resolver,
         [FromServices] IDataSubjectStore store,
+        [FromServices] IRunStore runs,
+        [FromServices] ISessionStore sessionStore,
         [FromServices] SessionConversationResolver conversations,
         [FromServices] ITenantContext tenants,
         HttpContext context,
@@ -116,7 +118,7 @@ internal static class DataSubjectEndpoints
             return ResolverNotRegistered();
         }
 
-        var (scope, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, id, tenants.TenantId, cancellationToken)
+        var (scope, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, id, tenants.TenantId, cancellationToken)
             .ConfigureAwait(false);
 
         if (refusal is not null)
@@ -139,6 +141,7 @@ internal static class DataSubjectEndpoints
         [FromServices] IDataSubjectResolver? resolver,
         [FromServices] IDataSubjectStore store,
         [FromServices] IRunStore runs,
+        [FromServices] ISessionStore sessionStore,
         [FromServices] SessionConversationResolver conversations,
         [FromServices] ITenantContext tenants,
         [FromServices] IAuditLog auditLog,
@@ -153,7 +156,7 @@ internal static class DataSubjectEndpoints
             return ResolverNotRegistered();
         }
 
-        var (expanded, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, id, tenants.TenantId, cancellationToken)
+        var (expanded, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, id, tenants.TenantId, cancellationToken)
             .ConfigureAwait(false);
 
         if (refusal is not null)
@@ -309,11 +312,17 @@ internal static class DataSubjectEndpoints
     private static async ValueTask<(DataSubjectScope? Scope, int Unresolved, ProblemHttpResult? Refusal)> ExpandScopeAsync(
         IDataSubjectResolver resolver,
         SessionConversationResolver conversations,
+        IRunStore runs,
+        ISessionStore sessionStore,
         string subjectId,
         string tenantId,
         CancellationToken cancellationToken)
     {
-        var scope = await resolver.ResolveAsync(subjectId, tenantId, cancellationToken).ConfigureAwait(false);
+        var resolved = await resolver.ResolveAsync(subjectId, tenantId, cancellationToken).ConfigureAwait(false);
+        var scope = resolved with
+        {
+            WorkflowSessionIds = await FindWorkflowSessionsAsync(runs, sessionStore, tenantId, resolved, cancellationToken).ConfigureAwait(false),
+        };
 
         SessionConversationLookup lookup;
 
@@ -346,6 +355,45 @@ internal static class DataSubjectEndpoints
             },
             lookup.Unresolved,
             null);
+    }
+
+    /// <summary>
+    /// The session ids of the root workflow runs the resolver names, in this tenant: what those workflows' steps kept under the
+    /// session (conversation memory, workspace files) goes with them.
+    /// </summary>
+    /// <remarks>
+    /// A workflow's session has no record; its root run is its anchor. Erasing the run without its copies would leave
+    /// memory and files no session delete, retention policy or later erasure can find. The ids reach the erasers of those
+    /// copies only (<see cref="DataSubjectScope.WorkflowSessionIds"/>), never the rows erased by session id: another user's
+    /// runs under the same id stay. An id a session record carries is left alone: the record is an agent session the
+    /// resolver did not name, and its copies go with it.
+    /// </remarks>
+    private static async ValueTask<IReadOnlyList<string>?> FindWorkflowSessionsAsync(
+        IRunStore runs,
+        ISessionStore sessionStore,
+        string tenantId,
+        DataSubjectScope scope,
+        CancellationToken cancellationToken)
+    {
+        List<string>? sessions = null;
+
+        foreach (var runId in scope.RunIds)
+        {
+            if (await runs.GetRunAsync(runId, cancellationToken).ConfigureAwait(false) is
+                {
+                    Kind: RunKind.Workflow,
+                    ParentRunId: null,
+                    SessionId: { Length: > 0 } sessionId,
+                } run
+                && string.Equals(run.TenantId, tenantId, StringComparison.Ordinal)
+                && !scope.SessionIds.Contains(sessionId, StringComparer.Ordinal)
+                && await sessionStore.GetAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
+            {
+                (sessions ??= []).Add(sessionId);
+            }
+        }
+
+        return sessions?.Distinct(StringComparer.Ordinal).ToArray();
     }
 
     /// <summary>Summarizes an erasure for the audit trail.</summary>

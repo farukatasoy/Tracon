@@ -341,6 +341,7 @@ public static partial class TraconServiceCollectionExtensions
         BindRetentionTarget(section.GetSection(nameof(TraconRetentionOptions.RunScores)), options.RunScores, options);
         BindRetentionTarget(section.GetSection(nameof(TraconRetentionOptions.DocumentEmbeddings)), options.DocumentEmbeddings, options);
         BindRetentionTarget(section.GetSection(nameof(TraconRetentionOptions.WorkflowRequests)), options.WorkflowRequests, options);
+        BindRetentionTarget(section.GetSection(nameof(TraconRetentionOptions.WorkflowSessionContent)), options.WorkflowSessionContent, options);
     }
 
     private static void BindRetentionTarget(IConfigurationSection section, RetentionTargetOptions options, TraconRetentionOptions root)

@@ -43,7 +43,9 @@ public sealed class TraconRetentionOptionsBindingTests
             values[key] = value;
         }
 
-        var options = SectionBinding.Bind<TraconRetentionOptions>(values);
+        // Without the validators: every target gets Archive=true here, and the target that deletes no row refuses it. The
+        // test is about the reading; A_target_that_deletes_no_row_refuses_archive_at_startup holds the rule.
+        var options = SectionBinding.BindWithoutValidation<TraconRetentionOptions>(values);
 
         options.Enabled.ShouldBeTrue();
         options.BatchSize.ShouldBe(250);
@@ -54,7 +56,7 @@ public sealed class TraconRetentionOptionsBindingTests
     [Fact]
     public void Every_retention_target_is_bound()
     {
-        var options = SectionBinding.Bind<TraconRetentionOptions>(TargetValues());
+        var options = SectionBinding.BindWithoutValidation<TraconRetentionOptions>(TargetValues());
 
         var failures = new List<string>();
 
@@ -77,6 +79,19 @@ public sealed class TraconRetentionOptionsBindingTests
         }
 
         failures.ShouldBeEmpty(customMessage: string.Join(Environment.NewLine, failures));
+    }
+
+    [Fact]
+    public void A_target_that_deletes_no_row_refuses_archive_at_startup()
+    {
+        var failure = SectionBinding.FailsAtStartup(new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["Tracon:Retention:WorkflowSessionContent:MaxAgeDays"] = "30",
+            ["Tracon:Retention:WorkflowSessionContent:Archive"] = "true",
+        });
+
+        failure.Message.ShouldContain(RetentionTargets.WorkflowSessionContent, Case.Sensitive);
+        failure.Message.ShouldContain("Archive", Case.Sensitive);
     }
 
     [Fact]
@@ -111,11 +126,12 @@ public sealed class TraconRetentionOptionsBindingTests
         options.IdempotencyKeys.MaxAgeDays.ShouldBe(1);
         options.Sessions.MaxAgeDays.ShouldBeNull();
         options.DocumentEmbeddings.MaxAgeDays.ShouldBeNull();
+        options.WorkflowSessionContent.MaxAgeDays.ShouldBeNull("a workflow session's copies are user data: off until an operator sets an age");
         TargetNames.ShouldAllBe(name => !TargetOf(options, name)!.Archive);
     }
 
     /// <summary>
-    /// The seventeen targets of <c>Tracon:Retention</c>, as they are written in a configuration file.
+    /// The eighteen targets of <c>Tracon:Retention</c>, as they are written in a configuration file.
     /// </summary>
     private static readonly string[] TargetNames =
     [
@@ -136,6 +152,7 @@ public sealed class TraconRetentionOptionsBindingTests
         "RunScores",
         "DocumentEmbeddings",
         "WorkflowRequests",
+        "WorkflowSessionContent",
     ];
 
     /// <summary>The target a configuration key names, or <see langword="null"/> when the options type has none.</summary>

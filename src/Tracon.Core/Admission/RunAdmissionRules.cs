@@ -110,6 +110,7 @@ internal static class RunAdmissionRules
     /// </summary>
     /// <param name="settings">The ownership options. A rule that is off or absent allows everything.</param>
     /// <param name="store">The session store.</param>
+    /// <param name="runs">The run store a workflow's session is read from (see the remarks).</param>
     /// <param name="sessionId">The session the run names, or <see langword="null"/> for a session-less run.</param>
     /// <param name="readUserId">
     /// Reads the calling user. Called only when the rule applies, because reading it asks the host's identity code.
@@ -117,20 +118,31 @@ internal static class RunAdmissionRules
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The verdict.</returns>
     /// <remarks>
+    /// <para>
     /// A refusal here confirms that the named session exists: a fresh id proceeds, an owned one does not. That
     /// is unavoidable on a surface that must still be able to open a session. A row that has no owner is
     /// reachable by default and refused when the deployment asks for it. There is no management exemption:
     /// starting a run appends to the conversation, and continuing somebody's conversation as oneself is not the
     /// same act as reading it.
+    /// </para>
+    /// <para>
+    /// An id no session record carries may still be a workflow's session, whose owners are the users of the root workflow
+    /// runs that carry it. Each of those runs is judged like a record: another user's run refuses, a run with no user refuses
+    /// when unowned sessions are refused. A run of an agent or a workflow under that id would reach the files and the memory
+    /// the workflow's steps kept there, since the session workspace is keyed by tenant and session id alone. The runs are
+    /// read only when the rule is on and no record exists.
+    /// </para>
     /// </remarks>
     internal static async ValueTask<SessionOwnershipVerdict> CheckSessionAsync(
         TraconSessionOwnershipOptions? settings,
         ISessionStore store,
+        IRunStore runs,
         string? sessionId,
         Func<string?> readUserId,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(readUserId);
 
         if (settings is not { Enabled: true } || string.IsNullOrWhiteSpace(sessionId))
@@ -143,6 +155,14 @@ internal static class RunAdmissionRules
 
         if (record is null)
         {
+            // An id with no record may be a workflow's session; its owners are the users of the workflow runs that carry it.
+            var workflowRuns = await WorkflowSessionRuns.ReadAsync(runs, tenantId: null, sessionId, cancellationToken).ConfigureAwait(false);
+
+            if (workflowRuns.Count > 0)
+            {
+                return JudgeWorkflowSession(settings, workflowRuns, userId);
+            }
+
             // The run would OPEN this session. Refusing an unidentified caller here is the decision the session
             // manager makes at the first write; making it now means the model is never called for a turn whose
             // session cannot be kept.
@@ -161,6 +181,37 @@ internal static class RunAdmissionRules
         return string.Equals(ownerId, userId, StringComparison.Ordinal)
             ? SessionOwnershipVerdict.Allowed
             : SessionOwnershipVerdict.NotAuthorized;
+    }
+
+    /// <summary>Judges a workflow's session: every root workflow run that carries it is judged like a session record.</summary>
+    /// <param name="settings">The ownership options, on.</param>
+    /// <param name="workflowRuns">The root workflow runs that carry the id; at least one.</param>
+    /// <param name="userId">The calling user, or <see langword="null"/> when none can be read.</param>
+    /// <returns>The verdict.</returns>
+    internal static SessionOwnershipVerdict JudgeWorkflowSession(
+        TraconSessionOwnershipOptions settings,
+        IReadOnlyList<RunRecord> workflowRuns,
+        string? userId)
+    {
+        foreach (var run in workflowRuns)
+        {
+            if (run.UserId is not { } owner)
+            {
+                if (settings.RefuseUnownedSessions)
+                {
+                    return SessionOwnershipVerdict.NotAuthorized;
+                }
+
+                continue;
+            }
+
+            if (!string.Equals(owner, userId, StringComparison.Ordinal))
+            {
+                return SessionOwnershipVerdict.NotAuthorized;
+            }
+        }
+
+        return SessionOwnershipVerdict.Allowed;
     }
 
     /// <summary>The run authorization handler's answer, or the failure that denied the run.</summary>

@@ -100,6 +100,8 @@ internal sealed partial class WorkflowRunner
         // step left running in the background past the workflow's last event.
         budget.Account = new TreeAccount(_services.TenantContext.TenantId, execution.WorkflowName, attribution.UserId, _services.QuotaEnforcer);
 
+        var workflowSession = new WorkflowSessionAnchor();
+
         var scope = new AgentRunScope
         {
             RunId = execution.RunId,
@@ -109,8 +111,9 @@ internal sealed partial class WorkflowRunner
             TenantId = _services.TenantContext.TenantId,
             SessionId = execution.SessionId,
 
-            // A workflow's session id never gets a sessions record; everything below inherits that.
-            SessionHasNoRecord = true,
+            // A workflow's session id never gets a sessions record: its anchor is this run's row. Every step and sub-agent
+            // below carries the same anchor, which is marked below once the row is in the store.
+            WorkflowSession = workflowSession,
             UserId = attribution.UserId,
             Labels = attribution.Labels,
             Budget = budget,
@@ -233,6 +236,14 @@ internal sealed partial class WorkflowRunner
             catch (OperationCanceledException) when (linked.IsCancellationRequested)
             {
                 stoppedBeforeStart = true;
+            }
+
+            // The row anchors the workflow's session: what a step keeps under the session id (conversation memory, the
+            // session workspace) is found again through it by session delete and retention. Only a row the store took
+            // anchors it; a failed write leaves the run going and the steps keeping nothing under the id.
+            if (writer.StartAnswered)
+            {
+                workflowSession.MarkWritten();
             }
 
             // 🚨 The row was cancelled before this start (the job was cancelled on an instance that does not hold the run, after

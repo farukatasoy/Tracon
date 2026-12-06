@@ -285,6 +285,12 @@ public sealed partial class RunEventWriter
     internal bool RowSent => _rowSent;
 
     /// <summary>
+    /// Gets whether the store answered the call that opened this run's row, or the row was adopted open: the row is in the
+    /// store. <see langword="false"/> when the start was never sent, was refused or failed.
+    /// </summary>
+    internal bool StartAnswered => _startAnswered;
+
+    /// <summary>
     /// Gets the failure the closing write of <see cref="CompleteAsync"/> gave up on; <see langword="null"/> when the row
     /// was closed or the write was not tried.
     /// </summary>

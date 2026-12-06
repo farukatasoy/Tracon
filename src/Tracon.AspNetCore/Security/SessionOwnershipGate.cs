@@ -214,11 +214,68 @@ internal static class SessionOwnershipGate
     }
 
     /// <summary>
+    /// Answers whether the caller must be refused the deletion of a workflow's session: an id no session record carries,
+    /// anchored by the root workflow runs that carry it.
+    /// </summary>
+    /// <param name="options">The ownership settings, or <see langword="null"/> when unregistered.</param>
+    /// <param name="attribution">The identity pipeline the caller is read from.</param>
+    /// <param name="workflowRuns">The root workflow runs that carry the id; at least one.</param>
+    /// <param name="httpContext">The request, used to evaluate the management policy.</param>
+    /// <returns>
+    /// <see langword="true"/> when the caller must get the endpoint's own "session not found" answer;
+    /// <see langword="false"/> when the deletion may proceed.
+    /// </returns>
+    /// <remarks>
+    /// Each run is judged the way <see cref="DeniesAsync"/> judges a session record: a run of another user denies, with no
+    /// exemption; a run with no user denies only while
+    /// <see cref="TraconSessionOwnershipOptions.RefuseUnownedSessions"/> is on, and a caller who satisfies the management
+    /// policy is exempt from that refusal. Letting the owner of any one run delete would let a user erase what another
+    /// user's steps kept under the same id.
+    /// </remarks>
+    public static async ValueTask<bool> DeniesWorkflowSessionAsync(
+        IOptionsMonitor<TraconSessionOwnershipOptions>? options,
+        IRunAttributionContext? attribution,
+        IReadOnlyList<RunRecord> workflowRuns,
+        HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(workflowRuns);
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        if (options?.CurrentValue is not { Enabled: true } settings)
+        {
+            return false;
+        }
+
+        var userId = AuthorizationGateDiagnostics.ReadUserId(attribution, httpContext);
+        var hasUnowned = false;
+
+        foreach (var run in workflowRuns)
+        {
+            if (run.UserId is not { } owner)
+            {
+                hasUnowned = true;
+
+                continue;
+            }
+
+            if (!string.Equals(owner, userId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return hasUnowned
+            && settings.RefuseUnownedSessions
+            && !await SatisfiesManagementPolicyAsync(settings, httpContext, workflowRuns[0].SessionId).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Answers whether a run that names a session may start.
     /// </summary>
     /// <param name="options">The ownership settings, or <see langword="null"/> when unregistered.</param>
     /// <param name="attribution">The identity pipeline the caller is read from.</param>
     /// <param name="store">The session store the stored owner is read from.</param>
+    /// <param name="runs">The run store the owners of a workflow's session are read from.</param>
     /// <param name="sessionId">The session the run would continue, or <see langword="null"/> for a sessionless run.</param>
     /// <param name="httpContext">The request, used to log an identity that cannot be read.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -252,6 +309,13 @@ internal static class SessionOwnershipGate
     /// owned session is born.
     /// </para>
     /// <para>
+    /// An id with no record that root workflow runs carry is a workflow's
+    /// session: each of those runs is judged like a record, by its user. The
+    /// session workspace and conversation memory are keyed by the session id,
+    /// so a run started under another user's workflow session, agent or
+    /// workflow alike, would reach what that workflow's steps kept.
+    /// </para>
+    /// <para>
     /// A refusal here confirms that the named session exists — a fresh id
     /// proceeds, an owned one does not. That is unavoidable on this surface:
     /// the alternative is to refuse fresh ids too, which would forbid opening
@@ -264,17 +328,20 @@ internal static class SessionOwnershipGate
         IOptionsMonitor<TraconSessionOwnershipOptions>? options,
         IRunAttributionContext? attribution,
         ISessionStore store,
+        IRunStore runs,
         string? sessionId,
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(httpContext);
 
         var verdict = await RunAdmissionRules
             .CheckSessionAsync(
                 options?.CurrentValue,
                 store,
+                runs,
                 sessionId,
                 () => AuthorizationGateDiagnostics.ReadUserId(attribution, httpContext),
                 cancellationToken)

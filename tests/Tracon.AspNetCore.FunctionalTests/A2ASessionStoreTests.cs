@@ -218,6 +218,37 @@ public sealed class A2ASessionStoreTests
         (await manager.QuerySessionsAsync(new SessionQuery(), cancellationToken)).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task A_conversation_whose_identity_is_another_users_workflow_session_is_refused()
+    {
+        // The A2A door to the gate every run start asks: a conversation identity no session record carries but another
+        // user's workflow runs do is that user's workflow session, and opening it would read what its steps kept.
+        var attribution = new SwitchableAttribution { UserId = "u1" };
+        await using var host = await TraconTestHost.StartAsync(
+            static builder => builder.AddAgent(TestData.Definition()),
+            configureServices: services =>
+            {
+                services.Configure<TraconSessionOwnershipOptions>(static options => options.Enabled = true);
+                services.AddSingleton<IRunAttributionContext>(attribution);
+            });
+        var (store, manager, agent) = ResolveWithRequest(host, attribution);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var key = Isolated("ctx-1");
+
+        await WorkflowSessionSeed.RunAsync(
+            host, A2ASessionStore.SessionId("default", agent.Name!, "apikey:key-1", "ctx-1"), userId: "u1");
+
+        attribution.UserId = "u2";
+
+        await Should.ThrowAsync<TraconSessionOwnerRequiredException>(
+            async () => await store.GetOrCreateSessionAsync(agent, key, cancellationToken));
+        (await manager.QuerySessionsAsync(new SessionQuery(), cancellationToken)).ShouldBeEmpty("the refusal comes before any record");
+
+        attribution.UserId = "u1";
+
+        _ = await store.GetOrCreateSessionAsync(agent, key, cancellationToken);
+    }
+
     private static AgentSessionStoreKey Isolated(string contextId)
         => new(contextId, new Dictionary<string, string>(StringComparer.Ordinal) { ["isolation"] = "apikey:key-1" });
 
@@ -249,6 +280,7 @@ public sealed class A2ASessionStoreTests
             new TraconAgentSessionStore(manager, host.Services.GetRequiredService<SessionDeletion>()),
             host.Services.GetRequiredService<ITenantContext>(),
             host.Services.GetRequiredService<ISessionStore>(),
+            host.Services.GetRequiredService<IRunStore>(),
             accessor,
             ownershipOptions,
             attribution);

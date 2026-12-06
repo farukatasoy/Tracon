@@ -103,6 +103,7 @@ internal static partial class AgentTurnService
                     services.GetService<IOptionsMonitor<TraconSessionOwnershipOptions>>(),
                     attributionContext,
                     services.GetRequiredService<ISessionStore>(),
+                    services.GetRequiredService<IRunStore>(),
                     request.SessionId,
                     httpContext,
                     cancellationToken)

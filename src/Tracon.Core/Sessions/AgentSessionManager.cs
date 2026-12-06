@@ -1003,6 +1003,27 @@ public sealed class AgentSessionManager
         return await _store.DeleteAsync(sessionId, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Erases the copies of a session's content kept outside the session record (conversation memory, the session workspace,
+    /// a SQL provider's chat history) in the current tenant, and touches no record.
+    /// </summary>
+    /// <param name="sessionId">The session identity.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The completion task. A copy that cannot be erased fails the call; the erasers are idempotent, so a repeat finishes.</returns>
+    /// <remarks>For a workflow's session, which has no record: <c>SessionDeletion</c> calls it once the caller passed the gates.</remarks>
+    internal async ValueTask EraseSessionContentAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+
+        // Read once: every eraser erases in the tenant the call was made in.
+        var tenantId = _tenantContext.TenantId;
+
+        foreach (var eraser in _contentErasers)
+        {
+            await eraser.EraseAsync(tenantId, [sessionId], cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Lists sessions matching a filter.</summary>
     /// <param name="query">The filter. The current tenant is used if none is specified.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

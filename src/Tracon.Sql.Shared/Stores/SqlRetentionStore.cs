@@ -41,7 +41,7 @@ namespace Tracon;
 /// archive read, and rows that were never archived are deleted.
 /// </para>
 /// </remarks>
-internal sealed class SqlRetentionStore : IRetentionStore
+internal sealed partial class SqlRetentionStore : IRetentionStore
 {
     /// <summary>The columns an attachment batch reads before its content is deleted.</summary>
     private const string AttachmentKeyColumns = "id, tenant_id, external_uri";
@@ -64,6 +64,7 @@ internal sealed class SqlRetentionStore : IRetentionStore
     private readonly IAttachmentStorage? _storage;
     private readonly ILogger<SqlRetentionStore> _logger;
     private readonly IReadOnlyList<ISubjectContentEraser> _contentErasers;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>Creates a new retention data-plane store.</summary>
     /// <param name="context">The store context.</param>
@@ -76,12 +77,14 @@ internal sealed class SqlRetentionStore : IRetentionStore
     /// The erasers of the copies of a session's content that are not part of its row (its chat history, the files of its
     /// workspace, conversation memory). A session's copies are erased before the session goes. Empty when none is set up.
     /// </param>
+    /// <param name="timeProvider">The clock the erasure of a workflow session's copies is stamped with; the system clock when absent.</param>
     /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
     public SqlRetentionStore(
         SqlStoreContext context,
         IAttachmentStorage? storage = null,
         ILogger<SqlRetentionStore>? logger = null,
-        IEnumerable<ISubjectContentEraser>? contentErasers = null)
+        IEnumerable<ISubjectContentEraser>? contentErasers = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -90,6 +93,7 @@ internal sealed class SqlRetentionStore : IRetentionStore
         _storage = storage;
         _logger = logger ?? NullLogger<SqlRetentionStore>.Instance;
         _contentErasers = contentErasers is null ? [] : [.. contentErasers];
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <inheritdoc />
@@ -99,6 +103,11 @@ internal sealed class SqlRetentionStore : IRetentionStore
         DateTimeOffset cutoff,
         CancellationToken cancellationToken = default)
     {
+        if (RetentionTargets.DeletesNoRows(target))
+        {
+            return await CountWorkflowSessionsAsync(tenantId, cutoff, cancellationToken).ConfigureAwait(false);
+        }
+
         var definition = RetentionTargetRegistry.Resolve(_dialect, target);
 
         return await CountAsync(definition, DeletableWhere(definition, target, tenantId), tenantId, cutoff, cancellationToken)
@@ -146,6 +155,8 @@ internal sealed class SqlRetentionStore : IRetentionStore
         int batchSize,
         CancellationToken cancellationToken = default)
     {
+        RefuseRowlessTarget(target);
+
         var definition = RetentionTargetRegistry.Resolve(_dialect, target);
         var sql = _dialect.BuildRetentionArchiveSelectSql(
             definition.Table,
@@ -176,6 +187,11 @@ internal sealed class SqlRetentionStore : IRetentionStore
         int batchSize,
         CancellationToken cancellationToken = default)
     {
+        if (RetentionTargets.DeletesNoRows(target))
+        {
+            return await EraseWorkflowSessionBatchAsync(tenantId, cutoff, batchSize, cancellationToken).ConfigureAwait(false);
+        }
+
         var definition = RetentionTargetRegistry.Resolve(_dialect, target);
 
         if (_storage is not null && string.Equals(target, RetentionTargets.Attachments, StringComparison.Ordinal))
@@ -240,6 +256,7 @@ internal sealed class SqlRetentionStore : IRetentionStore
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(archiveAsync);
+        RefuseRowlessTarget(target);
 
         var deleted = await ArchiveBatchCoreAsync(target, tenantId, cutoff, batchSize, archiveAsync, cancellationToken)
             .ConfigureAwait(false);
@@ -628,6 +645,8 @@ internal sealed class SqlRetentionStore : IRetentionStore
         long maxRows,
         CancellationToken cancellationToken = default)
     {
+        RefuseRowlessTarget(target);
+
         var definition = RetentionTargetRegistry.Resolve(_dialect, target);
         var sql = _dialect.BuildRetentionFindNthRowCutoffSql(
             definition.Table,

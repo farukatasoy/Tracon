@@ -42,6 +42,14 @@ internal sealed class TraconRetentionOptionsValidator : IValidateOptions<TraconR
                     $"{nameof(TraconRetentionOptions)}.{target}.{nameof(RetentionTargetOptions.MaxAgeDays)} " +
                     $"must be at least 1 when specified. Actual value: {invalid.MaxAgeDays}.");
             }
+
+            // A target that deletes no row has no row to hand to an archive sink.
+            if (RetentionTargets.DeletesNoRows(target) && options.ForTarget(target) is { Archive: true })
+            {
+                (failures ??= []).Add(
+                    $"{nameof(TraconRetentionOptions)}.{target}.{nameof(RetentionTargetOptions.Archive)} " +
+                    "cannot be true: the target erases copies kept outside the database and deletes no row, so there is nothing to archive.");
+            }
         }
 
         return failures is null

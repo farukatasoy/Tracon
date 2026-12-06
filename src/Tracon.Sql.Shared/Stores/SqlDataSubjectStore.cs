@@ -149,7 +149,7 @@ internal sealed class SqlDataSubjectStore : IDataSubjectStore
 
             foreach (var eraser in _contentErasers)
             {
-                contentCounts[eraser.Target] = await eraser.EraseAsync(tenantId, scope.SessionIds, cancellationToken).ConfigureAwait(false);
+                contentCounts[eraser.Target] = await eraser.EraseAsync(tenantId, scope.ContentSessionIds, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -205,7 +205,7 @@ internal sealed class SqlDataSubjectStore : IDataSubjectStore
                     // A preview counts the copies outside SQL after the rollback: it deletes nothing there.
                     foreach (var eraser in _contentErasers)
                     {
-                        counts[eraser.Target] = await eraser.CountAsync(tenantId, scope.SessionIds, cancellationToken).ConfigureAwait(false);
+                        counts[eraser.Target] = await eraser.CountAsync(tenantId, scope.ContentSessionIds, cancellationToken).ConfigureAwait(false);
                     }
 
                     return counts;
@@ -348,7 +348,7 @@ internal sealed class SqlDataSubjectStore : IDataSubjectStore
 
             foreach (var eraser in _contentErasers)
             {
-                await eraser.WriteExportAsync(tenantId, scope.SessionIds, writer, cancellationToken).ConfigureAwait(false);
+                await eraser.WriteExportAsync(tenantId, scope.ContentSessionIds, writer, cancellationToken).ConfigureAwait(false);
             }
 
             writer.WriteEndObject();

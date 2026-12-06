@@ -60,6 +60,7 @@ internal sealed class A2ASessionStore : DelegatingAgentSessionStore
 
     private readonly ITenantContext _tenantContext;
     private readonly ISessionStore _sessions;
+    private readonly IRunStore _runs;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IOptionsMonitor<TraconSessionOwnershipOptions>? _ownershipOptions;
     private readonly IRunAttributionContext? _attribution;
@@ -68,6 +69,7 @@ internal sealed class A2ASessionStore : DelegatingAgentSessionStore
     /// <param name="innerStore">The store the rewritten key is passed to.</param>
     /// <param name="tenantContext">The tenant of the current request.</param>
     /// <param name="sessions">Reads the owner of a stored conversation.</param>
+    /// <param name="runs">Reads the owners of a workflow's session that carries the same identity.</param>
     /// <param name="httpContextAccessor">Reads the current request.</param>
     /// <param name="ownershipOptions">The ownership settings; <see langword="null"/> means ownership is off.</param>
     /// <param name="attribution">The identity pipeline the end user is read from.</param>
@@ -76,6 +78,7 @@ internal sealed class A2ASessionStore : DelegatingAgentSessionStore
         AgentSessionStore innerStore,
         ITenantContext tenantContext,
         ISessionStore sessions,
+        IRunStore runs,
         IHttpContextAccessor httpContextAccessor,
         IOptionsMonitor<TraconSessionOwnershipOptions>? ownershipOptions = null,
         IRunAttributionContext? attribution = null)
@@ -83,10 +86,12 @@ internal sealed class A2ASessionStore : DelegatingAgentSessionStore
     {
         ArgumentNullException.ThrowIfNull(tenantContext);
         ArgumentNullException.ThrowIfNull(sessions);
+        ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(httpContextAccessor);
 
         _tenantContext = tenantContext;
         _sessions = sessions;
+        _runs = runs;
         _httpContextAccessor = httpContextAccessor;
         _ownershipOptions = ownershipOptions;
         _attribution = attribution;
@@ -120,6 +125,7 @@ internal sealed class A2ASessionStore : DelegatingAgentSessionStore
                         provider.GetRequiredService<SessionDeletion>()),
                     provider.GetRequiredService<ITenantContext>(),
                     provider.GetRequiredService<ISessionStore>(),
+                    provider.GetRequiredService<IRunStore>(),
                     provider.GetRequiredService<IHttpContextAccessor>(),
                     provider.GetService<IOptionsMonitor<TraconSessionOwnershipOptions>>(),
                     provider.GetService<IRunAttributionContext>()));
@@ -250,7 +256,7 @@ internal sealed class A2ASessionStore : DelegatingAgentSessionStore
         }
 
         if (await SessionOwnershipGate
-                .CheckRunSessionAsync(_ownershipOptions, _attribution, _sessions, sessionId, httpContext, cancellationToken)
+                .CheckRunSessionAsync(_ownershipOptions, _attribution, _sessions, _runs, sessionId, httpContext, cancellationToken)
                 .ConfigureAwait(false) is { } refusal)
         {
             throw new TraconSessionOwnerRequiredException(

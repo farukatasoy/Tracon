@@ -154,6 +154,19 @@ internal static class UpgradeProbes
 
             completed.Usage.ShouldNotBeNull().TotalTokens.ShouldBe(1500);
 
+            // The mark that a workflow session's copies were erased is internal to the retention target and never on a run
+            // record. A row the release wrote holds none, so an upgrade leaves every session's copies to be found; and the
+            // workflow run still waiting for input is never due, however far the cutoff.
+            var marked = await scope.Context.ExecuteStatementAsync(
+                $"SELECT COUNT(*) FROM {scope.Database.Qualify("runs")} WHERE content_erased_at IS NOT NULL",
+                static _ => { },
+                static async (command, token) => Convert.ToInt64(await DbHelpers.ExecuteScalarAsync(command, token), System.Globalization.CultureInfo.InvariantCulture),
+                CancellationToken.None);
+
+            marked.ShouldBe(scope.Had("runs", "content_erased_at") ? 1 : 0);
+            (await new SqlRetentionStore(scope.Context).CountOlderThanAsync(
+                RetentionTargets.WorkflowSessionContent, tenantId: null, new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero))).ShouldBe(0);
+
             if (!scope.Strict)
             {
                 return;

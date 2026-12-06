@@ -6119,6 +6119,7 @@ Tracon.WorkflowRequestStatus
 Tracon.WorkflowRequestStatus.Closed = 1 -> Tracon.WorkflowRequestStatus
 Tracon.WorkflowRequestStatus.Open = 0 -> Tracon.WorkflowRequestStatus
 const Tracon.RetentionTargets.WorkflowRequests = "workflow_requests" -> string!
+const Tracon.RetentionTargets.WorkflowSessionContent = "workflow_session_content" -> string!
 const Tracon.WorkflowRequestQuery.MaxTake = 200 -> int
 override Tracon.WorkflowRequestQuery.Equals(object? obj) -> bool
 override Tracon.WorkflowRequestQuery.GetHashCode() -> int

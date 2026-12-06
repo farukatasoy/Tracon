@@ -94,7 +94,7 @@ public sealed class TraconRunOptions : AgentRunOptions
         ChatOptions = other.ChatOptions;
         SuspendsWorkflowOnApproval = other.SuspendsWorkflowOnApproval;
         TreeStartAdmitted = other.TreeStartAdmitted;
-        SessionHasNoRecord = other.SessionHasNoRecord;
+        WorkflowSession = other.WorkflowSession;
         RecordSession = other.RecordSession;
         AcceptsToolInput = other.AcceptsToolInput;
         ToolInputAnswers = other.ToolInputAnswers;
@@ -383,15 +383,20 @@ public sealed class TraconRunOptions : AgentRunOptions
     internal bool TreeStartAdmitted { get; init; }
 
     /// <summary>
-    /// Gets whether <see cref="SessionId"/> names a session that has no <c>sessions</c> record, so no
-    /// session delete, retention policy or session-keyed erasure can find what is stored under it.
+    /// Gets the anchor of the workflow session <see cref="SessionId"/> names, or <see langword="null"/> when the id is
+    /// not a workflow's session.
     /// </summary>
     /// <remarks>
-    /// A workflow run's session id is its own and never gets a session record. Every run below the workflow
-    /// (an agent step, the sub-agents it calls) inherits the id and so inherits this flag. Conversation
-    /// memory writes nothing for such a run: a record it kept could not be deleted with its session.
+    /// A workflow run's session id is its own and never gets a session record; its anchor is the root workflow run
+    /// that carries it. Every run below the workflow (an agent step, the sub-agents it calls) inherits the id and the
+    /// same anchor. Conversation memory and the session workspace keep nothing under the id until the anchor is
+    /// written (<see cref="WorkflowSessionAnchor.IsWritten"/>), because session delete and retention find what was kept
+    /// through that row.
     /// </remarks>
-    internal bool SessionHasNoRecord { get; init; }
+    internal WorkflowSessionAnchor? WorkflowSession { get; init; }
+
+    /// <summary>Gets whether <see cref="SessionId"/> names a workflow's session (see <see cref="WorkflowSession"/>).</summary>
+    internal bool IsWorkflowSession => WorkflowSession is not null;
 
     /// <summary>
     /// Gets the session of the root run that this run, or a run below it, keeps files for: the object that

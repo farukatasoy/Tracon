@@ -321,8 +321,7 @@ public sealed partial class RunRecordingAgent
             ExperimentId = runOptions?.ExperimentId,
             Variant = runOptions?.Variant,
             SuspendsWorkflowOnApproval = runOptions?.SuspendsWorkflowOnApproval ?? false,
-            SessionHasNoRecord = (runOptions?.SessionHasNoRecord ?? false)
-                || (inheritsSession && parentScope is { SessionHasNoRecord: true }),
+            WorkflowSession = runOptions?.WorkflowSession ?? (inheritsSession ? parentScope?.WorkflowSession : null),
 
             // Paired with SessionId above: the session that carries an identity, or the root's for a run below it.
             RecordSession = sessionId is not null

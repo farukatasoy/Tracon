@@ -210,15 +210,25 @@ public sealed record AgentRunScope
     internal bool SuspendsWorkflowOnApproval { get; init; }
 
     /// <summary>
-    /// Gets whether <see cref="SessionId"/> names a session with no <c>sessions</c> record: the id of a
-    /// workflow run, which the steps and sub-agents below it inherit.
+    /// Gets the anchor of the workflow session <see cref="SessionId"/> names: set on a workflow's root run and inherited,
+    /// as the same instance, by the steps and sub-agents below it. <see langword="null"/> when the id is not a workflow's
+    /// session.
     /// </summary>
     /// <remarks>
-    /// Read by conversation memory, which writes nothing for such a run because a record kept under an id
-    /// no session record carries cannot be deleted with its session (session delete, the sessions
-    /// retention target and session-keyed erasure all start from the record).
+    /// A workflow's session id never gets a <c>sessions</c> record; session delete and the workflow session retention
+    /// target find what is kept under it through the root workflow run's row. Conversation memory reads under such an id
+    /// at any time (the search names no session), and writes, like the session workspace, only once the anchor is written.
     /// </remarks>
-    internal bool SessionHasNoRecord { get; init; }
+    internal WorkflowSessionAnchor? WorkflowSession { get; init; }
+
+    /// <summary>Gets whether <see cref="SessionId"/> names a workflow's session (see <see cref="WorkflowSession"/>).</summary>
+    internal bool IsWorkflowSession => WorkflowSession is not null;
+
+    /// <summary>
+    /// Gets whether something may be kept under <see cref="SessionId"/>: the id is not a workflow's session, or the
+    /// workflow's anchor is written.
+    /// </summary>
+    internal bool SessionCanKeepContent => WorkflowSession is not { IsWritten: false };
 
     /// <summary>
     /// Gets the session this run keeps files for, as the root opened it, or <see langword="null"/> when the run has none

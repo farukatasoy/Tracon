@@ -344,7 +344,7 @@ public sealed class DecimalColumnsMigrationTests(SqliteFixture fixture)
 
     // The runner applies every migration after this one too; a column a later migration adds to the end of runs is not
     // this migration's doing.
-    private static readonly string[] AddedByLaterMigrations = ["cost_includes_other_models"];
+    private static readonly string[] AddedByLaterMigrations = ["cost_includes_other_models", "content_erased_at"];
 
     private static int MigrationId => MigrationDescriptor
         .Discover(typeof(MigrationRunner).Assembly, "Tracon.Sqlite.Migrations.")

@@ -132,7 +132,8 @@ public sealed class RetentionArchiveKeyTests(SqlServerSchemaFixture schema) : IC
     {
         var data = new TheoryData<string>();
 
-        foreach (var target in RetentionTargets.All)
+        // A target that deletes no row has no row to archive or count; its store refuses both (WorkflowSessionRetentionTests).
+        foreach (var target in RetentionTargets.All.Where(static target => !RetentionTargets.DeletesNoRows(target)))
         {
             if (!string.Equals(target, RetentionTargets.DocumentEmbeddings, StringComparison.Ordinal))
             {

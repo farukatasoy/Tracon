@@ -977,6 +977,7 @@ static Tracon.WebhookSigner.Verify(string! body, System.DateTimeOffset timestamp
 ~override Tracon.RunEventDraft.Equals(object obj) -> bool
 ~override Tracon.RunEventDraft.ToString() -> string
 Tracon.TraconRetentionOptions.WorkflowRequests.get -> Tracon.RetentionTargetOptions!
+Tracon.TraconRetentionOptions.WorkflowSessionContent.get -> Tracon.RetentionTargetOptions!
 Tracon.HostedToolPriceOverride
 Tracon.HostedToolPriceOverride.HostedToolPriceOverride() -> void
 Tracon.HostedToolPriceOverride.PerCall.get -> decimal?

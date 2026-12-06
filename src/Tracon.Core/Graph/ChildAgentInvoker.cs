@@ -661,8 +661,8 @@ public sealed class ChildAgentInvoker : AIAgent
             // retention policy would treat it as orphaned and delete it.
             SessionId = scope.SessionId,
 
-            // Inherited with the id: what names a session with no record below a workflow names one here too.
-            SessionHasNoRecord = scope.SessionHasNoRecord,
+            // Inherited with the id: the same anchor, so a step learns the moment the workflow's row is written.
+            WorkflowSession = scope.WorkflowSession,
 
             // The root's session: a file the sub-run writes belongs to it, and so does the record those files need.
             RecordSession = scope.RecordSession,

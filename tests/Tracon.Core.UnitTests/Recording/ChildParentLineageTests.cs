@@ -151,6 +151,7 @@ public sealed class ChildParentLineageTests
         await using var provider = world.Build();
         var parentId = Guid.CreateVersion7();
         var budget = new AgentRunBudget();
+        var workflowSession = new WorkflowSessionAnchor();
         const string culture = "tr-TR";
 
         using (Enter(new AgentRunScope
@@ -161,7 +162,7 @@ public sealed class ChildParentLineageTests
             AgentName = "flow",
             TenantId = "default",
             SessionId = "flow-session",
-            SessionHasNoRecord = true,
+            WorkflowSession = workflowSession,
             Budget = budget,
             Culture = culture,
         }))
@@ -176,13 +177,13 @@ public sealed class ChildParentLineageTests
         inherited.Depth.ShouldBe(1);
         inherited.Budget.ShouldBeSameAs(budget);
         inherited.SessionId.ShouldBe("flow-session");
-        inherited.SessionHasNoRecord.ShouldBeTrue("the parent's session has no record, and neither does the child's");
+        inherited.WorkflowSession.ShouldBeSameAs(workflowSession, "the child keeps under the workflow's session, so it learns of its anchor from the same instance");
         inherited.Culture.ShouldBe(culture);
 
         var own = world.WriterScopes[1];
 
         own.SessionId.ShouldBe("own-session");
-        own.SessionHasNoRecord.ShouldBeFalse("the parent's word is about the parent's session, not this one");
+        own.IsWorkflowSession.ShouldBeFalse("the parent's word is about the parent's session, not this one");
         budget.ConsumedTokens.ShouldBe(World.WriterTokens * 2, "both children spent against the parent's ceiling");
     }
 

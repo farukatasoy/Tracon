@@ -213,7 +213,9 @@ internal sealed class SessionWorkspaceFileStore : AgentFileStore
     {
         sessionId = string.Empty;
 
-        if (TraconRunContext.Current is not { SessionId: { Length: > 0 } id, SessionHasNoRecord: false } run)
+        // A workflow's session has a workspace once the root workflow run's row is in the store: session delete and
+        // retention find the files through that row.
+        if (TraconRunContext.Current is not { SessionId: { Length: > 0 } id, SessionCanKeepContent: true } run)
         {
             return false;
         }

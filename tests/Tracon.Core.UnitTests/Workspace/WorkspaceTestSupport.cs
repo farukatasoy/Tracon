@@ -12,7 +12,7 @@ namespace Tracon.Core.UnitTests.Workspace;
 internal static class WorkspaceTestSupport
 {
     /// <summary>The scope of a run in <paramref name="session"/> of <paramref name="agent"/>.</summary>
-    public static AgentRunScope Run(string tenant, string agent, string? session, bool sessionHasNoRecord = false)
+    public static AgentRunScope Run(string tenant, string agent, string? session, WorkflowSessionAnchor? workflowSession = null)
         => new()
         {
             RunId = Guid.NewGuid(),
@@ -21,7 +21,7 @@ internal static class WorkspaceTestSupport
             TenantId = tenant,
             UserId = "ada",
             SessionId = session,
-            SessionHasNoRecord = sessionHasNoRecord,
+            WorkflowSession = workflowSession,
         };
 
     /// <summary>Limits that a test can pass in a few bytes. The cost of a row is zero unless a test asks for it.</summary>

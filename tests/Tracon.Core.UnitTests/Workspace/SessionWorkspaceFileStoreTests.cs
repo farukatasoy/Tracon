@@ -121,13 +121,23 @@ public sealed class SessionWorkspaceFileStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_whose_session_has_no_record_has_no_workspace_because_nothing_could_delete_what_it_kept()
+    public async Task A_workflow_session_has_a_workspace_once_its_root_runs_row_is_written()
     {
+        // The workflow's session has no record; session delete and retention find its files through the root workflow
+        // run's row. Before that row is in the store there is no workspace; once it is, the step keeps files under the id.
         var store = WorkspaceTestSupport.Store(_raw);
-        TraconRunContext.SetCurrent(WorkspaceTestSupport.Run("acme", "drafter", "workflow-session", sessionHasNoRecord: true));
+        var anchor = new WorkflowSessionAnchor();
+        TraconRunContext.SetCurrent(WorkspaceTestSupport.Run("acme", "drafter", "workflow-session", anchor));
 
         store.HasWorkspace.ShouldBeFalse();
         await Should.ThrowAsync<TraconException>(async () => await store.WriteAsync("notes.md", "alpha"));
+
+        anchor.MarkWritten();
+
+        store.HasWorkspace.ShouldBeTrue();
+        await store.WriteAsync("notes.md", "alpha");
+        (await store.ReadAsync("notes.md")).ShouldBe("alpha");
+        (await _raw.ReadAsync(SessionWorkspacePaths.AgentRoot("acme", "workflow-session", "drafter") + "/notes.md")).ShouldBe("alpha");
     }
 
     [Fact]

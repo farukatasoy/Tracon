@@ -121,6 +121,13 @@ public sealed class TraconRetentionOptions
     /// </summary>
     public RetentionTargetOptions WorkflowRequests { get; } = new() { MaxAgeDays = 30 };
 
+    /// <summary>
+    /// Gets the default for <see cref="RetentionTargets.WorkflowSessionContent"/>. Its
+    /// <see cref="RetentionTargetOptions.MaxAgeDays"/> defaults to <see langword="null"/>: this is user data, supported but
+    /// disabled. The target deletes no row, so <see cref="RetentionTargetOptions.Archive"/> is refused at startup.
+    /// </summary>
+    public RetentionTargetOptions WorkflowSessionContent { get; } = new();
+
     /// <summary>Returns the option object that corresponds to a target name.</summary>
     /// <param name="target">See <see cref="RetentionTargets"/>.</param>
     /// <returns>The option object, or <see langword="null"/> for an unknown target.</returns>
@@ -144,6 +151,7 @@ public sealed class TraconRetentionOptions
             RetentionTargets.RunScores => RunScores,
             RetentionTargets.DocumentEmbeddings => DocumentEmbeddings,
             RetentionTargets.WorkflowRequests => WorkflowRequests,
+            RetentionTargets.WorkflowSessionContent => WorkflowSessionContent,
             _ => null,
         };
 }

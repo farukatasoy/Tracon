@@ -111,7 +111,9 @@ internal static class RetentionEndpoints
                 "queue, so preview first. A policy is saved paused unless the body says " +
                 "'enabled: true', because an enabled policy with a limit deletes rows for good. " +
                 "Every save is written to the audit trail with the previous and the new " +
-                "values. An unrecognized target returns 400.")
+                "values. An unrecognized target returns 400. The 'workflow_session_content' target " +
+                "erases what a workflow's steps kept under its session and deletes no row, so " +
+                "'archive: true' or a 'maxRows' for it returns 400.")
             .Accepts<RetentionPolicySaveRequest>("application/json");
 
         builder.MapDelete("/api/retention/{target}", DeleteAsync)
@@ -198,6 +200,14 @@ internal static class RetentionEndpoints
         if (request.MaxRows is < 1)
         {
             return Invalid("'maxRows' must be at least 1 if given.");
+        }
+
+        // A target that deletes no row has no row to archive and no row count to keep under a limit.
+        if (RetentionTargets.DeletesNoRows(target) && (request.Archive || request.MaxRows is not null))
+        {
+            return Invalid(
+                $"The '{target}' target erases copies kept outside the database and deletes no row: it supports " +
+                "neither 'archive' nor 'maxRows'. Set only 'maxAgeDays'.");
         }
 
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();

@@ -269,6 +269,8 @@ Tracon:Retention:WorkflowCheckpoints:Archive
 Tracon:Retention:WorkflowCheckpoints:MaxAgeDays
 Tracon:Retention:WorkflowRequests:Archive
 Tracon:Retention:WorkflowRequests:MaxAgeDays
+Tracon:Retention:WorkflowSessionContent:Archive
+Tracon:Retention:WorkflowSessionContent:MaxAgeDays
 Tracon:RunContinuation:Enabled
 Tracon:RunContinuation:MaxAttempts
 Tracon:RunReconciliation:Enabled

@@ -667,6 +667,7 @@
     "cache_write_long_price_per_mtok": null,
     "cancel_requested_at": null,
     "cost_includes_other_models": null,
+    "content_erased_at": "ts:2026-03-02T00:00:00.000000Z",
     "tenant_id": "default",
     "is_streaming": false,
     "depth": 0,

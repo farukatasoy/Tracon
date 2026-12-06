@@ -113,6 +113,25 @@ public static class RetentionTargets
     /// </remarks>
     public const string WorkflowRequests = "workflow_requests";
 
+    /// <summary>
+    /// What the agent steps of a workflow kept under the workflow's session: its conversation memory records and its
+    /// session workspace files. User data; OFF by default.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A workflow's session has no session record; the root workflow runs that carry its id anchor it. A session is due when
+    /// every one of those runs has ended before the cutoff (a run waiting for input or approval has not ended) and no session
+    /// record carries the id: the <see cref="Sessions"/> target governs an id that has one. Its copies are erased and the
+    /// runs are kept, so the count this target reports is a count of sessions, not of rows. A run started later under the same
+    /// id makes the session due again once it ends.
+    /// </para>
+    /// <para>
+    /// No row is deleted, so there is nothing to archive and no row count to keep: a policy with
+    /// <see cref="RetentionPolicy.Archive"/> or <see cref="RetentionPolicy.MaxRows"/> is refused.
+    /// </para>
+    /// </remarks>
+    public const string WorkflowSessionContent = "workflow_session_content";
+
     /// <summary>All recognized target names.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -133,6 +152,7 @@ public static class RetentionTargets
         RunInputs,
         DocumentEmbeddings,
         WorkflowRequests,
+        WorkflowSessionContent,
     ];
 
     /// <summary>The targets that carry user data and are OFF by default.</summary>
@@ -148,7 +168,16 @@ public static class RetentionTargets
     /// policy first and configuration only when there is none.
     /// </para>
     /// </remarks>
-    public static IReadOnlyList<string> UserDataTargets { get; } = [Sessions, Conversations];
+    public static IReadOnlyList<string> UserDataTargets { get; } = [Sessions, Conversations, WorkflowSessionContent];
+
+    /// <summary>
+    /// Reports whether a target deletes copies kept outside the database and no row, so it can neither archive nor count rows
+    /// against a limit.
+    /// </summary>
+    /// <param name="target">The target name.</param>
+    /// <returns><see langword="true"/> for <see cref="WorkflowSessionContent"/>.</returns>
+    internal static bool DeletesNoRows(string? target)
+        => string.Equals(target, WorkflowSessionContent, StringComparison.Ordinal);
 
     /// <summary>Reports whether a target name is recognized.</summary>
     /// <param name="target">The target name.</param>

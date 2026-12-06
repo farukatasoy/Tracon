@@ -141,6 +141,15 @@ internal sealed class RetentionExecutor(
         TraconRetentionOptions options,
         CancellationToken cancellationToken)
     {
+        // The policy endpoint and the options validator refuse these; a policy written to the store some other way is
+        // refused here, before anything runs, so it does not pass for a sweep that archived or kept a row count.
+        if (RetentionTargets.DeletesNoRows(policy.Target) && (policy.Archive || policy.MaxRows is not null))
+        {
+            throw new InvalidOperationException(
+                $"The retention policy of target '{policy.Target}' asks for archiving or a row limit. The target erases copies " +
+                "kept outside the database and deletes no row, so it supports neither; set only an age.");
+        }
+
         var now = _clock.GetUtcNow();
 
         var run = await policyStore.CreateRunAsync(

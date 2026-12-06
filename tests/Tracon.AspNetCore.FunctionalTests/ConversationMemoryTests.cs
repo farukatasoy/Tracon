@@ -287,58 +287,45 @@ public sealed class ConversationMemoryTests
     }
 
     [Fact]
-    public async Task A_workflow_agent_step_remembers_nothing_because_its_session_has_no_record_to_delete_it_with()
+    public async Task A_workflow_agent_step_recalls_what_its_user_said_in_an_agent_session()
     {
-        // Measured: the step runs under the workflow's own session id, and no sessions row
-        // carries it, so session delete, the sessions retention target and a session-keyed erasure could
-        // never reach what the step stored. The audit found the records written; they are not written now.
-        var provider = new FakeModelProvider(ProviderName).ForModel("memory-1", static cfg => cfg.EchoesUserMessage());
-        var store = new InMemoryVectorStore();
+        var (host, provider, store) = await StartWorkflowAsync();
 
-        await using var host = await StartHostAsync(
-            store,
-            builder =>
-            {
-                builder.AddModelProvider(provider);
-                builder.AddAgent(MemoryAgent("memory-agent", new MemorySettings { EnableConversationMemory = true }));
-                builder.UseWorkflows();
-                builder.AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>(
-                    "after",
-                    static _ => (messages, _, _) => new ValueTask<List<ChatMessage>>(messages));
-            });
-
-        using (var saved = await host.Client.PutAsJsonAsync(
-                   "/tracon/api/workflows/memory-flow",
-                   new WorkflowSaveRequest
-                   {
-                       Kind = WorkflowKind.Sequential,
-                       Nodes =
-                       [
-                           new WorkflowNodeReference { Name = "memory-agent", Kind = WorkflowNodeKind.Agent },
-                           new WorkflowNodeReference { Name = "after", Kind = WorkflowNodeKind.Function },
-                       ],
-                   }))
+        await using (host)
         {
-            saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+            await RunAsync(host, "ada", "ada-session", Colour);
+
+            await RunWorkflowAsync(host, "ada", "wf-1", ColourQuestion);
+
+            ModelSaw(provider).ShouldContain("teal", Case.Insensitive, "the step did not recall what its user said in an agent session");
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/tracon/api/workflows/memory-flow/run", UriKind.Relative))
+        store.Dispose();
+    }
+
+    [Fact]
+    public async Task A_workflow_agent_step_remembers_for_the_user_of_the_workflow()
+    {
+        // The step runs under the workflow's own session id. No session record carries it: the root workflow runs that do
+        // anchor it, so session delete and the workflow session retention target reach what the step keeps.
+        var (host, provider, store) = await StartWorkflowAsync();
+
+        await using (host)
         {
-            Content = JsonContent.Create(new WorkflowRunHttpRequest { Message = "My favourite colour is teal." }),
-        };
-        request.Headers.Add(UserHeader, "ada");
+            await RunWorkflowAsync(host, "ada", "wf-1", Colour);
 
-        using var response = await host.Client.SendAsync(request);
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        _ = await response.Content.ReadAsStringAsync();
+            provider.Requests.ShouldNotBeEmpty();
+            var records = store.Records(Collection);
+            records.ShouldNotBeEmpty("the workflow step remembered nothing");
+            records.Select(static record => (string?)record["UserId"]).Distinct(StringComparer.Ordinal).ShouldBe(["ada"]);
+            records.Select(static record => (string?)record["SessionId"]).Distinct(StringComparer.Ordinal).ShouldBe(["wf-1"]);
+            (await host.Services.GetRequiredService<ISessionStore>().GetAsync("wf-1"))
+                .ShouldBeNull("a workflow step never writes a session record");
 
-        // The step ran and the model saw the message; nothing was remembered.
-        provider.Requests.ShouldNotBeEmpty();
-        store.Records(Collection).ShouldBeEmpty();
-
-        // The same agent, run directly with a session of its own, still remembers: it is the workflow, not the agent.
-        await RunAsync(host, "ada", "direct-session", "My favourite colour is teal.");
-        store.Records(Collection).ShouldNotBeEmpty();
+            // Another user's agent session does not recall it.
+            await RunAsync(host, "grace", "grace-session", ColourQuestion);
+            ModelSaw(provider).ShouldNotContain("teal", Case.Insensitive);
+        }
 
         store.Dispose();
     }
@@ -1069,6 +1056,42 @@ public sealed class ConversationMemoryTests
             configureServices);
 
         return (host, provider, store);
+    }
+
+    private static async Task<(TraconTestHost Host, FakeModelProvider Provider, InMemoryVectorStore Store)> StartWorkflowAsync()
+    {
+        var provider = new FakeModelProvider(ProviderName).ForModel("memory-1", static cfg => cfg.EchoesUserMessage());
+        var store = new InMemoryVectorStore();
+
+        var host = await StartHostAsync(
+            store,
+            builder =>
+            {
+                builder.AddModelProvider(provider);
+                builder.AddAgent(MemoryAgent("memory-agent", new MemorySettings { EnableConversationMemory = true }));
+                builder.UseWorkflows();
+            });
+
+        using var saved = await host.Client.PutAsJsonAsync(
+            "/tracon/api/workflows/memory-flow",
+            new WorkflowSaveRequest { Kind = WorkflowKind.Sequential, AgentNames = ["memory-agent"] });
+
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+
+        return (host, provider, store);
+    }
+
+    private static async Task RunWorkflowAsync(TraconTestHost host, string user, string sessionId, string message)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/tracon/api/workflows/memory-flow/run", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new WorkflowRunHttpRequest { Message = message, SessionId = sessionId }),
+        };
+        request.Headers.Add(UserHeader, user);
+
+        using var response = await host.Client.SendAsync(request);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _ = await response.Content.ReadAsStringAsync();
     }
 
     private static Task<TraconTestHost> StartHostAsync(
