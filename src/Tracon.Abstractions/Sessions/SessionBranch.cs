@@ -2,7 +2,14 @@ using System.ComponentModel;
 
 namespace Tracon;
 
-[Description("A request to branch a conversation from a specific point.")]
+/// <summary>
+/// A request to branch a conversation. Only the conversation is copied: the new session's
+/// workspace starts empty, and a copied message refers to the attachment of the source session.
+/// </summary>
+[Description(
+    "A request to branch a conversation from a specific point. Only the conversation is copied: the\n" +
+    "new session starts with an empty workspace, and a copied message refers to the attachment of\n" +
+    "the source session, which goes when the source session is deleted.")]
 internal sealed record SessionBranchRequest
 {
     /// <remarks>

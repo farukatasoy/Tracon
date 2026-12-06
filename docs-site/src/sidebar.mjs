@@ -40,6 +40,7 @@ export const sidebar = [
     label: 'Build agents',
     items: [
       { label: 'Agents and definitions', slug: 'concepts/agents' },
+      { label: 'Run until the work is done', slug: 'concepts/agent-loops' },
       { label: 'Model providers', slug: 'guides/model-providers' },
       { label: 'Image generation providers', slug: 'guides/image-providers' },
       { label: 'Google settings', slug: 'guides/google-settings' },

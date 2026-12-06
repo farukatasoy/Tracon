@@ -155,7 +155,11 @@ internal static partial class SessionEndpoints
                 "IRunAuthorizationHandler denies the caller, the response is 404, identical to a " +
                 "session that does not exist; with session ownership turned on, another user's " +
                 "session answers that same 404. The new session inherits the SOURCE session's " +
-                "owner, not the caller's — a branch is a copy, not a handover.")
+                "owner, not the caller's — a branch is a copy, not a handover. Only the conversation is " +
+                "copied. The new session starts with an empty workspace, and the source keeps its files. " +
+                "Attachments are not copied either: a copied message refers to the attachment of the " +
+                "source session, so deleting the source deletes the attachment and the branch can no " +
+                "longer download it.")
             .Produces<SessionBranchResult>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)

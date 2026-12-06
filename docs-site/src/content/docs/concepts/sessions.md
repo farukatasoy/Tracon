@@ -224,6 +224,13 @@ same conversation with a different agent from turn five" looks like.
 Branching needs a SQL provider. On in-memory storage there are no addressable items to
 copy, and the endpoint answers `501` rather than pretending.
 
+Only the conversation is copied. The new session starts with an empty
+[workspace](/guides/context-and-memory/#give-an-agent-files-in-each-session), and the
+source keeps its files: the files have no history, so a copy would hold today's files, not
+the files at the branch point. [Attachments](#attachments) are not copied either. A copied
+message refers to the attachment of the source session, so deleting the source deletes the
+attachment, and the branch keeps a reference that no longer downloads (`404`).
+
 :::note[Only the session screen can branch mid-conversation]
 The playground folds its transcript from a live event stream, and those events carry
 no sequence numbers. Branching from the playground therefore copies the **whole**

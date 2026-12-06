@@ -80,6 +80,37 @@ public sealed class SessionWorkspaceTests
     }
 
     [Fact]
+    public async Task An_agent_deleted_and_created_again_under_the_same_name_sees_the_files_of_its_session()
+    {
+        // A name is the agent's identity: deleting a stored agent deletes the definition and leaves the session, its
+        // record and its workspace in place. An agent created again under the name continues that session and finds the
+        // files, because the workspace key holds the session and the name, and nothing else.
+        var provider = Script(
+            Call("file_access_ls", new { }), "done-1",
+            Call("file_access_ls", new { }), "done-2");
+
+        await using var host = await StartAsync(provider);
+        await SeedAsync(host, "default", "session-1", "stored-drafter", "notes.md", "alpha");
+
+        await CreateStoredDrafterAsync(host);
+        await RunAsync(host, "session-1", agent: "stored-drafter");
+
+        using (var deleted = await host.Client.DeleteAsync(new Uri("/tracon/api/agents/stored-drafter", UriKind.Relative)))
+        {
+            deleted.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
+
+        (await host.Services.GetRequiredService<ISessionStore>().GetAsync("session-1"))
+            .ShouldNotBeNull("deleting the agent leaves its session");
+
+        await CreateStoredDrafterAsync(host);
+        await RunAsync(host, "session-1", agent: "stored-drafter");
+
+        ToolResult(provider, 1).ShouldContain("notes.md");
+        ToolResult(provider, 3).ShouldContain("notes.md", customMessage: "the agent created again continues the session and sees its files");
+    }
+
+    [Fact]
     public async Task The_workspace_is_not_the_file_memory_of_the_agent_and_the_file_memory_is_not_the_workspace()
     {
         var provider = Script(
@@ -294,6 +325,21 @@ public sealed class SessionWorkspaceTests
         };
 
     private static ToolCall Call(string tool, object arguments) => new(tool, arguments);
+
+    private static async Task CreateStoredDrafterAsync(TraconTestHost host)
+    {
+        using var created = await host.Client.PostAsJsonAsync(
+            new Uri("/tracon/api/agents", UriKind.Relative),
+            new AgentDefinitionRequest
+            {
+                Name = "stored-drafter",
+                Instructions = "Work with files.",
+                Model = new ModelBinding { Provider = ProviderName, Model = "files-1" },
+                Workspace = new WorkspaceSettings { Enabled = true, DisableReadApproval = true },
+            });
+
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+    }
 
     /// <summary>
     /// A model that makes each tool call in turn and answers with the text that follows it; a call with no

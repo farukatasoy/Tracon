@@ -68,7 +68,7 @@ export interface paths {
         post?: never;
         /**
          * Deletes an agent definition and its version history.
-         * @description The delete removes the current definition together with every stored version; it is not a soft delete and there is no rollback afterwards. A code-defined name returns 409. A name with no stored definition returns 404, so the call is not idempotent across repeats. Runs already recorded for the agent are kept — the run history does not depend on the definition still existing. The version numbering is kept too: an agent created again under the name starts one above the highest version the name ever had, so a pin to a deleted version finds no version.
+         * @description The delete removes the current definition together with every stored version; it is not a soft delete and there is no rollback afterwards. A code-defined name returns 409. A name with no stored definition returns 404, so the call is not idempotent across repeats. Runs already recorded for the agent are kept — the run history does not depend on the definition still existing. The version numbering is kept too: an agent created again under the name starts one above the highest version the name ever had, so a pin to a deleted version finds no version. The name is the agent's identity, and the delete removes nothing kept under it: conversation memory, session workspace files, file memory and sessions stay, and an agent created again under the name reads them, in the same tenant only. Conversation memory stays with the user who said it; file memory is shared by every user of the name, and the files of a session are seen by whoever may continue that session. Conversation memory and workspace files go with their session (DELETE /api/sessions/{id}, DELETE /api/data-subjects/{id}, or the retention of sessions). No Tracon path deletes file memory: use another name, or delete the {tenant}/{agent}/ prefix in the file store.
          */
         delete: operations["TraconDeleteAgent"];
         options?: never;
@@ -391,7 +391,7 @@ export interface paths {
         put?: never;
         /**
          * Branches a conversation from a specific point and opens a new session.
-         * @description Items up to and including 'upToSequence' are COPIED into a NEW conversation; the pointer is only provenance information. Writing to the branch does not change the parent conversation. Branching only works while a persistent SQL provider is enabled; in an in-memory setup, chat history lives in an opaque blob of session state and this returns 501. If a registered IRunAuthorizationHandler denies the caller, the response is 404, identical to a session that does not exist; with session ownership turned on, another user's session answers that same 404. The new session inherits the SOURCE session's owner, not the caller's — a branch is a copy, not a handover.
+         * @description Items up to and including 'upToSequence' are COPIED into a NEW conversation; the pointer is only provenance information. Writing to the branch does not change the parent conversation. Branching only works while a persistent SQL provider is enabled; in an in-memory setup, chat history lives in an opaque blob of session state and this returns 501. If a registered IRunAuthorizationHandler denies the caller, the response is 404, identical to a session that does not exist; with session ownership turned on, another user's session answers that same 404. The new session inherits the SOURCE session's owner, not the caller's — a branch is a copy, not a handover. Only the conversation is copied. The new session starts with an empty workspace, and the source keeps its files. Attachments are not copied either: a copied message refers to the attachment of the source session, so deleting the source deletes the attachment and the branch can no longer download it.
          */
         post: operations["TraconBranchSession"];
         delete?: never;
@@ -7712,7 +7712,11 @@ export interface components {
              */
             top?: null | number | string;
         };
-        /** @description A request to branch a conversation from a specific point. */
+        /**
+         * @description A request to branch a conversation from a specific point. Only the conversation is copied: the
+         *     new session starts with an empty workspace, and a copied message refers to the attachment of
+         *     the source session, which goes when the source session is deleted.
+         */
         SessionBranchRequest: {
             /**
              * Format: int64

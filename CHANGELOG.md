@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Deleting an agent and branching a session now say what they leave behind.** No behavior changed; the contract is written down and locked by tests. An agent's name is its identity: `DELETE /api/agents/{name}` deletes the definition and leaves the conversation memory, the session workspace files, the file memory and the sessions kept under the name, and an agent created again under that name reads them, in the same tenant only. Conversation memory stays with the user who said it; file memory is shared by every user of the name. `POST /api/sessions/{sessionId}/branch` copies the conversation only: the new session starts with an empty workspace, and a copied message refers to the source session's attachment, which goes when the source session is deleted. The `IAgentDefinitionStore.DeleteAsync` remarks, the two endpoint descriptions and the generated clients say the same.
+  What to do:
+  - **Before you reuse an agent name for another purpose, remove what the old agent kept.** Conversation memory and workspace files go with their session (`DELETE /api/sessions/{id}`, `DELETE /api/data-subjects/{id}`, or the `sessions` retention target). No Tracon path deletes file memory: use another name, or delete the `{tenant}/{agent}/` prefix in your file store.
+  - **Keep the source session while a branch still needs its attachments.**
+
 - **A session's workspace files can be read over HTTP and in the console.** `GET /api/sessions/{sessionId}/workspace` lists the files the agents of a session wrote (`agent`, `path`, `bytes`, `updatedAt`), ordered by agent and then by path, with `skip`/`take` paging (`take` 100 by default, cut to 500), `totalFiles`, and `usage`: the session's and the tenant's use against `MaxSessionBytes` and `MaxTenantBytes`, counted the way a write is checked (the UTF-8 bytes of each file and 1 KiB for each), and `maxFileBytes`. `usage.tenantBytes` is `null` when session ownership is on and the caller does not satisfy its `ManagementPolicy`. `GET /api/sessions/{sessionId}/workspace/file?agent=&path=` returns one file as `text/plain; charset=utf-8`, as an attachment, with `X-Content-Type-Options: nosniff`; a bad `agent` or `path` answers `400` before the session is looked up, and a file that is not there answers `404`. Both take the Reader role and the `runs:read` scope, follow session ownership like `GET /api/sessions/{id}`, and list a workflow's session too. The console's session page has a Workspace tab with the quota, the files by agent, a text view and a download. Neither endpoint writes or deletes a file. The generated .NET and TypeScript clients have the two operations. No migration is needed.
   What to do:
   - **Encode `agent` and `path` in the query string.** A `+` that is not sent as `%2B` reads as a space.
@@ -3055,7 +3060,7 @@ source in several places: read Upgrading from 1.0.0-preview.5 first.
   Validation reports `loop_reviewer_missing`, `loop_reviewer_self`, `loop_reviewer_version_invalid` and
   `loop_reviewer_not_found`, and warns with `loop_reviewer_verdict_unknown` when the reviewer has no JSON schema with a
   boolean `approved` and a string `feedback`. The console's Loop panel lists the agents and takes the version.
-  `GET /api/loop-criteria` lists the kind. See [Another agent as the reviewer](https://tracon.dev/concepts/agents/#another-agent-as-the-reviewer).
+  `GET /api/loop-criteria` lists the kind. See [Another agent as the reviewer](https://tracon.dev/concepts/agent-loops/#another-agent-as-the-reviewer).
 
 - **The `LoopIterationCompleted` event says who decided.** Its payload has a new `criteria` list: every criterion
   evaluated in that iteration, in order, with its `kind` and `decision` (`stop`, `continue` or `failed`). An `aiJudge`

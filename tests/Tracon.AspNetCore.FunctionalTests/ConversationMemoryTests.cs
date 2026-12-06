@@ -156,6 +156,71 @@ public sealed class ConversationMemoryTests
         }
     }
 
+    // ---- A name is the agent's identity ----------------------------------------------------------------------------
+    // Deleting a stored agent deletes its definition and nothing derived from it: the memory records carry the name, and
+    // an agent created again under that name is the same agent to them. The records still go with their session, never
+    // across a user or a tenant.
+
+    [Fact]
+    public async Task An_agent_deleted_and_created_again_under_the_same_name_reads_what_its_user_said_before()
+    {
+        var (host, provider, _) = await StartStoredAsync();
+
+        await using (host)
+        {
+            await CreateStoredAgentAsync(host);
+            await RunAsync(host, "ada", "session-1", Colour, agent: StoredAgent);
+
+            await DeleteStoredAgentAsync(host);
+            await CreateStoredAgentAsync(host);
+            await RunAsync(host, "ada", "session-2", ColourQuestion, agent: StoredAgent);
+
+            ModelSaw(provider).ShouldContain("teal", Case.Sensitive, "the records carry the name, and the delete left them in place");
+        }
+    }
+
+    [Fact]
+    public async Task An_agent_deleted_and_created_again_under_the_same_name_another_user_does_not_get_it()
+    {
+        var (host, provider, _) = await StartStoredAsync();
+
+        await using (host)
+        {
+            await CreateStoredAgentAsync(host);
+            await RunAsync(host, "ada", "session-1", Colour, agent: StoredAgent);
+
+            await DeleteStoredAgentAsync(host);
+            await CreateStoredAgentAsync(host);
+            await RunAsync(host, "grace", "session-2", ColourQuestion, agent: StoredAgent);
+
+            ModelSaw(provider).ShouldNotContain("teal");
+        }
+    }
+
+    [Fact]
+    public async Task An_agent_deleted_and_created_again_under_the_same_name_another_tenant_does_not_get_it()
+    {
+        var (host, provider, _) = await StartStoredAsync();
+
+        await using (host)
+        {
+            await CreateStoredAgentAsync(host, "tenant-a");
+            await RunAsync(host, "ada", "session-1", Colour, agent: StoredAgent, tenant: "tenant-a");
+
+            await DeleteStoredAgentAsync(host, "tenant-a");
+            await CreateStoredAgentAsync(host, "tenant-b");
+            await RunAsync(host, "ada", "session-2", ColourQuestion, agent: StoredAgent, tenant: "tenant-b");
+
+            ModelSaw(provider).ShouldNotContain("teal");
+
+            // The control: the tenant that kept the records still reads them under the name.
+            await CreateStoredAgentAsync(host, "tenant-a");
+            await RunAsync(host, "ada", "session-3", ColourQuestion, agent: StoredAgent, tenant: "tenant-a");
+
+            ModelSaw(provider).ShouldContain("teal");
+        }
+    }
+
     [Fact]
     public async Task A_run_with_no_user_reads_and_writes_nothing()
     {
@@ -1056,6 +1121,53 @@ public sealed class ConversationMemoryTests
             configureServices);
 
         return (host, provider, store);
+    }
+
+    private const string StoredAgent = "stored-memory-agent";
+
+    /// <summary>A host with the memory model and no agent: the agent is created over the management API.</summary>
+    private static async Task<(TraconTestHost Host, FakeModelProvider Provider, InMemoryVectorStore Store)> StartStoredAsync()
+    {
+        var provider = new FakeModelProvider(ProviderName).ForModel("memory-1", static cfg => cfg.EchoesUserMessage());
+        var store = new InMemoryVectorStore();
+        var host = await StartHostAsync(store, builder => builder.AddModelProvider(provider));
+
+        return (host, provider, store);
+    }
+
+    private static async Task CreateStoredAgentAsync(TraconTestHost host, string? tenant = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/tracon/api/agents", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new AgentDefinitionRequest
+            {
+                Name = StoredAgent,
+                Instructions = "Reply briefly.",
+                Model = new ModelBinding { Provider = ProviderName, Model = "memory-1" },
+                Memory = new MemorySettings { EnableConversationMemory = true },
+            }),
+        };
+
+        if (tenant is not null)
+        {
+            request.Headers.Add(TenantHeader, tenant);
+        }
+
+        using var response = await host.Client.SendAsync(request);
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+    }
+
+    private static async Task DeleteStoredAgentAsync(TraconTestHost host, string? tenant = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri($"/tracon/api/agents/{StoredAgent}", UriKind.Relative));
+
+        if (tenant is not null)
+        {
+            request.Headers.Add(TenantHeader, tenant);
+        }
+
+        using var response = await host.Client.SendAsync(request);
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
     }
 
     private static async Task<(TraconTestHost Host, FakeModelProvider Provider, InMemoryVectorStore Store)> StartWorkflowAsync()

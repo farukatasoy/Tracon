@@ -63,6 +63,23 @@ public interface IAgentDefinitionStore
     /// next save under this name continues it, so a version number a run, a workflow
     /// node or an approval recorded before the delete never names another content.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The name is the agent's identity. The delete removes the definition and nothing that
+    /// was kept under the name: the conversation memory records, the session workspace files,
+    /// the file memory and the session records all stay. An agent created again under the
+    /// same name reads them as its own, in the same tenant only. Conversation memory stays
+    /// with the user who said it. File memory is shared by every user of the name, and the
+    /// files of a session are seen by whoever may continue that session.
+    /// </para>
+    /// <para>
+    /// To start clean, remove each one on its own path. Conversation memory and session
+    /// workspace files go with their session: delete the session, erase the data subject,
+    /// or let the retention of sessions expire it. File memory belongs to the name, and no
+    /// Tracon path deletes it, not even a data subject erasure or retention: use another
+    /// name, or delete the <c>{tenant}/{agent}/</c> prefix in the file store.
+    /// </para>
+    /// </remarks>
     /// <param name="name">The agent name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns><see langword="true"/> when the delete happened.</returns>

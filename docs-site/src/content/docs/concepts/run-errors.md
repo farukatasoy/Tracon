@@ -28,7 +28,7 @@ filter, a blocked guard decision, a quota, a timeout, a rejected structured resp
 structured response cut off at the output limit (`OutputTruncated`, see
 [Truncated output](#truncated-output)), a
 harness loop that ran out of iterations unsatisfied (`LoopUnsatisfied`, see
-[failing the run](/concepts/agents/#fail-the-run-when-the-loop-is-not-satisfied)), a
+[failing the run](/concepts/agent-loops/#fail-the-run-when-the-loop-is-not-satisfied)), a
 provider the tenant's rules refused before any call (`TenantProviderRefused`, error type
 `tenant_provider_refused`: its egress policy does not allow the provider, or it has its
 own credential for a provider that cannot use one). A provider that answered `429` is

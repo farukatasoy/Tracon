@@ -266,6 +266,10 @@ A user with the same `sessionId` as another user keeps a separate memory. Tracon
 reads the scope from the run on every call, not from the session, so the first user
 to name a session does not decide the scope for the next one.
 
+The agent in the scope is the agent's name. Delete a stored agent and create it again under
+the same name, and it reads what its users said to the old one; another user or another tenant
+still reads nothing. See [a name is the agent's identity](/concepts/agents/#versions).
+
 ### What is stored, and when it is searched
 
 Tracon stores the text of the user's messages and of the agent's answers. It does not
@@ -313,6 +317,16 @@ workflow's runs take its place. See
 ownership is on and no user can own the new session, the run keeps its answer and does not
 remember that turn. A record that is never written would leave records that none of these
 can find.
+
+Two things do not delete the records:
+
+- **Deleting the agent deletes nothing.** `DELETE /api/agents/{name}` removes the definition
+  and leaves the records, and an agent created again under the same name reads them. Delete
+  the sessions or erase the data subject first if the new agent must start clean.
+- **A data subject erasure and retention do not reach the file memory.** They delete the
+  conversation memory and the workspace files of sessions. The agent's file memory belongs to
+  its name, not to a session, and no Tracon path deletes it. See
+  [Whose files they are](#whose-files-they-are).
 
 The store can keep data for its own reasons, such as backups. Tracon cannot delete
 that.
@@ -398,6 +412,17 @@ approval like any other write: the workflow waits for input, and the
 [answer](/concepts/workflow-answers/#a-tool-that-asks-for-approval) continues the work in a
 new run. The run that asked stays `AwaitingInput`, because it can be answered again; this
 matters when you [delete the session](/concepts/sessions/#delete-what-a-workflow-kept).
+
+The agent in the key is the agent's name. Delete a stored agent and create it again under the
+same name, and it continues its sessions and sees their files.
+
+The file memory belongs to the agent name, and Tracon does not delete it. It sits under
+`{tenant}/{agent}/` in the file store, shared by every session and every user of the agent.
+Deleting a session, a [data subject erasure](/concepts/governance/#data-subject-rights) and the
+[retention](/concepts/governance/#retention) of sessions delete workspace files, not file
+memory. Deleting the agent deletes neither. An agent created again under the same name reads
+the file memory of the old one. To start clean, use another name, or delete the
+`{tenant}/{agent}/` prefix in your file store.
 
 A path leaves the workspace through nothing: a path with `..`, a rooted path, or a path
 over 400 characters is refused, and the model reads the reason as the result of the
@@ -555,6 +580,8 @@ not read the store again.
   memory, because its memory would be every workspace of the tenant. The second cannot
   have a workspace.
 - **A replay with its recorded tools.** A replay has no session, so the agent has no workspace in it.
+- **Files in a branch.** [Branching](/concepts/sessions/#branching) copies the conversation, not
+  the files: a branch starts with an empty workspace, and the source session keeps its files.
 - **A call to the Responses endpoint that chains with `previous_response_id`.** Every response saves a
   session of its own, and the files of a workspace sit under the session's identifier, so the second turn
   would see the first turn's files and every later turn would start with none. The endpoint answers `400`

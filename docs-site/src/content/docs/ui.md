@@ -120,7 +120,7 @@ default is its current version. The version compare shows a change of mode and a
 <a class="ui-shot" href="/screenshots/agent-editor-loop.png"><img src="/screenshots/agent-editor-loop.png" alt="The agent editor's Loop panel with a marker criterion, a criterion registered in code, the iteration ceiling and the outcome selectors" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
 With harness features on, the editor shows a **Loop** panel for the agent's
-[run-until-done loop](/concepts/agents/#run-until-the-work-is-done). It adds,
+[run-until-done loop](/concepts/agent-loops/). It adds,
 removes and reorders criteria, and sets the iteration ceiling, the fresh context
 switch and the two outcomes. The kind list comes from the host: the five
 built-in kinds and every kind registered in code, with its description. An
@@ -165,7 +165,7 @@ with a missing required value is caught before the round trip. The console is st
 the server accepts an empty string as a value, so a required parameter given `""` over HTTP or
 from code starts the run.
 
-When the agent runs a [loop](/concepts/agents/#run-until-the-work-is-done), the reply
+When the agent runs a [loop](/concepts/agent-loops/), the reply
 holds every iteration. The playground draws a divider after each iteration the loop
 evaluated. The divider names the iteration and what the loop decided: another iteration
 and the criterion that asked for it, the iteration ceiling, a criterion that failed to

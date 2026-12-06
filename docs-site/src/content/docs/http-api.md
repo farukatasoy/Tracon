@@ -90,7 +90,7 @@ needs no change. If the run store cannot be read at that point, the stream still
 ends with `done`, without the notices, and the server logs a warning; the run's
 events keep them.
 
-An agent with a [loop](/concepts/agents/#run-until-the-work-is-done) streams every
+An agent with a [loop](/concepts/agent-loops/) streams every
 iteration, so the `update` frames carry the drafts and the feedback as well as the
 answer; the feedback is the `update` whose `role` is `user`. After each iteration the
 loop evaluated, the stream sends a

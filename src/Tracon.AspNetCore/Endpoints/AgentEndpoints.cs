@@ -147,7 +147,15 @@ internal static partial class AgentEndpoints
                 "idempotent across repeats. Runs already recorded for the agent are kept — the " +
                 "run history does not depend on the definition still existing. The version numbering " +
                 "is kept too: an agent created again under the name starts one above the highest " +
-                "version the name ever had, so a pin to a deleted version finds no version.");
+                "version the name ever had, so a pin to a deleted version finds no version. The name " +
+                "is the agent's identity, and the delete removes nothing kept under it: conversation " +
+                "memory, session workspace files, file memory and sessions stay, and an agent created " +
+                "again under the name reads them, in the same tenant only. Conversation memory stays with " +
+                "the user who said it; file memory is shared by every user of the name, and the files of a " +
+                "session are seen by whoever may continue that session. Conversation memory " +
+                "and workspace files go with their session (DELETE /api/sessions/{id}, DELETE " +
+                "/api/data-subjects/{id}, or the retention of sessions). No Tracon path deletes file " +
+                "memory: use another name, or delete the {tenant}/{agent}/ prefix in the file store.");
 
         builder.MapGet("/api/agents/{name}/versions", ListVersionsAsync)
             .RequireRole(roles.Reader)
