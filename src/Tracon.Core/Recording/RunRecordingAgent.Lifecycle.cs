@@ -136,8 +136,10 @@ public sealed partial class RunRecordingAgent
     /// span is opened here but is not held in the body of the calling method, the spans of
     /// the inner wrappers and of the model calls become <em>siblings</em> of the root span
     /// instead of <em>children</em>, and the waterfall view draws a wrong hierarchy.
+    /// The parent and the root come from <paramref name="lineage"/>, which
+    /// <see cref="VerifyNamedLineageAsync"/> checked before: this body reads no store.
     /// </remarks>
-    private RunStart PrepareRun(AgentSession? session, AgentRunOptions? options, bool isStreaming)
+    private RunStart PrepareRun(AgentSession? session, AgentRunOptions? options, NamedLineage lineage, bool isStreaming)
     {
         // When the caller supplies the identifier, that one is used. A streaming endpoint
         // must know the identifier before it writes the first frame; by passing the
@@ -158,22 +160,22 @@ public sealed partial class RunRecordingAgent
         // (a workflow, a step, an agent): the root, the depth, the budget, the session and the culture come from the parent's
         // scope when the caller set none. Without them a child opened a second root: it counted a second run on the quota
         // counter, its tokens were missing from the parent's tree totals and cancelling the root did not reach it. A parent
-        // of another tenant is never joined: nothing of its scope is read, and the run starts a tree of its own.
+        // of another tenant is never joined: the lineage check dropped it, nothing of its scope is read, and the run starts
+        // a tree of its own.
         var enclosing = TraconRunContext.Current;
-        var namesEnclosing = enclosing is not null && runOptions?.ParentRunId is { } named && named == enclosing.RunId;
-        var parentScope = namesEnclosing && string.Equals(enclosing!.TenantId, tenantId, StringComparison.Ordinal)
-            ? enclosing
-            : null;
+        var parentScope = lineage.ParentScope;
 
-        // A parent or a root named outside the parent's scope (another task, a background job) still places the run
-        // below it. This body is synchronous and reads no store, so such a run is one level down unless the caller says
-        // how deep it is.
-        var placedOutsideItsParent = !namesEnclosing && (runOptions?.ParentRunId is not null || runOptions?.RootRunId is not null);
-        var depth = runOptions?.Depth is > 0
-            ? runOptions.Depth
-            : parentScope is not null
-                ? parentScope.Depth + 1
-                : placedOutsideItsParent ? 1 : 0;
+        // A parent or a root of this tenant named outside the parent's scope (another task, a background job) still places
+        // the run below it, one level down unless the caller says how deep it is. Its row was read, its depth was not. With
+        // no parent and no root left, the run is a root whatever depth the caller gave: a depth below nothing means nothing.
+        var placedOutsideItsParent = parentScope is null && (lineage.ParentRunId is not null || lineage.RootRunId is not null);
+        var depth = parentScope is null && !placedOutsideItsParent
+            ? 0
+            : runOptions?.Depth is > 0
+                ? runOptions.Depth
+                : parentScope is not null
+                    ? parentScope.Depth + 1
+                    : 1;
 
         // The run that opened the trace buffer the spans of this run land in closes it. A run below another run in the same
         // execution context must not, or the spans of the whole tree would attach to the child that finishes first.
@@ -204,7 +206,7 @@ public sealed partial class RunRecordingAgent
                 activity.SetTag(TraconDiagnostics.Tags.AgentVersion, version);
             }
 
-            if (runOptions?.ParentRunId is { } parent)
+            if (lineage.ParentRunId is { } parent)
             {
                 activity.SetTag(TraconDiagnostics.Tags.ParentRunId, parent);
                 activity.SetTag(TraconDiagnostics.Tags.Depth, depth);
@@ -229,7 +231,19 @@ public sealed partial class RunRecordingAgent
         // A run below a parent of this execution context shares the parent's budget. A run placed outside its parent's scope
         // cannot reach that budget, so it opens one of its own: its ceiling still holds, and what it spends still reaches the
         // quota counter (as a child: its tokens and cost, never a second run).
-        var budget = runOptions?.Budget ?? parentScope?.Budget;
+        //
+        // A budget the caller passes belongs to the tree the caller meant the run to join. When the lineage check dropped
+        // a parent or a root the run named, the run is not in that tree, so it does not take that tree's budget: it would
+        // spend against the other tree's ceiling and, as a root, rename the other tree's counter after itself. A root never
+        // takes a budget whose counter names another tenant either, whatever it named: a root names the counter of the
+        // budget it holds, and one tenant's run never re-owns another tenant's counter. Both open a budget of their own
+        // below. A child whose parent was kept writes to its root's counter, as every child does, and keeps the budget.
+        var givenBudget = runOptions?.Budget is { } given
+            && !lineage.Dropped
+            && (depth > 0 || given.Account is null || string.Equals(given.Account.TenantId, tenantId, StringComparison.Ordinal))
+                ? given
+                : null;
+        var budget = givenBudget ?? parentScope?.Budget;
         var opensBudget = budget is null && (depth == 0 || parentScope is null);
 
         if (opensBudget)
@@ -260,9 +274,9 @@ public sealed partial class RunRecordingAgent
         var scope = new AgentRunScope
         {
             RunId = runId,
-            RootRunId = runOptions?.RootRunId
+            RootRunId = lineage.RootRunId
                 ?? parentScope?.RootRunId
-                ?? (depth > 0 ? runOptions?.ParentRunId : null)
+                ?? (depth > 0 ? lineage.ParentRunId : null)
                 ?? runId,
 
             // A sub-agent receives no values (the same rule as a call from a direct run), so only a root has them. Who
@@ -340,7 +354,7 @@ public sealed partial class RunRecordingAgent
             sessionId,
             isStreaming,
             activity,
-            runOptions?.ParentRunId,
+            lineage.ParentRunId,
             runOptions?.Kind ?? RunKind.Agent,
             agentVersion,
             runOptions?.ExperimentId,

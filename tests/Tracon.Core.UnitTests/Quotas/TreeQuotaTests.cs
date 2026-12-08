@@ -61,7 +61,7 @@ public sealed class TreeQuotaTests
         using var harness = new Harness();
         var budget = ChildBudget(harness);
 
-        await harness.Agent("helper", Usage(4, 6)).RunAsync(Message(), session: null, ChildOptions(budget));
+        await harness.Agent("helper", Usage(4, 6)).RunAsync(Message(), session: null, await harness.ChildOptionsAsync(budget));
 
         // The root's tenant and name, not the child's own (tenant "test", name "helper").
         var counter = (await harness.CountersAsync(RootTenant, RootName)).Single(static record => record.Period == QuotaPeriod.Daily);
@@ -85,14 +85,7 @@ public sealed class TreeQuotaTests
         await harness.Agent("helper", Usage(4, 6)).RunAsync(
             Message(),
             session: null,
-            new TraconRunOptions
-            {
-                RunId = TraconId.NewId(),
-                Depth = 1,
-                ParentRunId = TraconId.NewId(),
-                RootRunId = TraconId.NewId(),
-                Budget = new AgentRunBudget(),
-            });
+            await harness.ChildOptionsAsync(new AgentRunBudget()));
 
         (await harness.QuotaStore.GetUsageAsync(new QuotaUsageQuery { TenantId = Tenant })).ShouldBeEmpty();
         (await harness.QuotaStore.GetUsageAsync(new QuotaUsageQuery { TenantId = RootTenant })).ShouldBeEmpty();
@@ -106,7 +99,7 @@ public sealed class TreeQuotaTests
         using var harness = new Harness();
         var budget = ChildBudget(harness);
 
-        await harness.Agent("helper").RunAsync(Message(), session: null, ChildOptions(budget));
+        await harness.Agent("helper").RunAsync(Message(), session: null, await harness.ChildOptionsAsync(budget));
 
         (await harness.CountersAsync(RootTenant, RootName)).ShouldBeEmpty();
     }
@@ -125,7 +118,7 @@ public sealed class TreeQuotaTests
         using var harness = new Harness(pricingCurrency, priceCurrency: childCurrency);
         var budget = ChildBudget(harness);
 
-        await harness.Agent("helper", Usage(4, 6)).RunAsync(Message(), session: null, ChildOptions(budget));
+        await harness.Agent("helper", Usage(4, 6)).RunAsync(Message(), session: null, await harness.ChildOptionsAsync(budget));
 
         var counter = (await harness.CountersAsync(RootTenant, RootName)).Single(static record => record.Period == QuotaPeriod.Daily);
 
@@ -198,16 +191,6 @@ public sealed class TreeQuotaTests
     private static AgentRunBudget ChildBudget(Harness harness)
         => new() { Account = new TreeAccount(RootTenant, RootName, "user-1", harness.Enforcer) };
 
-    private static TraconRunOptions ChildOptions(AgentRunBudget budget)
-        => new()
-        {
-            RunId = TraconId.NewId(),
-            Depth = 1,
-            ParentRunId = TraconId.NewId(),
-            RootRunId = TraconId.NewId(),
-            Budget = budget,
-        };
-
     private static ChatMessage[] Message() => [new ChatMessage(ChatRole.User, "hello")];
 
     private static UsageDetails Usage(int input, int output)
@@ -257,6 +240,26 @@ public sealed class TreeQuotaTests
                     }),
                 quotaEnforcer: Enforcer,
                 pricingCurrency: _pricingCurrency);
+        }
+
+        /// <summary>
+        /// Opens a parent row of the harness's tenant and returns the options of a child one level below it. A parent the
+        /// tenant has no row for is dropped and the run would be a root of its own.
+        /// </summary>
+        public async Task<TraconRunOptions> ChildOptionsAsync(AgentRunBudget budget)
+        {
+            var parentId = TraconId.NewId();
+
+            await Store.StartRunAsync(new RunStartInfo { RunId = parentId, AgentName = RootName, StartedAt = DateTimeOffset.UtcNow });
+
+            return new TraconRunOptions
+            {
+                RunId = TraconId.NewId(),
+                Depth = 1,
+                ParentRunId = parentId,
+                RootRunId = parentId,
+                Budget = budget,
+            };
         }
 
         public async Task<IReadOnlyList<QuotaUsageRecord>> CountersAsync(string tenantId, string agentName)

@@ -35,6 +35,11 @@ internal static class RunRecordingStages
     /// <summary>The run's input messages could not be saved, so it cannot be replayed.</summary>
     public const string Input = "input";
 
+    /// <summary>
+    /// The parent or the root a run named could not be read, so the run was recorded as a root of its own.
+    /// </summary>
+    public const string Lineage = "lineage";
+
     /// <summary>The sentence used when a value outside the set reaches <see cref="Describe"/>.</summary>
     /// <remarks>
     /// <see cref="Describe"/> cannot throw: it runs inside the swallow path whose whole
@@ -45,7 +50,7 @@ internal static class RunRecordingStages
 
     /// <summary>Gets every stage value, in the order a run encounters them.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Start, Event, ToolInvocation, NonTokenUsage, Completion, Sink, Input];
+        [Lineage, Start, Event, ToolInvocation, NonTokenUsage, Completion, Sink, Input];
 
     /// <summary>Returns the log sentence that belongs to <paramref name="stage"/>.</summary>
     /// <param name="stage">One of the constants on this type.</param>
@@ -59,6 +64,7 @@ internal static class RunRecordingStages
         Completion => "the run record could not be closed",
         Sink => "an event sink failed",
         Input => "the run input could not be saved",
+        Lineage => "the parent or root a run named could not be checked",
         _ => UnknownDescription,
     };
 }

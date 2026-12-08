@@ -49,6 +49,7 @@ public sealed partial class RunRecordingStagePolicyTests
         ("src/Tracon.Core/Recording/RunEventWriter.Records.cs", 3),
         ("src/Tracon.Core/Recording/RunEventWriter.WriteBehind.cs", 2),
         ("src/Tracon.Core/Recording/RunEventWriter.cs", 2),
+        ("src/Tracon.Core/Recording/RunRecordingAgent.Lineage.cs", 1),
         ("src/Tracon.Core/Recording/RunRecordingAgent.Persistence.cs", 2),
         ("src/Tracon.Workflows/Internal/WorkflowParameterBinder.cs", 1),
     ];

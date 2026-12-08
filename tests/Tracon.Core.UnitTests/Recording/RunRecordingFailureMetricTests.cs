@@ -444,7 +444,7 @@ public sealed class RunRecordingFailureMetricTests
     [Fact]
     public void The_stage_set_is_closed_and_its_values_are_metric_safe()
     {
-        string[] expected = ["start", "event", "tool_invocation", "non_token_usage", "completion", "sink", "input"];
+        string[] expected = ["lineage", "start", "event", "tool_invocation", "non_token_usage", "completion", "sink", "input"];
 
         RunRecordingStages.All.SequenceEqual(expected, StringComparer.Ordinal).ShouldBeTrue(
             $"the stage set is closed; it is [{string.Join(", ", RunRecordingStages.All)}]");

@@ -3,6 +3,8 @@ namespace Tracon.Core.UnitTests.Fakes;
 /// <summary>A run store whose calls fail while a switch is on: the store is unavailable.</summary>
 internal sealed class FaultyRunStore(InMemoryRunStore inner) : IRunStore
 {
+    private readonly TaskCompletionSource _readHanging = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>Gets or sets whether run reads (one run, or a query) fail.</summary>
     public bool FailReads { get; set; }
 
@@ -44,6 +46,12 @@ internal sealed class FaultyRunStore(InMemoryRunStore inner) : IRunStore
 
     public int ReadsRefused { get; private set; }
 
+    /// <summary>Gets or sets whether a read of one run never answers until the caller's token is canceled.</summary>
+    public bool HangReads { get; set; }
+
+    /// <summary>Gets a task that completes when a read of one run starts to hang.</summary>
+    public Task ReadHanging => _readHanging.Task;
+
     public ValueTask<RunRecord?> GetRunAsync(Guid runId, CancellationToken cancellationToken = default)
     {
         if (FailReads)
@@ -52,7 +60,20 @@ internal sealed class FaultyRunStore(InMemoryRunStore inner) : IRunStore
             throw new InvalidOperationException("the store is unavailable");
         }
 
+        if (HangReads)
+        {
+            return HangReadAsync(cancellationToken);
+        }
+
         return inner.GetRunAsync(runId, cancellationToken);
+    }
+
+    private async ValueTask<RunRecord?> HangReadAsync(CancellationToken cancellationToken)
+    {
+        _readHanging.TrySetResult();
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false); // delay: simulated
+
+        return null;
     }
 
     public async ValueTask<RunRecord> StartRunAsync(RunStartInfo info, CancellationToken cancellationToken = default)

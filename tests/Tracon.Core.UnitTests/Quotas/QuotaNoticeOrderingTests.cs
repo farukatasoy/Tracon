@@ -73,6 +73,10 @@ public sealed class QuotaNoticeOrderingTests
         using var harness = new QuotaHarness();
         var agent = harness.CreateAgent(new FakeChatClient());
 
+        // The parent is a run of the same tenant: a parent the tenant has no row for is dropped and the run is a root.
+        var parentId = TraconId.NewId();
+        await harness.Store.StartRunAsync(new RunStartInfo { RunId = parentId, AgentName = "parent", StartedAt = DateTimeOffset.UtcNow });
+
         await agent.RunAsync(
             [new ChatMessage(ChatRole.User, "hello")],
             session: null,
@@ -80,8 +84,8 @@ public sealed class QuotaNoticeOrderingTests
             {
                 RunId = TraconId.NewId(),
                 Depth = 1,
-                ParentRunId = TraconId.NewId(),
-                RootRunId = TraconId.NewId(),
+                ParentRunId = parentId,
+                RootRunId = parentId,
             });
 
         var usage = await harness.QuotaStore.GetUsageAsync(new QuotaUsageQuery { TenantId = QuotaHarness.Tenant });

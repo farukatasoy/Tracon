@@ -23,7 +23,7 @@ namespace Tracon.Core.UnitTests.Recording;
 /// into the other's budget and session.
 /// </para>
 /// </remarks>
-public sealed class ChildParentLineageTests
+public sealed partial class ChildParentLineageTests
 {
     private const string Outer = "outer";
     private const string Writer = "writer";
@@ -119,6 +119,7 @@ public sealed class ChildParentLineageTests
 
         var child = (await store.GetRunAsync(childId, Token)).ShouldNotBeNull();
 
+        child.ParentRunId.ShouldBeNull("no run of this tenant has the parent's id, so it is not written");
         child.RootRunId.ShouldBe(rootId);
         child.Depth.ShouldBe(1);
 
@@ -221,6 +222,7 @@ public sealed class ChildParentLineageTests
         {
             var child = (await provider.GetRequiredService<IRunStore>().GetRunAsync(childId, Token)).ShouldNotBeNull();
 
+            child.ParentRunId.ShouldBeNull("the other tenant's run id is not kept on this tenant's row");
             child.RootRunId.ShouldBeNull();
             child.Depth.ShouldBe(0);
         }
@@ -283,8 +285,9 @@ public sealed class ChildParentLineageTests
     public async Task A_store_that_cannot_write_does_not_stop_a_child_from_joining_its_parent_in_memory()
     {
         var world = new World();
+        FaultyRunStore? faulty = null;
         await using var provider = world.Build(services => services.AddSingleton<IRunStore>(sp =>
-            new FaultyRunStore(new InMemoryRunStore(tenantContext: sp.GetRequiredService<ITenantContext>()))
+            faulty = new FaultyRunStore(new InMemoryRunStore(tenantContext: sp.GetRequiredService<ITenantContext>()))
             {
                 FailCompletes = true,
                 FailReads = true,
@@ -305,16 +308,17 @@ public sealed class ChildParentLineageTests
         scope.Budget.ShouldBeSameAs(budget);
         scope.RootRunId.ShouldBe(parentId);
         budget.ConsumedTokens.ShouldBe(World.WriterTokens);
+        faulty.ShouldNotBeNull().ReadsRefused.ShouldBe(0, "the scope vouches for its own run: the store is not asked");
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static async Task<Guid> OpenRootAsync(IRunStore store)
+    private static async Task<Guid> OpenRootAsync(IRunStore store, string tenantId = "default")
     {
         var rootId = Guid.CreateVersion7();
 
         await store.StartRunAsync(
-            new RunStartInfo { RunId = rootId, AgentName = "flow", StartedAt = DateTimeOffset.UtcNow, TenantId = "default" },
+            new RunStartInfo { RunId = rootId, AgentName = "flow", StartedAt = DateTimeOffset.UtcNow, TenantId = tenantId },
             Token);
 
         return rootId;

@@ -97,11 +97,15 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
         // Before anything of the run exists: a run that cannot start leaves no row, no span and no scope.
         await CheckJoinedTreeQuotaAsync(options, cancellationToken).ConfigureAwait(false);
 
+        // The parent and the root are checked here, before the scope and the span exist, so both are opened with ids of this
+        // tenant only. Only a read: the scope is still set in this body, below.
+        var lineage = await VerifyNamedLineageAsync(options, cancellationToken).ConfigureAwait(false);
+
         // 🚨 The root span MUST be started IN THE BODY OF THIS METHOD. Activity.Current is
         // an AsyncLocal; an assignment made inside an async helper method DOES NOT FLOW
         // BACK to the caller. Measured: when the span was opened in a helper method, the
         // inner spans (invoke_agent, chat) became siblings of the root span, not children.
-        var start = PrepareRun(session, options, isStreaming: false);
+        var start = PrepareRun(session, options, lineage, isStreaming: false);
 
         // The same AsyncLocal rule applies to the run scope as well: the skill script
         // runner and the child agent wrapper read the scope from here.
@@ -287,8 +291,11 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
 
         await CheckJoinedTreeQuotaAsync(options, cancellationToken).ConfigureAwait(false);
 
+        // Checked before the scope exists; for the reason see the note inside RunCoreAsync.
+        var lineage = await VerifyNamedLineageAsync(options, cancellationToken).ConfigureAwait(false);
+
         // The root span starts here; for the reason see the note inside RunCoreAsync.
-        var start = PrepareRun(session, options, isStreaming: true);
+        var start = PrepareRun(session, options, lineage, isStreaming: true);
 
         TraconRunContext.SetCurrent(start.Scope);
 

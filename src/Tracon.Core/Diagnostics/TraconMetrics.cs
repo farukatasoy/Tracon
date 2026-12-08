@@ -411,7 +411,7 @@ internal sealed class TraconMetrics : IDisposable
     /// null, so that an alert rule never has to tell an empty series from a missing one.
     /// </param>
     /// <param name="stage">
-    /// Which write was lost: <c>start</c>, <c>event</c>, <c>tool_invocation</c>,
+    /// Which write was lost: <c>lineage</c>, <c>start</c>, <c>event</c>, <c>tool_invocation</c>,
     /// <c>non_token_usage</c>, <c>completion</c>, <c>sink</c>, or <c>input</c>.
     /// </param>
     /// <remarks>

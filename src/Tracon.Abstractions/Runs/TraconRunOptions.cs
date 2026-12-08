@@ -34,9 +34,13 @@ namespace Tracon;
 /// A run of another tenant is never joined: the new run then starts a tree of its own.
 /// </para>
 /// <para>
-/// Outside the parent's scope (another task, a background job) the parent cannot be
-/// read without a store call, so the run is placed one level below
-/// <see cref="ParentRunId"/>, with that run as its root, and it opens a budget of its own.
+/// Outside the parent's scope (another task, a background job) the parent and the root
+/// are read from the run store before the run starts, filtered by the run's tenant. A
+/// parent found there places the run one level below <see cref="ParentRunId"/>, with that
+/// run as its root, and the run opens a budget of its own. A parent or a root that is not
+/// found (another tenant's run, a run that does not exist or whose row is not written yet,
+/// or a store that cannot be read) is not recorded: the run is a root of its own tree and
+/// counts as a run on its tenant's quota counter.
 /// A caller that attaches a run deeper in a tree passes the real <see cref="RootRunId"/>,
 /// <see cref="Depth"/> and <see cref="Budget"/>, or opens the work with
 /// <see cref="ITraconStepRunner"/>. A run below a parent follows the rules of a child run
@@ -147,9 +151,10 @@ public sealed class TraconRunOptions : AgentRunOptions
     /// When it names the current run scope of the same tenant, the run inherits
     /// <see cref="RootRunId"/>, <see cref="Depth"/> (one below the parent),
     /// <see cref="Budget"/>, <see cref="SessionId"/> and <see cref="Culture"/> from that
-    /// scope when they are not set. Outside that scope the run is placed one level below
-    /// this run, with this run as its root. A parent that is the current scope of another
-    /// tenant is not joined.
+    /// scope when they are not set. Outside that scope the parent is read from the run
+    /// store: when the run's tenant has it, the run is placed one level below this run, with
+    /// this run as its root. A parent of another tenant, inside its scope or outside, and a
+    /// parent the store does not return are not recorded, and the run is a root.
     /// </remarks>
     public Guid? ParentRunId { get; init; }
 
@@ -165,8 +170,10 @@ public sealed class TraconRunOptions : AgentRunOptions
     /// </para>
     /// <para>
     /// When it is <see langword="null"/> on a run that names a parent, the root comes from
-    /// the parent's run scope or, outside it, is <see cref="ParentRunId"/> itself. A run that
-    /// names a root is never recorded as a root of its own: its depth is at least 1.
+    /// the parent's run scope or, outside it, is <see cref="ParentRunId"/> itself. A root is
+    /// kept only when it is a run of the run's own tenant (the current run scope names it, or
+    /// the run store returns it); a run whose root is kept is never recorded as a root of its
+    /// own: its depth is at least 1. A root that is not kept leaves the run a root.
     /// </para>
     /// </remarks>
     public Guid? RootRunId { get; init; }
@@ -176,8 +183,9 @@ public sealed class TraconRunOptions : AgentRunOptions
     /// </summary>
     /// <remarks>
     /// 0 or less means "not set": a run that names a parent is one level below it (the parent's
-    /// depth plus one inside the parent's run scope, 1 outside it), and a run that names neither a
-    /// parent nor a root is a root.
+    /// depth plus one inside the parent's run scope, 1 outside it). A run left with neither a
+    /// parent nor a root (none named, or none kept; see <see cref="ParentRunId"/>) is a root
+    /// whatever this value is.
     /// </remarks>
     public int Depth { get; init; }
 

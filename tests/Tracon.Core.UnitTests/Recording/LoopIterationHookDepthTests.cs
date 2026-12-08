@@ -24,18 +24,29 @@ public sealed class LoopIterationHookDepthTests
     {
         var inner = new ScopeCapturingAgent();
         var tenant = new FixedTenantContext();
+        var store = new InMemoryRunStore(tenantContext: tenant);
         var agent = TestRunRecording.Agent(
             inner,
-            new InMemoryRunStore(tenantContext: tenant),
+            store,
             tenant,
             new TraconRunRecordingOptions(),
             NullLogger<RunRecordingAgent>.Instance);
 
         Func<RunEvent, CancellationToken, ValueTask> hook = static (_, _) => default;
 
+        // A depth means something only below a parent of the same tenant; with no parent the run is a root whatever
+        // depth it is given.
+        Guid? parentId = null;
+
+        if (depth > 0)
+        {
+            parentId = Guid.NewGuid();
+            await store.StartRunAsync(new RunStartInfo { RunId = parentId.Value, AgentName = "parent", StartedAt = DateTimeOffset.UtcNow });
+        }
+
         await agent.RunAsync(
             "hello",
-            options: new TraconRunOptions { RunId = Guid.NewGuid(), Depth = depth, AfterLoopIterationRecorded = hook });
+            options: new TraconRunOptions { RunId = Guid.NewGuid(), ParentRunId = parentId, Depth = depth, AfterLoopIterationRecorded = hook });
 
         var seen = inner.Seen.ShouldNotBeNull();
 

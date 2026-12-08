@@ -117,7 +117,7 @@ metric names above.
 | `tracon.audit.action` | `tracon.audit.write_failures` | The action that could not be recorded, such as `approval.decision` |
 | `tracon.audit.outcome` | `tracon.audit.write_failures` | `swallowed` if the operation continued, `refused` if it was stopped |
 | `tracon.rate_limit.limiter` | `tracon.rate_limit.store_failures` | Which rate limiter asked: `endpoint` for the endpoint groups, `trigger` for the inbound trigger accept endpoint |
-| `tracon.recording.stage` | `tracon.run.recording_failures` | Which write was lost: `start`, `event`, `tool_invocation`, `non_token_usage`, `completion`, `sink`, or `input` |
+| `tracon.recording.stage` | `tracon.run.recording_failures` | Which write was lost: `lineage`, `start`, `event`, `tool_invocation`, `non_token_usage`, `completion`, `sink`, or `input` |
 
 Three spans and one tool name are not metrics at all, and are named here because a
 trace search needs them: `execute_skill_script` (a skill script's own span, carrying
@@ -241,6 +241,9 @@ goes through on its second try adds none.
 
 `tracon.recording.stage` says what was lost, and the stages are not interchangeable:
 
+- `lineage` — the store could not be read to check the parent or the root a run named
+  (`TraconRunOptions.ParentRunId`, `RootRunId`), so the run was recorded as a root of its
+  own, without the id it could not check. The run itself went on.
 - `start` — the run record was never opened. Nothing about this run is queryable.
 - `event` — the run exists but its event stream stops partway. Replay and the run
   timeline are incomplete. When streamed text is

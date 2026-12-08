@@ -492,15 +492,24 @@ A value you set on `TraconRunOptions` wins over the parent's. The parent's `tree
 `treeCost` then count the child, `GET /api/runs/{runId}/tree` lists it, the quota counter counts
 its tokens and cost under the root's name and no second run, and cancelling the root cancels
 it. A run of another tenant is never joined: a child whose tenant is not the parent's starts a
-tree of its own.
+tree of its own, and its record names no parent and no root.
 
 A parent named **outside** the run it belongs to (a background task, a job that runs later)
-still places the run below it: `depth` is 1 and `rootRunId` is the parent. Tracon does not read
-the store to find the parent, so for a run deeper in a tree pass the real `RootRunId` and
-`Depth` yourself. Such a run cannot reach the parent's budget, so it gets one of its own: its
-limits apply to it, and its tokens and cost go to the quota counter of its own name, with no
-run counted. Pass the root's `Budget` to keep one ceiling, or open the work as a
-[step](/guides/step-runs/) with the parent named there.
+still places the run below it: Tracon reads the parent from the store before the run starts,
+filtered by the run's tenant, and the run gets `depth` 1 and the parent as its `rootRunId`.
+Tracon does not take the depth from the row, so for a run deeper in a tree pass the real
+`RootRunId` and `Depth` yourself; a `RootRunId` you pass is read the same way. Such a run cannot
+reach the parent's budget, so it gets one of its own: its limits apply to it, and its tokens and
+cost go to the quota counter of its own name, with no run counted. Pass the root's `Budget` to
+keep one ceiling, or open the work as a [step](/guides/step-runs/) with the parent named there.
+
+A parent or a root the store does not return for the run's tenant is not recorded: a run of
+another tenant, a run that does not exist, a run whose row is not written yet, and a store that
+cannot be read all leave the run a **root** of its own tree, counted as a run, with `depth` 0
+whatever `Depth` says. A store that cannot be read is logged and counted on
+`tracon.run.recording_failures` with the stage `lineage`; the run itself goes on. To attach a
+child to a parent you start at the same moment, start the parent first, or open a
+[step](/guides/step-runs/).
 
 A run below a parent is a **child run** with a child's rules. A tool that asks for approval
 fails the run instead of waiting, the run receives no parameter values, it publishes no
