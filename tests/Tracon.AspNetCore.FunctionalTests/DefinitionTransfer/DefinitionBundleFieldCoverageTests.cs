@@ -83,7 +83,7 @@ public sealed class DefinitionBundleFieldCoverageTests
             Id = Guid.Empty,
             TenantId = "t",
             Version = 1,
-            Origin = AgentDefinitionOrigin.Database,
+            Origin = AgentSkillOrigin.Database,
             CreatedAt = default,
             UpdatedAt = default,
         };

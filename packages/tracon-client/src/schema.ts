@@ -252,8 +252,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lists the tenant's skills.
-         * @description Skills are scoped to the calling tenant; a skill defined for another tenant is never returned. Each entry is complete — instructions, resources, and scripts come with it, so a client does not need a second call per skill. The response is not paged.
+         * Lists the skills the tenant can name.
+         * @description The list is the catalog a run resolves: skills registered in code, the calling tenant's stored skills, and the skills under the configured skill roots on disk. Each name appears once, with the definition that wins it, and 'origin' says where that came from (Code, Database or Disk). Code wins over a stored skill with the same name, which is left out because it never runs; a stored skill wins over a disk skill, enabled or not, for its own tenant only. Another tenant's stored skills are never returned. A disk entry has an empty 'tenantId', no identifier, version or timestamps, and its hashes are not pinned by any script grant; its files are read as GET /api/skills/{name} describes. The list is ordered by name (ordinal). Each entry is complete — instructions, resources, and scripts come with it, so a client does not need a second call per skill. The response is not paged.
          */
         get: operations["TraconListSkills"];
         put?: never;
@@ -273,7 +273,7 @@ export interface paths {
         };
         /**
          * Returns a single skill and its resources.
-         * @description The response carries the skill's instructions together with every resource and script attached to it, including their content. The name resolves the way the runtime resolves it: a skill registered in code wins over a stored skill with the same name, and 'origin' says which one was returned (Code or Database) - so the content shown is the content that runs. Each script carries 'contentHash' and the skill carries 'scriptSetHash'; a script grant pins one of them. A disabled skill is returned too. Names are compared exactly, case included; an unknown name returns 404. The list (GET /api/skills) shows stored skills only.
+         * @description The response carries the skill's instructions together with every resource and script attached to it, including their content. The name resolves the way the runtime resolves it: code first, then the tenant's store, then the skill roots on disk, and 'origin' says which one was returned (Code, Database or Disk) - so the content shown is the content that runs. Each script carries 'contentHash' and the skill carries 'scriptSetHash'; a script grant pins one of them for a Code or Database skill, and pins nothing for a Disk skill, whose files ship with the deployment. A disk skill's instructions are the text the model is shown for it. A file of a disk skill the script runner would refuse - missing, empty, not a regular file, over the content limit, or unreadable - is returned with empty 'content' and the reason in 'description', so one bad file does not fail the read or the list. A disabled skill is returned too. Names are compared exactly, case included; an unknown name returns 404. The list (GET /api/skills) resolves every name the same way.
          */
         get: operations["TraconGetSkill"];
         /**
@@ -284,7 +284,7 @@ export interface paths {
         post?: never;
         /**
          * Deletes a skill and its cascading resources.
-         * @description Resources and scripts are removed with the skill. Agent definitions that still name the skill are NOT rewritten, and they stop resolving: compiling such an agent fails with 'the skill was not found' until the reference is removed or the skill is recreated. Check the agents that use a skill before deleting it. An unknown name returns 404. For a name registered in code only a stored skill with that name is removed (one saved before the name was taken in code, which never ran); the code skill keeps running, and a name with no stored skill answers 409.
+         * @description Resources and scripts are removed with the skill. Agent definitions that still name the skill are NOT rewritten, and they stop resolving: compiling such an agent fails with 'the skill was not found' until the reference is removed or the skill is recreated. Check the agents that use a skill before deleting it. An unknown name returns 404. For a name registered in code only a stored skill with that name is removed (one saved before the name was taken in code, which never ran); the code skill keeps running, and a name with no stored skill answers 409. For a name found on disk under a skill root the same holds: a stored skill with that name is removed and the disk skill is offered again, and a name with no stored skill answers 409, because the file is removed from the skill root, not here.
          */
         delete: operations["TraconDeleteSkill"];
         options?: never;
@@ -3512,11 +3512,11 @@ export interface components {
              */
             scriptSetHash?: null | string;
             /**
-             * @description Where the definition comes from: AgentDefinitionOrigin.Code
-             *     for a skill registered with `AddSkill`, AgentDefinitionOrigin.Database
-             *     for a stored one.
+             * @description Where the definition comes from: AgentSkillOrigin.Code for a skill
+             *     registered with `AddSkill`, AgentSkillOrigin.Database for a
+             *     stored one, AgentSkillOrigin.Disk for a skill read from a skill root.
              */
-            origin?: components["schemas"]["AgentDefinitionOrigin"];
+            origin?: components["schemas"]["AgentSkillOrigin"];
             /**
              * Format: date-time
              * @description The skill's creation time.
@@ -3528,6 +3528,11 @@ export interface components {
              */
             updatedAt?: string;
         };
+        /**
+         * @description Tells where a skill definition came from.
+         * @enum {unknown}
+         */
+        AgentSkillOrigin: "Code" | "Database" | "Disk";
         /** @description Request to create or update a skill. */
         AgentSkillRequest: {
             /** @description Skill name. */
@@ -9779,6 +9784,7 @@ export type AgentRollbackRequest = components['schemas']['AgentRollbackRequest']
 export type AgentRunDocument = components['schemas']['AgentRunDocument'];
 export type AgentRunRequest = components['schemas']['AgentRunRequest'];
 export type AgentSkillDefinition = components['schemas']['AgentSkillDefinition'];
+export type AgentSkillOrigin = components['schemas']['AgentSkillOrigin'];
 export type AgentSkillRequest = components['schemas']['AgentSkillRequest'];
 export type AgentSkillResourceDefinition = components['schemas']['AgentSkillResourceDefinition'];
 export type AgentSkillScriptDefinition = components['schemas']['AgentSkillScriptDefinition'];

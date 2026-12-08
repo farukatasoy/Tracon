@@ -80,16 +80,23 @@ public sealed record AgentSkillDefinition
     public string ScriptSetHash => SkillScriptHashing.ComputeSetHash(Scripts);
 
     /// <summary>
-    /// Where the definition comes from: <see cref="AgentDefinitionOrigin.Code"/>
-    /// for a skill registered with <c>AddSkill</c>, <see cref="AgentDefinitionOrigin.Database"/>
-    /// for a stored one.
+    /// Where the definition comes from: <see cref="AgentSkillOrigin.Code"/> for a skill
+    /// registered with <c>AddSkill</c>, <see cref="AgentSkillOrigin.Database"/> for a
+    /// stored one, <see cref="AgentSkillOrigin.Disk"/> for a skill read from a skill root.
     /// </summary>
     /// <remarks>
-    /// A code skill wins over a stored skill with the same name: it is the one the
-    /// runtime loads and the one whose scripts run. <c>GET /api/skills/{name}</c>
-    /// resolves the name the same way and reports which one it returned.
+    /// <para>
+    /// A code skill wins over a stored skill with the same name, and a stored skill wins
+    /// over a disk skill for its tenant: the winner is the one the runtime loads and the
+    /// one whose scripts run. <c>GET /api/skills</c> and <c>GET /api/skills/{name}</c>
+    /// resolve the name the same way the runtime does and report which one they returned.
+    /// </para>
+    /// <para>
+    /// A disk skill belongs to no tenant: <see cref="TenantId"/> is empty, it has no
+    /// identifier, version or timestamps, and a script grant does not pin its hashes.
+    /// </para>
     /// </remarks>
-    public AgentDefinitionOrigin Origin { get; init; } = AgentDefinitionOrigin.Database;
+    public AgentSkillOrigin Origin { get; init; } = AgentSkillOrigin.Database;
 
     /// <summary>The skill's creation time.</summary>
     public DateTimeOffset CreatedAt { get; init; }

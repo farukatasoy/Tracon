@@ -479,7 +479,7 @@ next to it — see [Tools: authorization and timeout](/concepts/tools/#authoriza
 
 ### Skills
 
-<a class="ui-shot" href="/screenshots/skills.png"><img src="/screenshots/skills.png" alt="The skill list with frontmatter, resources, and allowed tools" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+<a class="ui-shot" href="/screenshots/skills.png"><img src="/screenshots/skills.png" alt="The skill list with its source, status and update columns, above the script grants panel" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
 Skills sit beside the tools. A skill is markdown instructions plus read-only resources
 that an agent loads at run time, with approval. The editor shows the frontmatter, the
@@ -491,8 +491,15 @@ This is the second place the code-only boundary is visible. A skill may carry
 run. The script grants panel below the list is where an administrator allows one: the
 form shows the content that will run — the script, its argument schema, and the hash
 — and grants exactly that content. A grant whose content changed afterwards is marked
-stale, and its scripts do not run until it is granted again. A skill registered in code
-opens read only: it is the one that runs, and the console cannot change it.
+stale, and its scripts do not run until it is granted again.
+
+The list shows every skill an agent can name, with a **Source** column and filter:
+**code** for a skill registered with `AddSkill`, **stored** for the tenant's own, and
+**disk** for one read from a skill root. Only a stored skill is edited here. A code or
+disk skill opens read only from **View**, with no delete; it ships with the deployment,
+and its row has no update time. A grant for a disk skill pins no content, and the
+review says so. The agent editor's skill picker lists the same three sources and marks
+the code and disk ones.
 
 ### Models
 

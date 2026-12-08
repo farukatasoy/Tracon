@@ -1879,10 +1879,10 @@ namespace Tracon.Client.Generated
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
-        /// Lists the tenant's skills.
+        /// Lists the skills the tenant can name.
         /// </summary>
         /// <remarks>
-        /// Skills are scoped to the calling tenant; a skill defined for another tenant is never returned. Each entry is complete — instructions, resources, and scripts come with it, so a client does not need a second call per skill. The response is not paged.
+        /// The list is the catalog a run resolves: skills registered in code, the calling tenant's stored skills, and the skills under the configured skill roots on disk. Each name appears once, with the definition that wins it, and 'origin' says where that came from (Code, Database or Disk). Code wins over a stored skill with the same name, which is left out because it never runs; a stored skill wins over a disk skill, enabled or not, for its own tenant only. Another tenant's stored skills are never returned. A disk entry has an empty 'tenantId', no identifier, version or timestamps, and its hashes are not pinned by any script grant; its files are read as GET /api/skills/{name} describes. The list is ordered by name (ordinal). Each entry is complete — instructions, resources, and scripts come with it, so a client does not need a second call per skill. The response is not paged.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -1959,7 +1959,7 @@ namespace Tracon.Client.Generated
         /// Returns a single skill and its resources.
         /// </summary>
         /// <remarks>
-        /// The response carries the skill's instructions together with every resource and script attached to it, including their content. The name resolves the way the runtime resolves it: a skill registered in code wins over a stored skill with the same name, and 'origin' says which one was returned (Code or Database) - so the content shown is the content that runs. Each script carries 'contentHash' and the skill carries 'scriptSetHash'; a script grant pins one of them. A disabled skill is returned too. Names are compared exactly, case included; an unknown name returns 404. The list (GET /api/skills) shows stored skills only.
+        /// The response carries the skill's instructions together with every resource and script attached to it, including their content. The name resolves the way the runtime resolves it: code first, then the tenant's store, then the skill roots on disk, and 'origin' says which one was returned (Code, Database or Disk) - so the content shown is the content that runs. Each script carries 'contentHash' and the skill carries 'scriptSetHash'; a script grant pins one of them for a Code or Database skill, and pins nothing for a Disk skill, whose files ship with the deployment. A disk skill's instructions are the text the model is shown for it. A file of a disk skill the script runner would refuse - missing, empty, not a regular file, over the content limit, or unreadable - is returned with empty 'content' and the reason in 'description', so one bad file does not fail the read or the list. A disabled skill is returned too. Names are compared exactly, case included; an unknown name returns 404. The list (GET /api/skills) resolves every name the same way.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -2148,7 +2148,7 @@ namespace Tracon.Client.Generated
         /// Deletes a skill and its cascading resources.
         /// </summary>
         /// <remarks>
-        /// Resources and scripts are removed with the skill. Agent definitions that still name the skill are NOT rewritten, and they stop resolving: compiling such an agent fails with 'the skill was not found' until the reference is removed or the skill is recreated. Check the agents that use a skill before deleting it. An unknown name returns 404. For a name registered in code only a stored skill with that name is removed (one saved before the name was taken in code, which never ran); the code skill keeps running, and a name with no stored skill answers 409.
+        /// Resources and scripts are removed with the skill. Agent definitions that still name the skill are NOT rewritten, and they stop resolving: compiling such an agent fails with 'the skill was not found' until the reference is removed or the skill is recreated. Check the agents that use a skill before deleting it. An unknown name returns 404. For a name registered in code only a stored skill with that name is removed (one saved before the name was taken in code, which never ran); the code skill keeps running, and a name with no stored skill answers 409. For a name found on disk under a skill root the same holds: a stored skill with that name is removed and the disk skill is offered again, and a name with no stored skill answers 409, because the file is removed from the skill root, not here.
         /// </remarks>
         /// <returns>No Content</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -20464,12 +20464,12 @@ namespace Tracon.Client.Generated
         public string? ScriptSetHash { get; set; } = default!;
 
         /// <summary>
-        /// Where the definition comes from: AgentDefinitionOrigin.Code
-        /// <br/>for a skill registered with `AddSkill`, AgentDefinitionOrigin.Database
-        /// <br/>for a stored one.
+        /// Where the definition comes from: AgentSkillOrigin.Code for a skill
+        /// <br/>registered with `AddSkill`, AgentSkillOrigin.Database for a
+        /// <br/>stored one, AgentSkillOrigin.Disk for a skill read from a skill root.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("origin")]
-        public AgentDefinitionOrigin Origin { get; set; } = default!;
+        public AgentSkillOrigin Origin { get; set; } = default!;
 
         /// <summary>
         /// The skill's creation time.
@@ -20482,6 +20482,25 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("updatedAt")]
         public System.DateTimeOffset UpdatedAt { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// Tells where a skill definition came from.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<AgentSkillOrigin>))]
+    public enum AgentSkillOrigin
+    {
+
+        [System.Runtime.Serialization.EnumMember(Value = @"Code")]
+        Code = 0,
+
+        [System.Runtime.Serialization.EnumMember(Value = @"Database")]
+        Database = 1,
+
+        [System.Runtime.Serialization.EnumMember(Value = @"Disk")]
+        Disk = 2,
 
     }
 

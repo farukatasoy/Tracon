@@ -23,11 +23,13 @@ import { PlusIcon } from '../components/icons';
 import { ScriptGrantsPanel } from './skills/script-grants';
 import type { TraconMetaResponse as Meta } from '@tracon/client';
 import type { AgentSkillDefinition } from '../lib/server-types';
+import { SkillOriginBadge } from './skills/origin-badge';
 
 /**
- * Stored skills.
+ * The skills the tenant can name: the catalog a run resolves, one entry per name,
+ * from code, from the tenant's store and from the skill roots on disk.
  *
- * The editor and the script grants panel live in `skills/` — this file is the
+ * Only a stored skill is edited here; a code or disk entry opens read only. The editor and the script grants panel live in `skills/` — this file is the
  * list pattern and nothing else. Before all three were one 374-line
  * file carrying two of the console's five patterns at once.
  */
@@ -35,6 +37,7 @@ export function SkillsScreen({ meta }: { meta: Meta }): ReactNode {
   const t = useT();
   const [query, setQuery] = useState('');
   const [state, setState] = useState('');
+  const [origin, setOrigin] = useState('');
 
   const skills = useQuery({
     queryKey: ['skills'],
@@ -42,8 +45,12 @@ export function SkillsScreen({ meta }: { meta: Meta }): ReactNode {
   });
 
   const needle = query.trim().toLowerCase();
-  const filtering = needle.length > 0 || state.length > 0;
+  const filtering = needle.length > 0 || state.length > 0 || origin.length > 0;
   const filtered = (skills.data ?? []).filter((skill) => {
+    if (origin.length > 0 && skill.origin !== origin) {
+      return false;
+    }
+
     if (state === 'enabled' && !skill.enabled) {
       return false;
     }
@@ -62,6 +69,7 @@ export function SkillsScreen({ meta }: { meta: Meta }): ReactNode {
   const reset = (): void => {
     setQuery('');
     setState('');
+    setOrigin('');
   };
 
   return (
@@ -83,6 +91,16 @@ export function SkillsScreen({ meta }: { meta: Meta }): ReactNode {
         search={{ value: query, onChange: setQuery, label: t('skills.search') }}
         onReset={filtering ? reset : undefined}
       >
+        <ToolbarField label={t('common.source')}>
+          {(id) => (
+            <Select id={id} value={origin} onChange={setOrigin}>
+              <option value="">{t('skills.originFilter.any')}</option>
+              <option value="Code">{t('skills.originFilter.code')}</option>
+              <option value="Database">{t('skills.originFilter.database')}</option>
+              <option value="Disk">{t('skills.originFilter.disk')}</option>
+            </Select>
+          )}
+        </ToolbarField>
         <ToolbarField label={t('common.status')}>
           {(id) => (
             <Select id={id} value={state} onChange={setState}>
@@ -130,6 +148,7 @@ export function SkillsScreen({ meta }: { meta: Meta }): ReactNode {
                 <Th className="text-right" description={t('skills.scriptsColumnHint')}>
                   {t('skills.scripts')}
                 </Th>
+                <Th>{t('common.source')}</Th>
                 <Th>{t('common.status')}</Th>
                 <Th>{t('common.updated')}</Th>
                 <Th />
@@ -153,6 +172,9 @@ export function SkillsScreen({ meta }: { meta: Meta }): ReactNode {
                     {(skill.scripts ?? []).length}
                   </Td>
                   <Td>
+                    <SkillOriginBadge origin={skill.origin} />
+                  </Td>
+                  <Td>
                     {skill.enabled ? (
                       <Badge tone="success">{t('common.enabled')}</Badge>
                     ) : (
@@ -161,16 +183,22 @@ export function SkillsScreen({ meta }: { meta: Meta }): ReactNode {
                       </Badge>
                     )}
                   </Td>
-                  <Td className="text-muted" title={absoluteTime(skill.updatedAt)}>
-                    {relativeTime(skill.updatedAt)}
-                  </Td>
+                  {/* Only a stored skill has a record, and so a time; a code or disk
+                      entry carries the zero timestamp, which would read as a date. */}
+                  {skill.origin === 'Database' ? (
+                    <Td className="text-muted" title={absoluteTime(skill.updatedAt)}>
+                      {relativeTime(skill.updatedAt)}
+                    </Td>
+                  ) : (
+                    <Td className="text-muted">—</Td>
+                  )}
                   <Td className="text-right">
                     {meta.roles.canAdminister && (
                       <LinkButton
                         to={`skills/${encodeURIComponent(skill.name)}/edit`}
                         tone="ghost"
                       >
-                        {t('common.edit')}
+                        {skill.origin === 'Database' ? t('common.edit') : t('skills.view')}
                       </LinkButton>
                     )}
                   </Td>

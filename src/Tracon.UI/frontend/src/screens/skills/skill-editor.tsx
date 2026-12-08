@@ -22,7 +22,7 @@ import type { AgentSkillScriptDefinition } from '@tracon/client';
 import type { AgentSkillDefinition, AgentSkillResourceDefinition } from '../../lib/server-types';
 
 /**
- * Create and edit a stored skill.
+ * Create and edit a stored skill; show a code or disk skill read only.
  *
  * Split out of the skills list: the list is the list pattern and
  * this is the form pattern, and one file carrying both meant neither read like
@@ -130,6 +130,13 @@ export function SkillEditorScreen({ name }: { name?: string }): ReactNode {
     the stored copy, which never runs.
   */
   const fromCode = editing && existing.data?.origin === 'Code';
+  /*
+    A disk skill ships with the deployment, like a code skill, and has no stored copy
+    to delete: the server answers 409 to a delete. A stored skill with the same name
+    replaces it for this tenant, which is written through the API, not from here.
+  */
+  const fromDisk = editing && existing.data?.origin === 'Disk';
+  const readOnly = editing && existing.data?.origin !== 'Database';
 
   return (
     <>
@@ -139,7 +146,7 @@ export function SkillEditorScreen({ name }: { name?: string }): ReactNode {
         actions={
           <>
             <Button onClick={() => navigate('skills')}>{t('common.cancel')}</Button>
-            {editing && (
+            {editing && !fromDisk && (
               <Tooltip text={fromCode ? t('skills.deleteStoredCopyEffect') : t('skills.deleteEffect')}>
                 <Button
                   tone="danger"
@@ -151,7 +158,7 @@ export function SkillEditorScreen({ name }: { name?: string }): ReactNode {
                 </Button>
               </Tooltip>
             )}
-            {!fromCode && (
+            {!readOnly && (
               <Button
                 tone="primary"
                 busy={save.isPending}
@@ -202,9 +209,18 @@ export function SkillEditorScreen({ name }: { name?: string }): ReactNode {
         </div>
       )}
 
+      {fromDisk && (
+        <div
+          className="mb-4 rounded-md border border-line bg-info-soft px-3 py-2 text-sm text-info"
+          data-testid="skill-disk-notice"
+        >
+          {t('skills.diskNotice')}
+        </div>
+      )}
+
       {/* A disabled fieldset disables every control inside it, the add and
           remove buttons included, without threading a flag through each one. */}
-      <fieldset disabled={fromCode} className="flex min-w-0 flex-col gap-4">
+      <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-4">
         <Panel title={t('skills.frontmatter')}>
           <div className="grid gap-4 p-4 sm:grid-cols-2">
             <Field label={t('common.name')} required>

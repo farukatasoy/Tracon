@@ -75,9 +75,12 @@ export type Pin = 'current' | 'stale' | 'disk';
  * equals the current one (compared without regard to case), and a script read
  * from disk is not pinned at all. A grant with no hash therefore authorizes disk
  * scripts only — for a stored or code skill it is as good as none.
+ *
+ * A skill read from a skill root (`origin: 'Disk'`) carries hashes too, but the grant
+ * endpoint never pins them, so its grant is disk only whatever it holds.
  */
 export function pinOf(grant: SkillScriptGrant, skill: AgentSkillDefinition | null): Pin {
-  if (skill === null) {
+  if (skill === null || skill.origin === 'Disk') {
     return 'disk';
   }
 

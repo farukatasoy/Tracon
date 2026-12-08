@@ -213,7 +213,7 @@ internal static class SkillScriptGrantEndpoints
         // authority check does not look at tenancy, and an unconditional call would
         // refuse every key without PlatformAdmin in a single-tenant host. A null target
         // means "the whole installation"; the caller's own tenant would pass at once.
-        if (skill.Origin == AgentDefinitionOrigin.Database
+        if (skill.Origin == AgentSkillOrigin.Database
             && httpContext.RequestServices.GetService<IOptions<TraconTenancyOptions>>()?.Value.Enabled == true
             && await CrossTenantAuthority.CheckAsync(httpContext, targetTenantId: null).ConfigureAwait(false) is { } denied)
         {

@@ -16,7 +16,9 @@ namespace Tracon;
 /// <para>
 /// <see cref="FindWithOriginAsync"/> does not look on disk: a script grant pins the
 /// content of a code or stored skill, and a skill it does not find is granted for its
-/// scripts on disk, without a pin.
+/// scripts on disk, without a pin. The skill list (<see cref="ListAsync"/>) and the skill
+/// read (<see cref="FindForReadAsync"/>) do look on disk, so the console can name every
+/// skill a run resolves; the grant endpoint keeps the member that does not.
 /// </para>
 /// </remarks>
 internal sealed class AgentSkillCatalog
@@ -176,8 +178,83 @@ internal sealed class AgentSkillCatalog
 
         var stored = await _store.GetAsync(TenantId, name, cancellationToken).ConfigureAwait(false);
 
-        return stored is null ? null : stored with { Origin = AgentDefinitionOrigin.Database };
+        return stored is null ? null : stored with { Origin = AgentSkillOrigin.Database };
     }
+
+    /// <summary>
+    /// Finds a skill the way the runtime resolves it - code, then the store, then the skill
+    /// roots - for the skill read endpoint.
+    /// </summary>
+    /// <remarks>
+    /// A code or stored name answers exactly as <see cref="FindWithOriginAsync"/>, a disabled
+    /// stored skill included; only a name neither carries is looked up on disk. The grant
+    /// endpoint does not call this member: a disk skill's content is not pinned, and a grant
+    /// written against the hashes read here would protect nothing.
+    /// </remarks>
+    /// <param name="name">The skill name.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The resolved definition; <see langword="null"/> when no source has the name.</returns>
+    internal async ValueTask<AgentSkillDefinition?> FindForReadAsync(string name, CancellationToken cancellationToken)
+    {
+        if (await FindWithOriginAsync(name, cancellationToken).ConfigureAwait(false) is { } found)
+        {
+            return found;
+        }
+
+        return _scripts is null
+            ? null
+            : await _scripts.ReadDiskSkillDefinitionAsync(name, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Lists the skills the tenant can name: for each name the definition a run resolves,
+    /// with the source it was taken from, ordered by name (ordinal).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A stored skill under a name registered in code never runs and is left out. A stored
+    /// skill under a name found on disk takes that name's place for this tenant only,
+    /// enabled or not: a disabled record keeps the disk skill out of a run too. Another
+    /// tenant's records never appear and never hide anything here.
+    /// </para>
+    /// <para>
+    /// The store's failure is not caught: a list of code and disk skills alone would read
+    /// as "this tenant has no stored skill".
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>One definition per name.</returns>
+    internal async ValueTask<IReadOnlyList<AgentSkillDefinition>> ListAsync(CancellationToken cancellationToken)
+    {
+        var byName = new Dictionary<string, AgentSkillDefinition>(_codeSkills, StringComparer.Ordinal);
+
+        foreach (var stored in await _store.ListAsync(TenantId, cancellationToken).ConfigureAwait(false))
+        {
+            // The origin is set by where the definition was found, as in FindWithOriginAsync.
+            byName.TryAdd(stored.Name, stored with { Origin = AgentSkillOrigin.Database });
+        }
+
+        if (_scripts is not null)
+        {
+            foreach (var disk in await _scripts.ReadDiskSkillDefinitionsAsync(cancellationToken).ConfigureAwait(false))
+            {
+                byName.TryAdd(disk.Name, disk);
+            }
+        }
+
+        return [.. byName.Values.OrderBy(static skill => skill.Name, StringComparer.Ordinal)];
+    }
+
+    /// <summary>Determines whether a skill root carries the name.</summary>
+    /// <remarks>
+    /// The delete endpoint asks this only after the store deleted nothing and the name is not
+    /// registered in code, to tell "on disk, not deletable here" from "unknown".
+    /// </remarks>
+    /// <param name="name">The skill name, compared exactly.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when a skill root carries the name.</returns>
+    internal async ValueTask<bool> IsOnDiskAsync(string name, CancellationToken cancellationToken)
+        => (await ReadDiskSkillsAsync(cancellationToken).ConfigureAwait(false)).ContainsKey(name);
 
     private ValueTask<AgentSkillDefinition?> FindAsync(string name, CancellationToken cancellationToken)
         => _codeSkills.TryGetValue(name, out var skill)

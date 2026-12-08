@@ -119,6 +119,66 @@ public sealed class SkillTests(BrowserFixture browsers)
         await Expect(session.Page.GetByRole(AriaRole.Button, new() { Name = "Delete stored copy", Exact = true })).ToBeVisibleAsync();
     }
 
+    /// <summary>
+    /// A skill under a skill root is listed with its source, opens read only from its row,
+    /// offers no delete, and a grant for it is written without a pin.
+    /// </summary>
+    [Fact]
+    public async Task A_disk_skill_is_listed_and_opens_read_only()
+    {
+        var root = Directory.CreateTempSubdirectory("tracon-e2e-skills-");
+
+        try
+        {
+            var scripts = Directory.CreateDirectory(Path.Combine(root.FullName, "disk-skill", "scripts"));
+            File.WriteAllText(
+                Path.Combine(root.FullName, "disk-skill", "SKILL.md"),
+                "---\nname: disk-skill\ndescription: A skill read from disk.\n---\nRun the script when asked.\n");
+            File.WriteAllText(Path.Combine(scripts.FullName, "hello.sh"), "echo disk-hello\n");
+
+            await using var host = await UiHost.StartAsync(configureTracon: tracon => tracon.UseSkillScripts(options =>
+            {
+                options.PlatformIsolationAcknowledged = true;
+                options.Interpreters["sh"] = "/bin/sh";
+                options.SkillRoots.Add(root.FullName);
+            }));
+            await using var session = await Session.OpenAsync(browsers, host);
+            using var api = new HttpClient { BaseAddress = new Uri(host.UiAddress + "/") };
+
+            await session.Page.GotoAsync($"{host.UiAddress}/skills");
+
+            var row = session.Page.Locator("tr").Filter(new() { HasText = "disk-skill" });
+            await Expect(row.GetByText("disk", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(row.GetByText("—", new() { Exact = true })).ToBeVisibleAsync();
+            await row.GetByRole(AriaRole.Link, new() { Name = "View", Exact = true }).ClickAsync();
+
+            await Expect(session.Page.GetByTestId("skill-disk-notice")).ToBeVisibleAsync();
+            await Expect(session.Page.GetByTestId("skill-delete")).ToHaveCountAsync(0);
+            await Expect(session.Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true })).ToHaveCountAsync(0);
+            await Expect(session.Page.GetByRole(AriaRole.Textbox, new() { Name = "Description *", Exact = true })).ToBeDisabledAsync();
+
+            await session.Page.GotoAsync($"{host.UiAddress}/skills");
+            await session.Page.GetByPlaceholder("invoice-analysis", new() { Exact = true }).FillAsync("disk-skill");
+            await session.Page.GetByRole(AriaRole.Button, new() { Name = "Review content", Exact = true }).ClickAsync();
+
+            var review = session.Page.GetByRole(AriaRole.Region, new() { Name = "What this grant will run", Exact = true });
+            await Expect(review.GetByText("scripts/hello.sh", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(review).Not.ToContainTextAsync("Content hash:");
+            await review.GetByRole(AriaRole.Button, new() { Name = "Grant", Exact = true }).ClickAsync();
+
+            var grantRow = session.Page.Locator("tr").Filter(new() { HasText = "disk only" });
+            await Expect(grantRow).ToBeVisibleAsync();
+
+            var grants = await api.GetFromJsonAsync<JsonElement>("api/skill-script-grants");
+            grants.GetArrayLength().ShouldBe(1);
+            grants[0].GetProperty("contentHash").ValueKind.ShouldBe(JsonValueKind.Null);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     private static Task<UiHost> StartWithScriptsAsync()
         => UiHost.StartAsync(configureTracon: static tracon => tracon.UseSkillScripts(static options =>
         {

@@ -4,6 +4,7 @@ import { useT } from '../../../lib/i18n';
 import { Badge, ErrorNote, Loading, Mono, Panel, Surface } from '../../../components/ui';
 import type { AgentSkillDefinition } from '../../../lib/server-types';
 import type { FormState } from '../model';
+import { SkillOriginBadge } from '../../skills/origin-badge';
 
 export function SkillsSection({
   form,
@@ -67,6 +68,9 @@ export function SkillsSection({
                 />
                 <span className="min-w-0">
                   <Mono className="font-medium">{skill.name}</Mono>
+                  {/* A stored skill is the tenant's own and needs no mark; code and disk
+                      skills ship with the deployment. */}
+                  {skill.origin !== 'Database' && <SkillOriginBadge origin={skill.origin} hint={false} />}
                   {!skill.enabled && <Badge tone="warn">{t('common.disabled')}</Badge>}
                   <span className="block text-sm text-muted">{skill.description}</span>
                 </span>

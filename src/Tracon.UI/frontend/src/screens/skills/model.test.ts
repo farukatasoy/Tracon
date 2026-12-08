@@ -69,4 +69,13 @@ describe('pinOf', () => {
     expect(pinOf(grant({ contentHash: null }), null)).toBe('disk');
     expect(pinOf(grant({}), null)).toBe('disk');
   });
+
+  // The skill read resolves a name found only on disk instead of answering 404, and a
+  // disk skill carries hashes that no grant pins: its grant is still disk only.
+  it('reads a grant for a skill read from disk as disk only, whatever hash it carries', () => {
+    const disk: AgentSkillDefinition = { ...skill, origin: 'Disk' };
+
+    expect(pinOf(grant({ contentHash: null }), disk)).toBe('disk');
+    expect(pinOf(grant({ scriptName: null, contentHash: SET_HASH }), disk)).toBe('disk');
+  });
 });

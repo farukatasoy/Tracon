@@ -22,12 +22,20 @@ internal static class SkillEndpoints
             .RequireApiKeyScope(ApiKeyScope.AgentsRead)
             .WithName("TraconListSkills")
             .WithTags("Tracon", "Skills")
-            .WithSummary("Lists the tenant's skills.")
+            .WithSummary("Lists the skills the tenant can name.")
             .WithDescription(
-                "Skills are scoped to the calling tenant; a skill defined for another tenant is " +
-                "never returned. Each entry is complete — instructions, resources, and scripts " +
-                "come with it, so a client does not need a second call per skill. The response " +
-                "is not paged.");
+                "The list is the catalog a run resolves: skills registered in code, the calling " +
+                "tenant's stored skills, and the skills under the configured skill roots on disk. " +
+                "Each name appears once, with the definition that wins it, and 'origin' says where " +
+                "that came from (Code, Database or Disk). Code wins over a stored skill with the " +
+                "same name, which is left out because it never runs; a stored skill wins over a " +
+                "disk skill, enabled or not, for its own tenant only. Another tenant's stored " +
+                "skills are never returned. A disk entry has an empty 'tenantId', no identifier, " +
+                "version or timestamps, and its hashes are not pinned by any script grant; its files " +
+                "are read as GET /api/skills/{name} describes. The " +
+                "list is ordered by name (ordinal). Each entry is complete — instructions, " +
+                "resources, and scripts come with it, so a client does not need a second call per " +
+                "skill. The response is not paged.");
 
         builder.MapGet("/api/skills/{name}", GetAsync)
             .RequireRole(roles.Reader)
@@ -38,12 +46,17 @@ internal static class SkillEndpoints
             .WithDescription(
                 "The response carries the skill's instructions together with every resource and " +
                 "script attached to it, including their content. The name resolves the way the " +
-                "runtime resolves it: a skill registered in code wins over a stored skill with the " +
-                "same name, and 'origin' says which one was returned (Code or Database) - so the " +
+                "runtime resolves it: code first, then the tenant's store, then the skill roots on " +
+                "disk, and 'origin' says which one was returned (Code, Database or Disk) - so the " +
                 "content shown is the content that runs. Each script carries 'contentHash' and the " +
-                "skill carries 'scriptSetHash'; a script grant pins one of them. A disabled skill " +
-                "is returned too. Names are compared exactly, case included; an unknown name " +
-                "returns 404. The list (GET /api/skills) shows stored skills only.");
+                "skill carries 'scriptSetHash'; a script grant pins one of them for a Code or " +
+                "Database skill, and pins nothing for a Disk skill, whose files ship with the " +
+                "deployment. A disk skill's instructions are the text the model is shown for it. A file of a " +
+                "disk skill the script runner would refuse - missing, empty, not a regular file, over the " +
+                "content limit, or unreadable - is returned with empty 'content' and the reason in " +
+                "'description', so one bad file does not fail the read or the list. " +
+                "A disabled skill is returned too. Names are compared exactly, case included; an " +
+                "unknown name returns 404. The list (GET /api/skills) resolves every name the same way.");
 
         builder.MapPut("/api/skills/{name}", SaveAsync)
             .RequireRole(roles.Admin)
@@ -80,14 +93,16 @@ internal static class SkillEndpoints
                 "skill is recreated. Check the agents that use a skill before deleting it. An " +
                 "unknown name returns 404. For a name registered in code only a stored skill with " +
                 "that name is removed (one saved before the name was taken in code, which never " +
-                "ran); the code skill keeps running, and a name with no stored skill answers 409.");
+                "ran); the code skill keeps running, and a name with no stored skill answers 409. " +
+                "For a name found on disk under a skill root the same holds: a stored skill with " +
+                "that name is removed and the disk skill is offered again, and a name with no " +
+                "stored skill answers 409, because the file is removed from the skill root, not here.");
     }
 
     private static async Task<Ok<IReadOnlyList<AgentSkillDefinition>>> ListAsync(
-        IAgentSkillStore store,
-        ITenantContext tenantContext,
+        AgentSkillCatalog catalog,
         CancellationToken cancellationToken)
-        => TypedResults.Ok(await store.ListAsync(tenantContext.TenantId, cancellationToken).ConfigureAwait(false));
+        => TypedResults.Ok(await catalog.ListAsync(cancellationToken).ConfigureAwait(false));
 
     private static async Task<Results<Ok<AgentSkillDefinition>, ProblemHttpResult>> GetAsync(
         string name,
@@ -96,8 +111,9 @@ internal static class SkillEndpoints
     {
         // Resolved through the catalog, not the store: a reviewer who reads a hash
         // here to grant a script must read the content that will run, and a code
-        // skill shadows a stored one with the same name.
-        var skill = await catalog.FindWithOriginAsync(name, cancellationToken).ConfigureAwait(false);
+        // skill shadows a stored one with the same name. A name the list shows from
+        // disk must not answer 404 here.
+        var skill = await catalog.FindForReadAsync(name, cancellationToken).ConfigureAwait(false);
         return skill is { } ? TypedResults.Ok(skill) : NotFound(name);
     }
 
@@ -166,11 +182,21 @@ internal static class SkillEndpoints
             return TypedResults.NoContent();
         }
 
-        return catalog.IsDefinedInCode(name)
-            ? TypedResults.Problem(
+        if (catalog.IsDefinedInCode(name))
+        {
+            return TypedResults.Problem(
                 title: "Code-defined skill cannot be modified",
                 detail: $"'{name}' is a skill defined in code and has no stored copy to delete; remove it " +
                         "from the application code.",
+                statusCode: StatusCodes.Status409Conflict);
+        }
+
+        // A name the list shows must not answer "there is no skill".
+        return await catalog.IsOnDiskAsync(name, cancellationToken).ConfigureAwait(false)
+            ? TypedResults.Problem(
+                title: "Disk skill cannot be deleted",
+                detail: $"'{name}' is a skill on disk under a skill root and has no stored copy to delete; " +
+                        "remove it from the skill root.",
                 statusCode: StatusCodes.Status409Conflict)
             : NotFound(name);
     }

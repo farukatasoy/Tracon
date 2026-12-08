@@ -116,6 +116,9 @@ describe('catalogues', () => {
       'skills.frontmatter',
       'skills.grants.skill',
       'skills.grants.script',
+      // `disk` is the same word in both languages: a skill read from a skill root.
+      'skills.origin.disk',
+      'skills.originFilter.disk',
       'runDetail.forWorkflow',
       'runDetail.forAgent',
       'workflows.column.workflow',

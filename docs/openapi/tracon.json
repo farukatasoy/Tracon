@@ -868,8 +868,8 @@
           "Tracon",
           "Skills"
         ],
-        "summary": "Lists the tenant\u0027s skills.",
-        "description": "Skills are scoped to the calling tenant; a skill defined for another tenant is never returned. Each entry is complete \u2014 instructions, resources, and scripts come with it, so a client does not need a second call per skill. The response is not paged.",
+        "summary": "Lists the skills the tenant can name.",
+        "description": "The list is the catalog a run resolves: skills registered in code, the calling tenant\u0027s stored skills, and the skills under the configured skill roots on disk. Each name appears once, with the definition that wins it, and \u0027origin\u0027 says where that came from (Code, Database or Disk). Code wins over a stored skill with the same name, which is left out because it never runs; a stored skill wins over a disk skill, enabled or not, for its own tenant only. Another tenant\u0027s stored skills are never returned. A disk entry has an empty \u0027tenantId\u0027, no identifier, version or timestamps, and its hashes are not pinned by any script grant; its files are read as GET /api/skills/{name} describes. The list is ordered by name (ordinal). Each entry is complete \u2014 instructions, resources, and scripts come with it, so a client does not need a second call per skill. The response is not paged.",
         "operationId": "TraconListSkills",
         "responses": {
           "200": {
@@ -895,7 +895,7 @@
           "Skills"
         ],
         "summary": "Returns a single skill and its resources.",
-        "description": "The response carries the skill\u0027s instructions together with every resource and script attached to it, including their content. The name resolves the way the runtime resolves it: a skill registered in code wins over a stored skill with the same name, and \u0027origin\u0027 says which one was returned (Code or Database) - so the content shown is the content that runs. Each script carries \u0027contentHash\u0027 and the skill carries \u0027scriptSetHash\u0027; a script grant pins one of them. A disabled skill is returned too. Names are compared exactly, case included; an unknown name returns 404. The list (GET /api/skills) shows stored skills only.",
+        "description": "The response carries the skill\u0027s instructions together with every resource and script attached to it, including their content. The name resolves the way the runtime resolves it: code first, then the tenant\u0027s store, then the skill roots on disk, and \u0027origin\u0027 says which one was returned (Code, Database or Disk) - so the content shown is the content that runs. Each script carries \u0027contentHash\u0027 and the skill carries \u0027scriptSetHash\u0027; a script grant pins one of them for a Code or Database skill, and pins nothing for a Disk skill, whose files ship with the deployment. A disk skill\u0027s instructions are the text the model is shown for it. A file of a disk skill the script runner would refuse - missing, empty, not a regular file, over the content limit, or unreadable - is returned with empty \u0027content\u0027 and the reason in \u0027description\u0027, so one bad file does not fail the read or the list. A disabled skill is returned too. Names are compared exactly, case included; an unknown name returns 404. The list (GET /api/skills) resolves every name the same way.",
         "operationId": "TraconGetSkill",
         "parameters": [
           {
@@ -987,7 +987,7 @@
           "Skills"
         ],
         "summary": "Deletes a skill and its cascading resources.",
-        "description": "Resources and scripts are removed with the skill. Agent definitions that still name the skill are NOT rewritten, and they stop resolving: compiling such an agent fails with \u0027the skill was not found\u0027 until the reference is removed or the skill is recreated. Check the agents that use a skill before deleting it. An unknown name returns 404. For a name registered in code only a stored skill with that name is removed (one saved before the name was taken in code, which never ran); the code skill keeps running, and a name with no stored skill answers 409.",
+        "description": "Resources and scripts are removed with the skill. Agent definitions that still name the skill are NOT rewritten, and they stop resolving: compiling such an agent fails with \u0027the skill was not found\u0027 until the reference is removed or the skill is recreated. Check the agents that use a skill before deleting it. An unknown name returns 404. For a name registered in code only a stored skill with that name is removed (one saved before the name was taken in code, which never ran); the code skill keeps running, and a name with no stored skill answers 409. For a name found on disk under a skill root the same holds: a stored skill with that name is removed and the disk skill is offered again, and a name with no stored skill answers 409, because the file is removed from the skill root, not here.",
         "operationId": "TraconDeleteSkill",
         "parameters": [
           {
@@ -10321,8 +10321,8 @@
             "description": "The fingerprint of the whole script set: every script\u0027s name and content\nhash. Computed, never stored; a value sent in a request is ignored."
           },
           "origin": {
-            "description": "Where the definition comes from: AgentDefinitionOrigin.Code\nfor a skill registered with \u0060AddSkill\u0060, AgentDefinitionOrigin.Database\nfor a stored one.",
-            "$ref": "#/components/schemas/AgentDefinitionOrigin"
+            "description": "Where the definition comes from: AgentSkillOrigin.Code for a skill\nregistered with \u0060AddSkill\u0060, AgentSkillOrigin.Database for a\nstored one, AgentSkillOrigin.Disk for a skill read from a skill root.",
+            "$ref": "#/components/schemas/AgentSkillOrigin"
           },
           "createdAt": {
             "type": "string",
@@ -10336,6 +10336,14 @@
           }
         },
         "description": "A markdown-based skill definition that can be loaded into an agent at run time."
+      },
+      "AgentSkillOrigin": {
+        "enum": [
+          "Code",
+          "Database",
+          "Disk"
+        ],
+        "description": "Tells where a skill definition came from."
       },
       "AgentSkillRequest": {
         "required": [

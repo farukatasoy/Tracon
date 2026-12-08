@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixture, installApiMock, type FixtureRoute } from '../../test/api-fixtures';
-import { renderScreen, screen, waitFor } from '../../test/render';
+import { renderScreen, screen, waitFor, within } from '../../test/render';
 import { AgentEditorScreen } from '../agent-editor';
 import { baseOverrides, fullDefinition, providers } from '../../test/agent-editor-helpers';
 
@@ -185,6 +185,43 @@ describe('AgentEditorScreen sections', () => {
       await user.click(box);
       await user.click(screen.getByTestId('agent-validate'));
       await waitFor(() => expect(capture.sent().skills).toEqual({ disableReadApproval: true }));
+    });
+  });
+
+  describe('skill picker', () => {
+    it('lists every skill a run resolves, marks code and disk ones, and keeps a disabled one unselectable', async () => {
+      restoreFetch = installApiMock([
+        fixture('GET', 'api/tools', []),
+        fixture('GET', 'api/skills', [
+          { name: 'disk-skill', description: 'Read from disk.', enabled: true, origin: 'Disk' },
+          { name: 'house-style', description: 'How replies are worded.', enabled: true, origin: 'Database' },
+          { name: 'invoices', description: 'Registered in code.', enabled: true, origin: 'Code' },
+          { name: 'switched-off', description: 'Hides a disk skill.', enabled: false, origin: 'Database' },
+        ]),
+        fixture('GET', 'api/agent-extensions', []),
+        fixture('GET', 'api/agents', []),
+        fixture('GET', 'api/models', providers),
+        fixture('GET', 'api/agents/:name', {
+          descriptor: { name: 'support', origin: 'Database', sourceName: 'database' },
+          definition: { ...fullDefinition, skillNames: [] },
+        }),
+      ]);
+
+      renderScreen(<AgentEditorScreen name="support" />);
+
+      const disk = (await screen.findByText('disk-skill')).closest('label') as HTMLElement;
+      expect(within(disk).getByText('disk')).toBeTruthy();
+      expect((within(disk).getByRole('checkbox') as HTMLInputElement).disabled).toBe(false);
+
+      const code = screen.getByText('invoices').closest('label') as HTMLElement;
+      expect(within(code).getByText('code')).toBeTruthy();
+
+      const stored = screen.getByText('house-style').closest('label') as HTMLElement;
+      expect(within(stored).queryByText('stored')).toBeNull();
+
+      const off = screen.getByText('switched-off').closest('label') as HTMLElement;
+      expect((within(off).getByRole('checkbox') as HTMLInputElement).disabled).toBe(true);
+      expect(screen.queryByText('No skill is available to this tenant.')).toBeNull();
     });
   });
 

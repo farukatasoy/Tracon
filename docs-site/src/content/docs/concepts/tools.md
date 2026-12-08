@@ -498,8 +498,19 @@ writes it, and every tenant may name it; a tenant's stored skill under the same 
 shadows it for that tenant, and so does a stored skill that is switched off: it takes
 the name away from the agents of that tenant, and the disk skill is not offered in its
 place. An edit to its `SKILL.md`, or a script or resource added
-or removed, reaches the next run of an agent that names it. The console's skill list
-shows stored skills only, so name a disk skill through the API.
+or removed, reaches the next run of an agent that names it.
+
+The skill list (`GET /api/skills`) and the console's skill pickers show the catalog a
+run resolves: one entry per name, the one that wins it, with `origin` set to `Code`,
+`Database` or `Disk` (`AgentSkillOrigin`). A stored skill under a name registered in
+code is left out, because it never runs. A disk skill belongs to no tenant, so its
+entry has an empty `tenantId` and no version, and its scripts and resources reach every
+tenant that can read skills, as a code skill's do. A script grant pins none of a disk
+skill's hashes: the files ship with the deployment. A file the script runner would
+refuse — missing, empty, not a regular file such as a FIFO, or over
+`MaxScriptContentLength` — is listed with the reason and no content. A disk skill
+cannot be deleted through the API (`409`); remove it from the skill root, or store a
+skill with its name to take its place for one tenant.
 
 An agent lists skills by name. Deleting a skill an agent still names is a real break:
 compiling that agent then fails with "the skill was not found" until the reference is

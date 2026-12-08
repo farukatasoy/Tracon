@@ -117,7 +117,7 @@ decisions can be overridden or composed with your own rules — see
 | Client-side tools | `AddClientTool(...)` | The declaration lives in code like every other tool; the server never runs the body. The model's call comes back to the caller, which answers it with `AgentRunRequest.ToolResults`. A model answer that asks for a client tool and a server tool together runs the server tool first and then asks again for the client call; a client call nobody answers is closed with `The call was not answered.` when the next request is a new message (run recording must be on). An agent carrying one cannot be replayed in any tool mode — its call was never recorded, so no mode can answer it |
 | Custom content guards | `AddContentGuard<TGuard>()` | Multiple guards run; the strictest result wins |
 | Pattern guard | `AddPatternContentGuard()` | Denied terms can block; selected PII patterns can mask input or output |
-| Skills | `AddSkill()` or database/file skill sources | Markdown instructions and resources are bounded and validated |
+| Skills | `AddSkill()` or database/file skill sources | Markdown instructions and resources are bounded and validated; `GET /api/skills` and the console list all three sources with `origin` |
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
 | Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
@@ -5609,8 +5609,19 @@ writes it, and every tenant may name it; a tenant's stored skill under the same 
 shadows it for that tenant, and so does a stored skill that is switched off: it takes
 the name away from the agents of that tenant, and the disk skill is not offered in its
 place. An edit to its `SKILL.md`, or a script or resource added
-or removed, reaches the next run of an agent that names it. The console's skill list
-shows stored skills only, so name a disk skill through the API.
+or removed, reaches the next run of an agent that names it.
+
+The skill list (`GET /api/skills`) and the console's skill pickers show the catalog a
+run resolves: one entry per name, the one that wins it, with `origin` set to `Code`,
+`Database` or `Disk` (`AgentSkillOrigin`). A stored skill under a name registered in
+code is left out, because it never runs. A disk skill belongs to no tenant, so its
+entry has an empty `tenantId` and no version, and its scripts and resources reach every
+tenant that can read skills, as a code skill's do. A script grant pins none of a disk
+skill's hashes: the files ship with the deployment. A file the script runner would
+refuse — missing, empty, not a regular file such as a FIFO, or over
+`MaxScriptContentLength` — is listed with the reason and no content. A disk skill
+cannot be deleted through the API (`409`); remove it from the skill root, or store a
+skill with its name to take its place for one tenant.
 
 An agent lists skills by name. Deleting a skill an agent still names is a real break:
 compiling that agent then fails with "the skill was not found" until the reference is
@@ -39248,7 +39259,7 @@ next to it — see [Tools: authorization and timeout](/concepts/tools/#authoriza
 
 ### Skills
 
-<a class="ui-shot" href="/screenshots/skills.png"><img src="/screenshots/skills.png" alt="The skill list with frontmatter, resources, and allowed tools" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+<a class="ui-shot" href="/screenshots/skills.png"><img src="/screenshots/skills.png" alt="The skill list with its source, status and update columns, above the script grants panel" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
 Skills sit beside the tools. A skill is markdown instructions plus read-only resources
 that an agent loads at run time, with approval. The editor shows the frontmatter, the
@@ -39260,8 +39271,15 @@ This is the second place the code-only boundary is visible. A skill may carry
 run. The script grants panel below the list is where an administrator allows one: the
 form shows the content that will run — the script, its argument schema, and the hash
 — and grants exactly that content. A grant whose content changed afterwards is marked
-stale, and its scripts do not run until it is granted again. A skill registered in code
-opens read only: it is the one that runs, and the console cannot change it.
+stale, and its scripts do not run until it is granted again.
+
+The list shows every skill an agent can name, with a **Source** column and filter:
+**code** for a skill registered with `AddSkill`, **stored** for the tenant's own, and
+**disk** for one read from a skill root. Only a stored skill is edited here. A code or
+disk skill opens read only from **View**, with no delete; it ships with the deployment,
+and its row has no update time. A grant for a disk skill pins no content, and the
+review says so. The agent editor's skill picker lists the same three sources and marks
+the code and disk ones.
 
 ### Models
 

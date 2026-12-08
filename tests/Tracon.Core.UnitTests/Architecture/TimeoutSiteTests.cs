@@ -44,6 +44,7 @@ public sealed partial class TimeoutSiteTests
         ["src/Tracon.Core/Hosting/TraconDrainService.cs"] = "TraconDrainOptions.Timeout — TraconDrainOptionsValidator",
         ["src/Tracon.Core/Diagnostics/SilentGapWarningService.cs"] = "constant 10 s (PolicyReadTimeout) that no operator sets, bounding one read of the tenant-wide retention policies at start; a timeout keeps the warning, it does not fail the start (SilentGapWarningTests)",
         ["src/Tracon.Core/Skills/Scripts/SandboxedSkillScriptRunner.cs"] = "TraconSkillScriptOptions.Timeout + constant 5 s executor grace — TraconOptionsValidator (sum in range)",
+        ["src/Tracon.Core/Skills/Scripts/SkillScriptSupport.cs"] = "TraconSkillScriptOptions.Timeout, the wait limit of one disk skill file read for the skill list — TraconOptionsValidator (Timeout + 5 s in range, so Timeout alone is too)",
         ["src/Tracon.Core/Skills/Scripts/SkillScriptProcessRunner.cs"] = "TraconSkillScriptOptions.Timeout — TraconOptionsValidator",
         ["src/Tracon.Core/Voice/LiveVoiceSessionHost.cs"] = "VoiceLiveOptions.DelegationTimeout — VoiceLiveOptionsValidator",
         ["src/Tracon.Core/Voice/VoiceConversationDriver.cs"] = "VoiceConversationOptions.IdleTimeout / MaxConnectionDuration — VoiceConversationOptionsValidator; VoiceConnectionSettings.MaxDuration — refused unless it is above zero and at most the validated MaxConnectionDuration (VoiceConversationConnectionTests)",

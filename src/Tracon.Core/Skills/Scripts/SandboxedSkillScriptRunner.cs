@@ -828,111 +828,28 @@ internal sealed class SandboxedSkillScriptRunner : IDisposable
     /// <param name="maxBytes">The content limit.</param>
     /// <returns>A fixed denial sentence, or <see langword="null"/> when the file may be read.</returns>
     /// <remarks>
-    /// A link is followed to its final target. A FIFO, a device, and a
-    /// <c>/proc</c> entry report a size of zero, and an empty file has nothing to
-    /// run, so a size of zero is refused; opening a FIFO would block until a
-    /// writer appears. The sentences carry no path: they reach the audit trail,
-    /// the span, and the model.
+    /// The rule is <see cref="SkillRootFile.Check"/>, shared with the skill list. The
+    /// sentences carry no path: they reach the audit trail, the span, and the model.
     /// </remarks>
     internal static string? CheckFileScript(string path, int maxBytes)
-    {
-        FileInfo file;
-
-        try
+        => SkillRootFile.Check(path, maxBytes) switch
         {
-            var start = new FileInfo(path);
-            file = start.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? start;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return "The script file does not exist.";
-        }
-
-        if (!file.Exists)
-        {
-            return "The script file does not exist.";
-        }
-
-        if (file.Length == 0)
-        {
-            return "The script file is empty or is not a regular file.";
-        }
-
-        return file.Length > maxBytes
-            ? $"The script file exceeds the {maxBytes}-byte limit."
-            : null;
-    }
+            SkillRootFileRefusal.Missing => "The script file does not exist.",
+            SkillRootFileRefusal.NotRegular => "The script file is empty or is not a regular file.",
+            SkillRootFileRefusal.TooLarge => $"The script file exceeds the {maxBytes}-byte limit.",
+            _ => null,
+        };
 
     /// <summary>
-    /// Reads a file script, at most <paramref name="maxBytes"/> bytes, decoded as
-    /// UTF-8 (a byte order mark selects another Unicode encoding).
+    /// Reads a file script, at most <paramref name="maxBytes"/> bytes; see
+    /// <see cref="SkillRootFile.ReadBoundedAsync"/>.
     /// </summary>
     /// <param name="path">The script's full path.</param>
     /// <param name="maxBytes">The content limit.</param>
     /// <param name="cancellationToken">Ends the wait; the runner links the wait limit to it.</param>
     /// <returns>The text, or <see langword="null"/> when the file holds more than <paramref name="maxBytes"/> bytes.</returns>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the read finished.</exception>
-    /// <remarks>
-    /// The open and the read run on a pool thread: opening a FIFO blocks inside
-    /// <c>open(2)</c>, before any token is looked at, and the caller must still be
-    /// able to stop waiting. A read abandoned that way keeps its thread until the
-    /// open returns; the metadata gate makes that case a file replaced between
-    /// the gate and the read.
-    /// </remarks>
-    internal static async Task<string?> ReadBoundedAsync(string path, int maxBytes, CancellationToken cancellationToken)
-    {
-        var read = Task.Run(() => ReadFileAsync(path, maxBytes, cancellationToken), CancellationToken.None);
-
-        try
-        {
-            return await read.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            ObserveLateOutcome(read);
-            throw;
-        }
-    }
-
-    private static async Task<string?> ReadFileAsync(string path, int maxBytes, CancellationToken cancellationToken)
-    {
-        var stream = new FileStream(path, new FileStreamOptions
-        {
-            Mode = FileMode.Open,
-            Access = FileAccess.Read,
-            Share = FileShare.Read,
-            Options = FileOptions.Asynchronous | FileOptions.SequentialScan,
-        });
-
-        await using (stream.ConfigureAwait(false))
-        {
-            using var buffer = new MemoryStream();
-            var chunk = new byte[16 * 1024];
-
-            while (true)
-            {
-                // Never asks for more than one byte past the limit.
-                var wanted = (int)Math.Min(chunk.Length, (long)maxBytes + 1 - buffer.Length);
-                var count = await stream.ReadAsync(chunk.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
-
-                if (count == 0)
-                {
-                    break;
-                }
-
-                buffer.Write(chunk, 0, count);
-
-                if (buffer.Length > maxBytes)
-                {
-                    return null;
-                }
-            }
-
-            buffer.Position = 0;
-            using var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-        }
-    }
+    internal static Task<string?> ReadBoundedAsync(string path, int maxBytes, CancellationToken cancellationToken)
+        => SkillRootFile.ReadBoundedAsync(path, maxBytes, cancellationToken);
 
     private static string Sha256(string content)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));

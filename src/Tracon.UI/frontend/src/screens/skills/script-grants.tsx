@@ -32,13 +32,17 @@ export const SKILL_PIN_QUERY_KEY = 'skill-pin';
 interface Review {
   skillName: string;
   scriptName: string | null;
-  /** `null`: no stored or code skill carries the name, so the grant covers scripts on disk. */
+  /**
+   * `null`: no source carries the name, so the grant covers scripts on disk once they
+   * appear. A skill with `origin: 'Disk'` is read from a skill root: the grant covers its
+   * scripts and pins none of them.
+   */
   skill: AgentSkillDefinition | null;
 }
 
 /**
- * Reads a skill the way the grant endpoint resolves it — a code skill wins over a
- * stored one with the same name — or `null` when neither source has the name.
+ * Reads a skill the way the runtime resolves it — code, then the store, then the
+ * skill roots on disk — or `null` when no source has the name.
  */
 async function readSkill(name: string): Promise<AgentSkillDefinition | null> {
   try {
@@ -52,6 +56,11 @@ async function readSkill(name: string): Promise<AgentSkillDefinition | null> {
 
     throw error;
   }
+}
+
+/** Whether a grant for this read pins content: never for a name read from disk or found nowhere. */
+function pins(skill: AgentSkillDefinition | null): boolean {
+  return skill !== null && skill.origin !== 'Disk';
 }
 
 /** What a review shows: the scripts the grant would cover and the hash it would pin. */
@@ -99,8 +108,8 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
 
   /*
     🚨 The hash comes from reading the skill HERE, at review time, and never
-    from the list: the list shows stored skills only, while a code skill with
-    the same name is the one that runs. Reading it again at grant time instead
+    from the list: what the administrator reviews is what the grant pins.
+    Reading it again at grant time instead
     would pin whatever happened to be stored at that moment — content nobody
     looked at, which is exactly what the pin exists to refuse.
   */
@@ -118,8 +127,12 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
           body: {
             skillName: target.skillName,
             scriptName: target.scriptName,
+            // A disk skill shows hashes, but the server pins none of them: sending
+            // one would only suggest a protection the grant does not give.
             expectedContentHash:
-              target.skill === null ? null : currentHash(target.skill, target.scriptName),
+              target.skill !== null && pins(target.skill)
+                ? currentHash(target.skill, target.scriptName)
+                : null,
           },
         }),
       ) as Promise<SkillScriptGrant>,
@@ -356,7 +369,9 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
                   <p className="text-base text-muted">
                     {reviewed.skill.origin === 'Code'
                       ? t('skills.grants.reviewFromCode')
-                      : t('skills.grants.reviewFromStore')}
+                      : reviewed.skill.origin === 'Disk'
+                        ? t('skills.grants.reviewFromDisk')
+                        : t('skills.grants.reviewFromStore')}
                   </p>
                   {summary.scripts.length === 0 && (
                     <p className="text-base text-muted">{t('skills.grants.reviewNoScripts')}</p>
@@ -365,7 +380,10 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
                       argument schema, which also shapes what a call may pass. */}
                   {summary.scripts.map((script) => (
                     <div key={script.name} className="flex flex-col gap-1">
-                      <Mono>{`${script.name}.${script.extension}`}</Mono>
+                      {/* A disk script's name is its path, extension included. */}
+                      <Mono>
+                        {reviewed.skill?.origin === 'Disk' ? script.name : `${script.name}.${script.extension}`}
+                      </Mono>
                       <CodeBlock code={script.content} maxHeight="max-h-64" />
                       {script.parametersSchema ? (
                         <>
@@ -377,9 +395,11 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
                       )}
                     </div>
                   ))}
-                  <p className="text-xs text-muted">
-                    {t('skills.grants.reviewHash')} <Mono>{summary.hash}</Mono>
-                  </p>
+                  {pins(reviewed.skill) && (
+                    <p className="text-xs text-muted">
+                      {t('skills.grants.reviewHash')} <Mono>{summary.hash}</Mono>
+                    </p>
+                  )}
                 </>
               )}
 

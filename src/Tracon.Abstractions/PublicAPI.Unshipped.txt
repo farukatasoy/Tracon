@@ -181,7 +181,7 @@ Tracon.AgentSkillDefinition.Metadata.get -> System.Collections.Generic.IReadOnly
 Tracon.AgentSkillDefinition.Metadata.init -> void
 Tracon.AgentSkillDefinition.Name.get -> string!
 Tracon.AgentSkillDefinition.Name.init -> void
-Tracon.AgentSkillDefinition.Origin.get -> Tracon.AgentDefinitionOrigin
+Tracon.AgentSkillDefinition.Origin.get -> Tracon.AgentSkillOrigin
 Tracon.AgentSkillDefinition.Origin.init -> void
 Tracon.AgentSkillDefinition.Resources.get -> System.Collections.Generic.IReadOnlyList<Tracon.AgentSkillResourceDefinition!>!
 Tracon.AgentSkillDefinition.Resources.init -> void
@@ -194,6 +194,10 @@ Tracon.AgentSkillDefinition.UpdatedAt.get -> System.DateTimeOffset
 Tracon.AgentSkillDefinition.UpdatedAt.init -> void
 Tracon.AgentSkillDefinition.Version.get -> int
 Tracon.AgentSkillDefinition.Version.init -> void
+Tracon.AgentSkillOrigin
+Tracon.AgentSkillOrigin.Code = 0 -> Tracon.AgentSkillOrigin
+Tracon.AgentSkillOrigin.Database = 1 -> Tracon.AgentSkillOrigin
+Tracon.AgentSkillOrigin.Disk = 2 -> Tracon.AgentSkillOrigin
 Tracon.AgentSkillResourceDefinition
 Tracon.AgentSkillResourceDefinition.<Clone>$() -> Tracon.AgentSkillResourceDefinition!
 Tracon.AgentSkillResourceDefinition.AgentSkillResourceDefinition() -> void
