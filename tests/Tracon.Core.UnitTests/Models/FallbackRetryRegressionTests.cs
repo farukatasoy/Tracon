@@ -145,19 +145,12 @@ public sealed class FallbackRetryRegressionTests
         yield return [UnreadableBody(), false, "a JSON failure that did not come out of the provider client never retries"];
     }
 
-    private static JsonException UnreadableBody()
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(string.Empty);
-        }
-        catch (JsonException exception)
-        {
-            return exception;
-        }
-
-        throw new InvalidOperationException("The body was expected to be unreadable.");
-    }
+    // Built, not thrown: a thrown exception's text carries its stack trace, the theory row's display name carries
+    // that text, and the JIT does not inline the reader's frames the same way on every run. A row whose name
+    // changes between runs reads as a test that vanished. The reader sets the same line number on the failure
+    // it throws for an empty body.
+    private static JsonException UnreadableBody() =>
+        new("The input does not contain any JSON tokens.", path: null, lineNumber: 0, bytePositionInLine: 0);
 
     private static JsonException MarkedAsUnreadable()
     {

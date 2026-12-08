@@ -38,6 +38,8 @@ public sealed class PostgresFixture : IAsyncLifetime
     /// <summary>The image a run uses when <see cref="ImageVariable"/> is empty or unset.</summary>
     public const string DefaultImage = "pgvector/pgvector:pg18";
 
+    private const long SharedMemoryBytes = 512L * 1024 * 1024;
+
     /// <summary>Gets the image this run starts: the variable when it has a value, the default image otherwise.</summary>
     public static string Image => Environment.GetEnvironmentVariable(ImageVariable) is { } image && !string.IsNullOrWhiteSpace(image)
         ? image
@@ -99,6 +101,10 @@ public sealed class PostgresFixture : IAsyncLifetime
             // The tests of the project share this server and run in parallel, each host with a pool of its own: the
             // default limit of 100 connections ran out ("too many clients already") in a full run.
             .WithCommand("-c", "max_connections=400")
+            // Docker gives a container 64 MiB of /dev/shm. Parallel queries over that many connections draw their
+            // shared memory segments from it, and a full run ran out ("could not resize shared memory segment ...
+            // No space left on device") on a CI runner.
+            .WithCreateParameterModifier(parameters => (parameters.HostConfig ??= new()).ShmSize = SharedMemoryBytes)
             .WithCleanUp(true);
 
         if (!string.IsNullOrWhiteSpace(icuLocale))
