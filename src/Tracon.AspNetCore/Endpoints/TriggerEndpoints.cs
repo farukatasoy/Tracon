@@ -310,11 +310,13 @@ internal static class TriggerEndpoints
 
         tenantId = canonicalTenantId;
 
-        var timestampHeader = httpContext.Request.Headers.TryGetValue(WebhookSigner.TimestampHeader, out var timestampValues)
+        var identity = WireIdentity.Of(httpContext.RequestServices);
+
+        var timestampHeader = httpContext.Request.Headers.TryGetValue(identity.EffectiveWebhookTimestampHeaderName, out var timestampValues)
             ? timestampValues.ToString()
             : null;
 
-        var signatureHeader = httpContext.Request.Headers.TryGetValue(WebhookSigner.SignatureHeader, out var signatureValues)
+        var signatureHeader = httpContext.Request.Headers.TryGetValue(identity.EffectiveWebhookSignatureHeaderName, out var signatureValues)
             ? signatureValues.ToString()
             : null;
 

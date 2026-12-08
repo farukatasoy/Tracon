@@ -245,7 +245,7 @@ internal static class WebhookEndpoints
                 options.AllowedConfigurationPrefix,
                 tenants.TenantId,
                 coreOptions.Value.DefaultTenantId,
-                WebhookSigner.IsReservedHeader) is { } rejection)
+                name => WebhookSigner.IsReservedHeader(name, coreOptions.Value.Identity)) is { } rejection)
         {
             return Invalid(rejection.Detail);
         }

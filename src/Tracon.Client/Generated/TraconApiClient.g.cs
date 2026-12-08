@@ -62,10 +62,10 @@ namespace Tracon.Client.Generated
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
-        /// Reports the authentication method and role authorizations; to a known caller also the version and active stores.
+        /// Reports the authentication method and role authorizations; to a known caller also the version, active stores and protocol names.
         /// </summary>
         /// <remarks>
-        /// Requires no authentication. Contains no secret, tenant data, or agent information. `version` and `storage` are `null` unless the caller would be admitted by the other endpoints: a valid bearer token or API key, a caller the authorization policy accepts, or the anonymous local operator. Turn the endpoint off with `MapMetaEndpoint = false` when no user interface uses it.
+        /// Requires no authentication. Contains no secret, tenant data, or agent information. `version`, `storage` and `protocol` are `null` unless the caller would be admitted by the other endpoints: a valid bearer token or API key, a caller the authorization policy accepts, or the anonymous local operator. Turn the endpoint off with `MapMetaEndpoint = false` when no user interface uses it.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -30695,8 +30695,8 @@ namespace Tracon.Client.Generated
 
     /// <summary>
     /// Response for `{prefix}/api/meta`. Carries the minimum information the
-    /// <br/>UI needs to configure itself. `version` and `storage` are `null` for a
-    /// <br/>caller the other endpoints would not admit.
+    /// <br/>UI needs to configure itself. `version`, `storage` and `protocol` are `null`
+    /// <br/>for a caller the other endpoints would not admit.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
     public partial class TraconMetaResponse
@@ -30731,6 +30731,39 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("roles")]
         public TraconRoleMeta Roles { get; set; } = new TraconRoleMeta();
+
+        /// <summary>
+        /// Header and sub-protocol names this installation uses; `null` for a caller the other endpoints would not admit.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("protocol")]
+        public TraconProtocolMeta? Protocol { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// Reports the header and WebSocket sub-protocol names this installation uses.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class TraconProtocolMeta
+    {
+
+        /// <summary>
+        /// The request header a platform operator names another tenant in.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("targetTenantHeader")]
+        public string TargetTenantHeader { get; set; } = default!;
+
+        /// <summary>
+        /// The WebSocket sub-protocol of the voice conversation.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("voiceSubProtocol")]
+        public string VoiceSubProtocol { get; set; } = default!;
+
+        /// <summary>
+        /// The prefix of the voice sub-protocol that carries the bearer token.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("voiceTokenSubProtocolPrefix")]
+        public string VoiceTokenSubProtocolPrefix { get; set; } = default!;
 
     }
 

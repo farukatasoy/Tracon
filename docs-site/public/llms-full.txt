@@ -5906,6 +5906,13 @@ The signature is `HMAC-SHA256(timestamp + "." + body, secret)`, with the timesta
 inside the signature so a replay cannot be reused. Your receiver decides the tolerance
 window.
 
+Each delivery carries four headers Tracon sets itself — `X-Tracon-Event`, `X-Tracon-Delivery`,
+`X-Tracon-Timestamp` and `X-Tracon-Signature` — and the `User-Agent` `Tracon/1.0`. An installation
+that sets `Tracon:Identity:Name` sends its own names instead: `X-Acme-Signature` and `Acme/1.0` for
+the name `acme` ([the names Tracon shows on the wire](/getting-started/security/#the-names-tracon-shows-on-the-wire)).
+Read the names your installation uses in your receiver, and update the receiver when you rename.
+A subscription's extra header that uses one of the four names in effect is dropped.
+
 The secret is never stored: the subscription carries the **name** of the configuration
 key it is read from. A receiver that wants its own credential header — `X-Api-Key`,
 `Authorization` — gets it the same way: `headerConfigurationKeys` maps the header name
@@ -8925,8 +8932,9 @@ options.RequireAuthorization("TraconAdmin");
 
 A host that signs its users in with a JWT (or any bearer token of its own) can send that token to Tracon in the
 `Authorization` header. Tracon reads the same header for its static token and its API keys, so it decides whose a value
-is. A value is **yours** when your authentication has identified the caller and the value does not start with `ap_`, the
-mark of a Tracon API key. Tracon then treats the request as one that presented no header: your policies, the role
+is. A value is **yours** when your authentication has identified the caller and the value does not start with the
+installation's API key prefix, the mark of a Tracon API key: `ap_` by default, or the prefix your
+[wire identity](#the-names-tracon-shows-on-the-wire) gives keys. Tracon then treats the request as one that presented no header: your policies, the role
 policies, the run gate and the tenant checks decide it, and no key lookup is made. This holds on every endpoint
 Tracon maps that reads the bearer token: the management API, the AG-UI endpoint, the OpenAI-compatible routes, A2A and MCP.
 
@@ -8935,8 +8943,16 @@ loopback, answer `401 API key required` to a request without an API key of the `
 authentication says the caller is.
 
 What does not change: a caller your authentication did not identify and who sends a value Tracon does not know is
-refused with `401`; a value that starts with `ap_` is Tracon's and must be a key the store accepts, whoever sent it; and
-when `AuthToken` is set, it is required.
+refused with `401`; a value that starts with the key prefix is Tracon's and must be a key the store accepts, whoever sent
+it; and when `AuthToken` is set, it is required.
+
+Only the prefix **in effect** marks a key. After you rename the installation (`Tracon:Identity:Name = "acme"`), a
+value that starts with `acme_` is Tracon's, and one that starts with the old `ap_` is judged like any other bearer
+value. When your authentication did not identify the caller, Tracon looks it up by its hash, so an `ap_` key issued
+before the rename keeps working. When your authentication **did** identify the caller, the `ap_` value counts as your
+credential: no key lookup is made, and the request runs with the rights your authentication gives that caller, not
+with the key's scopes, and a revoked `ap_` key is not refused. If your host signs users in with its own bearer token,
+issue new keys after the rename and revoke the old ones.
 
 ## Roles
 
@@ -9044,7 +9060,8 @@ installation needs no new policy.
 
 A platform operator often has to look at a customer's failed run, its event stream or its
 pending approvals without going to the database. The management API lets that caller name
-the tenant a request acts on in the `X-Tracon-Target-Tenant` header, and the console puts a
+the tenant a request acts on in the `X-Tracon-Target-Tenant` header (the name follows the
+[wire identity](#the-names-tracon-shows-on-the-wire): `X-Acme-Target-Tenant` for the name `acme`), and the console puts a
 tenant switcher in its top bar for it. The feature is **off by default** and is switched on
 in `MapTracon`:
 
@@ -9129,6 +9146,50 @@ the client address becomes the connection address, and HTTPS at the proxy. In
 production, require role policies even when the proxy already authenticates users.
 :::
 
+## The names Tracon shows on the wire
+
+Some names leave the installation on every request: header names, the `User-Agent` of a webhook, the start of an
+API key, the voice sub-protocols and the names an MCP peer reads. By default they say `Tracon`, which tells a caller
+or a receiver which product, and so which published advisories, sit behind your service. One setting renames them
+all:
+
+```json
+{ "Tracon": { "Identity": { "Name": "acme" } } }
+```
+
+```csharp
+builder.AddTracon();          // reads Tracon:Identity with the rest of the section
+app.MapTracon("/acme");       // the path prefix is a separate choice: rename it too
+```
+
+| Surface | Default | With `Name = "acme"` |
+|---|---|---|
+| Tenant and target tenant headers | `X-Tracon-Tenant`, `X-Tracon-Target-Tenant` | `X-Acme-Tenant`, `X-Acme-Target-Tenant` |
+| Data subject export count header | `X-Tracon-Unresolved-Conversations` | `X-Acme-Unresolved-Conversations` |
+| Webhook and inbound trigger headers | `X-Tracon-Event`, `-Delivery`, `-Timestamp`, `-Signature` | `X-Acme-Event`, `-Delivery`, `-Timestamp`, `-Signature` |
+| Webhook `User-Agent` | `Tracon/1.0` | `Acme/1.0` |
+| New API keys | `ap_…` | `acme_…` |
+| Voice sub-protocols | `tracon.voice.v1`, `tracon.token.` | `acme.voice.v1`, `acme.token.` |
+| MCP server and client name, version | `tracon`, `1.0.0` | `acme`, `1.0.0` |
+| MCP tool names | `tracon_{agent}` | `acme_{agent}` |
+
+A name with a `-` is capitalized part by part: `acme-ai` gives `X-Acme-Ai-Tenant` and `Acme-Ai/1.0`, and API keys
+start with `acme_ai_`. Each derived name can also be set alone — `HeaderPrefix`, `ProtocolPrefix`, `ApiKeyPrefix`,
+`UserAgent`, `McpServerName`, `McpServerVersion`, `McpClientName`, `McpClientVersion` — and a name set alone wins.
+The MCP version is `1.0.0` unless you set one, so the library version is never shown. The rules for each value are in
+the [configuration reference](/reference/configuration/#wire-identity); a value outside them stops the host at
+startup.
+
+Three settings you may already have keep their meaning. A `TraconTenancyOptions.HeaderName` you set wins over the
+derived tenant header, a `TraconMcpServerOptions.ToolNamePrefix` you set wins over the derived tool prefix, and a
+`McpServerOptions.ServerInfo` your application sets wins over the derived server name.
+
+Signed-in clients learn the names without a setting of their own: `GET /api/meta` returns them in `protocol`
+(`targetTenantHeader`, `voiceSubProtocol`, `voiceTokenSubProtocolPrefix`) to a caller the other endpoints would let
+in, and the console reads them there. Webhook receivers and inbound trigger senders do not call that endpoint, so
+change their header names when you rename the installation. Keys issued before a rename keep working; read
+[Your own bearer token](#your-own-bearer-token) if your host has its own bearer authentication.
+
 ## Two deliberate exemptions
 
 **`/api/meta`** answers without authentication. The console has to learn which
@@ -9136,10 +9197,11 @@ authentication method to present before it can ask for anything. Every caller re
 the prefix, the authentication method and its own role levels. The build version and
 the store implementations are installation detail: a caller on the network could match
 an exact version against published advisories and learn which database is behind the
-installation. So `version` and `storage` are filled only for a caller the data endpoints
+installation, and the header and sub-protocol names (`protocol`) tell which product is behind it. So `version`,
+`storage` and `protocol` are filled only for a caller the data endpoints
 would let in — a valid `AuthToken`, a valid API key, a caller your authorization policy
 accepts (with a policy set, a token does not bypass it), or, with neither a token nor a
-policy, the anonymous local operator. Every other caller reads `null` for both: a remote
+policy, the anonymous local operator. Every other caller reads `null` for all three: a remote
 anonymous caller, a loopback request that still carries a forwarding header, a web page
 of another site, and a revoked key or one outside its allow list. When the key store or
 the authorization service fails, the answer is the narrow one, not a `500`, and the
@@ -9446,6 +9508,7 @@ model](/reference/threat-model/).
 
 - [ ] `AllowRemoteAccess` is on only together with a token, a key, or a policy
 - [ ] `MapMetaEndpoint` is off on a host that serves no console
+- [ ] If callers should not see the product name, `Tracon:Identity:Name` and the `MapTracon` path prefix are both set
 - [ ] A multi-tenant installation registers `Tracon.PlatformAdmin` for its operators, and each tenant's secrets sit under `{prefix}{tenant}:`
 - [ ] Secrets are in user-secrets, the environment, or a secret store — never a file
 - [ ] Roles are bound to your claims, and `RequireRolePolicies` is on
@@ -15239,6 +15302,12 @@ They do not carry the same settings.
 server's. A2A has neither — its names are fixed at registration, which is why
 there is no expose-all switch for it.
 
+Left unset, `ToolNamePrefix` follows the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire): `tracon`, or `acme`
+for `Tracon:Identity:Name = "acme"`. The same identity names the server in its MCP `serverInfo`
+(version `1.0.0`, never the library's), unless your application sets `McpServerOptions.ServerInfo`
+itself.
+
 `Budget`, which bounds what an external caller may spend, is on both.
 
 ## Decide who may start an exposed agent
@@ -16052,6 +16121,12 @@ direction — sign `{unixTimestamp}.{rawBody}` with the trigger's secret:
 var signature = WebhookSigner.Sign(rawBody, DateTimeOffset.UtcNow, secret);
 ```
 
+The header names follow the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire). With
+`Tracon:Identity:Name` set to `acme`, the sender signs the same string and sends
+`X-Acme-Timestamp` and `X-Acme-Signature`; the `X-Tracon-*` names are then not read, and a request
+that carries only them answers `401`.
+
 A valid request returns `202 Accepted` with a `Location` header, exactly like
 a queued agent run. For an agent target, the response also carries `runId`;
 poll `GET /api/runs/{runId}` for the outcome. For a workflow target, `runId`
@@ -16152,7 +16227,7 @@ system's webhook configuration.
 
 | Symptom | Check |
 |---|---|
-| Every request returns `401` | Confirm the tenant segment and trigger name are both correct and the trigger is enabled — a missing trigger, a disabled trigger, and a wrong signature are all reported as this SAME response; confirm the secret's configuration key actually has a value (`dotnet user-secrets list`); confirm the signed string is exactly `{unixTimestamp}.{rawBody}` with no re-serialization in between |
+| Every request returns `401` | Confirm the sender uses the header names of the installation's identity (`X-Tracon-*` unless `Tracon:Identity` renames them); confirm the tenant segment and trigger name are both correct and the trigger is enabled — a missing trigger, a disabled trigger, and a wrong signature are all reported as this SAME response; confirm the secret's configuration key actually has a value (`dotnet user-secrets list`); confirm the signed string is exactly `{unixTimestamp}.{rawBody}` with no re-serialization in between |
 | A retried request returns `409` | This is by design — the signature is the replay key. A genuine retry from the external system carries a fresh timestamp and therefore a fresh signature |
 | The request returns `400` with a payload-path detail | `payloadMode` is `path` and the field named by `payloadPath` was not found in this request's body |
 | The trigger stopped accepting requests after a burst | `MaxRequestsPerMinute` was exceeded; the caller should back off and retry, honoring the response |
@@ -24227,6 +24302,13 @@ A host that has its own sign-in offers its token in a subprotocol of its own wit
 subprotocol header cannot carry, the protocol itself and the prefix of Tracon's own token are refused
 with a `TypeError` before the socket opens.
 
+An installation that sets `Tracon:Identity:Name` speaks its own subprotocol names, such as
+`acme.voice.v1` and `acme.token.`. Pass them as `protocol: { subProtocol, tokenPrefix }`, after you
+read them from `GET /api/meta` (`protocol.voiceSubProtocol`, `protocol.voiceTokenSubProtocolPrefix`)
+with the caller's token. The same installation renames the target tenant header; give
+`createTraconClient` its name as `targetTenantHeader` (`protocol.targetTenantHeader`). See
+[the names Tracon shows on the wire](/getting-started/security/#the-names-tracon-shows-on-the-wire).
+
 Three rules the client enforces so you do not learn them by hanging. Audio, `commit` and
 `cancel` are refused until `ready` has arrived, and after the conversation ended or closed:
 they throw `VoiceConversationStateError` instead of writing to a socket that will ignore them.
@@ -29614,6 +29696,7 @@ dotnet user-secrets set "Tracon:PostgreSql:ConnectionString" "<value>"
 | `Tracon:ContentGuard:Pattern` | `PatternContentGuardOptions` | Section presence or `AddPatternContentGuard()` |
 | `Tracon:ContentProtection` | `TraconContentProtectionOptions` | `AddTracon()` binds it; `AddContentProtection()` makes it apply |
 | `Tracon:Drain` | `TraconDrainOptions` | `AddTracon()` |
+| `Tracon:Identity` | `TraconIdentityOptions` | `AddTracon()`; keys in [Wire identity](#wire-identity) |
 | `Tracon:Idempotency` | `TraconIdempotencyOptions` | `AddTracon()` and the HTTP layer |
 | `Tracon:InboundTriggers` | `TraconInboundTriggerOptions` | `AddTracon()`; keys in [Inbound triggers](/guides/inbound-triggers/) |
 | `Tracon:Knowledge` | `TraconKnowledgeOptions` | `AddTracon()`; PostgreSQL and embeddings make it functional |
@@ -29688,6 +29771,27 @@ Read at host start.
 Non-positive graph token, cost, or run limits remove that limit. See
 [`TraconAgentGraphOptions`](/api/tracon.traconagentgraphoptions/)
 for the exact runtime interpretation.
+
+### Wire identity
+
+| Key relative to `Tracon:Identity` | Default | Meaning |
+|---|---|---|
+| `Name` | `tracon` | The name every other value derives from. 1 to 32 characters: an ASCII letter, then ASCII letters, digits and `-` |
+| `HeaderPrefix` | `X-` and `Name` capitalized part by part (`X-Tracon`; `acme-ai` gives `X-Acme-Ai`) | Prefix of the tenant, target tenant, export count, webhook and inbound trigger headers, without the trailing `-`. 1 to 48 characters: an ASCII letter, then ASCII letters, digits and `-` |
+| `ProtocolPrefix` | `Name` in lower case | Prefix of the voice sub-protocols (`{prefix}.voice.v1`, `{prefix}.token.`), and the default MCP server name, client name and tool prefix. 1 to 32 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `-` |
+| `ApiKeyPrefix` | `ap_` for `tracon`; otherwise `Name` in lower case with `-` as `_`, and a trailing `_` (`acme_`) | Start of a new API key. 2 to 16 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `_`, ending in `_` |
+| `UserAgent` | `Name` capitalized part by part and `/1.0` (`Tracon/1.0`) | `User-Agent` of a webhook delivery. Must be a valid `User-Agent` value |
+| `McpServerName` | the protocol prefix | Name the MCP server reports in `serverInfo`. A `McpServerOptions.ServerInfo` your application sets wins |
+| `McpServerVersion` | `1.0.0` | Version the MCP server reports; the library version is not shown |
+| `McpClientName` | the protocol prefix | Name Tracon reports in `clientInfo` when it connects to an MCP server |
+| `McpClientVersion` | `1.0.0` | Version Tracon reports as an MCP client |
+
+The four MCP values take 1 to 64 characters with no control character. An empty value keeps the
+default. A value outside its rule stops the host at startup, and the message names the key. Read at
+host start. A `TraconTenancyOptions.HeaderName` or `TraconMcpServerOptions.ToolNamePrefix` set in code
+wins over the derived name. The path prefix is not part of the identity: pass it to `MapTracon`
+(`MapTracon("/acme")`). What each value changes, and how API keys issued before a rename behave, is in
+[the names Tracon shows on the wire](/getting-started/security/#the-names-tracon-shows-on-the-wire).
 
 ### Skills and script execution
 
@@ -30285,8 +30389,8 @@ freeze an exposure allowlist at registration, or define request-resolution polic
   |---|---|---|
   | `Enabled` | `false` | Multi-tenancy is off until you turn it on; every request then resolves a tenant |
   | `ClaimType` | *(none)* | The claim the resolver reads from the authenticated principal. **Left unset, no claim is read at all** — set it explicitly, for example to `tenant_id` |
-  | `AllowHeaderResolution` | `false` | Whether `X-Tracon-Tenant` may name the tenant. **Leave this off in production** unless a trusted gateway sets the header and strips any client copy |
-  | `HeaderName` | `X-Tracon-Tenant` | The header consulted when header resolution is on |
+  | `AllowHeaderResolution` | `false` | Whether the tenant header (`HeaderName`) may name the tenant. **Leave this off in production** unless a trusted gateway sets the header and strips any client copy |
+  | `HeaderName` | `X-Tracon-Tenant`, or the [wire identity](#wire-identity)'s tenant header (`X-Acme-Tenant` for the name `acme`) | The header consulted when header resolution is on. A value set here wins over the identity |
   | `AllowedTenants` | empty | When populated, an allowlist: a resolved tenant outside it is rejected rather than served. An API key is judged by the tenant it is bound to, so taking a tenant off the list stops its keys too |
 - `UseMcpServer(TraconMcpServerOptions)` exposes no agent by default (`false`).<!-- claim:option TraconMcpServerOptions.ExposeAllAgents=false -->
 - `UseA2A(TraconA2AOptions)` exposes no agent by default.
@@ -37513,8 +37617,8 @@ field is not. A reader ignores a frame type and a field it does not know.
 | Part | Value |
 |---|---|
 | Address | `{origin}{prefix}/api/voice/sessions/{sessionId}/stream`, where the prefix is the one `MapTracon` was given (`/tracon` by default). Use `wss` when the page is `https` |
-| Subprotocol | `tracon.voice.v1`. The server echoes it on a successful handshake |
-| Credential | A second subprotocol, `tracon.token.<token>`, because a browser cannot add an `Authorization` header to a WebSocket handshake. The token is never accepted in the query string, where logs would record it. A host that has its own sign-in carries its own token in a subprotocol with a prefix of its own, which its authentication reads from the `Sec-WebSocket-Protocol` header and Tracon ignores ([how](/guides/voice-conversation-lifecycle/#carry-your-own-token-from-the-browser)) |
+| Subprotocol | `tracon.voice.v1`. The server echoes it on a successful handshake. An installation that sets `Tracon:Identity` uses its own prefix, such as `acme.voice.v1` for the name `acme` (see below) |
+| Credential | A second subprotocol, `tracon.token.<token>` (`acme.token.<token>` for the name `acme`), because a browser cannot add an `Authorization` header to a WebSocket handshake. The token is never accepted in the query string, where logs would record it. A host that has its own sign-in carries its own token in a subprotocol with a prefix of its own, which its authentication reads from the `Sec-WebSocket-Protocol` header and Tracon ignores ([how](/guides/voice-conversation-lifecycle/#carry-your-own-token-from-the-browser)) |
 | Session | `{sessionId}` is the agent session the conversation runs in. An id the server has never seen is not refused: the first turn opens it. The socket does not check the id's length or characters; the other voice endpoints take 1 to 200 characters, so use an id that fits |
 | Token characters | A subprotocol value is limited to the token characters of RFC 6455, so a token or key that holds `=`, `/` or a space cannot travel there. Tracon API keys are base64url and are safe. A free-form `AuthToken` should be one too |
 
@@ -37539,6 +37643,17 @@ sequenceDiagram
     C->>S: {"type":"stop"}
     S-->>C: close 1000
 ```
+
+### When the installation names its own protocol
+
+The `tracon` in both sub-protocols is the installation's protocol prefix. One that sets
+`Tracon:Identity:Name` (or `Tracon:Identity:ProtocolPrefix`) answers only its own names: it
+echoes `acme.voice.v1` and reads the token from `acme.token.`, so a token sent in `tracon.token.`
+carries no credential there and the handshake answers `401`. A client that has signed in reads the
+names from `GET {prefix}/api/meta`, in `protocol.voiceSubProtocol` and
+`protocol.voiceTokenSubProtocolPrefix`; a caller the other endpoints would not admit reads `null`
+there. The TypeScript client takes them in its `protocol` option. See
+[the names Tracon shows on the wire](/getting-started/security/#the-names-tracon-shows-on-the-wire).
 
 ### What the handshake can answer
 
@@ -38396,7 +38511,10 @@ moving into a query or a ticket carry a copy control.
 While [cross-tenant access](/getting-started/security/#looking-at-another-tenant) is on and you
 have platform authority, the top bar shows a **Tenant** switcher. It lists the tenants the server's
 tenant directory names, with your own first, filters by name or id, and accepts a typed id the list
-does not hold. Nothing changes in a single-tenant console or while the feature is off.
+does not hold. Nothing changes in a single-tenant console or while the feature is off. On an
+installation that [renames its wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire),
+the console learns the target tenant header and the voice subprotocols from `/api/meta` once you have
+signed in, so it needs no setting of its own.
 
 Once you pick another tenant, every screen and every event stream shows that tenant, and an amber
 band above the screen names it, says whether the access is **Read-only** or **Read and write**, and

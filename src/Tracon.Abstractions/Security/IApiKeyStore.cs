@@ -17,7 +17,7 @@ public interface IApiKeyStore
     /// </returns>
     /// <remarks>
     /// Produce the raw value, its digest, and its display prefix with
-    /// <see cref="ApiKeyGenerator.Generate"/>. A presented key is looked up by
+    /// <see cref="ApiKeyGenerator.Generate(string, string)"/>. A presented key is looked up by
     /// <see cref="ApiKeyGenerator.ComputeHash"/>, so a key made any other way
     /// never authenticates.
     /// </remarks>

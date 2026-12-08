@@ -1484,3 +1484,5 @@ Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_leaves_a_cancele
 Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_on_another_tenants_canceled_row_throws_and_leaves_it_as_it_is() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_opens_a_canceled_row_its_job_continues() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_opens_a_completed_or_failed_row_again(Tracon.RunStatus closedAs) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ApiKeyStoreContract.A_new_key_starts_with_the_installation_prefix_and_is_found_by_its_hash() -> System.Threading.Tasks.Task!
+virtual Tracon.Testing.Contracts.Storage.ApiKeyStoreContract.KeyPrefix.get -> string!

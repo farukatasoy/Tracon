@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { OWN_TENANT_HEADERS, TraconError, client, unwrap } from '../lib/api';
+import { TraconError, client, ownTenantHeaders, unwrap } from '../lib/api';
 import { setToken, useToken, useTokenRejected } from '../lib/auth';
+import { setProtocol } from '../lib/protocol';
 import { useT } from '../lib/i18n';
 import { Button, Field, Loading, Panel, TextInput } from './ui';
 import { TraconMark } from './icons';
@@ -15,8 +16,6 @@ import type { AgentDescriptor } from '../lib/server-types';
  * this screen can exist: the console has no other way to learn which of the
  * three access layers is switched on.
  */
-/** Sends a request as the operator's own tenant: the target tenant header present and empty. */
-const OWN_TENANT = { headers: OWN_TENANT_HEADERS };
 
 export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }): ReactNode {
   const t = useT();
@@ -41,7 +40,15 @@ export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }
     queryKey: ['meta', token],
     // Asked as the operator's own tenant (an empty header is no header): a target tenant the server refuses must
     // not lock the whole console, because the banner that leads back is inside it.
-    queryFn: () => unwrap(client.GET('/api/meta', OWN_TENANT)) as Promise<Meta>,
+    // The answer names the installation's headers and sub-protocols (`null` until the server admits the caller); they
+    // are stored before the probe or any screen sends a request.
+    queryFn: async () => {
+      const answer = (await unwrap(client.GET('/api/meta', { headers: ownTenantHeaders() }))) as Meta;
+
+      setProtocol(answer.protocol);
+
+      return answer;
+    },
     retry: false,
     refetchInterval: 30_000,
   });
@@ -50,7 +57,7 @@ export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }
   // says nothing about whether data endpoints will answer. One cheap probe does.
   const probe = useQuery({
     queryKey: ['probe', token],
-    queryFn: () => unwrap(client.GET('/api/agents', OWN_TENANT)) as Promise<AgentDescriptor[]>,
+    queryFn: () => unwrap(client.GET('/api/agents', { headers: ownTenantHeaders() })) as Promise<AgentDescriptor[]>,
     enabled: meta.isSuccess,
     retry: false,
   });

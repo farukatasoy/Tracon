@@ -97,6 +97,12 @@ direction — sign `{unixTimestamp}.{rawBody}` with the trigger's secret:
 var signature = WebhookSigner.Sign(rawBody, DateTimeOffset.UtcNow, secret);
 ```
 
+The header names follow the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire). With
+`Tracon:Identity:Name` set to `acme`, the sender signs the same string and sends
+`X-Acme-Timestamp` and `X-Acme-Signature`; the `X-Tracon-*` names are then not read, and a request
+that carries only them answers `401`.
+
 A valid request returns `202 Accepted` with a `Location` header, exactly like
 a queued agent run. For an agent target, the response also carries `runId`;
 poll `GET /api/runs/{runId}` for the outcome. For a workflow target, `runId`
@@ -197,7 +203,7 @@ system's webhook configuration.
 
 | Symptom | Check |
 |---|---|
-| Every request returns `401` | Confirm the tenant segment and trigger name are both correct and the trigger is enabled — a missing trigger, a disabled trigger, and a wrong signature are all reported as this SAME response; confirm the secret's configuration key actually has a value (`dotnet user-secrets list`); confirm the signed string is exactly `{unixTimestamp}.{rawBody}` with no re-serialization in between |
+| Every request returns `401` | Confirm the sender uses the header names of the installation's identity (`X-Tracon-*` unless `Tracon:Identity` renames them); confirm the tenant segment and trigger name are both correct and the trigger is enabled — a missing trigger, a disabled trigger, and a wrong signature are all reported as this SAME response; confirm the secret's configuration key actually has a value (`dotnet user-secrets list`); confirm the signed string is exactly `{unixTimestamp}.{rawBody}` with no re-serialization in between |
 | A retried request returns `409` | This is by design — the signature is the replay key. A genuine retry from the external system carries a fresh timestamp and therefore a fresh signature |
 | The request returns `400` with a payload-path detail | `payloadMode` is `path` and the field named by `payloadPath` was not found in this request's body |
 | The trigger stopped accepting requests after a burst | `MaxRequestsPerMinute` was exceeded; the caller should back off and retry, honoring the response |

@@ -266,7 +266,7 @@ internal sealed class WebhookDeliveryJobHandler(
     /// <para>
     /// An extra header may not carry the name of one of Tracon's own
     /// headers. <c>TryAddWithoutValidation</c> <em>appends</em> rather than
-    /// replaces, so an entry named <c>X-Tracon-Signature</c> produced a
+    /// replaces, so an entry named like the signature header produced a
     /// second signature value and broke the recipient's verification — the
     /// recipient sees two values and cannot tell which one to check. Reserved
     /// names are dropped, and the drop is logged so an operator can see why
@@ -305,7 +305,7 @@ internal sealed class WebhookDeliveryJobHandler(
                     name);
             }
 
-            if (WebhookSigner.IsReservedHeader(name))
+            if (WebhookSigner.IsReservedHeader(name, coreOptions.Value.Identity))
             {
                 logger?.LogWarning(
                     "Webhook subscription '{Subscription}' carries the reserved header '{Header}'; it was not sent.",
@@ -358,7 +358,7 @@ internal sealed class WebhookDeliveryJobHandler(
         {
             declared.Add(name);
 
-            if (WebhookSigner.IsReservedHeader(name))
+            if (WebhookSigner.IsReservedHeader(name, coreOptions.Value.Identity))
             {
                 logger?.LogWarning(
                     "Webhook subscription '{Subscription}' declares the reserved header '{Header}'; it was not sent.",
@@ -658,17 +658,19 @@ internal sealed class WebhookDeliveryJobHandler(
 
             var timestamp = _clock.GetUtcNow();
 
-            request.Headers.TryAddWithoutValidation(WebhookSigner.EventHeader, delivery.EventType);
-            request.Headers.TryAddWithoutValidation(WebhookSigner.DeliveryHeader, delivery.Id.ToString());
+            var identity = coreOptions.Value.Identity;
+
+            request.Headers.TryAddWithoutValidation(identity.EffectiveWebhookEventHeaderName, delivery.EventType);
+            request.Headers.TryAddWithoutValidation(identity.EffectiveWebhookDeliveryHeaderName, delivery.Id.ToString());
             request.Headers.TryAddWithoutValidation(
-                WebhookSigner.TimestampHeader,
+                identity.EffectiveWebhookTimestampHeaderName,
                 timestamp.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
 
             // 🚨 The secret is read from configuration, NOT from the database.
             if (ResolveSecret(subscription, options) is { Length: > 0 } secret)
             {
                 request.Headers.TryAddWithoutValidation(
-                    WebhookSigner.SignatureHeader,
+                    identity.EffectiveWebhookSignatureHeaderName,
                     WebhookSigner.Sign(delivery.Payload, timestamp, secret));
             }
 

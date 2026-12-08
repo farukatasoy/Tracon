@@ -131,6 +131,7 @@ dotnet user-secrets set "Tracon:PostgreSql:ConnectionString" "<value>"
 | `Tracon:ContentGuard:Pattern` | `PatternContentGuardOptions` | Section presence or `AddPatternContentGuard()` |
 | `Tracon:ContentProtection` | `TraconContentProtectionOptions` | `AddTracon()` binds it; `AddContentProtection()` makes it apply |
 | `Tracon:Drain` | `TraconDrainOptions` | `AddTracon()` |
+| `Tracon:Identity` | `TraconIdentityOptions` | `AddTracon()`; keys in [Wire identity](#wire-identity) |
 | `Tracon:Idempotency` | `TraconIdempotencyOptions` | `AddTracon()` and the HTTP layer |
 | `Tracon:InboundTriggers` | `TraconInboundTriggerOptions` | `AddTracon()`; keys in [Inbound triggers](/guides/inbound-triggers/) |
 | `Tracon:Knowledge` | `TraconKnowledgeOptions` | `AddTracon()`; PostgreSQL and embeddings make it functional |
@@ -205,6 +206,27 @@ Read at host start.
 Non-positive graph token, cost, or run limits remove that limit. See
 [`TraconAgentGraphOptions`](/api/tracon.traconagentgraphoptions/)
 for the exact runtime interpretation.
+
+### Wire identity
+
+| Key relative to `Tracon:Identity` | Default | Meaning |
+|---|---|---|
+| `Name` | `tracon` | The name every other value derives from. 1 to 32 characters: an ASCII letter, then ASCII letters, digits and `-` |
+| `HeaderPrefix` | `X-` and `Name` capitalized part by part (`X-Tracon`; `acme-ai` gives `X-Acme-Ai`) | Prefix of the tenant, target tenant, export count, webhook and inbound trigger headers, without the trailing `-`. 1 to 48 characters: an ASCII letter, then ASCII letters, digits and `-` |
+| `ProtocolPrefix` | `Name` in lower case | Prefix of the voice sub-protocols (`{prefix}.voice.v1`, `{prefix}.token.`), and the default MCP server name, client name and tool prefix. 1 to 32 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `-` |
+| `ApiKeyPrefix` | `ap_` for `tracon`; otherwise `Name` in lower case with `-` as `_`, and a trailing `_` (`acme_`) | Start of a new API key. 2 to 16 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `_`, ending in `_` |
+| `UserAgent` | `Name` capitalized part by part and `/1.0` (`Tracon/1.0`) | `User-Agent` of a webhook delivery. Must be a valid `User-Agent` value |
+| `McpServerName` | the protocol prefix | Name the MCP server reports in `serverInfo`. A `McpServerOptions.ServerInfo` your application sets wins |
+| `McpServerVersion` | `1.0.0` | Version the MCP server reports; the library version is not shown |
+| `McpClientName` | the protocol prefix | Name Tracon reports in `clientInfo` when it connects to an MCP server |
+| `McpClientVersion` | `1.0.0` | Version Tracon reports as an MCP client |
+
+The four MCP values take 1 to 64 characters with no control character. An empty value keeps the
+default. A value outside its rule stops the host at startup, and the message names the key. Read at
+host start. A `TraconTenancyOptions.HeaderName` or `TraconMcpServerOptions.ToolNamePrefix` set in code
+wins over the derived name. The path prefix is not part of the identity: pass it to `MapTracon`
+(`MapTracon("/acme")`). What each value changes, and how API keys issued before a rename behave, is in
+[the names Tracon shows on the wire](/getting-started/security/#the-names-tracon-shows-on-the-wire).
 
 ### Skills and script execution
 
@@ -802,8 +824,8 @@ freeze an exposure allowlist at registration, or define request-resolution polic
   |---|---|---|
   | `Enabled` | `false` | Multi-tenancy is off until you turn it on; every request then resolves a tenant |
   | `ClaimType` | *(none)* | The claim the resolver reads from the authenticated principal. **Left unset, no claim is read at all** — set it explicitly, for example to `tenant_id` |
-  | `AllowHeaderResolution` | `false` | Whether `X-Tracon-Tenant` may name the tenant. **Leave this off in production** unless a trusted gateway sets the header and strips any client copy |
-  | `HeaderName` | `X-Tracon-Tenant` | The header consulted when header resolution is on |
+  | `AllowHeaderResolution` | `false` | Whether the tenant header (`HeaderName`) may name the tenant. **Leave this off in production** unless a trusted gateway sets the header and strips any client copy |
+  | `HeaderName` | `X-Tracon-Tenant`, or the [wire identity](#wire-identity)'s tenant header (`X-Acme-Tenant` for the name `acme`) | The header consulted when header resolution is on. A value set here wins over the identity |
   | `AllowedTenants` | empty | When populated, an allowlist: a resolved tenant outside it is rejected rather than served. An API key is judged by the tenant it is bound to, so taking a tenant off the list stops its keys too |
 - `UseMcpServer(TraconMcpServerOptions)` exposes no agent by default (`false`).<!-- claim:option TraconMcpServerOptions.ExposeAllAgents=false -->
 - `UseA2A(TraconA2AOptions)` exposes no agent by default.

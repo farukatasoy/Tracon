@@ -158,6 +158,33 @@ public sealed class CrossTenantSwitchingTests
 
     private static string TitleOf(string body) => JsonDocument.Parse(body).RootElement.GetProperty("title").GetString()!;
 
+    // ---- A named identity ------------------------------------------------------------
+
+    [Fact]
+    public async Task A_named_identity_switches_on_its_own_header_and_the_default_name_switches_nothing()
+    {
+        await using var host = await StartAsync(
+            CrossTenantAccessMode.ReadWrite,
+            tracon: static builder => builder.Services.Configure<TraconOptions>(static options => options.Identity.Name = "acme"));
+        await RunInAsync(host, "tenant-b");
+
+        using var named = As(HttpMethod.Get, "/tracon/api/runs", "tenant-a", platform: true);
+        named.Headers.Add("X-Acme-Target-Tenant", "tenant-b");
+
+        (await ListRunsAsync(host, named)).ShouldHaveSingleItem("the operator reads tenant-b through the identity's header");
+
+        // The default name is an ordinary header here: the request runs in the caller's own tenant, which has no run.
+        (await ListRunsAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a", platform: true, target: "tenant-b"))).ShouldBeEmpty();
+
+        using var malformed = As(HttpMethod.Get, "/tracon/api/runs", "tenant-a", platform: true);
+        malformed.Headers.Add("X-Acme-Target-Tenant", "not a tenant");
+
+        var refused = await SendAsync(host, malformed);
+
+        refused.Status.ShouldBe(HttpStatusCode.BadRequest);
+        refused.Body.ShouldContain("'X-Acme-Target-Tenant'");
+    }
+
     // ---- Off (the default) -------------------------------------------------------
 
     [Fact]

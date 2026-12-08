@@ -21,8 +21,8 @@ field is not. A reader ignores a frame type and a field it does not know.
 | Part | Value |
 |---|---|
 | Address | `{origin}{prefix}/api/voice/sessions/{sessionId}/stream`, where the prefix is the one `MapTracon` was given (`/tracon` by default). Use `wss` when the page is `https` |
-| Subprotocol | `tracon.voice.v1`. The server echoes it on a successful handshake |
-| Credential | A second subprotocol, `tracon.token.<token>`, because a browser cannot add an `Authorization` header to a WebSocket handshake. The token is never accepted in the query string, where logs would record it. A host that has its own sign-in carries its own token in a subprotocol with a prefix of its own, which its authentication reads from the `Sec-WebSocket-Protocol` header and Tracon ignores ([how](/guides/voice-conversation-lifecycle/#carry-your-own-token-from-the-browser)) |
+| Subprotocol | `tracon.voice.v1`. The server echoes it on a successful handshake. An installation that sets `Tracon:Identity` uses its own prefix, such as `acme.voice.v1` for the name `acme` (see below) |
+| Credential | A second subprotocol, `tracon.token.<token>` (`acme.token.<token>` for the name `acme`), because a browser cannot add an `Authorization` header to a WebSocket handshake. The token is never accepted in the query string, where logs would record it. A host that has its own sign-in carries its own token in a subprotocol with a prefix of its own, which its authentication reads from the `Sec-WebSocket-Protocol` header and Tracon ignores ([how](/guides/voice-conversation-lifecycle/#carry-your-own-token-from-the-browser)) |
 | Session | `{sessionId}` is the agent session the conversation runs in. An id the server has never seen is not refused: the first turn opens it. The socket does not check the id's length or characters; the other voice endpoints take 1 to 200 characters, so use an id that fits |
 | Token characters | A subprotocol value is limited to the token characters of RFC 6455, so a token or key that holds `=`, `/` or a space cannot travel there. Tracon API keys are base64url and are safe. A free-form `AuthToken` should be one too |
 
@@ -47,6 +47,17 @@ sequenceDiagram
     C->>S: {"type":"stop"}
     S-->>C: close 1000
 ```
+
+### When the installation names its own protocol
+
+The `tracon` in both sub-protocols is the installation's protocol prefix. One that sets
+`Tracon:Identity:Name` (or `Tracon:Identity:ProtocolPrefix`) answers only its own names: it
+echoes `acme.voice.v1` and reads the token from `acme.token.`, so a token sent in `tracon.token.`
+carries no credential there and the handshake answers `401`. A client that has signed in reads the
+names from `GET {prefix}/api/meta`, in `protocol.voiceSubProtocol` and
+`protocol.voiceTokenSubProtocolPrefix`; a caller the other endpoints would not admit reads `null`
+there. The TypeScript client takes them in its `protocol` option. See
+[the names Tracon shows on the wire](/getting-started/security/#the-names-tracon-shows-on-the-wire).
 
 ### What the handshake can answer
 

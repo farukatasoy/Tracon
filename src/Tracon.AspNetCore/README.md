@@ -73,6 +73,13 @@ header. It is off by default; `options.CrossTenantAccess = CrossTenantAccessMode
 `GET`/`HEAD` for a caller with platform authority, and `ReadWrite` admits every method under each
 endpoint's own role and scope. The OpenAI-compatible, AG-UI, A2A and MCP surfaces refuse the header.
 
+The names Tracon puts on the wire (header names such as `X-Tracon-Target-Tenant`, the webhook
+`User-Agent`, the `ap_` API key prefix, the voice sub-protocols and the MCP server name) derive from
+one setting, `Tracon:Identity:Name`. Set it to `acme` and the headers become `X-Acme-*`, new keys
+start with `acme_`, and the voice socket speaks `acme.voice.v1`; pass the same name to
+`MapTracon("/acme")` to rename the path too. Keys issued before a rename keep working. See
+[the names Tracon shows on the wire](https://tracon.dev/getting-started/security/#the-names-tracon-shows-on-the-wire).
+
 > The UI shell is exempt from the bearer layer — a browser cannot attach an
 > `Authorization` header to a script or stylesheet request. The loopback restriction
 > and the authorization policy still apply to it.

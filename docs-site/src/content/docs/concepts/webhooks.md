@@ -48,6 +48,13 @@ The signature is `HMAC-SHA256(timestamp + "." + body, secret)`, with the timesta
 inside the signature so a replay cannot be reused. Your receiver decides the tolerance
 window.
 
+Each delivery carries four headers Tracon sets itself — `X-Tracon-Event`, `X-Tracon-Delivery`,
+`X-Tracon-Timestamp` and `X-Tracon-Signature` — and the `User-Agent` `Tracon/1.0`. An installation
+that sets `Tracon:Identity:Name` sends its own names instead: `X-Acme-Signature` and `Acme/1.0` for
+the name `acme` ([the names Tracon shows on the wire](/getting-started/security/#the-names-tracon-shows-on-the-wire)).
+Read the names your installation uses in your receiver, and update the receiver when you rename.
+A subscription's extra header that uses one of the four names in effect is dropped.
+
 The secret is never stored: the subscription carries the **name** of the configuration
 key it is read from. A receiver that wants its own credential header — `X-Api-Key`,
 `Authorization` — gets it the same way: `headerConfigurationKeys` maps the header name

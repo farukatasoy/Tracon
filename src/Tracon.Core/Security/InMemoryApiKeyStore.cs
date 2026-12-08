@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Options;
 
 namespace Tracon;
 
@@ -11,12 +12,15 @@ internal sealed class InMemoryApiKeyStore : IApiKeyStore
 {
     private readonly ConcurrentDictionary<Guid, StoredApiKey> _keys = new();
     private readonly TimeProvider _timeProvider;
+    private readonly string _keyPrefix;
 
     /// <summary>Initializes a new in-memory API key store.</summary>
     /// <param name="timeProvider">The time provider. Uses <see cref="TimeProvider.System"/> when omitted.</param>
-    public InMemoryApiKeyStore(TimeProvider? timeProvider = null)
+    /// <param name="options">The core options; a new key starts with their identity's key prefix (<c>ap_</c> when omitted).</param>
+    public InMemoryApiKeyStore(TimeProvider? timeProvider = null, IOptions<TraconOptions>? options = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _keyPrefix = options?.Value.Identity.EffectiveApiKeyPrefix ?? ApiKeyGenerator.DefaultKeyPrefix;
     }
 
     /// <inheritdoc />
@@ -26,7 +30,7 @@ internal sealed class InMemoryApiKeyStore : IApiKeyStore
         cancellationToken.ThrowIfCancellationRequested();
 
         var tenantId = AmbientTenantScope.Normalize(draft.TenantId);
-        var generated = ApiKeyGenerator.Generate(tenantId);
+        var generated = ApiKeyGenerator.Generate(tenantId, _keyPrefix);
         var record = new ApiKeyRecord
         {
             Id = TraconId.NewId(),

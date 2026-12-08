@@ -47,6 +47,15 @@ Tracon:Health:CacheTtl
 Tracon:Idempotency:Enabled
 Tracon:Idempotency:MaxKeyLength
 Tracon:Idempotency:ReservationTimeout
+Tracon:Identity:ApiKeyPrefix
+Tracon:Identity:HeaderPrefix
+Tracon:Identity:McpClientName
+Tracon:Identity:McpClientVersion
+Tracon:Identity:McpServerName
+Tracon:Identity:McpServerVersion
+Tracon:Identity:Name
+Tracon:Identity:ProtocolPrefix
+Tracon:Identity:UserAgent
 Tracon:Images:Enabled
 Tracon:Images:MaxImagesPerRequest
 Tracon:Images:Provider

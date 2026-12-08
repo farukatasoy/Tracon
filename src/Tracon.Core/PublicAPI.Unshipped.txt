@@ -1041,3 +1041,41 @@ static Tracon.RunAdmissionDecision.operator ==(Tracon.RunAdmissionDecision? left
 Tracon.AgentSessionManager.ReadHistoryAsync(Microsoft.Agents.AI.AIAgent! agent, string! sessionId, int skip = 0, int? take = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>?>
 Tracon.AgentSessionManager.RecordCanceledTurnAsync(Microsoft.Agents.AI.AIAgent! agent, Microsoft.Agents.AI.AgentSession! session, System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>! requestMessages, string? partialAnswer = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Tracon.RunAdmission.CheckContinuationAsync(System.Guid sourceRunId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.RunAdmissionDecision!>
+Tracon.TraconIdentityOptions
+Tracon.TraconIdentityOptions.ApiKeyPrefix.get -> string?
+Tracon.TraconIdentityOptions.ApiKeyPrefix.set -> void
+Tracon.TraconIdentityOptions.EffectiveApiKeyPrefix.get -> string!
+Tracon.TraconIdentityOptions.EffectiveHeaderPrefix.get -> string!
+Tracon.TraconIdentityOptions.EffectiveMcpClientName.get -> string!
+Tracon.TraconIdentityOptions.EffectiveMcpServerName.get -> string!
+Tracon.TraconIdentityOptions.EffectiveProtocolPrefix.get -> string!
+Tracon.TraconIdentityOptions.EffectiveTargetTenantHeaderName.get -> string!
+Tracon.TraconIdentityOptions.EffectiveTenantHeaderName.get -> string!
+Tracon.TraconIdentityOptions.EffectiveUnresolvedConversationsHeaderName.get -> string!
+Tracon.TraconIdentityOptions.EffectiveUserAgent.get -> string!
+Tracon.TraconIdentityOptions.EffectiveVoiceSubProtocol.get -> string!
+Tracon.TraconIdentityOptions.EffectiveVoiceTokenSubProtocolPrefix.get -> string!
+Tracon.TraconIdentityOptions.EffectiveWebhookDeliveryHeaderName.get -> string!
+Tracon.TraconIdentityOptions.EffectiveWebhookEventHeaderName.get -> string!
+Tracon.TraconIdentityOptions.EffectiveWebhookSignatureHeaderName.get -> string!
+Tracon.TraconIdentityOptions.EffectiveWebhookTimestampHeaderName.get -> string!
+Tracon.TraconIdentityOptions.HeaderPrefix.get -> string?
+Tracon.TraconIdentityOptions.HeaderPrefix.set -> void
+Tracon.TraconIdentityOptions.McpClientName.get -> string?
+Tracon.TraconIdentityOptions.McpClientName.set -> void
+Tracon.TraconIdentityOptions.McpClientVersion.get -> string?
+Tracon.TraconIdentityOptions.McpClientVersion.set -> void
+Tracon.TraconIdentityOptions.McpServerName.get -> string?
+Tracon.TraconIdentityOptions.McpServerName.set -> void
+Tracon.TraconIdentityOptions.McpServerVersion.get -> string?
+Tracon.TraconIdentityOptions.McpServerVersion.set -> void
+Tracon.TraconIdentityOptions.Name.get -> string!
+Tracon.TraconIdentityOptions.Name.set -> void
+Tracon.TraconIdentityOptions.ProtocolPrefix.get -> string?
+Tracon.TraconIdentityOptions.ProtocolPrefix.set -> void
+Tracon.TraconIdentityOptions.TraconIdentityOptions() -> void
+Tracon.TraconIdentityOptions.UserAgent.get -> string?
+Tracon.TraconIdentityOptions.UserAgent.set -> void
+Tracon.TraconOptions.Identity.get -> Tracon.TraconIdentityOptions!
+Tracon.TraconOptions.Identity.set -> void
+static Tracon.WebhookSigner.IsReservedHeader(string? name, Tracon.TraconIdentityOptions! identity) -> bool

@@ -60,6 +60,12 @@ public sealed class TraconOptions
     public TraconPricingOptions Pricing { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets the name the installation shows on the wire (<c>Tracon:Identity</c>): header names, the webhook
+    /// user agent, the API key prefix, the voice sub-protocols and the MCP implementation names.
+    /// </summary>
+    public TraconIdentityOptions Identity { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets the default model for context-compaction summarization.
     /// </summary>
     /// <remarks>

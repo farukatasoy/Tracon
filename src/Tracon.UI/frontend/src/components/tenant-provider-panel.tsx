@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { OWN_TENANT_HEADERS, client, unwrap } from '../lib/api';
+import { client, ownTenantHeaders, unwrap } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import {
@@ -140,7 +140,7 @@ function BindingsSection({ tenantId }: { tenantId: string }): ReactNode {
   const bindings = useQuery({
     queryKey: ['tenant-provider-bindings', tenantId],
     queryFn: () =>
-      unwrap(client.GET('/api/tenants/{tenantId}/providers', { params: { path: { tenantId } }, headers: OWN_TENANT_HEADERS })),
+      unwrap(client.GET('/api/tenants/{tenantId}/providers', { params: { path: { tenantId } }, headers: ownTenantHeaders() })),
   });
 
   const remove = useMutation({
@@ -148,7 +148,7 @@ function BindingsSection({ tenantId }: { tenantId: string }): ReactNode {
       unwrap(
         client.DELETE('/api/tenants/{tenantId}/providers/{provider}', {
           params: { path: { tenantId, provider } },
-          headers: OWN_TENANT_HEADERS,
+          headers: ownTenantHeaders(),
         }),
       ),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tenant-provider-bindings', tenantId] }),
@@ -269,7 +269,7 @@ function BindingForm({
       unwrap(
         client.PUT('/api/tenants/{tenantId}/providers/{provider}', {
           params: { path: { tenantId, provider } },
-          headers: OWN_TENANT_HEADERS,
+          headers: ownTenantHeaders(),
           body: {
             apiKeyConfigurationName: configKeyName,
             endpoint: endpoint.trim() === '' ? null : endpoint,
@@ -347,7 +347,7 @@ function EgressSection({ tenantId }: { tenantId: string }): ReactNode {
   const providerNames = useProviderNames();
   const policy = useQuery({
     queryKey: ['tenant-egress-policy', tenantId],
-    queryFn: () => unwrap(client.GET('/api/tenants/{tenantId}/egress', { params: { path: { tenantId } }, headers: OWN_TENANT_HEADERS })),
+    queryFn: () => unwrap(client.GET('/api/tenants/{tenantId}/egress', { params: { path: { tenantId } }, headers: ownTenantHeaders() })),
   });
 
   const [draft, setDraft] = useState<string[] | null>(null);
@@ -357,7 +357,7 @@ function EgressSection({ tenantId }: { tenantId: string }): ReactNode {
       unwrap(
         client.PUT('/api/tenants/{tenantId}/egress', {
           params: { path: { tenantId } },
-          headers: OWN_TENANT_HEADERS,
+          headers: ownTenantHeaders(),
           body: { allowedProviders },
         }),
       ),
@@ -369,7 +369,7 @@ function EgressSection({ tenantId }: { tenantId: string }): ReactNode {
 
   const clear = useMutation({
     mutationFn: () =>
-      unwrap(client.DELETE('/api/tenants/{tenantId}/egress', { params: { path: { tenantId } }, headers: OWN_TENANT_HEADERS })),
+      unwrap(client.DELETE('/api/tenants/{tenantId}/egress', { params: { path: { tenantId } }, headers: ownTenantHeaders() })),
     onSuccess: () => {
       setDraft(null);
       void queryClient.invalidateQueries({ queryKey: ['tenant-egress-policy', tenantId] });

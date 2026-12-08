@@ -6,8 +6,8 @@ namespace Tracon;
 /// <summary>A helper that produces a raw API key value and its hash.</summary>
 /// <remarks>
 /// <para>
-/// Format: <c>ap_{tenant-prefix}_{32-byte-base64url}</c>
-/// The prefix exists only
+/// Format: <c>{key-prefix}{tenant-prefix}_{32-byte-base64url}</c>; the key prefix is <c>ap_</c> unless the
+/// installation names its own (<c>Tracon:Identity:ApiKeyPrefix</c>). The prefix exists only
 /// for READABILITY; it is not used for authentication — lookup always goes
 /// through the hash produced by <see cref="ComputeHash"/>.
 /// </para>
@@ -19,41 +19,67 @@ namespace Tracon;
 /// </remarks>
 public static class ApiKeyGenerator
 {
-    private const string KeyPrefixMarker = "ap_";
+    /// <summary>The key prefix of an installation that names none.</summary>
+    internal const string DefaultKeyPrefix = "ap_";
+
     private const int SecretByteLength = 32;
-    private const int DisplayPrefixLength = 12;
+
+    /// <summary>How many characters after the key prefix the display prefix keeps (<c>ap_</c> + 9 = 12).</summary>
+    private const int DisplayCharactersAfterPrefix = 9;
+
     private const int MaxTenantSegmentLength = 12;
 
-    /// <summary>Generates a new raw key.</summary>
+    /// <summary>Generates a new raw key with the default prefix, <c>ap_</c>.</summary>
     /// <param name="tenantId">The tenant the key attaches to (read only for the prefix).</param>
     /// <returns>The raw value, its hash, and a display prefix.</returns>
     /// <exception cref="ArgumentException"><paramref name="tenantId"/> is empty.</exception>
     public static GeneratedApiKey Generate(string tenantId)
+        => Generate(tenantId, DefaultKeyPrefix);
+
+    /// <summary>Generates a new raw key that starts with the given prefix.</summary>
+    /// <param name="tenantId">The tenant the key attaches to (read only for the prefix).</param>
+    /// <param name="keyPrefix">
+    /// The text every key of the installation starts with, such as <c>acme_</c>. A store passes the installation's
+    /// prefix (<c>Tracon:Identity:ApiKeyPrefix</c>); the authentication layer judges a bearer value with this prefix as
+    /// a key.
+    /// </param>
+    /// <returns>The raw value, its hash, and a display prefix.</returns>
+    /// <exception cref="ArgumentException"><paramref name="tenantId"/> or <paramref name="keyPrefix"/> is empty.</exception>
+    public static GeneratedApiKey Generate(string tenantId, string keyPrefix)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyPrefix);
 
         Span<byte> secretBytes = stackalloc byte[SecretByteLength];
         RandomNumberGenerator.Fill(secretBytes);
 
-        var plaintext = $"{KeyPrefixMarker}{SanitizeTenantSegment(tenantId)}_{ToBase64Url(secretBytes)}";
+        var plaintext = $"{keyPrefix}{SanitizeTenantSegment(tenantId)}_{ToBase64Url(secretBytes)}";
 
         return new GeneratedApiKey
         {
             PlaintextKey = plaintext,
             KeyHash = ComputeHash(plaintext),
-            KeyPrefix = plaintext[..Math.Min(DisplayPrefixLength, plaintext.Length)],
+            KeyPrefix = plaintext[..Math.Min(keyPrefix.Length + DisplayCharactersAfterPrefix, plaintext.Length)],
         };
     }
 
-    /// <summary>Tells whether a presented value has the shape of a key this generator makes.</summary>
+    /// <summary>Tells whether a presented value has the shape of a key with the default prefix.</summary>
     /// <param name="value">The presented value.</param>
-    /// <returns><see langword="true"/> when the value starts with the key marker.</returns>
+    /// <returns><see langword="true"/> when the value starts with <c>ap_</c>.</returns>
+    internal static bool HasKeyShape(string value)
+        => HasKeyShape(value, DefaultKeyPrefix);
+
+    /// <summary>Tells whether a presented value has the shape of a key this installation issues.</summary>
+    /// <param name="value">The presented value.</param>
+    /// <param name="keyPrefix">The installation's key prefix.</param>
+    /// <returns><see langword="true"/> when the value starts with <paramref name="keyPrefix"/>.</returns>
     /// <remarks>
     /// It decides whose a credential is, never whether it is valid: a value with the shape is still looked up by its
-    /// hash. Every key a store issues comes from <see cref="Generate"/>, so a value without the shape cannot be one.
+    /// hash. Every key a store issues comes from <see cref="Generate(string, string)"/> with the installation's prefix,
+    /// so a value without the shape is not one of the keys it issues now.
     /// </remarks>
-    internal static bool HasKeyShape(string value)
-        => value.StartsWith(KeyPrefixMarker, StringComparison.Ordinal);
+    internal static bool HasKeyShape(string value, string keyPrefix)
+        => value.StartsWith(keyPrefix, StringComparison.Ordinal);
 
     /// <summary>Computes the SHA-256 hash of a raw key value.</summary>
     /// <param name="plaintextKey">The raw value.</param>

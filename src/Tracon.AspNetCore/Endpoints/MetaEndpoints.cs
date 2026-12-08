@@ -56,6 +56,7 @@ internal static class MetaEndpoints
                     Authentication = authentication,
                     Storage = known ? DescribeStorage(definitions, runs, sessions, jobs, scheduling.CurrentValue) : null,
                     Roles = await ResolveRolesAsync(authorizationService, httpContext, roles).ConfigureAwait(false),
+                    Protocol = known ? DescribeProtocol(WireIdentity.Of(httpContext.RequestServices)) : null,
                 });
             })
             // The meta endpoint is always open. Even if the consumer has a general
@@ -66,13 +67,22 @@ internal static class MetaEndpoints
             .AllowAnonymous()
             .WithName("TraconMeta")
             .WithTags("Tracon", "Meta")
-            .WithSummary("Reports the authentication method and role authorizations; to a known caller also the version and active stores.")
+            .WithSummary("Reports the authentication method and role authorizations; to a known caller also the version, active stores and protocol names.")
             .WithDescription(
-                "Requires no authentication. Contains no secret, tenant data, or agent information. `version` and " +
-                "`storage` are `null` unless the caller would be admitted by the other endpoints: a valid bearer token " +
+                "Requires no authentication. Contains no secret, tenant data, or agent information. `version`, " +
+                "`storage` and `protocol` are `null` unless the caller would be admitted by the other endpoints: a valid bearer token " +
                 "or API key, a caller the authorization policy accepts, or the anonymous local operator. Turn the " +
                 "endpoint off with `MapMetaEndpoint = false` when no user interface uses it.");
     }
+
+    /// <summary>Describes the header and sub-protocol names the console needs.</summary>
+    private static TraconProtocolMeta DescribeProtocol(TraconIdentityOptions identity)
+        => new()
+        {
+            TargetTenantHeader = identity.EffectiveTargetTenantHeaderName,
+            VoiceSubProtocol = identity.EffectiveVoiceSubProtocol,
+            VoiceTokenSubProtocolPrefix = identity.EffectiveVoiceTokenSubProtocolPrefix,
+        };
 
     /// <summary>Describes the active storage implementations.</summary>
     /// <remarks>

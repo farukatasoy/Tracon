@@ -89,6 +89,21 @@ async function collect(events: AsyncIterable<VoiceEvent>): Promise<VoiceEvent[]>
 }
 
 describe('the address and the handshake', () => {
+  it('offers the subprotocol names of an installation with its own identity', () => {
+    const acme = { subProtocol: 'acme.voice.v1', tokenPrefix: 'acme.token.' };
+
+    expect(voiceSubProtocols('secret', [], acme)).toEqual(['acme.voice.v1', 'acme.token.secret']);
+    expect(voiceSubProtocols('secret', [], { tokenPrefix: 'acme.token.' })).toEqual([VOICE_SUBPROTOCOL, 'acme.token.secret']);
+    expect(() => voiceSubProtocols(undefined, ['acme.token.x'], acme)).toThrow(TypeError);
+
+    // Under another identity the default names are the host's own values, not Tracon's.
+    expect(voiceSubProtocols(undefined, ['tracon.token.x'], acme)).toEqual(['acme.voice.v1', 'tracon.token.x']);
+
+    const { socket } = conversation({ token: 'secret', protocol: acme });
+
+    expect(socket.protocols).toEqual(['acme.voice.v1', 'acme.token.secret']);
+  });
+
   it('builds a wss address under the MapTracon prefix and encodes the session', () => {
     expect(voiceStreamUrl('https://example.com/tracon', 'a b/c')).toBe(
       'wss://example.com/tracon/api/voice/sessions/a%20b%2Fc/stream',

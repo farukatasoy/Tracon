@@ -25,11 +25,18 @@ export interface TraconClientOptions {
    * with platform authority; otherwise it answers 403. A request that already sets the header keeps its own value.
    */
   targetTenant?: string | (() => string | null);
+  /**
+   * The name of the header {@link TraconClientOptions.targetTenant} travels in, or a function that supplies it per
+   * request. Defaults to {@link TARGET_TENANT_HEADER}. An installation that names its own identity
+   * (`Tracon:Identity:Name`) reads another name, such as `X-Acme-Target-Tenant`; a signed-in caller reads it from
+   * `GET /api/meta` (`protocol.targetTenantHeader`).
+   */
+  targetTenantHeader?: string | (() => string);
   /** Custom fetch, defaults to `globalThis.fetch`. */
   fetch?: typeof globalThis.fetch;
 }
 
-/** The request header that names the tenant a platform operator acts on. */
+/** The request header that names the tenant a platform operator acts on, under the default identity. */
 export const TARGET_TENANT_HEADER = 'X-Tracon-Target-Tenant';
 
 /** What {@link TraconClientOptions.onUnauthorized} is told about the request that was refused. */
@@ -72,8 +79,12 @@ export function createTraconClient(options: TraconClientOptions): TraconClient {
       const targetTenant =
         typeof options.targetTenant === 'function' ? options.targetTenant() : options.targetTenant;
 
-      if (targetTenant && !request.headers.has(TARGET_TENANT_HEADER)) {
-        request.headers.set(TARGET_TENANT_HEADER, targetTenant);
+      if (targetTenant) {
+        const header = targetTenantHeaderName(options);
+
+        if (!request.headers.has(header)) {
+          request.headers.set(header, targetTenant);
+        }
       }
 
       return request;
@@ -118,4 +129,12 @@ function sentToken(request: Request): string | null {
   const header = request.headers.get('Authorization');
 
   return header !== null && header.startsWith(BEARER_PREFIX) ? header.slice(BEARER_PREFIX.length) : null;
+}
+
+/** The target tenant header name in effect for the given options. */
+function targetTenantHeaderName(options: TraconClientOptions): string {
+  const header =
+    typeof options.targetTenantHeader === 'function' ? options.targetTenantHeader() : options.targetTenantHeader;
+
+  return header && header.length > 0 ? header : TARGET_TENANT_HEADER;
 }

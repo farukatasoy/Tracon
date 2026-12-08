@@ -45,6 +45,7 @@ export {
   type VoiceConversationOptions,
   type VoiceEvent,
   type VoiceInputFormat,
+  type VoiceProtocolNames,
   type VoiceReadyFrame,
   type VoiceServerFrame,
   type WebSocketFactory,

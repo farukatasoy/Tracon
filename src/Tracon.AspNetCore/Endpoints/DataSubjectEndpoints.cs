@@ -25,9 +25,6 @@ namespace Tracon;
 /// </remarks>
 internal static class DataSubjectEndpoints
 {
-    /// <summary>The response header an export carries the count of conversations it could not look up in.</summary>
-    internal const string UnresolvedConversationsHeader = "X-Tracon-Unresolved-Conversations";
-
     /// <summary>Maps the data subject endpoints.</summary>
     /// <param name="builder">The endpoint group.</param>
     /// <param name="roles">The resolved role policies.</param>
@@ -129,7 +126,8 @@ internal static class DataSubjectEndpoints
         var export = await store.ExportAsync(tenants.TenantId, scope!, cancellationToken).ConfigureAwait(false);
 
         // The document is the store's and is written as it is; the count is not part of it, so it travels beside it.
-        context.Response.Headers[UnresolvedConversationsHeader] = unresolved.ToString(CultureInfo.InvariantCulture);
+        context.Response.Headers[WireIdentity.Of(context.RequestServices).EffectiveUnresolvedConversationsHeaderName] =
+            unresolved.ToString(CultureInfo.InvariantCulture);
 
         return TypedResults.Content(export.Json, "application/json");
     }

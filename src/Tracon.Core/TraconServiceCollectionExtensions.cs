@@ -127,5 +127,6 @@ public static partial class TraconServiceCollectionExtensions
         BindModelConcurrency(section.GetSection(nameof(TraconOptions.ModelConcurrency)), options.ModelConcurrency, options);
         BindTools(section.GetSection(nameof(TraconOptions.Tools)), options.Tools, options);
         BindAgentCache(section.GetSection(nameof(TraconOptions.AgentCache)), options.AgentCache, options);
+        BindIdentity(section.GetSection(nameof(TraconOptions.Identity)), options.Identity);
     }
 }

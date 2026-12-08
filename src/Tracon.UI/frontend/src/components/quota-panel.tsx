@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { OWN_TENANT_HEADERS, client, unwrap } from '../lib/api';
+import { client, ownTenantHeaders, unwrap } from '../lib/api';
 import { count } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { isValidLimit, toLimit } from '../lib/limits';
@@ -94,15 +94,15 @@ function tenantQuotas(tenantId: string): QuotaApi {
     key: ['tenant-quota-usage', tenantId],
     usage: () =>
       unwrap(
-        client.GET('/api/tenants/{tenantId}/quotas/usage', { params: { path: { tenantId } }, headers: OWN_TENANT_HEADERS }),
+        client.GET('/api/tenants/{tenantId}/quotas/usage', { params: { path: { tenantId } }, headers: ownTenantHeaders() }),
       ) as Promise<QuotaUsage>,
     save: (body) =>
-      unwrap(client.PUT('/api/tenants/{tenantId}/quotas', { params: { path: { tenantId } }, body, headers: OWN_TENANT_HEADERS })),
+      unwrap(client.PUT('/api/tenants/{tenantId}/quotas', { params: { path: { tenantId } }, body, headers: ownTenantHeaders() })),
     remove: (id) =>
       unwrap(
         client.DELETE('/api/tenants/{tenantId}/quotas/{id}', {
           params: { path: { tenantId, id } },
-          headers: OWN_TENANT_HEADERS,
+          headers: ownTenantHeaders(),
         }),
       ),
   };

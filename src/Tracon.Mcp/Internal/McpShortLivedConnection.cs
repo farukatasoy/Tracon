@@ -60,7 +60,7 @@ internal static class McpShortLivedConnection
         try
         {
             var client = await McpClient
-                .CreateAsync(transport, clientOptions: null, loggerFactory, linked.Token)
+                .CreateAsync(transport, new McpClientOptions { ClientInfo = options.ClientInfo }, loggerFactory, linked.Token)
                 .ConfigureAwait(false);
 
             return (McpOperationStatus.Ok, client);

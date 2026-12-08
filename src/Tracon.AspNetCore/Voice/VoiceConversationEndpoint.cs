@@ -223,7 +223,7 @@ internal static class VoiceConversationEndpoint
         }
 
         using var socket = await context.WebSockets
-            .AcceptWebSocketAsync(VoiceConversationProtocol.SubProtocol)
+            .AcceptWebSocketAsync(WireIdentity.Of(services).EffectiveVoiceSubProtocol)
             .ConfigureAwait(false);
 
         var actor = services.GetRequiredService<IAuditActorResolver>();
@@ -334,11 +334,13 @@ internal static class VoiceConversationEndpoint
     /// <returns>The presented value; <see langword="null"/> if none was sent.</returns>
     private static string? ExtractPresentedToken(HttpContext context)
     {
+        var prefix = WireIdentity.Of(context.RequestServices).EffectiveVoiceTokenSubProtocolPrefix;
+
         foreach (var requested in context.WebSockets.WebSocketRequestedProtocols)
         {
-            if (requested.StartsWith(VoiceConversationProtocol.TokenSubProtocolPrefix, StringComparison.Ordinal))
+            if (requested.StartsWith(prefix, StringComparison.Ordinal))
             {
-                return requested[VoiceConversationProtocol.TokenSubProtocolPrefix.Length..];
+                return requested[prefix.Length..];
             }
         }
 

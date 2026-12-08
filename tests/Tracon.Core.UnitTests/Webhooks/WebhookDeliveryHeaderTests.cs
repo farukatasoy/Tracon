@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Net;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Tracon.Core.UnitTests.Webhooks;
@@ -52,6 +54,57 @@ public sealed class WebhookDeliveryHeaderTests
 
         // A header with an ordinary name is unaffected.
         sent.Headers.GetValues("X-Tenant").Single().ShouldBe("acme");
+    }
+
+    [Fact]
+    public async Task A_named_identity_names_the_four_headers_and_reserves_its_own_names()
+    {
+        var acme = new TraconOptions { Identity = { Name = "acme" } };
+
+        var (sent, delivery) = await DeliverAsync(
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["X-Acme-Signature"] = "attacker-supplied",
+
+                // The default names are ordinary headers under another identity: nothing of the installation uses them.
+                ["X-Tracon-Note"] = "kept",
+            },
+            core: acme);
+
+        sent.Headers.GetValues("X-Acme-Event").Single().ShouldBe(WebhookEvents.RunCompleted);
+        sent.Headers.GetValues("X-Acme-Delivery").Single().ShouldBe(delivery.Id.ToString());
+        sent.Headers.Contains("X-Acme-Timestamp").ShouldBeTrue();
+        sent.Headers.GetValues("X-Acme-Signature").ShouldHaveSingleItem().ShouldStartWith("sha256=");
+        sent.Headers.GetValues("X-Tracon-Note").Single().ShouldBe("kept");
+
+        foreach (var name in new[] { WebhookSigner.EventHeader, WebhookSigner.DeliveryHeader, WebhookSigner.TimestampHeader, WebhookSigner.SignatureHeader })
+        {
+            sent.Headers.Contains(name).ShouldBeFalse(name);
+        }
+
+        WebhookSigner.IsReservedHeader("x-acme-signature", acme.Identity).ShouldBeTrue();
+        WebhookSigner.IsReservedHeader("X-Tracon-Signature", acme.Identity).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_delivery_client_built_by_the_container_carries_the_identity_user_agent()
+    {
+        foreach (var (name, expected) in new[] { ((string?)null, "Tracon/1.0"), ("acme-ai", "Acme-Ai/1.0") })
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
+                {
+                    ["Tracon:Identity:Name"] = name,
+                })
+                .Build();
+
+            var services = new ServiceCollection();
+            services.AddTracon(configuration.GetSection(TraconOptions.SectionName));
+
+            using var provider = services.BuildServiceProvider();
+
+            provider.GetRequiredService<WebhookHttpClient>().UserAgent.ShouldBe(expected);
+        }
     }
 
     [Fact]
@@ -198,7 +251,8 @@ public sealed class WebhookDeliveryHeaderTests
 
     private static async Task<(HttpRequestMessage Request, WebhookDelivery Delivery)> DeliverAsync(
         Dictionary<string, string> headers,
-        int maxExtraHeaders = 20)
+        int maxExtraHeaders = 20,
+        TraconOptions? core = null)
     {
         var options = new TraconWebhookOptions
         {
@@ -243,7 +297,7 @@ public sealed class WebhookDeliveryHeaderTests
             store,
             client,
             new StaticOptionsMonitor<TraconWebhookOptions>(options),
-            Options.Create(new TraconOptions()),
+            Options.Create(core ?? new TraconOptions()),
             new SecretConfiguration($"{options.AllowedConfigurationPrefix}orders", "s3cret"));
 
         await handler.ExecuteAsync(new JobContext

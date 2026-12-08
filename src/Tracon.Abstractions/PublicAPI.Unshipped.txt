@@ -6461,3 +6461,4 @@ override Tracon.TenantDirectoryEntry.GetHashCode() -> int
 override Tracon.TenantDirectoryEntry.ToString() -> string!
 static Tracon.TenantDirectoryEntry.operator !=(Tracon.TenantDirectoryEntry? left, Tracon.TenantDirectoryEntry? right) -> bool
 static Tracon.TenantDirectoryEntry.operator ==(Tracon.TenantDirectoryEntry? left, Tracon.TenantDirectoryEntry? right) -> bool
+static Tracon.ApiKeyGenerator.Generate(string! tenantId, string! keyPrefix) -> Tracon.GeneratedApiKey!

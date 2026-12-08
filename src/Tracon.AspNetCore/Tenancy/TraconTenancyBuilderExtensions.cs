@@ -49,6 +49,10 @@ public static class TraconTenancyBuilderExtensions
 
         services.AddOptions<TraconTenancyOptions>().ValidateOnStart();
         services.Configure(configure);
+
+        // After every configure: a header the application named wins, otherwise the identity's tenant header applies.
+        services.AddOptions<TraconTenancyOptions>()
+            .PostConfigure<IOptions<TraconOptions>>(static (options, core) => options.ApplyIdentity(core.Value.Identity));
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<TraconTenancyOptions>, TraconTenancyOptionsValidator>());
         services.AddHttpContextAccessor();

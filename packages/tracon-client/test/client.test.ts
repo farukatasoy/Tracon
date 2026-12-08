@@ -234,6 +234,27 @@ describe('targetTenant', () => {
     expect(probe.headers).toEqual(['globex', null, null]);
   });
 
+  it('sends the target tenant in the header an installation with its own identity reads', async () => {
+    const names: string[][] = [];
+    let header = 'X-Acme-Target-Tenant';
+    const client = createTraconClient({
+      baseUrl: 'https://example.test/tracon',
+      targetTenant: 'globex',
+      targetTenantHeader: () => header,
+      fetch: async (request) => {
+        names.push([...(request as Request).headers.keys()].filter((name) => name.endsWith('-target-tenant')));
+        return okResponse();
+      },
+    });
+
+    await client.GET('/api/agents');
+    header = '';
+    await client.GET('/api/agents');
+
+    // Header names are case-insensitive and read back in lower case; an empty name falls back to the default one.
+    expect(names).toEqual([['x-acme-target-tenant'], ['x-tracon-target-tenant']]);
+  });
+
   it('keeps a value the request set itself', async () => {
     const probe = capture();
     const client = createTraconClient({

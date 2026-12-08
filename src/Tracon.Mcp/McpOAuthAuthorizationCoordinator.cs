@@ -397,7 +397,7 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
             // A reasonable upper bound for the administrator to grant consent on the provider.
             using var timeout = new CancellationTokenSource(AuthorizationWindow);
             var client = await McpClient
-                .CreateAsync(transport, clientOptions: null, _loggerFactory, timeout.Token)
+                .CreateAsync(transport, new McpClientOptions { ClientInfo = _options.Value.ClientInfo }, _loggerFactory, timeout.Token)
                 .ConfigureAwait(false);
 
             try

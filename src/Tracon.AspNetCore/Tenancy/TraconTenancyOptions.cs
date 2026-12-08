@@ -47,8 +47,18 @@ public sealed class TraconTenancyOptions
     /// </summary>
     public string? ClaimType { get; set; }
 
-    /// <summary>The HTTP header the tenant is read from.</summary>
-    public string HeaderName { get; set; } = "X-Tracon-Tenant";
+    private string? _headerName;
+
+    /// <summary>
+    /// The HTTP header the tenant is read from. Default the identity's tenant header
+    /// (<see cref="TraconIdentityOptions.EffectiveTenantHeaderName"/>): <c>X-Tracon-Tenant</c>, or <c>X-Acme-Tenant</c>
+    /// for the name <c>acme</c>. A value set here wins over the identity.
+    /// </summary>
+    public string HeaderName
+    {
+        get => _headerName ?? "X-Tracon-Tenant";
+        set => _headerName = value;
+    }
 
     /// <summary>
     /// Whether the tenant can be resolved from the header. <strong>Off by default</strong>
@@ -83,4 +93,9 @@ public sealed class TraconTenancyOptions
     /// </para>
     /// </remarks>
     public IList<string> AllowedTenants { get; } = [];
+
+    /// <summary>Takes the identity's tenant header when the application did not name one.</summary>
+    /// <param name="identity">The installation's identity.</param>
+    internal void ApplyIdentity(TraconIdentityOptions identity)
+        => _headerName ??= identity.EffectiveTenantHeaderName;
 }

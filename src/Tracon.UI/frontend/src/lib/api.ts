@@ -1,14 +1,20 @@
-import { TARGET_TENANT_HEADER, TraconError, createTraconClient } from '@tracon/client';
+import { TraconError, createTraconClient } from '@tracon/client';
 import { apiBase, apiUrl } from './base';
 import { authHeaders, getToken, rejectToken } from './auth';
+import { getProtocol } from './protocol';
 import { getTargetTenant } from './tenant';
 
 /**
  * The headers of a request sent as the operator's own tenant: the target tenant header present and empty. A tenant route
  * names the tenant it acts on, so a request to it must not carry the visit too; while the console visits another tenant
  * read-only, the visit would make the server refuse the write.
+ *
+ * Read per request: the header's name is the installation's (`lib/protocol.ts`), and with no tenant chosen there is no
+ * visit to hold back, so nothing is sent.
  */
-export const OWN_TENANT_HEADERS: Record<string, string> = { [TARGET_TENANT_HEADER]: '' };
+export function ownTenantHeaders(): Record<string, string> {
+  return getTargetTenant() === null ? {} : { [getProtocol().targetTenantHeader]: '' };
+}
 
 /**
  * The single typed client instance the console shares.
@@ -24,6 +30,8 @@ export const client = createTraconClient({
   onUnauthorized: ({ token }) => rejectToken(token),
   // The tenant a platform operator chose in the switcher; `null` sends no header (lib/tenant.ts).
   targetTenant: getTargetTenant,
+  // The installation's name for that header, which `/api/meta` reports (lib/protocol.ts).
+  targetTenantHeader: () => getProtocol().targetTenantHeader,
 });
 
 /**
@@ -99,9 +107,10 @@ export async function openStream(
   // A stream is a request like any other: without the header it would follow the operator's own tenant while the
   // screen above it shows another one.
   const targetTenant = getTargetTenant();
+  const targetTenantHeader = getProtocol().targetTenantHeader;
 
-  if (targetTenant !== null && headers[TARGET_TENANT_HEADER] === undefined) {
-    headers[TARGET_TENANT_HEADER] = targetTenant;
+  if (targetTenant !== null && headers[targetTenantHeader] === undefined) {
+    headers[targetTenantHeader] = targetTenant;
   }
 
   const response = await fetch(apiUrl(path), { ...init, headers });

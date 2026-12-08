@@ -6,14 +6,14 @@ namespace Tracon;
 /// This endpoint is reachable <strong>without authentication</strong>; the UI
 /// has no other way to learn which authentication method to use. Its content
 /// is therefore deliberately narrow: it carries no secret, tenant data, agent
-/// name, or count information. The version and the store implementations are
-/// installation detail and are given only to a caller the other endpoints
-/// would admit; every other caller reads <see langword="null"/>.
+/// name, or count information. The version, the store implementations and the
+/// protocol names are installation detail and are given only to a caller the
+/// other endpoints would admit; every other caller reads <see langword="null"/>.
 /// </remarks>
 [Description(
     "Response for `{prefix}/api/meta`. Carries the minimum information the\n" +
-    "UI needs to configure itself. `version` and `storage` are `null` for a\n" +
-    "caller the other endpoints would not admit.")]
+    "UI needs to configure itself. `version`, `storage` and `protocol` are `null`\n" +
+    "for a caller the other endpoints would not admit.")]
 internal sealed record TraconMetaResponse
 {
     [Description("Version of the running build; `null` for a caller the other endpoints would not admit.")]
@@ -30,6 +30,26 @@ internal sealed record TraconMetaResponse
 
     [Description("Role permissions of the current caller.")]
     public required TraconRoleMeta Roles { get; init; }
+
+    [Description("Header and sub-protocol names this installation uses; `null` for a caller the other endpoints would not admit.")]
+    public TraconProtocolMeta? Protocol { get; init; }
+}
+
+/// <remarks>
+/// The names follow the installation's identity (<c>Tracon:Identity</c>). A client that reads them here needs no
+/// setting of its own; one that cannot read them (a caller not admitted yet) uses the default names.
+/// </remarks>
+[Description("Reports the header and WebSocket sub-protocol names this installation uses.")]
+internal sealed record TraconProtocolMeta
+{
+    [Description("The request header a platform operator names another tenant in.")]
+    public required string TargetTenantHeader { get; init; }
+
+    [Description("The WebSocket sub-protocol of the voice conversation.")]
+    public required string VoiceSubProtocol { get; init; }
+
+    [Description("The prefix of the voice sub-protocol that carries the bearer token.")]
+    public required string VoiceTokenSubProtocolPrefix { get; init; }
 }
 
 /// <remarks>

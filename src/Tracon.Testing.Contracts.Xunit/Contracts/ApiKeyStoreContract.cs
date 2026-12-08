@@ -16,6 +16,12 @@ public abstract class ApiKeyStoreContract : TenantIsolationContract<IApiKeyStore
 {
     private const string Tenant = "test";
 
+    /// <summary>
+    /// Gets the prefix every key the store under test issues starts with. Default <c>ap_</c>; override it for a store
+    /// built for an installation that names its own identity (<c>Tracon:Identity</c>).
+    /// </summary>
+    protected virtual string KeyPrefix => "ap_";
+
     /// <inheritdoc />
     protected override async ValueTask<object> SeedAsync(string tenantId, string name, CancellationToken cancellationToken)
     {
@@ -51,9 +57,25 @@ public abstract class ApiKeyStoreContract : TenantIsolationContract<IApiKeyStore
         keys[0].Name.ShouldBe("ci");
         keys[0].TenantId.ShouldBe(Tenant);
         keys[0].Scopes.ShouldBe([ApiKeyScope.RunsRead, ApiKeyScope.AgentsRead]);
-        keys[0].KeyPrefix.ShouldStartWith("ap_");
+        keys[0].KeyPrefix.ShouldStartWith(KeyPrefix);
         keys[0].RevokedAt.ShouldBeNull();
         keys[0].IsActive.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_new_key_starts_with_the_installation_prefix_and_is_found_by_its_hash()
+    {
+        var created = await Store.CreateAsync(Draft(Tenant, "ci", [ApiKeyScope.RunsRead]));
+
+        created.PlaintextKey.ShouldStartWith(KeyPrefix);
+
+        // The display prefix keeps nine characters after the key prefix, so two keys of one installation stay apart in
+        // a list whatever the length of its prefix.
+        created.Record.KeyPrefix.ShouldBe(created.PlaintextKey[..(KeyPrefix.Length + 9)]);
+
+        var found = await Store.FindByHashAsync(ApiKeyGenerator.ComputeHash(created.PlaintextKey));
+
+        found.ShouldNotBeNull().Id.ShouldBe(created.Record.Id);
     }
 
     [Fact]

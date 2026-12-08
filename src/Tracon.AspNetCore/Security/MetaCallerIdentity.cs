@@ -142,8 +142,7 @@ internal sealed class MetaCallerIdentity
             // filter treats it; a value shaped like a key stays a key and must be one.
             var anyCase = BearerTokenValidator.TryExtractTokenAnyCase(header);
 
-            if (!(httpContext.User.Identity?.IsAuthenticated == true
-                  && (anyCase is null || !ApiKeyGenerator.HasKeyShape(anyCase))))
+            if (!TraconEndpointFilter.IsHostCredential(httpContext, anyCase))
             {
                 return await IsValidApiKeyAsync(httpContext, header).ConfigureAwait(false);
             }

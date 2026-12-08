@@ -72,6 +72,9 @@ internal sealed class ScriptedMcpServer : IAsyncDisposable
     /// <summary>The HTTP headers each request came with, in order, next to its JSON-RPC method.</summary>
     public List<(string Method, IReadOnlyDictionary<string, string> Headers)> Requests { get; } = [];
 
+    /// <summary>Every message the client sent, in arrival order.</summary>
+    public List<JsonNode> Messages { get; } = [];
+
     /// <summary>Starts a server.</summary>
     /// <param name="script">The answer to each non-handshake method.</param>
     /// <param name="capabilities">The <c>capabilities</c> object the handshake declares; tools only by default.</param>
@@ -194,6 +197,11 @@ internal sealed class ScriptedMcpServer : IAsyncDisposable
             lock (Requests)
             {
                 Requests.Add((method, headers));
+
+                if (message is not null)
+                {
+                    Messages.Add(message.DeepClone());
+                }
             }
 
             if (id is null)

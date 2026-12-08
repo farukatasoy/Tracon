@@ -308,6 +308,42 @@ public sealed class PostgresApiKeyStoreContractTests(PostgresSchemaFixture schem
     }
 }
 
+/// <summary>
+/// The API key contract for an installation whose identity is named <c>acme</c>, on the same schema as the default one.
+/// </summary>
+public sealed class PostgresNamedIdentityApiKeyStoreContractTests(PostgresSchemaFixture schema)
+    : ApiKeyStoreContract, IClassFixture<PostgresSchemaFixture>
+{
+    /// <inheritdoc />
+    protected override string KeyPrefix => "acme_";
+
+    /// <summary>A key issued before the installation named its identity keeps working: a key is found by its hash.</summary>
+    [Fact]
+    public async Task A_key_issued_under_the_default_prefix_is_still_found()
+    {
+        var issued = await schema.Context.ApiKeys.CreateAsync(new ApiKeyDraft
+        {
+            TenantId = "test",
+            Name = "before",
+            Scopes = [ApiKeyScope.RunsRead],
+        });
+
+        issued.PlaintextKey.ShouldStartWith("ap_");
+
+        var found = await Store.FindByHashAsync(ApiKeyGenerator.ComputeHash(issued.PlaintextKey));
+
+        found.ShouldNotBeNull().Id.ShouldBe(issued.Record.Id);
+    }
+
+    /// <inheritdoc />
+    protected override async ValueTask<IApiKeyStore> CreateStoreAsync()
+    {
+        UseAmbientTenant(schema.Tenant);
+        await schema.ResetAsync();
+        return schema.Context.NamedIdentityApiKeys;
+    }
+}
+
 /// <inheritdoc cref="PostgresAgentDefinitionStoreContractTests" />
 public sealed class PostgresTenantProviderBindingStoreContractTests(PostgresSchemaFixture schema)
     : TenantProviderBindingStoreContract, IClassFixture<PostgresSchemaFixture>

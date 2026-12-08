@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Microsoft.Extensions.Options;
 
 namespace Tracon;
 
@@ -12,15 +13,18 @@ internal sealed class SqlApiKeyStore : IApiKeyStore
     private readonly SqlStoreContext _context;
     private readonly SqlQueriesBase _sql;
     private readonly TimeProvider _timeProvider;
+    private readonly string _keyPrefix;
 
     /// <summary>Creates a new API key store.</summary>
     /// <param name="context">The store context.</param>
     /// <param name="timeProvider">The time source. Defaults to <see cref="TimeProvider.System"/> when not given.</param>
+    /// <param name="options">The core options; a new key starts with their identity's key prefix (<c>ap_</c> when omitted).</param>
     /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
-    public SqlApiKeyStore(SqlStoreContext context, TimeProvider? timeProvider = null)
+    public SqlApiKeyStore(SqlStoreContext context, TimeProvider? timeProvider = null, IOptions<TraconOptions>? options = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        _keyPrefix = options?.Value.Identity.EffectiveApiKeyPrefix ?? ApiKeyGenerator.DefaultKeyPrefix;
         _context = context;
         _sql = context.Sql;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -37,7 +41,7 @@ internal sealed class SqlApiKeyStore : IApiKeyStore
         // The record returned to the caller carries the tenant in the form the row holds (AddTenant folds it): a
         // spelling the caller wrote in another letter case must not come back unchanged from here and folded from List.
         var tenantId = AmbientTenantScope.Normalize(draft.TenantId);
-        var generated = ApiKeyGenerator.Generate(tenantId);
+        var generated = ApiKeyGenerator.Generate(tenantId, _keyPrefix);
         var record = new ApiKeyRecord
         {
             Id = TraconId.NewId(),

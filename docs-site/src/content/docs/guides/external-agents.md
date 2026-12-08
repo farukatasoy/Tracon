@@ -338,6 +338,12 @@ They do not carry the same settings.
 server's. A2A has neither — its names are fixed at registration, which is why
 there is no expose-all switch for it.
 
+Left unset, `ToolNamePrefix` follows the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire): `tracon`, or `acme`
+for `Tracon:Identity:Name = "acme"`. The same identity names the server in its MCP `serverInfo`
+(version `1.0.0`, never the library's), unless your application sets `McpServerOptions.ServerInfo`
+itself.
+
 `Budget`, which bounds what an external caller may spend, is on both.
 
 ## Decide who may start an exposed agent

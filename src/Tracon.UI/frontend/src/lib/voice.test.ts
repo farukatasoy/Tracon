@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setProtocol } from './protocol';
 import {
   VOICE_SUBPROTOCOL,
   VOICE_TOKEN_PREFIX,
@@ -17,6 +18,17 @@ describe('voiceSubProtocols', () => {
 
   it('carries the token as a sub-protocol, never in a URL', () => {
     expect(voiceSubProtocols('secret')).toEqual([VOICE_SUBPROTOCOL, `${VOICE_TOKEN_PREFIX}secret`]);
+  });
+
+  describe('for an installation with its own identity', () => {
+    afterEach(() => setProtocol(null));
+
+    it('offers the names the server reported', () => {
+      setProtocol({ targetTenantHeader: 'X-Acme-Target-Tenant', voiceSubProtocol: 'acme.voice.v1', voiceTokenSubProtocolPrefix: 'acme.token.' });
+
+      expect(voiceSubProtocols(null)).toEqual(['acme.voice.v1']);
+      expect(voiceSubProtocols('secret')).toEqual(['acme.voice.v1', 'acme.token.secret']);
+    });
   });
 });
 

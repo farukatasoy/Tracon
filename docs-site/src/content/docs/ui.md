@@ -62,7 +62,10 @@ moving into a query or a ticket carry a copy control.
 While [cross-tenant access](/getting-started/security/#looking-at-another-tenant) is on and you
 have platform authority, the top bar shows a **Tenant** switcher. It lists the tenants the server's
 tenant directory names, with your own first, filters by name or id, and accepts a typed id the list
-does not hold. Nothing changes in a single-tenant console or while the feature is off.
+does not hold. Nothing changes in a single-tenant console or while the feature is off. On an
+installation that [renames its wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire),
+the console learns the target tenant header and the voice subprotocols from `/api/meta` once you have
+signed in, so it needs no setting of its own.
 
 Once you pick another tenant, every screen and every event stream shows that tenant, and an amber
 band above the screen names it, says whether the access is **Read-only** or **Read and write**, and

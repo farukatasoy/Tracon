@@ -19,11 +19,13 @@ namespace Tracon;
 /// </remarks>
 internal static class VoiceConversationProtocol
 {
-    /// <summary>The name of the WebSocket sub-protocol. The handshake echoes it back.</summary>
+    /// <summary>The name of the WebSocket sub-protocol under the default identity. The handshake echoes it back.</summary>
+    /// <remarks>The endpoint uses <see cref="TraconIdentityOptions.EffectiveVoiceSubProtocol"/>; this is its default.</remarks>
     public const string SubProtocol = "tracon.voice.v1";
 
     /// <summary>
-    /// The sub-protocol prefix that carries the bearer token.
+    /// The sub-protocol prefix that carries the bearer token, under the default identity
+    /// (<see cref="TraconIdentityOptions.EffectiveVoiceTokenSubProtocolPrefix"/>).
     /// </summary>
     /// <remarks>
     /// The token <strong>is not put in the query string</strong>: the address is

@@ -185,6 +185,7 @@ internal sealed class McpConnection : IAsyncDisposable
             // nothing; one that asks gets an answer instead of a dropped call.
             var clientOptions = new McpClientOptions
             {
+                ClientInfo = options.ClientInfo,
                 Handlers = new McpClientHandlers
                 {
                     ElicitationHandler = new McpElicitationHandler(server.Name, logger).HandleAsync,

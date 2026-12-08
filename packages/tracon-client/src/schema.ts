@@ -12,8 +12,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Reports the authentication method and role authorizations; to a known caller also the version and active stores.
-         * @description Requires no authentication. Contains no secret, tenant data, or agent information. `version` and `storage` are `null` unless the caller would be admitted by the other endpoints: a valid bearer token or API key, a caller the authorization policy accepts, or the anonymous local operator. Turn the endpoint off with `MapMetaEndpoint = false` when no user interface uses it.
+         * Reports the authentication method and role authorizations; to a known caller also the version, active stores and protocol names.
+         * @description Requires no authentication. Contains no secret, tenant data, or agent information. `version`, `storage` and `protocol` are `null` unless the caller would be admitted by the other endpoints: a valid bearer token or API key, a caller the authorization policy accepts, or the anonymous local operator. Turn the endpoint off with `MapMetaEndpoint = false` when no user interface uses it.
          */
         get: operations["TraconMeta"];
         put?: never;
@@ -8724,8 +8724,8 @@ export interface components {
         };
         /**
          * @description Response for `{prefix}/api/meta`. Carries the minimum information the
-         *     UI needs to configure itself. `version` and `storage` are `null` for a
-         *     caller the other endpoints would not admit.
+         *     UI needs to configure itself. `version`, `storage` and `protocol` are `null`
+         *     for a caller the other endpoints would not admit.
          */
         TraconMetaResponse: {
             /** @description Version of the running build; `null` for a caller the other endpoints would not admit. */
@@ -8737,6 +8737,16 @@ export interface components {
             storage?: null | components["schemas"]["TraconStorageMeta"];
             /** @description Role permissions of the current caller. */
             roles: components["schemas"]["TraconRoleMeta"];
+            protocol?: null | components["schemas"]["TraconProtocolMeta"];
+        };
+        /** @description Reports the header and WebSocket sub-protocol names this installation uses. */
+        TraconProtocolMeta: {
+            /** @description The request header a platform operator names another tenant in. */
+            targetTenantHeader: string;
+            /** @description The WebSocket sub-protocol of the voice conversation. */
+            voiceSubProtocol: string;
+            /** @description The prefix of the voice sub-protocol that carries the bearer token. */
+            voiceTokenSubProtocolPrefix: string;
         };
         /** @description Reports which role levels the current request's caller satisfies. */
         TraconRoleMeta: {
@@ -10034,6 +10044,7 @@ export type TraceSpanStatus = components['schemas']['TraceSpanStatus'];
 export type TraconAuthenticationMeta = components['schemas']['TraconAuthenticationMeta'];
 export type TraconDiagnosticsReport = components['schemas']['TraconDiagnosticsReport'];
 export type TraconMetaResponse = components['schemas']['TraconMetaResponse'];
+export type TraconProtocolMeta = components['schemas']['TraconProtocolMeta'];
 export type TraconRoleMeta = components['schemas']['TraconRoleMeta'];
 export type TraconStorageMeta = components['schemas']['TraconStorageMeta'];
 export type UploadDocumentChunk = components['schemas']['UploadDocumentChunk'];

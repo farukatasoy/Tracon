@@ -19,19 +19,23 @@ namespace Tracon;
 /// </remarks>
 public static class WebhookSigner
 {
-    /// <summary>The header that carries the event name.</summary>
+    /// <summary>The header that carries the event name, under the default identity.</summary>
+    /// <remarks>
+    /// The four header constants are the names of an installation that keeps the default identity. The names a delivery
+    /// carries come from <see cref="TraconIdentityOptions"/> (<c>X-Acme-Event</c> for the name <c>acme</c>).
+    /// </remarks>
     public const string EventHeader = "X-Tracon-Event";
 
-    /// <summary>The header that carries the delivery identity. Used to distinguish duplicate deliveries.</summary>
+    /// <summary>The header that carries the delivery identity under the default identity. Used to distinguish duplicate deliveries.</summary>
     public const string DeliveryHeader = "X-Tracon-Delivery";
 
-    /// <summary>The header that carries the timestamp, in Unix seconds.</summary>
+    /// <summary>The header that carries the timestamp, in Unix seconds, under the default identity.</summary>
     public const string TimestampHeader = "X-Tracon-Timestamp";
 
-    /// <summary>The header that carries the signature.</summary>
+    /// <summary>The header that carries the signature, under the default identity.</summary>
     public const string SignatureHeader = "X-Tracon-Signature";
 
-    /// <summary>Reports whether a header name is one Tracon sets itself.</summary>
+    /// <summary>Reports whether a header name is one Tracon sets itself under the default identity.</summary>
     /// <param name="name">The header name to check.</param>
     /// <returns><see langword="true"/> if the name is reserved.</returns>
     /// <remarks>
@@ -44,6 +48,21 @@ public static class WebhookSigner
             || string.Equals(name, DeliveryHeader, StringComparison.OrdinalIgnoreCase)
             || string.Equals(name, TimestampHeader, StringComparison.OrdinalIgnoreCase)
             || string.Equals(name, SignatureHeader, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Reports whether a header name is one Tracon sets itself under the given identity.</summary>
+    /// <param name="name">The header name to check.</param>
+    /// <param name="identity">The installation's identity, which names the four headers a delivery carries.</param>
+    /// <returns><see langword="true"/> if the name is reserved.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="identity"/> is <see langword="null"/>.</exception>
+    public static bool IsReservedHeader(string? name, TraconIdentityOptions identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+
+        return string.Equals(name, identity.EffectiveWebhookEventHeaderName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, identity.EffectiveWebhookDeliveryHeaderName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, identity.EffectiveWebhookTimestampHeaderName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, identity.EffectiveWebhookSignatureHeaderName, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Produces a signature for a body and timestamp.</summary>
     /// <param name="body">The JSON body to send.</param>

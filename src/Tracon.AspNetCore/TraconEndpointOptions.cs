@@ -364,7 +364,9 @@ public sealed class TraconEndpointOptions
 
     /// <summary>
     /// The request header a caller with platform authority uses to name the tenant a management API request acts on.
-    /// Value: <c>X-Tracon-Target-Tenant</c>.
+    /// Value: <c>X-Tracon-Target-Tenant</c>, the name under the default identity. An installation that names its own
+    /// identity reads the header named by <see cref="TraconIdentityOptions.EffectiveTargetTenantHeaderName"/>
+    /// (<c>X-Acme-Target-Tenant</c> for the name <c>acme</c>).
     /// </summary>
     /// <remarks>
     /// Distinct from the tenant resolution header (<c>X-Tracon-Tenant</c>) on purpose. That header is the caller's own

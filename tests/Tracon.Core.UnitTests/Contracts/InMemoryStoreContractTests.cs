@@ -182,6 +182,18 @@ public sealed class InMemoryApiKeyStoreContractTests : ApiKeyStoreContract
         => ValueTask.FromResult<IApiKeyStore>(new InMemoryApiKeyStore());
 }
 
+/// <summary>The API key contract for an installation whose identity is named <c>acme</c>.</summary>
+public sealed class InMemoryNamedIdentityApiKeyStoreContractTests : ApiKeyStoreContract
+{
+    /// <inheritdoc />
+    protected override string KeyPrefix => "acme_";
+
+    /// <inheritdoc />
+    protected override ValueTask<IApiKeyStore> CreateStoreAsync()
+        => ValueTask.FromResult<IApiKeyStore>(new InMemoryApiKeyStore(
+            options: Microsoft.Extensions.Options.Options.Create(new TraconOptions { Identity = { Name = "acme" } })));
+}
+
 /// <inheritdoc cref="InMemoryAgentDefinitionStoreContractTests" />
 public sealed class InMemoryTenantProviderBindingStoreContractTests : TenantProviderBindingStoreContract
 {

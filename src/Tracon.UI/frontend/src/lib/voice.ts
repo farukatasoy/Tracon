@@ -1,11 +1,12 @@
 import { apiBase } from './base';
 import { getToken } from './auth';
+import { getProtocol } from './protocol';
 import type { MessageKey } from './i18n';
 
-/** WebSocket sub-protocol the server echoes back on a successful handshake. */
+/** WebSocket sub-protocol the server echoes back on a successful handshake, under the default identity. */
 export const VOICE_SUBPROTOCOL = 'tracon.voice.v1';
 
-/** Prefix that carries the bearer token through the handshake. */
+/** Prefix that carries the bearer token through the handshake, under the default identity. */
 export const VOICE_TOKEN_PREFIX = 'tracon.token.';
 
 /** Audio format this client captures. */
@@ -52,9 +53,12 @@ export function voiceStreamUrl(sessionId: string): string {
  * out.
  */
 export function voiceSubProtocols(token: string | null = getToken()): string[] {
+  // The installation's names, which `/api/meta` reports (`lib/protocol.ts`).
+  const { voiceSubProtocol, voiceTokenSubProtocolPrefix } = getProtocol();
+
   return token === null || token.length === 0
-    ? [VOICE_SUBPROTOCOL]
-    : [VOICE_SUBPROTOCOL, VOICE_TOKEN_PREFIX + token];
+    ? [voiceSubProtocol]
+    : [voiceSubProtocol, voiceTokenSubProtocolPrefix + token];
 }
 
 /** Why the microphone cannot be used, if it cannot. */

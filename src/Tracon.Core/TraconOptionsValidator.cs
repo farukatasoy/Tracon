@@ -290,6 +290,7 @@ internal sealed class TraconOptionsValidator : IValidateOptions<TraconOptions>
         }
 
         ValidateAgentCache(options.AgentCache, ref failures);
+        TraconIdentityOptionsValidation.Validate(options.Identity, ref failures);
 
         return failures is null
             ? ValidateOptionsResult.Success

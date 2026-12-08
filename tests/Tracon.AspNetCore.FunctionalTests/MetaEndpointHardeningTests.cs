@@ -407,12 +407,14 @@ public sealed class MetaEndpointHardeningTests
     {
         json.GetProperty("version").GetString().ShouldNotBeNullOrWhiteSpace(json.ToString());
         json.GetProperty("storage").GetProperty("runStore").GetString().ShouldNotBeNullOrWhiteSpace(json.ToString());
+        json.GetProperty("protocol").GetProperty("targetTenantHeader").GetString().ShouldBe("X-Tracon-Target-Tenant", json.ToString());
     }
 
     private static void ShouldBeNarrow(JsonElement json)
     {
         json.GetProperty("version").ValueKind.ShouldBe(JsonValueKind.Null, json.ToString());
         json.GetProperty("storage").ValueKind.ShouldBe(JsonValueKind.Null, json.ToString());
+        json.GetProperty("protocol").ValueKind.ShouldBe(JsonValueKind.Null, json.ToString());
 
         // What the interface needs before sign-in stays.
         json.GetProperty("prefix").GetString().ShouldBe("/tracon");

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { OWN_TENANT_HEADERS, client, unwrap } from '../lib/api';
+import { client, ownTenantHeaders, unwrap } from '../lib/api';
 import { useT } from '../lib/i18n';
 import type { ToolDescriptor } from '../lib/server-types';
 import { Badge, Button, ErrorNote, Loading, TextInput, ToggleChip } from './ui';
@@ -27,7 +27,7 @@ export function TenantToolPolicySection({ tenantId }: { tenantId: string }): Rea
   });
   const policy = useQuery({
     queryKey: ['tenant-tool-policy', tenantId],
-    queryFn: () => unwrap(client.GET('/api/tenants/{tenantId}/tools', { params: { path: { tenantId } }, headers: OWN_TENANT_HEADERS })),
+    queryFn: () => unwrap(client.GET('/api/tenants/{tenantId}/tools', { params: { path: { tenantId } }, headers: ownTenantHeaders() })),
   });
 
   const [draft, setDraft] = useState<{ tools: string[]; permissions: string[] } | null>(null);
@@ -46,7 +46,7 @@ export function TenantToolPolicySection({ tenantId }: { tenantId: string }): Rea
       unwrap(
         client.PUT('/api/tenants/{tenantId}/tools', {
           params: { path: { tenantId } },
-          headers: OWN_TENANT_HEADERS,
+          headers: ownTenantHeaders(),
           body: { allowedTools: value.tools, grantedPermissions: value.permissions },
         }),
       ),
@@ -55,7 +55,7 @@ export function TenantToolPolicySection({ tenantId }: { tenantId: string }): Rea
 
   const clear = useMutation({
     mutationFn: () =>
-      unwrap(client.DELETE('/api/tenants/{tenantId}/tools', { params: { path: { tenantId } }, headers: OWN_TENANT_HEADERS })),
+      unwrap(client.DELETE('/api/tenants/{tenantId}/tools', { params: { path: { tenantId } }, headers: ownTenantHeaders() })),
     onSuccess: finish,
   });
 

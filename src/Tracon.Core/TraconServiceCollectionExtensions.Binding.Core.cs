@@ -154,6 +154,61 @@ public static partial class TraconServiceCollectionExtensions
         }
     }
 
+    /// <summary>Binds the <c>Tracon:Identity</c> section.</summary>
+    /// <remarks>An empty value is "not given" and keeps the default, as for every other text option.</remarks>
+    private static void BindIdentity(IConfigurationSection section, TraconIdentityOptions options)
+    {
+        if (!section.Exists())
+        {
+            return;
+        }
+
+        if (section[nameof(TraconIdentityOptions.Name)] is { Length: > 0 } name)
+        {
+            options.Name = name;
+        }
+
+        if (section[nameof(TraconIdentityOptions.HeaderPrefix)] is { Length: > 0 } headerPrefix)
+        {
+            options.HeaderPrefix = headerPrefix;
+        }
+
+        if (section[nameof(TraconIdentityOptions.ProtocolPrefix)] is { Length: > 0 } protocolPrefix)
+        {
+            options.ProtocolPrefix = protocolPrefix;
+        }
+
+        if (section[nameof(TraconIdentityOptions.ApiKeyPrefix)] is { Length: > 0 } apiKeyPrefix)
+        {
+            options.ApiKeyPrefix = apiKeyPrefix;
+        }
+
+        if (section[nameof(TraconIdentityOptions.UserAgent)] is { Length: > 0 } userAgent)
+        {
+            options.UserAgent = userAgent;
+        }
+
+        if (section[nameof(TraconIdentityOptions.McpServerName)] is { Length: > 0 } mcpServerName)
+        {
+            options.McpServerName = mcpServerName;
+        }
+
+        if (section[nameof(TraconIdentityOptions.McpServerVersion)] is { Length: > 0 } mcpServerVersion)
+        {
+            options.McpServerVersion = mcpServerVersion;
+        }
+
+        if (section[nameof(TraconIdentityOptions.McpClientName)] is { Length: > 0 } mcpClientName)
+        {
+            options.McpClientName = mcpClientName;
+        }
+
+        if (section[nameof(TraconIdentityOptions.McpClientVersion)] is { Length: > 0 } mcpClientVersion)
+        {
+            options.McpClientVersion = mcpClientVersion;
+        }
+    }
+
     /// <summary>Binds the <c>Tracon:Deployment</c> section.</summary>
     private static void BindDeployment(IConfigurationSection section, TraconDeploymentOptions options, TraconOptions root)
     {

@@ -1,3 +1,5 @@
+using ModelContextProtocol.Protocol;
+
 namespace Tracon;
 
 /// <summary>Options for connecting to remote MCP servers.</summary>
@@ -169,4 +171,14 @@ public sealed class TraconMcpOptions
     /// </para>
     /// </remarks>
     public TimeSpan OAuthTokenSlidingLifetime { get; set; } = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// The <c>clientInfo</c> every connection reports: the identity's MCP client name and version
+    /// (<c>Tracon:Identity</c>), so a server learns neither the host application nor the library build.
+    /// </summary>
+    internal Implementation ClientInfo { get; set; } = new()
+    {
+        Name = TraconIdentityOptions.DefaultName,
+        Version = TraconIdentityOptions.DefaultImplementationVersion,
+    };
 }

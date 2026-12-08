@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using Microsoft.Extensions.Options;
 
 namespace Tracon;
@@ -26,15 +25,19 @@ internal sealed class WebhookHttpClient : IDisposable
     /// <summary>Initializes the production client.</summary>
     /// <param name="optionsMonitor">The webhook options.</param>
     /// <param name="egressOptions">The shared egress options.</param>
+    /// <param name="identity">The installation's identity; its user agent goes on every delivery.</param>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="optionsMonitor"/> or <paramref name="egressOptions"/> is <see langword="null"/>.
+    /// <paramref name="optionsMonitor"/>, <paramref name="egressOptions"/> or <paramref name="identity"/> is
+    /// <see langword="null"/>.
     /// </exception>
     public WebhookHttpClient(
         IOptionsMonitor<TraconWebhookOptions> optionsMonitor,
-        IOptionsMonitor<TraconEgressOptions> egressOptions)
+        IOptionsMonitor<TraconEgressOptions> egressOptions,
+        TraconIdentityOptions identity)
     {
         ArgumentNullException.ThrowIfNull(optionsMonitor);
         ArgumentNullException.ThrowIfNull(egressOptions);
+        ArgumentNullException.ThrowIfNull(identity);
 
         // The connection callback resolves and validates the address for each
         // connection. The validated address is the socket destination, so no TOCTOU gap exists.
@@ -57,9 +60,14 @@ internal sealed class WebhookHttpClient : IDisposable
             Timeout = Timeout.InfiniteTimeSpan,
         };
 
-        _client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Tracon", "1.0"));
+        // Read once: the client is a singleton and the options are read when the host starts, where the value was
+        // checked (TraconIdentityOptionsValidation), so the parse cannot fail here.
+        _client.DefaultRequestHeaders.UserAgent.ParseAdd(identity.EffectiveUserAgent);
         _client.DefaultRequestHeaders.ExpectContinue = false;
     }
+
+    /// <summary>The <c>User-Agent</c> every delivery carries; read by tests.</summary>
+    internal string UserAgent => _client.DefaultRequestHeaders.UserAgent.ToString();
 
     /// <summary>For testing, uses the supplied handler without network validation.</summary>
     /// <param name="handler">The fake transport handler.</param>

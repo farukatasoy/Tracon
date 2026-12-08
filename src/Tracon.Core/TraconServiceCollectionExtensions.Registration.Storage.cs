@@ -388,7 +388,8 @@ public static partial class TraconServiceCollectionExtensions
         // registered.
         services.TryAddSingleton(static provider => new WebhookHttpClient(
             provider.GetRequiredService<IOptionsMonitor<TraconWebhookOptions>>(),
-            provider.GetRequiredService<IOptionsMonitor<TraconEgressOptions>>()));
+            provider.GetRequiredService<IOptionsMonitor<TraconEgressOptions>>(),
+            provider.GetRequiredService<IOptions<TraconOptions>>().Value.Identity));
 
         services.TryAddSingleton<IWebhookPublisher>(static provider => new WebhookPublisher(
             provider.GetRequiredService<IWebhookStore>(),

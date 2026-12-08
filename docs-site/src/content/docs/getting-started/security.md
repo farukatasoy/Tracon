@@ -112,8 +112,9 @@ options.RequireAuthorization("TraconAdmin");
 
 A host that signs its users in with a JWT (or any bearer token of its own) can send that token to Tracon in the
 `Authorization` header. Tracon reads the same header for its static token and its API keys, so it decides whose a value
-is. A value is **yours** when your authentication has identified the caller and the value does not start with `ap_`, the
-mark of a Tracon API key. Tracon then treats the request as one that presented no header: your policies, the role
+is. A value is **yours** when your authentication has identified the caller and the value does not start with the
+installation's API key prefix, the mark of a Tracon API key: `ap_` by default, or the prefix your
+[wire identity](#the-names-tracon-shows-on-the-wire) gives keys. Tracon then treats the request as one that presented no header: your policies, the role
 policies, the run gate and the tenant checks decide it, and no key lookup is made. This holds on every endpoint
 Tracon maps that reads the bearer token: the management API, the AG-UI endpoint, the OpenAI-compatible routes, A2A and MCP.
 
@@ -122,8 +123,16 @@ loopback, answer `401 API key required` to a request without an API key of the `
 authentication says the caller is.
 
 What does not change: a caller your authentication did not identify and who sends a value Tracon does not know is
-refused with `401`; a value that starts with `ap_` is Tracon's and must be a key the store accepts, whoever sent it; and
-when `AuthToken` is set, it is required.
+refused with `401`; a value that starts with the key prefix is Tracon's and must be a key the store accepts, whoever sent
+it; and when `AuthToken` is set, it is required.
+
+Only the prefix **in effect** marks a key. After you rename the installation (`Tracon:Identity:Name = "acme"`), a
+value that starts with `acme_` is Tracon's, and one that starts with the old `ap_` is judged like any other bearer
+value. When your authentication did not identify the caller, Tracon looks it up by its hash, so an `ap_` key issued
+before the rename keeps working. When your authentication **did** identify the caller, the `ap_` value counts as your
+credential: no key lookup is made, and the request runs with the rights your authentication gives that caller, not
+with the key's scopes, and a revoked `ap_` key is not refused. If your host signs users in with its own bearer token,
+issue new keys after the rename and revoke the old ones.
 
 ## Roles
 
@@ -231,7 +240,8 @@ installation needs no new policy.
 
 A platform operator often has to look at a customer's failed run, its event stream or its
 pending approvals without going to the database. The management API lets that caller name
-the tenant a request acts on in the `X-Tracon-Target-Tenant` header, and the console puts a
+the tenant a request acts on in the `X-Tracon-Target-Tenant` header (the name follows the
+[wire identity](#the-names-tracon-shows-on-the-wire): `X-Acme-Target-Tenant` for the name `acme`), and the console puts a
 tenant switcher in its top bar for it. The feature is **off by default** and is switched on
 in `MapTracon`:
 
@@ -316,6 +326,50 @@ the client address becomes the connection address, and HTTPS at the proxy. In
 production, require role policies even when the proxy already authenticates users.
 :::
 
+## The names Tracon shows on the wire
+
+Some names leave the installation on every request: header names, the `User-Agent` of a webhook, the start of an
+API key, the voice sub-protocols and the names an MCP peer reads. By default they say `Tracon`, which tells a caller
+or a receiver which product, and so which published advisories, sit behind your service. One setting renames them
+all:
+
+```json
+{ "Tracon": { "Identity": { "Name": "acme" } } }
+```
+
+```csharp
+builder.AddTracon();          // reads Tracon:Identity with the rest of the section
+app.MapTracon("/acme");       // the path prefix is a separate choice: rename it too
+```
+
+| Surface | Default | With `Name = "acme"` |
+|---|---|---|
+| Tenant and target tenant headers | `X-Tracon-Tenant`, `X-Tracon-Target-Tenant` | `X-Acme-Tenant`, `X-Acme-Target-Tenant` |
+| Data subject export count header | `X-Tracon-Unresolved-Conversations` | `X-Acme-Unresolved-Conversations` |
+| Webhook and inbound trigger headers | `X-Tracon-Event`, `-Delivery`, `-Timestamp`, `-Signature` | `X-Acme-Event`, `-Delivery`, `-Timestamp`, `-Signature` |
+| Webhook `User-Agent` | `Tracon/1.0` | `Acme/1.0` |
+| New API keys | `ap_…` | `acme_…` |
+| Voice sub-protocols | `tracon.voice.v1`, `tracon.token.` | `acme.voice.v1`, `acme.token.` |
+| MCP server and client name, version | `tracon`, `1.0.0` | `acme`, `1.0.0` |
+| MCP tool names | `tracon_{agent}` | `acme_{agent}` |
+
+A name with a `-` is capitalized part by part: `acme-ai` gives `X-Acme-Ai-Tenant` and `Acme-Ai/1.0`, and API keys
+start with `acme_ai_`. Each derived name can also be set alone — `HeaderPrefix`, `ProtocolPrefix`, `ApiKeyPrefix`,
+`UserAgent`, `McpServerName`, `McpServerVersion`, `McpClientName`, `McpClientVersion` — and a name set alone wins.
+The MCP version is `1.0.0` unless you set one, so the library version is never shown. The rules for each value are in
+the [configuration reference](/reference/configuration/#wire-identity); a value outside them stops the host at
+startup.
+
+Three settings you may already have keep their meaning. A `TraconTenancyOptions.HeaderName` you set wins over the
+derived tenant header, a `TraconMcpServerOptions.ToolNamePrefix` you set wins over the derived tool prefix, and a
+`McpServerOptions.ServerInfo` your application sets wins over the derived server name.
+
+Signed-in clients learn the names without a setting of their own: `GET /api/meta` returns them in `protocol`
+(`targetTenantHeader`, `voiceSubProtocol`, `voiceTokenSubProtocolPrefix`) to a caller the other endpoints would let
+in, and the console reads them there. Webhook receivers and inbound trigger senders do not call that endpoint, so
+change their header names when you rename the installation. Keys issued before a rename keep working; read
+[Your own bearer token](#your-own-bearer-token) if your host has its own bearer authentication.
+
 ## Two deliberate exemptions
 
 **`/api/meta`** answers without authentication. The console has to learn which
@@ -323,10 +377,11 @@ authentication method to present before it can ask for anything. Every caller re
 the prefix, the authentication method and its own role levels. The build version and
 the store implementations are installation detail: a caller on the network could match
 an exact version against published advisories and learn which database is behind the
-installation. So `version` and `storage` are filled only for a caller the data endpoints
+installation, and the header and sub-protocol names (`protocol`) tell which product is behind it. So `version`,
+`storage` and `protocol` are filled only for a caller the data endpoints
 would let in — a valid `AuthToken`, a valid API key, a caller your authorization policy
 accepts (with a policy set, a token does not bypass it), or, with neither a token nor a
-policy, the anonymous local operator. Every other caller reads `null` for both: a remote
+policy, the anonymous local operator. Every other caller reads `null` for all three: a remote
 anonymous caller, a loopback request that still carries a forwarding header, a web page
 of another site, and a revoked key or one outside its allow list. When the key store or
 the authorization service fails, the answer is the narrow one, not a `500`, and the
@@ -633,6 +688,7 @@ model](/reference/threat-model/).
 
 - [ ] `AllowRemoteAccess` is on only together with a token, a key, or a policy
 - [ ] `MapMetaEndpoint` is off on a host that serves no console
+- [ ] If callers should not see the product name, `Tracon:Identity:Name` and the `MapTracon` path prefix are both set
 - [ ] A multi-tenant installation registers `Tracon.PlatformAdmin` for its operators, and each tenant's secrets sit under `{prefix}{tenant}:`
 - [ ] Secrets are in user-secrets, the environment, or a secret store — never a file
 - [ ] Roles are bound to your claims, and `RequireRolePolicies` is on

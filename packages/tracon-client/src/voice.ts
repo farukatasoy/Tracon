@@ -10,11 +10,23 @@
  * voice activity detection, so the caller decides when to {@link VoiceConversation.commit}.
  */
 
-/** The WebSocket subprotocol the server echoes back on a successful handshake. */
+/** The WebSocket subprotocol the server echoes back on a successful handshake, under the default identity. */
 export const VOICE_SUBPROTOCOL = 'tracon.voice.v1';
 
-/** The prefix of the subprotocol that carries the bearer token. */
+/** The prefix of the subprotocol that carries the bearer token, under the default identity. */
 export const VOICE_TOKEN_PREFIX = 'tracon.token.';
+
+/**
+ * The subprotocol names of an installation that names its own identity (`Tracon:Identity:Name`), such as
+ * `acme.voice.v1` and `acme.token.`. A signed-in caller reads them from `GET /api/meta`
+ * (`protocol.voiceSubProtocol`, `protocol.voiceTokenSubProtocolPrefix`). A name left out keeps its default.
+ */
+export interface VoiceProtocolNames {
+  /** The subprotocol the server echoes back. Defaults to {@link VOICE_SUBPROTOCOL}. */
+  subProtocol?: string;
+  /** The prefix of the subprotocol that carries the token. Defaults to {@link VOICE_TOKEN_PREFIX}. */
+  tokenPrefix?: string;
+}
 
 /** What a subprotocol value may be made of: the `token` characters of RFC 6455 (RFC 7230), at least one. */
 const SUBPROTOCOL_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -105,6 +117,9 @@ export interface VoiceConversationOptions {
 
   /** The audio this client sends. The server's default is `webm-opus`. */
   inputFormat?: VoiceInputFormat;
+
+  /** The subprotocol names of an installation that names its own identity. Defaults to the `tracon.*` names. */
+  protocol?: VoiceProtocolNames;
 
   /**
    * Subprotocols to offer after the protocol and the token, or a function that returns them when the socket opens: the way a
@@ -213,11 +228,17 @@ export function voiceStreamUrl(baseUrl: string, sessionId: string): string {
  * written to server logs, proxy logs and browser history, and a browser cannot add an `Authorization` header to a
  * WebSocket handshake.
  */
-export function voiceSubProtocols(token?: string | null, extra: readonly string[] = []): string[] {
-  const offered = [VOICE_SUBPROTOCOL];
+export function voiceSubProtocols(
+  token?: string | null,
+  extra: readonly string[] = [],
+  protocol: VoiceProtocolNames = {},
+): string[] {
+  const subProtocol = protocol.subProtocol || VOICE_SUBPROTOCOL;
+  const tokenPrefix = protocol.tokenPrefix || VOICE_TOKEN_PREFIX;
+  const offered = [subProtocol];
 
   if (token !== undefined && token !== null && token.length > 0) {
-    offered.push(VOICE_TOKEN_PREFIX + token);
+    offered.push(tokenPrefix + token);
   }
 
   for (const value of extra) {
@@ -228,9 +249,9 @@ export function voiceSubProtocols(token?: string | null, extra: readonly string[
       );
     }
 
-    if (value === VOICE_SUBPROTOCOL || value.startsWith(VOICE_TOKEN_PREFIX)) {
+    if (value === subProtocol || value.startsWith(tokenPrefix)) {
       throw new TypeError(
-        `The subprotocol "${VOICE_SUBPROTOCOL}" and the prefix "${VOICE_TOKEN_PREFIX}" belong to Tracon: ` +
+        `The subprotocol "${subProtocol}" and the prefix "${tokenPrefix}" belong to Tracon: ` +
           'give the host\'s own credential a prefix of its own, or pass Tracon\'s token as `token`.',
       );
     }
@@ -288,7 +309,7 @@ export function createVoiceConversation(options: VoiceConversationOptions): Voic
   const token = typeof options.token === 'function' ? options.token() : options.token;
   const open = options.webSocket ?? defaultWebSocket;
   const extra = typeof options.subProtocols === 'function' ? options.subProtocols() : options.subProtocols;
-  const socket = open(url, voiceSubProtocols(token, extra));
+  const socket = open(url, voiceSubProtocols(token, extra, options.protocol));
 
   socket.binaryType = 'arraybuffer';
 

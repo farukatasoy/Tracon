@@ -76,6 +76,9 @@ internal sealed class SqliteTestContext : IAsyncDisposable
         Quotas = new SqlQuotaStore(wrapped);
         Webhooks = new SqlWebhookStore(wrapped);
         ApiKeys = new SqlApiKeyStore(wrapped);
+        NamedIdentityApiKeys = new SqlApiKeyStore(
+            wrapped,
+            options: Microsoft.Extensions.Options.Options.Create(new TraconOptions { Identity = { Name = "acme" } }));
         TenantProviderBindings = new SqlTenantProviderBindingStore(wrapped);
         TenantEgressPolicies = new SqlTenantEgressPolicyStore(wrapped);
         TenantToolPolicies = new SqlTenantToolPolicyStore(wrapped);
@@ -182,6 +185,9 @@ internal sealed class SqliteTestContext : IAsyncDisposable
 
     /// <summary>Tenant-scoped API key store.</summary>
     public SqlApiKeyStore ApiKeys { get; }
+
+    /// <summary>The API key store of an installation whose identity is named <c>acme</c>: its keys start with <c>acme_</c>.</summary>
+    public SqlApiKeyStore NamedIdentityApiKeys { get; }
 
     /// <summary>Tenant provider binding store (BYOK).</summary>
     public SqlTenantProviderBindingStore TenantProviderBindings { get; }

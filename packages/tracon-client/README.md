@@ -36,6 +36,9 @@ A platform operator of a multi-tenant installation can act on another tenant wit
 `X-Tracon-Target-Tenant` header (`TARGET_TENANT_HEADER`). The server honours it only on the
 management API, only while `CrossTenantAccess` is switched on, and only for a caller with platform
 authority; otherwise it answers `403`.
+An installation that renames its wire identity (`Tracon:Identity:Name`) reads another header name,
+such as `X-Acme-Target-Tenant`: pass it as `targetTenantHeader` (a string, or a function called per
+request). A signed-in caller reads the name from `GET /api/meta`, in `protocol.targetTenantHeader`.
 
 Every call is typed against the OpenAPI document: the path, its parameters,
 its request body, and its response are all checked at compile time. A schema
@@ -87,7 +90,10 @@ and are shown verbatim — this package does not translate them.
 `createVoiceConversation` speaks the WebSocket protocol of `UseVoiceConversation()`: typed
 frames, the token in a subprotocol (`subProtocols` carries a host's own token the same way), and `ready`/`commit` rules enforced. See
 [Talk to a voice conversation](https://tracon.dev/guides/typescript-client/#talk-to-a-voice-conversation)
-and the [protocol](https://tracon.dev/reference/voice-conversation-protocol/).
+and the [protocol](https://tracon.dev/reference/voice-conversation-protocol/). An installation that
+renames its wire identity speaks other subprotocol names (`acme.voice.v1`, `acme.token.`): pass them as
+`protocol: { subProtocol, tokenPrefix }` (the `VoiceProtocolNames` type; `voiceSubProtocols` takes the
+same object as its third argument).
 
 ## Streaming responses
 

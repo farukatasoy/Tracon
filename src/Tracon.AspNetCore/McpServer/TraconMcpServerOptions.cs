@@ -21,11 +21,18 @@ public sealed class TraconMcpServerOptions
     /// </summary>
     public bool ExposeAllAgents { get; set; }
 
+    private string? _toolNamePrefix;
+
     /// <summary>
-    /// MCP tool name prefix. Default <c>tracon</c>; the tool name becomes
-    /// <c>{ToolNamePrefix}_{agent}</c>.
+    /// MCP tool name prefix; the tool name becomes <c>{ToolNamePrefix}_{agent}</c>. Default the identity's protocol
+    /// prefix (<see cref="TraconIdentityOptions.EffectiveProtocolPrefix"/>): <c>tracon</c>, or <c>acme</c> for the
+    /// name <c>acme</c>. A value set here wins over the identity.
     /// </summary>
-    public string ToolNamePrefix { get; set; } = "tracon";
+    public string ToolNamePrefix
+    {
+        get => _toolNamePrefix ?? "tracon";
+        set => _toolNamePrefix = value;
+    }
 
     /// <summary>
     /// Depth and token budget template for external calls. Each <c>tools/call</c>
@@ -55,4 +62,9 @@ public sealed class TraconMcpServerOptions
 
     /// <summary>Poll interval advertised to the client. Default 2 seconds.</summary>
     public TimeSpan TaskPollInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Takes the identity's protocol prefix when the application did not name a tool prefix.</summary>
+    /// <param name="identity">The installation's identity.</param>
+    internal void ApplyIdentity(TraconIdentityOptions identity)
+        => _toolNamePrefix ??= identity.EffectiveMcpToolNamePrefix;
 }

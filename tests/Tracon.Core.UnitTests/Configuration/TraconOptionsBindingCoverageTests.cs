@@ -30,6 +30,15 @@ public sealed class TraconOptionsBindingCoverageTests
     /// tests (BindPricing/BindUtilityModel scenarios, family O provider tests);
     /// this generic scanner only verifies "flat" (property name = config key) binding.
     /// </summary>
+    /// <summary>
+    /// Text fields whose format the start-up check enforces: the generic sentinel (<c>sentinel-…</c>) would stop the
+    /// host before the binding could be read back, so they get a value of their own shape.
+    /// </summary>
+    private static readonly Dictionary<string, string> FormattedSentinels = new(StringComparer.Ordinal)
+    {
+        ["Identity.ApiKeyPrefix"] = "sentinel_",
+    };
+
     private static readonly HashSet<string> ExcludedPaths = new(StringComparer.Ordinal)
     {
         "Pricing",
@@ -179,7 +188,9 @@ public sealed class TraconOptionsBindingCoverageTests
                     continue;
                 }
 
-                var (configValue, expected) = GenerateSentinel(property.PropertyType, value);
+                var (configValue, expected) = FormattedSentinels.TryGetValue(path, out var formatted)
+                    ? (formatted, formatted)
+                    : GenerateSentinel(property.PropertyType, value);
                 configValues[configPrefix + ":" + property.Name] = configValue;
                 expectations.Add((path, property, expected));
                 continue;

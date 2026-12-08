@@ -256,6 +256,13 @@ A host that has its own sign-in offers its token in a subprotocol of its own wit
 subprotocol header cannot carry, the protocol itself and the prefix of Tracon's own token are refused
 with a `TypeError` before the socket opens.
 
+An installation that sets `Tracon:Identity:Name` speaks its own subprotocol names, such as
+`acme.voice.v1` and `acme.token.`. Pass them as `protocol: { subProtocol, tokenPrefix }`, after you
+read them from `GET /api/meta` (`protocol.voiceSubProtocol`, `protocol.voiceTokenSubProtocolPrefix`)
+with the caller's token. The same installation renames the target tenant header; give
+`createTraconClient` its name as `targetTenantHeader` (`protocol.targetTenantHeader`). See
+[the names Tracon shows on the wire](/getting-started/security/#the-names-tracon-shows-on-the-wire).
+
 Three rules the client enforces so you do not learn them by hanging. Audio, `commit` and
 `cancel` are refused until `ready` has arrived, and after the conversation ended or closed:
 they throw `VoiceConversationStateError` instead of writing to a socket that will ignore them.

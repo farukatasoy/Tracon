@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 
 namespace Tracon.Api;
@@ -80,7 +82,8 @@ internal static class PublishedDocumentCorrections
 
     private const string DataSubjectExportOperationId = "TraconExportDataSubject";
 
-    private const string UnresolvedConversationsHeader = "X-Tracon-Unresolved-Conversations";
+    /// <summary>The export's count header under the default identity; a host that names its own passes its name.</summary>
+    private const string DefaultUnresolvedConversationsHeader = "X-Tracon-Unresolved-Conversations";
 
     private const string AgUiRequestSchemaName = "RunAgentInput";
 
@@ -109,9 +112,13 @@ internal static class PublishedDocumentCorrections
             return Task.CompletedTask;
         });
 
-        options.AddDocumentTransformer(static (document, _, _) =>
+        options.AddDocumentTransformer(static (document, context, _) =>
         {
-            Apply(document);
+            // The live document names the header this installation writes (Tracon:Identity); the snapshot is taken
+            // under the default identity.
+            var identity = context.ApplicationServices.GetService<IOptions<TraconOptions>>()?.Value.Identity;
+
+            Apply(document, identity?.EffectiveUnresolvedConversationsHeaderName ?? DefaultUnresolvedConversationsHeader);
 
             return Task.CompletedTask;
         });
@@ -119,13 +126,15 @@ internal static class PublishedDocumentCorrections
 
     /// <summary>Applies the document-level corrections (all but the dictionary one) to a document in place.</summary>
     /// <param name="document">The generated document.</param>
+    /// <param name="unresolvedConversationsHeader">The name of the export's count header the installation writes.</param>
     /// <returns>How many entries each correction changed.</returns>
-    public static CorrectionCounts Apply(OpenApiDocument document)
+    public static CorrectionCounts Apply(OpenApiDocument document, string unresolvedConversationsHeader = DefaultUnresolvedConversationsHeader)
     {
         ArgumentNullException.ThrowIfNull(document);
+        ArgumentException.ThrowIfNullOrWhiteSpace(unresolvedConversationsHeader);
 
         var downloadsWidened = WidenAttachmentDownload(document);
-        var headersAdded = AddExportHeader(document);
+        var headersAdded = AddExportHeader(document, unresolvedConversationsHeader);
         var schemas = document.Components?.Schemas;
 
         if (schemas is null)
@@ -202,7 +211,7 @@ internal static class PublishedDocumentCorrections
 
     // The data subject export writes the number of conversations it could not look up in a header: a header cannot be
     // declared from endpoint metadata, so the document gets it here.
-    private static int AddExportHeader(OpenApiDocument document)
+    private static int AddExportHeader(OpenApiDocument document, string unresolvedConversationsHeader)
     {
         if (document.Paths is null)
         {
@@ -222,13 +231,13 @@ internal static class PublishedDocumentCorrections
                     || operation.Responses is null
                     || !operation.Responses.TryGetValue("200", out var response)
                     || response is not OpenApiResponse { } ok
-                    || ok.Headers?.ContainsKey(UnresolvedConversationsHeader) == true)
+                    || ok.Headers?.ContainsKey(unresolvedConversationsHeader) == true)
                 {
                     continue;
                 }
 
                 ok.Headers ??= new Dictionary<string, IOpenApiHeader>(StringComparer.Ordinal);
-                ok.Headers[UnresolvedConversationsHeader] = new OpenApiHeader
+                ok.Headers[unresolvedConversationsHeader] = new OpenApiHeader
                 {
                     Description = "How many of the data subject's sessions the document holds without their conversation: an upper "
                         + "bound, 0 when every conversation was looked up. A proxy may drop it.",

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol.Protocol;
 
 namespace Tracon;
 
@@ -141,6 +142,15 @@ public static class TraconMcpBuilderExtensions
         {
             services.Configure(configure);
         }
+
+        // The name every connection reports comes from the installation's identity, not from the SDK's default (the
+        // entry assembly's name and version).
+        services.AddOptions<TraconMcpOptions>()
+            .PostConfigure<IOptions<TraconOptions>>(static (options, core) => options.ClientInfo = new Implementation
+            {
+                Name = core.Value.Identity.EffectiveMcpClientName,
+                Version = core.Value.Identity.EffectiveMcpClientVersion,
+            });
 
         // The production decision this mode answers when the deployment declares more than one instance
         // (Tracon:Deployment:Instances).

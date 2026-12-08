@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.Extensions.Tasks;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace Tracon;
@@ -75,6 +76,20 @@ public static class TraconMcpServerBuilderExtensions
         {
             services.Configure(configure);
         }
+
+        // After every configure: a tool prefix the application named wins, otherwise the identity's applies.
+        services.AddOptions<TraconMcpServerOptions>()
+            .PostConfigure<IOptions<TraconOptions>>(static (options, core) => options.ApplyIdentity(core.Value.Identity));
+
+        // Without a value the SDK reports the entry assembly's name and version, which names the host application and its
+        // build. This fills only an empty value, so a ServerInfo the application sets itself wins whatever the order of
+        // registration.
+        services.AddOptions<McpServerOptions>()
+            .Configure<IOptions<TraconOptions>>(static (options, core) => options.ServerInfo ??= new Implementation
+            {
+                Name = core.Value.Identity.EffectiveMcpServerName,
+                Version = core.Value.Identity.EffectiveMcpServerVersion,
+            });
 
         // Registered BEFORE .WithTasks(...) below: McpRequestFilters.CallToolWithAlternateFilters
         // runs in registration order, so this filter (which provisions the run

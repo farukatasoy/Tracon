@@ -342,9 +342,10 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
     /// the host's. A value with the shape of a Tracon key stays Tracon's even for an identified caller, so a revoked or
     /// mistyped key is refused instead of silently running with the caller's wider rights.
     /// </remarks>
-    private static bool IsHostCredential(HttpContext httpContext, string? candidate)
+    internal static bool IsHostCredential(HttpContext httpContext, string? candidate)
         => httpContext.User.Identity?.IsAuthenticated == true
-           && (candidate is null || !ApiKeyGenerator.HasKeyShape(candidate));
+           && (candidate is null
+               || !ApiKeyGenerator.HasKeyShape(candidate, WireIdentity.Of(httpContext.RequestServices).EffectiveApiKeyPrefix));
 
     private async ValueTask<object?> Proceed(
         HttpContext httpContext,
@@ -471,7 +472,8 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
     /// </remarks>
     private async ValueTask<TargetTenantDecision> ResolveTargetTenantAsync(HttpContext httpContext)
     {
-        var values = httpContext.Request.Headers[TraconEndpointOptions.TargetTenantHeaderName];
+        var headerName = WireIdentity.Of(httpContext.RequestServices).EffectiveTargetTenantHeaderName;
+        var values = httpContext.Request.Headers[headerName];
 
         // No header, or one empty header, names no tenant: the same rule the tenant resolution header follows.
         if (values.Count == 0 || (values.Count == 1 && string.IsNullOrEmpty(values[0])))
@@ -491,7 +493,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
                 ? default
                 : new TargetTenantDecision(null, TargetTenantRefused(
                     "Cross-tenant access not available here",
-                    $"The '{TraconEndpointOptions.TargetTenantHeaderName}' header is honoured only on the management API. " +
+                    $"The '{headerName}' header is honoured only on the management API. " +
                     "This surface runs in the caller's own tenant; remove the header."));
         }
 
@@ -499,7 +501,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
         {
             return new TargetTenantDecision(null, TypedResults.Problem(
                 title: "Target tenant header malformed",
-                detail: $"The '{TraconEndpointOptions.TargetTenantHeaderName}' header must be sent once, with one tenant " +
+                detail: $"The '{headerName}' header must be sent once, with one tenant " +
                         "id that matches ^[a-zA-Z0-9_.-]+$ and has at most 64 characters.",
                 statusCode: StatusCodes.Status400BadRequest));
         }

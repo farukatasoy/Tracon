@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { useQuery } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { client, openStream, unwrap } from '../lib/api';
+import { setProtocol } from '../lib/protocol';
 import { getTargetTenant } from '../lib/tenant';
+import { voiceSubProtocols } from '../lib/voice';
 import { fixture, installApiMock, testMeta, type FixtureRoute } from '../test/api-fixtures';
 import { act, renderScreen, screen, waitFor } from '../test/render';
 import { routes } from '../app';
@@ -78,6 +80,7 @@ describe('TenantSwitcher', () => {
 
   afterEach(async () => {
     restore();
+    setProtocol(null);
 
     // Back to the operator's own tenant, so the module state does not leak into the next test.
     const banner = screen.queryByTestId('tenant-return');
@@ -209,6 +212,40 @@ describe('TenantSwitcher', () => {
     for (const [input] of gateCalls) {
       expect((input as Request).headers.get(HEADER)).toBe('');
     }
+  });
+
+  it('switches with the header an installation with its own identity names, and never sends the default one', async () => {
+    const acme = {
+      targetTenantHeader: 'X-Acme-Target-Tenant',
+      voiceSubProtocol: 'acme.voice.v1',
+      voiceTokenSubProtocolPrefix: 'acme.token.',
+    };
+    restore = installApiMock([
+      current('ReadWrite'),
+      directory,
+      runs,
+      fixture('GET', 'api/meta', { ...testMeta, protocol: acme }),
+      fixture('GET', 'api/agents', []),
+      fixture('GET', 'api/runs/:id/events', ''),
+    ]);
+    const user = userEvent.setup();
+
+    renderScreen(<AccessGate>{() => <Console />}</AccessGate>);
+    await choose(user, 'acme');
+    await screen.findByText('run-of-acme');
+    await openStream('api/runs/r1/events').catch(() => undefined);
+
+    const named = vi.mocked(fetch).mock.calls.map(([input, init]) =>
+      input instanceof Request ? input.headers.get(acme.targetTenantHeader) : new Headers(init?.headers).get(acme.targetTenantHeader));
+
+    expect(named.filter((value) => value === 'acme').length).toBeGreaterThanOrEqual(2);
+    expect(named.at(-1)).toBe('acme');
+    expect(sentTargets().every((value) => value === null)).toBe(true);
+    expect(voiceSubProtocols('secret')).toEqual(['acme.voice.v1', 'acme.token.secret']);
+
+    // Back to the own tenant while the fixtures still answer: the gate refetches its answer on every switch.
+    await user.click(await screen.findByTestId('tenant-return'));
+    expect(await screen.findByText('run-of-host')).toBeTruthy();
   });
 
   it('sends the header on an event stream too', async () => {
