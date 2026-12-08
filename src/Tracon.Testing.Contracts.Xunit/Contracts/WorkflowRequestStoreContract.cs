@@ -1,3 +1,4 @@
+using System.Globalization;
 using Tracon.Testing.Contracts.Internal;
 
 namespace Tracon.Testing.Contracts.Storage;
@@ -50,6 +51,18 @@ public abstract class WorkflowRequestStoreContract : TenantIsolationContract<IWo
     /// store under test has no run table, and the cases that need a waiting run do not apply.
     /// </returns>
     protected virtual ValueTask<bool> SetRunStatusAsync(Guid runId, string tenantId, RunStatus status) => new(false);
+
+    /// <summary>
+    /// Gets the longest request id and port id, in UTF-16 code units, the store under test holds; <see langword="null"/> when
+    /// it holds them at any length.
+    /// </summary>
+    /// <remarks>
+    /// The answer to a request goes back to Microsoft Agent Framework under the request id, and the port id tells which
+    /// answer the port takes. A store that cannot hold a longer one refuses the write with an <see cref="ArgumentException"/>
+    /// that names the column and the limit, before any row of the call is written; it never shortens one, because a
+    /// shortened id would match no waiting request.
+    /// </remarks>
+    protected virtual int? ExternalKeyLimit => null;
 
     /// <inheritdoc />
     protected override async ValueTask<object> SeedAsync(string tenantId, string name, CancellationToken cancellationToken)
@@ -701,6 +714,95 @@ public abstract class WorkflowRequestStoreContract : TenantIsolationContract<IWo
 
         (await Store.ListByRunAsync(runId)).ShouldBeEmpty();
         (await Store.ListAsync(new WorkflowRequestQuery { State = WorkflowRequestState.All })).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_long_request_and_port_id_are_listed_and_answered_whole()
+    {
+        var requestId = LongIds.Of("4:port:ficc_", LongIds.HeldEverywhere);
+        var portId = LongIds.Of("port-", LongIds.HeldEverywhere);
+        var runId = await RunAsync(TenantA, "session-1");
+
+        await Store.AddAsync([Row(TenantA, runId, "session-1", requestId, Now) with { PortId = portId }]);
+
+        AmbientTenant.TenantId = TenantA;
+
+        var listed = (await Store.ListAsync(new WorkflowRequestQuery { State = WorkflowRequestState.All })).ShouldHaveSingleItem();
+
+        listed.RequestId.ShouldBe(requestId);
+        listed.PortId.ShouldBe(portId);
+        (await Store.ListByRunAsync(runId)).ShouldHaveSingleItem().RequestId.ShouldBe(requestId);
+        (await Store.MarkAnsweredAsync("session-1", requestId, Guid.NewGuid(), Now.AddMinutes(1))).ShouldBe(1);
+        (await Store.ListByRunAsync(runId)).ShouldHaveSingleItem().AnsweredAt.ShouldBe(Now.AddMinutes(1));
+    }
+
+    [Fact]
+    public async Task The_same_long_request_id_in_two_tenants_and_in_another_letter_case_are_three_requests()
+    {
+        var requestId = LongIds.Of("4:port:ficc_", LongIds.HeldEverywhere);
+        var runA = await RunAsync(TenantA, "session-1");
+        var runB = await RunAsync(TenantB, "session-1");
+
+        await Store.AddAsync([Row(TenantA, runA, "session-1", requestId, Now), Row(TenantA, runA, "session-1", requestId.ToUpperInvariant(), Now)]);
+        await Store.AddAsync([Row(TenantB, runB, "session-1", requestId, Now)]);
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.ListByRunAsync(runA)).Select(static row => row.RequestId)
+            .ShouldBe([requestId, requestId.ToUpperInvariant()], ignoreOrder: true);
+        (await Store.MarkAnsweredAsync("session-1", requestId, Guid.NewGuid(), Now)).ShouldBe(1);
+        (await Store.ListByRunAsync(runA)).Single(row => string.Equals(row.RequestId, requestId.ToUpperInvariant(), StringComparison.Ordinal))
+            .AnsweredAt.ShouldBeNull();
+
+        AmbientTenant.TenantId = TenantB;
+
+        (await Store.ListByRunAsync(runB)).ShouldHaveSingleItem().AnsweredAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_request_or_port_id_over_the_stores_limit_is_refused_by_name_and_no_row_of_the_call_is_written()
+    {
+        var tooLong = LongIds.Of("4:port:ficc_", (ExternalKeyLimit ?? LongIds.OverAnyDeclaredLimit - 1) + 1);
+        var runId = await RunAsync(TenantA, "session-1");
+        var fitting = Row(TenantA, runId, "session-1", "request-1", Now);
+        var longRequest = Row(TenantA, runId, "session-1", tooLong, Now);
+        var longPort = Row(TenantA, runId, "session-1", "request-2", Now) with { PortId = tooLong };
+
+        AmbientTenant.TenantId = TenantA;
+
+        if (ExternalKeyLimit is not { } limit)
+        {
+            await Store.AddAsync([fitting, longRequest, longPort]);
+
+            (await Store.ListByRunAsync(runId)).Count.ShouldBe(3);
+
+            return;
+        }
+
+        foreach (var (row, column) in new[] { (longRequest, "request_id"), (longPort, "port_id") })
+        {
+            // The row that fits comes first: the refusal is made before any row of the call is written.
+            var refusal = await Should.ThrowAsync<ArgumentException>(async () => await Store.AddAsync([fitting, row]));
+
+            refusal.Message.ShouldContain(column, Case.Sensitive);
+            refusal.Message.ShouldContain(limit.ToString(CultureInfo.InvariantCulture), Case.Sensitive);
+            refusal.Message.ShouldNotContain(tooLong, Case.Sensitive);
+        }
+
+        (await Store.ListByRunAsync(runId)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Answering_a_request_id_over_any_limit_marks_nothing_and_does_not_fail()
+    {
+        var runId = await RunAsync(TenantA, "session-1");
+
+        await Store.AddAsync([Row(TenantA, runId, "session-1", "request-1", Now)]);
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.MarkAnsweredAsync("session-1", LongIds.Of("request-1", LongIds.OverAnyDeclaredLimit), Guid.NewGuid(), Now)).ShouldBe(0);
+        (await Store.ListByRunAsync(runId)).ShouldHaveSingleItem().AnsweredAt.ShouldBeNull();
     }
 
     private static DateTimeOffset Now => new(2026, 10, 14, 12, 0, 0, TimeSpan.Zero);

@@ -49,6 +49,8 @@ internal sealed class SqlWorkflowCheckpointStore : IWorkflowCheckpointStore
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
+        SqlText.RequireWithin(record.CheckpointId, Dialect.ExternalKeyLimit, "workflow_checkpoints.checkpoint_id", nameof(record));
+        SqlText.RequireWithin(record.ParentCheckpointId, Dialect.ExternalKeyLimit, "workflow_checkpoints.parent_id", nameof(record));
 
         await _context.ExecuteStatementAsync(
             _sql.InsertWorkflowCheckpoint,

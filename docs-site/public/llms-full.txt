@@ -5343,6 +5343,11 @@ still count one call.
 The timeout applies to execution only, never to a pending approval, which can wait
 indefinitely.
 
+A pending approval is stored under the id of the request, which is `ficc_` and the call id the model
+provider chose; the decision goes back to Microsoft Agent Framework under that id, so no store shortens it.
+SQL Server holds 400 characters and refuses a longer id: the queued run then fails with its approval code
+instead of waiting ([Compatibility](/reference/compatibility/)).
+
 A tool body can also run **more than once for the same logical call**, on two different
 timelines that are easy to conflate:
 
@@ -7809,6 +7814,14 @@ run recorded, so editing the workflow while a person decides does not change wha
 (see [Versions, rollback and pinning an agent step](#versions-rollback-and-pinning-an-agent-step)).
 In the default response mode, a second answer to the same request opens a second new run.
 
+A request's id is chosen by Microsoft Agent Framework and carries the name of its port; the port of an
+agent's host is the agent's name and up to 46 more characters. Every store holds a port name of up to 400
+characters, so a graph whose `RequestPort`, or whose agent, makes a longer one fails the first run when the
+graph is built, before a request is published, with an error that names the workflow and the port. On SQL
+Server a request id longer than 400 characters (a long agent name and a long call id from the model
+provider) is left out of the tenant-wide list, and its answer is refused with `400` before anything is
+written ([Compatibility](/reference/compatibility/)).
+
 ### A tool that asks for approval
 
 Where the pattern hosts the agent, a tool that needs approval stops the workflow instead of
@@ -8531,6 +8544,18 @@ row), so a comparison of the two never stops with "Cannot resolve the collation 
 rewritten. Measured in an emulated container on Apple Silicon over a million checkpoints and half a million pending
 approvals (2.3 GB): 10 ms, because the statement changes the comparison and not the stored text. It takes a schema lock on
 the two tables, so apply it before you start the new nodes.
+
+The `external_key_width` migration (`0071`, SQL Server only) widens the six columns that hold an id Tracon hands back
+to Microsoft Agent Framework from `nvarchar(200)` to `nvarchar(400)`: `request_id` of `pending_approvals`,
+`workflow_requests` and `workflow_responses`, `port_id` of `workflow_requests`, and `checkpoint_id` and `parent_id` of
+`workflow_checkpoints`. A model provider's call id or a long agent name made such an id longer than 200 characters, and
+SQL Server refused the write where PostgreSQL and SQLite took it. No row is changed, and each column keeps its collation and
+its nullability. The migration drops the indexes and keys over the columns and builds them again with the definitions they
+had, in one transaction; the four tables are closed to reads and writes until it commits. Measured in an emulated container
+on Apple Silicon over a million checkpoints and half a million each of pending approvals, workflow requests and workflow
+answers (5.5 GB): 16 s. The default `CommandTimeoutSeconds` of 30 covers that; raise it for the run that applies the
+migration if your tables are larger or your storage is slower, and apply it in a quiet hour. A longer id than 400 is
+refused by the store with an `ArgumentException` that names the column ([Compatibility](/reference/compatibility/)).
 
 The labels of a run are JSON text on SQL Server and SQLite and `jsonb` on PostgreSQL, and a label condition of the run list
 (`RunQuery.Labels`, `ListLatestByLabelAsync`) compares a key and a value as exact text on every store. SQL Server reads the
@@ -28941,6 +28966,7 @@ tests. The registration and provider-specific configuration still change.
 | Cost amounts, unit prices and the quota counter | The whole `decimal` | `numeric(20,10)`: rounded to 10 decimals, summed exactly by the database | `decimal(20,10)`: rounded to 10 decimals, summed exactly by the database | Text of the whole `decimal`, never rounded; summed exactly by two functions (`tracon_decimal_sum`, `tracon_decimal_add`) that Tracon registers on every connection it opens |
 | Identifiers and names a client chooses (session id, idempotency key, file path, checkpoint id, score author, the name of an agent, workflow, skill or other definition, the name of an experiment variant, the identity of a user: a session owner, a run user, an audit actor, and the name of a worker or node that holds a lease: a job lease owner, a singleton lease owner) | Exact | Exact | Compared by code point, so letter case counts: those columns use `Latin1_General_BIN2` whatever the collation of the database. SQL Server ignores trailing spaces in any collation, so `abc` and `abc ` are one key there; the run, `/v1/responses`, AG-UI and session-branch endpoints refuse a session id that starts or ends with whitespace (`400`) so the stores agree on the ids that open a session, and so do the `sessionId` filters of `GET /api/runs` and `GET /api/voice/sessions` (a filter of more than 200 characters is refused too). The `agentName`, `userId`, `errorType` and `label` filters of `GET /api/runs` are compared the same way and are not refused on that edge: `Support ` selects the runs of `Support` on SQL Server and no run on the other stores. Trailing blanks of a lease owner still do not count on SQL Server: `w` and `w ` are one owner there | Exact |
 | A name or identifier longer than the narrowest column that stores it (200 characters for a name, 400 for a configuration name, a path or a file name, 2000 for a URL), sent to the HTTP API | `400` at the request, naming the field and the limit; code that calls a store directly gets what the store does | Same rule | Same rule: the limit is SQL Server's, so a name that one store would keep is refused by all | Same rule |
+| An identifier a model provider, the workflow engine or the code of a workflow chooses and Tracon hands back to Microsoft Agent Framework (the id of a tool approval request, of a workflow request and its port, of a workflow checkpoint and its parent) | Any length | Any length | Up to 400 characters (`nvarchar(400)`); a longer id is refused by the store with an `ArgumentException` that names the column, never shortened, because the framework finds the waiting call by the same id. A queued run whose approval cannot be written fails with the job's approval code; a workflow request that cannot be written is left out of `GET /api/workflows/requests` (the run still lists it) and its answer is refused with `400` before anything is written. A port name over 400 characters, including the ports an agent host opens (the agent's name and up to 46 more characters), fails the first run when its graph is built, on every store | Any length |
 | Tenant identifier | ASCII letters, digits, `_`, `.` and `-` only, folded to lower case; every store refuses any other character with an `ArgumentException` | Same rule | Same rule. The tenant columns keep the collation of the database, which ignores accents and width: no two different identifiers over that alphabet compare equal there, and that is why the alphabet is closed. A row written by a script or an earlier release can still hold another spelling, so every statement that keeps one tenant also compares the stored identifier, folded to lower case, as binary: a full-width `ａcme` is not `acme`, while an old `ACME` row is | Same rule |
 | Provider name of a tenant binding | ASCII letters, digits, `_`, `.` and `-` only, folded to lower case; every store refuses any other character with an `ArgumentException`, and the two provider routes answer `400` | Same rule | Same rule. The column keeps the collation of the database, which reads a full-width letter as the plain one: the alphabet is closed so that no two names the stores keep apart are one name there | Same rule |
 | The record a write returns (`StartRunAsync`, `EnqueueAsync`, a created webhook delivery or API key) and the session `GetAsync` returns | The record as it was given | The row as it is stored: a `U+0000` comes back as `U+FFFD`, a timestamp is cut to the microsecond | The row as it is stored: a `U+0000` comes back as `U+FFFD` | The row as it is stored: a `U+0000` comes back as `U+FFFD` |

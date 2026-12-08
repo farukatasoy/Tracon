@@ -232,6 +232,11 @@ still count one call.
 The timeout applies to execution only, never to a pending approval, which can wait
 indefinitely.
 
+A pending approval is stored under the id of the request, which is `ficc_` and the call id the model
+provider chose; the decision goes back to Microsoft Agent Framework under that id, so no store shortens it.
+SQL Server holds 400 characters and refuses a longer id: the queued run then fails with its approval code
+instead of waiting ([Compatibility](/reference/compatibility/)).
+
 A tool body can also run **more than once for the same logical call**, on two different
 timelines that are easy to conflate:
 

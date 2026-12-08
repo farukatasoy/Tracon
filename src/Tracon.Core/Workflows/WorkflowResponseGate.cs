@@ -169,6 +169,16 @@ internal sealed partial class WorkflowResponseGate(
                 "the request list with GET /api/workflows/runs/{runId}/requests.");
         }
 
+        // The answer's record holds the request id. A store that cannot hold it refuses the record, but only after the
+        // claim wrote the audit entry and opened the run row; refused here, nothing is written.
+        if (_responses is IExternalKeyLimit { ExternalKeyLimit: var keyLimit } && input.RequestId.Length > keyLimit)
+        {
+            throw Invalid(
+                $"The request of run '{input.RunId}' has an id of " +
+                $"{input.RequestId.Length} characters, and this server's store holds at most {keyLimit}, so its answer cannot " +
+                "be recorded. The request can be answered on a store that holds longer ids.");
+        }
+
         // A tool approval is read from the request the workflow recorded, never from the answer: the answer
         // names no tool call. Read before the decision so its audit row can name the tool.
         var recordedApproval = await ReadToolApprovalAsync(input, cancellationToken).ConfigureAwait(false);

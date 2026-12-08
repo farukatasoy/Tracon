@@ -37,6 +37,11 @@ public interface IWorkflowCheckpointStore
     /// <param name="record">The record to write.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The written record.</returns>
+    /// <exception cref="ArgumentException">
+    /// <see cref="WorkflowCheckpointRecord.CheckpointId"/> or <see cref="WorkflowCheckpointRecord.ParentCheckpointId"/> is
+    /// longer than the store holds (SQL Server: 400 UTF-16 code units). A run resumes by the id, so a store refuses it
+    /// instead of shortening it.
+    /// </exception>
     ValueTask<WorkflowCheckpointRecord> CreateAsync(
         WorkflowCheckpointRecord record,
         CancellationToken cancellationToken = default);

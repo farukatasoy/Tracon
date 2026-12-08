@@ -54,6 +54,10 @@ internal sealed class SqlWorkflowRequestStore : IWorkflowRequestStore
             {
                 throw new ArgumentException("A row is written open.", nameof(records));
             }
+
+            // Checked with the rest, before the first row is written: a refused call writes nothing.
+            SqlText.RequireWithin(record.RequestId, Dialect.ExternalKeyLimit, "workflow_requests.request_id", nameof(records));
+            SqlText.RequireWithin(record.PortId, Dialect.ExternalKeyLimit, "workflow_requests.port_id", nameof(records));
         }
 
         foreach (var record in records)

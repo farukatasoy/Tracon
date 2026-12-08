@@ -1,3 +1,4 @@
+using System.Globalization;
 using Tracon.Testing.Contracts.Internal;
 
 namespace Tracon.Testing.Contracts.Storage;
@@ -41,6 +42,17 @@ public abstract class WorkflowResponseStoreContract : TenantIsolationContract<IW
     /// under test has no run table to erase from, and the case does not apply.
     /// </returns>
     protected virtual ValueTask<bool> EraseRunAsync(Guid runId, string tenantId) => new(false);
+
+    /// <summary>
+    /// Gets the longest request id, in UTF-16 code units, the store under test holds; <see langword="null"/> when it holds one
+    /// of any length.
+    /// </summary>
+    /// <remarks>
+    /// The request id of an answer is the id of the request it answers, which Microsoft Agent Framework chose. A store that
+    /// cannot hold a longer one refuses the write with an <see cref="ArgumentException"/> that names the column and the limit,
+    /// before anything changes; it never shortens one, because two ids with one start would then share a claim.
+    /// </remarks>
+    protected virtual int? ExternalKeyLimit => null;
 
     /// <inheritdoc />
     protected override async ValueTask<object> SeedAsync(string tenantId, string name, CancellationToken cancellationToken)
@@ -439,6 +451,105 @@ public abstract class WorkflowResponseStoreContract : TenantIsolationContract<IW
 
         (await Store.GetAsync(record.ResponseRunId)).ShouldBeNull();
         (await Store.FindClaimAsync("session-1", "request-1")).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_long_request_id_is_claimed_once_and_found_by_its_claim()
+    {
+        var requestId = LongIds.Of("4:port:ficc_", LongIds.HeldEverywhere);
+        var source = await SourceAsync(TenantA, "session-1");
+        var first = Record(TenantA, source, "session-1", requestId, claimScope: "session-1");
+        var second = Record(TenantA, source, "session-1", requestId, claimScope: "session-1", hash: Hash('b'));
+
+        (await Store.AddAsync(first)).Claimed.ShouldBeTrue();
+
+        var refused = await Store.AddAsync(second);
+
+        refused.Claimed.ShouldBeFalse();
+        refused.Existing.ShouldNotBeNull().ResponseRunId.ShouldBe(first.ResponseRunId);
+
+        AmbientTenant.TenantId = TenantA;
+
+        var found = (await Store.FindClaimAsync("session-1", requestId)).ShouldNotBeNull();
+
+        found.ResponseRunId.ShouldBe(first.ResponseRunId);
+        found.RequestId.ShouldBe(requestId);
+        (await Store.FindClaimAsync("session-1", requestId.ToUpperInvariant())).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_same_long_request_id_in_two_tenants_and_in_another_letter_case_are_three_claims()
+    {
+        var requestId = LongIds.Of("4:port:ficc_", LongIds.HeldEverywhere);
+        var sourceA = await SourceAsync(TenantA, "session-1");
+        var sourceB = await SourceAsync(TenantB, "session-1");
+
+        (await Store.AddAsync(Record(TenantA, sourceA, "session-1", requestId, claimScope: "session-1"))).Claimed.ShouldBeTrue();
+        (await Store.AddAsync(Record(TenantA, sourceA, "session-1", requestId.ToUpperInvariant(), claimScope: "session-1"))).Claimed.ShouldBeTrue();
+        (await Store.AddAsync(Record(TenantB, sourceB, "session-1", requestId, claimScope: "session-1"))).Claimed.ShouldBeTrue();
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.ListBySourceRunAsync(sourceA)).Select(static record => record.RequestId)
+            .ShouldBe([requestId, requestId.ToUpperInvariant()], ignoreOrder: true);
+
+        AmbientTenant.TenantId = TenantB;
+
+        (await Store.FindClaimAsync("session-1", requestId)).ShouldNotBeNull().SourceRunId.ShouldBe(sourceB);
+        (await Store.FindClaimAsync("session-1", requestId.ToUpperInvariant())).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_request_id_over_the_stores_limit_is_refused_by_name_and_nothing_changes()
+    {
+        var tooLong = LongIds.Of("4:port:ficc_", (ExternalKeyLimit ?? LongIds.OverAnyDeclaredLimit - 1) + 1);
+        var source = await SourceAsync(TenantA, "session-1");
+        var held = Record(TenantA, source, "session-1", "request-1", claimScope: "session-1");
+
+        (await Store.AddAsync(held)).Claimed.ShouldBeTrue();
+
+        var added = Record(TenantA, source, "session-1", tooLong, claimScope: "session-1");
+        var replacement = Record(TenantA, source, "session-1", tooLong, claimScope: "session-1");
+
+        AmbientTenant.TenantId = TenantA;
+
+        if (ExternalKeyLimit is not { } limit)
+        {
+            (await Store.AddAsync(added)).Claimed.ShouldBeTrue();
+            (await Store.FindClaimAsync("session-1", tooLong)).ShouldNotBeNull().RequestId.ShouldBe(tooLong);
+
+            return;
+        }
+
+        var refusals = new[]
+        {
+            await Should.ThrowAsync<ArgumentException>(async () => await Store.AddAsync(added)),
+            await Should.ThrowAsync<ArgumentException>(async () => await Store.ReplaceAsync(held.ResponseRunId, replacement)),
+        };
+
+        foreach (var refusal in refusals)
+        {
+            refusal.Message.ShouldContain("request_id", Case.Sensitive);
+            refusal.Message.ShouldContain(limit.ToString(CultureInfo.InvariantCulture), Case.Sensitive);
+            refusal.Message.ShouldNotContain(tooLong, Case.Sensitive);
+        }
+
+        // The refused replacement abandoned nothing: the record it would have replaced still holds the claim.
+        (await Store.GetAsync(held.ResponseRunId)).ShouldNotBeNull().Status.ShouldBe(WorkflowResponseStatus.Accepted);
+        (await Store.FindClaimAsync("session-1", "request-1")).ShouldNotBeNull().ResponseRunId.ShouldBe(held.ResponseRunId);
+        (await Store.ListBySourceRunAsync(source)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task A_claim_lookup_by_a_request_id_over_any_limit_finds_nothing_and_does_not_fail()
+    {
+        var source = await SourceAsync(TenantA, "session-1");
+
+        (await Store.AddAsync(Record(TenantA, source, "session-1", "request-1", claimScope: "session-1"))).Claimed.ShouldBeTrue();
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.FindClaimAsync("session-1", LongIds.Of("request-1", LongIds.OverAnyDeclaredLimit))).ShouldBeNull();
     }
 
     private static DateTimeOffset Now => new(2026, 10, 14, 12, 0, 0, TimeSpan.Zero);

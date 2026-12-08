@@ -1486,3 +1486,22 @@ Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_opens_a_canceled
 Tracon.Testing.Contracts.Storage.RunStoreContract.StartRunAsync_opens_a_completed_or_failed_row_again(Tracon.RunStatus closedAs) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.ApiKeyStoreContract.A_new_key_starts_with_the_installation_prefix_and_is_found_by_its_hash() -> System.Threading.Tasks.Task!
 virtual Tracon.Testing.Contracts.Storage.ApiKeyStoreContract.KeyPrefix.get -> string!
+Tracon.Testing.Contracts.Storage.PendingApprovalStoreContract.A_long_request_id_is_written_listed_and_decided_whole() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.PendingApprovalStoreContract.The_same_long_request_id_in_two_tenants_and_in_another_letter_case_are_three_requests() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.PendingApprovalStoreContract.A_request_id_over_the_stores_limit_is_refused_by_name_and_never_shortened() -> System.Threading.Tasks.Task!
+virtual Tracon.Testing.Contracts.Storage.PendingApprovalStoreContract.ExternalKeyLimit.get -> int?
+Tracon.Testing.Contracts.Storage.WorkflowCheckpointStoreContract.A_long_checkpoint_id_and_parent_are_resumed_listed_and_deleted_whole() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowCheckpointStoreContract.The_same_long_checkpoint_id_in_two_tenants_and_in_another_letter_case_are_three_checkpoints() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowCheckpointStoreContract.A_checkpoint_or_parent_id_over_the_stores_limit_is_refused_by_name_and_never_shortened() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowCheckpointStoreContract.A_lookup_by_a_checkpoint_id_over_any_limit_finds_nothing_and_does_not_fail() -> System.Threading.Tasks.Task!
+virtual Tracon.Testing.Contracts.Storage.WorkflowCheckpointStoreContract.ExternalKeyLimit.get -> int?
+Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.A_long_request_and_port_id_are_listed_and_answered_whole() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.The_same_long_request_id_in_two_tenants_and_in_another_letter_case_are_three_requests() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.A_request_or_port_id_over_the_stores_limit_is_refused_by_name_and_no_row_of_the_call_is_written() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Answering_a_request_id_over_any_limit_marks_nothing_and_does_not_fail() -> System.Threading.Tasks.Task!
+virtual Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.ExternalKeyLimit.get -> int?
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_long_request_id_is_claimed_once_and_found_by_its_claim() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.The_same_long_request_id_in_two_tenants_and_in_another_letter_case_are_three_claims() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_request_id_over_the_stores_limit_is_refused_by_name_and_nothing_changes() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_claim_lookup_by_a_request_id_over_any_limit_finds_nothing_and_does_not_fail() -> System.Threading.Tasks.Task!
+virtual Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.ExternalKeyLimit.get -> int?

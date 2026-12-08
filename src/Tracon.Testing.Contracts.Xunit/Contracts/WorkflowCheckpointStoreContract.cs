@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using Tracon.Testing.Contracts.Internal;
 
 namespace Tracon.Testing.Contracts.Storage;
 
@@ -50,6 +52,97 @@ public abstract class WorkflowCheckpointStoreContract : TenantIsolationContract<
         => await Store.DeleteAsync(tenantId, (string)key) > 0;
 
     private static readonly Guid IsolationRunId = TraconId.NewId();
+
+    /// <summary>
+    /// Gets the longest checkpoint id, in UTF-16 code units, the store under test holds; <see langword="null"/> when it holds
+    /// one of any length.
+    /// </summary>
+    /// <remarks>
+    /// A run resumes from a checkpoint by its id and follows its parents by theirs, so the id is a key handed back to
+    /// Microsoft Agent Framework. A store that cannot hold a longer one refuses it with an <see cref="ArgumentException"/> that
+    /// names the column and the limit; it never shortens it, because a shortened id would resume from no checkpoint, or
+    /// from another one.
+    /// </remarks>
+    protected virtual int? ExternalKeyLimit => null;
+
+    [Fact]
+    public async Task A_long_checkpoint_id_and_parent_are_resumed_listed_and_deleted_whole()
+    {
+        var parentId = LongIds.Of("parent-", LongIds.HeldEverywhere);
+        var childId = LongIds.Of("child-", LongIds.HeldEverywhere);
+        var runId = TraconId.NewId();
+
+        await Store.CreateAsync(Record("tenant-a", "s-long", parentId) with { RunId = runId });
+        await Store.CreateAsync(Record("tenant-a", "s-long", childId) with { RunId = runId, ParentCheckpointId = parentId });
+
+        (await Store.ReadAsync("tenant-a", "s-long", parentId)).ShouldNotBeNull();
+        (await Store.ReadAsync("tenant-a", "s-long", childId)).ShouldNotBeNull();
+
+        var listed = await Store.ListAsync("tenant-a", "s-long");
+
+        listed.Select(static record => record.CheckpointId).ShouldBe([parentId, childId], ignoreOrder: true);
+        listed.Single(record => string.Equals(record.CheckpointId, childId, StringComparison.Ordinal))
+            .ParentCheckpointId.ShouldBe(parentId);
+        (await Store.ListByRunAsync("tenant-a", runId)).Count.ShouldBe(2);
+
+        (await Store.DeleteAsync("tenant-a", "s-long")).ShouldBe(2);
+        (await Store.ReadAsync("tenant-a", "s-long", childId)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_same_long_checkpoint_id_in_two_tenants_and_in_another_letter_case_are_three_checkpoints()
+    {
+        var checkpointId = LongIds.Of("checkpoint-", LongIds.HeldEverywhere);
+
+        await Store.CreateAsync(Record("tenant-a", "s-long", checkpointId));
+        await Store.CreateAsync(Record("tenant-a", "s-long", checkpointId.ToUpperInvariant()));
+        await Store.CreateAsync(Record("tenant-b", "s-long", checkpointId));
+
+        (await Store.ListAsync("tenant-a", "s-long")).Select(static record => record.CheckpointId)
+            .ShouldBe([checkpointId, checkpointId.ToUpperInvariant()], ignoreOrder: true);
+        (await Store.ListAsync("tenant-b", "s-long")).ShouldHaveSingleItem().CheckpointId.ShouldBe(checkpointId);
+
+        (await Store.DeleteAsync("tenant-b", "s-long")).ShouldBe(1);
+        (await Store.ReadAsync("tenant-a", "s-long", checkpointId)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_checkpoint_or_parent_id_over_the_stores_limit_is_refused_by_name_and_never_shortened()
+    {
+        var tooLong = LongIds.Of("checkpoint-", (ExternalKeyLimit ?? LongIds.OverAnyDeclaredLimit - 1) + 1);
+        var asId = Record("tenant-a", "s-too-long", tooLong);
+        var asParent = Record("tenant-a", "s-too-long", "c-1") with { ParentCheckpointId = tooLong };
+
+        if (ExternalKeyLimit is not { } limit)
+        {
+            await Store.CreateAsync(asId);
+            await Store.CreateAsync(asParent);
+
+            (await Store.ReadAsync("tenant-a", "s-too-long", tooLong)).ShouldNotBeNull();
+            (await Store.ListAsync("tenant-a", "s-too-long")).Count.ShouldBe(2);
+
+            return;
+        }
+
+        foreach (var (record, column) in new[] { (asId, "checkpoint_id"), (asParent, "parent_id") })
+        {
+            var refusal = await Should.ThrowAsync<ArgumentException>(async () => await Store.CreateAsync(record));
+
+            refusal.Message.ShouldContain(column, Case.Sensitive);
+            refusal.Message.ShouldContain(limit.ToString(CultureInfo.InvariantCulture), Case.Sensitive);
+            refusal.Message.ShouldNotContain(tooLong, Case.Sensitive);
+        }
+
+        (await Store.ListAsync("tenant-a", "s-too-long")).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_lookup_by_a_checkpoint_id_over_any_limit_finds_nothing_and_does_not_fail()
+    {
+        await Store.CreateAsync(Record("tenant-a", "s-1", "c-1"));
+
+        (await Store.ReadAsync("tenant-a", "s-1", LongIds.Of("c-1", LongIds.OverAnyDeclaredLimit))).ShouldBeNull();
+    }
 
     [Fact]
     public async Task Written_checkpoint_is_read_back()

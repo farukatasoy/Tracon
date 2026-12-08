@@ -37,6 +37,7 @@ internal sealed class SqlPendingApprovalStore : IPendingApprovalStore
     public async ValueTask CreateAsync(PendingApproval approval, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(approval);
+        SqlText.RequireWithin(approval.RequestId, Dialect.ExternalKeyLimit, "pending_approvals.request_id", nameof(approval));
 
         await _context.ExecuteStatementAsync(
             _sql.InsertPendingApproval,

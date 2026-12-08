@@ -63,6 +63,10 @@ public interface IWorkflowResponseStore
     /// second record under it, with a claim or without one, is refused with an exception and the first
     /// record is left as it was. The gate reads the record that names an id to tell whose run it is.
     /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// <see cref="WorkflowResponseRecord.RequestId"/> is longer than the store holds (SQL Server: 400 UTF-16 code units);
+    /// nothing is written.
+    /// </exception>
     ValueTask<WorkflowResponseClaim> AddAsync(WorkflowResponseRecord record, CancellationToken cancellationToken = default);
 
     /// <summary>Finds the active record that holds a claim.</summary>
@@ -94,6 +98,10 @@ public interface IWorkflowResponseStore
     /// Two concurrent calls that abandon the same record are decided by the store: one returns
     /// <see langword="true"/>, the other <see langword="false"/>.
     /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// The <see cref="WorkflowResponseRecord.RequestId"/> of <paramref name="replacement"/> is longer than the store holds
+    /// (SQL Server: 400 UTF-16 code units); nothing is abandoned and nothing is written.
+    /// </exception>
     ValueTask<bool> ReplaceAsync(Guid abandonedResponseRunId, WorkflowResponseRecord replacement, CancellationToken cancellationToken = default);
 
     /// <summary>

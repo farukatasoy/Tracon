@@ -801,6 +801,14 @@ run recorded, so editing the workflow while a person decides does not change wha
 (see [Versions, rollback and pinning an agent step](#versions-rollback-and-pinning-an-agent-step)).
 In the default response mode, a second answer to the same request opens a second new run.
 
+A request's id is chosen by Microsoft Agent Framework and carries the name of its port; the port of an
+agent's host is the agent's name and up to 46 more characters. Every store holds a port name of up to 400
+characters, so a graph whose `RequestPort`, or whose agent, makes a longer one fails the first run when the
+graph is built, before a request is published, with an error that names the workflow and the port. On SQL
+Server a request id longer than 400 characters (a long agent name and a long call id from the model
+provider) is left out of the tenant-wide list, and its answer is refused with `400` before anything is
+written ([Compatibility](/reference/compatibility/)).
+
 ### A tool that asks for approval
 
 Where the pattern hosts the agent, a tool that needs approval stops the workflow instead of

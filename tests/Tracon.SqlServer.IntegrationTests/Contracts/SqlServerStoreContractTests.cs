@@ -193,6 +193,10 @@ public sealed class SqlServerWorkflowCheckpointStoreContractTests(SqlServerSchem
         await schema.ResetAsync();
         return schema.Context.WorkflowCheckpoints;
     }
+
+    /// <summary>The identifier columns of the SQL Server schema are as wide as the dialect's limit.</summary>
+    /// <inheritdoc />
+    protected override int? ExternalKeyLimit => new SqlServerDialect("dbo").ExternalKeyLimit;
 }
 
 /// <inheritdoc cref="SqlServerAgentDefinitionStoreContractTests" />
@@ -607,6 +611,10 @@ public sealed class SqlServerPendingApprovalStoreContractTests(SqlServerSchemaFi
         return schema.Context.PendingApprovals;
     }
 
+    /// <summary>The identifier columns of the SQL Server schema are as wide as the dialect's limit.</summary>
+    /// <inheritdoc />
+    protected override int? ExternalKeyLimit => new SqlServerDialect("dbo").ExternalKeyLimit;
+
     /// <summary>
     /// <c>pending_approvals.run_id</c> is a foreign key to the <c>runs</c> table;
     /// the row must exist before an approval is written.
@@ -633,6 +641,10 @@ public sealed class SqlServerWorkflowResponseStoreContractTests(SqlServerSchemaF
         await schema.ResetAsync();
         return schema.Context.WorkflowResponses;
     }
+
+    /// <summary>The identifier columns of the SQL Server schema are as wide as the dialect's limit.</summary>
+    /// <inheritdoc />
+    protected override int? ExternalKeyLimit => new SqlServerDialect("dbo").ExternalKeyLimit;
 
     /// <summary>
     /// <c>workflow_responses.source_run_id</c> is a foreign key to the <c>runs</c> table;
@@ -679,6 +691,10 @@ public sealed class SqlServerWorkflowRequestStoreContractTests(SqlServerSchemaFi
         await schema.ResetAsync();
         return schema.Context.WorkflowRequests;
     }
+
+    /// <summary>The identifier columns of the SQL Server schema are as wide as the dialect's limit.</summary>
+    /// <inheritdoc />
+    protected override int? ExternalKeyLimit => new SqlServerDialect("dbo").ExternalKeyLimit;
 
     /// <summary>
     /// <c>workflow_requests.run_id</c> is a foreign key to the <c>runs</c> table;

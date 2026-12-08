@@ -272,6 +272,14 @@ public static class TraconWorkflowsBuilderExtensions
     /// takes <see cref="object"/> receives both and runs twice; give it a
     /// <c>List&lt;ChatMessage&gt;</c> handler instead.
     /// </para>
+    /// <para>
+    /// <strong>A port name is at most 400 characters.</strong> The name of a request port is stored with
+    /// each request it publishes and is part of the request's id, and the narrowest store (SQL Server) holds
+    /// 400. The host of an agent opens ports of its own, named after the agent (its name and up to 46 more
+    /// characters). The graph is built on every run, not here, so a longer name fails the first run, when its
+    /// graph is built: the run fails with an error that names the workflow and the port, before it publishes a
+    /// request or writes a row, on every store.
+    /// </para>
     /// <example>
     /// <code>
     /// builder.AddTracon()
@@ -321,8 +329,9 @@ public static class TraconWorkflowsBuilderExtensions
     /// <remarks>
     /// <para>
     /// Everything the other overload says applies here too: a workflow defined in code takes
-    /// precedence over a stored one with the same name, and its start executor receives the
-    /// message and a <see cref="TurnToken"/>.
+    /// precedence over a stored one with the same name, its start executor receives the
+    /// message and a <see cref="TurnToken"/>, and a port name longer than 400 characters fails the
+    /// first run when its graph is built.
     /// </para>
     /// <para>
     /// <see cref="WorkflowResponseMode.SingleAnswer"/> makes each pending request of this graph

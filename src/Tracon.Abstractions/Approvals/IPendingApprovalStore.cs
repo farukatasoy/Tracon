@@ -16,6 +16,10 @@ public interface IPendingApprovalStore
     /// cref="ApprovalStatus.Pending"/>.
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="ArgumentException">
+    /// <see cref="PendingApproval.RequestId"/> is longer than the store holds (SQL Server: 400 UTF-16 code units). The
+    /// id is handed back to Microsoft Agent Framework with the decision, so a store refuses it instead of shortening it.
+    /// </exception>
     ValueTask CreateAsync(PendingApproval approval, CancellationToken cancellationToken = default);
 
     /// <summary>Lists the pending requests of the caller's tenant, ordered from oldest to newest.</summary>

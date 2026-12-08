@@ -179,18 +179,33 @@ internal sealed class WorkflowCatalog
     /// <param name="found">The workflow that was read.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The built graph.</returns>
-    /// <exception cref="TraconException">The definition is invalid, or an agent cannot be found.</exception>
+    /// <exception cref="TraconException">
+    /// The definition is invalid, an agent cannot be found, or a port of the graph has a name longer than a store holds
+    /// (<see cref="WorkflowPortNames"/>).
+    /// </exception>
     /// <remarks>
+    /// <para>
+    /// The port names are checked here, where every graph is built (from code and from a stored definition), so a graph
+    /// with a port name no store can hold fails before its run publishes a request or writes a row.
+    /// </para>
+    /// <para>
     /// The graph is <strong>rebuilt on every run</strong>, never cached.
     /// Microsoft Agent Framework executors carry state, and using the
     /// same <see cref="Workflow"/> instance for two concurrent runs would
     /// share that state between them. The build cost is negligible next to a
     /// single model call.
+    /// </para>
     /// </remarks>
-    public ValueTask<Workflow> CompileAsync(FoundWorkflow found, CancellationToken cancellationToken = default)
-        => found.Code is { } registration
-            ? new ValueTask<Workflow>(BuildCodeGraph(registration))
-            : _compiler.CompileAsync(found.Definition!, cancellationToken);
+    public async ValueTask<Workflow> CompileAsync(FoundWorkflow found, CancellationToken cancellationToken = default)
+    {
+        var (name, workflow) = found.Code is { } registration
+            ? (registration.Name, BuildCodeGraph(registration))
+            : (found.Definition!.Name, await _compiler.CompileAsync(found.Definition!, cancellationToken).ConfigureAwait(false));
+
+        WorkflowPortNames.Check(name, workflow);
+
+        return workflow;
+    }
 
     /// <summary>Runs the factory of a workflow defined in code.</summary>
     /// <remarks>

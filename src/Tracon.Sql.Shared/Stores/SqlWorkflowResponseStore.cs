@@ -17,7 +17,7 @@ namespace Tracon;
 /// <c>SqlIdempotencyStore</c> reads the key it lost to.
 /// </para>
 /// </remarks>
-internal sealed class SqlWorkflowResponseStore : IWorkflowResponseStore
+internal sealed class SqlWorkflowResponseStore : IWorkflowResponseStore, IExternalKeyLimit
 {
     /// <summary>
     /// How many times an insert is tried when it loses a claim and the winner is gone before it
@@ -46,12 +46,16 @@ internal sealed class SqlWorkflowResponseStore : IWorkflowResponseStore
     private SqlDialect Dialect => _context.Dialect;
 
     /// <inheritdoc />
+    public int ExternalKeyLimit => Dialect.ExternalKeyLimit;
+
+    /// <inheritdoc />
     public async ValueTask<WorkflowResponseClaim> AddAsync(
         WorkflowResponseRecord record,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentException.ThrowIfNullOrWhiteSpace(record.TenantId, nameof(record));
+        SqlText.RequireWithin(record.RequestId, Dialect.ExternalKeyLimit, "workflow_responses.request_id", nameof(record));
 
         for (var attempt = 1; ; attempt++)
         {
@@ -116,6 +120,9 @@ internal sealed class SqlWorkflowResponseStore : IWorkflowResponseStore
     {
         ArgumentNullException.ThrowIfNull(replacement);
         ArgumentException.ThrowIfNullOrWhiteSpace(replacement.TenantId, nameof(replacement));
+
+        // Before the transaction: a refused replacement abandons nothing.
+        SqlText.RequireWithin(replacement.RequestId, Dialect.ExternalKeyLimit, "workflow_responses.request_id", nameof(replacement));
 
         var tenantId = _tenantContext.TenantId;
 

@@ -221,7 +221,10 @@ internal sealed class QueuedTurn
     /// <param name="giveUp">Builds what is thrown when the window is spent.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the write succeeded.</returns>
-    /// <exception cref="NonRetryableJobException">The window is spent, or Tracon refused the write.</exception>
+    /// <exception cref="NonRetryableJobException">
+    /// The window is spent, or Tracon or the store refused the write (<see cref="TraconException"/>,
+    /// <see cref="ArgumentException"/>): a refusal is not tried again.
+    /// </exception>
     private async ValueTask WithinLeaseAsync(
         Func<bool, CancellationToken, ValueTask> write,
         Action<Exception, TimeSpan> logRetry,
@@ -254,7 +257,9 @@ internal sealed class QueuedTurn
 
                 var left = window - _clock.GetElapsedTime(firstFailureAt.Value);
 
-                if (exception is TraconException || left <= TimeSpan.Zero)
+                // Tracon's own refusal, and a store's refusal of an argument (an id longer than its column
+                // holds), are the same on every try: waiting out the lease only delays the failure.
+                if (exception is TraconException or ArgumentException || left <= TimeSpan.Zero)
                 {
                     throw giveUp(exception);
                 }

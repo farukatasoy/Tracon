@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -36,6 +37,33 @@ internal static class SqlText
     /// <returns>The label as it is when it fits; otherwise a text of exactly <paramref name="limit"/> characters.</returns>
     public static string? Fit(string? value, int limit)
         => LabelFit.Fit(value, limit);
+
+    /// <summary>
+    /// Refuses an identifier that is longer than the column that holds it, instead of letting the database fail the write or
+    /// shortening the identifier.
+    /// </summary>
+    /// <param name="value">The identifier; it can be <see langword="null"/>.</param>
+    /// <param name="limit">The longest identifier the column holds, in UTF-16 code units (the unit <c>nvarchar</c> counts).</param>
+    /// <param name="column">The column, as the message names it (<c>table.column</c>).</param>
+    /// <param name="parameterName">The parameter of the store method that carried the identifier.</param>
+    /// <exception cref="ArgumentException">The identifier is longer than <paramref name="limit"/>.</exception>
+    /// <remarks>
+    /// The message names the column, the limit and the length, never the value: an identifier a model provider chose can
+    /// carry what a log must not keep, the same reason the database's own message is not logged.
+    /// </remarks>
+    public static void RequireWithin(string? value, int limit, string column, string parameterName)
+    {
+        if (value is null || value.Length <= limit)
+        {
+            return;
+        }
+
+        throw new ArgumentException(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"The identifier for {column} is {value.Length} characters long; this store holds at most {limit}. It is refused, not shortened: the identifier is handed back to Microsoft Agent Framework, and a shortened one would match nothing."),
+            parameterName);
+    }
 
     /// <summary>Gives a currency label the one form every SQL store holds: upper case, in the invariant culture.</summary>
     /// <param name="currency">The label as the caller wrote it; it can be <see langword="null"/>.</param>

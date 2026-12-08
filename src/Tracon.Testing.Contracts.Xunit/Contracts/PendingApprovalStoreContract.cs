@@ -1,3 +1,5 @@
+using Tracon.Testing.Contracts.Internal;
+
 namespace Tracon.Testing.Contracts.Storage;
 
 /// <summary>
@@ -28,6 +30,17 @@ public abstract class PendingApprovalStoreContract : TenantIsolationContract<IPe
     /// implementation has no such link, and the hook does nothing.
     /// </remarks>
     protected virtual ValueTask PrepareRunAsync(Guid runId, string tenantId) => default;
+
+    /// <summary>
+    /// Gets the longest request id, in UTF-16 code units, the store under test holds; <see langword="null"/> when it holds one
+    /// of any length.
+    /// </summary>
+    /// <remarks>
+    /// The request id comes from the model provider's call id, and Microsoft Agent Framework finds the waiting call by it when
+    /// the decision comes back. A store that cannot hold a longer one refuses it with an <see cref="ArgumentException"/> that
+    /// names the column and the limit; it never shortens it, because a shortened id would match no call.
+    /// </remarks>
+    protected virtual int? ExternalKeyLimit => null;
 
     /// <inheritdoc />
     protected override async ValueTask<object> SeedAsync(string tenantId, string name, CancellationToken cancellationToken)
@@ -305,6 +318,75 @@ public abstract class PendingApprovalStoreContract : TenantIsolationContract<IPe
         AmbientTenant.TenantId = "tenant-b";
 
         (await Store.ListByRunAsync(runId)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_long_request_id_is_written_listed_and_decided_whole()
+    {
+        var requestId = LongIds.Of("ficc_", LongIds.HeldEverywhere);
+        var approval = (await ApprovalAsync("tenant-a", "long")) with { RequestId = requestId };
+
+        await Store.CreateAsync(approval);
+
+        AmbientTenant.TenantId = "tenant-a";
+
+        (await Store.GetAsync(approval.Id)).ShouldNotBeNull().RequestId.ShouldBe(requestId);
+        (await Store.ListPendingAsync()).ShouldHaveSingleItem().RequestId.ShouldBe(requestId);
+        (await Store.DecideAsync(approval.Id, approved: true, "operator@example", Now)).ShouldBeTrue();
+
+        var decided = (await Store.GetAsync(approval.Id)).ShouldNotBeNull();
+
+        decided.RequestId.ShouldBe(requestId);
+        decided.Status.ShouldBe(ApprovalStatus.Approved);
+    }
+
+    [Fact]
+    public async Task The_same_long_request_id_in_two_tenants_and_in_another_letter_case_are_three_requests()
+    {
+        var requestId = LongIds.Of("ficc_", LongIds.HeldEverywhere);
+        var first = (await ApprovalAsync("tenant-a", "first")) with { RequestId = requestId };
+        var otherCase = (await ApprovalAsync("tenant-a", "other-case")) with { RequestId = requestId.ToUpperInvariant() };
+        var otherTenant = (await ApprovalAsync("tenant-b", "other-tenant")) with { RequestId = requestId };
+
+        await Store.CreateAsync(first);
+        await Store.CreateAsync(otherCase);
+        await Store.CreateAsync(otherTenant);
+
+        AmbientTenant.TenantId = "tenant-a";
+
+        (await Store.ListPendingAsync()).Select(static approval => approval.RequestId)
+            .ShouldBe([requestId, requestId.ToUpperInvariant()], ignoreOrder: true);
+        (await Store.GetAsync(otherTenant.Id)).ShouldBeNull();
+
+        AmbientTenant.TenantId = "tenant-b";
+
+        (await Store.ListPendingAsync()).ShouldHaveSingleItem().Id.ShouldBe(otherTenant.Id);
+    }
+
+    [Fact]
+    public async Task A_request_id_over_the_stores_limit_is_refused_by_name_and_never_shortened()
+    {
+        var requestId = LongIds.Of("ficc_", (ExternalKeyLimit ?? LongIds.OverAnyDeclaredLimit - 1) + 1);
+        var approval = (await ApprovalAsync("tenant-a", "too-long")) with { RequestId = requestId };
+
+        AmbientTenant.TenantId = "tenant-a";
+
+        if (ExternalKeyLimit is not { } limit)
+        {
+            await Store.CreateAsync(approval);
+
+            (await Store.GetAsync(approval.Id)).ShouldNotBeNull().RequestId.ShouldBe(requestId);
+
+            return;
+        }
+
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await Store.CreateAsync(approval));
+
+        refusal.Message.ShouldContain("request_id", Case.Sensitive);
+        refusal.Message.ShouldContain(limit.ToString(System.Globalization.CultureInfo.InvariantCulture), Case.Sensitive);
+        refusal.Message.ShouldNotContain(requestId, Case.Sensitive);
+        (await Store.GetAsync(approval.Id)).ShouldBeNull();
+        (await Store.ListPendingAsync()).ShouldBeEmpty();
     }
 
     private static DateTimeOffset Now => new(2026, 8, 9, 12, 0, 0, TimeSpan.Zero);

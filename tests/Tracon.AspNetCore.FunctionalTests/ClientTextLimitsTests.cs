@@ -47,6 +47,14 @@ public sealed partial class ClientTextLimitsTests
         schema["mcp_servers.endpoint"].ShouldBe(2000);
         schema["run_scores.text_value"].ShouldBe(256);
 
+        // Widened by a later migration from 200: the ids handed back to Microsoft Agent Framework.
+        schema["pending_approvals.request_id"].ShouldBe(400);
+        schema["workflow_checkpoints.checkpoint_id"].ShouldBe(400);
+        schema["workflow_checkpoints.parent_id"].ShouldBe(400);
+        schema["workflow_requests.port_id"].ShouldBe(400);
+        schema["workflow_requests.request_id"].ShouldBe(400);
+        schema["workflow_responses.request_id"].ShouldBe(400);
+
         // Dropped by a later migration: not in the schema any more.
         schema.ShouldNotContainKey("mcp_servers.authorization_configuration_key");
         schema.Count.ShouldBeGreaterThan(150);

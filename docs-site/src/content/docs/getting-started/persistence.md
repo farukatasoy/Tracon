@@ -286,6 +286,18 @@ rewritten. Measured in an emulated container on Apple Silicon over a million che
 approvals (2.3 GB): 10 ms, because the statement changes the comparison and not the stored text. It takes a schema lock on
 the two tables, so apply it before you start the new nodes.
 
+The `external_key_width` migration (`0071`, SQL Server only) widens the six columns that hold an id Tracon hands back
+to Microsoft Agent Framework from `nvarchar(200)` to `nvarchar(400)`: `request_id` of `pending_approvals`,
+`workflow_requests` and `workflow_responses`, `port_id` of `workflow_requests`, and `checkpoint_id` and `parent_id` of
+`workflow_checkpoints`. A model provider's call id or a long agent name made such an id longer than 200 characters, and
+SQL Server refused the write where PostgreSQL and SQLite took it. No row is changed, and each column keeps its collation and
+its nullability. The migration drops the indexes and keys over the columns and builds them again with the definitions they
+had, in one transaction; the four tables are closed to reads and writes until it commits. Measured in an emulated container
+on Apple Silicon over a million checkpoints and half a million each of pending approvals, workflow requests and workflow
+answers (5.5 GB): 16 s. The default `CommandTimeoutSeconds` of 30 covers that; raise it for the run that applies the
+migration if your tables are larger or your storage is slower, and apply it in a quiet hour. A longer id than 400 is
+refused by the store with an `ArgumentException` that names the column ([Compatibility](/reference/compatibility/)).
+
 The labels of a run are JSON text on SQL Server and SQLite and `jsonb` on PostgreSQL, and a label condition of the run list
 (`RunQuery.Labels`, `ListLatestByLabelAsync`) compares a key and a value as exact text on every store. SQL Server reads the
 labels with `OPENJSON` under a binary collation, with no migration, so `Payments` no longer matches `payments` there and

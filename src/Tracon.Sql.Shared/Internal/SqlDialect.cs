@@ -244,6 +244,19 @@ internal abstract class SqlDialect
     public virtual int ForeignNameLimit => int.MaxValue;
 
     /// <summary>
+    /// Gets the width of the columns that hold an identifier Tracon hands back to Microsoft Agent Framework: the id of a tool
+    /// approval request, of a workflow request and its port, of a workflow checkpoint and its parent.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="int.MaxValue"/> where the columns hold text of any length. Unlike <see cref="AuditLabelLimit"/> and
+    /// <see cref="ForeignNameLimit"/> this limit does not shorten: the framework finds the waiting call, request or
+    /// checkpoint by the same id when it comes back, and a shortened id matches nothing. A store refuses a longer id with an
+    /// <see cref="ArgumentException"/> before it writes (<c>SqlText.RequireWithin</c>); a lookup by a longer id finds nothing,
+    /// the same answer every store gives.
+    /// </remarks>
+    public virtual int ExternalKeyLimit => int.MaxValue;
+
+    /// <summary>
     /// Gets a value indicating whether this provider's upsert texts are more than one
     /// statement and therefore must run inside a transaction to be atomic.
     /// </summary>

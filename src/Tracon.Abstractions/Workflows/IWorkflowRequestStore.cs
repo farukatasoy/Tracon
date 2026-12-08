@@ -54,6 +54,11 @@ public interface IWorkflowRequestStore
     /// run twice is harmless. The run must exist: a SQL store refuses a row for a run it does not
     /// hold.
     /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// A <see cref="WorkflowRequestRecord.RequestId"/> or <see cref="WorkflowRequestRecord.PortId"/> is longer than the
+    /// store holds (SQL Server: 400 UTF-16 code units). The answer goes back to Microsoft Agent Framework under the id, so a
+    /// store refuses it instead of shortening it, before it writes any row of the call.
+    /// </exception>
     ValueTask AddAsync(IReadOnlyList<WorkflowRequestRecord> records, CancellationToken cancellationToken = default);
 
     /// <summary>Lists the caller's open requests, one per logical request, oldest first.</summary>

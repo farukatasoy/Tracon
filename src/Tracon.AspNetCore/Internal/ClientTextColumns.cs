@@ -14,7 +14,9 @@ internal static class ClientTextColumns
     private const string SessionRule = "A session identifier is limited to 200 characters at every entry that carries it (SessionIdLimits).";
     private const string TenantRule = "A tenant identifier is limited to its alphabet and 64 characters where the tenant is resolved.";
     private const string PrincipalRule = "The name of the authenticated caller, read from the identity and not from a request field; the actor resolver shortens one over 200 characters (its start and a digest), the same on every store.";
-    private const string ProviderToolRule = "Chosen by a model provider or a tool while a run goes on, not by a client of the API.";
+    private const string ExternalKeyRule = "SQL Server holds 400; a longer id is refused by the store by name, never shortened, because it is handed back to Microsoft Agent Framework (SqlDialect.ExternalKeyLimit).";
+    private const string ProviderToolRule = "Chosen by a model provider or a tool while a run goes on, not by a client of the API. " + ExternalKeyRule;
+    private const string EngineKeyRule = "Chosen by the workflow engine. " + ExternalKeyRule;
     private const string ForeignNameRule = "Chosen by a model provider or a tool while a run goes on, not by a client of the API; the SQL Server store shortens one over the column's width (its start and a digest), written and looked up the same way (SqlDialect.ForeignNameLimit).";
 
     /// <summary>Gets every row.</summary>
@@ -250,16 +252,16 @@ internal static class ClientTextColumns
             "webhook_subscriptions.url",
             Address,
             body: [Prop<WebhookSaveRequest>(nameof(WebhookSaveRequest.Url))]),
-        External("workflow_checkpoints.checkpoint_id", "Chosen by the workflow engine."),
-        External("workflow_checkpoints.parent_id", "Chosen by the workflow engine."),
+        External("workflow_checkpoints.checkpoint_id", EngineKeyRule),
+        External("workflow_checkpoints.parent_id", EngineKeyRule),
         Elsewhere("workflow_checkpoints.session_id", "An execution session identifier is limited to 128 characters (WorkflowSessionId)."),
         Follows("workflow_definition_versions.name", "workflows.name"),
-        External("workflow_requests.port_id", "Chosen by the workflow engine."),
-        External("workflow_requests.request_id", "Chosen by the workflow engine."),
+        External("workflow_requests.port_id", "Chosen by the code that builds the workflow; a graph with a port name over 400 fails when it is built, on every store (WorkflowPortNames). " + ExternalKeyRule),
+        External("workflow_requests.request_id", EngineKeyRule),
         Elsewhere("workflow_requests.session_id", "An execution session identifier is limited to 128 characters (WorkflowSessionId)."),
         Follows("workflow_requests.workflow_name", "workflows.name"),
         Generated("workflow_responses.claim_scope", "Derived by Tracon from the request it answers."),
-        External("workflow_responses.request_id", "Names a request the workflow engine made; a response to an unknown one is refused before it is stored."),
+        External("workflow_responses.request_id", "Names a request the workflow engine made; a response to an unknown one is refused before it is stored. " + ExternalKeyRule),
         Principal("workflow_responses.responded_by"),
         Elsewhere("workflow_responses.session_id", "An execution session identifier is limited to 128 characters (WorkflowSessionId)."),
         Client(

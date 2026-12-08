@@ -247,6 +247,15 @@ internal sealed class SqlServerDialect : SqlDialect
     public override int ForeignNameLimit => 200;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// <c>request_id</c> of <c>pending_approvals</c>, <c>workflow_requests</c> and <c>workflow_responses</c>,
+    /// <c>port_id</c> of <c>workflow_requests</c>, and <c>checkpoint_id</c> and <c>parent_id</c> of
+    /// <c>workflow_checkpoints</c> are <c>nvarchar(400)</c>, the widest every index over them still holds; a test reads the
+    /// width from the database and fails when one of them is no longer this number.
+    /// </remarks>
+    public override int ExternalKeyLimit => ExternalKeyWidth.MaxLength;
+
+    /// <inheritdoc />
     /// <remarks>Every upsert in <see cref="SqlServerQueries"/> is a two-statement text.</remarks>
     public override bool UpsertRequiresTransaction => true;
 

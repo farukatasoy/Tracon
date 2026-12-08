@@ -314,6 +314,47 @@ public sealed class AgentRunJobHandlerTests
     }
 
     /// <summary>
+    /// A store that refuses the approval's argument (an id longer than its column holds) gives the same answer on
+    /// every try: the write is given up on at once, not tried again for the length of the lease.
+    /// </summary>
+    [Fact]
+    public async Task An_approval_the_store_refuses_as_an_argument_is_not_tried_again_and_its_run_fails_with_the_code()
+    {
+        var runs = new InMemoryRunStore();
+        var approvals = new RefusingApprovalStore();
+
+        var recordingAgent = TestRunRecording.Agent(
+            new ApprovalRequestingAgent(),
+            runs,
+            FixedTenantContext.Default,
+            new TraconRunRecordingOptions(),
+            NullLogger<RunRecordingAgent>.Instance);
+
+        var handler = new AgentRunJobHandler(
+            new SingleAgentCatalog(recordingAgent),
+            new AgentSessionManager(new InMemorySessionStore(), FixedTenantContext.Default),
+            RunClosure.For(runs),
+            approvals,
+            new InMemoryExperimentStore(),
+            Options.Create(new TraconOptions()),
+            timeProvider: null,
+            logger: NullLogger<AgentRunJobHandler>.Instance);
+
+        var runId = TraconId.NewId();
+
+        var failure = await Should.ThrowAsync<NonRetryableJobException>(() => handler.ExecuteAsync(
+            BuildContext(runId, "cancel it", sessionId: "session-1", provableLease: TimeSpan.FromMinutes(1))).AsTask());
+
+        failure.Code.ShouldBe(QueuedTurn.ApprovalSaveFailedCode);
+        failure.InnerException.ShouldBeOfType<ArgumentException>();
+        approvals.CreateCalls.ShouldBe(1);
+
+        var run = (await runs.GetRunAsync(runId)).ShouldNotBeNull();
+        run.Status.ShouldBe(RunStatus.Failed);
+        run.Error.ShouldNotBeNull().Type.ShouldBe(QueuedTurn.ApprovalSaveFailedCode);
+    }
+
+    /// <summary>
     /// A turn that asks for approval saves its session before the approval is
     /// listed. When that save is given up on, nothing is listed, and the run
     /// closes Failed with the job's code: an approval without its session
@@ -573,6 +614,33 @@ public sealed class AgentRunJobHandlerTests
 
             return new(agent);
         }
+    }
+
+    /// <summary>An approval store that refuses every write the way a SQL store refuses an id over its column.</summary>
+    private sealed class RefusingApprovalStore : IPendingApprovalStore
+    {
+        private readonly InMemoryPendingApprovalStore _inner = new();
+
+        public int CreateCalls { get; private set; }
+
+        public ValueTask CreateAsync(PendingApproval approval, CancellationToken cancellationToken = default)
+        {
+            CreateCalls++;
+
+            throw new ArgumentException("The identifier for pending_approvals.request_id is too long.", nameof(approval));
+        }
+
+        public ValueTask<IReadOnlyList<PendingApproval>> ListPendingAsync(CancellationToken cancellationToken = default)
+            => _inner.ListPendingAsync(cancellationToken);
+
+        public ValueTask<PendingApproval?> GetAsync(Guid id, CancellationToken cancellationToken = default)
+            => _inner.GetAsync(id, cancellationToken);
+
+        public ValueTask<bool> DecideAsync(Guid id, bool approved, string decidedBy, DateTimeOffset decidedAt, CancellationToken cancellationToken = default)
+            => _inner.DecideAsync(id, approved, decidedBy, decidedAt, cancellationToken);
+
+        public ValueTask<IReadOnlyList<PendingApproval>> ExpireAsync(DateTimeOffset now, int max, CancellationToken cancellationToken = default)
+            => _inner.ExpireAsync(now, max, cancellationToken);
     }
 
     /// <summary>
