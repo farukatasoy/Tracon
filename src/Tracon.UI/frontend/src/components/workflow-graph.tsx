@@ -1,7 +1,7 @@
-import { useMemo, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   NODE_HEIGHT,
-  NODE_WIDTH,
+  estimateLabelWidth,
   layoutGraph,
   type LaidOutNode,
   type NodeState,
@@ -34,7 +34,12 @@ export function WorkflowGraphView({
   className?: string;
 }): ReactNode {
   const t = useT();
-  const layout = useMemo(() => layoutGraph(graph), [graph]);
+  const labels = useMemo(() => [...new Set(graph.nodes.map((node) => node.label))], [graph]);
+  const { probe, widths } = useLabelWidths(labels);
+  const layout = useMemo(
+    () => layoutGraph(graph, (label) => widths.get(label) ?? estimateLabelWidth(label)),
+    [graph, widths],
+  );
 
   if (layout.nodes.length === 0) {
     return null;
@@ -67,10 +72,21 @@ export function WorkflowGraphView({
           </marker>
         </defs>
 
+        {/* The labels, invisible, so the browser measures them in the very font
+            the boxes use. Each box is then sized to its whole label. */}
+        <g ref={probe} visibility="hidden" aria-hidden="true">
+          {labels.map((label) => (
+            <text key={label} className="text-xs">
+              {label}
+            </text>
+          ))}
+        </g>
+
         <g>
-          {layout.edges.map((edge) => (
+          {layout.edges.map((edge, index) => (
             <path
-              key={`${edge.from}->${edge.to}`}
+              // A graph may carry the same pair twice; each is still drawn.
+              key={`${index}:${edge.from}->${edge.to}`}
               d={edge.path}
               fill="none"
               stroke="var(--tracon-line-strong)"
@@ -135,7 +151,7 @@ function NodeBox({ node, state }: { node: LaidOutNode; state: NodeState }): Reac
       <rect
         x={node.x}
         y={node.y}
-        width={NODE_WIDTH}
+        width={node.width}
         height={NODE_HEIGHT}
         rx={style.radius}
         fill={style.fill}
@@ -149,7 +165,7 @@ function NodeBox({ node, state }: { node: LaidOutNode; state: NodeState }): Reac
         <rect
           x={node.x}
           y={node.y}
-          width={NODE_WIDTH}
+          width={node.width}
           height={NODE_HEIGHT}
           rx={style.radius}
           fill="none"
@@ -160,21 +176,55 @@ function NodeBox({ node, state }: { node: LaidOutNode; state: NodeState }): Reac
       )}
 
       <text
-        x={node.x + NODE_WIDTH / 2}
+        x={node.x + node.width / 2}
         y={node.y + NODE_HEIGHT / 2 + 4}
         textAnchor="middle"
         fill="var(--tracon-fg)"
         className="text-xs"
       >
-        {truncate(node.label)}
+        {node.label}
       </text>
     </g>
   );
 }
 
-/** Keeps a long executor id inside its box. The full id is in the tooltip. */
-function truncate(label: string): string {
-  return label.length <= 20 ? label : `${label.slice(0, 19)}…`;
+/**
+ * The rendered width of each label, read from hidden copies of the labels.
+ *
+ * Measured in a layout effect, so the boxes are resized before the browser
+ * paints and no frame shows a cut label. A label the browser cannot measure
+ * (a test runner, an SVG engine without `getComputedTextLength`) is absent from
+ * the map, and the layout falls back to its generous estimate.
+ */
+function useLabelWidths(labels: readonly string[]): {
+  probe: RefObject<SVGGElement | null>;
+  widths: ReadonlyMap<string, number>;
+} {
+  const probe = useRef<SVGGElement | null>(null);
+  const [widths, setWidths] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const key = labels.join('\u0000');
+
+  useLayoutEffect(() => {
+    const next = new Map<string, number>();
+
+    for (const text of probe.current?.querySelectorAll('text') ?? []) {
+      const label = text.textContent ?? '';
+      const width =
+        typeof text.getComputedTextLength === 'function' ? text.getComputedTextLength() : Number.NaN;
+
+      if (Number.isFinite(width) && width > 0) {
+        next.set(label, width);
+      }
+    }
+
+    setWidths((current) => (sameWidths(current, next) ? current : next));
+  }, [key]);
+
+  return { probe, widths };
+}
+
+function sameWidths(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+  return a.size === b.size && [...a].every(([label, width]) => b.get(label) === width);
 }
 
 /** Explains the node shapes. Colour alone never carries meaning. */

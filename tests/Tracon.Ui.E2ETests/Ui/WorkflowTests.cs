@@ -38,6 +38,78 @@ public sealed class WorkflowTests(BrowserFixture browsers)
         await Expect(nodes.Nth(2), "The compiled graph shows fewer than three nodes.").ToBeVisibleAsync();
     }
 
+    /// <summary>
+    /// A join that waits on branches of different length is drawn without a loop
+    /// and with every label whole inside its box, measured in the browser's own
+    /// font. Unit tests cover the layout; only a browser lays out the text.
+    /// </summary>
+    [Fact]
+    public async Task Uneven_join_is_drawn_without_a_loop_and_with_whole_labels()
+    {
+        await using var host = await UiHost.StartAsync(
+            configureTracon: static tracon => tracon.AddWorkflow(
+                UnevenJoinWorkflow.Name,
+                static _ => UnevenJoinWorkflow.Build(),
+                "Branches of different length meet at one join."));
+        await using var session = await Session.OpenAsync(browsers, host);
+
+        await session.Page.GotoAsync($"{host.UiAddress}/workflows/{UnevenJoinWorkflow.Name}");
+
+        var graph = session.Page.GetByTestId("workflow-graph");
+        var nodes = session.Page.GetByTestId("workflow-node");
+
+        await Expect(nodes).ToHaveCountAsync(7);
+
+        // The graph has no cycle, so no edge is dashed.
+        await Expect(graph.Locator("path[stroke-dasharray]")).ToHaveCountAsync(0);
+        await Expect(graph.Locator("path[marker-end]")).ToHaveCountAsync(9);
+
+        var problems = await graph.EvaluateAsync<string[]>(
+            """
+            svg => {
+              const boxes = [...svg.querySelectorAll('[data-testid=workflow-node]')].map(node => ({
+                id: node.getAttribute('data-node-id'),
+                box: node.querySelector('rect').getBBox(),
+                label: node.querySelector('text'),
+              }));
+              const found = [];
+
+              for (const { id, box, label } of boxes) {
+                const text = label.getBBox();
+
+                // Whole: the old drawing cut a long label with an ellipsis.
+                if (label.textContent.length === 0 || label.textContent.endsWith('\u2026')) {
+                  found.push(`${id}: label cut to "${label.textContent}"`);
+                }
+
+                if (text.x < box.x + 4 || text.x + text.width > box.x + box.width - 4) {
+                  found.push(`${id}: label ${text.width} wide in a ${box.width} wide box`);
+                }
+              }
+
+              // No edge passes through a box.
+              for (const path of svg.querySelectorAll('path[marker-end]')) {
+                const length = path.getTotalLength();
+
+                for (let step = 0; step <= 200; step += 1) {
+                  const point = path.getPointAtLength((length * step) / 200);
+
+                  for (const { id, box } of boxes) {
+                    if (point.x > box.x + 1 && point.x < box.x + box.width - 1
+                      && point.y > box.y + 1 && point.y < box.y + box.height - 1) {
+                      found.push(`an edge crosses ${id}`);
+                    }
+                  }
+                }
+              }
+
+              return [...new Set(found)];
+            }
+            """);
+
+        problems.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Mermaid_text_can_be_copied()
     {
