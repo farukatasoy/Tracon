@@ -48,6 +48,9 @@ const dist = resolve(here, '../dist');
 // providers to guides/image-providers; the old heading points to the new page. It weighs 57 952 B here and the new
 // page 35 671 B. concepts/governance is the heaviest page at 59 111 B, 389 B under the ceiling.
 //
+// 2026-12-08: reference/configuration (59 546 B here, 46 B over the ceiling) took a block that fills the prices in
+// code, and moved its Pricing section to reference/pricing; the old heading points to the new page.
+//
 // When a page crosses the ceiling, split it instead of raising the number. Every earlier crossing was settled
 // that way (the build diagnostics, voice, live voice, function nodes, upgrades and the package-level
 // configuration each moved to a page of their own); the ceiling was raised only when a page sat within a few

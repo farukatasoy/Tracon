@@ -10255,6 +10255,47 @@ app.MapTraconAGUI("/tracon/agui", options =>
 - **Only `RUN_ERROR`.** A refusal with a status code before the stream begins (`400`, `403`, `429`) does not
   reach it.
 
+The resolver is a plain function, so a unit test builds the `AGUIRunErrorContext` that Tracon passes it and
+reads the answer:
+
+```csharp
+using System.Security.Claims;
+
+public static class FrontEndErrors
+{
+    public static ValueTask<AGUIRunError?> ResolveAsync(AGUIRunErrorContext error, CancellationToken cancellationToken)
+        => ValueTask.FromResult(error.ErrorType == TraconErrorTypes.UpstreamError
+            ? new AGUIRunError { Code = "model_unavailable", Message = "The assistant cannot answer right now." }
+            : null);
+}
+
+public sealed class FrontEndErrorTests
+{
+    [Fact]
+    public async Task A_provider_failure_reads_as_unavailable()
+    {
+        var answer = await FrontEndErrors.ResolveAsync(
+            new AGUIRunErrorContext
+            {
+                AgentName = "support",
+                ThreadId = "thread-1",
+                RunId = Guid.NewGuid(),
+                User = new ClaimsPrincipal(),
+                Exception = new TimeoutException("The provider did not answer."),
+                ErrorType = TraconErrorTypes.UpstreamError,
+                CorrelationId = "0HN7",
+                Code = TraconErrorTypes.UpstreamError,
+                Message = "The model provider request failed.",
+            },
+            CancellationToken.None);
+
+        Assert.Equal("model_unavailable", answer?.Code);
+    }
+}
+```
+
+Register it with `options.ResolveRunError = FrontEndErrors.ResolveAsync`.
+
 No frame carries `rawEvent`. The protocol lets an event hold the provider's own update, and the converter
 fills it with the model id, the response id, the author name, the additional properties and the whole
 contents of the update. A browser has no use for that and should not see it, so Tracon removes it from every
@@ -15991,6 +16032,38 @@ call used up stops the next model turn.
 `FakeModelProvider` from `Tracon.Testing` runs every kind. Its `Requests` list shows the tool objects that reached
 the model, so a test can check the selection without a network call.
 
+The factory itself is a plain function. A unit test builds the `HostedToolContext` that Tracon passes on a run
+and checks what the factory returns for a tenant:
+
+```csharp
+public static class DocsSearch
+{
+    public static AITool Build(HostedToolContext context) => new HostedFileSearchTool
+    {
+        Inputs = [new HostedVectorStoreContent($"vs-docs-{context.TenantId}")],
+    };
+}
+
+public sealed class DocsSearchTests
+{
+    [Fact]
+    public void Each_tenant_searches_its_own_vector_store()
+    {
+        var tool = Assert.IsType<HostedFileSearchTool>(DocsSearch.Build(new HostedToolContext
+        {
+            TenantId = "contoso",
+            Provider = "openai-responses",
+            Services = new ServiceCollection().BuildServiceProvider(),
+        }));
+
+        var store = Assert.IsType<HostedVectorStoreContent>(Assert.Single(tool.Inputs!));
+        Assert.Equal("vs-docs-contoso", store.VectorStoreId);
+    }
+}
+```
+
+Register the same function: `.AddHostedTool("docs_search", HostedToolKind.FileSearch, DocsSearch.Build)`.
+
 ## Read next
 
 - [Tools, skills, and MCP](/concepts/tools/) - where each kind of tool runs
@@ -17396,7 +17469,7 @@ agent sends the same request as before:
   entry's time to live. Give the catalog entry `CacheWriteCostPerMillionTokens` for
   five-minute entries and `CacheWriteLongCostPerMillionTokens` for one-hour entries
   (or `CacheWrite` and `CacheWriteLong` under
-  [`Tracon:Pricing`](/reference/configuration/#pricing)). A run then records
+  [`Tracon:Pricing`](/reference/pricing/)). A run then records
   `cacheWriteInputTokens`, `cacheWriteLongInputTokens` and `cacheWriteCost`, and its
   total cost adds the write. With no write rate the written tokens stay in the input
   charge, as before, and Tracon logs one warning for each model and class that names the
@@ -23072,7 +23145,7 @@ idempotency key and do not make a repeat free. That is why the setting is off by
 
 - [Voice and live conversation](/guides/voice/) — enable the layer, add the speech tools and open a conversation.
 - [Gemini speech and dialogue](/guides/gemini-speech/) — the Gemini synthesizer and a dialogue with several speakers.
-- [Configuration reference](/reference/configuration/#pricing) — the `Tracon:Pricing` keys and `Tracon:Voice` options.
+- [Pricing](/reference/pricing/) — the `Tracon:Pricing` keys; [Configuration](/reference/configuration/) — the `Tracon:Voice` options.
 
 ---
 
@@ -24045,6 +24118,86 @@ public static class StoppedHostTests
 Only the worker's own stop produces that record: a job handler called directly, with a
 `JobContext` a test builds itself, has none of the worker's stop signals. In a host of your own,
 start its hosted services, let the worker lease the job, and call `IHost.StopAsync`.
+
+## Test a seam with the context Tracon passes it
+
+A seam you write is called with a context object: the approval presenter gets a
+`ToolApprovalContext`, a factory agent gets an `AgentFactoryContext`, a hosted tool factory gets a
+`HostedToolContext`. Tracon builds the real one during a run. A unit test builds it with an object
+initializer and calls your code directly, with no host and no store:
+
+```csharp
+using Tracon;
+using Tracon.Testing;
+
+public sealed class RefundApprovalPresenter : IToolApprovalPresenter
+{
+    public ValueTask<ToolApprovalPresentation?> PresentAsync(
+        ToolApprovalContext context, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(context.GetString("orderId") is { } orderId
+            ? new ToolApprovalPresentation
+            {
+                EntityType = "order",
+                EntityId = orderId,
+                Message = $"Refund {context.GetNumber("amount"):0.00} on order {orderId}",
+            }
+            : null);
+}
+
+public static class SupportAgentFactory
+{
+    public static AIAgent Build(AgentFactoryContext context)
+        => context.ChatClient.AsAIAgent(new ChatClientAgentOptions
+        {
+            Name = context.AgentName,
+            ChatOptions = new ChatOptions { Instructions = "Give a short, factual order status." },
+        });
+}
+
+public sealed class SeamTests
+{
+    [Fact]
+    public async Task Approval_card_names_the_order_and_the_amount()
+    {
+        var presentation = await new RefundApprovalPresenter().PresentAsync(new ToolApprovalContext
+        {
+            TenantId = "contoso",
+            ToolName = "issue_refund",
+            Arguments = new Dictionary<string, object?> { ["orderId"] = "ORD-7", ["amount"] = 40 },
+        });
+
+        Assert.Equal("ORD-7", presentation?.EntityId);
+        Assert.Equal("Refund 40.00 on order ORD-7", presentation?.Message);
+    }
+
+    [Fact]
+    public async Task Factory_agent_answers_through_the_client_it_is_given()
+    {
+        var provider = new FakeModelProvider().RespondsWith("Order ORD-7 has shipped.");
+        var model = new ModelBinding { Provider = provider.Name, Model = "fake-model" };
+
+        var agent = SupportAgentFactory.Build(new AgentFactoryContext
+        {
+            AgentName = "support",
+            Services = new ServiceCollection().BuildServiceProvider(),
+            Model = model,
+            ChatClient = provider.CreateChatClient(model),
+        });
+
+        var response = await agent.RunAsync("Where is ORD-7?");
+
+        Assert.Equal("support", agent.Name);
+        Assert.Equal("Order ORD-7 has shipped.", response.Text);
+        Assert.Single(provider.Requests);
+    }
+}
+```
+
+`provider.CreateChatClient(model)` is the client a test passes as `ChatClient`. It answers from the
+script and records each request, but it carries none of the model rings a run adds (budget,
+fallback, content guards). The presenter test passes plain values in `Arguments`. A run passes
+`JsonElement` values, and `GetString` and `GetNumber` read both. The hosted tool factory test is in
+[Hosted tools](/guides/hosted-tools/#test-an-agent-that-uses-a-hosted-tool).
 
 ## Know what this test does not prove
 
@@ -25105,7 +25258,41 @@ A provider that voices the whole exchange in one request keeps the turn-taking
 natural. `ISpeechDialogueSynthesizer` is that capability: an ordered list of turns,
 each with its own voice, in one request and one audio result. The built-in
 ElevenLabs client implements it; a synthesizer of your own implements it next to
-`ISpeechSynthesizer`.
+`ISpeechSynthesizer`. It checks the request against its limits, calls its service, and
+returns the audio as a `SpeechDialogueAudio`:
+
+```csharp
+public sealed class ContosoDialogueSynthesizer : ISpeechDialogueSynthesizer
+{
+    public string ProviderName => "contoso";
+
+    public SpeechDialogueCapabilities DialogueCapabilities { get; } = new()
+    {
+        MaxVoices = 2,
+        MaxCharactersPerRequest = 1000,
+    };
+
+    public ValueTask<SpeechDialogueAudio> SynthesizeDialogueAsync(
+        SpeechDialogueRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        // Throws a TraconException that names the limit; the service is not called.
+        var characters = DialogueCapabilities.Check(request, ProviderName);
+
+        // Send the turns to your service here and read the audio it answers.
+        var audio = new SpeechAudio
+        {
+            Data = Array.Empty<byte>(),
+            MediaType = "audio/wav",
+            CharactersBilled = characters,
+            CharactersSent = characters,
+            UsageSource = SpeechUsageSource.Estimated,
+        };
+
+        return ValueTask.FromResult(new SpeechDialogueAudio { Audio = audio });
+    }
+}
+```
 
 Code takes the capability from the resolver, by the same name a synthesizer is
 registered under. Nothing registers it in the container: a direct registration would
@@ -27231,6 +27418,14 @@ store rather than by fetching rows into memory, tree totals across parent/child 
 and error-cluster grouping. A method your store has not implemented yet makes the
 inherited test **fail** with whatever exception that method throws — it does not fail
 to compile, so an incomplete store is still a normal, greppable red build.
+
+A store that reads its tenant from `ITenantContext` takes it from the suite: build the store in
+`CreateStoreAsync` over `AmbientTenant`, and the suite switches the tenant on that object between calls.
+A store you set up once per test class, such as one database schema per class, captures one context
+object for all the tests. Keep a `MutableTenantContext` in the class fixture, build the store over it,
+and call `UseAmbientTenant(fixture.Tenant)` first in `CreateStoreAsync`: the suite attaches to that
+object and resets it to its first tenant, so a tenant one test left behind does not reach the next.
+`samples/Tracon.Samples.FileRunStore.Tests` shows both shapes.
 
 Two parts of `IRunStore` have a contract class of their own, derived the same way: `ToolInvocationContract`
 for the tool-call records (it also checks that a measurement's provider and model survive
@@ -30026,100 +30221,9 @@ same run, under the same budget. See
 
 ### Pricing
 
-Pricing has no built-in values. `Currency`, provider/model token prices, and voice
-and image prices all start empty. The supported shape is:
-
-```text
-Tracon:Pricing:Currency
-Tracon:Pricing:{provider}:{model}:Input
-Tracon:Pricing:{provider}:{model}:Output
-Tracon:Pricing:{provider}:{model}:CachedInput
-Tracon:Pricing:{provider}:{model}:CacheWrite
-Tracon:Pricing:{provider}:{model}:CacheWriteLong
-Tracon:Pricing:Voice:{provider}:{model}:PerMillionCharacters
-Tracon:Pricing:Voice:{provider}:{model}:PerMinute
-Tracon:Pricing:Images:{provider}:{model}:PerImage
-Tracon:Pricing:Images:{provider}:{model}:SizeMultipliers:{provider-size}
-Tracon:Pricing:Images:{provider}:{model}:OutputCostPerMillionTokens
-Tracon:Pricing:HostedTools:{provider}:{kind}:PerCall
-```
-
-`HostedTools` prices the calls of a [hosted tool](/guides/hosted-tools/). The `{provider}` is the one that ran
-the call (`openai-responses`, `anthropic`, `google`), and `{kind}` is `WebSearch`, `CodeInterpreter`, or
-`FileSearch`; a name that is none of them stops the host at start. A kind with no price is listed on the
-run and not added to its cost; Tracon never prices it at zero.
-
-A model that no price covers is recorded with empty cost columns and the pricing source `Unknown`.
-Tracon says so at startup for the models a provider's catalog lists. A definition may bind a model the
-catalog does not list, so it also warns once for each such model, the first time a price is looked up
-for it (a run being recorded, a cost budget, a judge call or a recalculation of past runs): the line
-names the model and the provider, and the model's price goes under `Tracon:Pricing`.
-The speech, transcription and image models you configure are never in a catalog, so a second startup
-warning and `pricing.unpricedMediaModels` in `GET /api/diagnostics` name the ones no rate covers; a model
-that only a saved definition names belongs to a tenant and is in neither, only in the once-per-model
-line. See [Observability](/guides/observability/#export-traces-and-metrics) for the rule and the keys to set.
-
-A model's rates are read from the five short keys above, written with any casing. Any other key under
-a model, such as `CacheRead` or `CachedInputCostPerMillionTokens`, is ignored: the host starts and one
-startup warning names the key and the one it most likely meant. A model with neither `Input` nor
-`Output` stops the start.
-
-Values label and calculate reports only. Tracon performs no currency conversion, so
-`Currency` also decides which reported amounts add up: an amount that a workflow function node or a
-tool reported beyond tokens joins the run's non-token total only when it is in this
-currency (an amount that names no currency is in it, and with no `Currency` set only such
-an amount adds); any other is listed and counted as not added. A function node's amounts
-are the amounts the node computed, not a price table Tracon applies.
-
-The shorter configuration keys `Input`, `Output`, `CachedInput`, `CacheWrite` and
-`CacheWriteLong` bind to the code properties `InputCostPerMillionTokens`,
-`OutputCostPerMillionTokens`, `CachedInputCostPerMillionTokens`,
-`CacheWriteCostPerMillionTokens` and `CacheWriteLongCostPerMillionTokens`.
-
-`CachedInput` is the rate for input tokens the provider served from its prompt
-cache. It is optional, and its absence is not a configuration error — unlike
-`Input` and `Output`, where an entry with neither is rejected at startup as a
-likely typo.
-
-`CacheWrite` and `CacheWriteLong` are the rates for input tokens the provider
-*wrote* into its prompt cache, by how long the entry lives: Anthropic bills a
-five-minute entry at 1.25 times the input price and a one-hour entry at 2 times.
-Both are optional and independent, and a negative value stops the host at start.
-Which class a write belongs to is the provider's report; a response with no per-class
-split counts the whole write under `anthropic.promptCaching.ttl` (the short class when it sets none).
-
-Cost is computed by **subtraction**, because a provider counts cached and written
-tokens *inside* the input total rather than beside it:
-
-```text
-full_price_input = InputTokens - CachedInputTokens
-                   - CacheWriteInputTokens - CacheWriteLongInputTokens
-cost             = full_price_input           * Input
-                 + CachedInputTokens          * CachedInput
-                 + CacheWriteInputTokens      * CacheWrite
-                 + CacheWriteLongInputTokens  * CacheWriteLong
-                 + OutputTokens               * Output
-```
-
-:::note
-Leave `CachedInput`, `CacheWrite` or `CacheWriteLong` unset and the tokens of that
-kind are priced at `Input`, exactly as before the rate existed; the two write classes
-are decided one by one. A missing rate never makes a run's `pricingSource`
-`Unknown` — that value means the **model** price is missing, which is a different
-fault. Set a rate to `0` to state that cache reads, or writes, are free.
-:::
-
-Reasoning tokens are recorded (`reasoningTokens`) but priced at the output rate:
-providers do not bill them separately today, and an unmeasured distinction is not
-worth widening the price schema.
-
-An image model uses either `PerImage` or `OutputCostPerMillionTokens`, never both.
-`SizeMultipliers` applies only to a per-image price and uses the exact provider size
-string, for example `1024x1024`. An image response with no matching configured price
-records its real quantity but leaves `cost` as `null`; Tracon does not estimate
-image prices. A flat `PerImage` rate is one price for every quality, so a call that
-asks for another `openai.quality` is recorded at the same cost; price a token-billed
-image model by tokens when you vary the quality per call.
+`Tracon:Pricing` has no built-in values: `Currency`, the token prices of a model and the prices of
+voice, images and hosted tools all start empty. The keys, the cost formula and the same prices filled
+in code are on [Pricing](/reference/pricing/).
 
 ### Images
 
@@ -30860,6 +30964,171 @@ and the packages in the tool's dependency manifest.
 - [Choosing packages](/packages/) — which packages you actually take a version of
 - [Versions and upgrades](/reference/versioning/) — the version line these terms attach to
 - [Write your own store](/guides/write-your-own-store/) — the extension path through `Tracon.Abstractions`
+
+---
+
+# Pricing
+
+Source: https://tracon.dev/reference/pricing/
+
+These are the prices Tracon uses to compute the cost of a run. They are part of the `Tracon` settings
+section; the other sections are on [Configuration](/reference/configuration/).
+
+<p class="reads-this">Read by <code>Tracon.Core</code> at <code>AddTracon()</code>, from the <code>Tracon:Pricing</code> section and from <code>Configure</code>.</p>
+
+Each kind of call reads its price from a section of its own. A call that no price covers is
+recorded and listed, never priced at zero:
+
+```mermaid
+flowchart TD
+    accTitle: Which price a call reads
+    accDescr: A model turn reads the provider and model token prices, a speech call the Voice section, an image call the Images section and a hosted tool call the HostedTools section. A found price adds to the run's cost; a missing one leaves the cost empty or lists the call as not added.
+    CALL["A priced call in a run"] --> TURN["Model turn<br/>Pricing:{provider}:{model}"]
+    CALL --> SPEECH["Speech or transcription<br/>Pricing:Voice:{provider}:{model}"]
+    CALL --> IMAGE["Image generation<br/>Pricing:Images:{provider}:{model}"]
+    CALL --> HOSTED["Hosted tool call<br/>Pricing:HostedTools:{provider}:{kind}"]
+    TURN & SPEECH & IMAGE & HOSTED --> FOUND{"Price set?"}
+    FOUND -->|yes| COST["Added to the run's cost"]
+    FOUND -->|no| UNPRICED["Recorded with no cost,<br/>named in a warning"]
+```
+
+## Keys
+
+Pricing has no built-in values. `Currency`, provider/model token prices, and voice
+and image prices all start empty. The supported shape is:
+
+```text
+Tracon:Pricing:Currency
+Tracon:Pricing:{provider}:{model}:Input
+Tracon:Pricing:{provider}:{model}:Output
+Tracon:Pricing:{provider}:{model}:CachedInput
+Tracon:Pricing:{provider}:{model}:CacheWrite
+Tracon:Pricing:{provider}:{model}:CacheWriteLong
+Tracon:Pricing:Voice:{provider}:{model}:PerMillionCharacters
+Tracon:Pricing:Voice:{provider}:{model}:PerMinute
+Tracon:Pricing:Images:{provider}:{model}:PerImage
+Tracon:Pricing:Images:{provider}:{model}:SizeMultipliers:{provider-size}
+Tracon:Pricing:Images:{provider}:{model}:OutputCostPerMillionTokens
+Tracon:Pricing:HostedTools:{provider}:{kind}:PerCall
+```
+
+`HostedTools` prices the calls of a [hosted tool](/guides/hosted-tools/). The `{provider}` is the one that ran
+the call (`openai-responses`, `anthropic`, `google`), and `{kind}` is `WebSearch`, `CodeInterpreter`, or
+`FileSearch`; a name that is none of them stops the host at start. A kind with no price is listed on the
+run and not added to its cost; Tracon never prices it at zero.
+
+Prices can also be set in code. `Configure` runs after the section is bound, so a value set
+here wins, and the same startup checks apply:
+
+```csharp
+builder.AddTracon().Configure(options =>
+{
+    var pricing = options.Pricing;
+    pricing.Currency = "USD";
+
+    PricesOf(pricing.Providers, "openai")["gpt-5.4-mini"] =
+        new ModelPriceOverride { InputCostPerMillionTokens = 0.25m, OutputCostPerMillionTokens = 2.00m };
+    PricesOf(pricing.Voice, "elevenlabs")["eleven_flash_v2_5"] = new VoicePriceOverride { PerMillionCharacters = 50m };
+    PricesOf(pricing.Images, "openai")["gpt-image-1"] = new ImagePriceOverride { PerImage = 0.04m };
+    PricesOf(pricing.HostedTools, "openai-responses")["WebSearch"] = new HostedToolPriceOverride { PerCall = 0.01m };
+
+    // The provider's prices that configuration already bound, or a new, empty list when it bound none.
+    static IDictionary<string, TPrice> PricesOf<TPrice>(IDictionary<string, IDictionary<string, TPrice>> section, string provider)
+    {
+        if (!section.TryGetValue(provider, out var prices))
+        {
+            prices = new Dictionary<string, TPrice>(StringComparer.OrdinalIgnoreCase);
+            section[provider] = prices;
+        }
+
+        return prices;
+    }
+});
+```
+
+The values are examples. The block adds to the prices configuration bound for a provider and overwrites
+only the models it names. Assigning a new dictionary to `options.Pricing.Providers["openai"]` instead
+replaces the whole list: every other model of that provider loses its price, and its runs record no cost
+and the pricing source `Unknown`. A list the block creates uses a case-insensitive comparer, as the binder
+does, so a model name in another casing still finds its price.
+
+A model that no price covers is recorded with empty cost columns and the pricing source `Unknown`.
+Tracon says so at startup for the models a provider's catalog lists. A definition may bind a model the
+catalog does not list, so it also warns once for each such model, the first time a price is looked up
+for it (a run being recorded, a cost budget, a judge call or a recalculation of past runs): the line
+names the model and the provider, and the model's price goes under `Tracon:Pricing`.
+The speech, transcription and image models you configure are never in a catalog, so a second startup
+warning and `pricing.unpricedMediaModels` in `GET /api/diagnostics` name the ones no rate covers; a model
+that only a saved definition names belongs to a tenant and is in neither, only in the once-per-model
+line. See [Observability](/guides/observability/#export-traces-and-metrics) for the rule and the keys to set.
+
+A model's rates are read from the five short keys above, written with any casing. Any other key under
+a model, such as `CacheRead` or `CachedInputCostPerMillionTokens`, is ignored: the host starts and one
+startup warning names the key and the one it most likely meant. A model with neither `Input` nor
+`Output` stops the start.
+
+Values label and calculate reports only. Tracon performs no currency conversion, so
+`Currency` also decides which reported amounts add up: an amount that a workflow function node or a
+tool reported beyond tokens joins the run's non-token total only when it is in this
+currency (an amount that names no currency is in it, and with no `Currency` set only such
+an amount adds); any other is listed and counted as not added. A function node's amounts
+are the amounts the node computed, not a price table Tracon applies.
+
+The shorter configuration keys `Input`, `Output`, `CachedInput`, `CacheWrite` and
+`CacheWriteLong` bind to the code properties `InputCostPerMillionTokens`,
+`OutputCostPerMillionTokens`, `CachedInputCostPerMillionTokens`,
+`CacheWriteCostPerMillionTokens` and `CacheWriteLongCostPerMillionTokens`.
+
+`CachedInput` is the rate for input tokens the provider served from its prompt
+cache. It is optional, and its absence is not a configuration error — unlike
+`Input` and `Output`, where an entry with neither is rejected at startup as a
+likely typo.
+
+`CacheWrite` and `CacheWriteLong` are the rates for input tokens the provider
+*wrote* into its prompt cache, by how long the entry lives: Anthropic bills a
+five-minute entry at 1.25 times the input price and a one-hour entry at 2 times.
+Both are optional and independent, and a negative value stops the host at start.
+Which class a write belongs to is the provider's report; a response with no per-class
+split counts the whole write under `anthropic.promptCaching.ttl` (the short class when it sets none).
+
+Cost is computed by **subtraction**, because a provider counts cached and written
+tokens *inside* the input total rather than beside it:
+
+```text
+full_price_input = InputTokens - CachedInputTokens
+                   - CacheWriteInputTokens - CacheWriteLongInputTokens
+cost             = full_price_input           * Input
+                 + CachedInputTokens          * CachedInput
+                 + CacheWriteInputTokens      * CacheWrite
+                 + CacheWriteLongInputTokens  * CacheWriteLong
+                 + OutputTokens               * Output
+```
+
+:::note
+Leave `CachedInput`, `CacheWrite` or `CacheWriteLong` unset and the tokens of that
+kind are priced at `Input`, exactly as before the rate existed; the two write classes
+are decided one by one. A missing rate never makes a run's `pricingSource`
+`Unknown` — that value means the **model** price is missing, which is a different
+fault. Set a rate to `0` to state that cache reads, or writes, are free.
+:::
+
+Reasoning tokens are recorded (`reasoningTokens`) but priced at the output rate:
+providers do not bill them separately today, and an unmeasured distinction is not
+worth widening the price schema.
+
+An image model uses either `PerImage` or `OutputCostPerMillionTokens`, never both.
+`SizeMultipliers` applies only to a per-image price and uses the exact provider size
+string, for example `1024x1024`. An image response with no matching configured price
+records its real quantity but leaves `cost` as `null`; Tracon does not estimate
+image prices. A flat `PerImage` rate is one price for every quality, so a call that
+asks for another `openai.quality` is recorded at the same cost; price a token-billed
+image model by tokens when you vary the quality per call.
+
+## Read next
+
+- [Configuration](/reference/configuration/) — the other sections of `Tracon` and their defaults
+- [Hosted tools](/guides/hosted-tools/#cost) — what a hosted call adds to a run's cost
+- [Observability](/guides/observability/#export-traces-and-metrics) — the warnings for a model no price covers
 
 ---
 

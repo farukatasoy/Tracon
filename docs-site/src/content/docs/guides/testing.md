@@ -285,6 +285,86 @@ Only the worker's own stop produces that record: a job handler called directly, 
 `JobContext` a test builds itself, has none of the worker's stop signals. In a host of your own,
 start its hosted services, let the worker lease the job, and call `IHost.StopAsync`.
 
+## Test a seam with the context Tracon passes it
+
+A seam you write is called with a context object: the approval presenter gets a
+`ToolApprovalContext`, a factory agent gets an `AgentFactoryContext`, a hosted tool factory gets a
+`HostedToolContext`. Tracon builds the real one during a run. A unit test builds it with an object
+initializer and calls your code directly, with no host and no store:
+
+```csharp
+using Tracon;
+using Tracon.Testing;
+
+public sealed class RefundApprovalPresenter : IToolApprovalPresenter
+{
+    public ValueTask<ToolApprovalPresentation?> PresentAsync(
+        ToolApprovalContext context, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(context.GetString("orderId") is { } orderId
+            ? new ToolApprovalPresentation
+            {
+                EntityType = "order",
+                EntityId = orderId,
+                Message = $"Refund {context.GetNumber("amount"):0.00} on order {orderId}",
+            }
+            : null);
+}
+
+public static class SupportAgentFactory
+{
+    public static AIAgent Build(AgentFactoryContext context)
+        => context.ChatClient.AsAIAgent(new ChatClientAgentOptions
+        {
+            Name = context.AgentName,
+            ChatOptions = new ChatOptions { Instructions = "Give a short, factual order status." },
+        });
+}
+
+public sealed class SeamTests
+{
+    [Fact]
+    public async Task Approval_card_names_the_order_and_the_amount()
+    {
+        var presentation = await new RefundApprovalPresenter().PresentAsync(new ToolApprovalContext
+        {
+            TenantId = "contoso",
+            ToolName = "issue_refund",
+            Arguments = new Dictionary<string, object?> { ["orderId"] = "ORD-7", ["amount"] = 40 },
+        });
+
+        Assert.Equal("ORD-7", presentation?.EntityId);
+        Assert.Equal("Refund 40.00 on order ORD-7", presentation?.Message);
+    }
+
+    [Fact]
+    public async Task Factory_agent_answers_through_the_client_it_is_given()
+    {
+        var provider = new FakeModelProvider().RespondsWith("Order ORD-7 has shipped.");
+        var model = new ModelBinding { Provider = provider.Name, Model = "fake-model" };
+
+        var agent = SupportAgentFactory.Build(new AgentFactoryContext
+        {
+            AgentName = "support",
+            Services = new ServiceCollection().BuildServiceProvider(),
+            Model = model,
+            ChatClient = provider.CreateChatClient(model),
+        });
+
+        var response = await agent.RunAsync("Where is ORD-7?");
+
+        Assert.Equal("support", agent.Name);
+        Assert.Equal("Order ORD-7 has shipped.", response.Text);
+        Assert.Single(provider.Requests);
+    }
+}
+```
+
+`provider.CreateChatClient(model)` is the client a test passes as `ChatClient`. It answers from the
+script and records each request, but it carries none of the model rings a run adds (budget,
+fallback, content guards). The presenter test passes plain values in `Arguments`. A run passes
+`JsonElement` values, and `GetString` and `GetNumber` read both. The hosted tool factory test is in
+[Hosted tools](/guides/hosted-tools/#test-an-agent-that-uses-a-hosted-tool).
+
 ## Know what this test does not prove
 
 The host proves Tracon integration with your definitions and code tools. It does

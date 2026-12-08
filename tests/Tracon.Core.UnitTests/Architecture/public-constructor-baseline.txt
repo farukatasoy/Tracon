@@ -1,31 +1,40 @@
 # Checked by PublicSurfaceBaselineTests (Public_constructors_of_concrete_classes_match_the_checked_in_baseline).
 # One line per PUBLIC constructor of a concrete class (not abstract, not static, not a record,
 # not a struct; a name ending in Options, Settings or Exception is out of scope):
-#   <package>:<full type name> | <reason that names who builds the type, at least 40 characters>
+#   <package>:<full type name> | <kind>:<target> | <reason that names who builds the type, at least 40 characters>
+# The <kind>:<target> field proves the reason; the target must build the type with 'new <Name>' in code
+# (not in a comment, not in prose, not a target-typed new()):
+#   doc:<page>          a hand-written page relative to docs-site/src/content/docs/; only its C# fences count.
+#                       A generated page (api/, http-api/, the changelog and release pages) is refused.
+#   sample:<file>       a .cs file under samples/, relative to the repository root.
+#   attribute:<file>    an attribute type: '[Name(' in a .cs file under samples/ or in a C# fence of a
+#                       hand-written page (docs-site/src/content/docs/...), with or without the suffix.
+# Checked by Public_constructor_baseline_evidence_is_found_in_the_named_file; a moved page or sample
+# turns it red, because the reason is stale from that moment.
 # A new line is added BY HAND and names the decision that allows it. The refresh
 #   TRACON_PUBLIC_CTOR_REFRESH=1 dotnet test tests/Tracon.Core.UnitTests -c Release
 # only removes stale lines, so this file can only shrink through it.
 # A service type the container or the run pipeline builds takes an internal constructor and a
 # factory registration instead (the container-built types are SingleTenantContext,
 # HttpTenantContext, TimeoutAIFunction, CompiledAgentCache and DefaultRunAttributionContext).
-Tracon.Abstractions:Tracon.AgentRunBudget | A consumer builds the budget itself and passes it to TraconRunOptions.Budget for an in-process run (guides/external-agents.md).
-Tracon.Abstractions:Tracon.AttachmentContent | A consumer's upload code builds the content it hands to the attachment store (samples/Tracon.Api); a class so equality never copies the bytes.
-Tracon.Abstractions:Tracon.HostedToolContext | A consumer unit-tests an AddHostedTool factory with a context built by object initializer (required init properties); Tracon builds the real one.
-Tracon.Abstractions:Tracon.JobContext | A consumer's unit test of an IJobHandler builds the context it passes to ExecuteAsync; the handler needs no store to be tested.
-Tracon.Abstractions:Tracon.SpeechAudio | A consumer's ISpeechProvider implementation builds the audio it returns (samples/Tracon.Api/ToneSpeechSynthesizer.cs).
-Tracon.Abstractions:Tracon.SpeechDialogueAudio | A consumer's ISpeechProvider implementation builds the dialogue audio it returns; a class so equality never walks the audio.
-Tracon.Abstractions:Tracon.ToolApprovalContext | A consumer's approval policy or IToolApprovalPresenter is unit-tested with a context built by object initializer (required init properties).
-Tracon.Abstractions:Tracon.TraconToolAttribute | A consumer writes the attribute on a method; the compiler builds it, so the constructor must be public.
-Tracon.Abstractions:Tracon.TraconToolRegistration | A consumer builds the registration it adds to DI (guides/write-your-own-tool.md, samples/Tracon.Samples.CustomTool).
-Tracon.AGUI:Tracon.AGUIRunError | A consumer's TraconAGUIOptions.ResolveRunError builds the answer it returns with the code and message of a RUN_ERROR.
-Tracon.AGUI:Tracon.AGUIRunErrorContext | A consumer unit-tests its ResolveRunError delegate with a context built by object initializer; Tracon builds it for a real run.
-Tracon.Core:Tracon.AgentFactoryContext | A consumer unit-tests an AddAgent factory with a context built by object initializer (required init properties); Tracon builds the real one.
-Tracon.Core:Tracon.DefaultRunErrorClassifier | guides/write-your-own-error-classifier.md wraps it: a consumer's classifier decorates new DefaultRunErrorClassifier().
-Tracon.Core:Tracon.FixedTenantContext | A consumer that builds a store outside DI passes it as the tenant context (samples/Tracon.Samples.FileRunStore).
-Tracon.Core:Tracon.HostedToolPriceOverride | A consumer fills TraconOptions hosted tool prices in code; the type is the options element, not a service the container builds.
-Tracon.Core:Tracon.ImagePriceOverride | A consumer fills TraconOptions price lists in code; the type is the options element, not a service the container builds.
-Tracon.Core:Tracon.ModelPriceOverride | A consumer fills TraconOptions price lists in code; the type is the options element, not a service the container builds.
-Tracon.Core:Tracon.VoicePriceOverride | A consumer fills TraconOptions price lists in code; the type is the options element, not a service the container builds.
-Tracon.Testing:Tracon.Testing.FakeModelProvider | Consumer test code builds the fake provider directly (guides/testing.md); the optional name keys the model binding.
-Tracon.Testing.Contracts.Xunit:Tracon.Testing.Contracts.Storage.MutableTenantContext | A store contract suite swaps the tenant between calls and builds this context in its own test class.
-Tracon.Workflows:Tracon.WorkflowNodeRetryPolicy | A consumer passes one to AddWorkflowFunction to retry a node (concepts/workflows.md).
+Tracon.Abstractions:Tracon.AgentRunBudget | doc:guides/external-agents.md | A consumer builds the budget itself and passes it to TraconRunOptions.Budget for an in-process run.
+Tracon.Abstractions:Tracon.AttachmentContent | sample:samples/Tracon.Api/DemoCatalogRegistration.Workflows.cs | A consumer's own code (a workflow node that saves synthesized audio) builds the content it hands to IAttachmentStore.SaveAsync; a class so equality never copies the bytes.
+Tracon.Abstractions:Tracon.HostedToolContext | doc:guides/hosted-tools.md | A consumer unit-tests an AddHostedTool factory with a context built by object initializer (required init properties); Tracon builds the real one.
+Tracon.Abstractions:Tracon.JobContext | sample:samples/Tracon.Samples.CustomJobHandler.Tests/NightlyReportJobHandlerUnitTests.cs | A consumer's unit test of an IJobHandler builds the context it passes to ExecuteAsync; the handler needs no store to be tested.
+Tracon.Abstractions:Tracon.SpeechAudio | sample:samples/Tracon.Api/ToneSpeechSynthesizer.cs | A consumer's ISpeechSynthesizer implementation builds the audio it returns.
+Tracon.Abstractions:Tracon.SpeechDialogueAudio | doc:guides/voice.md | A consumer's ISpeechDialogueSynthesizer implementation builds the dialogue audio SynthesizeDialogueAsync returns; a class so equality never walks the audio.
+Tracon.Abstractions:Tracon.ToolApprovalContext | doc:guides/testing.md | A consumer's approval policy or IToolApprovalPresenter is unit-tested with a context built by object initializer (required init properties).
+Tracon.Abstractions:Tracon.TraconToolAttribute | attribute:samples/Tracon.Api/OrderTools.cs | A consumer writes the attribute on a method; the compiler builds it, so the constructor must be public.
+Tracon.Abstractions:Tracon.TraconToolRegistration | doc:guides/write-your-own-tool.md | A consumer builds the registration it adds to DI for a tool it constructs itself.
+Tracon.AGUI:Tracon.AGUIRunError | doc:guides/ag-ui.md | A consumer's TraconAGUIOptions.ResolveRunError builds the answer it returns with the code and message of a RUN_ERROR.
+Tracon.AGUI:Tracon.AGUIRunErrorContext | doc:guides/ag-ui.md | A consumer unit-tests its ResolveRunError delegate with a context built by object initializer; Tracon builds it for a real run.
+Tracon.Core:Tracon.AgentFactoryContext | doc:guides/testing.md | A consumer unit-tests an AddAgent factory with a context built by object initializer (required init properties); Tracon builds the real one.
+Tracon.Core:Tracon.DefaultRunErrorClassifier | doc:guides/write-your-own-error-classifier.md | A consumer's classifier decorates new DefaultRunErrorClassifier() to keep the built-in answer for the errors it does not handle.
+Tracon.Core:Tracon.FixedTenantContext | sample:samples/Tracon.Samples.FileRunStore/FileRunStore.cs | A consumer that builds a store outside DI passes it as the tenant context.
+Tracon.Core:Tracon.HostedToolPriceOverride | doc:reference/pricing.md | A consumer fills TraconOptions hosted tool prices in code; the type is the options element, not a service the container builds.
+Tracon.Core:Tracon.ImagePriceOverride | doc:reference/pricing.md | A consumer fills TraconOptions price lists in code; the type is the options element, not a service the container builds.
+Tracon.Core:Tracon.ModelPriceOverride | doc:reference/pricing.md | A consumer fills TraconOptions price lists in code; the type is the options element, not a service the container builds.
+Tracon.Core:Tracon.VoicePriceOverride | doc:reference/pricing.md | A consumer fills TraconOptions price lists in code; the type is the options element, not a service the container builds.
+Tracon.Testing:Tracon.Testing.FakeModelProvider | doc:guides/testing.md | Consumer test code builds the fake provider directly; the optional name keys the model binding.
+Tracon.Testing.Contracts.Xunit:Tracon.Testing.Contracts.Storage.MutableTenantContext | sample:samples/Tracon.Samples.FileRunStore.Tests/JsonFileSharedTenantContractTests.cs | A store contract test class that sets its store up once per class keeps this context in its fixture and hands it to UseAmbientTenant.
+Tracon.Workflows:Tracon.WorkflowNodeRetryPolicy | doc:concepts/workflow-function-nodes.md | A consumer passes one to AddWorkflowFunction to retry a node.

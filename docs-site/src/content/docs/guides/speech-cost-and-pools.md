@@ -230,4 +230,4 @@ idempotency key and do not make a repeat free. That is why the setting is off by
 
 - [Voice and live conversation](/guides/voice/) — enable the layer, add the speech tools and open a conversation.
 - [Gemini speech and dialogue](/guides/gemini-speech/) — the Gemini synthesizer and a dialogue with several speakers.
-- [Configuration reference](/reference/configuration/#pricing) — the `Tracon:Pricing` keys and `Tracon:Voice` options.
+- [Pricing](/reference/pricing/) — the `Tracon:Pricing` keys; [Configuration](/reference/configuration/) — the `Tracon:Voice` options.

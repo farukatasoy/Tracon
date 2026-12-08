@@ -152,6 +152,7 @@ export const sidebar = [
       { label: 'Configuration', slug: 'reference/configuration' },
       { label: 'Package configuration', slug: 'reference/configuration-packages' },
       { label: 'Endpoint options', slug: 'reference/endpoint-options' },
+      { label: 'Pricing', slug: 'reference/pricing' },
       { label: 'Compatibility matrices', slug: 'reference/compatibility' },
       { label: 'Read contract views', slug: 'reference/read-views' },
       { label: 'Voice conversation protocol', slug: 'reference/voice-conversation-protocol' },

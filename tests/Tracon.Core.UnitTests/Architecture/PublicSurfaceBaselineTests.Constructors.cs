@@ -30,7 +30,9 @@ namespace Tracon.Core.UnitTests.Architecture;
 /// </para>
 /// <para>
 /// The key is <c>&lt;package&gt;:&lt;full type name&gt;</c>. A new entry is added BY
-/// HAND with a reason that names who builds the type; the refresh
+/// HAND with a proof field (a page or sample that builds the type, checked by
+/// <see cref="Public_constructor_baseline_evidence_is_found_in_the_named_file"/>) and a reason
+/// that names who builds the type; the refresh
 /// (<c>TRACON_PUBLIC_CTOR_REFRESH=1 dotnet test tests/Tracon.Core.UnitTests -c Release</c>)
 /// only removes stale entries, so the baseline can only shrink through it. A type
 /// the container or the run pipeline builds takes an <c>internal</c> constructor
@@ -78,15 +80,15 @@ public sealed partial class PublicSurfaceBaselineTests
             actual,
             baselineLines,
             ConstructorBaselinePath,
-            "<package>:<type> | <reason>",
+            EvidenceLineShape,
             "new public constructor on a concrete class");
 
         failures.ShouldBeEmpty(
             customMessage: $"The public constructor baseline does not match the public API.{Environment.NewLine}" +
                            $"{string.Join(Environment.NewLine, failures)}{Environment.NewLine}" +
                            "A new entry needs a public API decision: make the constructor internal and register the " +
-                           "type with a factory, or add the line BY HAND with a reason of at least " +
-                           $"{MinimumReasonLength} characters that names who builds the type. A stale entry is removed with " +
+                           "type with a factory, or add the line BY HAND with a proof field and a reason of at least " +
+                           $"{MinimumReasonLength} characters that names who builds the type ('{EvidenceLineShape}'). A stale entry is removed with " +
                            $"{ConstructorRefreshEnvVar}=1 dotnet test tests/Tracon.Core.UnitTests -c Release");
     }
 

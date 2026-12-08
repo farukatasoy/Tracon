@@ -314,7 +314,41 @@ A provider that voices the whole exchange in one request keeps the turn-taking
 natural. `ISpeechDialogueSynthesizer` is that capability: an ordered list of turns,
 each with its own voice, in one request and one audio result. The built-in
 ElevenLabs client implements it; a synthesizer of your own implements it next to
-`ISpeechSynthesizer`.
+`ISpeechSynthesizer`. It checks the request against its limits, calls its service, and
+returns the audio as a `SpeechDialogueAudio`:
+
+```csharp
+public sealed class ContosoDialogueSynthesizer : ISpeechDialogueSynthesizer
+{
+    public string ProviderName => "contoso";
+
+    public SpeechDialogueCapabilities DialogueCapabilities { get; } = new()
+    {
+        MaxVoices = 2,
+        MaxCharactersPerRequest = 1000,
+    };
+
+    public ValueTask<SpeechDialogueAudio> SynthesizeDialogueAsync(
+        SpeechDialogueRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        // Throws a TraconException that names the limit; the service is not called.
+        var characters = DialogueCapabilities.Check(request, ProviderName);
+
+        // Send the turns to your service here and read the audio it answers.
+        var audio = new SpeechAudio
+        {
+            Data = Array.Empty<byte>(),
+            MediaType = "audio/wav",
+            CharactersBilled = characters,
+            CharactersSent = characters,
+            UsageSource = SpeechUsageSource.Estimated,
+        };
+
+        return ValueTask.FromResult(new SpeechDialogueAudio { Audio = audio });
+    }
+}
+```
 
 Code takes the capability from the resolver, by the same name a synthesizer is
 registered under. Nothing registers it in the container: a direct registration would

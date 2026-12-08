@@ -460,6 +460,47 @@ app.MapTraconAGUI("/tracon/agui", options =>
 - **Only `RUN_ERROR`.** A refusal with a status code before the stream begins (`400`, `403`, `429`) does not
   reach it.
 
+The resolver is a plain function, so a unit test builds the `AGUIRunErrorContext` that Tracon passes it and
+reads the answer:
+
+```csharp
+using System.Security.Claims;
+
+public static class FrontEndErrors
+{
+    public static ValueTask<AGUIRunError?> ResolveAsync(AGUIRunErrorContext error, CancellationToken cancellationToken)
+        => ValueTask.FromResult(error.ErrorType == TraconErrorTypes.UpstreamError
+            ? new AGUIRunError { Code = "model_unavailable", Message = "The assistant cannot answer right now." }
+            : null);
+}
+
+public sealed class FrontEndErrorTests
+{
+    [Fact]
+    public async Task A_provider_failure_reads_as_unavailable()
+    {
+        var answer = await FrontEndErrors.ResolveAsync(
+            new AGUIRunErrorContext
+            {
+                AgentName = "support",
+                ThreadId = "thread-1",
+                RunId = Guid.NewGuid(),
+                User = new ClaimsPrincipal(),
+                Exception = new TimeoutException("The provider did not answer."),
+                ErrorType = TraconErrorTypes.UpstreamError,
+                CorrelationId = "0HN7",
+                Code = TraconErrorTypes.UpstreamError,
+                Message = "The model provider request failed.",
+            },
+            CancellationToken.None);
+
+        Assert.Equal("model_unavailable", answer?.Code);
+    }
+}
+```
+
+Register it with `options.ResolveRunError = FrontEndErrors.ResolveAsync`.
+
 No frame carries `rawEvent`. The protocol lets an event hold the provider's own update, and the converter
 fills it with the model id, the response id, the author name, the additional properties and the whole
 contents of the update. A browser has no use for that and should not see it, so Tracon removes it from every

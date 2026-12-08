@@ -365,6 +365,7 @@ columns. Every generated reference page under /api/ and /http-api/ has one too.
 - [Endpoint options](https://tracon.dev/reference/endpoint-options/) — The options of the MapTracon call, which no settings section binds, with the default of each and what the switches that start on remove.
 - [Glossary](https://tracon.dev/reference/glossary/) — Precise definitions for the Tracon terms used across agent design, execution, storage, security, evaluation, and operations.
 - [Licensing](https://tracon.dev/reference/licensing/) — Every Tracon package is MIT. What the package declares, what it carries, and which terms earlier previews shipped with.
+- [Pricing](https://tracon.dev/reference/pricing/) — The price keys under Tracon:Pricing for models, voice, images and hosted tools, how a run's cost is computed from them, and the same prices filled in code.
 - [Read contract views](https://tracon.dev/reference/read-views/) — Query Tracon's run data directly with your own SQL or an EF Core keyless entity, through a versioned, read-only view instead of the internal tables.
 - [Security policy](https://tracon.dev/reference/security-policy/) — How to report a vulnerability in Tracon privately, what is in scope, which versions get security fixes, and what response to expect.
 - [Threat model](https://tracon.dev/reference/threat-model/) — Who attacks a Tracon deployment, from where, and which boundary stops them — with the gaps named instead of hidden.

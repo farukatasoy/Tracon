@@ -125,6 +125,14 @@ and error-cluster grouping. A method your store has not implemented yet makes th
 inherited test **fail** with whatever exception that method throws — it does not fail
 to compile, so an incomplete store is still a normal, greppable red build.
 
+A store that reads its tenant from `ITenantContext` takes it from the suite: build the store in
+`CreateStoreAsync` over `AmbientTenant`, and the suite switches the tenant on that object between calls.
+A store you set up once per test class, such as one database schema per class, captures one context
+object for all the tests. Keep a `MutableTenantContext` in the class fixture, build the store over it,
+and call `UseAmbientTenant(fixture.Tenant)` first in `CreateStoreAsync`: the suite attaches to that
+object and resets it to its first tenant, so a tenant one test left behind does not reach the next.
+`samples/Tracon.Samples.FileRunStore.Tests` shows both shapes.
+
 Two parts of `IRunStore` have a contract class of their own, derived the same way: `ToolInvocationContract`
 for the tool-call records (it also checks that a measurement's provider and model survive
 the round trip) and `NonTokenUsageContract` for `RecordNonTokenUsageAsync` and

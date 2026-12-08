@@ -197,6 +197,38 @@ call used up stops the next model turn.
 `FakeModelProvider` from `Tracon.Testing` runs every kind. Its `Requests` list shows the tool objects that reached
 the model, so a test can check the selection without a network call.
 
+The factory itself is a plain function. A unit test builds the `HostedToolContext` that Tracon passes on a run
+and checks what the factory returns for a tenant:
+
+```csharp
+public static class DocsSearch
+{
+    public static AITool Build(HostedToolContext context) => new HostedFileSearchTool
+    {
+        Inputs = [new HostedVectorStoreContent($"vs-docs-{context.TenantId}")],
+    };
+}
+
+public sealed class DocsSearchTests
+{
+    [Fact]
+    public void Each_tenant_searches_its_own_vector_store()
+    {
+        var tool = Assert.IsType<HostedFileSearchTool>(DocsSearch.Build(new HostedToolContext
+        {
+            TenantId = "contoso",
+            Provider = "openai-responses",
+            Services = new ServiceCollection().BuildServiceProvider(),
+        }));
+
+        var store = Assert.IsType<HostedVectorStoreContent>(Assert.Single(tool.Inputs!));
+        Assert.Equal("vs-docs-contoso", store.VectorStoreId);
+    }
+}
+```
+
+Register the same function: `.AddHostedTool("docs_search", HostedToolKind.FileSearch, DocsSearch.Build)`.
+
 ## Read next
 
 - [Tools, skills, and MCP](/concepts/tools/) - where each kind of tool runs

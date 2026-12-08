@@ -388,7 +388,7 @@ agent sends the same request as before:
   entry's time to live. Give the catalog entry `CacheWriteCostPerMillionTokens` for
   five-minute entries and `CacheWriteLongCostPerMillionTokens` for one-hour entries
   (or `CacheWrite` and `CacheWriteLong` under
-  [`Tracon:Pricing`](/reference/configuration/#pricing)). A run then records
+  [`Tracon:Pricing`](/reference/pricing/)). A run then records
   `cacheWriteInputTokens`, `cacheWriteLongInputTokens` and `cacheWriteCost`, and its
   total cost adds the write. With no write rate the written tokens stay in the input
   charge, as before, and Tracon logs one warning for each model and class that names the
