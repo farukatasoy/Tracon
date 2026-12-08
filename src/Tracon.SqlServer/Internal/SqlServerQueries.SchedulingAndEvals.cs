@@ -55,7 +55,7 @@ internal sealed partial class SqlServerQueries
                    lane        = @lane,
                    user_id     = @user_id
              OUTPUT {QualifiedColumns(ScheduleColumns, "inserted")}
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.job_schedules ({ScheduleColumns})
@@ -84,7 +84,7 @@ internal sealed partial class SqlServerQueries
                    enabled                              = @enabled,
                    updated_at                           = @updated_at
              OUTPUT {QualifiedColumns(InboundTriggerColumns, "inserted")}
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.inbound_triggers ({InboundTriggerColumns})
@@ -190,7 +190,7 @@ internal sealed partial class SqlServerQueries
         SelectJobs = $"""
             SELECT {JobColumns}
             FROM {Schema}.jobs
-            WHERE (@tenant_id   IS NULL OR tenant_id   = @tenant_id)
+            WHERE (@tenant_id   IS NULL OR {TenantPredicate("tenant_id")})
               AND (@handler_key IS NULL OR handler_key = @handler_key)
               AND (@lane        IS NULL OR lane         = @lane)
               AND (@status      IS NULL OR status      = @status)
@@ -233,7 +233,7 @@ internal sealed partial class SqlServerQueries
                    updated_at  = @now
              OUTPUT inserted.id, inserted.tenant_id, inserted.name, inserted.description,
                     inserted.agent_name, inserted.checks, inserted.created_at, inserted.updated_at
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.eval_suites ({SuiteColumns})
@@ -272,7 +272,7 @@ internal sealed partial class SqlServerQueries
         SelectEvalRuns = $"""
             SELECT {EvalRunColumns}
             FROM {Schema}.eval_runs
-            WHERE (@tenant_id IS NULL OR tenant_id = @tenant_id)
+            WHERE (@tenant_id IS NULL OR {TenantPredicate("tenant_id")})
               AND (@suite_id  IS NULL OR suite_id  = @suite_id)
               {TakeGuard}
             ORDER BY started_at DESC, id DESC
@@ -295,7 +295,7 @@ internal sealed partial class SqlServerQueries
                    enabled    = @enabled,
                    updated_at = @updated_at
              OUTPUT {quotaOutput}
-             WHERE tenant_id = @tenant_id
+             WHERE {TenantPredicate("tenant_id")}
                AND EXISTS (SELECT agent_name INTERSECT SELECT @agent_name)
                AND period = @period;
 
@@ -309,7 +309,7 @@ internal sealed partial class SqlServerQueries
         SelectQuotas = $"""
             SELECT {QuotaColumns}
             FROM {Schema}.quotas
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY ISNULL(agent_name, N''), period;
             """;
 
@@ -321,7 +321,7 @@ internal sealed partial class SqlServerQueries
                    tokens     = tokens + @tokens,
                    cost       = cost   + @cost,
                    updated_at = @updated_at
-             WHERE tenant_id = @tenant_id AND agent_name = @agent_name
+             WHERE {TenantPredicate("tenant_id")} AND agent_name = @agent_name
                AND period = @period AND period_start = @period_start;
 
             IF @@ROWCOUNT = 0
@@ -338,7 +338,7 @@ internal sealed partial class SqlServerQueries
         TryClaimQuotaThresholdNotification = $"""
             UPDATE {Schema}.quota_usage WITH (UPDLOCK, SERIALIZABLE)
                SET notified_thresholds = COALESCE(notified_thresholds, ',') + @key + ','
-             WHERE tenant_id = @tenant_id AND agent_name = @agent_name
+             WHERE {TenantPredicate("tenant_id")} AND agent_name = @agent_name
                AND period = @period AND period_start = @period_start
                AND (notified_thresholds IS NULL OR notified_thresholds NOT LIKE '%,' + @key + ',%');
             """;
@@ -363,7 +363,7 @@ internal sealed partial class SqlServerQueries
                    updated_at                = @updated_at,
                    header_configuration_keys = @header_configuration_keys
              OUTPUT {webhookSubscriptionOutput}
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.webhook_subscriptions ({WebhookSubscriptionColumns})
@@ -381,7 +381,7 @@ internal sealed partial class SqlServerQueries
         SelectWebhookSubscriptionsForEvent = $"""
             SELECT {WebhookSubscriptionColumns}
             FROM {Schema}.webhook_subscriptions
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND enabled = 1
               AND EXISTS (SELECT 1 FROM OPENJSON(events) WHERE value = @event_type COLLATE Latin1_General_BIN2)
             ORDER BY name;
@@ -415,7 +415,7 @@ internal sealed partial class SqlServerQueries
         SelectWebhookDeliveries = $"""
             SELECT {WebhookDeliveryColumns}
             FROM {Schema}.webhook_deliveries
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND (@subscription_id IS NULL OR subscription_id = @subscription_id)
               AND (@status          IS NULL OR status          = @status)
               {TakeGuard}

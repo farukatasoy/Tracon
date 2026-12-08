@@ -86,6 +86,33 @@ public sealed class MigrationStartupWarningTests(SqliteFixture fixture)
         provider.GetRequiredService<SchemaReadyGate>().IsReady.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task A_tenant_id_outside_the_alphabet_stops_the_host_and_the_gate_stays_closed()
+    {
+        // The one exception to "the host starts either way": a database the tenant guard refuses. The check is the same one the
+        // runner makes before it applies a migration, and it runs before the gate opens, so no background service queries the
+        // rows it refused.
+        var prefix = SqliteTestContext.NewTablePrefix();
+        var connectionString = fixture.ConnectionStringFor(prefix);
+
+        await using var context = SqliteTestContext.Create(fixture, prefix);
+        await context.Migrations.ApplyAsync(TestContext.Current.CancellationToken);
+        await context.ExecuteAsync($"""
+            INSERT INTO {prefix}tenant_egress_policies (tenant_id, allowed_providers, updated_at)
+            VALUES ('ａcme', '["openai"]', '2026-12-08T00:00:00.0000000+00:00');
+            """);
+
+        using var logs = new ListLoggerProvider();
+
+        await using var provider = Build(connectionString, prefix, logs);
+
+        var failure = await Should.ThrowAsync<TraconException>(async () => await StartMigrationServiceAsync(provider));
+
+        failure.Message.ShouldContain($"{prefix}tenant_egress_policies");
+        failure.Message.ShouldContain("canonical");
+        provider.GetRequiredService<SchemaReadyGate>().IsReady.ShouldBeFalse();
+    }
+
     private static ServiceProvider Build(string connectionString, string tablePrefix, ListLoggerProvider logs)
     {
         var services = new ServiceCollection();

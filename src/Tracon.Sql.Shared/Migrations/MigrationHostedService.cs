@@ -13,9 +13,11 @@ namespace Tracon;
 /// If <c>AutoApplyMigrations</c> is off, no migration is applied. In that case
 /// making sure the schema is ready is the consumer's responsibility: a
 /// deployment step runs <c>tracon migrate</c> or calls
-/// <see cref="IMigrationApplier.ApplyAsync"/>. Start reads the migration ledger,
-/// writes nothing, and logs a warning when migrations are pending or the database
-/// cannot be reached; the host starts either way.
+/// <see cref="IMigrationApplier.ApplyAsync"/>. Start reads the migration ledger
+/// and runs the tenant identifier guard (<see cref="TenantIdCaseGuard"/>), writes
+/// nothing, and logs a warning when migrations are pending or the database cannot
+/// be reached in time. The host starts in those cases; it does not start when the
+/// guard refuses the database, which is the refusal a migration would have met.
 /// </para>
 /// <para>
 /// <strong>A failure does not start the application.</strong> A Tracon
@@ -34,7 +36,7 @@ internal sealed class MigrationHostedService : IHostedService
     /// <summary>How many pending migration names the warning lists.</summary>
     private const int FirstPendingShown = 3;
 
-    /// <summary>How long start waits for the ledger of a host that applies no migration itself.</summary>
+    /// <summary>How long start waits for the ledger and the tenant guard of a host that applies no migration itself.</summary>
     private static readonly TimeSpan VerificationTimeout = TimeSpan.FromSeconds(10);
 
     private readonly MigrationRunner _runner;
@@ -43,6 +45,7 @@ internal sealed class MigrationHostedService : IHostedService
     private readonly IEnumerable<SqlPersistenceRegistrationMarker> _registrations;
     private readonly SchemaReadyGate _schemaReadyGate;
     private readonly ILogger<MigrationHostedService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>Creates a new startup service.</summary>
     /// <param name="runner">The migration runner.</param>
@@ -51,6 +54,10 @@ internal sealed class MigrationHostedService : IHostedService
     /// <param name="registrations">The registered persistence providers.</param>
     /// <param name="schemaReadyGate">The gate that holds back background services that touch SQL.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="timeProvider">
+    /// The clock that bounds the verification of a host that applies no migration itself; <see cref="TimeProvider.System"/>
+    /// when not given.
+    /// </param>
     /// <exception cref="ArgumentNullException">A dependency is <see langword="null"/>.</exception>
     public MigrationHostedService(
         MigrationRunner runner,
@@ -58,7 +65,8 @@ internal sealed class MigrationHostedService : IHostedService
         IOptions<TraconOptions> traconOptions,
         IEnumerable<SqlPersistenceRegistrationMarker> registrations,
         SchemaReadyGate schemaReadyGate,
-        ILogger<MigrationHostedService> logger)
+        ILogger<MigrationHostedService> logger,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentNullException.ThrowIfNull(storeContext);
@@ -73,6 +81,7 @@ internal sealed class MigrationHostedService : IHostedService
         _registrations = registrations;
         _schemaReadyGate = schemaReadyGate;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <inheritdoc />
@@ -110,12 +119,15 @@ internal sealed class MigrationHostedService : IHostedService
 
         if (!_storeContext.AutoApplyMigrations)
         {
-            // The gate OPENS first: the schema is the consumer's responsibility, and
-            // there is no benefit in holding background services waiting forever. The
-            // check below reads the ledger and writes nothing, so it can run beside them.
-            _schemaReadyGate.MarkReady();
+            // 🚨 The gate opens AFTER the check, not before it. The check includes the tenant
+            // guard, and a database the guard refuses must not be queried by a background
+            // service in the time between the gate opening and the host failing. The check is
+            // bounded (VerificationTimeout), so a slow database holds the services back for that
+            // long at most; when it cannot finish, it is a warning and the gate opens. A refusal
+            // throws past MarkReady: the gate stays closed and the host does not start.
+            await VerifySchemaAsync(cancellationToken).ConfigureAwait(false);
 
-            await ReportSchemaStateAsync(cancellationToken).ConfigureAwait(false);
+            _schemaReadyGate.MarkReady();
 
             return;
         }
@@ -134,10 +146,13 @@ internal sealed class MigrationHostedService : IHostedService
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>
-    /// Tells the operator whether the schema a host that applies nothing itself is about to run on is current.
+    /// Tells the operator whether the schema a host that applies nothing itself is about to run on is current, and refuses
+    /// a database that holds a tenant identifier outside the tenant alphabet.
     /// </summary>
     /// <param name="cancellationToken">The host's start-up token.</param>
     /// <returns>A task that completes when the state has been logged.</returns>
+    /// <exception cref="TraconException">The tenant guard refused the database.</exception>
+    /// <exception cref="OperationCanceledException">The host stopped while the check ran.</exception>
     /// <remarks>
     /// <para>
     /// Without this the host starts without a word and the first run fails on a missing table, behind a run-recording
@@ -145,14 +160,18 @@ internal sealed class MigrationHostedService : IHostedService
     /// stays at information.
     /// </para>
     /// <para>
-    /// Nothing here stops the host. A deployment that applies the schema in its own step must not be held back by a
-    /// database that is slow to answer, so the read is bounded and a failure of it is a warning too.
+    /// The guard refusal is the one result that stops the host: it is the refusal <see cref="MigrationRunner.ApplyAsync"/>
+    /// would have met, and a deployment that applies the schema in its own step must not start where an automatic one could
+    /// not. Nothing else here stops the host. A deployment that applies the schema in its own step must not be held back by a
+    /// database that is slow to answer, so the ledger read and the guard share one bound, and a failure of either is a
+    /// warning too.
     /// </para>
     /// </remarks>
-    private async ValueTask ReportSchemaStateAsync(CancellationToken cancellationToken)
+    private async ValueTask VerifySchemaAsync(CancellationToken cancellationToken)
     {
-        using var verification = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        verification.CancelAfter(VerificationTimeout);
+        // The bound runs on the host's clock, so a test moves it instead of waiting for it.
+        using var deadline = new CancellationTokenSource(VerificationTimeout, _timeProvider);
+        using var verification = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
 
         SqlPersistenceDiagnosticsSnapshot snapshot;
 
@@ -165,8 +184,8 @@ internal sealed class MigrationHostedService : IHostedService
             _logger.LogWarning(
                 exception,
                 "Tracon migrations are not applied automatically (AutoApplyMigrations is off) and the schema could not " +
-                "be verified within {Seconds} seconds; the host starts anyway. Keeping the schema current is the " +
-                "caller's responsibility.",
+                "be verified within {Seconds} seconds, nor the tenant identifiers in it; the host starts anyway. Keeping " +
+                "the schema current is the caller's responsibility.",
                 VerificationTimeout.TotalSeconds);
 
             return;
@@ -179,6 +198,11 @@ internal sealed class MigrationHostedService : IHostedService
                 "not be reached, so the schema was not verified. Run `tracon migrate` or " +
                 "IMigrationApplier.ApplyAsync before this instance takes traffic.");
 
+            return;
+        }
+
+        if (!await TryVerifyTenantIdsAsync(verification.Token, cancellationToken).ConfigureAwait(false))
+        {
             return;
         }
 
@@ -197,6 +221,50 @@ internal sealed class MigrationHostedService : IHostedService
         _logger.LogInformation(
             "Tracon migrations are not applied automatically (AutoApplyMigrations is off). " +
             "Keeping the schema current is the caller's responsibility.");
+    }
+
+    /// <summary>Runs the tenant guard within the bound of the verification.</summary>
+    /// <param name="verificationToken">The token of the bounded verification.</param>
+    /// <param name="cancellationToken">The host's start-up token.</param>
+    /// <returns>
+    /// <see langword="true"/> when the guard passed; <see langword="false"/> when it could not run or finish, which has been
+    /// logged.
+    /// </returns>
+    /// <exception cref="TraconException">The guard refused the database, or the database failed it with a lasting error.</exception>
+    /// <exception cref="OperationCanceledException">The host stopped while the guard ran.</exception>
+    /// <remarks>
+    /// The runner decides what "could not run" is (no connection, a transient conflict that outlasted its retries); this
+    /// adds only the bound running out. A refusal is never downgraded, even when it arrives after the bound ran out.
+    /// </remarks>
+    private async ValueTask<bool> TryVerifyTenantIdsAsync(CancellationToken verificationToken, CancellationToken cancellationToken)
+    {
+        bool verified;
+
+        try
+        {
+            verified = await _runner.TryVerifyTenantIdsAsync(verificationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                exception,
+                "Tracon migrations are not applied automatically (AutoApplyMigrations is off) and the tenant identifiers " +
+                "of the database could not be checked within {Seconds} seconds, so they were not verified; the host " +
+                "starts anyway. `tracon migrate` makes the same check under the command timeout instead and refuses such a database.",
+                VerificationTimeout.TotalSeconds);
+
+            return false;
+        }
+
+        if (!verified)
+        {
+            _logger.LogWarning(
+                "Tracon migrations are not applied automatically (AutoApplyMigrations is off) and the tenant identifiers " +
+                "of the database could not be checked (no connection, or a conflict that outlasted its retries), so they " +
+                "were not verified; the host starts anyway. `tracon migrate` makes the same check and refuses such a database.");
+        }
+
+        return verified;
     }
 
     /// <summary>

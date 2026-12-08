@@ -40,7 +40,7 @@ internal sealed partial class SqlServerQueries
                    enabled      = @enabled,
                    updated_at   = @updated_at
              OUTPUT {retentionPolicyOutput}
-             WHERE tenant_id = @tenant_id
+             WHERE {TenantPredicate("tenant_id")}
                AND target    = @target;
 
             IF @@ROWCOUNT = 0
@@ -54,7 +54,7 @@ internal sealed partial class SqlServerQueries
         SelectRetentionRuns = $"""
             SELECT {RetentionRunColumns}
             FROM {Schema}.retention_runs
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND (@target IS NULL OR target = @target)
               {TakeGuard}
             ORDER BY started_at DESC, id DESC
@@ -92,7 +92,7 @@ internal sealed partial class SqlServerQueries
         SelectVoiceSessions = $"""
             SELECT {voiceSessionColumns}
             FROM {Schema}.voice_sessions
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND (@agent_name IS NULL OR agent_name = @agent_name)
               AND (@session_id IS NULL OR session_id = @session_id)
               {TakeGuard}
@@ -137,7 +137,7 @@ internal sealed partial class SqlServerQueries
                    created_at        = @created_at,
                    evaluator_version = @evaluator_version
              OUTPUT {runScoreOutput}
-             WHERE tenant_id = @tenant_id
+             WHERE {TenantPredicate("tenant_id")}
                AND run_id = @run_id
                AND message_key = ISNULL(@message_id, N'')
                AND author = @author
@@ -171,7 +171,7 @@ internal sealed partial class SqlServerQueries
         // plain column comparison; the other four have no such join and reach
         // the agent name through a subquery instead.
         var scoreAgentFilterViaSubquery = $"""
-              AND (@agent_name IS NULL OR run_id IN (SELECT id FROM {Schema}.runs WHERE tenant_id = @tenant_id AND agent_name = @agent_name))
+              AND (@agent_name IS NULL OR run_id IN (SELECT id FROM {Schema}.runs WHERE {TenantPredicate("tenant_id")} AND agent_name = @agent_name))
             """;
 
         SelectRunScoreSummary = $"""
@@ -184,7 +184,7 @@ internal sealed partial class SqlServerQueries
                    MIN(value),
                    MAX(value)
             FROM {Schema}.run_scores
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             {ScoreFilter(string.Empty)}
             {scoreAgentFilterViaSubquery}
             GROUP BY name, kind
@@ -197,7 +197,7 @@ internal sealed partial class SqlServerQueries
                    text_value,
                    CAST(COUNT(*) AS bigint)
             FROM {Schema}.run_scores
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND kind = @kind_categorical
               AND text_value IS NOT NULL
             {ScoreFilter(string.Empty)}
@@ -216,7 +216,7 @@ internal sealed partial class SqlServerQueries
                    MIN(value),
                    MAX(value)
             FROM {Schema}.run_scores
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND author IS NOT NULL AND author <> N''
             {ScoreFilter(string.Empty)}
             {scoreAgentFilterViaSubquery}
@@ -233,7 +233,7 @@ internal sealed partial class SqlServerQueries
                    MIN(value),
                    MAX(value)
             FROM {Schema}.run_scores
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             {ScoreFilter(string.Empty)}
             {scoreAgentFilterViaSubquery}
             GROUP BY source, kind
@@ -251,7 +251,7 @@ internal sealed partial class SqlServerQueries
                    MAX(s.value)
             FROM {Schema}.run_scores AS s
             JOIN {Schema}.runs AS r ON r.tenant_id = s.tenant_id AND r.id = s.run_id
-            WHERE s.tenant_id = @tenant_id
+            WHERE {TenantPredicate("s.tenant_id")}
             {ScoreFilter("s.")}
               AND (@agent_name IS NULL OR r.agent_name = @agent_name)
             GROUP BY r.agent_name, s.kind
@@ -290,7 +290,7 @@ internal sealed partial class SqlServerQueries
                    MIN(value),
                    MAX(value)
             FROM {Schema}.run_scores
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             {ScoreFilter(string.Empty)}
             {scoreAgentFilterViaSubquery}
             GROUP BY {BucketExpr(string.Empty)}, name, kind
@@ -365,25 +365,25 @@ internal sealed partial class SqlServerQueries
         SelectIdempotencyKey = $"""
             SELECT state, fingerprint, status_code, content_type, body, run_id, headers, created_at
               FROM {Schema}.idempotency_keys
-             WHERE tenant_id = @tenant_id AND [key] = @key;
+             WHERE {TenantPredicate("tenant_id")} AND [key] = @key;
             """;
 
         CompleteIdempotencyKey = $"""
             UPDATE {Schema}.idempotency_keys
                SET state = 2, status_code = @status_code, content_type = @content_type,
                    body = @body, run_id = @run_id, headers = @headers, completed_at = @completed_at
-             WHERE tenant_id = @tenant_id AND [key] = @key AND (@reserved_at IS NULL OR (state = 0 AND created_at = @reserved_at));
+             WHERE {TenantPredicate("tenant_id")} AND [key] = @key AND (@reserved_at IS NULL OR (state = 0 AND created_at = @reserved_at));
             """;
 
         DeleteIdempotencyKey = $"""
             DELETE FROM {Schema}.idempotency_keys
-             WHERE tenant_id = @tenant_id AND [key] = @key AND (@reserved_at IS NULL OR (state = 0 AND created_at = @reserved_at));
+             WHERE {TenantPredicate("tenant_id")} AND [key] = @key AND (@reserved_at IS NULL OR (state = 0 AND created_at = @reserved_at));
             """;
 
         TakeOverIdempotencyKey = $"""
             UPDATE {Schema}.idempotency_keys
                SET fingerprint = @fingerprint, created_at = @created_at
-             WHERE tenant_id = @tenant_id AND [key] = @key AND state = 0 AND created_at <= @cutoff;
+             WHERE {TenantPredicate("tenant_id")} AND [key] = @key AND state = 0 AND created_at <= @cutoff;
             """;
 
         // The SAME pattern as ClaimOrphanedRuns: closed rows are read via
@@ -440,7 +440,7 @@ internal sealed partial class SqlServerQueries
                SET api_key_configuration_name = @api_key_configuration_name,
                    endpoint = @endpoint,
                    updated_at = @updated_at
-             WHERE tenant_id = @tenant_id AND provider_name = @provider_name;
+             WHERE {TenantPredicate("tenant_id")} AND provider_name = @provider_name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.tenant_provider_bindings ({TenantProviderBindingColumns})
@@ -451,7 +451,7 @@ internal sealed partial class SqlServerQueries
             UPDATE {Schema}.tenant_egress_policies WITH (UPDLOCK, SERIALIZABLE)
                SET allowed_providers = @allowed_providers,
                    updated_at = @updated_at
-             WHERE tenant_id = @tenant_id;
+             WHERE {TenantPredicate("tenant_id")};
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.tenant_egress_policies (tenant_id, allowed_providers, updated_at)
@@ -463,7 +463,7 @@ internal sealed partial class SqlServerQueries
                SET allowed_tools = @allowed_tools,
                    granted_permissions = @granted_permissions,
                    updated_at = @updated_at
-             WHERE tenant_id = @tenant_id;
+             WHERE {TenantPredicate("tenant_id")};
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.tenant_tool_policies (tenant_id, allowed_tools, granted_permissions, updated_at)

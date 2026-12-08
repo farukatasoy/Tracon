@@ -37,7 +37,9 @@ internal abstract partial class SqlQueriesBase
     /// <see cref="Schema"/> is assigned before the shared queries are built, since
     /// building them calls the (possibly overridden) <see cref="Table"/>, which
     /// reads <see cref="Schema"/>. A derived constructor must not assign
-    /// <see cref="Schema"/> again; it is set here once.
+    /// <see cref="Schema"/> again; it is set here once. Building them also calls the
+    /// (possibly overridden) <see cref="TenantPredicate"/>, whose override must read
+    /// nothing but its argument.
     /// </remarks>
     protected SqlQueriesBase(string schemaName)
     {
@@ -98,6 +100,33 @@ internal abstract partial class SqlQueriesBase
     /// database. The SQLite query set overrides this.
     /// </remarks>
     protected virtual string Table(string name) => $"{Schema}.{name}";
+
+    /// <summary>Gets the condition that keeps the rows of the tenant bound as <c>@tenant_id</c>.</summary>
+    /// <param name="column">The tenant column, with its table alias when the statement names more than one table.</param>
+    /// <returns>A condition on <c>@tenant_id</c>, ready to embed into runnable SQL.</returns>
+    /// <exception cref="ArgumentException"><paramref name="column"/> is empty or white space.</exception>
+    /// <remarks>
+    /// <para>
+    /// Every statement that keeps one tenant's rows writes its condition through this member, so the text has one owner. The
+    /// base text is a plain equality: PostgreSQL and SQLite compare the characters, and the parameter is always canonical.
+    /// SQL Server's default collation does not compare the characters: two tenant names that differ in case or width are equal
+    /// to it, so its query set overrides this with a condition that also compares the folded name as binary.
+    /// </para>
+    /// <para>
+    /// The constructor builds the shared queries with this member, as it does with <see cref="Table"/>, so an override runs
+    /// before the derived constructor has set anything. It must read only its argument.
+    /// </para>
+    /// <para>
+    /// The column of an assignment in a <c>SET</c> list and the value list of an <c>INSERT</c> are not a
+    /// condition and do not use this member.
+    /// </para>
+    /// </remarks>
+    public virtual string TenantPredicate(string column)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(column);
+
+        return $"{column} = @tenant_id";
+    }
 
     /// <summary>
     /// The SQL expression a lease statement reads as the current time: the instant a lease is compared with and
@@ -180,7 +209,7 @@ internal abstract partial class SqlQueriesBase
         => $"""
             SELECT {WorkflowRequestColumnsOf("r")}
               FROM {Table("workflow_requests")} AS r
-             WHERE r.tenant_id = @tenant_id
+             WHERE {TenantPredicate("r.tenant_id")}
                AND r.status = @status_open
                AND (@workflow_name IS NULL OR r.workflow_name = @workflow_name)
                AND (@state = 2 OR (@state = 0 AND r.answered_at IS NULL) OR (@state = 1 AND r.answered_at IS NOT NULL))

@@ -45,12 +45,33 @@ namespace Tracon;
 /// not migrated further.
 /// </para>
 /// <para>
-/// It runs on <em>every</em> start, not once. That is deliberate — it keeps
-/// protecting a database a consumer-written store wrote to directly — but it
-/// is not free: the predicate cannot use an index, so each probe is a scan the
-/// engine abandons at the first match. On a clean database that is one
-/// aborted scan per tenant table; on a dirty one it is cheaper still, because
-/// the run stops.
+/// It runs on <em>every</em> start, not once, whether the host applies the
+/// migrations itself or leaves them to a deployment step
+/// (<c>AutoApplyMigrations</c> off). In the second case it runs on its own,
+/// before the gate that holds back the background services opens, and within
+/// the bound of the ledger read: a refusal stops the host there too, and a
+/// database too slow to finish the check is a warning, not a refusal. That is
+/// deliberate — it keeps protecting a database a consumer-written store wrote
+/// to directly — but it is not free: the predicate cannot use an index, so each
+/// probe is a scan the engine abandons at the first match. On a clean database
+/// that is one full scan per tenant table, since no row matches; on a dirty one
+/// it is cheaper, because the run stops.
+/// </para>
+/// <para>
+/// It sees the rows that exist when the host starts. A row written after that
+/// is kept out of a statement that binds the tenant as a parameter by the tenant
+/// predicate itself (<see cref="SqlDialect.TenantPredicate"/>), which on SQL
+/// Server also compares the folded name as binary. A statement that compares
+/// the tenant column of two tables with each other does not go through that
+/// predicate; each of them is bound by an identifier or by an outer predicate,
+/// but a look-alike row can still be counted there (a lease ceiling, a run
+/// tree's totals) or hide a row (the newest open workflow request).
+/// </para>
+/// <para>
+/// With <c>AutoApplyMigrations</c> off the check is best-effort: when it cannot
+/// finish within the bound of the start, the host starts with a warning.
+/// <c>tracon migrate</c>, which applies the schema, makes the same check under
+/// the command timeout instead of that bound, and its refusal is the binding one.
 /// </para>
 /// </remarks>
 internal static class TenantIdCaseGuard

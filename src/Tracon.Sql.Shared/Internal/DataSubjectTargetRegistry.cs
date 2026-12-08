@@ -186,6 +186,10 @@ internal static class DataSubjectTargetRegistry
         string InRuns(string qualifiedColumn) => dialect.ArrayContains(qualifiedColumn, "run_ids");
         string InConversations(string qualifiedColumn) => dialect.ArrayContains(qualifiedColumn, "conversation_ids");
 
+        // The condition every target keeps the tenant with. Its column is bare: in a subquery it names the column of the
+        // subquery's own table.
+        var tenant = dialect.TenantPredicate("tenant_id");
+
         var sessions = Table("sessions");
         var runs = Table("runs");
         var attachments = Table("attachments");
@@ -207,33 +211,33 @@ internal static class DataSubjectTargetRegistry
         // erased BEFORE Runs.
         string OfSubjectRun(string qualifiedColumn)
             => $"({InRuns(qualifiedColumn)} OR {qualifiedColumn} IN (SELECT id FROM {runs} " +
-               $"WHERE tenant_id = @tenant_id AND {InSessions($"{runs}.session_id")}))";
+               $"WHERE {tenant} AND {InSessions($"{runs}.session_id")}))";
 
         return target switch
         {
-            Sessions => (sessions, $"tenant_id = @tenant_id AND {InSessions($"{sessions}.id")}", "*"),
+            Sessions => (sessions, $"{tenant} AND {InSessions($"{sessions}.id")}", "*"),
 
             Runs => (
                 runs,
-                $"tenant_id = @tenant_id AND ({InSessions($"{runs}.session_id")} OR {InRuns($"{runs}.id")})",
+                $"{tenant} AND ({InSessions($"{runs}.session_id")} OR {InRuns($"{runs}.id")})",
                 "*"),
 
             RunInputs => (
                 runInputs,
-                $"tenant_id = @tenant_id AND run_id IN (SELECT id FROM {runs} " +
-                $"WHERE tenant_id = @tenant_id AND ({InSessions($"{runs}.session_id")} OR {InRuns($"{runs}.id")}))",
+                $"{tenant} AND run_id IN (SELECT id FROM {runs} " +
+                $"WHERE {tenant} AND ({InSessions($"{runs}.session_id")} OR {InRuns($"{runs}.id")}))",
                 "*"),
 
             // 🚨 The file BYTES ('content') are deliberately excluded; see
             // DataSubjectExport's remarks and AttachmentExportColumns.
             Attachments => (
                 attachments,
-                $"tenant_id = @tenant_id AND ({InSessions($"{attachments}.session_id")} OR {InRuns($"{attachments}.run_id")})",
+                $"{tenant} AND ({InSessions($"{attachments}.session_id")} OR {InRuns($"{attachments}.run_id")})",
                 AttachmentExportColumns),
 
             VoiceSessions => (
                 voiceSessions,
-                $"tenant_id = @tenant_id AND {InSessions($"{voiceSessions}.session_id")}",
+                $"{tenant} AND {InSessions($"{voiceSessions}.session_id")}",
                 "*"),
 
             // A resolver that named only sessions reached their
@@ -242,8 +246,8 @@ internal static class DataSubjectTargetRegistry
             // erased BEFORE Runs.
             RunScores => (
                 runScores,
-                $"tenant_id = @tenant_id AND ({InRuns($"{runScores}.run_id")} OR run_id IN (SELECT id FROM {runs} " +
-                $"WHERE tenant_id = @tenant_id AND {InSessions($"{runs}.session_id")}))",
+                $"{tenant} AND ({InRuns($"{runScores}.run_id")} OR run_id IN (SELECT id FROM {runs} " +
+                $"WHERE {tenant} AND {InSessions($"{runs}.session_id")}))",
                 "*"),
 
             // No foreign key reaches this table, so nothing cascaded to it
@@ -253,42 +257,42 @@ internal static class DataSubjectTargetRegistry
             // retention rule, and erasure is a right that deletes the run row.
             WorkflowCheckpoints => (
                 workflowCheckpoints,
-                $"tenant_id = @tenant_id AND ({InSessions($"{workflowCheckpoints}.session_id")} " +
+                $"{tenant} AND ({InSessions($"{workflowCheckpoints}.session_id")} " +
                 $"OR {InRuns($"{workflowCheckpoints}.run_id")})",
                 "*"),
 
             Conversations => (
                 conversations,
-                $"tenant_id = @tenant_id AND {InConversations($"{conversations}.id")}",
+                $"{tenant} AND {InConversations($"{conversations}.id")}",
                 "*"),
 
             // A promoted case is a copy of the subject's run input.
             EvalCases => (
                 evalCases,
-                $"suite_id IN (SELECT id FROM {evalSuites} WHERE tenant_id = @tenant_id) " +
+                $"suite_id IN (SELECT id FROM {evalSuites} WHERE {tenant}) " +
                 $"AND {OfSubjectRun($"{evalCases}.source_run_id")}",
                 "*"),
 
             IdempotencyKeys => (
                 idempotencyKeys,
-                $"tenant_id = @tenant_id AND {OfSubjectRun($"{idempotencyKeys}.run_id")}",
+                $"{tenant} AND {OfSubjectRun($"{idempotencyKeys}.run_id")}",
                 "*"),
 
             JobItems => (
                 jobItems,
-                $"job_id IN (SELECT id FROM {jobs} WHERE tenant_id = @tenant_id) " +
+                $"job_id IN (SELECT id FROM {jobs} WHERE {tenant}) " +
                 $"AND {OfSubjectRun($"{jobItems}.run_id")}",
                 "*"),
 
             Jobs => (
                 jobs,
-                $"tenant_id = @tenant_id AND {OfSubjectRun($"{jobs}.id")}",
+                $"{tenant} AND {OfSubjectRun($"{jobs}.id")}",
                 "*"),
 
             ConversationItems => (
                 conversationItems,
                 $"conversation_id IN (SELECT id FROM {conversations} " +
-                $"WHERE tenant_id = @tenant_id AND {InConversations($"{conversations}.id")})",
+                $"WHERE {tenant} AND {InConversations($"{conversations}.id")})",
                 "*"),
 
             // 🚨 Responses carries no tenant_id column of its own (0001_initial.sql):
@@ -300,9 +304,9 @@ internal static class DataSubjectTargetRegistry
             Responses => (
                 responses,
                 $"(conversation_id IS NOT NULL AND conversation_id IN (SELECT id FROM {conversations} " +
-                $"WHERE tenant_id = @tenant_id AND {InConversations($"{conversations}.id")}))" +
+                $"WHERE {tenant} AND {InConversations($"{conversations}.id")}))" +
                 $" OR (session_id IS NOT NULL AND {InSessions($"{responses}.session_id")} AND EXISTS (SELECT 1 FROM " +
-                $"{sessions} s WHERE s.id = {responses}.session_id AND s.tenant_id = @tenant_id))",
+                $"{sessions} s WHERE s.id = {responses}.session_id AND {dialect.TenantPredicate("s.tenant_id")}))",
                 "*"),
 
             _ => throw new ArgumentException($"Unknown data subject target: '{target}'.", nameof(target)),

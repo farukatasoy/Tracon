@@ -7,7 +7,7 @@ internal abstract partial class SqlQueriesBase
     {
         DeleteWorkflowCheckpoints = $"""
             DELETE FROM {Table("workflow_checkpoints")}
-            WHERE tenant_id = @tenant_id AND session_id = @session_id;
+            WHERE {TenantPredicate("tenant_id")} AND session_id = @session_id;
             """;
 
         InsertAuditEntry = $"""
@@ -18,17 +18,17 @@ internal abstract partial class SqlQueriesBase
         SelectJobSchedule = $"""
             SELECT {ScheduleColumns}
             FROM {Table("job_schedules")}
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         SelectJobSchedules = $"""
             SELECT {ScheduleColumns}
             FROM {Table("job_schedules")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY name;
             """;
 
-        DeleteJobSchedule = $"DELETE FROM {Table("job_schedules")} WHERE tenant_id = @tenant_id AND name = @name;";
+        DeleteJobSchedule = $"DELETE FROM {Table("job_schedules")} WHERE {TenantPredicate("tenant_id")} AND name = @name;";
 
         // CAS (compare-and-swap): advances only if the expected `next_run_at`
         // is still current. If another app instance already advanced the same
@@ -43,17 +43,17 @@ internal abstract partial class SqlQueriesBase
         SelectInboundTrigger = $"""
             SELECT {InboundTriggerColumns}
             FROM {Table("inbound_triggers")}
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         SelectInboundTriggers = $"""
             SELECT {InboundTriggerColumns}
             FROM {Table("inbound_triggers")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY name;
             """;
 
-        DeleteInboundTrigger = $"DELETE FROM {Table("inbound_triggers")} WHERE tenant_id = @tenant_id AND name = @name;";
+        DeleteInboundTrigger = $"DELETE FROM {Table("inbound_triggers")} WHERE {TenantPredicate("tenant_id")} AND name = @name;";
 
         InsertJob = $"""
             INSERT INTO {Table("jobs")}
@@ -116,13 +116,13 @@ internal abstract partial class SqlQueriesBase
         CancelJob = $"""
             UPDATE {Table("jobs")}
                SET status = 5, completed_at = @completed_at, lease_owner = NULL, lease_until = NULL
-             WHERE id = @id AND tenant_id = @tenant_id AND status IN (0, 1, 2);
+             WHERE id = @id AND {TenantPredicate("tenant_id")} AND status IN (0, 1, 2);
             """;
 
         SelectJob = $"""
             SELECT {JobColumns}
             FROM {Table("jobs")}
-            WHERE id = @id AND tenant_id = @tenant_id;
+            WHERE id = @id AND {TenantPredicate("tenant_id")};
             """;
 
         SelectJobItems = $"""
@@ -147,17 +147,17 @@ internal abstract partial class SqlQueriesBase
         SelectEvalSuites = $"""
             SELECT {SuiteColumns}
             FROM {Table("eval_suites")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY name;
             """;
 
         SelectEvalSuite = $"""
             SELECT {SuiteColumns}
             FROM {Table("eval_suites")}
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
-        DeleteEvalSuite = $"DELETE FROM {Table("eval_suites")} WHERE tenant_id = @tenant_id AND name = @name;";
+        DeleteEvalSuite = $"DELETE FROM {Table("eval_suites")} WHERE {TenantPredicate("tenant_id")} AND name = @name;";
 
         SelectEvalCases = $"""
             SELECT {EvalCaseColumns}
@@ -208,13 +208,13 @@ internal abstract partial class SqlQueriesBase
         SelectEvalRun = $"""
             SELECT {EvalRunColumns}
             FROM {Table("eval_runs")}
-            WHERE id = @id AND tenant_id = @tenant_id;
+            WHERE id = @id AND {TenantPredicate("tenant_id")};
             """;
 
         SelectEvalRunByJobId = $"""
             SELECT {EvalRunColumns}
             FROM {Table("eval_runs")}
-            WHERE tenant_id = @tenant_id AND job_id = @job_id;
+            WHERE {TenantPredicate("tenant_id")} AND job_id = @job_id;
             """;
 
         InsertEvalCaseResult = $"""
@@ -229,24 +229,24 @@ internal abstract partial class SqlQueriesBase
                    ecr.scores, ecr.failure_reason
             FROM {Table("eval_case_results")} ecr
             JOIN {Table("eval_runs")} er ON er.id = ecr.eval_run_id
-            WHERE er.tenant_id = @tenant_id AND ecr.eval_run_id = @eval_run_id
+            WHERE {TenantPredicate("er.tenant_id")} AND ecr.eval_run_id = @eval_run_id
             ORDER BY ecr.id;
             """;
 
         SelectQuota = $"""
             SELECT {QuotaColumns}
             FROM {Table("quotas")}
-            WHERE id = @id AND tenant_id = @tenant_id;
+            WHERE id = @id AND {TenantPredicate("tenant_id")};
             """;
 
         DeleteQuota = $"""
-            DELETE FROM {Table("quotas")} WHERE id = @id AND tenant_id = @tenant_id;
+            DELETE FROM {Table("quotas")} WHERE id = @id AND {TenantPredicate("tenant_id")};
             """;
 
         SelectQuotaUsage = $"""
             SELECT tenant_id, agent_name, period, period_start, runs, tokens, cost, updated_at
             FROM {Table("quota_usage")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND (@agent_name IS NULL OR agent_name = @agent_name)
               AND (@period     IS NULL OR period     = @period)
             ORDER BY agent_name, period, period_start DESC;
@@ -255,7 +255,7 @@ internal abstract partial class SqlQueriesBase
         SelectQuotaUsageForPeriods = $"""
             SELECT tenant_id, agent_name, period, period_start, runs, tokens, cost, updated_at
             FROM {Table("quota_usage")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND (@agent_name IS NULL OR agent_name = @agent_name)
               AND ((period = @first_period  AND period_start = @first_start)
                 OR (period = @second_period AND period_start = @second_start))
@@ -265,18 +265,18 @@ internal abstract partial class SqlQueriesBase
         SelectWebhookSubscriptions = $"""
             SELECT {WebhookSubscriptionColumns}
             FROM {Table("webhook_subscriptions")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY name;
             """;
 
         SelectWebhookSubscription = $"""
             SELECT {WebhookSubscriptionColumns}
             FROM {Table("webhook_subscriptions")}
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         DeleteWebhookSubscription = $"""
-            DELETE FROM {Table("webhook_subscriptions")} WHERE tenant_id = @tenant_id AND name = @name;
+            DELETE FROM {Table("webhook_subscriptions")} WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         InsertWebhookDelivery = $"""
@@ -306,7 +306,7 @@ internal abstract partial class SqlQueriesBase
         SelectApiKeys = $"""
             SELECT {ApiKeyColumns}
             FROM {Table("api_keys")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY created_at;
             """;
 
@@ -321,13 +321,13 @@ internal abstract partial class SqlQueriesBase
         SelectApiKeyById = $"""
             SELECT {ApiKeyColumns}
             FROM {Table("api_keys")}
-            WHERE tenant_id = @tenant_id AND id = @id;
+            WHERE {TenantPredicate("tenant_id")} AND id = @id;
             """;
 
         RevokeApiKey = $"""
             UPDATE {Table("api_keys")}
                SET revoked_at = @revoked_at
-             WHERE tenant_id = @tenant_id AND id = @id AND revoked_at IS NULL;
+             WHERE {TenantPredicate("tenant_id")} AND id = @id AND revoked_at IS NULL;
             """;
 
         TouchApiKeyLastUsed = $"""
@@ -339,20 +339,20 @@ internal abstract partial class SqlQueriesBase
         SelectRetentionPolicies = $"""
             SELECT {RetentionPolicyColumns}
             FROM {Table("retention_policies")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY target;
             """;
 
         SelectRetentionPolicy = $"""
             SELECT {RetentionPolicyColumns}
             FROM {Table("retention_policies")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND target    = @target;
             """;
 
         DeleteRetentionPolicy = $"""
             DELETE FROM {Table("retention_policies")}
-             WHERE tenant_id = @tenant_id
+             WHERE {TenantPredicate("tenant_id")}
                AND target    = @target;
             """;
 
@@ -380,11 +380,11 @@ internal abstract partial class SqlQueriesBase
         SelectRunScores = $"""
             SELECT {RunScoreColumns}
             FROM {Table("run_scores")}
-            WHERE tenant_id = @tenant_id AND run_id = @run_id;
+            WHERE {TenantPredicate("tenant_id")} AND run_id = @run_id;
             """;
 
         DeleteRunScore = $"""
-            DELETE FROM {Table("run_scores")} WHERE id = @id AND tenant_id = @tenant_id;
+            DELETE FROM {Table("run_scores")} WHERE id = @id AND {TenantPredicate("tenant_id")};
             """;
 
         RenewSingletonLease = $"""
@@ -412,7 +412,7 @@ internal abstract partial class SqlQueriesBase
             SELECT id, tenant_id, run_id, session_id, request_id, tool_name, arguments, status,
                    decided_by, decided_at, expires_at, created_at, presentation
               FROM {Table("pending_approvals")}
-             WHERE tenant_id = @tenant_id AND status = @status
+             WHERE {TenantPredicate("tenant_id")} AND status = @status
              ORDER BY created_at ASC;
             """;
 
@@ -420,14 +420,14 @@ internal abstract partial class SqlQueriesBase
             SELECT id, tenant_id, run_id, session_id, request_id, tool_name, arguments, status,
                    decided_by, decided_at, expires_at, created_at, presentation
               FROM {Table("pending_approvals")}
-             WHERE id = @id AND tenant_id = @tenant_id;
+             WHERE id = @id AND {TenantPredicate("tenant_id")};
             """;
 
         SelectApprovalsByRun = $"""
             SELECT id, tenant_id, run_id, session_id, request_id, tool_name, arguments, status,
                    decided_by, decided_at, expires_at, created_at, presentation
               FROM {Table("pending_approvals")}
-             WHERE tenant_id = @tenant_id AND run_id = @run_id
+             WHERE {TenantPredicate("tenant_id")} AND run_id = @run_id
              ORDER BY created_at ASC, id ASC;
             """;
 
@@ -444,33 +444,33 @@ internal abstract partial class SqlQueriesBase
         SelectWorkflowResponseClaim = $"""
             SELECT {WorkflowResponseColumns}
               FROM {Table("workflow_responses")}
-             WHERE tenant_id = @tenant_id AND claim_scope = @claim_scope AND request_id = @request_id
+             WHERE {TenantPredicate("tenant_id")} AND claim_scope = @claim_scope AND request_id = @request_id
                AND status <> @status_abandoned;
             """;
 
         AbandonWorkflowResponse = $"""
             UPDATE {Table("workflow_responses")}
                SET status = @status_abandoned
-             WHERE response_run_id = @response_run_id AND tenant_id = @tenant_id AND status <> @status_abandoned;
+             WHERE response_run_id = @response_run_id AND {TenantPredicate("tenant_id")} AND status <> @status_abandoned;
             """;
 
         MarkWorkflowResponseDelivered = $"""
             UPDATE {Table("workflow_responses")}
                SET status = @status_delivered
-             WHERE response_run_id = @response_run_id AND tenant_id = @tenant_id AND status = @status_accepted;
+             WHERE response_run_id = @response_run_id AND {TenantPredicate("tenant_id")} AND status = @status_accepted;
             """;
 
         SelectWorkflowResponsesBySource = $"""
             SELECT {WorkflowResponseColumns}
               FROM {Table("workflow_responses")}
-             WHERE tenant_id = @tenant_id AND source_run_id = @source_run_id
+             WHERE {TenantPredicate("tenant_id")} AND source_run_id = @source_run_id
              ORDER BY responded_at ASC, response_run_id ASC;
             """;
 
         SelectWorkflowResponse = $"""
             SELECT {WorkflowResponseColumns}
               FROM {Table("workflow_responses")}
-             WHERE response_run_id = @response_run_id AND tenant_id = @tenant_id;
+             WHERE response_run_id = @response_run_id AND {TenantPredicate("tenant_id")};
             """;
 
         // Standard SQL on all three providers; the list and the expiry are written
@@ -486,7 +486,7 @@ internal abstract partial class SqlQueriesBase
         SelectWorkflowRequestsByRun = $"""
             SELECT {WorkflowRequestColumns}
               FROM {Table("workflow_requests")}
-             WHERE tenant_id = @tenant_id AND run_id = @run_id
+             WHERE {TenantPredicate("tenant_id")} AND run_id = @run_id
              ORDER BY event_seq ASC, request_id ASC;
             """;
 
@@ -494,21 +494,21 @@ internal abstract partial class SqlQueriesBase
             UPDATE {Table("workflow_requests")}
                SET answered_at = COALESCE(answered_at, @answered_at),
                    last_response_run_id = @last_response_run_id
-             WHERE tenant_id = @tenant_id AND session_id = @session_id AND request_id = @request_id
+             WHERE {TenantPredicate("tenant_id")} AND session_id = @session_id AND request_id = @request_id
                AND status = @status_open;
             """;
 
         CloseWorkflowRequestsByRun = $"""
             UPDATE {Table("workflow_requests")}
                SET status = @status_closed, closed_at = @closed_at
-             WHERE tenant_id = @tenant_id AND run_id = @run_id AND status = @status_open;
+             WHERE {TenantPredicate("tenant_id")} AND run_id = @run_id AND status = @status_open;
             """;
 
         // The same guard as DecidePendingApproval: a request somebody decided first affects 0 rows here.
         ClosePendingApprovalsByRun = $"""
             UPDATE {Table("pending_approvals")}
                SET status = @status_expired
-             WHERE run_id = @run_id AND tenant_id = @tenant_id AND status = @status_pending;
+             WHERE run_id = @run_id AND {TenantPredicate("tenant_id")} AND status = @status_pending;
             """;
 
         // WHERE status = @status_pending: a second decision affects 0 rows,
@@ -516,47 +516,47 @@ internal abstract partial class SqlQueriesBase
         DecidePendingApproval = $"""
             UPDATE {Table("pending_approvals")}
                SET status = @status, decided_by = @decided_by, decided_at = @decided_at
-             WHERE id = @id AND tenant_id = @tenant_id AND status = @status_pending;
+             WHERE id = @id AND {TenantPredicate("tenant_id")} AND status = @status_pending;
             """;
 
         SelectTenantProviderBinding = $"""
             SELECT {TenantProviderBindingColumns}
             FROM {Table("tenant_provider_bindings")}
-            WHERE tenant_id = @tenant_id AND provider_name = @provider_name;
+            WHERE {TenantPredicate("tenant_id")} AND provider_name = @provider_name;
             """;
 
         SelectTenantProviderBindings = $"""
             SELECT {TenantProviderBindingColumns}
             FROM {Table("tenant_provider_bindings")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY provider_name;
             """;
 
         DeleteTenantProviderBinding = $"""
             DELETE FROM {Table("tenant_provider_bindings")}
-            WHERE tenant_id = @tenant_id AND provider_name = @provider_name;
+            WHERE {TenantPredicate("tenant_id")} AND provider_name = @provider_name;
             """;
 
         SelectTenantEgressPolicy = $"""
             SELECT tenant_id, allowed_providers, updated_at
             FROM {Table("tenant_egress_policies")}
-            WHERE tenant_id = @tenant_id;
+            WHERE {TenantPredicate("tenant_id")};
             """;
 
         DeleteTenantEgressPolicy = $"""
             DELETE FROM {Table("tenant_egress_policies")}
-            WHERE tenant_id = @tenant_id;
+            WHERE {TenantPredicate("tenant_id")};
             """;
 
         SelectTenantToolPolicy = $"""
             SELECT tenant_id, allowed_tools, granted_permissions, updated_at
             FROM {Table("tenant_tool_policies")}
-            WHERE tenant_id = @tenant_id;
+            WHERE {TenantPredicate("tenant_id")};
             """;
 
         DeleteTenantToolPolicy = $"""
             DELETE FROM {Table("tenant_tool_policies")}
-            WHERE tenant_id = @tenant_id;
+            WHERE {TenantPredicate("tenant_id")};
             """;
     }
 }

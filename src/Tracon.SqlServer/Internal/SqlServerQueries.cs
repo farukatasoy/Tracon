@@ -81,6 +81,27 @@ internal sealed partial class SqlServerQueries : SqlQueriesBase
         => $"DATEADD(MILLISECOND, @{name}_ms % 1000, DATEADD(SECOND, @{name}_ms / 1000, {LeaseNow}))";
 
     /// <inheritdoc />
+    /// <remarks>
+    /// <para>
+    /// The first condition is the one an index can serve; the second keeps out a row whose name only looks the same to the
+    /// database's collation (a full-width letter, a composed accent). A tenant is the same tenant in any letter case, and an
+    /// earlier release may have stored one in capitals, so the stored name is folded to lower case before the binary
+    /// comparison with the canonical parameter. A binary comparison alone could not use the index on the column; the second
+    /// condition is a residual filter on the rows the first one found.
+    /// </para>
+    /// <para>
+    /// The condition is in parentheses because it goes inside <c>OR</c>, <c>NOT</c> and <c>(@tenant_id IS NULL OR …)</c>;
+    /// without them an <c>OR</c> next to it would bind to its second half alone.
+    /// </para>
+    /// </remarks>
+    public override string TenantPredicate(string column)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(column);
+
+        return $"({column} = @tenant_id AND LOWER({column} COLLATE Latin1_General_BIN2) = @tenant_id COLLATE Latin1_General_BIN2)";
+    }
+
+    /// <inheritdoc />
     /// <remarks>SQL Server has no <c>FILTER</c> clause; <c>COUNT</c> is emulated with a conditional <c>SUM</c>.</remarks>
     protected override string CountWhereAnyNotNull(IReadOnlyList<string> columns, string? alias)
     {
@@ -162,7 +183,7 @@ internal sealed partial class SqlServerQueries : SqlQueriesBase
         // is not tried against a key that is taken. The statement returns no row then.
         // A cancelled row is left as it is to an ordinary start too, unless its job continues it: a cancel that lands before the
         // start stays.
-        var where = onlyIfQueued ? " AND tenant_id = @tenant_id AND status = @status_queued" : $" AND tenant_id = @tenant_id AND {RunOpensToAStart()}";
+        var where = onlyIfQueued ? $" AND {TenantPredicate("tenant_id")} AND status = @status_queued" : $" AND {TenantPredicate("tenant_id")} AND {RunOpensToAStart()}";
         var insertWhenNone = $"DECLARE @updated int = @@ROWCOUNT;\n\nIF @updated = 0 AND NOT EXISTS (SELECT 1 FROM {Schema}.runs WHERE id = @id)";
 
         return $"""

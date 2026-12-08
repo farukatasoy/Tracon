@@ -68,13 +68,13 @@ internal sealed partial class SqlServerQueries
         // read without a lock: the counter row's UPDLOCK already orders every writer of this name.
         UpsertAgentDefinitionVersionCounter = $"""
             DECLARE @agent_version int = ISNULL(
-                (SELECT version FROM {Schema}.agent_definitions WHERE tenant_id = @tenant_id AND name = @name), 0);
+                (SELECT version FROM {Schema}.agent_definitions WHERE {TenantPredicate("tenant_id")} AND name = @name), 0);
 
             UPDATE {Schema}.agent_definition_version_counters WITH (UPDLOCK, SERIALIZABLE)
                SET last_version = IIF(last_version > @agent_version, last_version, @agent_version) + 1,
                    updated_at   = @now
              OUTPUT inserted.last_version
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.agent_definition_version_counters (tenant_id, name, last_version, updated_at)
@@ -88,7 +88,7 @@ internal sealed partial class SqlServerQueries
                    definition = @definition,
                    updated_at = @now
              OUTPUT inserted.id, inserted.version
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.agent_definitions (id, tenant_id, name, version, definition, created_at, updated_at)
@@ -106,14 +106,14 @@ internal sealed partial class SqlServerQueries
         SelectAgentSkills = $"""
             SELECT {skillColumns}
             FROM {Schema}.agent_skills
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY name;
             """;
 
         SelectAgentSkill = $"""
             SELECT {skillColumns}
             FROM {Schema}.agent_skills
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         UpsertAgentSkill = $"""
@@ -131,7 +131,7 @@ internal sealed partial class SqlServerQueries
                     inserted.instructions, inserted.compatibility, inserted.license,
                     inserted.allowed_tools, inserted.metadata, inserted.enabled,
                     inserted.version, inserted.created_at, inserted.updated_at
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.agent_skills ({skillColumns})
@@ -154,7 +154,7 @@ internal sealed partial class SqlServerQueries
         SelectSkillScriptGrants = $"""
             SELECT {grantColumns}
             FROM {Schema}.skill_script_grants
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY skill_name, ISNULL(script_name, N'');
             """;
 
@@ -164,7 +164,7 @@ internal sealed partial class SqlServerQueries
         SelectActiveSkillScriptGrant = $"""
             SELECT TOP (1) {grantColumns}
             FROM {Schema}.skill_script_grants
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND skill_name = @skill_name
               AND (script_name IS NULL OR script_name = @script_name)
               AND revoked_at IS NULL
@@ -189,7 +189,7 @@ internal sealed partial class SqlServerQueries
              OUTPUT inserted.id, inserted.tenant_id, inserted.skill_name, inserted.script_name,
                     inserted.granted_by, inserted.granted_at, inserted.expires_at, inserted.revoked_at,
                     inserted.content_hash
-             WHERE tenant_id = @tenant_id
+             WHERE {TenantPredicate("tenant_id")}
                AND skill_name = @skill_name
                AND EXISTS (SELECT script_name INTERSECT SELECT @script_name);
 
@@ -207,7 +207,7 @@ internal sealed partial class SqlServerQueries
         RevokeSkillScriptGrant = $"""
             UPDATE {Schema}.skill_script_grants
                SET revoked_at = @revoked_at
-             WHERE tenant_id = @tenant_id
+             WHERE {TenantPredicate("tenant_id")}
                AND skill_name = @skill_name
                AND EXISTS (SELECT script_name INTERSECT SELECT @script_name)
                AND revoked_at IS NULL;
@@ -231,7 +231,7 @@ internal sealed partial class SqlServerQueries
                    updated_at           = @updated_at,
                    owner_id             = COALESCE(owner_id, @owner_id),
                    version              = version + 1
-             WHERE id = @id AND tenant_id = @tenant_id;
+             WHERE id = @id AND {TenantPredicate("tenant_id")};
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.sessions (id, tenant_id, agent_name, state, state_schema_version, created_at, updated_at, version, state_maf_version, owner_id)
@@ -244,7 +244,7 @@ internal sealed partial class SqlServerQueries
         SelectSessions = $"""
             SELECT id, agent_name, state, state_schema_version, created_at, updated_at, tenant_id, version, state_maf_version, owner_id
             FROM {Schema}.sessions
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND (@agent_name IS NULL OR agent_name = @agent_name)
               AND (@owner_id IS NULL OR owner_id = @owner_id)
               {TakeGuard}

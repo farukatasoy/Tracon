@@ -305,24 +305,22 @@ internal abstract class SqlDialect
     public virtual bool RetriesUpsertUniqueViolation => false;
 
     /// <summary>
-    /// Gets the predicate that keeps the rows of one tenant, for a retention sweep that names a tenant.
+    /// Gets the condition that keeps the rows of the tenant bound as <c>@tenant_id</c>, for a statement the shared code builds
+    /// outside the query set: a retention sweep, a data subject export or erasure, a store's own text.
     /// </summary>
     /// <param name="column">The tenant column, with its table alias when the predicate runs in a subquery.</param>
     /// <returns>A condition on <c>@tenant_id</c>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="column"/> is empty or white space.</exception>
     /// <remarks>
     /// <para>
-    /// Where the column is compared with the rules of the database, two tenant names can be equal that differ in case or
-    /// width, and a sweep for one would reach the rows of the other. The stores never write a name outside the tenant
-    /// alphabet, but a row from an earlier release or from a script can hold one. SQL Server's default collation does
-    /// that; the other providers compare the characters.
+    /// The text is the query set's (<see cref="SqlQueriesBase.TenantPredicate"/>), so every statement of this provider keeps
+    /// a tenant with one condition. Where the column is compared with the rules of the database, two tenant names can be
+    /// equal that differ in case or width, and a statement for one would reach the rows of the other. The stores never write
+    /// a name outside the tenant alphabet, but a row from an earlier release or from a script can hold one. SQL Server's
+    /// default collation does that; the other providers compare the characters.
     /// </para>
     /// </remarks>
-    public virtual string TenantPredicate(string column)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(column);
-
-        return $"{column} = @tenant_id";
-    }
+    public string TenantPredicate(string column) => Queries.TenantPredicate(column);
 
     /// <summary>
     /// Gets a value indicating whether the database lets only one connection write at a time.

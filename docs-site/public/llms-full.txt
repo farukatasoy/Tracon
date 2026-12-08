@@ -8362,11 +8362,11 @@ starts, unless that responsibility is moved to its own deployment step:
 ```mermaid
 flowchart TD
     accTitle: Two ways a migration is applied
-    accDescr: With AutoApplyMigrations true, the application applies pending migrations itself at startup. With it false, a separate tracon migrate step applies the schema first, and the application only reads the migration ledger at startup and warns when migrations are pending.
+    accDescr: With AutoApplyMigrations true, the application applies pending migrations itself at startup. With it false, a separate tracon migrate step applies the schema first, and the application only reads the migration ledger and checks the tenant identifiers at startup, warns when migrations are pending, and stops when a tenant identifier is not canonical.
     START["Application starts"] --> CHECK{"AutoApplyMigrations"}
     CHECK -->|"true (default)"| APPLY["Applies pending migrations itself<br/>provider lock serializes concurrent instances"]
     CHECK -->|"false"| SEPARATE["tracon migrate<br/>runs as its own deployment step, no app needed"]
-    SEPARATE --> APP2["Application starts, reads the ledger, warns if pending, does not write"]
+    SEPARATE --> APP2["Application starts, reads the ledger and checks tenant ids<br/>warns if pending, stops on a non-canonical tenant id, does not write"]
     APPLY --> READY["Ready"]
     APP2 --> READY
 ```
@@ -8394,6 +8394,16 @@ digits, `_`, `.` and `-` — see
 applying anything, the runner checks every table that carries a `tenant_id` and
 **stops, naming the tables**, if any row holds a value that is not canonical. `*` in
 `retention_policies` is the default policy of every tenant and is not a finding.
+
+With `AutoApplyMigrations` set to `false` the application makes the same check at
+startup, before background services start, and a refusal stops it the same way. There
+the check is best-effort: it shares a 10-second bound with the ledger read, and when it
+cannot finish in that time, or cannot open a connection, the application starts and
+logs a warning that the tenant identifiers were not verified. Background services
+wait for the check, so they start up to 10 seconds later on a slow database. A
+database error that is not transient stops startup. `tracon migrate` makes the check
+under the command timeout instead, before it applies anything, and its refusal is the
+binding one.
 
 It does not fold those rows for you. On PostgreSQL and SQLite, which compare
 case-sensitively, `Acme` and `acme` may be two real tenants, and merging two
@@ -20550,7 +20560,10 @@ application instances become ready: run `tracon migrate`, or call `ApplyAsync()`
 the registered `IMigrationApplier`. With automatic
 migration disabled, Tracon opens its schema-ready gate on the assumption that the
 external step completed, reads the migration ledger once at startup and logs a warning
-if migrations are pending. The health check keeps reporting pending migrations as
+if migrations are pending. It also checks the tenant identifiers before the gate opens
+and refuses to start on a database that holds one outside the tenant alphabet; when
+that check cannot finish within 10 seconds it warns instead, and `tracon migrate` is
+the binding check. The health check keeps reporting pending migrations as
 unhealthy, so an orchestrator that waits for it does not send traffic to an instance
 whose schema step did not run.
 
@@ -28928,7 +28941,7 @@ tests. The registration and provider-specific configuration still change.
 | Cost amounts, unit prices and the quota counter | The whole `decimal` | `numeric(20,10)`: rounded to 10 decimals, summed exactly by the database | `decimal(20,10)`: rounded to 10 decimals, summed exactly by the database | Text of the whole `decimal`, never rounded; summed exactly by two functions (`tracon_decimal_sum`, `tracon_decimal_add`) that Tracon registers on every connection it opens |
 | Identifiers and names a client chooses (session id, idempotency key, file path, checkpoint id, score author, the name of an agent, workflow, skill or other definition, the name of an experiment variant, the identity of a user: a session owner, a run user, an audit actor, and the name of a worker or node that holds a lease: a job lease owner, a singleton lease owner) | Exact | Exact | Compared by code point, so letter case counts: those columns use `Latin1_General_BIN2` whatever the collation of the database. SQL Server ignores trailing spaces in any collation, so `abc` and `abc ` are one key there; the run, `/v1/responses`, AG-UI and session-branch endpoints refuse a session id that starts or ends with whitespace (`400`) so the stores agree on the ids that open a session, and so do the `sessionId` filters of `GET /api/runs` and `GET /api/voice/sessions` (a filter of more than 200 characters is refused too). The `agentName`, `userId`, `errorType` and `label` filters of `GET /api/runs` are compared the same way and are not refused on that edge: `Support ` selects the runs of `Support` on SQL Server and no run on the other stores. Trailing blanks of a lease owner still do not count on SQL Server: `w` and `w ` are one owner there | Exact |
 | A name or identifier longer than the narrowest column that stores it (200 characters for a name, 400 for a configuration name, a path or a file name, 2000 for a URL), sent to the HTTP API | `400` at the request, naming the field and the limit; code that calls a store directly gets what the store does | Same rule | Same rule: the limit is SQL Server's, so a name that one store would keep is refused by all | Same rule |
-| Tenant identifier | ASCII letters, digits, `_`, `.` and `-` only, folded to lower case; every store refuses any other character with an `ArgumentException` | Same rule | Same rule. The tenant columns keep the collation of the database, which ignores accents and width: no two different identifiers over that alphabet compare equal there, and that is why the alphabet is closed | Same rule |
+| Tenant identifier | ASCII letters, digits, `_`, `.` and `-` only, folded to lower case; every store refuses any other character with an `ArgumentException` | Same rule | Same rule. The tenant columns keep the collation of the database, which ignores accents and width: no two different identifiers over that alphabet compare equal there, and that is why the alphabet is closed. A row written by a script or an earlier release can still hold another spelling, so every statement that keeps one tenant also compares the stored identifier, folded to lower case, as binary: a full-width `ａcme` is not `acme`, while an old `ACME` row is | Same rule |
 | Provider name of a tenant binding | ASCII letters, digits, `_`, `.` and `-` only, folded to lower case; every store refuses any other character with an `ArgumentException`, and the two provider routes answer `400` | Same rule | Same rule. The column keeps the collation of the database, which reads a full-width letter as the plain one: the alphabet is closed so that no two names the stores keep apart are one name there | Same rule |
 | The record a write returns (`StartRunAsync`, `EnqueueAsync`, a created webhook delivery or API key) and the session `GetAsync` returns | The record as it was given | The row as it is stored: a `U+0000` comes back as `U+FFFD`, a timestamp is cut to the microsecond | The row as it is stored: a `U+0000` comes back as `U+FFFD` | The row as it is stored: a `U+0000` comes back as `U+FFFD` |
 | ORM | None | None | None | None |

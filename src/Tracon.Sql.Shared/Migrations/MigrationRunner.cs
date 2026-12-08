@@ -58,6 +58,9 @@ internal sealed class MigrationRunner : ISqlPersistenceDiagnostics, IMigrationAp
     /// <summary>The name of the set every provider always applies.</summary>
     private const string CoreSetName = "core";
 
+    /// <summary>What the message of a database failure during the tenant guard says was being done.</summary>
+    private const string TenantGuardFailure = "The Tracon tenant_id case guard could not run";
+
     /// <summary>
     /// Reads the connection and migration status WITHOUT applying any migration.
     /// </summary>
@@ -138,6 +141,82 @@ internal sealed class MigrationRunner : ISqlPersistenceDiagnostics, IMigrationAp
                     connection,
                     _context.CommandTimeoutSeconds,
                     CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Refuses a database that holds a <c>tenant_id</c> outside the tenant alphabet, without applying anything, and says
+    /// whether the check could run at all.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// <see langword="true"/> when every table that carries the column is clean, or the schema does not exist yet;
+    /// <see langword="false"/> when the check could not run: the connection could not be opened, or the database kept
+    /// choosing the check as the loser of a transient conflict after every retry.
+    /// </returns>
+    /// <exception cref="TraconException">
+    /// A table holds a non-canonical value (the guard's own message), or the database failed the check with an error that
+    /// is not transient, which the check made before a migration would have stopped on too.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled; the provider's own cancellation error is turned into this.</exception>
+    /// <remarks>
+    /// <para>
+    /// The check <see cref="ApplyAsync"/> makes before it applies a migration, for a host that applies none itself: a
+    /// deployment that runs the schema in its own step must not start on a database that the step would have refused. It
+    /// takes no migration lock, because it only reads; it retries a transient conflict as the bootstrap steps do, since its
+    /// catalog query can be the deadlock victim of another schema that migrates at the same time.
+    /// </para>
+    /// <para>
+    /// Only a failure that says nothing about the database answers <see langword="false"/>. Every other error fails
+    /// closed, as it does before a migration: an error that repeats on every start (a table of the schema whose
+    /// <c>tenant_id</c> the check cannot read) would otherwise turn the check into a warning forever.
+    /// </para>
+    /// </remarks>
+    internal async ValueTask<bool> TryVerifyTenantIdsAsync(CancellationToken cancellationToken)
+    {
+        DbConnection connection;
+
+        try
+        {
+            connection = await _context.DataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbException exception) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(TenantGuardFailure, exception, cancellationToken);
+        }
+        catch (DbException)
+        {
+            return false;
+        }
+
+        await using (connection.ConfigureAwait(false))
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    await TenantIdCaseGuard.VerifyAsync(_context, connection, cancellationToken).ConfigureAwait(false);
+
+                    return true;
+                }
+                catch (DbException exception) when (cancellationToken.IsCancellationRequested)
+                {
+                    // The provider reports a cancelled command as its own error.
+                    throw new OperationCanceledException(TenantGuardFailure, exception, cancellationToken);
+                }
+                catch (DbException exception) when (IsTransientConflict(exception) && attempt < TransientConflictRetryAttempts)
+                {
+                    await DelayAfterTransientConflictAsync(attempt).ConfigureAwait(false);
+                }
+                catch (DbException exception) when (IsTransientConflict(exception))
+                {
+                    return false;
+                }
+                catch (DbException exception) when (_context.Dialect.DescribeDatabaseError(exception) is { } description)
+                {
+                    throw new TraconException($"{TenantGuardFailure}: {description}.", exception);
+                }
             }
         }
     }
@@ -260,7 +339,7 @@ internal sealed class MigrationRunner : ISqlPersistenceDiagnostics, IMigrationAp
         // the four before it, not a rarer one. It is read-only, therefore
         // retrying is as safe here as it is there.
         await RetryOnTransientConflictAsync(
-            "The Tracon tenant_id case guard could not run",
+            TenantGuardFailure,
             token => TenantIdCaseGuard.VerifyAsync(_context, connection, token),
             cancellationToken).ConfigureAwait(false);
 

@@ -116,11 +116,11 @@ starts, unless that responsibility is moved to its own deployment step:
 ```mermaid
 flowchart TD
     accTitle: Two ways a migration is applied
-    accDescr: With AutoApplyMigrations true, the application applies pending migrations itself at startup. With it false, a separate tracon migrate step applies the schema first, and the application only reads the migration ledger at startup and warns when migrations are pending.
+    accDescr: With AutoApplyMigrations true, the application applies pending migrations itself at startup. With it false, a separate tracon migrate step applies the schema first, and the application only reads the migration ledger and checks the tenant identifiers at startup, warns when migrations are pending, and stops when a tenant identifier is not canonical.
     START["Application starts"] --> CHECK{"AutoApplyMigrations"}
     CHECK -->|"true (default)"| APPLY["Applies pending migrations itself<br/>provider lock serializes concurrent instances"]
     CHECK -->|"false"| SEPARATE["tracon migrate<br/>runs as its own deployment step, no app needed"]
-    SEPARATE --> APP2["Application starts, reads the ledger, warns if pending, does not write"]
+    SEPARATE --> APP2["Application starts, reads the ledger and checks tenant ids<br/>warns if pending, stops on a non-canonical tenant id, does not write"]
     APPLY --> READY["Ready"]
     APP2 --> READY
 ```
@@ -148,6 +148,16 @@ digits, `_`, `.` and `-` — see
 applying anything, the runner checks every table that carries a `tenant_id` and
 **stops, naming the tables**, if any row holds a value that is not canonical. `*` in
 `retention_policies` is the default policy of every tenant and is not a finding.
+
+With `AutoApplyMigrations` set to `false` the application makes the same check at
+startup, before background services start, and a refusal stops it the same way. There
+the check is best-effort: it shares a 10-second bound with the ledger read, and when it
+cannot finish in that time, or cannot open a connection, the application starts and
+logs a warning that the tenant identifiers were not verified. Background services
+wait for the check, so they start up to 10 seconds later on a slow database. A
+database error that is not transient stops startup. `tracon migrate` makes the check
+under the command timeout instead, before it applies anything, and its refusal is the
+binding one.
 
 It does not fold those rows for you. On PostgreSQL and SQLite, which compare
 case-sensitively, `Acme` and `acme` may be two real tenants, and merging two

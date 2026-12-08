@@ -46,7 +46,7 @@ internal sealed partial class SqlServerQueries
                    MAX(t.created_at)
             FROM {Schema}.tool_invocations t
             JOIN {Schema}.runs r ON r.id = t.run_id
-            WHERE r.tenant_id = @tenant_id
+            WHERE {TenantPredicate("r.tenant_id")}
               AND (@started_after IS NULL OR r.started_at > @started_after)
             GROUP BY t.tool_name
             ORDER BY COUNT(*) DESC, t.tool_name;
@@ -62,20 +62,20 @@ internal sealed partial class SqlServerQueries
         SelectExperiments = $"""
             SELECT {experimentColumns}
             FROM {Schema}.experiments
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY name;
             """;
 
         SelectExperiment = $"""
             SELECT {experimentColumns}
             FROM {Schema}.experiments
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         SelectRunningExperiment = $"""
             SELECT {experimentColumns}
             FROM {Schema}.experiments
-            WHERE tenant_id = @tenant_id AND agent_name = @agent_name AND status = 1;
+            WHERE {TenantPredicate("tenant_id")} AND agent_name = @agent_name AND status = 1;
             """;
 
         SelectRunningExperimentsWithCanary = $"""
@@ -101,13 +101,13 @@ internal sealed partial class SqlServerQueries
                    assignment_key = @assignment_key,
                    updated_at     = @updated_at
              OUTPUT inserted.id
-             WHERE tenant_id = @tenant_id AND name = @name AND status = 0;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name AND status = 0;
 
             SET @updated = @@ROWCOUNT;
 
             IF @updated = 0 AND NOT EXISTS (
                 SELECT 1 FROM {Schema}.experiments WITH (UPDLOCK, SERIALIZABLE)
-                 WHERE tenant_id = @tenant_id AND name = @name)
+                 WHERE {TenantPredicate("tenant_id")} AND name = @name)
             INSERT INTO {Schema}.experiments (id, tenant_id, name, agent_name, variants, status, assignment_key, updated_at)
             OUTPUT inserted.id
             VALUES (@id, @tenant_id, @name, @agent_name, @variants, 0, @assignment_key, @updated_at);
@@ -117,14 +117,14 @@ internal sealed partial class SqlServerQueries
             UPDATE {Schema}.experiments
                SET status = 1, started_at = @now, updated_at = @now
              OUTPUT inserted.id
-             WHERE tenant_id = @tenant_id AND name = @name AND status = 0;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name AND status = 0;
             """;
 
         StopExperiment = $"""
             UPDATE {Schema}.experiments
                SET status = 2, ended_at = @now, updated_at = @now
              OUTPUT inserted.id
-             WHERE tenant_id = @tenant_id AND name = @name AND status = 1;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name AND status = 1;
             """;
 
         // Runs INDEPENDENTLY of status (Draft or Running) — unlike SaveAsync.
@@ -132,21 +132,21 @@ internal sealed partial class SqlServerQueries
             UPDATE {Schema}.experiments
                SET canary_policy = @canary_policy, updated_at = @now
              OUTPUT inserted.id
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         AdvanceExperimentCanaryRamp = $"""
             UPDATE {Schema}.experiments
                SET variants = @variants, updated_at = @now
              OUTPUT inserted.id
-             WHERE tenant_id = @tenant_id AND name = @name AND status = 1;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name AND status = 1;
             """;
 
         RollbackExperimentCanary = $"""
             UPDATE {Schema}.experiments
                SET variants = @variants, status = 2, ended_at = @now, rollback_reason = @rollback_reason, updated_at = @now
              OUTPUT inserted.id
-             WHERE tenant_id = @tenant_id AND name = @name AND status = 1;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name AND status = 1;
             """;
 
         // EXTRACT(EPOCH FROM (a - b)) * 1000 -> DATEDIFF_BIG(millisecond, b, a).
@@ -161,7 +161,7 @@ internal sealed partial class SqlServerQueries
                 -- whole run" -- empty covers both NULL and ''. Matching only
                 -- NULL would drop a '' row out of the arm average while the
                 -- score summary still counted it as run-level.
-                WHERE tenant_id = @tenant_id AND kind = @score_kind_numeric
+                WHERE {TenantPredicate("tenant_id")} AND kind = @score_kind_numeric
                   AND (message_id IS NULL OR message_id = N'')
                 GROUP BY run_id
             )
@@ -184,7 +184,7 @@ internal sealed partial class SqlServerQueries
                    CAST({CostCurrencyCount("r")} AS bigint)
             FROM {Schema}.runs r
             LEFT JOIN run_avg_scores s ON s.run_id = r.id
-            WHERE r.tenant_id = @tenant_id AND r.experiment_id = @experiment_id AND r.variant IS NOT NULL
+            WHERE {TenantPredicate("r.tenant_id")} AND r.experiment_id = @experiment_id AND r.variant IS NOT NULL
             GROUP BY r.variant;
             """;
 
@@ -208,8 +208,8 @@ internal sealed partial class SqlServerQueries
         // look like "zero" instead of "no data".
         // One filter for the buckets and for the series' currency count: a copy
         // that drifted would count the currencies of other runs than the ones it adds.
-        var timeSeriesFilter = """
-                WHERE tenant_id = @tenant_id
+        var timeSeriesFilter = $"""
+                WHERE {TenantPredicate("tenant_id")}
                   AND started_at >= @from_ts AND started_at < @to_ts
                   AND (@agent_name IS NULL OR agent_name = @agent_name)
                   AND (@model_id   IS NULL OR model_id   = @model_id)
@@ -298,7 +298,7 @@ internal sealed partial class SqlServerQueries
                                      WHEN @ended_at > ended_at THEN @ended_at
                                      ELSE ended_at END
              OUTPUT inserted.id
-             WHERE tenant_id = @tenant_id AND run_id = @run_id AND run_id IS NOT NULL;
+             WHERE {TenantPredicate("tenant_id")} AND run_id = @run_id AND run_id IS NOT NULL;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.traces (id, tenant_id, trace_id, run_id, started_at, ended_at)
@@ -342,7 +342,7 @@ internal sealed partial class SqlServerQueries
              OUTPUT inserted.id, inserted.tenant_id, inserted.agent_name, inserted.tool_name,
                     inserted.arguments_hash, inserted.created_by, inserted.created_at, inserted.argument_conditions,
                     inserted.source_fingerprint
-             WHERE tenant_id = @tenant_id
+             WHERE {TenantPredicate("tenant_id")}
                AND EXISTS (SELECT agent_name INTERSECT SELECT @agent_name)
                AND tool_name = @tool_name
                AND EXISTS (SELECT arguments_hash INTERSECT SELECT @arguments_hash)
@@ -384,7 +384,7 @@ internal sealed partial class SqlServerQueries
                    oauth_authorization_mode              = @oauth_authorization_mode,
                    header_configuration_keys             = @header_configuration_keys
              OUTPUT {mcpServerOutput}
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.mcp_servers ({McpServerColumns})
@@ -418,7 +418,7 @@ internal sealed partial class SqlServerQueries
         SelectAttachments = $"""
             SELECT {attachmentColumns}
             FROM {Schema}.attachments
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND (@session_id IS NULL OR session_id = @session_id)
               {TakeGuard}
             ORDER BY created_at DESC, id DESC
@@ -428,13 +428,13 @@ internal sealed partial class SqlServerQueries
         DeleteAttachment = $"""
             DELETE FROM {Schema}.attachments
             OUTPUT deleted.external_uri
-            WHERE tenant_id = @tenant_id AND id = @id;
+            WHERE {TenantPredicate("tenant_id")} AND id = @id;
             """;
 
         DeleteAttachmentsBySession = $"""
             DELETE FROM {Schema}.attachments
             OUTPUT deleted.external_uri
-            WHERE tenant_id = @tenant_id AND session_id = @session_id;
+            WHERE {TenantPredicate("tenant_id")} AND session_id = @session_id;
             """;
 
         // --- Persistent agent file memory ---
@@ -444,7 +444,7 @@ internal sealed partial class SqlServerQueries
                SET content       = @content,
                    content_bytes = @content_bytes,
                    updated_at    = @now
-             WHERE tenant_id = @tenant_id AND agent_name = @agent_name AND path = @path;
+             WHERE {TenantPredicate("tenant_id")} AND agent_name = @agent_name AND path = @path;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.agent_files (id, tenant_id, agent_name, path, content, created_at, updated_at, content_bytes)
@@ -459,7 +459,7 @@ internal sealed partial class SqlServerQueries
         SelectAgentFilesFiltered = $"""
             SELECT path, content
             FROM {Schema}.agent_files
-            WHERE tenant_id = @tenant_id AND agent_name = @agent_name
+            WHERE {TenantPredicate("tenant_id")} AND agent_name = @agent_name
               AND path LIKE @prefix_like ESCAPE '\'
               AND (@prefix_deep_like IS NULL OR path NOT LIKE @prefix_deep_like ESCAPE '\')
               AND (@name_like IS NULL OR path LIKE @name_like ESCAPE '\')
@@ -474,7 +474,7 @@ internal sealed partial class SqlServerQueries
                    definition = @definition,
                    updated_at = @now
              OUTPUT inserted.version, inserted.updated_at
-             WHERE tenant_id = @tenant_id AND name = @name;
+             WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
             IF @@ROWCOUNT = 0
             INSERT INTO {Schema}.workflows (id, tenant_id, name, version, definition, created_at, updated_at)
@@ -482,7 +482,7 @@ internal sealed partial class SqlServerQueries
             VALUES (@id, @tenant_id, @name,
                     (SELECT COALESCE(MAX(version), 0) + 1
                        FROM {Schema}.workflow_definition_versions
-                      WHERE tenant_id = @tenant_id AND name = @name),
+                      WHERE {TenantPredicate("tenant_id")} AND name = @name),
                     @definition, @now, @now);
             """;
 
@@ -491,7 +491,7 @@ internal sealed partial class SqlServerQueries
         SelectAuditLog = $"""
             SELECT id, tenant_id, actor, action, entity, before, after, created_at, prev_hash, hash, key_id
             FROM {Schema}.audit_log
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND (@actor          IS NULL OR actor  = @actor)
               AND (@action         IS NULL OR action = @action)
               AND (@entity         IS NULL OR entity = @entity)
@@ -507,14 +507,14 @@ internal sealed partial class SqlServerQueries
         SelectLastAuditHash = $"""
             SELECT TOP (1) hash, key_id
             FROM {Schema}.audit_log
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY chain_seq DESC;
             """;
 
         SelectAuditChain = $"""
             SELECT id, tenant_id, actor, action, entity, before, after, created_at, prev_hash, hash, key_id
             FROM {Schema}.audit_log
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND hash IS NOT NULL
               AND (@started_after  IS NULL OR created_at >= @started_after)
               AND (@started_before IS NULL OR created_at <= @started_before)

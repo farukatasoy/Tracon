@@ -63,7 +63,7 @@ internal abstract partial class SqlQueriesBase
         RequestRunCancellation = $"""
             UPDATE {Table("runs")}
                SET cancel_requested_at = COALESCE(cancel_requested_at, @at)
-             WHERE id = @id AND tenant_id = @tenant_id
+             WHERE id = @id AND {TenantPredicate("tenant_id")}
                AND (status IN (@status_running, @status_queued, @status_awaiting_input, @status_awaiting_approval)
                     OR {RunLeftToItsJob()});
             """;
@@ -71,7 +71,7 @@ internal abstract partial class SqlQueriesBase
         SelectRunStatus = $"""
             SELECT status
             FROM {Table("runs")}
-            WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id);
+            WHERE id = @id AND (@tenant_id IS NULL OR {TenantPredicate("tenant_id")});
             """;
 
         InsertAgentDefinitionVersion = $"""
@@ -82,23 +82,23 @@ internal abstract partial class SqlQueriesBase
         SelectAgentDefinition = $"""
             SELECT definition, version, updated_at
             FROM {Table("agent_definitions")}
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         SelectAgentDefinitions = $"""
             SELECT name, definition, version, updated_at
             FROM {Table("agent_definitions")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY name;
             """;
 
-        DeleteAgentDefinition = $"DELETE FROM {Table("agent_definitions")} WHERE tenant_id = @tenant_id AND name = @name;";
+        DeleteAgentDefinition = $"DELETE FROM {Table("agent_definitions")} WHERE {TenantPredicate("tenant_id")} AND name = @name;";
 
         SelectAgentDefinitionVersions = $"""
             SELECT v.definition, v.version, v.created_at
             FROM {Table("agent_definition_versions")} v
             JOIN {Table("agent_definitions")} d ON d.id = v.agent_id
-            WHERE d.tenant_id = @tenant_id AND d.name = @name
+            WHERE {TenantPredicate("d.tenant_id")} AND d.name = @name
             ORDER BY v.version DESC;
             """;
 
@@ -106,10 +106,10 @@ internal abstract partial class SqlQueriesBase
             SELECT v.definition, v.created_at
             FROM {Table("agent_definition_versions")} v
             JOIN {Table("agent_definitions")} d ON d.id = v.agent_id
-            WHERE d.tenant_id = @tenant_id AND d.name = @name AND v.version = @version;
+            WHERE {TenantPredicate("d.tenant_id")} AND d.name = @name AND v.version = @version;
             """;
 
-        DeleteAgentSkill = $"DELETE FROM {Table("agent_skills")} WHERE tenant_id = @tenant_id AND name = @name;";
+        DeleteAgentSkill = $"DELETE FROM {Table("agent_skills")} WHERE {TenantPredicate("tenant_id")} AND name = @name;";
 
         DeleteAgentSkillResources = $"DELETE FROM {Table("agent_skill_resources")} WHERE skill_id = @skill_id;";
 
@@ -156,7 +156,7 @@ internal abstract partial class SqlQueriesBase
         SelectSession = $"""
             SELECT agent_name, state, state_schema_version, created_at, updated_at, tenant_id, version, state_maf_version, owner_id, id
             FROM {Table("sessions")}
-            WHERE id = @id AND tenant_id = @tenant_id;
+            WHERE id = @id AND {TenantPredicate("tenant_id")};
             """;
 
         // Optimistic concurrency for every write after the first one. Plain
@@ -173,10 +173,10 @@ internal abstract partial class SqlQueriesBase
                    updated_at           = @updated_at,
                    owner_id             = COALESCE(owner_id, @owner_id),
                    version              = version + 1
-             WHERE id = @id AND tenant_id = @tenant_id AND version = @expected_version;
+             WHERE id = @id AND {TenantPredicate("tenant_id")} AND version = @expected_version;
             """;
 
-        DeleteSession = $"DELETE FROM {Table("sessions")} WHERE id = @id AND tenant_id = @tenant_id;";
+        DeleteSession = $"DELETE FROM {Table("sessions")} WHERE id = @id AND {TenantPredicate("tenant_id")};";
 
         // RunEventWriter no longer exists in that process; the reconciler
         // writes the event. The sequence number is the current maximum plus
@@ -198,14 +198,14 @@ internal abstract partial class SqlQueriesBase
             SELECT @run_id, @seq, @type, @text, @tool_name, @tool_call_id, @payload, @custom_type, @created_at
             WHERE EXISTS (
                 SELECT 1 FROM {Table("runs")} r
-                WHERE r.id = @run_id AND (@tenant_id IS NULL OR r.tenant_id = @tenant_id));
+                WHERE r.id = @run_id AND (@tenant_id IS NULL OR {TenantPredicate("r.tenant_id")}));
             """;
 
         SelectRunEvents = $"""
             SELECT e.run_id, e.seq, e.type, e.text, e.tool_name, e.tool_call_id, e.payload, e.created_at, e.custom_type
             FROM {Table("run_events")} e
             JOIN {Table("runs")} r ON r.id = e.run_id
-            WHERE e.run_id = @run_id AND e.seq >= @from_sequence AND r.tenant_id = @tenant_id
+            WHERE e.run_id = @run_id AND e.seq >= @from_sequence AND {TenantPredicate("r.tenant_id")}
             ORDER BY e.seq;
             """;
 
@@ -233,7 +233,7 @@ internal abstract partial class SqlQueriesBase
             SELECT i.item
             FROM {Table("conversation_items")} i
             JOIN {Table("conversations")} c ON c.id = i.conversation_id
-            WHERE i.conversation_id = @conversation_id AND c.tenant_id = @tenant_id
+            WHERE i.conversation_id = @conversation_id AND {TenantPredicate("c.tenant_id")}
             ORDER BY i.seq;
             """;
 
@@ -258,7 +258,7 @@ internal abstract partial class SqlQueriesBase
             SELECT @id, c.tenant_id, c.agent_name, c.metadata, @now, @now,
                    c.id, @branch_from_seq
             FROM {Table("conversations")} c
-            WHERE c.id = @parent_conversation_id AND c.tenant_id = @tenant_id;
+            WHERE c.id = @parent_conversation_id AND {TenantPredicate("c.tenant_id")};
             """;
 
         SelectConversationItemsForBranch = $"""
@@ -272,7 +272,7 @@ internal abstract partial class SqlQueriesBase
         SelectRunInput = $"""
             SELECT messages, created_at, parameters
             FROM {Table("run_inputs")}
-            WHERE run_id = @run_id AND tenant_id = @tenant_id;
+            WHERE run_id = @run_id AND {TenantPredicate("tenant_id")};
             """;
 
         // Same tenant guard as InsertRunEvent.
@@ -286,7 +286,7 @@ internal abstract partial class SqlQueriesBase
                    @authorization_denied, @timed_out, @usage_provider, @usage_model
             WHERE EXISTS (
                 SELECT 1 FROM {Table("runs")} r
-                WHERE r.id = @run_id AND (@tenant_id IS NULL OR r.tenant_id = @tenant_id));
+                WHERE r.id = @run_id AND (@tenant_id IS NULL OR {TenantPredicate("r.tenant_id")}));
             """;
 
         // 🚨 New columns are ALWAYS appended at the end; existing fixed-index
@@ -299,7 +299,7 @@ internal abstract partial class SqlQueriesBase
                    t.usage_provider, t.usage_model
             FROM {Table("tool_invocations")} t
             JOIN {Table("runs")} r ON r.id = t.run_id
-            WHERE t.run_id = @run_id AND r.tenant_id = @tenant_id
+            WHERE t.run_id = @run_id AND {TenantPredicate("r.tenant_id")}
             ORDER BY t.created_at, t.id;
             """;
 
@@ -336,7 +336,7 @@ internal abstract partial class SqlQueriesBase
               AND late_completed_at IS NULL
               AND EXISTS (
                 SELECT 1 FROM {Table("runs")} r
-                WHERE r.id = @run_id AND (@tenant_id IS NULL OR r.tenant_id = @tenant_id));
+                WHERE r.id = @run_id AND (@tenant_id IS NULL OR {TenantPredicate("r.tenant_id")}));
             """;
 
         // One row per non-token item a function node reported. Same tenant
@@ -348,7 +348,7 @@ internal abstract partial class SqlQueriesBase
             SELECT @id, @run_id, @node_name, @unit, @quantity, @cost, @currency, @estimated, @provider, @model, @created_at
             WHERE EXISTS (
                 SELECT 1 FROM {Table("runs")} r
-                WHERE r.id = @run_id AND (@tenant_id IS NULL OR r.tenant_id = @tenant_id));
+                WHERE r.id = @run_id AND (@tenant_id IS NULL OR {TenantPredicate("r.tenant_id")}));
             """;
 
         // The items of the run itself, in the order they were reported. The tenant
@@ -358,19 +358,19 @@ internal abstract partial class SqlQueriesBase
                    n.provider, n.model, n.created_at
             FROM {Table("run_non_token_usage")} n
             JOIN {Table("runs")} r ON r.id = n.run_id
-            WHERE n.run_id = @run_id AND r.tenant_id = @tenant_id
+            WHERE n.run_id = @run_id AND {TenantPredicate("r.tenant_id")}
             ORDER BY n.created_at, n.id;
             """;
 
         DeleteExperiment = $"""
             DELETE FROM {Table("experiments")}
-            WHERE tenant_id = @tenant_id AND name = @name AND status <> 1;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name AND status <> 1;
             """;
 
         SelectTraceByRun = $"""
             SELECT id, trace_id, run_id, tenant_id, started_at, ended_at
             FROM {Table("traces")}
-            WHERE run_id = @run_id AND tenant_id = @tenant_id;
+            WHERE run_id = @run_id AND {TenantPredicate("tenant_id")};
             """;
 
         SelectSpans = $"""
@@ -385,29 +385,29 @@ internal abstract partial class SqlQueriesBase
         SelectToolApprovalRules = $"""
             SELECT id, tenant_id, agent_name, tool_name, arguments_hash, created_by, created_at, argument_conditions, source_fingerprint
             FROM {Table("tool_approval_rules")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY created_at DESC;
             """;
 
         DeleteToolApprovalRule = $"""
             DELETE FROM {Table("tool_approval_rules")}
-            WHERE id = @id AND tenant_id = @tenant_id;
+            WHERE id = @id AND {TenantPredicate("tenant_id")};
             """;
 
         SelectMcpServers = $"""
             SELECT {McpServerColumns}
             FROM {Table("mcp_servers")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY name;
             """;
 
         SelectMcpServer = $"""
             SELECT {McpServerColumns}
             FROM {Table("mcp_servers")}
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
-        DeleteMcpServer = $"DELETE FROM {Table("mcp_servers")} WHERE tenant_id = @tenant_id AND name = @name;";
+        DeleteMcpServer = $"DELETE FROM {Table("mcp_servers")} WHERE {TenantPredicate("tenant_id")} AND name = @name;";
 
         SelectTenants = $"""
             SELECT id, slug, display_name, created_at
@@ -429,14 +429,14 @@ internal abstract partial class SqlQueriesBase
         SelectAttachment = $"""
             SELECT id, tenant_id, session_id, run_id, file_name, media_type, byte_size, sha256, created_by, created_at
             FROM {Table("attachments")}
-            WHERE tenant_id = @tenant_id AND id = @id;
+            WHERE {TenantPredicate("tenant_id")} AND id = @id;
             """;
 
         // content is read only when requested.
         SelectAttachmentContent = $"""
             SELECT content, external_uri, media_type
             FROM {Table("attachments")}
-            WHERE tenant_id = @tenant_id AND id = @id;
+            WHERE {TenantPredicate("tenant_id")} AND id = @id;
             """;
 
         // The external content is deleted BEFORE the row: the row is the
@@ -444,24 +444,24 @@ internal abstract partial class SqlQueriesBase
         SelectAttachmentExternalUri = $"""
             SELECT external_uri
             FROM {Table("attachments")}
-            WHERE tenant_id = @tenant_id AND id = @id;
+            WHERE {TenantPredicate("tenant_id")} AND id = @id;
             """;
 
         SelectAttachmentExternalUrisBySession = $"""
             SELECT id, external_uri
             FROM {Table("attachments")}
-            WHERE tenant_id = @tenant_id AND session_id = @session_id;
+            WHERE {TenantPredicate("tenant_id")} AND session_id = @session_id;
             """;
 
         SelectAgentFile = $"""
             SELECT content
             FROM {Table("agent_files")}
-            WHERE tenant_id = @tenant_id AND agent_name = @agent_name AND path = @path;
+            WHERE {TenantPredicate("tenant_id")} AND agent_name = @agent_name AND path = @path;
             """;
 
         DeleteAgentFile = $"""
             DELETE FROM {Table("agent_files")}
-            WHERE tenant_id = @tenant_id AND agent_name = @agent_name AND path = @path;
+            WHERE {TenantPredicate("tenant_id")} AND agent_name = @agent_name AND path = @path;
             """;
 
         // The size is the column the writer fills, never the content: the content can be ciphertext, and SQL Server
@@ -469,26 +469,26 @@ internal abstract partial class SqlQueriesBase
         SelectAgentFileTreeUsage = $"""
             SELECT COUNT(*), COALESCE(SUM(content_bytes), 0), COUNT(*) - COUNT(content_bytes)
             FROM {Table("agent_files")}
-            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\';
+            WHERE {TenantPredicate("tenant_id")} AND path LIKE @prefix_like ESCAPE '\';
             """;
 
         SelectUnsizedAgentFileTree = $"""
             SELECT agent_name, path, content
             FROM {Table("agent_files")}
-            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\' AND content_bytes IS NULL;
+            WHERE {TenantPredicate("tenant_id")} AND path LIKE @prefix_like ESCAPE '\' AND content_bytes IS NULL;
             """;
 
         // A write that came after the row was read has sized it already; the stale size then changes no row.
         UpdateAgentFileContentBytes = $"""
             UPDATE {Table("agent_files")}
             SET content_bytes = @content_bytes
-            WHERE tenant_id = @tenant_id AND agent_name = @agent_name AND path = @path AND content_bytes IS NULL;
+            WHERE {TenantPredicate("tenant_id")} AND agent_name = @agent_name AND path = @path AND content_bytes IS NULL;
             """;
 
         SelectAgentFileTree = $"""
             SELECT path, content
             FROM {Table("agent_files")}
-            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\'
+            WHERE {TenantPredicate("tenant_id")} AND path LIKE @prefix_like ESCAPE '\'
             ORDER BY path;
             """;
 
@@ -496,34 +496,34 @@ internal abstract partial class SqlQueriesBase
         SelectAgentFileTreeItems = $"""
             SELECT path, content_bytes, updated_at
             FROM {Table("agent_files")}
-            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\';
+            WHERE {TenantPredicate("tenant_id")} AND path LIKE @prefix_like ESCAPE '\';
             """;
 
         SelectAgentFileTreeFile = $"""
             SELECT content
             FROM {Table("agent_files")}
-            WHERE tenant_id = @tenant_id AND path = @path;
+            WHERE {TenantPredicate("tenant_id")} AND path = @path;
             """;
 
         DeleteAgentFileTree = $"""
             DELETE FROM {Table("agent_files")}
-            WHERE tenant_id = @tenant_id AND path LIKE @prefix_like ESCAPE '\';
+            WHERE {TenantPredicate("tenant_id")} AND path LIKE @prefix_like ESCAPE '\';
             """;
 
         SelectWorkflow = $"""
             SELECT definition, version, updated_at
             FROM {Table("workflows")}
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         SelectWorkflows = $"""
             SELECT definition, version, updated_at, name
             FROM {Table("workflows")}
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
             ORDER BY name;
             """;
 
-        DeleteWorkflow = $"DELETE FROM {Table("workflows")} WHERE tenant_id = @tenant_id AND name = @name;";
+        DeleteWorkflow = $"DELETE FROM {Table("workflows")} WHERE {TenantPredicate("tenant_id")} AND name = @name;";
 
         // The history has no foreign key to `workflows` on purpose: deleting a workflow keeps
         // its versions, so a number is never given to a second content.
@@ -535,13 +535,13 @@ internal abstract partial class SqlQueriesBase
         SelectWorkflowVersion = $"""
             SELECT definition, created_at
             FROM {Table("workflow_definition_versions")}
-            WHERE tenant_id = @tenant_id AND name = @name AND version = @version;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name AND version = @version;
             """;
 
         SelectNextWorkflowVersion = $"""
             SELECT COALESCE(MAX(version), 0) + 1
             FROM {Table("workflow_definition_versions")}
-            WHERE tenant_id = @tenant_id AND name = @name;
+            WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
         // The save takes the larger of the counter and the agent's own row, because a process of an older release
@@ -550,16 +550,16 @@ internal abstract partial class SqlQueriesBase
             SELECT CASE WHEN counters.last_version > agents.version THEN counters.last_version ELSE agents.version END + 1
             FROM (SELECT COALESCE(MAX(last_version), 0) AS last_version
                     FROM {Table("agent_definition_version_counters")}
-                   WHERE tenant_id = @tenant_id AND name = @name) AS counters
+                   WHERE {TenantPredicate("tenant_id")} AND name = @name) AS counters
             CROSS JOIN (SELECT COALESCE(MAX(version), 0) AS version
                           FROM {Table("agent_definitions")}
-                         WHERE tenant_id = @tenant_id AND name = @name) AS agents;
+                         WHERE {TenantPredicate("tenant_id")} AND name = @name) AS agents;
             """;
 
         SelectWorkflowVersions = $"""
             SELECT definition, version, created_at
             FROM {Table("workflow_definition_versions")}
-            WHERE tenant_id = @tenant_id AND name = @name
+            WHERE {TenantPredicate("tenant_id")} AND name = @name
             ORDER BY version DESC;
             """;
 
@@ -575,7 +575,7 @@ internal abstract partial class SqlQueriesBase
         SelectWorkflowCheckpoint = $"""
             SELECT state
             FROM {Table("workflow_checkpoints")}
-            WHERE tenant_id = @tenant_id AND session_id = @session_id AND checkpoint_id = @checkpoint_id;
+            WHERE {TenantPredicate("tenant_id")} AND session_id = @session_id AND checkpoint_id = @checkpoint_id;
             """;
 
         // The state payload is DELIBERATELY not selected: this is a list of
@@ -584,14 +584,14 @@ internal abstract partial class SqlQueriesBase
         SelectWorkflowCheckpoints = $"""
             SELECT id, tenant_id, session_id, checkpoint_id, parent_id, run_id, created_at, state_schema_version, state_maf_version
             FROM {Table("workflow_checkpoints")}
-            WHERE tenant_id = @tenant_id AND session_id = @session_id
+            WHERE {TenantPredicate("tenant_id")} AND session_id = @session_id
             ORDER BY created_at, checkpoint_id;
             """;
 
         SelectWorkflowCheckpointsByRun = $"""
             SELECT id, tenant_id, session_id, checkpoint_id, parent_id, run_id, created_at, state_schema_version, state_maf_version
             FROM {Table("workflow_checkpoints")}
-            WHERE tenant_id = @tenant_id AND run_id = @run_id
+            WHERE {TenantPredicate("tenant_id")} AND run_id = @run_id
             ORDER BY created_at, checkpoint_id;
             """;
 

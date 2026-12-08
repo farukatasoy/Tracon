@@ -51,7 +51,7 @@ internal sealed partial class SqlServerQueries
             ) AS e
             WHERE EXISTS (
                 SELECT 1 FROM {Schema}.runs r
-                WHERE r.id = @run_id AND (@tenant_id IS NULL OR r.tenant_id = @tenant_id))
+                WHERE r.id = @run_id AND (@tenant_id IS NULL OR {TenantPredicate("r.tenant_id")}))
             ORDER BY e.seq;
             """;
 
@@ -93,7 +93,7 @@ internal sealed partial class SqlServerQueries
                    non_token_unsummed  = @non_token_unsummed,
                    model_id       = COALESCE(@model_id, model_id),
                    model_provider = COALESCE(@model_provider, model_provider)
-             WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id)
+             WHERE id = @id AND (@tenant_id IS NULL OR {TenantPredicate("tenant_id")})
                AND NOT {RunClosedForGood()};
             """;
 
@@ -113,7 +113,7 @@ internal sealed partial class SqlServerQueries
                    cost_includes_other_models = @cost_includes_other_models,
                    cost_currency  = @cost_currency,
                    pricing_source = @pricing_source
-             WHERE id = @id AND (@tenant_id IS NULL OR tenant_id = @tenant_id);
+             WHERE id = @id AND (@tenant_id IS NULL OR {TenantPredicate("tenant_id")});
             """;
 
         // Orphaned run reconciliation. Only affects Running and Queued
@@ -280,14 +280,14 @@ internal sealed partial class SqlServerQueries
             SELECT {runColumns}
             FROM {Schema}.runs AS r
             {treeJoin}
-            WHERE r.id = @id AND r.tenant_id = @tenant_id;
+            WHERE r.id = @id AND {TenantPredicate("r.tenant_id")};
             """;
 
         SelectRuns = $"""
             SELECT {runColumns}
             FROM {Schema}.runs AS r
             {treeJoin}
-            WHERE r.tenant_id = @tenant_id
+            WHERE {TenantPredicate("r.tenant_id")}
               AND (@agent_name IS NULL OR r.agent_name = @agent_name)
               {RunStatusFilterMarker}
               AND (@kind       IS NULL OR r.kind       = @kind)
@@ -339,7 +339,7 @@ internal sealed partial class SqlServerQueries
                         FROM OPENJSON(r.labels) AS kv
                         WHERE {ExactText("kv.[key]")} = @group_key + {TextEnd}
                     ) AS lv
-                    WHERE r.tenant_id = @tenant_id
+                    WHERE {TenantPredicate("r.tenant_id")}
                       AND r.labels IS NOT NULL
                       AND {LatestRunLabelFilterMarker}
                       AND (@agent_name IS NULL OR r.agent_name = @agent_name)
@@ -364,8 +364,8 @@ internal sealed partial class SqlServerQueries
         var matchedRunScoresFilter = $"""
             {Schema}.run_scores rs
             JOIN {Schema}.runs r2 ON r2.id = rs.run_id
-            WHERE rs.tenant_id = @tenant_id
-              AND r2.tenant_id = @tenant_id
+            WHERE {TenantPredicate("rs.tenant_id")}
+              AND {TenantPredicate("r2.tenant_id")}
               AND r2.kind <> @kind_eval
               AND (@agent_name IS NULL OR r2.agent_name = @agent_name)
               AND (@started_after IS NULL OR r2.started_at > @started_after)
@@ -408,7 +408,7 @@ internal sealed partial class SqlServerQueries
                    CAST({TreeSum("cache_write_input_tokens", null, true)} AS bigint),
                    CAST({TreeSum("cache_write_long_input_tokens", null, true)} AS bigint)
             FROM {Schema}.runs
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND kind <> @kind_eval
               AND (@agent_name IS NULL OR agent_name = @agent_name)
               AND (@started_after IS NULL OR started_at > @started_after)
@@ -420,7 +420,7 @@ internal sealed partial class SqlServerQueries
                    CAST(COALESCE(SUM(CASE WHEN status = @status_failed THEN 1 ELSE 0 END), 0) AS bigint),
                    CAST({TreeSum("total_tokens", null, true)} AS bigint)
             FROM {Schema}.runs
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND kind <> @kind_eval
               AND (@agent_name IS NULL OR agent_name = @agent_name)
               AND (@started_after IS NULL OR started_at > @started_after)
@@ -437,7 +437,7 @@ internal sealed partial class SqlServerQueries
                    CASE WHEN {CountWhereAnyNotNull(CostAddends, null)} = 0
                         THEN NULL ELSE {CostTotal(null)} END
             FROM {Schema}.runs
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND kind <> @kind_eval
               AND model_id IS NOT NULL
               AND (@agent_name IS NULL OR agent_name = @agent_name)
@@ -453,7 +453,7 @@ internal sealed partial class SqlServerQueries
                    CAST(COALESCE(SUM(CASE WHEN status = @status_failed THEN 1 ELSE 0 END), 0) AS bigint),
                    CAST({TreeSum("total_tokens", null, true)} AS bigint)
             FROM {Schema}.runs
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND kind <> @kind_eval
               AND agent_version IS NOT NULL
               AND (@agent_name IS NULL OR agent_name = @agent_name)
@@ -468,7 +468,7 @@ internal sealed partial class SqlServerQueries
             SELECT CAST(COALESCE(error_class, 0) AS smallint),
                    CAST(COUNT(*) AS bigint)
             FROM {Schema}.runs
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND kind <> @kind_eval
               AND status = @status_failed
               AND (@agent_name IS NULL OR agent_name = @agent_name)
@@ -496,7 +496,7 @@ internal sealed partial class SqlServerQueries
                            ORDER BY started_at DESC
                        ) AS sample_rank
                 FROM {Schema}.runs
-                WHERE tenant_id = @tenant_id
+                WHERE {TenantPredicate("tenant_id")}
                   AND kind <> @kind_eval
                   AND status = @status_failed
                   AND (@agent_name IS NULL OR agent_name = @agent_name)
@@ -531,7 +531,7 @@ internal sealed partial class SqlServerQueries
                    CASE WHEN {CountWhereAnyNotNull(CostAddends, null)} = 0
                         THEN NULL ELSE {CostTotal(null)} END
             FROM {Schema}.runs
-            WHERE tenant_id = @tenant_id
+            WHERE {TenantPredicate("tenant_id")}
               AND kind <> @kind_eval
               AND user_id IS NOT NULL
               AND (@agent_name IS NULL OR agent_name = @agent_name)
@@ -555,7 +555,7 @@ internal sealed partial class SqlServerQueries
                         THEN NULL ELSE {CostTotal("r")} END
             FROM {Schema}.runs AS r
             CROSS APPLY OPENJSON(r.labels) AS kv
-            WHERE r.tenant_id = @tenant_id
+            WHERE {TenantPredicate("r.tenant_id")}
               AND r.kind <> @kind_eval
               AND r.labels IS NOT NULL
               AND (@agent_name IS NULL OR r.agent_name = @agent_name)
