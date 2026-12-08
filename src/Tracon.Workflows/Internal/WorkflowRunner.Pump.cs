@@ -391,7 +391,7 @@ internal sealed partial class WorkflowRunner
                         Type = nameof(TraconException),
                         Message = "Workflow is waiting for a human answer, but checkpoint writing is " +
                                   "disabled, so this wait cannot be resumed. " +
-                                  "Enable the 'Tracon:Workflows:EnableCheckpointing' setting.",
+                                  "Enable checkpoint writing on the server.",
                     });
             }
         }

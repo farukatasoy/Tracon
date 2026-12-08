@@ -53,7 +53,7 @@ internal static partial class WorkflowEndpoints
     private static ProblemHttpResult NotRegistered()
         => TypedResults.Problem(
             title: "Workflow engine not registered",
-            detail: "Add the Tracon.Workflows package and call UseWorkflows() to run workflows.",
+            detail: "Workflows are not enabled on this server.",
             statusCode: StatusCodes.Status501NotImplemented);
 
     private static ProblemHttpResult NotFound(string name)
@@ -106,7 +106,7 @@ internal static partial class WorkflowEndpoints
     private static ProblemHttpResult NotAuthorized()
         => TypedResults.Problem(
             title: "Run not authorized",
-            detail: "The registered IRunAuthorizationHandler denied this run.",
+            detail: "This run is not authorized.",
             statusCode: StatusCodes.Status403Forbidden);
 
     private static ProblemHttpResult RunNotFound(Guid runId)
@@ -275,7 +275,7 @@ internal static partial class WorkflowEndpoints
                     sequence,
                     "error",
                     JsonSerializer.Serialize(
-                        new WorkflowRunFailed(ex.GetType().Name, SafeErrorText.ForPersistence(ex, correlationId)),
+                        new WorkflowRunFailed(SafeErrorText.CodeOf(ex), SafeErrorText.ForPersistence(ex, correlationId)),
                         JsonOptions),
                     CancellationToken.None).ConfigureAwait(false);
             }
@@ -450,7 +450,7 @@ internal static partial class WorkflowEndpoints
                     sequence,
                     "error",
                     JsonSerializer.Serialize(
-                        new FollowFailed(ex.GetType().Name, SafeErrorText.ForPersistence(ex, correlationId)),
+                        new FollowFailed(SafeErrorText.CodeOf(ex), SafeErrorText.ForPersistence(ex, correlationId)),
                         JsonOptions),
                     CancellationToken.None).ConfigureAwait(false);
             }

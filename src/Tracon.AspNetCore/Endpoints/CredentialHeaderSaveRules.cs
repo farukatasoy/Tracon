@@ -121,7 +121,7 @@ internal static class CredentialHeaderSaveRules
                 {
                     return new Rejection(
                         "Reserved header",
-                        $"'{field}' names a header Tracon sets itself; choose another header name.");
+                        $"'{field}' names a header the server sets itself; choose another header name.");
                 }
 
                 // 🚨 The key guard lets an empty name through (the single-key

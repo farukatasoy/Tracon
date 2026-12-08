@@ -35,7 +35,7 @@ public sealed class SchedulableHandlerKeyTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .ShouldContain(nameof(TraconSchedulingOptions.HttpSchedulableHandlerKeys));
+            .ShouldContain("schedulable over HTTP");
 
         using var read = await host.Client.GetAsync(Schedule);
         read.StatusCode.ShouldBe(HttpStatusCode.NotFound);

@@ -434,7 +434,7 @@ public sealed class AgentRunBudget
         if (IsTokenBudgetExhausted)
         {
             return $"The run tree's token budget is exhausted ({ConsumedTokens}/{MaxTotalTokens}). " +
-                   "Raise Tracon:AgentGraph:MaxTotalTokens to allow more.";
+                   "The operator can raise the run tree's token budget.";
         }
 
         if (IsCostBudgetExhausted)
@@ -449,7 +449,7 @@ public sealed class AgentRunBudget
         }
 
         return $"The run tree's child-run limit is reached ({StartedRuns}/{MaxTotalRuns}). " +
-               "Raise Tracon:AgentGraph:MaxTotalRuns to allow more.";
+               "The operator can raise the run tree's child-run limit.";
     }
 
     // The cost and time sentences are written once: the model call, the child run and the
@@ -458,13 +458,13 @@ public sealed class AgentRunBudget
         => string.Create(
                CultureInfo.InvariantCulture,
                $"The run tree's cost budget is exhausted ({ConsumedCost:0.000000}/{MaxTotalCost:0.000000}). ") +
-           "Raise Tracon:AgentGraph:MaxTotalCost to allow more.";
+           "The operator can raise the run tree's cost budget.";
 
     private string DescribeTimeLimit()
     {
         var elapsed = _timeProvider.GetUtcNow() - (Deadline!.Value - MaxDuration!.Value);
 
         return $"The run tree's time budget is exhausted ({elapsed}/{MaxDuration}). " +
-               "Raise Tracon:AgentGraph:MaxDuration to allow more.";
+               "The operator can raise the run tree's time budget.";
     }
 }

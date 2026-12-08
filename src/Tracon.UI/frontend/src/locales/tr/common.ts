@@ -118,7 +118,7 @@ export const trCommon: Pick<Messages, keyof typeof enCommon> = {
   "access.token.body": 'Bu Tracon örneği bir bearer token ile korunuyor. Token yalnız bu sekmede kalır ve diske yazılmaz.',
   "access.token.label": 'Token',
   "access.token.placeholder": 'Bearer token',
-  "access.token.rejected": 'Sunucu bu token değerini reddetti. {setting} ayarındaki değeri denetleyin.',
+  "access.token.rejected": 'Sunucu bu token değerini reddetti.',
   "access.continue": 'Devam et',
   "palette.title": 'Komut paleti',
   "palette.open": 'Ara',

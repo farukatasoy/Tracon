@@ -170,8 +170,7 @@ internal static class LiveVoiceEndpoints
                 context,
                 StatusCodes.Status501NotImplemented,
                 "Live voice provider not configured",
-                "A live voice session needs a registered ILiveVoiceProvider. Call `UseOpenAILive(...)` " +
-                "(and `UseOpenAI(...)` before it) to enable one.").ConfigureAwait(false);
+                "Live voice is not enabled on this server.").ConfigureAwait(false);
 
             return;
         }

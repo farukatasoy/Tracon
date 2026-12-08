@@ -57,7 +57,8 @@ public sealed class RolePolicyRemoteAccessTests
         using var response = await host.Client.SendAsync(Get(AgentsPath, role: "reader"));
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized, await response.Content.ReadAsStringAsync());
-        (await response.Content.ReadAsStringAsync()).ShouldContain(nameof(TraconEndpointOptions.RequireAuthorization));
+        (await response.Content.ReadAsStringAsync()).ShouldContain("Authentication is required for remote requests.");
+        host.Logs.AllText.ShouldContain(nameof(TraconEndpointOptions.RequireAuthorization));
     }
 
     [Fact]
@@ -104,14 +105,16 @@ public sealed class RolePolicyRemoteAccessTests
     }
 
     [Fact]
-    public async Task The_refusal_names_the_role_policies_as_a_way_out()
+    public async Task The_operator_log_names_the_role_policies_as_a_way_out()
     {
         await using var host = await StartAsync(RolePolicies.None);
 
         using var response = await host.Client.SendAsync(Get(AgentsPath, role: null));
 
+        // The caller is told only that it must authenticate; the ways to open the installation are the operator's.
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
-        (await response.Content.ReadAsStringAsync()).ShouldContain("role policies");
+        (await response.Content.ReadAsStringAsync()).ShouldNotContain("role policies");
+        host.Logs.AllText.ShouldContain("role policies");
     }
 
     private enum RolePolicies

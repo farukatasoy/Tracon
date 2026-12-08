@@ -278,7 +278,7 @@ public sealed class ExternalSurfaceRunAuthorizationTests
         var result = body!.Value.GetProperty("result");
 
         IsError(result).ShouldBeTrue();
-        ResultText(result).ShouldContain("is not a known Tracon agent tool");
+        ResultText(result).ShouldContain("is not a known agent tool");
         handler.RunRequests.ShouldBeEmpty("the handler decides who may run an agent, not whether a tool name exists");
     }
 

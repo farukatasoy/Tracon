@@ -23,6 +23,7 @@ configuration section.
 | `MapOpenAIConversations` | `true` |
 | `MapInboundTriggers` | `true` |
 | `MapMcpOAuthCallback` | `true` |
+| `MapMetaEndpoint` | `true` |
 | `IgnoreChatCompletionsTuningSettings` | `false` |
 | `RunEventPollInterval` | 250 ms |
 | `StreamKeepAliveInterval` | 15 seconds |
@@ -39,7 +40,7 @@ app.MapTracon("/tracon", options =>
 });
 ```
 
-Three options start on. `MapOpenAIConversations` is `true`.<!-- claim:option TraconEndpointOptions.MapOpenAIConversations=true --> `MapInboundTriggers` is `true`.<!-- claim:option TraconEndpointOptions.MapInboundTriggers=true --> `MapMcpOAuthCallback` is `true`.<!-- claim:option TraconEndpointOptions.MapMcpOAuthCallback=true --> Setting `MapOpenAIConversations` to `false`
+Four options start on. `MapOpenAIConversations` is `true`.<!-- claim:option TraconEndpointOptions.MapOpenAIConversations=true --> `MapInboundTriggers` is `true`.<!-- claim:option TraconEndpointOptions.MapInboundTriggers=true --> `MapMcpOAuthCallback` is `true`.<!-- claim:option TraconEndpointOptions.MapMcpOAuthCallback=true --> `MapMetaEndpoint` is `true`.<!-- claim:option TraconEndpointOptions.MapMetaEndpoint=true --> Setting `MapOpenAIConversations` to `false`
 leaves the four `/v1/conversations` routes unmapped: they answer `404` and
 disappear from the OpenAPI document, while `/v1/responses` and
 `/v1/chat/completions` are unaffected. It shrinks the surface a deployment that
@@ -57,6 +58,11 @@ through OAuth sets both to `false` and carries neither address: they answer `404
 and disappear from the OpenAPI document. With `MapInboundTriggers` off, a trigger
 you define can no longer be fired from outside; with `MapMcpOAuthCallback` off, an
 MCP server that needs the authorization code flow cannot finish its sign-in.
+
+`MapMetaEndpoint` keeps `GET /api/meta`, which the console reads before sign-in; a caller
+the other endpoints would not let in reads `null` for its `version` and `storage`. A host
+that serves no console sets it to `false`: the route answers `404` and leaves the OpenAPI
+document, and the console cannot start.
 
 `IgnoreChatCompletionsTuningSettings` is `false`.<!-- claim:option TraconEndpointOptions.IgnoreChatCompletionsTuningSettings=false --> A `/v1/chat/completions` request that sets `temperature`,
 `max_tokens` or another generation tuning field is refused with `400`, because the agent

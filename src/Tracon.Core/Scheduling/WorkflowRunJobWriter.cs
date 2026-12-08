@@ -54,8 +54,8 @@ internal sealed class WorkflowRunJobWriter(
         {
             throw new TraconWorkflowQueueException(
                 WorkflowQueueRefusal.NotSupported,
-                "The 'Prefer: respond-async' header was sent, but queuing support is disabled " +
-                "in this setup (TraconAsyncRunOptions.Enabled = false).",
+                "The 'Prefer: respond-async' header was sent, but queued runs are not enabled on this " +
+                "server. Send the request without the header to run it now.",
                 title: "Queuing not enabled");
         }
 

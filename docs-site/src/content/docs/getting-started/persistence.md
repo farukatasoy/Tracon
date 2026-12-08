@@ -15,8 +15,8 @@ Tracon writes one warning at startup, naming the stores that do not survive a
 restart. In-memory storage stays a supported mode — the warning never fails
 startup and there is no switch to silence it, because a production installation
 losing its runs on the next deployment should not be a quiet fact. The same
-judgement is what `GET /api/meta` reports as `storage.persistent`, and what the
-console's settings screen shows.
+judgement is what `GET /api/meta` reports as `storage.persistent` to a caller the
+other endpoints let in, and what the console's settings screen shows.
 :::
 
 ## Pick one

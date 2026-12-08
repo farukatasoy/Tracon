@@ -87,8 +87,9 @@ and reasoning are re-cut out of the input and output totals rather than added
 beside them, so the bar is never longer than the tokens that were spent. Each slice
 is named with its own count underneath, so colour is never the only signal.
 
-The footer always states which storage is active. In the screenshot above it says
-in-memory — a reminder that this data ends with the process.
+The footer states which storage is active. In the screenshot above it says
+in-memory — a reminder that this data ends with the process. The server reports its
+stores only to a caller it would let in; when it reports none, the note is absent.
 
 ## Agents
 
@@ -575,6 +576,12 @@ app.MapTracon("/tracon", options =>
 <a class="ui-shot" href="/screenshots/settings.png"><img src="/screenshots/settings.png" alt="Settings: version, prefix, authentication method, active stores, theme, language" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
 Version, prefix, authentication method, active stores, theme, and language.
+
+The server tells its version and its stores only to a caller the other endpoints would
+let in. The console reads them again once a token is accepted, so they appear after
+sign-in. When the server still does not report them, Settings shows the version as
+*not reported* and says the stores are reported only to a signed-in caller, and the top
+bar shows no version.
 
 ## Embeddable chat widget
 

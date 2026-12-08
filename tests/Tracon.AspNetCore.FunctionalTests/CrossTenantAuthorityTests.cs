@@ -292,7 +292,7 @@ public sealed class CrossTenantAuthorityTests
         using var response = await host.Client.SendAsync(request);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await response.Content.ReadAsStringAsync()).ShouldContain(TraconPolicies.PlatformAdmin);
+        (await response.Content.ReadAsStringAsync()).ShouldContain("platform administrator authorization policy");
     }
 
     [Fact]
@@ -419,7 +419,7 @@ public sealed class CrossTenantAuthorityTests
         using var response = await host.Client.SendAsync(request);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await response.Content.ReadAsStringAsync()).ShouldContain(TraconPolicies.PlatformAdmin);
+        (await response.Content.ReadAsStringAsync()).ShouldContain("platform administrator authorization policy");
     }
 
     [Fact]

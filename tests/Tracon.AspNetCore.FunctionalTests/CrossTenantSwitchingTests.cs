@@ -380,7 +380,7 @@ public sealed class CrossTenantSwitchingTests
         var refused = await SendAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a", platform: true, target: "tenant-b"));
 
         refused.Status.ShouldBe(HttpStatusCode.Forbidden);
-        refused.Body.ShouldContain(TraconPolicies.PlatformAdmin);
+        refused.Body.ShouldContain("platform administrator authorization policy");
     }
 
     [Fact]

@@ -103,17 +103,25 @@ public sealed class ErrorFingerprintTests
 
     /// <summary>
     /// The mirror image: collapsing the correlation id must not collapse the
-    /// failures themselves into one bucket.
+    /// failures themselves into one bucket. A foreign exception's message is the
+    /// same fixed sentence for every failure, so the recorded type tells them apart.
     /// </summary>
     [Fact]
     public void Different_foreign_failures_still_cluster_separately()
     {
-        var refused = ErrorFingerprint.Compute(
-            SafeErrorText.ForPersistence(new HttpRequestException("refused"), SafeErrorText.NewCorrelationId()));
-        var timedOut = ErrorFingerprint.Compute(
-            SafeErrorText.ForPersistence(new TimeoutException("timed out"), SafeErrorText.NewCorrelationId()));
+        var classifier = new DefaultRunErrorClassifier();
+        var refused = classifier.Classify(new RunError
+        {
+            Type = typeof(HttpRequestException).FullName!,
+            Message = SafeErrorText.ForPersistence(new HttpRequestException("refused"), SafeErrorText.NewCorrelationId()),
+        });
+        var timedOut = classifier.Classify(new RunError
+        {
+            Type = typeof(TimeoutException).FullName!,
+            Message = SafeErrorText.ForPersistence(new TimeoutException("timed out"), SafeErrorText.NewCorrelationId()),
+        });
 
-        string.Equals(refused, timedOut, StringComparison.Ordinal).ShouldBeFalse();
+        string.Equals(refused.Fingerprint, timedOut.Fingerprint, StringComparison.Ordinal).ShouldBeFalse();
     }
 
     [Fact]

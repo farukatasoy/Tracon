@@ -24,7 +24,11 @@ public sealed class MetaEndpointTests
                 .AddAuthorizationBuilder()
                 .AddPolicy("Administrator", static policy => policy.RequireAssertion(static _ => true)));
 
-        using var response = await host.Client.GetAsync(new Uri("/tracon/api/meta", UriKind.Relative));
+        // The version is given only to a caller the other endpoints would admit: here, the token holder.
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/tracon/api/meta", UriKind.Relative));
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "secret");
+
+        using var response = await host.Client.SendAsync(request);
         var json = await TraconTestHost.ReadJsonAsync(response);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);

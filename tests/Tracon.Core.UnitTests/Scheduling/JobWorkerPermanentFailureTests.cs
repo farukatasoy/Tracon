@@ -80,7 +80,7 @@ public sealed class JobWorkerPermanentFailureTests
             handler.Calls.ShouldBe(3);
             job.Status.ShouldBe(JobStatus.Failed);
             job.Attempt.ShouldBe(3);
-            job.ErrorMessage.ShouldNotBeNull().ShouldStartWith("InvalidOperationException failed.");
+            job.ErrorMessage.ShouldNotBeNull().ShouldStartWith("An internal error occurred. (ref: ");
         }
     }
 

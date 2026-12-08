@@ -189,7 +189,8 @@ public sealed class WorkflowFunctionNodeTests
 
         // A foreign exception's own message never reaches a
         // persistent field; only its type name and a correlation id do.
-        root.Error!.Message.ShouldContain(nameof(InvalidOperationException), Case.Sensitive);
+        root.Error!.Message.ShouldStartWith("An internal error occurred. (ref: ", Case.Sensitive);
+        root.Error.Type.ShouldBe(typeof(InvalidOperationException).FullName, "the operator's run row keeps the type");
         root.Error.Message.ShouldNotContain("function node blew up", Case.Sensitive);
 
         events.ShouldContain(runEvent => runEvent.Type == RunEventType.RunFailed);
@@ -238,7 +239,8 @@ public sealed class WorkflowFunctionNodeTests
 
         var failed = stored.Where(runEvent => runEvent.Type == RunEventType.ExecutorFailed).ToList();
         failed.ShouldNotBeEmpty();
-        failed.ShouldAllBe(runEvent => runEvent.Payload!.Contains(nameof(HttpRequestException)) && runEvent.Payload.Contains("(ref: "));
+        failed.ShouldAllBe(runEvent => runEvent.Payload!.StartsWith("An internal error occurred. (ref: ", StringComparison.Ordinal));
+        failed.ShouldAllBe(runEvent => !(runEvent.Text ?? string.Empty).Contains(nameof(HttpRequestException), StringComparison.Ordinal));
 
         // The event and the row name the same log entry: one failure, one ref.
         var reference = root.Error!.Message[root.Error.Message.IndexOf("(ref: ", StringComparison.Ordinal)..];

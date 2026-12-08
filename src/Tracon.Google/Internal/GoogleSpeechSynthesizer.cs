@@ -369,8 +369,8 @@ internal sealed class GoogleSpeechSynthesizer : ISpeechSynthesizer, ISpeechDialo
 
         throw new TraconException(
             $"The '{ProviderName}' speech synthesizer takes the output formats '{WavFormat}' and '{PcmFormat}'. " +
-            "Gemini answers 16-bit PCM and Tracon does not convert it to another format. When the speak tool sends " +
-            "the format, set Tracon:Voice:OutputFormat to 'wav'.");
+            "Gemini answers 16-bit PCM, which is not converted to another format. When the speak tool sends " +
+            "the format, set the server's voice output format to 'wav'.");
     }
 
     private static GenerateContentConfig NewConfig(SpeechConfig speech)

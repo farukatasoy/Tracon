@@ -31,7 +31,7 @@ public sealed class WorkflowEndpointTests
 
         var problem = await TraconTestHost.ReadJsonAsync(response);
 
-        problem.GetProperty("detail").GetString()!.ShouldContain("UseWorkflows()", Case.Sensitive);
+        problem.GetProperty("detail").GetString()!.ShouldContain("Workflows are not enabled on this server.", Case.Sensitive);
     }
 
     [Fact]

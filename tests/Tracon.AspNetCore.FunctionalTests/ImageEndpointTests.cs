@@ -139,7 +139,7 @@ public sealed class ImageEndpointTests
     {
         // The raw provider message ("provider rejected the request") is a foreign
         // exception's own text and must never reach the client:
-        // the response carries only the exception's type name and a correlation id.
+        // the response carries only a fixed sentence and a correlation id.
         var generator = new StubImageGenerator { Exception = new InvalidOperationException("provider rejected the request") };
         await using var host = await StartWithImagesAsync(generator);
 
@@ -149,7 +149,8 @@ public sealed class ImageEndpointTests
         var body = await TraconTestHost.ReadJsonAsync(response);
         var detail = body.GetProperty("detail").GetString();
         detail.ShouldNotBeNull();
-        detail.ShouldContain("InvalidOperationException");
+        detail.ShouldStartWith("An internal error occurred. (ref: ");
+        detail.ShouldNotContain("InvalidOperationException");
         detail.ShouldNotContain("provider rejected the request");
     }
 
@@ -170,7 +171,7 @@ public sealed class ImageEndpointTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
         var detail = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("detail").GetString();
-        detail.ShouldNotBeNull().ShouldContain("TaskCanceledException");
+        detail.ShouldNotBeNull().ShouldStartWith("An internal error occurred. (ref: ");
     }
 
     [Fact]

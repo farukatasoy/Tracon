@@ -50,7 +50,7 @@ public sealed class FunctionNodeBudgetGateTests
         error.Class.ShouldBe(RunErrorClass.QuotaExceeded);
         error.Message.ShouldContain("Could not start function node 'synthesize'", Case.Sensitive);
         error.Message.ShouldContain("cost budget is exhausted", Case.Sensitive);
-        error.Message.ShouldContain("Tracon:AgentGraph:MaxTotalCost", Case.Sensitive);
+        error.Message.ShouldContain("raise the run tree's cost budget", Case.Sensitive);
 
         synthesized.Count.ShouldBe(0, "the refused node's handler was called");
 
@@ -94,7 +94,7 @@ public sealed class FunctionNodeBudgetGateTests
         error.Class.ShouldBe(RunErrorClass.QuotaExceeded);
         error.Message.ShouldContain("Could not start function node 'synthesize'", Case.Sensitive);
         error.Message.ShouldContain("time budget is exhausted", Case.Sensitive);
-        error.Message.ShouldContain("Tracon:AgentGraph:MaxDuration", Case.Sensitive);
+        error.Message.ShouldContain("raise the run tree's time budget", Case.Sensitive);
         synthesized.Count.ShouldBe(0);
     }
 

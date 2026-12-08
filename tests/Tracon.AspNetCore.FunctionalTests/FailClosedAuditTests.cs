@@ -148,7 +148,8 @@ public sealed class FailClosedAuditTests
         var error = frames.ShouldHaveSingleItem();
 
         error.Event.ShouldBe("error");
-        error.Data.ShouldContain("TraconException");
+        error.Data.ShouldContain($"\"type\":\"{TraconErrorTypes.InternalError}\"");
+        error.Data.ShouldNotContain("TraconException");
         error.Data.ShouldContain("The approval decision for tool ");
         error.Data.ShouldContain("was not applied because it could not be written to the audit trail");
 

@@ -76,7 +76,7 @@ public sealed class WorkflowFunctionTimeoutReasonTests
         run.Status.ShouldBe(RunStatus.Canceled);
         run.Error.ShouldNotBeNull();
         run.Error.Type.ShouldBe(nameof(TimeoutException));
-        run.Error.Message.ShouldContain("Tracon:Workflows:RunTimeout");
+        run.Error.Message.ShouldContain("the server's workflow run timeout");
     }
 
     [Fact]

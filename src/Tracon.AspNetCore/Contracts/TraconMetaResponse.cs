@@ -6,15 +6,18 @@ namespace Tracon;
 /// This endpoint is reachable <strong>without authentication</strong>; the UI
 /// has no other way to learn which authentication method to use. Its content
 /// is therefore deliberately narrow: it carries no secret, tenant data, agent
-/// name, or count information.
+/// name, or count information. The version and the store implementations are
+/// installation detail and are given only to a caller the other endpoints
+/// would admit; every other caller reads <see langword="null"/>.
 /// </remarks>
 [Description(
     "Response for `{prefix}/api/meta`. Carries the minimum information the\n" +
-    "UI needs to configure itself.")]
+    "UI needs to configure itself. `version` and `storage` are `null` for a\n" +
+    "caller the other endpoints would not admit.")]
 internal sealed record TraconMetaResponse
 {
-    [Description("Tracon version.")]
-    public required string Version { get; init; }
+    [Description("Version of the running build; `null` for a caller the other endpoints would not admit.")]
+    public string? Version { get; init; }
 
     [Description("Path prefix the endpoints are connected to. The UI builds its own calls from this.")]
     public required string Prefix { get; init; }
@@ -22,8 +25,8 @@ internal sealed record TraconMetaResponse
     [Description("Active authentication methods.")]
     public required TraconAuthenticationMeta Authentication { get; init; }
 
-    [Description("Active storage implementations.")]
-    public required TraconStorageMeta Storage { get; init; }
+    [Description("Active storage implementations; `null` for a caller the other endpoints would not admit.")]
+    public TraconStorageMeta? Storage { get; init; }
 
     [Description("Role permissions of the current caller.")]
     public required TraconRoleMeta Roles { get; init; }

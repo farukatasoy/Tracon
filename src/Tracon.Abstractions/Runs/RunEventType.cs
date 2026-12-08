@@ -123,12 +123,13 @@ public enum RunEventType
     /// <summary>
     /// An executor failed. <c>Text</c> carries the executor id and <c>Payload</c>
     /// a display-safe error text: a Tracon exception's own message, otherwise
-    /// <c>&lt;Type&gt; failed. (ref: &lt;id&gt;)</c>, where the id names the log
-    /// entry that holds the full exception.
+    /// <c>An internal error occurred. (ref: &lt;id&gt;)</c>, where the id names the
+    /// log entry that holds the full exception.
     /// </summary>
     /// <remarks>
     /// A graph-level error is written with the same type; its <c>Text</c> is
-    /// the exception's type name.
+    /// the error code: a Tracon exception's <see cref="TraconException.ErrorType"/>,
+    /// otherwise <see cref="TraconErrorTypes.InternalError"/>.
     /// </remarks>
     ExecutorFailed = 16,
 

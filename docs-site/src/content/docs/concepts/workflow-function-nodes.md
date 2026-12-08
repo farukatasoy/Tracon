@@ -79,8 +79,8 @@ An `Executor<T>` you write for a graph built in code must declare every output t
 `YieldOutputAsync`: in its protocol (`ConfigureProtocol`), or as the return type of its handler.
 Microsoft Agent Framework refuses an undeclared output with a plain `InvalidOperationException`.
 Tracon does not copy the message of an exception it does not own into the run's record (it can carry
-a caller's data), so the run fails with the exception's type and a `ref:` identifier; the full
-message is in the application log under that identifier. A function node registered with
+a caller's data), so the run fails with `An internal error occurred.` and a `ref:` identifier; the run
+row keeps the exception's type, and the full message is in the application log under that identifier. A function node registered with
 `AddWorkflowFunction` declares its output type for you.
 :::
 

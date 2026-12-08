@@ -50,8 +50,8 @@ internal static partial class AgentEndpoints
             return Results.Problem(
                 title: "Agent has no model binding",
                 detail: $"'{name}' has no resolvable model binding (a code agent built from a factory that declares " +
-                         "no model, for example); its context window cannot be estimated. Declare the model with " +
-                         "AddAgent(name, model, factory).",
+                         "no model, for example); its context window cannot be estimated. Declare the agent's model " +
+                         "where the agent is registered.",
                 statusCode: StatusCodes.Status400BadRequest);
         }
 

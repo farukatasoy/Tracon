@@ -83,11 +83,11 @@ public sealed class SpeechDialogueCapabilitiesTests
 
         Should.Throw<TraconException>(() => Limits.Check(request, "contoso", "ContosoOptions.MaxDialogue")).Message.ShouldBe(
             "The dialogue has 24 characters; one 'contoso' dialogue request takes at most 20 (ContosoOptions.MaxDialogue). " +
-            "Split it into smaller requests: Tracon does not split or cut a dialogue.");
+            "Split it into smaller requests: a dialogue is never split or cut on the server.");
 
         Should.Throw<TraconException>(() => Limits.Check(request, "contoso")).Message.ShouldBe(
             "The dialogue has 24 characters; one 'contoso' dialogue request takes at most 20. " +
-            "Split it into smaller requests: Tracon does not split or cut a dialogue.");
+            "Split it into smaller requests: a dialogue is never split or cut on the server.");
     }
 
     [Fact]

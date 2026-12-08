@@ -161,7 +161,7 @@ public sealed class VoiceEndpointTests
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        text.Contains("MaxCharactersPerRequest", StringComparison.Ordinal).ShouldBeTrue();
+        text.Contains("per-request character limit", StringComparison.Ordinal).ShouldBeTrue();
     }
 
     [Fact]

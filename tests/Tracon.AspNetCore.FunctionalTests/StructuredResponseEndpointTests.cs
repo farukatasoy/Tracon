@@ -102,7 +102,7 @@ public sealed class StructuredResponseEndpointTests
 
         // The (invalid) content still reached the client - it cannot be un-sent.
         body.ShouldContain("not valid json", Case.Sensitive);
-        body.ShouldContain("TraconStructuredResponseException", Case.Sensitive);
+        body.ShouldContain($"\"type\":\"{TraconErrorTypes.StructuredResponseInvalid}\"", Case.Sensitive);
 
         var run = await SingleRunAsync(host);
 

@@ -4745,6 +4745,7 @@ const Tracon.TraconErrorTypes.ExternalCallRejected = "external_call_rejected" ->
 const Tracon.TraconErrorTypes.HandoffLimitExceeded = "handoff_limit_exceeded" -> string!
 const Tracon.TraconErrorTypes.Interrupted = "interrupted" -> string!
 const Tracon.TraconErrorTypes.InvalidRequestError = "invalid_request_error" -> string!
+const Tracon.TraconErrorTypes.InternalError = "internal_error" -> string!
 const Tracon.TraconErrorTypes.InvalidRunAttribution = "invalid_run_attribution" -> string!
 const Tracon.TraconErrorTypes.JobApprovalSaveFailed = "tracon.job.approval-save-failed" -> string!
 const Tracon.TraconErrorTypes.JobAttemptsExhausted = "tracon.job.attempts-exhausted" -> string!

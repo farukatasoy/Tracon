@@ -3224,7 +3224,7 @@ flowchart LR
     accDescr: A failure on a run is classified into an error class and a clustering fingerprint, its message is made safe to store, and the full detail goes to the server log under the same correlation id.
     FAIL["A run fails"] --> CLS["Classifier<br/>built in, or your own"]
     CLS --> ROW["Run record<br/>error type, class, fingerprint"]
-    FAIL --> MSG["Message made safe<br/>type name and ref for a foreign exception"]
+    FAIL --> MSG["Message made safe<br/>fixed sentence and ref for a foreign exception"]
     MSG --> ROW
     FAIL --> LOG["Server log<br/>full detail, same ref"]
     ROW --> STATS["GET /api/stats<br/>counts by class"]
@@ -3426,11 +3426,14 @@ with the reason `content_filter` (see [OpenAI-compatible API](/guides/openai-api
 `error.message` is deliberately shallow. When the failure is Tracon's own —
 a content filter, a blocked guard, a quota — the message is the same stable text
 you'd write in a UI. When the failure comes from somewhere else (a provider SDK,
-a webhook target, an MCP connection), the message carries only the exception's
-type name and a correlation id, for example `HttpRequestException failed. (ref:
-7f3a9c21)`: a foreign exception's own text can carry a request detail, an internal
-address, or a partial credential, and none of that belongs in a persisted field or
-an HTTP response. The full detail, matched to the same correlation id, goes to
+a webhook target, an MCP connection), the message is one fixed sentence and a
+correlation id, `An internal error occurred. (ref: 7f3a9c21)`: a foreign exception's
+own text can carry a request detail, an internal address, or a partial credential,
+and its type name can name the database or the library behind the installation.
+None of that belongs in a persisted field or an HTTP response. The run row still
+records the exception's type name in `error.type`, for the operator, and the built-in
+classifier clusters such failures by that type, so two different foreign failures do
+not share one fingerprint. The full detail, matched to the same correlation id, goes to
 your server's own log — that is where you debug a specific failure from, not from
 the run record.
 
@@ -3440,6 +3443,13 @@ body of the HTTP, SSE, and MCP endpoints, and the `payload` of a workflow's
 `ExecutorFailed` event all follow the same rule. One failure carries one
 correlation id: the workflow's `ExecutorFailed` event and its run row name the
 same log entry.
+
+What a caller reads as the error's kind is a code, never a .NET type name. The `type` of
+an agent or workflow stream's `error` frame and the `code` of an AG-UI `RUN_ERROR` are the
+failure's stable error type (`content_blocked`, `upstream_error`, `run_budget_exceeded`)
+when Tracon knows it, and `internal_error` (`TraconErrorTypes.InternalError`) for any
+other exception. The `text` of a workflow's graph-level `ExecutorFailed` event carries
+the same code. Branch on the code; read the `ref` in the message to find the log line.
 
 One setting relaxes this for model providers, and it is off by default: with
 [`RecordProviderErrorText`](#read-why-a-provider-refused-a-call) the run record of a provider's
@@ -6251,8 +6261,8 @@ An `Executor<T>` you write for a graph built in code must declare every output t
 `YieldOutputAsync`: in its protocol (`ConfigureProtocol`), or as the return type of its handler.
 Microsoft Agent Framework refuses an undeclared output with a plain `InvalidOperationException`.
 Tracon does not copy the message of an exception it does not own into the run's record (it can carry
-a caller's data), so the run fails with the exception's type and a `ref:` identifier; the full
-message is in the application log under that identifier. A function node registered with
+a caller's data), so the run fails with `An internal error occurred.` and a `ref:` identifier; the run
+row keeps the exception's type, and the full message is in the application log under that identifier. A function node registered with
 `AddWorkflowFunction` declares its output type for you.
 :::
 
@@ -7440,8 +7450,9 @@ the workflow progresses. The response also carries MAF's generated Mermaid text.
 A workflow run's `error` follows the [same redaction rule as an agent
 run](/concepts/run-errors/#the-error-message-is-safe-to-display-not-safe-to-debug-from): a
 node that throws a `TraconException` keeps its message. Any other exception —
-your own node's included — carries only its exception type and a correlation id,
-and its message goes to the server log under the same id. Throw a
+your own node's included — reads `An internal error occurred. (ref: <id>)`, and
+its message and type go to the server log under the same id; the run row keeps the
+type name for the operator, and the stream's `error` frame says `internal_error`. Throw a
 `TraconException` when a node's message is meant for the person reading the run.
 
 A workflow run ends `Canceled` only when it was cancelled — the
@@ -8234,8 +8245,8 @@ Tracon writes one warning at startup, naming the stores that do not survive a
 restart. In-memory storage stays a supported mode — the warning never fails
 startup and there is no switch to silence it, because a production installation
 losing its runs on the next deployment should not be a quiet fact. The same
-judgement is what `GET /api/meta` reports as `storage.persistent`, and what the
-console's settings screen shows.
+judgement is what `GET /api/meta` reports as `storage.persistent` to a caller the
+other endpoints let in, and what the console's settings screen shows.
 :::
 
 ## Pick one
@@ -8854,11 +8865,16 @@ remote access:
 app.MapTracon("/tracon", options => options.AllowRemoteAccess = true);
 ```
 
+The refused caller reads only `This endpoint is not reachable from your network location.`
+The answer names no setting, because a caller on the network has no business learning
+which switch would open the installation. The reason, with the settings that would let the
+request in, is an `Information` line in the `Tracon.Security` log category on the server.
+
 :::danger
 Never turn this on without a token, an API key, or a policy behind it. With remote
 access on and no authentication method configured, Tracon refuses an anonymous remote
-request with `401`; an API key still works. Anonymous access stays a same-machine
-convenience.
+request with `401` (`Authentication is required for remote requests.`); an API key still
+works. Anonymous access stays a same-machine convenience.
 :::
 
 With no token and no policy, an anonymous caller counts as the local operator only
@@ -9116,8 +9132,20 @@ production, require role policies even when the proxy already authenticates user
 ## Two deliberate exemptions
 
 **`/api/meta`** answers without authentication. The console has to learn which
-authentication method to present before it can ask for anything. It returns no
-sensitive data.
+authentication method to present before it can ask for anything. Every caller reads
+the prefix, the authentication method and its own role levels. The build version and
+the store implementations are installation detail: a caller on the network could match
+an exact version against published advisories and learn which database is behind the
+installation. So `version` and `storage` are filled only for a caller the data endpoints
+would let in — a valid `AuthToken`, a valid API key, a caller your authorization policy
+accepts (with a policy set, a token does not bypass it), or, with neither a token nor a
+policy, the anonymous local operator. Every other caller reads `null` for both: a remote
+anonymous caller, a loopback request that still carries a forwarding header, a web page
+of another site, and a revoked key or one outside its allow list. When the key store or
+the authorization service fails, the answer is the narrow one, not a `500`, and the
+server logs a warning. A host that serves no console turns the route off with
+`MapMetaEndpoint = false`; it then answers `404` and leaves the OpenAPI document (see
+[Endpoint options](/reference/endpoint-options/)).
 
 **The console shell** — its HTML, JavaScript, and CSS — is exempt from the bearer
 layer only. A browser cannot attach an `Authorization` header to a `<script src>`
@@ -9417,6 +9445,7 @@ model](/reference/threat-model/).
 ## A short checklist
 
 - [ ] `AllowRemoteAccess` is on only together with a token, a key, or a policy
+- [ ] `MapMetaEndpoint` is off on a host that serves no console
 - [ ] A multi-tenant installation registers `Tracon.PlatformAdmin` for its operators, and each tenant's secrets sit under `{prefix}{tenant}:`
 - [ ] Secrets are in user-secrets, the environment, or a secret store — never a file
 - [ ] Roles are bound to your claims, and `RequireRolePolicies` is on
@@ -10084,10 +10113,11 @@ the rule covers every call of the tool:
 The first event after `RUN_STARTED` is a `CUSTOM` event named `tracon.run`. Its value carries the Tracon run
 id, which is how a front end finds the run in the console and in `GET /api/runs/{id}`.
 
-A failure after the stream began is a `RUN_ERROR` event: its `code` is the exception type and its message
-says what failed. The provider's address and the exception text never reach the front end; the server log
-holds them under a correlation reference, which an exception Tracon does not recognize also puts at the end
-of the message as `(ref: …)`.
+A failure after the stream began is a `RUN_ERROR` event: its `code` is an error code and its message says
+what failed. The code is the stable error type of a failure Tracon knows (`content_blocked`, `upstream_error`
+and the rest of `TraconErrorTypes`), and `internal_error` for an exception Tracon does not recognize, whose
+message is then `An internal error occurred. (ref: …)`. The provider's address, the exception text and the
+exception's .NET type never reach the front end; the server log holds them under the correlation reference.
 
 That message is written for an operator. A model provider failure names the provider binding and the fault
 type (`The model provider request failed. Provider: 'openai', fault: 'ClientResultException' (HTTP 500).`),
@@ -25372,6 +25402,8 @@ and that does not take the socket out of the rule.
 
 ### The WebSocket request returns `401`
 
+The body says only `A valid authentication token is required.`; it does not name the
+subprotocol, so a caller learns nothing about how the installation is set up.
 Browsers cannot add an `Authorization` header to the handshake. Send Tracon's token in the
 documented `tracon.token.` subprotocol, or the token of your own sign-in in a
 [subprotocol of its own](/guides/voice-conversation-lifecycle/#carry-your-own-token-from-the-browser)
@@ -25929,6 +25961,13 @@ numbers, and timestamps normalized out, quoted text kept (a tool name is
 distinguishing). Return `RunErrorClass.Unknown` rather than guessing when
 nothing matches; a high `Unknown` share in `RunStatistics` is a signal that
 your taxonomy is incomplete, not a failure.
+
+The message of an exception Tracon does not own is the same sentence for every failure,
+`An internal error occurred. (ref: <id>)`, so a fingerprint of the message alone puts all
+of them in one cluster. The built-in classifier fingerprints such a message together with
+`runError.Type`, the exception's type name the run records. A rule of your own that
+fingerprints a foreign failure does the same:
+`RunErrorFingerprint.Compute($"{runError.Type}: {runError.Message}")`.
 
 ### The text of a provider in the message
 
@@ -27927,7 +27966,9 @@ token or an API key. See
 scopes narrow roles.
 
 `{prefix}/api/meta` answers without authentication — the console needs to learn which
-method to present. It returns nothing sensitive.
+method to present. It returns nothing sensitive, and its `version` and `storage` are
+`null` unless the caller would be let in by the other endpoints. `MapMetaEndpoint = false`
+removes the route from a host that serves no console.
 
 ## Streaming
 
@@ -27952,6 +27993,15 @@ The status code is sent before the first frame. A failure after that arrives as 
 `error` frame, not an HTTP error. A client that only checks the status code will treat
 a failed run as a success.
 :::
+
+The `error` frame carries a `type` and a `message`, on an agent stream and on a workflow
+stream alike. `type` is an error code to branch on: the stable error type of a failure
+Tracon knows (`content_blocked`, `upstream_error`, `run_budget_exceeded` and the rest of
+`TraconErrorTypes`), and `internal_error` for any other exception. Its message is then
+`An internal error occurred. (ref: <id>)`. The exception's .NET type name is not sent: a
+database driver's exception name would tell a caller which database runs there. The server
+log holds the full exception under the `ref`, and the run row keeps the type name in
+`error.type` for the operator.
 
 A run that stops on a tool call needing a human decision sends an `approvals` frame
 before the stream ends — the pending request's id and tool name, plus whatever an
@@ -28079,7 +28129,9 @@ shows server text as it is.
 
 `501` is worth its own note: it means "this build does not have that package wired
 up", which is a different problem from a wrong address, and the API says so rather
-than answering `404`.
+than answering `404`. The answer names the capability (`Workflows are not enabled on
+this server.`), not the package or the registration call that adds it: that is the
+host's business, and the guide of each capability names it.
 
 **A provider that times out is a `502`, not an empty `200`.** .NET reports an
 `HttpClient` request timeout as a `TaskCanceledException`, and a run that ends
@@ -28140,8 +28192,9 @@ take the same request. Check the length in your own client if the code runs on m
 one of them.
 
 **A `502`'s `detail` is deliberately shallow** — it never carries the failing
-provider's own error text, only its exception type and a correlation id you can
-match against your server's log. The same rule applies to a streaming run's `error`
+provider's own error text. A model provider failure names the provider binding and the
+fault; any other failure reads `An internal error occurred. (ref: <id>)`, with a
+correlation id you can match against your server's log. The same rule applies to a streaming run's `error`
 frame and to MCP tool-call errors. See
 [errors are classified](/concepts/run-errors/#the-error-message-is-safe-to-display-not-safe-to-debug-from)
 for why.
@@ -30280,6 +30333,7 @@ configuration section.
 | `MapOpenAIConversations` | `true` |
 | `MapInboundTriggers` | `true` |
 | `MapMcpOAuthCallback` | `true` |
+| `MapMetaEndpoint` | `true` |
 | `IgnoreChatCompletionsTuningSettings` | `false` |
 | `RunEventPollInterval` | 250 ms |
 | `StreamKeepAliveInterval` | 15 seconds |
@@ -30296,7 +30350,7 @@ app.MapTracon("/tracon", options =>
 });
 ```
 
-Three options start on. `MapOpenAIConversations` is `true`.<!-- claim:option TraconEndpointOptions.MapOpenAIConversations=true --> `MapInboundTriggers` is `true`.<!-- claim:option TraconEndpointOptions.MapInboundTriggers=true --> `MapMcpOAuthCallback` is `true`.<!-- claim:option TraconEndpointOptions.MapMcpOAuthCallback=true --> Setting `MapOpenAIConversations` to `false`
+Four options start on. `MapOpenAIConversations` is `true`.<!-- claim:option TraconEndpointOptions.MapOpenAIConversations=true --> `MapInboundTriggers` is `true`.<!-- claim:option TraconEndpointOptions.MapInboundTriggers=true --> `MapMcpOAuthCallback` is `true`.<!-- claim:option TraconEndpointOptions.MapMcpOAuthCallback=true --> `MapMetaEndpoint` is `true`.<!-- claim:option TraconEndpointOptions.MapMetaEndpoint=true --> Setting `MapOpenAIConversations` to `false`
 leaves the four `/v1/conversations` routes unmapped: they answer `404` and
 disappear from the OpenAPI document, while `/v1/responses` and
 `/v1/chat/completions` are unaffected. It shrinks the surface a deployment that
@@ -30314,6 +30368,11 @@ through OAuth sets both to `false` and carries neither address: they answer `404
 and disappear from the OpenAPI document. With `MapInboundTriggers` off, a trigger
 you define can no longer be fired from outside; with `MapMcpOAuthCallback` off, an
 MCP server that needs the authorization code flow cannot finish its sign-in.
+
+`MapMetaEndpoint` keeps `GET /api/meta`, which the console reads before sign-in; a caller
+the other endpoints would not let in reads `null` for its `version` and `storage`. A host
+that serves no console sets it to `false`: the route answers `404` and leaves the OpenAPI
+document, and the console cannot start.
 
 `IgnoreChatCompletionsTuningSettings` is `false`.<!-- claim:option TraconEndpointOptions.IgnoreChatCompletionsTuningSettings=false --> A `/v1/chat/completions` request that sets `temperature`,
 `max_tokens` or another generation tuning field is refused with `400`, because the agent
@@ -36808,7 +36867,7 @@ the complementary question — which boundaries exist, and what each one refuses
 
 | Boundary | What it refuses |
 |---|---|
-| Endpoint access | An unauthenticated or unauthorized caller |
+| Endpoint access | An unauthenticated or unauthorized caller. It also learns nothing about the installation: the one open endpoint, `/api/meta`, gives it no version and no store names, a refusal names no setting, and an exception Tracon does not own reaches it as `internal_error` and a log reference ([why](/getting-started/security/#two-deliberate-exemptions)) |
 | Tenant isolation | Reading or writing another tenant's rows |
 | Cross-tenant access | A target tenant header while the feature is off, outside the management API, without platform authority, outside the allow list, or with a write in read-only mode; a tenant context that ignores the target |
 | Session ownership | Continuing a conversation the caller does not own |
@@ -37848,6 +37907,12 @@ boundary. A request that still carries a forwarding header counts as remote. The
 [security page](/getting-started/security/) explains the `Authentication required`,
 `Host not allowed`, and `Platform authority required` answers.
 
+The answer itself names no setting: the `403` says `This endpoint is not reachable from
+your network location.` and an anonymous remote `401` says `Authentication is required
+for remote requests.` The server writes the reason, and whether the request came through
+a proxy, to the `Tracon.Security` log category at `Information`; see
+[An error names no setting, or ends with a `ref`](#an-error-names-no-setting-or-ends-with-a-ref).
+
 ### The shell opens but every data request returns `401`
 
 This is an intentional split. Browser scripts cannot attach an authorization header
@@ -37880,11 +37945,35 @@ mapping call.
 
 That is intentional. The console needs to learn the authentication method before it
 can present a credential prompt. The endpoint returns deployment metadata but no
-tenant data, agents, or secret values.
+tenant data, agents, or secret values. A host that serves no console sets
+`MapMetaEndpoint = false`, and the route answers `404`.
+
+### `/api/meta` answers `version: null` and `storage: null`
+
+The caller is one the data endpoints would not let in, so it gets the narrow answer:
+the prefix, the authentication method and its role levels. Send the token or an API key,
+or call from the same machine with no forwarding header when no token and no policy are
+set. A key that is revoked or used outside its allow list counts as unknown too. If a
+caller that should be known still reads `null`, look for a warning in the
+`Tracon.MetaEndpoints` log category: a failing key store or authorization service
+gives the narrow answer instead of a `500`.
 
 ## Runs, streaming, and replay
 
-### A run finished but there is no run row
+### An error names no setting, or ends with a `ref`
+
+Answers to a caller are written for a caller, not for the operator. A refusal does not
+name the option that would open the installation, a `501` names the capability that is
+off but not the package or the call that adds it, and a failure Tracon does not own reads
+`An internal error occurred. (ref: 7f3a9c21)` with `internal_error` as the type of a
+stream's `error` frame or the `code` of an AG-UI `RUN_ERROR`. The detail is on the server:
+
+- **A refused request** (`403` from outside the allowed network, an anonymous remote
+  `401`): an `Information` line in the `Tracon.Security` log category names the setting.
+- **A message with a `ref`**: search the server log for the id; the line holds the full
+  exception, its type and its stack. The run row also keeps the exception's type name in
+  its `error.type`.
+- **A `501`**: the guide of the capability names the package and the registration call.
 
 Check three cases:
 
@@ -38183,6 +38272,13 @@ They use different integration points:
 
 ## Console
 
+### Settings says the version and the stores are not reported
+
+The console read `/api/meta` as a caller the server does not know, so the answer
+carried no version and no stores. Enter the token; the console reads the endpoint again
+and fills both in. If they stay empty after sign-in, see
+[`/api/meta` answers `version: null`](#apimeta-answers-version-null-and-storage-null).
+
 ### A console action is absent
 
 The UI hides actions the effective role cannot perform. It also keeps code-owned
@@ -38325,8 +38421,9 @@ and reasoning are re-cut out of the input and output totals rather than added
 beside them, so the bar is never longer than the tokens that were spent. Each slice
 is named with its own count underneath, so colour is never the only signal.
 
-The footer always states which storage is active. In the screenshot above it says
-in-memory — a reminder that this data ends with the process.
+The footer states which storage is active. In the screenshot above it says
+in-memory — a reminder that this data ends with the process. The server reports its
+stores only to a caller it would let in; when it reports none, the note is absent.
 
 ## Agents
 
@@ -38813,6 +38910,12 @@ app.MapTracon("/tracon", options =>
 <a class="ui-shot" href="/screenshots/settings.png"><img src="/screenshots/settings.png" alt="Settings: version, prefix, authentication method, active stores, theme, language" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
 Version, prefix, authentication method, active stores, theme, and language.
+
+The server tells its version and its stores only to a caller the other endpoints would
+let in. The console reads them again once a token is accepted, so they appear after
+sign-in. When the server still does not report them, Settings shows the version as
+*not reported* and says the stores are reported only to a signed-in caller, and the top
+bar shows no version.
 
 ## Embeddable chat widget
 

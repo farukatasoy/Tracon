@@ -831,9 +831,7 @@ public sealed class AgentSessionManager
         {
             throw new TraconSessionOwnerRequiredException(
                 $"Session '{sessionId}' cannot be opened: session ownership is on and no authenticated " +
-                "identity could be resolved to own it. Bind IRunAttributionContext to the application's " +
-                "identity pipeline, or turn Tracon:SessionOwnership:RequireAuthenticatedOwner off to " +
-                "allow unowned sessions - an unowned session is invisible to every owner-filtered listing.")
+                "identity could be resolved to own it. Send the request with an authenticated identity.")
             {
                 SessionId = sessionId,
             };

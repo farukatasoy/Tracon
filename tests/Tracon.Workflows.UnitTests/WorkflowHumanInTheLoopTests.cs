@@ -236,7 +236,7 @@ public sealed class WorkflowHumanInTheLoopTests
         var run = (await host.RunStore.QueryRunsAsync(new RunQuery { Take = 10 })).Single();
 
         run.Status.ShouldBe(RunStatus.Failed);
-        run.Error!.Message.ShouldContain("EnableCheckpointing", Case.Sensitive);
+        run.Error!.Message.ShouldContain("Enable checkpoint writing on the server.", Case.Sensitive);
     }
 
     [Fact]

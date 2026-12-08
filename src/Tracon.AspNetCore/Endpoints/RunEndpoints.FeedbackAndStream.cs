@@ -267,7 +267,7 @@ internal static partial class RunEndpoints
                     title: "Run is not executing on this instance",
                     detail: $"Run '{(result.Run ?? run).Id}' shows as '{(result.Run ?? run).Status}' but neither a queued job nor this process holds it. " +
                             "It may be running on a different instance, or the process may have restarted mid-run. " +
-                            "Enable Tracon:RunReconciliation so the owning instance reads the cancellation on its heartbeat.",
+                            "Enable run reconciliation so the owning instance reads the cancellation on its heartbeat.",
                     statusCode: StatusCodes.Status409Conflict);
 
             case RunCancellationOutcome.NotFound:
@@ -404,7 +404,7 @@ internal static partial class RunEndpoints
     private static ProblemHttpResult NotAuthorized()
         => TypedResults.Problem(
             title: "Run not authorized",
-            detail: "The registered IRunAuthorizationHandler denied this request.",
+            detail: "This request is not authorized.",
             statusCode: StatusCodes.Status403Forbidden);
 
     /// <summary>

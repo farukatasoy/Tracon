@@ -92,8 +92,8 @@ public sealed class ChildAgentInvoker : AIAgent
     /// </param>
     /// <param name="deadlineSetting">
     /// What set <paramref name="childDeadline"/>, as the refusal names it: a workflow
-    /// node's own timeout, or the installation's <c>'Tracon:AgentGraph:ChildDeadline'</c>
-    /// (the default).
+    /// node's own timeout, or the installation's child deadline (the default). The text
+    /// reaches the caller, so it names the setting in words, never by its configuration key.
     /// </param>
     /// <param name="pinnedVersion">
     /// The version of the sub-agent every call runs (a workflow step's
@@ -181,7 +181,7 @@ public sealed class ChildAgentInvoker : AIAgent
         _versionParameter = versionParameter;
         _hostsApproval = hostsApproval;
         _callKind = callKind ?? "workflow step";
-        _deadlineSetting = deadlineSetting ?? "'Tracon:AgentGraph:ChildDeadline'";
+        _deadlineSetting = deadlineSetting ?? "the installation's child agent deadline";
     }
 
     /// <inheritdoc />
@@ -907,7 +907,7 @@ public sealed class ChildAgentInvoker : AIAgent
         => _refusalMode == ChildRefusalMode.Fail
             ? new(
                 $"Could not call agent '{_childName}': the call depth limit was exceeded " +
-                $"(the maximum allowed depth is {maxDepth}, set by Tracon:AgentGraph:MaxDepth). " +
+                $"(the maximum allowed depth is {maxDepth}, set by the installation's agent call depth limit). " +
                 $"The {_callKind} failed; raise the limit or build a call chain with fewer layers.")
             : new(
                 $"Could not call agent '{_childName}': the call depth limit was exceeded " +

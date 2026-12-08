@@ -271,7 +271,7 @@ public sealed class WorkflowToolApprovalTests
         using var answer = await RespondAsync(host, waiting, new { approved = true });
 
         answer.StatusCode.ShouldBe(HttpStatusCode.InternalServerError, await answer.Content.ReadAsStringAsync());
-        (await TraconTestHost.ReadJsonAsync(answer)).GetProperty("detail").GetString()!.ShouldContain("MaxPayloadLength", Case.Sensitive);
+        (await TraconTestHost.ReadJsonAsync(answer)).GetProperty("detail").GetString()!.ShouldContain("recorded payload limit", Case.Sensitive);
         calls[0].ShouldBe(0);
         (await CountRunsAsync(host)).ShouldBe(before);
         (await host.Services.GetRequiredService<IAuditLog>().QueryAsync(new AuditQuery { Action = "approval.decision" })).ShouldBeEmpty();

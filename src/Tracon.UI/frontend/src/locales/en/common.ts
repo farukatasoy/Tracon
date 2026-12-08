@@ -113,7 +113,7 @@ export const enCommon = {
   "access.token.body": 'This Tracon instance is protected by a bearer token. The token stays in this browser tab and is never written to disk.',
   "access.token.label": 'Token',
   "access.token.placeholder": 'Bearer token',
-  "access.token.rejected": 'The server rejected that token. Check the value configured in {setting}.',
+  "access.token.rejected": 'The server rejected that token.',
   "access.continue": 'Continue',
   "palette.title": 'Command palette',
   "palette.open": 'Search',

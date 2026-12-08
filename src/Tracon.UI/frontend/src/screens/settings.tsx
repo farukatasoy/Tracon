@@ -53,7 +53,7 @@ export function SettingsScreen({ meta }: { meta: Meta }): ReactNode {
         <Panel title={t('settings.instance')}>
           <dl className="divide-y divide-line">
             <Row label={t('agentDetail.version')}>
-              <Mono>{meta.version}</Mono>
+              {meta.version ? <Mono>{meta.version}</Mono> : <span className="text-subtle">{t('settings.notReported')}</span>}
             </Row>
             <Row label={t('settings.prefix')}>
               <Mono>{meta.prefix}</Mono>
@@ -108,31 +108,7 @@ export function SettingsScreen({ meta }: { meta: Meta }): ReactNode {
           </p>
         </Panel>
 
-        <Panel title={t('settings.storage')}>
-          <dl className="divide-y divide-line">
-            <Row label={t('settings.mode')}>
-              {meta.storage.persistent ? (
-                <Badge tone="success">{t('settings.persistent')}</Badge>
-              ) : (
-                <Badge tone="warn">{t('settings.inMemory')}</Badge>
-              )}
-            </Row>
-            <Row label={t('settings.agentDefinitions')}>
-              <Mono>{meta.storage.agentDefinitionStore}</Mono>
-            </Row>
-            <Row label={t('nav.runs')}>
-              <Mono>{meta.storage.runStore}</Mono>
-            </Row>
-            <Row label={t('nav.sessions')}>
-              <Mono>{meta.storage.sessionStore}</Mono>
-            </Row>
-          </dl>
-          {!meta.storage.persistent && (
-            <p className="border-t border-line px-4 py-2.5 text-xs text-subtle">
-              {t('settings.inMemoryNotice')} <Mono>UsePostgreSql(connectionString)</Mono>.
-            </p>
-          )}
-        </Panel>
+        <StoragePanel storage={meta.storage} />
 
         <Panel title={t('settings.console')}>
           <div className="grid gap-4 p-4 sm:grid-cols-2">
@@ -337,5 +313,46 @@ function Row({ label, children }: { label: string; children: ReactNode }): React
       <dt className="w-40 shrink-0 text-sm text-subtle">{label}</dt>
       <dd className="min-w-0 flex-1 text-base break-words">{children}</dd>
     </div>
+  );
+}
+
+/** The active stores, or a note that the server did not report them to this caller. */
+function StoragePanel({ storage }: { storage: Meta['storage'] }): ReactNode {
+  const t = useT();
+
+  if (!storage) {
+    return (
+      <Panel title={t('settings.storage')}>
+        <p className="px-4 py-2.5 text-sm text-subtle">{t('settings.storageNotReported')}</p>
+      </Panel>
+    );
+  }
+
+  return (
+    <Panel title={t('settings.storage')}>
+      <dl className="divide-y divide-line">
+        <Row label={t('settings.mode')}>
+          {storage.persistent ? (
+            <Badge tone="success">{t('settings.persistent')}</Badge>
+          ) : (
+            <Badge tone="warn">{t('settings.inMemory')}</Badge>
+          )}
+        </Row>
+        <Row label={t('settings.agentDefinitions')}>
+          <Mono>{storage.agentDefinitionStore}</Mono>
+        </Row>
+        <Row label={t('nav.runs')}>
+          <Mono>{storage.runStore}</Mono>
+        </Row>
+        <Row label={t('nav.sessions')}>
+          <Mono>{storage.sessionStore}</Mono>
+        </Row>
+      </dl>
+      {!storage.persistent && (
+        <p className="border-t border-line px-4 py-2.5 text-xs text-subtle">
+          {t('settings.inMemoryNotice')} <Mono>UsePostgreSql(connectionString)</Mono>.
+        </p>
+      )}
+    </Panel>
   );
 }

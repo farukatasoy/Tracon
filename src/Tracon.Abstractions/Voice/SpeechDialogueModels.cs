@@ -127,7 +127,7 @@ public sealed record SpeechDialogueCapabilities
             throw new TraconException(
                 $"The dialogue has {characters} characters; one '{providerName}' dialogue request takes at most " +
                 $"{MaxCharactersPerRequest}{setting}. " +
-                "Split it into smaller requests: Tracon does not split or cut a dialogue.");
+                "Split it into smaller requests: a dialogue is never split or cut on the server.");
         }
 
         return characters;

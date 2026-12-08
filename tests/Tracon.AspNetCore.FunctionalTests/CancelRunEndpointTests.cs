@@ -79,7 +79,7 @@ public sealed class CancelRunEndpointTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await TraconTestHost.ReadJsonAsync(response)).GetProperty("detail").GetString()
-            .ShouldNotBeNull().ShouldContain("Tracon:RunReconciliation", Case.Sensitive);
+            .ShouldNotBeNull().ShouldContain("Enable run reconciliation", Case.Sensitive);
         (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(runId)).ShouldNotBeNull().CancelRequestedAt.ShouldBeNull();
     }
 

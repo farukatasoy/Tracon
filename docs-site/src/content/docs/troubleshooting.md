@@ -261,6 +261,12 @@ boundary. A request that still carries a forwarding header counts as remote. The
 [security page](/getting-started/security/) explains the `Authentication required`,
 `Host not allowed`, and `Platform authority required` answers.
 
+The answer itself names no setting: the `403` says `This endpoint is not reachable from
+your network location.` and an anonymous remote `401` says `Authentication is required
+for remote requests.` The server writes the reason, and whether the request came through
+a proxy, to the `Tracon.Security` log category at `Information`; see
+[An error names no setting, or ends with a `ref`](#an-error-names-no-setting-or-ends-with-a-ref).
+
 ### The shell opens but every data request returns `401`
 
 This is an intentional split. Browser scripts cannot attach an authorization header
@@ -293,11 +299,35 @@ mapping call.
 
 That is intentional. The console needs to learn the authentication method before it
 can present a credential prompt. The endpoint returns deployment metadata but no
-tenant data, agents, or secret values.
+tenant data, agents, or secret values. A host that serves no console sets
+`MapMetaEndpoint = false`, and the route answers `404`.
+
+### `/api/meta` answers `version: null` and `storage: null`
+
+The caller is one the data endpoints would not let in, so it gets the narrow answer:
+the prefix, the authentication method and its role levels. Send the token or an API key,
+or call from the same machine with no forwarding header when no token and no policy are
+set. A key that is revoked or used outside its allow list counts as unknown too. If a
+caller that should be known still reads `null`, look for a warning in the
+`Tracon.MetaEndpoints` log category: a failing key store or authorization service
+gives the narrow answer instead of a `500`.
 
 ## Runs, streaming, and replay
 
-### A run finished but there is no run row
+### An error names no setting, or ends with a `ref`
+
+Answers to a caller are written for a caller, not for the operator. A refusal does not
+name the option that would open the installation, a `501` names the capability that is
+off but not the package or the call that adds it, and a failure Tracon does not own reads
+`An internal error occurred. (ref: 7f3a9c21)` with `internal_error` as the type of a
+stream's `error` frame or the `code` of an AG-UI `RUN_ERROR`. The detail is on the server:
+
+- **A refused request** (`403` from outside the allowed network, an anonymous remote
+  `401`): an `Information` line in the `Tracon.Security` log category names the setting.
+- **A message with a `ref`**: search the server log for the id; the line holds the full
+  exception, its type and its stack. The run row also keeps the exception's type name in
+  its `error.type`.
+- **A `501`**: the guide of the capability names the package and the registration call.
 
 Check three cases:
 
@@ -595,6 +625,13 @@ They use different integration points:
   `MapHealthChecks()` route.
 
 ## Console
+
+### Settings says the version and the stores are not reported
+
+The console read `/api/meta` as a caller the server does not know, so the answer
+carried no version and no stores. Enter the token; the console reads the endpoint again
+and fills both in. If they stay empty after sign-in, see
+[`/api/meta` answers `version: null`](#apimeta-answers-version-null-and-storage-null).
 
 ### A console action is absent
 

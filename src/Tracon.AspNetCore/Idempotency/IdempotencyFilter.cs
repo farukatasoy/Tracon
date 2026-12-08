@@ -100,7 +100,7 @@ internal sealed class IdempotencyFilter : IEndpointFilter
                 httpContext,
                 "Idempotency support disabled",
                 $"The '{HeaderName}' header was sent, but idempotency support is disabled in " +
-                "this setup (TraconIdempotencyOptions.Enabled = false). The request was NOT " +
+                "this server. The request was NOT " +
                 "processed: nothing ran and nothing was stored. Send it again without the header, " +
                 "or enable idempotency.",
                 StatusCodes.Status501NotImplemented);

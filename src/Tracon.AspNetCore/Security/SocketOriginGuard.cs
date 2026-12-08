@@ -43,8 +43,8 @@ internal static class SocketOriginGuard
         return TypedResults.Problem(
             title: "Origin not allowed",
             detail: "The page that opened this socket is not served by this installation, and its origin is not " +
-                    $"in {nameof(TraconEndpointOptions)}.{nameof(TraconEndpointOptions.AllowedOrigins)}. A browser " +
-                    "sends its cookies on a socket from any page, so the socket is refused.",
+                    "on the server's list of allowed origins. A browser sends its cookies on a socket from any page, " +
+                    "so the socket is refused.",
             statusCode: StatusCodes.Status403Forbidden);
     }
 

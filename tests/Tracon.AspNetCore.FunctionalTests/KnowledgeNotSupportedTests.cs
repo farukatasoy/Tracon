@@ -18,7 +18,7 @@ public sealed class KnowledgeNotSupportedTests
     private static readonly Uri UploadUri = new("/tracon/api/knowledge/kb/documents", UriKind.Relative);
 
     [Fact]
-    public async Task Upload_without_a_vector_store_answers_501_and_names_the_package()
+    public async Task Upload_without_a_vector_store_answers_501_and_says_what_is_missing()
     {
         await using var host = await TraconTestHost.StartAsync();
 
@@ -29,7 +29,7 @@ public sealed class KnowledgeNotSupportedTests
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotImplemented, body);
-        body.ShouldContain("Tracon.PostgreSql");
-        body.ShouldContain("UsePostgreSql()");
+        body.ShouldContain("vector search store");
+        body.ShouldNotContain("Tracon", Case.Sensitive);
     }
 }

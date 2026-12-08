@@ -63,7 +63,7 @@ the complementary question — which boundaries exist, and what each one refuses
 
 | Boundary | What it refuses |
 |---|---|
-| Endpoint access | An unauthenticated or unauthorized caller |
+| Endpoint access | An unauthenticated or unauthorized caller. It also learns nothing about the installation: the one open endpoint, `/api/meta`, gives it no version and no store names, a refusal names no setting, and an exception Tracon does not own reaches it as `internal_error` and a log reference ([why](/getting-started/security/#two-deliberate-exemptions)) |
 | Tenant isolation | Reading or writing another tenant's rows |
 | Cross-tenant access | A target tenant header while the feature is off, outside the management API, without platform authority, outside the allow list, or with a write in read-only mode; a tenant context that ignores the target |
 | Session ownership | Continuing a conversation the caller does not own |

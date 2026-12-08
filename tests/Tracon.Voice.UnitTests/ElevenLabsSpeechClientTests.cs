@@ -336,7 +336,7 @@ public sealed class ElevenLabsSpeechClientTests
                 new SpeechRequest { Text = "hello" },
                 TestContext.Current.CancellationToken));
 
-        exception.Message.ShouldContain("DefaultVoiceId");
+        exception.Message.ShouldContain("default voice");
         exception.Message.ShouldContain("list_voices");
     }
 

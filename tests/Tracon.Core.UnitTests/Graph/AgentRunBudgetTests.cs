@@ -170,7 +170,7 @@ public sealed class AgentRunBudgetTests
 
         text.ShouldBe(
             "The run tree's cost budget is exhausted (0.007600/0.005000). " +
-            "Raise Tracon:AgentGraph:MaxTotalCost to allow more. A node that is already running is not stopped.");
+            "The operator can raise the run tree's cost budget. A node that is already running is not stopped.");
         text.ShouldNotContain("token", Case.Insensitive);
     }
 
@@ -185,7 +185,7 @@ public sealed class AgentRunBudgetTests
         var text = budget.DescribeNodeStartExhaustion();
 
         text.ShouldContain("time budget is exhausted (00:00:07/00:00:05)", Case.Sensitive);
-        text.ShouldContain("Raise Tracon:AgentGraph:MaxDuration to allow more.", Case.Sensitive);
+        text.ShouldContain("The operator can raise the run tree's time budget.", Case.Sensitive);
         text.ShouldEndWith("A node that is already running is not stopped.", Case.Sensitive);
         text.ShouldNotContain("between model turns", Case.Sensitive);
     }
@@ -215,7 +215,7 @@ public sealed class AgentRunBudgetTests
 
         const string Whole =
             "The run tree's time budget is exhausted (00:00:07/00:00:05). " +
-            "Raise Tracon:AgentGraph:MaxDuration to allow more. " +
+            "The operator can raise the run tree's time budget. " +
             "This is a cutoff between model turns, not a hard timeout: " +
             "a tool call already in progress is not interrupted.";
 
@@ -234,9 +234,9 @@ public sealed class AgentRunBudgetTests
 
         budget.DescribeModelCallExhaustion().ShouldBe(
             "The run tree's cost budget is exhausted (0.007600/0.005000). " +
-            "Raise Tracon:AgentGraph:MaxTotalCost to allow more. No further model calls can be made in this run tree.");
+            "The operator can raise the run tree's cost budget. No further model calls can be made in this run tree.");
         budget.DescribeExhaustion().ShouldBe(
             "The run tree's cost budget is exhausted (0.007600/0.005000). " +
-            "Raise Tracon:AgentGraph:MaxTotalCost to allow more. A new child run cannot be started.");
+            "The operator can raise the run tree's cost budget. A new child run cannot be started.");
     }
 }

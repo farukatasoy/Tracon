@@ -286,7 +286,9 @@ function TopBar({
         </button>
 
         <TenantSwitcher />
-        <span className="hidden font-mono text-2xs text-subtle sm:inline">v{meta.version}</span>
+        {meta.version !== null && meta.version !== undefined && (
+          <span className="hidden font-mono text-2xs text-subtle sm:inline">v{meta.version}</span>
+        )}
         <LanguageToggle />
         <ThemeToggle />
       </div>
@@ -349,14 +351,21 @@ function ThemeToggle(): ReactNode {
 
 function StorageNote({ meta }: { meta: Meta }): ReactNode {
   const t = useT();
-  const label = meta.storage.persistent ? t('shell.storage.persistent') : t('shell.storage.memory');
+
+  // The server reports its stores only to a caller it admits; with nothing reported there is nothing to note.
+  if (!meta.storage) {
+    return null;
+  }
+
+  const persistent = meta.storage.persistent;
+  const label = persistent ? t('shell.storage.persistent') : t('shell.storage.memory');
 
   return (
     <div className="flex min-w-0 items-start gap-2 border-t border-line px-3 py-2.5 text-2xs leading-relaxed text-subtle">
-      <StatusDot tone={meta.storage.persistent ? 'success' : 'warn'} className="mt-1 shrink-0" />
+      <StatusDot tone={persistent ? 'success' : 'warn'} className="mt-1 shrink-0" />
       <span className="min-w-0 break-words">
         {label}
-        {!meta.storage.persistent && <span className="block">{t('shell.storage.volatile')}</span>}
+        {!persistent && <span className="block">{t('shell.storage.volatile')}</span>}
       </span>
     </div>
   );

@@ -250,7 +250,7 @@ internal static class KnowledgeEndpoints
     private static ProblemHttpResult NotSupported()
         => TypedResults.Problem(
             title: "Knowledge base not supported",
-            detail: "A vector search store (the Tracon.PostgreSql package: UsePostgreSql() with EnableKnowledge on, or your own IVectorSearchStore) AND an " +
-                    "IEmbeddingGenerator<string, Embedding<float>> must both be registered.",
+            detail: "The knowledge base is not enabled on this server: it needs both a vector search store and an " +
+                    "embedding generator.",
             statusCode: StatusCodes.Status501NotImplemented);
 }

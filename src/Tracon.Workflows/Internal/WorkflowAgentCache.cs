@@ -242,7 +242,7 @@ internal sealed class WorkflowAgentCache
         // 30 s), not a WaitTimeout pinned for every agent. The save checked the sum fits.
         var (childDeadline, waitTimeout, limitName) = key.Timeout is { } nodeTimeout
             ? (nodeTimeout, nodeTimeout + TraconAgentGraphOptions.WaitTimeoutPad, $"the 'timeout' of node '{key.AgentName}' in workflow '{key.WorkflowName}'")
-            : (state.AgentGraph.ChildDeadline, state.AgentGraph.WaitTimeout, "'Tracon:AgentGraph:ChildDeadline'");
+            : (state.AgentGraph.ChildDeadline, state.AgentGraph.WaitTimeout, "the installation's child agent deadline");
 
         var invoker = new ChildAgentInvoker(
             state.Resolver,

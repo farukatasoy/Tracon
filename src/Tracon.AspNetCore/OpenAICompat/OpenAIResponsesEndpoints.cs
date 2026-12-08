@@ -283,7 +283,7 @@ internal static class OpenAIResponsesEndpoints
         {
             return OpenAICompatSupport.Error(
                 StatusCodes.Status403Forbidden,
-                authorizationProblem.ProblemDetails.Detail ?? "The registered IRunAuthorizationHandler denied this run.",
+                authorizationProblem.ProblemDetails.Detail ?? "This run is not authorized.",
                 type: TraconErrorTypes.RunNotAuthorized);
         }
 

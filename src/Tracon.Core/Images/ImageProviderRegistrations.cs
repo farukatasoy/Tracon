@@ -57,6 +57,6 @@ internal static class ImageProviderRegistrations
         return options?.CurrentValue.Providers.TryGetValue(providerName, out var provider) == true && !string.IsNullOrWhiteSpace(provider.Model)
             ? provider.Model
             : throw new TraconException(
-                $"{TraconImageOptions.SectionName}:Providers:{providerName}:Model is required for {what}.");
+                $"The model of image provider '{providerName}' must be set in the server's image options for {what}.");
     }
 }

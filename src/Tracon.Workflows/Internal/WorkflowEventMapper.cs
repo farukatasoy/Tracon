@@ -97,7 +97,8 @@ internal static class WorkflowEventMapper
 
             WorkflowErrorEvent error => new RunEventDraft(RunEventType.ExecutorFailed)
             {
-                Text = error.Exception?.GetType().Name,
+                // A code, never the exception's type: the event reaches the client's stream. The type is in the log.
+                Text = error.Exception is { } exception ? SafeErrorText.CodeOf(exception) : null,
                 Payload = failureText,
             },
 

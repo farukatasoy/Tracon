@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Tracon;
 
@@ -77,13 +79,17 @@ internal static class AnonymousAccessGuard
 
             httpContext.Response.Headers.WWWAuthenticate = "Bearer";
 
+            httpContext.RequestServices.GetService<ILoggerFactory>()?
+                .CreateLogger(TraconEndpointFilter.LoggerCategory)
+                .LogInformation(
+                    "An anonymous remote request was refused: remote access is on, but no authentication method is " +
+                    "configured, so an anonymous request is accepted only from this machine. Configure " +
+                    $"{nameof(TraconEndpointOptions.AuthToken)} or {nameof(TraconEndpointOptions.RequireAuthorization)}, " +
+                    "register the three role policies, or have the caller send an API key.");
+
             return TypedResults.Problem(
                 title: "Authentication required",
-                detail: "Remote access is on, but no authentication method is configured, so an " +
-                        "anonymous request is accepted only from this machine. Configure " +
-                        $"{nameof(TraconEndpointOptions.AuthToken)} or " +
-                        $"{nameof(TraconEndpointOptions.RequireAuthorization)}, register the three role policies, or send an API key " +
-                        "as 'Authorization: Bearer <key>'.",
+                detail: "Authentication is required for remote requests.",
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 

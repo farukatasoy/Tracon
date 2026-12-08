@@ -319,6 +319,23 @@ public sealed class TraconEndpointOptions
     public bool MapMcpOAuthCallback { get; set; } = true;
 
     /// <summary>
+    /// Whether the discovery endpoint, <c>GET /api/meta</c>, is connected. Default <see langword="true"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The user interface reads this endpoint before sign-in to learn the authentication method, so it answers every
+    /// caller. A caller the other endpoints would not admit gets only the prefix, the authentication method and its role
+    /// levels; the build version and the store implementations are <see langword="null"/> for it.
+    /// </para>
+    /// <para>
+    /// A host that does not serve the user interface does not need the endpoint. Turning this off removes the route
+    /// entirely: the path answers <c>404</c> and vanishes from the OpenAPI document. The user interface cannot start
+    /// without it.
+    /// </para>
+    /// </remarks>
+    public bool MapMetaEndpoint { get; set; } = true;
+
+    /// <summary>
     /// Whether <c>POST /v1/chat/completions</c> drops the generation tuning fields of a request instead of refusing the
     /// request. Default <see langword="false"/>.
     /// </summary>

@@ -137,7 +137,7 @@ internal sealed class RunReplayService
             return RunReplayPreparation.Failed(
                 RunReplayOutcome.InputNotFound,
                 $"Run '{runId}' has no recorded input. It may have started while input recording " +
-                "was disabled (Tracon:RunRecording:RecordRunInput = false), or been deleted by " +
+                "was disabled (run input recording is off), or been deleted by " +
                 "a retention policy; this run cannot be replayed.");
         }
 
@@ -264,7 +264,7 @@ internal sealed class RunReplayService
             RecordedValuesProblem.NotRecorded => (null, RunReplayPreparation.Failed(
                 RunReplayOutcome.NotSupported,
                 $"Agent '{definition.Name}' declares parameters, and run '{sourceRunId}' did not record the values " +
-                "it was bound with ('Tracon:RunRecording:RecordRunInput' was off, the run predates parameter " +
+                "it was bound with (run input recording was off, the run predates parameter " +
                 "recording, or it came from an entry point that carries no values, such as the OpenAI-compatible " +
                 "endpoints, MCP, A2A or voice). A replay on the defaults would run with different instructions " +
                 "from the source run's, so this run cannot be replayed.")),

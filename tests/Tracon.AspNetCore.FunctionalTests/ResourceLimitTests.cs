@@ -145,7 +145,7 @@ public sealed class ResourceLimitTests
         var body = await response.Content.ReadAsStringAsync();
 
         response.IsSuccessStatusCode.ShouldBeFalse(body);
-        body.ShouldContain("Tracon:Tools:MaxToolsPerAgent");
+        body.ShouldContain("per-agent tool limit");
         body.ShouldContain($"{Count} tools");
         provider.Requests.ShouldBeEmpty("no model was called for an agent that did not compile");
     }

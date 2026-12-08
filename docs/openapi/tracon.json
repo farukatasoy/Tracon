@@ -18,8 +18,8 @@
           "Tracon",
           "Meta"
         ],
-        "summary": "Reports the Tracon version, authentication method, active stores, and role authorizations.",
-        "description": "Requires no authentication. Contains no secret, tenant data, or agent information.",
+        "summary": "Reports the authentication method and role authorizations; to a known caller also the version and active stores.",
+        "description": "Requires no authentication. Contains no secret, tenant data, or agent information. \u0060version\u0060 and \u0060storage\u0060 are \u0060null\u0060 unless the caller would be admitted by the other endpoints: a valid bearer token or API key, a caller the authorization policy accepts, or the anonymous local operator. Turn the endpoint off with \u0060MapMetaEndpoint = false\u0060 when no user interface uses it.",
         "operationId": "TraconMeta",
         "responses": {
           "200": {
@@ -21090,17 +21090,18 @@
       },
       "TraconMetaResponse": {
         "required": [
-          "version",
           "prefix",
           "authentication",
-          "storage",
           "roles"
         ],
         "type": "object",
         "properties": {
           "version": {
-            "type": "string",
-            "description": "Tracon version."
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Version of the running build; \u0060null\u0060 for a caller the other endpoints would not admit."
           },
           "prefix": {
             "type": "string",
@@ -21111,15 +21112,22 @@
             "$ref": "#/components/schemas/TraconAuthenticationMeta"
           },
           "storage": {
-            "description": "Active storage implementations.",
-            "$ref": "#/components/schemas/TraconStorageMeta"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Active storage implementations; \u0060null\u0060 for a caller the other endpoints would not admit.",
+                "$ref": "#/components/schemas/TraconStorageMeta"
+              }
+            ]
           },
           "roles": {
             "description": "Role permissions of the current caller.",
             "$ref": "#/components/schemas/TraconRoleMeta"
           }
         },
-        "description": "Response for \u0060{prefix}/api/meta\u0060. Carries the minimum information the\nUI needs to configure itself."
+        "description": "Response for \u0060{prefix}/api/meta\u0060. Carries the minimum information the\nUI needs to configure itself. \u0060version\u0060 and \u0060storage\u0060 are \u0060null\u0060 for a\ncaller the other endpoints would not admit."
       },
       "TraconRoleMeta": {
         "required": [

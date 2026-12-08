@@ -62,10 +62,10 @@ namespace Tracon.Client.Generated
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
-        /// Reports the Tracon version, authentication method, active stores, and role authorizations.
+        /// Reports the authentication method and role authorizations; to a known caller also the version and active stores.
         /// </summary>
         /// <remarks>
-        /// Requires no authentication. Contains no secret, tenant data, or agent information.
+        /// Requires no authentication. Contains no secret, tenant data, or agent information. `version` and `storage` are `null` unless the caller would be admitted by the other endpoints: a valid bearer token or API key, a caller the authorization policy accepts, or the anonymous local operator. Turn the endpoint off with `MapMetaEndpoint = false` when no user interface uses it.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -30695,17 +30695,18 @@ namespace Tracon.Client.Generated
 
     /// <summary>
     /// Response for `{prefix}/api/meta`. Carries the minimum information the
-    /// <br/>UI needs to configure itself.
+    /// <br/>UI needs to configure itself. `version` and `storage` are `null` for a
+    /// <br/>caller the other endpoints would not admit.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))")]
     public partial class TraconMetaResponse
     {
 
         /// <summary>
-        /// Tracon version.
+        /// Version of the running build; `null` for a caller the other endpoints would not admit.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("version")]
-        public string Version { get; set; } = default!;
+        public string? Version { get; set; } = default!;
 
         /// <summary>
         /// Path prefix the endpoints are connected to. The UI builds its own calls from this.
@@ -30720,10 +30721,10 @@ namespace Tracon.Client.Generated
         public TraconAuthenticationMeta Authentication { get; set; } = new TraconAuthenticationMeta();
 
         /// <summary>
-        /// Active storage implementations.
+        /// Active storage implementations; `null` for a caller the other endpoints would not admit.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("storage")]
-        public TraconStorageMeta Storage { get; set; } = new TraconStorageMeta();
+        public TraconStorageMeta? Storage { get; set; } = default!;
 
         /// <summary>
         /// Role permissions of the current caller.

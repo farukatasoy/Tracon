@@ -44,7 +44,7 @@ public sealed class AGUIRunErrorResolverTests
         seen.ShouldNotBeNull();
         seen.ErrorType.ShouldBe(TraconErrorTypes.UpstreamError);
         seen.Exception.ShouldBeOfType<ProviderInvocationException>();
-        seen.Code.ShouldBe("ProviderInvocationException");
+        seen.Code.ShouldBe(TraconErrorTypes.UpstreamError);
         seen.Message.ShouldContain(FailingModel, Case.Sensitive);
         seen.AgentName.ShouldBe(FailingAgent);
         seen.ThreadId.ShouldBe("t-provider");
@@ -79,7 +79,7 @@ public sealed class AGUIRunErrorResolverTests
         var response = await host.RunAsync(GuardedAgent, AGUIInputs.User("t-default", $"please {Marker} now"));
 
         var error = response.Events.OfType<RunErrorEvent>().ShouldHaveSingleItem();
-        error.Code.ShouldBe(nameof(TraconContentBlockedException));
+        error.Code.ShouldBe(TraconErrorTypes.ContentBlocked);
         error.Message.ShouldStartWith("Content was blocked by the 'marker' guard", Case.Sensitive);
         error.Message.ShouldContain(GuardReason, Case.Sensitive);
     }
@@ -93,7 +93,7 @@ public sealed class AGUIRunErrorResolverTests
             Interlocked.Increment(ref calls) == 1 ? null : new AGUIRunError { Code = "model_unavailable", Message = "  " }));
 
         var first = (await host.RunAsync(FailingAgent, AGUIInputs.User("t-null", "hello"))).Events.OfType<RunErrorEvent>().ShouldHaveSingleItem();
-        first.Code.ShouldBe("ProviderInvocationException");
+        first.Code.ShouldBe(TraconErrorTypes.UpstreamError);
         first.Message.ShouldContain(FailingModel, Case.Sensitive);
 
         var second = (await host.RunAsync(FailingAgent, AGUIInputs.User("t-blank", "hello"))).Events.OfType<RunErrorEvent>().ShouldHaveSingleItem();
@@ -108,7 +108,7 @@ public sealed class AGUIRunErrorResolverTests
             new AGUIRunError { Code = " ", Message = "The assistant cannot answer right now." }));
 
         var error = (await host.RunAsync(FailingAgent, AGUIInputs.User("t-blank-code", "hello"))).Events.OfType<RunErrorEvent>().ShouldHaveSingleItem();
-        error.Code.ShouldBe("ProviderInvocationException", "a blank code is Tracon's code");
+        error.Code.ShouldBe(TraconErrorTypes.UpstreamError, "a blank code is Tracon's code");
         error.Message.ShouldBe("The assistant cannot answer right now.");
     }
 
@@ -122,7 +122,7 @@ public sealed class AGUIRunErrorResolverTests
         var response = await host.RunAsync(FailingAgent, AGUIInputs.User("t-throw", "hello"));
 
         var error = response.Events.OfType<RunErrorEvent>().ShouldHaveSingleItem();
-        error.Code.ShouldBe("ProviderInvocationException");
+        error.Code.ShouldBe(TraconErrorTypes.UpstreamError);
         response.Body.ShouldNotContain(Canary, Case.Sensitive);
         host.Logs.Lines.ShouldContain(line =>
             line.StartsWith("Error", StringComparison.Ordinal) && line.Contains("RUN_ERROR resolver", StringComparison.Ordinal));

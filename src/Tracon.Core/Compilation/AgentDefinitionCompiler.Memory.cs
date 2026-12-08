@@ -134,7 +134,7 @@ public sealed partial class AgentDefinitionCompiler
         throw new TraconCompilationException(
             $"Agent '{definition.Name}' carries {count} tools, more than the {_maxToolsPerAgent} an agent may carry. " +
             "Every tool's definition goes into every model request, and some providers refuse a request with more than 128. " +
-            "Select fewer tools, or raise 'Tracon:Tools:MaxToolsPerAgent' for a provider that accepts more.")
+            "Select fewer tools, or raise the server's per-agent tool limit for a provider that accepts more.")
         {
             AgentName = definition.Name,
         };

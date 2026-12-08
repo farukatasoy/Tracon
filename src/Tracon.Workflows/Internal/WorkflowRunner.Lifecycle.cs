@@ -30,7 +30,7 @@ internal sealed partial class WorkflowRunner
             if (checkpointManager is null)
             {
                 throw new TraconException(
-                    "'Tracon:Workflows:EnableCheckpointing' must be enabled to resume from a checkpoint.");
+                    "Checkpoint writing must be enabled on the server to resume from a checkpoint.");
             }
 
             // Fetched once and reused below: the proactive generation check

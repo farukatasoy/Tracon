@@ -226,8 +226,8 @@ public sealed class JobWorkerBackgroundServiceTests
         record.ShouldNotBeNull();
         record!.Status.ShouldBe(JobStatus.Failed);
         record.ErrorMessage.ShouldNotBeNull();
-        record.ErrorMessage.ShouldContain(nameof(HttpRequestException));
-        record.ErrorMessage.ShouldContain("(ref:");
+        record.ErrorMessage.ShouldStartWith("An internal error occurred. (ref:");
+        record.ErrorMessage.ShouldNotContain(nameof(HttpRequestException));
         record.ErrorMessage.ShouldNotContain(ProviderSecret);
 
         // The persisted safe text and the log entry that carries the

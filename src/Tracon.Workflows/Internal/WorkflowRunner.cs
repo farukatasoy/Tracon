@@ -340,7 +340,7 @@ internal sealed partial class WorkflowRunner : IWorkflowRunner, IDisposable
         if (!_options.Value.Enabled)
         {
             throw new TraconException(
-                "Workflow execution is disabled. Enable the 'Tracon:Workflows:Enabled' setting.");
+                "Workflow execution is disabled on this server.");
         }
 
         var settings = _options.Value;

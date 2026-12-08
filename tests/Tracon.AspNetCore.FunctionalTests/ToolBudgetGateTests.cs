@@ -59,7 +59,7 @@ public sealed class ToolBudgetGateTests
         var refused = await RefusedCallAsync(host);
 
         refused.Error.ShouldNotBeNull().ShouldContain("cost budget is exhausted", Case.Sensitive);
-        refused.Error.ShouldContain("Tracon:AgentGraph:MaxTotalCost", Case.Sensitive);
+        refused.Error.ShouldContain("raise the run tree's cost budget", Case.Sensitive);
         refused.Error.ShouldContain("The tool call did not start.", Case.Sensitive);
     }
 
@@ -84,7 +84,7 @@ public sealed class ToolBudgetGateTests
         var refused = await RefusedCallAsync(host);
 
         refused.Error.ShouldNotBeNull().ShouldContain("token budget is exhausted", Case.Sensitive);
-        refused.Error.ShouldContain("Tracon:AgentGraph:MaxTotalTokens", Case.Sensitive);
+        refused.Error.ShouldContain("raise the run tree's token budget", Case.Sensitive);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class ToolBudgetGateTests
         foreach (var call in calls)
         {
             call.Error.ShouldNotBeNull().ShouldContain("token budget is exhausted", Case.Sensitive);
-            call.Error.ShouldContain("Tracon:AgentGraph:MaxTotalTokens", Case.Sensitive);
+            call.Error.ShouldContain("raise the run tree's token budget", Case.Sensitive);
         }
 
         // Only the turn that asked for the tools reached the provider: the next model call is refused at the same ceiling.
@@ -152,7 +152,7 @@ public sealed class ToolBudgetGateTests
         var refused = await RefusedCallAsync(host);
 
         refused.Error.ShouldNotBeNull().ShouldContain("time budget is exhausted", Case.Sensitive);
-        refused.Error.ShouldContain("Tracon:AgentGraph:MaxDuration", Case.Sensitive);
+        refused.Error.ShouldContain("raise the run tree's time budget", Case.Sensitive);
     }
 
     // --- What the refusal looks like ---

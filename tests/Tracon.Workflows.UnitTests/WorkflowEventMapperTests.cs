@@ -69,11 +69,11 @@ public sealed class WorkflowEventMapperTests
         // hands it the text it logged under a correlation id.
         var mapping = WorkflowEventMapper.Map(
             new ExecutorFailedEvent("writer", new InvalidOperationException("blew up")),
-            "InvalidOperationException failed. (ref: 0a1b2c3d)");
+            "An internal error occurred. (ref: 0a1b2c3d)");
 
         mapping.Draft!.Value.Type.ShouldBe(RunEventType.ExecutorFailed);
         mapping.Draft!.Value.Text.ShouldBe("writer");
-        mapping.Draft!.Value.Payload.ShouldBe("InvalidOperationException failed. (ref: 0a1b2c3d)");
+        mapping.Draft!.Value.Payload.ShouldBe("An internal error occurred. (ref: 0a1b2c3d)");
     }
 
     [Fact]
@@ -81,10 +81,13 @@ public sealed class WorkflowEventMapperTests
     {
         var mapping = WorkflowEventMapper.Map(
             new WorkflowErrorEvent(new InvalidOperationException("internal host:9000")),
-            "InvalidOperationException failed. (ref: 0a1b2c3d)");
+            "An internal error occurred. (ref: 0a1b2c3d)");
 
         mapping.Draft!.Value.Type.ShouldBe(RunEventType.ExecutorFailed);
-        mapping.Draft!.Value.Payload.ShouldBe("InvalidOperationException failed. (ref: 0a1b2c3d)");
+        mapping.Draft!.Value.Payload.ShouldBe("An internal error occurred. (ref: 0a1b2c3d)");
+
+        // The event reaches the client's stream: it carries a code, never the exception's type.
+        mapping.Draft!.Value.Text.ShouldBe(TraconErrorTypes.InternalError);
     }
 
     [Fact]

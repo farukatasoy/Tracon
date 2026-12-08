@@ -69,7 +69,7 @@ public sealed class CodeWorkflowAgentStepTests
         var error = run.Error.ShouldNotBeNull();
 
         error.Type.ShouldBe(TraconChildRunTimeoutException.ChildRunTimeoutErrorType);
-        error.Message.ShouldContain("'Tracon:AgentGraph:ChildDeadline'", Case.Sensitive);
+        error.Message.ShouldContain("the installation's child agent deadline", Case.Sensitive);
     }
 
     [Fact]

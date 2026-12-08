@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Tracon;
@@ -13,6 +15,10 @@ namespace Tracon;
 /// <summary>
 /// Discovery endpoint that requires no authentication.
 /// </summary>
+/// <remarks>
+/// Every caller learns the prefix, the authentication method and its own role levels. Only a caller the data endpoints
+/// would admit (<see cref="MetaCallerIdentity"/>) also learns the build version and the store implementations.
+/// </remarks>
 internal static class MetaEndpoints
 {
     /// <summary>Maps the meta endpoint.</summary>
@@ -22,6 +28,16 @@ internal static class MetaEndpoints
     /// <param name="roles">The resolved role policies.</param>
     public static void Map(IEndpointRouteBuilder builder, TraconEndpointOptions options, string prefix, TraconRolePolicies roles)
     {
+        var identity = new MetaCallerIdentity(options, roles);
+
+        // Read once, like the identity above: the answer must not change with a setting changed after mapping.
+        var authentication = new TraconAuthenticationMeta
+        {
+            AllowRemoteAccess = options.AllowRemoteAccess,
+            RequiresBearerToken = !string.IsNullOrEmpty(options.AuthToken),
+            RequiresAuthorizationPolicy = !string.IsNullOrEmpty(options.AuthorizationPolicy),
+        };
+
         builder.MapGet("/api/meta", async Task<Ok<TraconMetaResponse>> (
                 IAgentDefinitionStore definitions,
                 IRunStore runs,
@@ -31,42 +47,15 @@ internal static class MetaEndpoints
                 HttpContext httpContext,
                 [FromServices] IAuthorizationService? authorizationService) =>
             {
-                // Audit trail decorators (Auditing*Store) are transparent here: which
-                // storage implementation is registered is reported using the name of the
-                // real implementation it wraps, not the decorator.
-                //
-                // Both the unwrapping and the persistence judgement come from
-                // StorePersistence, the same source the startup warning
-                // (NonPersistentStorageWarningService) reads. A fourth in-memory store
-                // added later cannot make this endpoint and that warning disagree.
-                var definitionsInner = StorePersistence.Unwrap(definitions);
-                var runsInner = StorePersistence.Unwrap(runs);
-                var sessionsInner = StorePersistence.Unwrap(sessions);
-
-                var persistent = StorePersistence.IsPersistent(definitions, runs, sessions);
-
-                var schedulingOptions = scheduling.CurrentValue;
+                var known = await identity.IsKnownAsync(httpContext).ConfigureAwait(false);
 
                 return TypedResults.Ok(new TraconMetaResponse
                 {
-                    Version = Version,
+                    Version = known ? Version : null,
                     Prefix = prefix,
-                    Authentication = new TraconAuthenticationMeta
-                    {
-                        AllowRemoteAccess = options.AllowRemoteAccess,
-                        RequiresBearerToken = !string.IsNullOrEmpty(options.AuthToken),
-                        RequiresAuthorizationPolicy = !string.IsNullOrEmpty(options.AuthorizationPolicy),
-                    },
-                    Storage = new TraconStorageMeta
-                    {
-                        Persistent = persistent,
-                        AgentDefinitionStore = definitionsInner.GetType().Name,
-                        RunStore = runsInner.GetType().Name,
-                        SessionStore = sessionsInner.GetType().Name,
-                        JobStore = jobs.GetType().Name,
-                        JobWorkerEnabled = schedulingOptions.Enabled && schedulingOptions.RunWorker,
-                    },
-                    Roles = await ResolveRolesAsync(authorizationService, httpContext.User, roles).ConfigureAwait(false),
+                    Authentication = authentication,
+                    Storage = known ? DescribeStorage(definitions, runs, sessions, jobs, scheduling.CurrentValue) : null,
+                    Roles = await ResolveRolesAsync(authorizationService, httpContext, roles).ConfigureAwait(false),
                 });
             })
             // The meta endpoint is always open. Even if the consumer has a general
@@ -77,10 +66,37 @@ internal static class MetaEndpoints
             .AllowAnonymous()
             .WithName("TraconMeta")
             .WithTags("Tracon", "Meta")
-            .WithSummary("Reports the Tracon version, authentication method, active stores, and role authorizations.")
+            .WithSummary("Reports the authentication method and role authorizations; to a known caller also the version and active stores.")
             .WithDescription(
-                "Requires no authentication. Contains no secret, tenant data, or agent information.");
+                "Requires no authentication. Contains no secret, tenant data, or agent information. `version` and " +
+                "`storage` are `null` unless the caller would be admitted by the other endpoints: a valid bearer token " +
+                "or API key, a caller the authorization policy accepts, or the anonymous local operator. Turn the " +
+                "endpoint off with `MapMetaEndpoint = false` when no user interface uses it.");
     }
+
+    /// <summary>Describes the active storage implementations.</summary>
+    /// <remarks>
+    /// Audit trail decorators (Auditing*Store) are transparent here: which storage implementation is registered is
+    /// reported using the name of the real implementation it wraps, not the decorator. Both the unwrapping and the
+    /// persistence judgement come from <c>StorePersistence</c>, the same source the startup warning
+    /// (<c>NonPersistentStorageWarningService</c>) reads, so a store added later cannot make this endpoint and that
+    /// warning disagree.
+    /// </remarks>
+    private static TraconStorageMeta DescribeStorage(
+        IAgentDefinitionStore definitions,
+        IRunStore runs,
+        ISessionStore sessions,
+        IJobStore jobs,
+        TraconSchedulingOptions scheduling)
+        => new()
+        {
+            Persistent = StorePersistence.IsPersistent(definitions, runs, sessions),
+            AgentDefinitionStore = StorePersistence.Unwrap(definitions).GetType().Name,
+            RunStore = StorePersistence.Unwrap(runs).GetType().Name,
+            SessionStore = StorePersistence.Unwrap(sessions).GetType().Name,
+            JobStore = jobs.GetType().Name,
+            JobWorkerEnabled = scheduling.Enabled && scheduling.RunWorker,
+        };
 
     /// <summary>
     /// Resolves whether the current user satisfies each role policy.
@@ -93,14 +109,35 @@ internal static class MetaEndpoints
     /// </remarks>
     private static async Task<TraconRoleMeta> ResolveRolesAsync(
         IAuthorizationService? authorizationService,
-        ClaimsPrincipal user,
+        HttpContext httpContext,
         TraconRolePolicies roles)
-        => new()
+    {
+        var user = httpContext.User;
+
+        try
         {
-            CanRead = await SatisfiesAsync(authorizationService, user, roles.Reader).ConfigureAwait(false),
-            CanOperate = await SatisfiesAsync(authorizationService, user, roles.Operator).ConfigureAwait(false),
-            CanAdminister = await SatisfiesAsync(authorizationService, user, roles.Admin).ConfigureAwait(false),
-        };
+            return new()
+            {
+                CanRead = await SatisfiesAsync(authorizationService, user, roles.Reader).ConfigureAwait(false),
+                CanOperate = await SatisfiesAsync(authorizationService, user, roles.Operator).ConfigureAwait(false),
+                CanAdminister = await SatisfiesAsync(authorizationService, user, roles.Admin).ConfigureAwait(false),
+            };
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // A failing authorization service grants nothing: the interface hides what it cannot confirm, and the server
+            // still decides every request on its own.
+            httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger(MetaCallerIdentity.LoggerCategory)
+                .LogWarning(exception, "The role policies could not be evaluated for the meta endpoint; no role is reported.");
+
+            return new() { CanRead = false, CanOperate = false, CanAdminister = false };
+        }
+    }
 
     private static async Task<bool> SatisfiesAsync(
         IAuthorizationService? authorizationService,

@@ -444,7 +444,7 @@ internal static partial class GovernanceEndpoints
                 {
                     return TypedResults.Problem(
                         title: "MCP not registered",
-                        detail: "Add the Tracon.Mcp package and call UseMcp() for tool discovery.",
+                        detail: "MCP servers are not enabled on this server, so there are no tools to discover.",
                         statusCode: StatusCodes.Status501NotImplemented);
                 }
 
@@ -649,8 +649,8 @@ internal static partial class GovernanceEndpoints
                     McpOAuthOperationStatus.ServerNotFound => McpServerNotFoundProblem(name),
                     McpOAuthOperationStatus.NotConfigured => TypedResults.Problem(
                         title: "OAuth not configured",
-                        detail: "OAuth is not enabled on the server, the flow is not Authorization Code, " +
-                                "or Tracon:Mcp:OAuthCallbackBaseUri is not set.",
+                        detail: "OAuth is not enabled for this MCP server, its flow is not the authorization code flow, " +
+                                "or the server has no OAuth callback address configured.",
                         statusCode: StatusCodes.Status409Conflict),
                     _ => McpConnectionFailedProblem(name),
                 };
@@ -669,7 +669,7 @@ internal static partial class GovernanceEndpoints
     private static ProblemHttpResult McpNotRegisteredProblem()
         => TypedResults.Problem(
             title: "MCP not registered",
-            detail: "Add the Tracon.Mcp package and call UseMcp().",
+            detail: "MCP servers are not enabled on this server.",
             statusCode: StatusCodes.Status501NotImplemented);
 
     private static ProblemHttpResult McpServerNotFoundProblem(string name)

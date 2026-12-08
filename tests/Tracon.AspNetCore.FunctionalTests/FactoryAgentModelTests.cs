@@ -176,7 +176,7 @@ public sealed class FactoryAgentModelTests
     }
 
     [Fact]
-    public async Task Estimate_of_a_factory_agent_that_declares_no_model_names_the_overload_that_fixes_it()
+    public async Task Estimate_of_a_factory_agent_that_declares_no_model_says_how_to_fix_it()
     {
         await using var host = await StartAsync(new KeyRecordingProvider(ProviderName));
 
@@ -189,7 +189,7 @@ public sealed class FactoryAgentModelTests
 
         var body = await estimate.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         body.ShouldContain("declares no model");
-        body.ShouldContain("AddAgent(name, model, factory)");
+        body.ShouldContain("Declare the agent's model where the agent is registered.");
     }
 
     [Fact]

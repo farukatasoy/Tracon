@@ -52,7 +52,7 @@ public sealed class WorkflowDefinitionRunTimeoutTests
         run.Status.ShouldBe(RunStatus.Canceled);
         run.Error!.Type.ShouldBe(nameof(TimeoutException));
         run.Error.Message.ShouldContain("'runTimeout'");
-        run.Error.Message.ShouldNotContain("Raise the 'Tracon:Workflows:RunTimeout' value");
+        run.Error.Message.ShouldNotContain("Raise the server's workflow run timeout");
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public sealed class WorkflowDefinitionRunTimeoutTests
 
         run.Status.ShouldBe(RunStatus.Canceled);
         run.Error!.Type.ShouldBe(nameof(TimeoutException));
-        run.Error.Message.ShouldContain(nameof(WorkflowRegistrationOptions.RunTimeout), Case.Sensitive);
+        run.Error.Message.ShouldContain("the registration's run timeout", Case.Sensitive);
         run.Error.Message.ShouldNotContain("'runTimeout'", Case.Sensitive);
     }
 

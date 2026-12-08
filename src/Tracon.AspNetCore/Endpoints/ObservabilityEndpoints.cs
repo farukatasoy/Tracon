@@ -201,8 +201,7 @@ internal static class ObservabilityEndpoints
         => TypedResults.Problem(
             title: "Trace not found",
             detail: $"There are no recorded spans for run '{runId}'. Span writing is " +
-                    "sampled: only a portion of successful runs is recorded " +
-                    "(Tracon:Observability:SuccessSampleRatio).",
+                    "sampled: only a portion of successful runs is recorded (the observability success sample ratio).",
             statusCode: StatusCodes.Status404NotFound);
 
     /// <summary>Kept identical to <c>RunEndpoints.NotFound</c>: the two answer the same question.</summary>

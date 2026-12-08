@@ -257,7 +257,7 @@ internal static class WebhookEndpoints
         {
             return Invalid(
                 $"'headers' and 'headerConfigurationKeys' together carry {headers.Count + headerKeys.Count} " +
-                $"headers; at most {options.MaxExtraHeaders} are allowed (Tracon:Webhooks:MaxExtraHeaders).");
+                $"headers; at most {options.MaxExtraHeaders} are allowed.");
         }
 
         WarnWhenPreservedHeadersMove(
@@ -421,7 +421,7 @@ internal static class WebhookEndpoints
             Queued = queued,
             Message = queued
                 ? "Test event was queued. Track the result via the 'deliveries' endpoint."
-                : "Event publishing is disabled (Tracon:Webhooks:Enabled=false).",
+                : "Event publishing is disabled on this server.",
         });
     }
 

@@ -48,7 +48,10 @@ public sealed class AGUIRunErrorContext
     /// </summary>
     public required string CorrelationId { get; init; }
 
-    /// <summary>Gets the <c>code</c> the event carries when the resolver decides nothing: the exception's type name.</summary>
+    /// <summary>
+    /// Gets the <c>code</c> the event carries when the resolver decides nothing: the <see cref="TraconException.ErrorType"/> of a
+    /// Tracon exception, otherwise <see cref="TraconErrorTypes.InternalError"/>.
+    /// </summary>
     public required string Code { get; init; }
 
     /// <summary>Gets the <c>message</c> the event carries when the resolver decides nothing.</summary>

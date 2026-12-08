@@ -88,8 +88,8 @@ internal static partial class AgentEndpoints
         {
             return Results.Problem(
                 title: "Queuing not enabled",
-                detail: "The 'Prefer: respond-async' header was sent, but queuing support is disabled " +
-                        "in this setup (TraconAsyncRunOptions.Enabled = false).",
+                detail: "The 'Prefer: respond-async' header was sent, but queued runs are not enabled on this " +
+                        "server. Send the request without the header to run it now.",
                 statusCode: StatusCodes.Status501NotImplemented);
         }
 

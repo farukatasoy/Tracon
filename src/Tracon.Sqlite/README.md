@@ -57,7 +57,7 @@ functions on it when it opens it.
 
 ## SQLite's real limits
 
-These are not hidden; they are reported in this README and in the `/api/meta` output.
+These are not hidden; they are reported in this README, and `/api/meta` names the active stores to a signed-in caller.
 
 | Limit | Consequence |
 |-------|-------------|

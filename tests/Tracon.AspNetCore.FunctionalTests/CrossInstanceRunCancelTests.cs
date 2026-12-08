@@ -71,7 +71,7 @@ public sealed class CrossInstanceRunCancelTests
 
             response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             (await TraconTestHost.ReadJsonAsync(response)).GetProperty("detail").GetString()
-                .ShouldNotBeNull().ShouldContain("Tracon:RunReconciliation", Case.Sensitive);
+                .ShouldNotBeNull().ShouldContain("Enable run reconciliation", Case.Sensitive);
 
             // Nothing was written: no owner would read it.
             var record = await GetRunAsync(pair.B, runId);

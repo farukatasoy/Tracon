@@ -327,7 +327,7 @@ internal static class AttachmentEndpoints
     private static ProblemHttpResult NotAuthorized()
         => TypedResults.Problem(
             title: "Run not authorized",
-            detail: "The registered IRunAuthorizationHandler denied this request.",
+            detail: "This request is not authorized.",
             statusCode: StatusCodes.Status403Forbidden);
 
     /// <summary>

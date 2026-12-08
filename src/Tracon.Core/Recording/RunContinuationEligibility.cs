@@ -138,7 +138,7 @@ internal static class RunContinuationEligibility
         {
             RecordedValuesProblem.NotRecorded =>
                 ($"Agent '{agentName}' declares parameters, and run '{runId}' did not record the " +
-                 "values it was bound with ('Tracon:RunRecording:RecordRunInput' was off, or the run predates " +
+                 "values it was bound with (run input recording was off, or the run predates " +
                  "parameter recording); continuing it would run with different instructions. " +
                  "This run cannot be continued.", null),
             RecordedValuesProblem.Invalid =>

@@ -22,8 +22,30 @@ public sealed class SafeErrorTextTests
         var text = SafeErrorText.ForPersistence(new HttpRequestException(ProviderSecret), "abc12345");
 
         text.ShouldNotContain(ProviderSecret);
-        text.ShouldContain(nameof(HttpRequestException));
+        text.ShouldBe("An internal error occurred. (ref: abc12345)");
     }
+
+    [Fact]
+    public void A_foreign_exceptions_type_name_never_appears()
+    {
+        // A driver's type names the database behind the installation.
+        var text = SafeErrorText.ForPersistence(new NpgsqlLikeException(), "abc12345");
+
+        text.ShouldNotContain(nameof(NpgsqlLikeException), Case.Insensitive);
+        text.ShouldNotContain("Exception", Case.Sensitive);
+        SafeErrorText.IsInternal(text).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void The_code_of_a_Tracon_exception_is_its_error_type_and_any_other_is_internal_error()
+    {
+        SafeErrorText.CodeOf(new TraconContentBlockedException("blocked")).ShouldBe(TraconErrorTypes.ContentBlocked);
+        SafeErrorText.CodeOf(new NpgsqlLikeException()).ShouldBe(TraconErrorTypes.InternalError);
+    }
+
+    [Fact]
+    public void A_Tracon_exceptions_message_is_not_the_internal_text()
+        => SafeErrorText.IsInternal(new TraconContentBlockedException("blocked").Message).ShouldBeFalse();
 
     [Fact]
     public void The_correlation_id_passed_in_is_embedded_in_the_safe_text()
@@ -41,7 +63,7 @@ public sealed class SafeErrorTextTests
         var text = SafeErrorText.ForPersistence(new OperationCanceledException("cancelled by caller"), "abc12345");
 
         text.ShouldNotContain("cancelled by caller");
-        text.ShouldContain(nameof(OperationCanceledException));
+        text.ShouldNotContain(nameof(OperationCanceledException));
     }
 
     [Fact]
@@ -56,4 +78,6 @@ public sealed class SafeErrorTextTests
 
         string.Equals(first, second, StringComparison.Ordinal).ShouldBeFalse();
     }
+
+    private sealed class NpgsqlLikeException() : Exception("23505: duplicate key value violates unique constraint");
 }

@@ -35,8 +35,10 @@ export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }
   // polling alone is enough to close this gap. The FIRST paint of a fully
   // cold load (server down before any JS runs) is a separate, browser-level
   // failure this cannot reach — see `.md`.
+  // Keyed by the token: the server tells its version and stores only to a caller it admits, so the answer read before
+  // sign-in is narrower than the one after it. A new key starts pending, so only the current answer is rendered.
   const meta = useQuery({
-    queryKey: ['meta'],
+    queryKey: ['meta', token],
     // Asked as the operator's own tenant (an empty header is no header): a target tenant the server refuses must
     // not lock the whole console, because the banner that leads back is inside it.
     queryFn: () => unwrap(client.GET('/api/meta', OWN_TENANT)) as Promise<Meta>,
@@ -145,7 +147,7 @@ function TokenPrompt({ failed }: { failed: boolean }): ReactNode {
 
         {failed && (
           <p role="alert" className="mt-2 text-sm text-danger">
-            {t('access.token.rejected', { setting: 'TraconEndpointOptions.AuthToken' })}
+            {t('access.token.rejected')}
           </p>
         )}
 

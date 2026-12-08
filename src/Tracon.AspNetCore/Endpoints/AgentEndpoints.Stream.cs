@@ -355,13 +355,13 @@ internal static partial class AgentEndpoints
         {
             AgentDefinitionOrigin.Code => TypedResults.Problem(
                 title: VersionHistoryMissingTitle,
-                detail: $"'{name}' is defined in code. A code definition is not stored by Tracon, " +
+                detail: $"'{name}' is defined in code. A code definition is not stored on the server, " +
                         "so it has no version history; its history is the application's source history.",
                 statusCode: StatusCodes.Status404NotFound),
             AgentDefinitionOrigin.Custom => TypedResults.Problem(
                 title: VersionHistoryMissingTitle,
                 detail: $"'{name}' belongs to the '{descriptor.SourceName}' agent source. Its definition " +
-                        "is not stored by Tracon, so it has no version history.",
+                        "is not stored on the server, so it has no version history.",
                 statusCode: StatusCodes.Status404NotFound),
             _ => NotFound(name),
         };

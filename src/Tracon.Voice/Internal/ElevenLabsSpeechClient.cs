@@ -555,7 +555,7 @@ internal sealed class ElevenLabsSpeechClient : ISpeechSynthesizer, ISpeechDialog
         {
             throw new TraconException(
                 "No voice id was given and no default voice is configured. " +
-                "Set `Tracon:Voice:DefaultVoiceId` or pass a voice id in the request. " +
+                "Pass a voice id in the request, or set a default voice on the server. " +
                 "The `list_voices` tool lists the available ids.");
         }
 

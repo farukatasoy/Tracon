@@ -44,7 +44,7 @@ namespace Tracon;
 internal static class ChatCompletionsMessageReader
 {
     private const string ToolHistoryAdvice =
-        "Tracon runs the agent's tools on the server, so a client cannot send tool calls or their results. " +
+        "The agent's tools run on the server, so a client cannot send tool calls or their results. " +
         "Send the earlier turns as user and assistant text.";
 
     /// <summary>Reads the <c>messages</c> array of a request body.</summary>
@@ -251,7 +251,7 @@ internal static class ChatCompletionsMessageReader
                 return TryReadFile(part, at, out content, out error);
 
             default:
-                error = $"{at} has the type '{type}', which Tracon cannot hand to the model. " +
+                error = $"{at} has the type '{type}', which the server cannot hand to the model. " +
                         "Supported parts: 'text', 'image_url', 'input_audio', 'file'.";
                 return false;
         }
@@ -356,7 +356,7 @@ internal static class ChatCompletionsMessageReader
 
         if (file.TryGetProperty("file_id", out _))
         {
-            error = $"{at} names a 'file_id'. Tracon keeps no OpenAI file store; send the file inline as 'file_data'.";
+            error = $"{at} names a 'file_id'. The server keeps no file store; send the file inline as 'file_data'.";
             return false;
         }
 

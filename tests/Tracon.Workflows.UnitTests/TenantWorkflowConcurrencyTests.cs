@@ -183,7 +183,7 @@ public sealed class TenantWorkflowConcurrencyTests
         var events = await waiting.Events.WaitAsync(Patience, TestContext.Current.CancellationToken);
 
         events[^1].Type.ShouldBe(RunEventType.RunFailed);
-        events[^1].Text.ShouldNotBeNull().ShouldContain("Tracon:Workflows:RunTimeout");
+        events[^1].Text.ShouldNotBeNull().ShouldContain("the server's workflow run timeout");
 
         var closed = (await RunAsync(host, "tenant-a", waitingId)).ShouldNotBeNull();
 

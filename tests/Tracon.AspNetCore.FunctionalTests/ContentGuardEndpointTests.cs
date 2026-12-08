@@ -213,7 +213,8 @@ public sealed class ContentGuardEndpointTests
 
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
-        body.ShouldContain("TraconContentBlockedException", Case.Sensitive);
+        body.ShouldContain($"\"type\":\"{TraconErrorTypes.ContentBlocked}\"", Case.Sensitive);
+        body.ShouldNotContain("Exception", Case.Sensitive);
         body.ShouldNotContain(DeniedTerm, Case.Insensitive);
     }
 

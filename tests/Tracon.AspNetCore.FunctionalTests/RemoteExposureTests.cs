@@ -65,8 +65,10 @@ public sealed class RemoteExposureTests
 
         var body = await response.Content.ReadAsStringAsync();
 
-        body.ShouldContain(nameof(TraconEndpointOptions.AuthToken));
-        body.ShouldContain(nameof(TraconEndpointOptions.RequireAuthorization));
+        // The caller is told what it needs; the settings that would open the installation go to the operator's log.
+        body.ShouldContain("Authentication is required for remote requests.");
+        body.ShouldNotContain(nameof(TraconEndpointOptions.AuthToken));
+        host.Logs.AllText.ShouldContain(nameof(TraconEndpointOptions.RequireAuthorization));
     }
 
     [Fact]
@@ -147,7 +149,8 @@ public sealed class RemoteExposureTests
         using var response = await host.Client.SendAsync(request);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await response.Content.ReadAsStringAsync()).ShouldContain("ForwardedHeaders");
+        (await response.Content.ReadAsStringAsync()).ShouldNotContain("ForwardedHeaders");
+        host.Logs.AllText.ShouldContain("ForwardedHeaders");
     }
 
     [Theory]

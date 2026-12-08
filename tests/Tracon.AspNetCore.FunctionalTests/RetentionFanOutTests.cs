@@ -76,7 +76,7 @@ public sealed class RetentionFanOutTests
 
         saved.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await saved.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .ShouldContain(nameof(TraconSchedulingOptions.HttpSchedulableHandlerKeys));
+            .ShouldContain("schedulable over HTTP");
     }
 
     [Fact]

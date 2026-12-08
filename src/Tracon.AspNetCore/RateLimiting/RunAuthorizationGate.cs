@@ -286,7 +286,7 @@ internal static class RunAuthorizationGate
                 ? Failed(NotAuthorizedTitle)
                 : TypedResults.Problem(
                     title: NotAuthorizedTitle,
-                    detail: "The registered IRunAuthorizationHandler denied this request.",
+                    detail: "This request is not authorized.",
                     statusCode: StatusCodes.Status403Forbidden);
         }
 

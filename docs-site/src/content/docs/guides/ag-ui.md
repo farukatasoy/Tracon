@@ -425,10 +425,11 @@ the rule covers every call of the tool:
 The first event after `RUN_STARTED` is a `CUSTOM` event named `tracon.run`. Its value carries the Tracon run
 id, which is how a front end finds the run in the console and in `GET /api/runs/{id}`.
 
-A failure after the stream began is a `RUN_ERROR` event: its `code` is the exception type and its message
-says what failed. The provider's address and the exception text never reach the front end; the server log
-holds them under a correlation reference, which an exception Tracon does not recognize also puts at the end
-of the message as `(ref: …)`.
+A failure after the stream began is a `RUN_ERROR` event: its `code` is an error code and its message says
+what failed. The code is the stable error type of a failure Tracon knows (`content_blocked`, `upstream_error`
+and the rest of `TraconErrorTypes`), and `internal_error` for an exception Tracon does not recognize, whose
+message is then `An internal error occurred. (ref: …)`. The provider's address, the exception text and the
+exception's .NET type never reach the front end; the server log holds them under the correlation reference.
 
 That message is written for an operator. A model provider failure names the provider binding and the fault
 type (`The model provider request failed. Provider: 'openai', fault: 'ClientResultException' (HTTP 500).`),

@@ -69,7 +69,7 @@ public sealed class WorkflowAgentNodeTimeoutTests
         waited.ShouldBe([TimeSpan.FromMilliseconds(300)], "the step ended at the installation's deadline");
         workflow.Status.ShouldBe(RunStatus.Failed);
         workflow.Error.ShouldNotBeNull().Type.ShouldBe(TraconChildRunTimeoutException.ChildRunTimeoutErrorType);
-        workflow.Error.Message.ShouldContain("'Tracon:AgentGraph:ChildDeadline'");
+        workflow.Error.Message.ShouldContain("the installation's child agent deadline");
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class WorkflowAgentNodeTimeoutTests
             else
             {
                 waited.ShouldBe([TimeSpan.FromSeconds(2)], "tenant B's step ended at the installation's deadline");
-                workflow.Error!.Message.ShouldContain("'Tracon:AgentGraph:ChildDeadline'");
+                workflow.Error!.Message.ShouldContain("the installation's child agent deadline");
                 workflow.Error.Message.ShouldContain("00:00:02");
             }
         }

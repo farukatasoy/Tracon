@@ -85,7 +85,7 @@ internal static class WorkflowDefinitionWriteRules
                 return Invalid(
                     because,
                     $"Workflow '{name}' uses function '{node.Name}', but no such function is " +
-                    "registered. Register it with AddWorkflowFunction() before referencing it " +
+                    "registered in the application. Register the function in code before referencing it " +
                     "from a workflow definition.");
             }
 

@@ -221,7 +221,7 @@ internal static partial class WorkflowEndpoints
             return runner is not null && await runner.GetAsync(name, cancellationToken).ConfigureAwait(false) is not null
                 ? TypedResults.Problem(
                     title: "Code-defined workflow cannot be modified",
-                    detail: $"'{name}' is a workflow defined in code (AddWorkflow). It is not stored by Tracon, so it " +
+                    detail: $"'{name}' is a workflow defined in code. It is not stored on the server, so it " +
                             "has no versions to roll back to; update the application code to change it.",
                     statusCode: StatusCodes.Status409Conflict)
                 : NotFound(name);
@@ -278,8 +278,8 @@ internal static partial class WorkflowEndpoints
         => runner is not null && await runner.GetAsync(name, cancellationToken).ConfigureAwait(false) is not null
             ? TypedResults.Problem(
                 title: "Workflow has no version history",
-                detail: $"'{name}' is a workflow defined in code (AddWorkflow). A code definition is not stored by " +
-                        "Tracon, so it has no version history; its history is the application's source history.",
+                detail: $"'{name}' is a workflow defined in code. A code definition is not stored on the " +
+                        "server, so it has no version history; its history is the application's source history.",
                 statusCode: StatusCodes.Status404NotFound)
             : NotFound(name);
 

@@ -114,9 +114,12 @@ public static class TraconEndpointRouteBuilderExtensions
         // And whether an anonymous caller is still the local operator: the endpoint options exist only here.
         services.GetService<LateProductionProfileChecks>()?.Add(new UnauthenticatedLocalOperatorProfileCheck(options));
 
-        // Meta group: no authentication, no filter.
-        var metaGroup = endpoints.MapGroup(normalizedPrefix).WithTags("Tracon");
-        MetaEndpoints.Map(metaGroup, options, normalizedPrefix, roles);
+        // Meta group: no authentication, no filter. What it tells an unknown caller is narrowed inside the endpoint.
+        if (options.MapMetaEndpoint)
+        {
+            var metaGroup = endpoints.MapGroup(normalizedPrefix).WithTags("Tracon");
+            MetaEndpoints.Map(metaGroup, options, normalizedPrefix, roles);
+        }
 
         // CORS. Off by default (AllowedOrigins is empty); added
         // before the idempotency/JSON-binding middleware below so a preflight

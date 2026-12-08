@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Tracon;
@@ -38,6 +39,9 @@ namespace Tracon;
 /// </remarks>
 internal sealed class TraconEndpointFilter : IEndpointFilter
 {
+    /// <summary>The log category the operator reads the reason of a refusal under.</summary>
+    internal const string LoggerCategory = "Tracon.Security";
+
     /// <summary>The last-used stamp is rewritten only after at least this interval.</summary>
     private static readonly TimeSpan LastUsedTouchInterval = TimeSpan.FromMinutes(1);
 
@@ -152,16 +156,27 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
 
         if (_requireLoopback && !_allowRemoteAccess && !LoopbackGuard.IsLocalRequest(httpContext))
         {
+            // The caller is told only that it is outside the allowed network; the settings that would open the
+            // installation are the operator's business and go to the log.
+            var logger = httpContext.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(LoggerCategory);
+
+            if (LoopbackGuard.HasForwardingHeader(httpContext.Request))
+            {
+                logger?.LogInformation(
+                    "A request forwarded by a reverse proxy was refused: remote access is off. Behind a proxy, configure " +
+                    "the ForwardedHeaders middleware, set TraconEndpointOptions.AllowRemoteAccess, and configure an " +
+                    "authentication method (AuthToken or RequireAuthorization).");
+            }
+            else
+            {
+                logger?.LogInformation(
+                    "A remote request was refused: remote access is off. Set TraconEndpointOptions.AllowRemoteAccess and " +
+                    "configure an authentication method (AuthToken or RequireAuthorization) to allow it.");
+            }
+
             return Results.Problem(
                 title: "Remote access disabled",
-                detail: LoopbackGuard.HasForwardingHeader(httpContext.Request)
-                    ? "Tracon endpoints are reachable only from the same machine by default, and this " +
-                      "request was forwarded by a reverse proxy. Behind a proxy, configure the " +
-                      "ForwardedHeaders middleware, enable the AllowRemoteAccess setting, and " +
-                      "configure an authentication method (AuthToken or RequireAuthorization)."
-                    : "Tracon endpoints are reachable only from the same machine by default. " +
-                      "For remote access, enable the AllowRemoteAccess setting and configure an " +
-                      "authentication method (AuthToken or RequireAuthorization).",
+                detail: "This endpoint is not reachable from your network location.",
                 statusCode: StatusCodes.Status403Forbidden);
         }
 
@@ -381,9 +396,8 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
             {
                 return TargetTenantRefused(
                     "Cross-tenant write unavailable",
-                    "This application binds its own ITenantContext and registers no IHostTenantScope, so a change made " +
-                    "in another tenant would run the application's code in the caller's own tenant. Register an " +
-                    "IHostTenantScope that opens the application's tenant scope, or switch tenants read-only.");
+                    "This server cannot run a change in another tenant: the application keeps its own tenant scope and " +
+                    "has no way to open it for the target tenant. Switch tenants read-only.");
             }
 
             var logger = HostTenantScopeGuard.Logger(services);
@@ -403,9 +417,8 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
                 {
                     return TargetTenantRefused(
                         "Cross-tenant access unavailable",
-                        "The registered ITenantContext does not return the target tenant while AmbientTenantScope.Current " +
-                        "(and the application's IHostTenantScope, if one is registered) is set, so this request cannot act " +
-                        "on another tenant. Make the tenant context return the ambient tenant first.");
+                        "The application's tenant resolution does not follow the target tenant, so this request cannot " +
+                        "act on another tenant.");
                 }
 
                 var result = await next(context).ConfigureAwait(false);
@@ -501,7 +514,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
             return new TargetTenantDecision(null, TargetTenantRefused(
                 "Cross-tenant access disabled",
                 _crossTenantAccess == CrossTenantAccessMode.Off
-                    ? "Acting on another tenant is switched off for this installation (CrossTenantAccess is Off)."
+                    ? "Acting on another tenant is switched off for this installation."
                     : "This installation does not separate tenants, so there is no other tenant to act on."));
         }
 
@@ -525,7 +538,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
         {
             return new TargetTenantDecision(null, TargetTenantRefused(
                 "Cross-tenant access is read-only",
-                "This installation admits only GET and HEAD requests on another tenant (CrossTenantAccess is ReadOnly)."));
+                "This installation admits only GET and HEAD requests on another tenant."));
         }
 
         // Who the caller is for the session listing is decided here as well, in the caller's own tenant: inside the target,
@@ -638,7 +651,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
     /// has a format at all). The header's NAME is configuration and may appear.
     /// </para>
     /// </remarks>
-    private static ProblemHttpResult? CheckTenantValueFormat(HttpContext httpContext)
+    internal static ProblemHttpResult? CheckTenantValueFormat(HttpContext httpContext)
     {
         var tenancyOptions = httpContext.RequestServices.GetService<IOptions<TraconTenancyOptions>>()?.Value;
 
@@ -722,7 +735,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
     /// key's tenant is folded the same way when <c>HttpTenantContext</c>
     /// resolves it.
     /// </remarks>
-    private static ProblemHttpResult? CheckTenantHeaderConflict(HttpContext httpContext, ApiKeyRecord record)
+    internal static ProblemHttpResult? CheckTenantHeaderConflict(HttpContext httpContext, ApiKeyRecord record)
     {
         var tenancyOptions = httpContext.RequestServices.GetService<IOptions<TraconTenancyOptions>>()?.Value;
 

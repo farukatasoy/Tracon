@@ -28,7 +28,7 @@ public sealed class AGUIFailureTests
         response.Types[0].ShouldBe("RUN_STARTED");
 
         var error = response.Events.OfType<RunErrorEvent>().ShouldHaveSingleItem();
-        error.Code.ShouldBe("ProviderInvocationException", "Tracon normalizes a provider SDK failure into its own exception type");
+        error.Code.ShouldBe(TraconErrorTypes.UpstreamError, "a provider SDK failure is told by its code, never by an exception type");
         error.Message.ShouldContain("failing-model", Case.Sensitive);
         response.Types.ShouldNotContain("RUN_FINISHED", StringComparer.Ordinal, "a failed run does not also finish");
 
@@ -156,7 +156,7 @@ public sealed class AGUIFailureTests
         gated.ReleaseFirstCall();
         var loser = await first;
 
-        loser.Events.OfType<RunErrorEvent>().ShouldHaveSingleItem().Code.ShouldBe(nameof(TraconSessionConflictException));
+        loser.Events.OfType<RunErrorEvent>().ShouldHaveSingleItem().Code.ShouldBe(TraconErrorTypes.SessionConflict);
 
         var runs = await host.Services.GetRequiredService<IRunStore>()
             .QueryRunsAsync(new RunQuery { SessionId = "t-race" }, TestContext.Current.CancellationToken);

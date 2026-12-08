@@ -67,7 +67,7 @@ export class EmbedClient {
     });
 
     if (!response.ok) {
-      throw new Error(`Tracon run request failed with status ${response.status}.`);
+      throw new Error(`Run request failed with status ${response.status}.`);
     }
 
     return (await response.json()) as RunResult;

@@ -109,7 +109,9 @@ public sealed class TraconAGUIOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Unset, a <c>RUN_ERROR</c> carries the exception's type name as its <c>code</c> and Tracon's text as its <c>message</c>. That
+    /// Unset, a <c>RUN_ERROR</c> carries an error code as its <c>code</c> (the exception's <see cref="TraconException.ErrorType"/>, or
+    /// <see cref="TraconErrorTypes.InternalError"/> for any other exception, whose type stays in the log) and Tracon's text as its
+    /// <c>message</c>. That
     /// text is written for an operator: a model provider failure names the provider binding and the fault type, and a content
     /// guard's refusal surrounds the guard's reason with Tracon's own English sentences. A host whose front end is used by people
     /// who should see neither sets this and writes the event itself: a stable code its front end branches on, and a message in

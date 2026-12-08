@@ -137,7 +137,7 @@ public sealed class RunReplayParameterTests
         var detail = await replay.Content.ReadAsStringAsync();
 
         detail.ShouldContain("did not record the values", Case.Sensitive);
-        detail.ShouldContain("RecordRunInput", Case.Sensitive);
+        detail.ShouldContain("run input recording was off", Case.Sensitive);
         provider.Requests.ShouldBeEmpty();
     }
 

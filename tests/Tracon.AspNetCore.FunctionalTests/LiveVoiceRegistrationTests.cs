@@ -56,7 +56,7 @@ public sealed class LiveVoiceRegistrationTests
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
         // The message names the call that is missing, so the operator can act on it.
-        body.ShouldContain("UseOpenAILive", Case.Sensitive);
+        body.ShouldContain("Live voice is not enabled on this server.", Case.Sensitive);
     }
 
     [Fact]

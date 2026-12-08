@@ -179,8 +179,8 @@ internal sealed partial class WorkflowResponseGate(
             // tool, so there is nothing to put in the audit row; answering anyway would run the tool unrecorded.
             throw new TraconWorkflowQueueException(
                 WorkflowQueueRefusal.Misconfigured,
-                $"Request '{input.RequestId}' waits for a tool approval, but its record was cut by " +
-                "'Tracon:RunRecording:MaxPayloadLength' before it named the tool, so the decision cannot be " +
+                $"Request '{input.RequestId}' waits for a tool approval, but its record was cut by the " +
+                "server's recorded payload limit before it named the tool, so the decision cannot be " +
                 "recorded and was not applied. Raise the limit.",
                 title: "Request cannot be audited");
         }

@@ -16,6 +16,8 @@ export const enSettings = {
   "settings.bearerToken": 'Bearer token',
   "settings.required": 'required',
   "settings.notConfigured": 'not configured',
+  "settings.notReported": 'not reported',
+  "settings.storageNotReported": 'The server reports its stores only to a signed-in caller.',
   "settings.authorizationPolicy": 'Authorization policy',
   "settings.applied": 'applied',
   "settings.thisTab": 'This tab',

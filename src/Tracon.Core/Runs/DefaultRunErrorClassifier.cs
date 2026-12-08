@@ -111,9 +111,18 @@ public sealed partial class DefaultRunErrorClassifier : IRunErrorClassifier
         return new RunErrorClassification
         {
             Class = ClassifyCore(runError),
-            Fingerprint = ErrorFingerprint.Compute(runError.Message),
+            Fingerprint = ErrorFingerprint.Compute(FingerprintText(runError)),
         };
     }
+
+    /// <summary>The text an error is clustered by.</summary>
+    /// <remarks>
+    /// A foreign exception's message is the same fixed sentence for every failure (<see cref="SafeErrorText"/>), so on
+    /// its own it would put every foreign failure in one cluster. Its recorded type, which the operator's run row keeps,
+    /// tells them apart again.
+    /// </remarks>
+    private static string FingerprintText(RunError runError)
+        => SafeErrorText.IsInternal(runError.Message) ? $"{runError.Type}: {runError.Message}" : runError.Message;
 
     /// <summary>The error type a plain <see cref="TraconException"/> records: its full name, with no identity of its own.</summary>
     private static readonly string PlainTraconExceptionType = typeof(TraconException).FullName!;

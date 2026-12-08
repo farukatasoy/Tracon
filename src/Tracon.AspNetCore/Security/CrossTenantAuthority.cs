@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Tracon;
 
@@ -114,10 +115,19 @@ internal static class CrossTenantAuthority
 
         if (policy is null)
         {
+            var logger = services.GetService<ILoggerFactory>()?.CreateLogger(TraconEndpointFilter.LoggerCategory);
+
+            if (logger?.IsEnabled(LogLevel.Information) == true)
+            {
+                logger.LogInformation(
+                    "A cross-tenant request was refused: the '{Policy}' authorization policy is not registered. Define it " +
+                    "inside builder.Services.AddAuthorization(...) for the operators of the installation.",
+                    TraconPolicies.PlatformAdmin);
+            }
+
             return Denied(
-                $"Acting on another tenant requires the '{TraconPolicies.PlatformAdmin}' authorization " +
-                "policy, and it is not registered. Define it inside " +
-                "builder.Services.AddAuthorization(...) for the operators of the installation.");
+                "Acting on another tenant requires a platform administrator authorization policy, and this " +
+                "server defines none.");
         }
 
         var result = await services

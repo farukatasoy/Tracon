@@ -32,8 +32,8 @@ public sealed class WebhookDeliveryRedactionTests
 
         recorded.Status.ShouldBe(WebhookDeliveryStatus.Pending);
         recorded.Error.ShouldNotBeNull();
-        recorded.Error.ShouldContain(nameof(HttpRequestException));
-        recorded.Error.ShouldContain("(ref:");
+        recorded.Error.ShouldStartWith("An internal error occurred. (ref:");
+        recorded.Error.ShouldNotContain(nameof(HttpRequestException));
         recorded.Error.ShouldNotContain("internal-host");
     }
 

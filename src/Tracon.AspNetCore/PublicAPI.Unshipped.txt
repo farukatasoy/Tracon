@@ -152,6 +152,8 @@ Tracon.TraconEndpointOptions.MapInboundTriggers.get -> bool
 Tracon.TraconEndpointOptions.MapInboundTriggers.set -> void
 Tracon.TraconEndpointOptions.MapMcpOAuthCallback.get -> bool
 Tracon.TraconEndpointOptions.MapMcpOAuthCallback.set -> void
+Tracon.TraconEndpointOptions.MapMetaEndpoint.get -> bool
+Tracon.TraconEndpointOptions.MapMetaEndpoint.set -> void
 Tracon.TraconEndpointOptions.MaxJsonBodyBytes.get -> long
 Tracon.TraconEndpointOptions.MaxJsonBodyBytes.set -> void
 Tracon.TraconEndpointOptions.RequireAuthorization(string! policyName) -> void

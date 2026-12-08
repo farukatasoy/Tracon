@@ -75,7 +75,7 @@ public sealed class WorkflowRunTimeoutReasonTests
 
         closing.Type.ShouldBe(RunEventType.RunFailed);
         closing.Text.ShouldNotBeNull();
-        closing.Text.ShouldContain("Tracon:Workflows:RunTimeout");
+        closing.Text.ShouldContain("the server's workflow run timeout");
 
         var workflowRun = await SingleWorkflowRunAsync(host);
 
@@ -84,7 +84,7 @@ public sealed class WorkflowRunTimeoutReasonTests
         workflowRun.Status.ShouldBe(RunStatus.Canceled);
         workflowRun.Error.ShouldNotBeNull();
         workflowRun.Error.Type.ShouldBe(nameof(TimeoutException));
-        workflowRun.Error.Message.ShouldContain("Tracon:Workflows:RunTimeout");
+        workflowRun.Error.Message.ShouldContain("the server's workflow run timeout");
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed class WorkflowRunTimeoutReasonTests
         events[0].Type.ShouldBe(RunEventType.RunStarted);
         closing.Type.ShouldBe(RunEventType.RunFailed);
         closing.Text.ShouldNotBeNull();
-        closing.Text.ShouldContain("Tracon:Workflows:RunTimeout");
+        closing.Text.ShouldContain("the server's workflow run timeout");
 
         var queuedRun = await host.RunStore.GetRunAsync(events[0].RunId, TestContext.Current.CancellationToken);
 
@@ -200,7 +200,7 @@ public sealed class WorkflowRunTimeoutReasonTests
         queuedRun.Status.ShouldBe(RunStatus.Canceled);
         queuedRun.Error.ShouldNotBeNull();
         queuedRun.Error.Type.ShouldBe(nameof(TimeoutException));
-        queuedRun.Error.Message.ShouldContain("Tracon:Workflows:RunTimeout");
+        queuedRun.Error.Message.ShouldContain("the server's workflow run timeout");
     }
 
     private static async Task SaveChainAsync(WorkflowTestHost host)

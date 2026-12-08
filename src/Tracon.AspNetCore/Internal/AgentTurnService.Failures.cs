@@ -227,7 +227,10 @@ internal static partial class AgentTurnService
     /// <param name="exception">What the run raised.</param>
     /// <param name="runId">The run, for the log line.</param>
     /// <param name="httpContext">The request, for the logger.</param>
-    /// <returns>The exception type name and the safe text carrying a correlation id.</returns>
+    /// <returns>
+    /// The error code (the Tracon exception's <see cref="TraconException.ErrorType"/>, otherwise
+    /// <see cref="TraconErrorTypes.InternalError"/>) and the safe text carrying a correlation id.
+    /// </returns>
     /// <remarks>
     /// The status line and the headers are on the wire already, so the failure can only be told inside the
     /// stream. Nothing goes uncaught: a provider SDK exception that derives straight from <see cref="Exception"/> would
@@ -246,7 +249,7 @@ internal static partial class AgentTurnService
     /// <param name="exception">The failure.</param>
     /// <param name="runId">The run that failed.</param>
     /// <param name="httpContext">The request, for the logger.</param>
-    /// <returns>The type name, the safe message and the correlation reference.</returns>
+    /// <returns>The error code, the safe message and the correlation reference.</returns>
     public static (string Type, string Message, string CorrelationId) DescribeStreamFailureWithReference(
         Exception exception,
         Guid runId,
@@ -271,7 +274,9 @@ internal static partial class AgentTurnService
             logger.LogError(exception, "Agent run {RunId} failed. (ref: {CorrelationId})", runId, correlationId);
         }
 
-        return (exception.GetType().Name, SafeErrorText.ForPersistence(exception, correlationId), correlationId);
+        // The type a caller reads is a code. The .NET type name stays in the log line above: a driver's exception name
+        // would tell the caller which database runs here.
+        return (SafeErrorText.CodeOf(exception), SafeErrorText.ForPersistence(exception, correlationId), correlationId);
     }
 }
 

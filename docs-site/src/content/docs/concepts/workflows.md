@@ -458,8 +458,9 @@ the workflow progresses. The response also carries MAF's generated Mermaid text.
 A workflow run's `error` follows the [same redaction rule as an agent
 run](/concepts/run-errors/#the-error-message-is-safe-to-display-not-safe-to-debug-from): a
 node that throws a `TraconException` keeps its message. Any other exception —
-your own node's included — carries only its exception type and a correlation id,
-and its message goes to the server log under the same id. Throw a
+your own node's included — reads `An internal error occurred. (ref: <id>)`, and
+its message and type go to the server log under the same id; the run row keeps the
+type name for the operator, and the stream's `error` frame says `internal_error`. Throw a
 `TraconException` when a node's message is meant for the person reading the run.
 
 A workflow run ends `Canceled` only when it was cancelled — the

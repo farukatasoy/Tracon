@@ -21,6 +21,8 @@ export const trSettings: Pick<Messages, keyof typeof enSettings> = {
   "settings.bearerToken": 'Bearer token',
   "settings.required": 'gerekli',
   "settings.notConfigured": 'tanımlı değil',
+  "settings.notReported": 'bildirilmedi',
+  "settings.storageNotReported": 'Sunucu depolarını yalnız oturum açmış çağırana bildirir.',
   "settings.authorizationPolicy": 'Authorization policy',
   "settings.applied": 'uygulanıyor',
   "settings.thisTab": 'Bu sekme',

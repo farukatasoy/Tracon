@@ -154,6 +154,6 @@ public sealed class AgentRunBudgetDurationTests
 
         clock.Advance(TimeSpan.FromSeconds(1));
         budget.IsExhausted.ShouldBeTrue();
-        budget.DescribeModelCallExhaustion().ShouldContain("Tracon:AgentGraph:MaxDuration", Case.Sensitive);
+        budget.DescribeModelCallExhaustion().ShouldContain("raise the run tree's time budget", Case.Sensitive);
     }
 }

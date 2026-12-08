@@ -102,6 +102,13 @@ distinguishing). Return `RunErrorClass.Unknown` rather than guessing when
 nothing matches; a high `Unknown` share in `RunStatistics` is a signal that
 your taxonomy is incomplete, not a failure.
 
+The message of an exception Tracon does not own is the same sentence for every failure,
+`An internal error occurred. (ref: <id>)`, so a fingerprint of the message alone puts all
+of them in one cluster. The built-in classifier fingerprints such a message together with
+`runError.Type`, the exception's type name the run records. A rule of your own that
+fingerprints a foreign failure does the same:
+`RunErrorFingerprint.Compute($"{runError.Type}: {runError.Message}")`.
+
 ### The text of a provider in the message
 
 With `Tracon:Observability:RecordProviderErrorText` on, the `Message` of a run that a provider rejected ends with the

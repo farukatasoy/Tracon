@@ -98,8 +98,7 @@ internal static class VoiceConversationEndpoint
                 context,
                 StatusCodes.Status501NotImplemented,
                 "Voice provider not configured",
-                "Conversation requires both transcription and synthesis: register an " +
-                "ISpeechTranscriber and an ISpeechSynthesizer (e.g. `UseVoice(...)`).").ConfigureAwait(false);
+                "Voice conversation is not enabled on this server: it needs both transcription and synthesis.").ConfigureAwait(false);
 
             return;
         }
@@ -328,7 +327,7 @@ internal static class VoiceConversationEndpoint
     private static ProblemHttpResult Unauthorized()
         => TypedResults.Problem(
             title: "Authentication failed",
-            detail: $"Send the token via the '{VoiceConversationProtocol.TokenSubProtocolPrefix}<token>' subprotocol.",
+            detail: "A valid authentication token is required.",
             statusCode: StatusCodes.Status401Unauthorized);
 
     /// <summary>Reads the token carried in the subprotocol header.</summary>

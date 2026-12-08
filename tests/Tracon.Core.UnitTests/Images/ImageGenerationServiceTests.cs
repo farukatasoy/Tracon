@@ -34,7 +34,7 @@ public sealed class ImageGenerationServiceTests
         var over = await Should.ThrowAsync<TraconException>(
             async () => await images.GenerateAsync(new TraconImageRequest { Prompt = "a kite", Count = 2 }, TestContext.Current.CancellationToken));
 
-        over.Message.ShouldContain("Tracon:Images:MaxImagesPerRequest", Case.Sensitive);
+        over.Message.ShouldContain("per-request image limit", Case.Sensitive);
         generator.Calls.ShouldBe(0);
     }
 

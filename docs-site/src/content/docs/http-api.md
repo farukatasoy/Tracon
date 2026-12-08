@@ -41,7 +41,9 @@ token or an API key. See
 scopes narrow roles.
 
 `{prefix}/api/meta` answers without authentication — the console needs to learn which
-method to present. It returns nothing sensitive.
+method to present. It returns nothing sensitive, and its `version` and `storage` are
+`null` unless the caller would be let in by the other endpoints. `MapMetaEndpoint = false`
+removes the route from a host that serves no console.
 
 ## Streaming
 
@@ -66,6 +68,15 @@ The status code is sent before the first frame. A failure after that arrives as 
 `error` frame, not an HTTP error. A client that only checks the status code will treat
 a failed run as a success.
 :::
+
+The `error` frame carries a `type` and a `message`, on an agent stream and on a workflow
+stream alike. `type` is an error code to branch on: the stable error type of a failure
+Tracon knows (`content_blocked`, `upstream_error`, `run_budget_exceeded` and the rest of
+`TraconErrorTypes`), and `internal_error` for any other exception. Its message is then
+`An internal error occurred. (ref: <id>)`. The exception's .NET type name is not sent: a
+database driver's exception name would tell a caller which database runs there. The server
+log holds the full exception under the `ref`, and the run row keeps the type name in
+`error.type` for the operator.
 
 A run that stops on a tool call needing a human decision sends an `approvals` frame
 before the stream ends — the pending request's id and tool name, plus whatever an
@@ -193,7 +204,9 @@ shows server text as it is.
 
 `501` is worth its own note: it means "this build does not have that package wired
 up", which is a different problem from a wrong address, and the API says so rather
-than answering `404`.
+than answering `404`. The answer names the capability (`Workflows are not enabled on
+this server.`), not the package or the registration call that adds it: that is the
+host's business, and the guide of each capability names it.
 
 **A provider that times out is a `502`, not an empty `200`.** .NET reports an
 `HttpClient` request timeout as a `TaskCanceledException`, and a run that ends
@@ -254,8 +267,9 @@ take the same request. Check the length in your own client if the code runs on m
 one of them.
 
 **A `502`'s `detail` is deliberately shallow** — it never carries the failing
-provider's own error text, only its exception type and a correlation id you can
-match against your server's log. The same rule applies to a streaming run's `error`
+provider's own error text. A model provider failure names the provider binding and the
+fault; any other failure reads `An internal error occurred. (ref: <id>)`, with a
+correlation id you can match against your server's log. The same rule applies to a streaming run's `error`
 frame and to MCP tool-call errors. See
 [errors are classified](/concepts/run-errors/#the-error-message-is-safe-to-display-not-safe-to-debug-from)
 for why.

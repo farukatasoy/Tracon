@@ -15,7 +15,7 @@ flowchart LR
     accDescr: A failure on a run is classified into an error class and a clustering fingerprint, its message is made safe to store, and the full detail goes to the server log under the same correlation id.
     FAIL["A run fails"] --> CLS["Classifier<br/>built in, or your own"]
     CLS --> ROW["Run record<br/>error type, class, fingerprint"]
-    FAIL --> MSG["Message made safe<br/>type name and ref for a foreign exception"]
+    FAIL --> MSG["Message made safe<br/>fixed sentence and ref for a foreign exception"]
     MSG --> ROW
     FAIL --> LOG["Server log<br/>full detail, same ref"]
     ROW --> STATS["GET /api/stats<br/>counts by class"]
@@ -217,11 +217,14 @@ with the reason `content_filter` (see [OpenAI-compatible API](/guides/openai-api
 `error.message` is deliberately shallow. When the failure is Tracon's own —
 a content filter, a blocked guard, a quota — the message is the same stable text
 you'd write in a UI. When the failure comes from somewhere else (a provider SDK,
-a webhook target, an MCP connection), the message carries only the exception's
-type name and a correlation id, for example `HttpRequestException failed. (ref:
-7f3a9c21)`: a foreign exception's own text can carry a request detail, an internal
-address, or a partial credential, and none of that belongs in a persisted field or
-an HTTP response. The full detail, matched to the same correlation id, goes to
+a webhook target, an MCP connection), the message is one fixed sentence and a
+correlation id, `An internal error occurred. (ref: 7f3a9c21)`: a foreign exception's
+own text can carry a request detail, an internal address, or a partial credential,
+and its type name can name the database or the library behind the installation.
+None of that belongs in a persisted field or an HTTP response. The run row still
+records the exception's type name in `error.type`, for the operator, and the built-in
+classifier clusters such failures by that type, so two different foreign failures do
+not share one fingerprint. The full detail, matched to the same correlation id, goes to
 your server's own log — that is where you debug a specific failure from, not from
 the run record.
 
@@ -231,6 +234,13 @@ body of the HTTP, SSE, and MCP endpoints, and the `payload` of a workflow's
 `ExecutorFailed` event all follow the same rule. One failure carries one
 correlation id: the workflow's `ExecutorFailed` event and its run row name the
 same log entry.
+
+What a caller reads as the error's kind is a code, never a .NET type name. The `type` of
+an agent or workflow stream's `error` frame and the `code` of an AG-UI `RUN_ERROR` are the
+failure's stable error type (`content_blocked`, `upstream_error`, `run_budget_exceeded`)
+when Tracon knows it, and `internal_error` (`TraconErrorTypes.InternalError`) for any
+other exception. The `text` of a workflow's graph-level `ExecutorFailed` event carries
+the same code. Branch on the code; read the `ref` in the message to find the log line.
 
 One setting relaxes this for model providers, and it is off by default: with
 [`RecordProviderErrorText`](#read-why-a-provider-refused-a-call) the run record of a provider's

@@ -422,8 +422,7 @@ internal static class DataSubjectEndpoints
     private static ProblemHttpResult ResolverNotRegistered()
         => TypedResults.Problem(
             title: "No data subject resolver registered",
-            detail: "IDataSubjectResolver is not registered. Tracon does not store personal " +
-                     "identity and cannot resolve a subject id to sessions/runs/conversations on " +
-                     "its own — register an IDataSubjectResolver implementation to use this endpoint.",
+            detail: "This server cannot resolve a data subject id to its sessions, runs and conversations: no " +
+                     "data subject resolver is configured. The host application must provide one to use this endpoint.",
             statusCode: StatusCodes.Status409Conflict);
 }

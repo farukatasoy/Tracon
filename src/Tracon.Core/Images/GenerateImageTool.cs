@@ -81,15 +81,15 @@ internal sealed class GenerateImageTool : AIFunction
         {
             throw new TraconException(
                 $"The image count is {count}; the limit is {options.MaxImagesPerRequest}. " +
-                "Request fewer images or raise the `Tracon:Images:MaxImagesPerRequest` setting.");
+                "Request fewer images, or raise the server's per-request image limit.");
         }
 
         // The tenant is read BEFORE the provider call: its checks run
         // first, and a scope without a tenant must not reach the provider either.
         var scope = TraconRunContext.Current
-            ?? throw new TraconException("Image generation requires an active Tracon run scope.");
+            ?? throw new TraconException("Image generation requires an active run scope.");
         var tenantId = scope.TenantId
-            ?? throw new TraconException("Image generation requires a tenant-bound Tracon run scope.");
+            ?? throw new TraconException("Image generation requires a tenant-bound run scope.");
 
         // One read: the provider, its model and its settings belong together, so the model of one provider is never given
         // to the request of another.

@@ -443,7 +443,7 @@ public sealed class ChildAgentInvokerTests
         var exception = await Should.ThrowAsync<TraconException>(async () => await invoker.RunAsync("run"));
 
         // The reader of this text is an operator who must raise a limit, not a model that can finish the work itself.
-        exception.Message.ShouldContain("Tracon:AgentGraph:MaxDepth", Case.Sensitive);
+        exception.Message.ShouldContain("agent call depth limit", Case.Sensitive);
         exception.Message.ShouldNotContain("Finish the work yourself", Case.Sensitive);
         exception.Message.ShouldContain("call depth limit was exceeded", Case.Sensitive);
     }

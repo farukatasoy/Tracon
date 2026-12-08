@@ -234,7 +234,7 @@ export function JobsScreen({ meta }: { meta: Meta }): ReactNode {
         }
       />
 
-      {!meta.storage.jobWorkerEnabled && (
+      {meta.storage?.jobWorkerEnabled === false && (
         <Panel className="mb-4">
           <div className="border-b border-line px-4 py-2.5 text-sm text-muted">
             <strong className="text-fg">{t('jobs.workerOff.title')}</strong> {t('jobs.workerOff.body')}{' '}

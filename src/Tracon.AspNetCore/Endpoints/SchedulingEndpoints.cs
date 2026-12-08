@@ -271,8 +271,8 @@ internal static class SchedulingEndpoints
         if (!IsSchedulableOverHttp(request.HandlerKey, schedulingOptions.CurrentValue))
         {
             return InvalidSchedule(
-                $"'{request.HandlerKey}' cannot be scheduled over HTTP. Add it to " +
-                "TraconSchedulingOptions.HttpSchedulableHandlerKeys to allow it.");
+                $"'{request.HandlerKey}' cannot be scheduled over HTTP: the server's list of handlers " +
+                "schedulable over HTTP does not include it.");
         }
 
         var lane = request.Lane ?? JobLanes.Default;

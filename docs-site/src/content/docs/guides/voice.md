@@ -743,6 +743,8 @@ and that does not take the socket out of the rule.
 
 ### The WebSocket request returns `401`
 
+The body says only `A valid authentication token is required.`; it does not name the
+subprotocol, so a caller learns nothing about how the installation is set up.
 Browsers cannot add an `Authorization` header to the handshake. Send Tracon's token in the
 documented `tracon.token.` subprotocol, or the token of your own sign-in in a
 [subprotocol of its own](/guides/voice-conversation-lifecycle/#carry-your-own-token-from-the-browser)

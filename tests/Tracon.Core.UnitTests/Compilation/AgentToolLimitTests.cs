@@ -35,7 +35,7 @@ public sealed class AgentToolLimitTests
         exception.Message.ShouldContain("'many'");
         exception.Message.ShouldContain("129 tools");
         exception.Message.ShouldContain("128");
-        exception.Message.ShouldContain("Tracon:Tools:MaxToolsPerAgent");
+        exception.Message.ShouldContain("per-agent tool limit");
     }
 
     [Fact]

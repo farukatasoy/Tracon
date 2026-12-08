@@ -91,7 +91,7 @@ internal sealed class ImageProviderSelection
     public string DefaultProvider()
         => DefaultProviderName(Options, _registrations)
            ?? throw new TraconException(
-               $"No default image provider is set. Name it in {TraconImageOptions.SectionName}:Provider " +
+               "No default image provider is set on the server; name one in the image options " +
                $"({(_registrations.Count > 1 ? string.Join(", ", _registrations.Select(static r => r.Name)) : "the name of your generator's provider")}).");
 
     /// <summary>Selects the provider, model and settings of a call.</summary>
@@ -126,7 +126,7 @@ internal sealed class ImageProviderSelection
         if (string.IsNullOrWhiteSpace(chosenModel))
         {
             throw new TraconException(
-                $"No image model is set for provider '{name}'. Set {TraconImageOptions.SectionName}:Providers:{name}:Model.");
+                $"No image model is set for provider '{name}'. Set the provider's model in the server's image options.");
         }
 
         var settings = Merge(configured?.ProviderSettings, callSettings);

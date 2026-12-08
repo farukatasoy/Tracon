@@ -107,7 +107,7 @@ internal static class CatalogToolCallHandler
             !ExternalAgentToolNaming.TryParseAgentName(options.ToolNamePrefix, toolName, out var agentName) ||
             !ExternalSurfaceGuard.IsExposed(agentName, options.ExposedAgents, options.ExposeAllAgents))
         {
-            return Error($"'{toolName}' is not a known Tracon agent tool.");
+            return Error($"'{toolName}' is not a known agent tool.");
         }
 
         var message = ExtractMessage(request.Params);

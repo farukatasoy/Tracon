@@ -57,7 +57,9 @@ public sealed class WorkflowFailureTextTests
         }
 
         stream.ShouldNotContain(Secret, Case.Sensitive);
-        stream.ShouldContain(nameof(HttpRequestException), Case.Sensitive);
+        // The caller reads a code and a reference, never the exception's type: that stays in the log and the run row.
+        stream.ShouldNotContain(nameof(HttpRequestException), Case.Sensitive);
+        stream.ShouldContain("An internal error occurred. (ref: ", Case.Sensitive);
 
         var runs = host.Services.GetRequiredService<IRunStore>();
         var root = (await runs.QueryRunsAsync(new RunQuery { Take = 20, OnlyRootRuns = false }))

@@ -43,7 +43,7 @@ public sealed class RunBudgetRefusalStatusTests
         var problem = await TraconTestHost.ReadJsonAsync(response);
 
         problem.GetProperty("errorType").GetString().ShouldBe(ErrorType);
-        problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("Tracon:AgentGraph:MaxTotalTokens", Case.Sensitive);
+        problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("raise the run tree's token budget", Case.Sensitive);
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class RunBudgetRefusalStatusTests
         var error = body.GetProperty("error");
 
         error.GetProperty("type").GetString().ShouldBe(ErrorType);
-        error.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("Tracon:AgentGraph:MaxTotalTokens", Case.Sensitive);
+        error.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("raise the run tree's token budget", Case.Sensitive);
     }
 
     private static Task<TraconTestHost> StartAsync()

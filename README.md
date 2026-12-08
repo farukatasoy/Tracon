@@ -71,7 +71,7 @@ app.MapTracon("/tracon", options => options.RequireAuthorization("TraconAdmin"))
 ```
 
 ```
-GET    /tracon/api/meta               version · auth method · active stores [anonymous]
+GET    /tracon/api/meta               auth method · roles [anonymous]; version · stores once signed in
 GET    /tracon/api/agents             catalog (code + database)
 POST   /tracon/api/agents             new definition · PUT · DELETE · /versions · /rollback
 POST   /tracon/api/agents/{name}/run  streaming trial run over SSE

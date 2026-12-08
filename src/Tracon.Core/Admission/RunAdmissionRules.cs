@@ -24,7 +24,7 @@ internal static class RunAdmissionRules
     internal const string FailedCheckDetail = "The run authorization check failed. Retry the request.";
 
     /// <summary>The detail given when the handler denies a run without a reason of its own.</summary>
-    internal const string HandlerDeniedDetail = "The registered IRunAuthorizationHandler denied this run.";
+    internal const string HandlerDeniedDetail = "This run is not authorized.";
 
     /// <summary>The detail given when the tenant's quota is spent and the quota gave no reason.</summary>
     internal const string QuotaExceededDetail = "The quota defined for this tenant has been exceeded.";

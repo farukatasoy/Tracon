@@ -175,7 +175,7 @@ public sealed class CredentialHeaderSaveTests
                 keys: Map(("X-API-Key", "Tracon:WebhookSecrets:OrdersKey"))));
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await Detail(response)).ShouldContain("MaxExtraHeaders");
+        (await Detail(response)).ShouldContain("are allowed");
     }
 
     /// <summary>

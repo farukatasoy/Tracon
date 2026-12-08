@@ -12,8 +12,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Reports the Tracon version, authentication method, active stores, and role authorizations.
-         * @description Requires no authentication. Contains no secret, tenant data, or agent information.
+         * Reports the authentication method and role authorizations; to a known caller also the version and active stores.
+         * @description Requires no authentication. Contains no secret, tenant data, or agent information. `version` and `storage` are `null` unless the caller would be admitted by the other endpoints: a valid bearer token or API key, a caller the authorization policy accepts, or the anonymous local operator. Turn the endpoint off with `MapMetaEndpoint = false` when no user interface uses it.
          */
         get: operations["TraconMeta"];
         put?: never;
@@ -8724,17 +8724,17 @@ export interface components {
         };
         /**
          * @description Response for `{prefix}/api/meta`. Carries the minimum information the
-         *     UI needs to configure itself.
+         *     UI needs to configure itself. `version` and `storage` are `null` for a
+         *     caller the other endpoints would not admit.
          */
         TraconMetaResponse: {
-            /** @description Tracon version. */
-            version: string;
+            /** @description Version of the running build; `null` for a caller the other endpoints would not admit. */
+            version?: null | string;
             /** @description Path prefix the endpoints are connected to. The UI builds its own calls from this. */
             prefix: string;
             /** @description Active authentication methods. */
             authentication: components["schemas"]["TraconAuthenticationMeta"];
-            /** @description Active storage implementations. */
-            storage: components["schemas"]["TraconStorageMeta"];
+            storage?: null | components["schemas"]["TraconStorageMeta"];
             /** @description Role permissions of the current caller. */
             roles: components["schemas"]["TraconRoleMeta"];
         };

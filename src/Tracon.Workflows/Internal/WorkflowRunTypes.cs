@@ -123,13 +123,12 @@ internal sealed class RunDeadline(CancellationTokenSource source, long armedAt, 
             Type = nameof(TimeoutException),
             Message = _setByRegistration
                 ? $"Workflow timed out and was stopped after {_limit}, the run timeout its registration sets. " +
-                  "Raise WorkflowRegistrationOptions.RunTimeout (up to 'Tracon:Workflows:MaxRunTimeout'), or shorten the graph."
+                  "Raise the registration's run timeout (up to the server's maximum run timeout), or shorten the graph."
                 : _setByDefinition
                 ? $"Workflow timed out and was stopped after {_limit}, the run timeout its definition sets. " +
-                  "Raise the workflow's 'runTimeout' (up to 'Tracon:Workflows:MaxRunTimeout'), or shorten the graph."
+                  "Raise the workflow's 'runTimeout' (up to the server's maximum run timeout), or shorten the graph."
                 : "Workflow timed out and was stopped. " +
-                  "Raise the 'Tracon:Workflows:RunTimeout' value, or " +
-                  "shorten the graph.",
+                  "Raise the server's workflow run timeout, or shorten the graph.",
         };
 }
 

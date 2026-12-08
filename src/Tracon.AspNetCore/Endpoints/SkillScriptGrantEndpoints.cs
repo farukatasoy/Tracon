@@ -108,7 +108,7 @@ internal static class SkillScriptGrantEndpoints
         {
             return TypedResults.Problem(
                 title: "Script running disabled",
-                detail: "Enable script running with UseSkillScripts(...) before granting access.",
+                detail: "Script running is not enabled on this server. Enable it before granting access.",
                 statusCode: StatusCodes.Status409Conflict);
         }
 

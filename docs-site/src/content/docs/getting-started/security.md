@@ -52,11 +52,16 @@ remote access:
 app.MapTracon("/tracon", options => options.AllowRemoteAccess = true);
 ```
 
+The refused caller reads only `This endpoint is not reachable from your network location.`
+The answer names no setting, because a caller on the network has no business learning
+which switch would open the installation. The reason, with the settings that would let the
+request in, is an `Information` line in the `Tracon.Security` log category on the server.
+
 :::danger
 Never turn this on without a token, an API key, or a policy behind it. With remote
 access on and no authentication method configured, Tracon refuses an anonymous remote
-request with `401`; an API key still works. Anonymous access stays a same-machine
-convenience.
+request with `401` (`Authentication is required for remote requests.`); an API key still
+works. Anonymous access stays a same-machine convenience.
 :::
 
 With no token and no policy, an anonymous caller counts as the local operator only
@@ -314,8 +319,20 @@ production, require role policies even when the proxy already authenticates user
 ## Two deliberate exemptions
 
 **`/api/meta`** answers without authentication. The console has to learn which
-authentication method to present before it can ask for anything. It returns no
-sensitive data.
+authentication method to present before it can ask for anything. Every caller reads
+the prefix, the authentication method and its own role levels. The build version and
+the store implementations are installation detail: a caller on the network could match
+an exact version against published advisories and learn which database is behind the
+installation. So `version` and `storage` are filled only for a caller the data endpoints
+would let in — a valid `AuthToken`, a valid API key, a caller your authorization policy
+accepts (with a policy set, a token does not bypass it), or, with neither a token nor a
+policy, the anonymous local operator. Every other caller reads `null` for both: a remote
+anonymous caller, a loopback request that still carries a forwarding header, a web page
+of another site, and a revoked key or one outside its allow list. When the key store or
+the authorization service fails, the answer is the narrow one, not a `500`, and the
+server logs a warning. A host that serves no console turns the route off with
+`MapMetaEndpoint = false`; it then answers `404` and leaves the OpenAPI document (see
+[Endpoint options](/reference/endpoint-options/)).
 
 **The console shell** — its HTML, JavaScript, and CSS — is exempt from the bearer
 layer only. A browser cannot attach an `Authorization` header to a `<script src>`
@@ -615,6 +632,7 @@ model](/reference/threat-model/).
 ## A short checklist
 
 - [ ] `AllowRemoteAccess` is on only together with a token, a key, or a policy
+- [ ] `MapMetaEndpoint` is off on a host that serves no console
 - [ ] A multi-tenant installation registers `Tracon.PlatformAdmin` for its operators, and each tenant's secrets sit under `{prefix}{tenant}:`
 - [ ] Secrets are in user-secrets, the environment, or a secret store — never a file
 - [ ] Roles are bound to your claims, and `RequireRolePolicies` is on

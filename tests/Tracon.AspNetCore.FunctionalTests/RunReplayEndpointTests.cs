@@ -228,7 +228,7 @@ public sealed class RunReplayEndpointTests
         var body = await TraconTestHost.ReadJsonAsync(response);
 
         body.GetProperty("errorType").GetString().ShouldBe(TraconRunBudgetExceededException.RunBudgetExceededErrorType);
-        body.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("Tracon:AgentGraph:MaxTotalTokens", Case.Sensitive);
+        body.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("raise the run tree's token budget", Case.Sensitive);
 
         var replayId = body.GetProperty("runId").GetGuid();
         var record = await host.Services.GetRequiredService<IRunStore>().GetRunAsync(replayId);

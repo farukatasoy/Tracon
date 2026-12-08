@@ -185,8 +185,7 @@ internal static class VoiceEndpoints
             return TypedResults.Problem(
                 title: "Text too long",
                 detail: $"The text is {request.Text.Length} characters; the limit is {maxCharacters}. " +
-                        "Shorten the text or raise the speech synthesizer's limit " +
-                        "('Tracon:Voice:MaxCharactersPerRequest' for the built-in client).",
+                        "Shorten the text, or raise the speech synthesizer's per-request character limit.",
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
@@ -413,6 +412,6 @@ internal static class VoiceEndpoints
     private static ProblemHttpResult NotConfigured()
         => TypedResults.Problem(
             title: "Voice provider not configured",
-            detail: "Add the `Tracon.Voice` package and call `UseVoice(...)` to enable voice.",
+            detail: "Voice is not enabled on this server.",
             statusCode: StatusCodes.Status501NotImplemented);
 }

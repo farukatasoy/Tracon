@@ -17,8 +17,9 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// One kind of value is NOT in this class: the .NET type name of an unclassified exception
-/// (<c>InvalidOperationException</c>, <c>TimeoutException</c>) that a run records as it is. That value
-/// is not a code Tracon owns.
+/// (<c>InvalidOperationException</c>, <c>TimeoutException</c>) that a run row records as it is, for the
+/// operator. That value is not a code Tracon owns, and it never leaves in a response: a caller reads
+/// <see cref="InternalError"/> instead.
 /// </para>
 /// </remarks>
 public static class TraconErrorTypes
@@ -128,6 +129,12 @@ public static class TraconErrorTypes
 
     /// <summary>The model provider answered with a failure.</summary>
     public const string UpstreamError = "upstream_error";
+
+    /// <summary>
+    /// A run failed with an exception that carries no code of its own. The type of a stream error event and of an AG-UI
+    /// <c>RUN_ERROR</c>; the exception's type is written only to the log, under the correlation id the message names.
+    /// </summary>
+    public const string InternalError = "internal_error";
 
     /// <summary>The tenant's credential cannot be used with this provider.</summary>
     public const string ProviderCredentialUnsupported = "provider_credential_unsupported";

@@ -417,7 +417,7 @@ public sealed class GeminiSpeechTests
         var exception = await Should.ThrowAsync<TraconException>(async () => await InvokeSpeakAsync(host, "hello there"));
 
         exception.Message.ShouldContain("'wav' and 'pcm'");
-        exception.Message.ShouldContain("Tracon:Voice:OutputFormat");
+        exception.Message.ShouldContain("voice output format");
         server.Requests.ShouldBe(0);
     }
 

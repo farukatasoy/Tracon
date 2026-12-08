@@ -179,10 +179,10 @@ public sealed class BudgetGatingAIFunctionTests
 
         tokens.DescribeToolStartExhaustion().ShouldBe(
             "The run tree's token budget is exhausted (10/10). " +
-            "Raise Tracon:AgentGraph:MaxTotalTokens to allow more. The tool call did not start.");
+            "The operator can raise the run tree's token budget. The tool call did not start.");
         cost.DescribeToolStartExhaustion().ShouldBe(
             "The run tree's cost budget is exhausted (2.000000/1.000000). " +
-            "Raise Tracon:AgentGraph:MaxTotalCost to allow more. The tool call did not start.");
+            "The operator can raise the run tree's cost budget. The tool call did not start.");
         time.DescribeToolStartExhaustion().ShouldContain("time budget is exhausted (00:00:07/00:00:05)", Case.Sensitive);
         time.DescribeToolStartExhaustion().ShouldEndWith("The tool call did not start.", Case.Sensitive);
         time.DescribeToolStartExhaustion().ShouldNotContain("between model turns", Case.Sensitive);

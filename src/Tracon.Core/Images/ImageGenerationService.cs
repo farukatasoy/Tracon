@@ -61,7 +61,7 @@ internal sealed class ImageGenerationService : IImageGenerationService
         {
             throw new TraconException(
                 $"The image count is {request.Count}; the limit is {options.MaxImagesPerRequest}. " +
-                "Request fewer images or raise the `Tracon:Images:MaxImagesPerRequest` setting.");
+                "Request fewer images, or raise the server's per-request image limit.");
         }
 
         // One read: the provider, its model and its settings belong together. The call's own settings are laid over the registered

@@ -75,7 +75,7 @@ public sealed class WorkflowNodeBudgetGateTests
         refusal.ErrorType.ShouldBe(TraconRunBudgetExceededException.RunBudgetExceededErrorType);
         refusal.Message.ShouldStartWith("Could not start function node 'render': ", Case.Sensitive);
         refusal.Message.ShouldContain("cost budget is exhausted (1.000000/1.000000)", Case.Sensitive);
-        refusal.Message.ShouldContain("Tracon:AgentGraph:MaxTotalCost", Case.Sensitive);
+        refusal.Message.ShouldContain("raise the run tree's cost budget", Case.Sensitive);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class WorkflowNodeBudgetGateTests
 
         calls.ShouldBe(0);
         refusal.Message.ShouldContain("time budget is exhausted", Case.Sensitive);
-        refusal.Message.ShouldContain("Tracon:AgentGraph:MaxDuration", Case.Sensitive);
+        refusal.Message.ShouldContain("raise the run tree's time budget", Case.Sensitive);
 
         // The model-turn sentence of the model call's text is about a model call, not a node.
         refusal.Message.ShouldNotContain("between model turns", Case.Sensitive);

@@ -42,7 +42,7 @@ public sealed class CodeWorkflowRunTimeoutTests
         error.Type.ShouldBe(nameof(TimeoutException));
         error.Message.ShouldContain("00:00:00.3000000", Case.Sensitive);
         error.Message.ShouldContain("the run timeout its registration sets", Case.Sensitive);
-        error.Message.ShouldContain("WorkflowRegistrationOptions.RunTimeout", Case.Sensitive);
+        error.Message.ShouldContain("the registration's run timeout", Case.Sensitive);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class CodeWorkflowRunTimeoutTests
 
         clock.Steps.ShouldBe([TimeSpan.FromMilliseconds(300)], "the run ended at the installation's timeout");
         run.Status.ShouldBe(RunStatus.Canceled);
-        run.Error.ShouldNotBeNull().Message.ShouldContain("Tracon:Workflows:RunTimeout", Case.Sensitive);
+        run.Error.ShouldNotBeNull().Message.ShouldContain("the server's workflow run timeout", Case.Sensitive);
     }
 
     [Fact]

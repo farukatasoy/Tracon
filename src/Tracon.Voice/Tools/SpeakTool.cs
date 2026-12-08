@@ -88,8 +88,7 @@ internal sealed class SpeakTool : VoiceToolBase
             // the user never hears, and the reason would become invisible.
             throw new TraconException(
                 $"The text is {text.Length} characters; the limit is {maxCharacters}. " +
-                "Shorten the text or raise the speech synthesizer's limit " +
-                "(`Tracon:Voice:MaxCharactersPerRequest` for the built-in client).");
+                "Shorten the text, or raise the speech synthesizer's per-request character limit.");
         }
 
         var guard = Resolve<AttachmentTypeGuard>();

@@ -26,7 +26,7 @@ public sealed class GovernanceEndpointTests
         // hunt for a bug in vain.
         var body = await response.Content.ReadAsStringAsync();
 
-        body.ShouldContain("SuccessSampleRatio");
+        body.ShouldContain("success sample ratio");
     }
 
     [Fact]
