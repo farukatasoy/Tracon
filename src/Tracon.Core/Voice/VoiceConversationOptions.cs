@@ -168,4 +168,38 @@ public sealed class VoiceConversationOptions
     /// </example>
     /// </remarks>
     public Func<VoiceConnectionRequest, CancellationToken, ValueTask<VoiceConnectionSettings?>>? ResolveConnection { get; set; }
+
+    /// <summary>
+    /// The host's own code that decides what the <c>error</c> frame of a failed turn says: its <c>code</c> and its
+    /// <c>message</c>. Default <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// It is asked when a turn the user spoke, or the opening of the conversation, ends with an exception (a transcription, a
+    /// model or a speech failure). It is given the failure, its stable error type, the correlation reference of the server log
+    /// line and Tracon's own values (<see cref="VoiceTurnErrorContext"/>). What it returns goes out in the frame; a
+    /// <see langword="null"/> result, or a blank field, keeps Tracon's value for that field.
+    /// </para>
+    /// <para>
+    /// Not set, the frame carries Tracon's text, which is written for an operator: a model provider failure names the provider
+    /// binding and the fault type. A host whose front end serves end users sets it to tell them its own sentence.
+    /// </para>
+    /// <para>
+    /// A resolver that throws leaves Tracon's values and is logged; the turn ends as it would without it and the conversation
+    /// goes on. It receives the connection's token: a client that leaves while it runs cancels it, and that is not a failure.
+    /// The frames Tracon writes for a malformed control message and for a run the gate refuses do not reach it: they carry
+    /// Tracon's fixed sentences and no provider detail.
+    /// </para>
+    /// <para>It is not read from configuration.</para>
+    /// <example>
+    /// <code>
+    /// builder.AddTracon()
+    ///        .UseVoiceConversation(options =&gt; options.ResolveTurnError = (error, cancellationToken) =&gt;
+    ///            ValueTask.FromResult&lt;VoiceTurnError?&gt;(error.ErrorType == TraconErrorTypes.UpstreamError
+    ///                ? new VoiceTurnError { Code = "model_unavailable", Message = "The assistant cannot answer right now." }
+    ///                : null));
+    /// </code>
+    /// </example>
+    /// </remarks>
+    public Func<VoiceTurnErrorContext, CancellationToken, ValueTask<VoiceTurnError?>>? ResolveTurnError { get; set; }
 }

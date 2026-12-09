@@ -53,8 +53,13 @@ public sealed class VoiceConversationOptionsBindingTests
         options.InputSampleRate.ShouldBe(24_000);
         options.MaxSpokenCharactersPerTurn.ShouldBe(2_000);
 
-        // ResolveConnection is the host's own code (a delegate); there is no configuration key to bind it from.
-        OptionsKeyCoverage.ShouldCoverEveryMember(values, "Tracon:Voice:Conversation", options, nameof(VoiceConversationOptions.ResolveConnection));
+        // ResolveConnection and ResolveTurnError are the host's own code (delegates); there is no configuration key to bind them from.
+        OptionsKeyCoverage.ShouldCoverEveryMember(
+            values,
+            "Tracon:Voice:Conversation",
+            options,
+            nameof(VoiceConversationOptions.ResolveConnection),
+            nameof(VoiceConversationOptions.ResolveTurnError));
     }
 
     [Fact]

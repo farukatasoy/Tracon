@@ -58,7 +58,8 @@ export type VoiceServerFrame =
   | { type: 'text'; delta: string }
   | { type: 'audioStart'; mediaType: string }
   | { type: 'audioEnd' }
-  | { type: 'error'; message: string }
+  /** `code` is present when a turn or the opening failed: a stable value to branch on. */
+  | { type: 'error'; message: string; code?: string }
   | { type: 'done'; cancelled: boolean; turn: number; attachmentId?: string }
   | { type: 'idle' }
   | { type: 'ended'; reason: 'agent' | 'duration' };

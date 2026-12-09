@@ -17,6 +17,7 @@ input-format webm-opus
 server-field agent
 server-field attachmentId
 server-field cancelled
+server-field code
 server-field delta
 server-field final
 server-field mediaType

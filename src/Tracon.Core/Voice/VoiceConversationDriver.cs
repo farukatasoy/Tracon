@@ -286,6 +286,12 @@ internal sealed partial class VoiceConversationDriver
         // Written by the turn task, read when the record is written; a refusal and a cut-off turn are not failures.
         private int _failedTurns;
 
+        // The run the current turn started (null until it starts one), told to the host's turn error resolver.
+        private Guid? _turnRunId;
+
+        // The connection's own token: the turn's token is cancelled by a barge-in, the connection's only when the client leaves.
+        private CancellationToken _connectionToken;
+
         // Why the connection will close; the first decision stands, and it is guarded by the state lock. Decided by the agent,
         // a limit, the host stopping or a failed start; a close the client starts is decided only when nothing else was.
         private VoiceSessionEndReason? _endReason;
@@ -309,6 +315,7 @@ internal sealed partial class VoiceConversationDriver
             var started = driver._timeProvider.GetUtcNow();
             var recordId = TraconId.NewId();
             var reason = VoiceSessionEndReason.Client;
+            _connectionToken = cancellationToken;
 
             // A host that stops ends the conversation with its own reason and wakes the loop that waits for a frame.
             var stopping = driver._host.OnStopping(HostIsStopping);

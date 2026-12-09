@@ -1079,3 +1079,35 @@ Tracon.TraconIdentityOptions.UserAgent.set -> void
 Tracon.TraconOptions.Identity.get -> Tracon.TraconIdentityOptions!
 Tracon.TraconOptions.Identity.set -> void
 static Tracon.WebhookSigner.IsReservedHeader(string? name, Tracon.TraconIdentityOptions! identity) -> bool
+Tracon.VoiceConversationOptions.ResolveTurnError.get -> System.Func<Tracon.VoiceTurnErrorContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Tracon.VoiceTurnError?>>?
+Tracon.VoiceConversationOptions.ResolveTurnError.set -> void
+Tracon.VoiceTurnError
+Tracon.VoiceTurnError.Code.get -> string?
+Tracon.VoiceTurnError.Code.init -> void
+Tracon.VoiceTurnError.Message.get -> string?
+Tracon.VoiceTurnError.Message.init -> void
+Tracon.VoiceTurnError.VoiceTurnError() -> void
+Tracon.VoiceTurnErrorContext
+Tracon.VoiceTurnErrorContext.AgentName.get -> string!
+Tracon.VoiceTurnErrorContext.AgentName.init -> void
+Tracon.VoiceTurnErrorContext.Code.get -> string!
+Tracon.VoiceTurnErrorContext.Code.init -> void
+Tracon.VoiceTurnErrorContext.CorrelationId.get -> string!
+Tracon.VoiceTurnErrorContext.CorrelationId.init -> void
+Tracon.VoiceTurnErrorContext.ErrorType.get -> string?
+Tracon.VoiceTurnErrorContext.ErrorType.init -> void
+Tracon.VoiceTurnErrorContext.Exception.get -> System.Exception!
+Tracon.VoiceTurnErrorContext.Exception.init -> void
+Tracon.VoiceTurnErrorContext.IsOpening.get -> bool
+Tracon.VoiceTurnErrorContext.IsOpening.init -> void
+Tracon.VoiceTurnErrorContext.Message.get -> string!
+Tracon.VoiceTurnErrorContext.Message.init -> void
+Tracon.VoiceTurnErrorContext.RunId.get -> System.Guid?
+Tracon.VoiceTurnErrorContext.RunId.init -> void
+Tracon.VoiceTurnErrorContext.SessionId.get -> string!
+Tracon.VoiceTurnErrorContext.SessionId.init -> void
+Tracon.VoiceTurnErrorContext.TenantId.get -> string!
+Tracon.VoiceTurnErrorContext.TenantId.init -> void
+Tracon.VoiceTurnErrorContext.User.get -> System.Security.Claims.ClaimsPrincipal!
+Tracon.VoiceTurnErrorContext.User.init -> void
+Tracon.VoiceTurnErrorContext.VoiceTurnErrorContext() -> void

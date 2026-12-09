@@ -117,6 +117,10 @@
       "required": ["type", "message"],
       "properties": {
         "type": { "const": "error" },
+        "code": {
+          "type": "string",
+          "description": "A stable code the client branches on, present when a turn or the opening failed: upstream_error, internal_error, another Tracon error type, or the code the host's turn error resolver chose. Absent for a malformed control message and a refused run."
+        },
         "message": { "type": "string" }
       }
     },

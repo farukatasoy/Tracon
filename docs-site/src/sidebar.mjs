@@ -54,6 +54,7 @@ export const sidebar = [
       { label: 'Voice and live conversation', slug: 'guides/voice' },
       { label: 'Speech cost, pools and retries', slug: 'guides/speech-cost-and-pools' },
       { label: 'Voice conversation lifecycle', slug: 'guides/voice-conversation-lifecycle' },
+      { label: 'Voice troubleshooting', slug: 'guides/voice-troubleshooting' },
       { label: 'Provider-hosted live voice', slug: 'guides/live-voice' },
       { label: 'Gemini speech and dialogue', slug: 'guides/gemini-speech' },
     ],

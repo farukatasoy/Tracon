@@ -38,3 +38,5 @@ Tracon.Core:Tracon.VoicePriceOverride | doc:reference/pricing.md | A consumer fi
 Tracon.Testing:Tracon.Testing.FakeModelProvider | doc:guides/testing.md | Consumer test code builds the fake provider directly; the optional name keys the model binding.
 Tracon.Testing.Contracts.Xunit:Tracon.Testing.Contracts.Storage.MutableTenantContext | sample:samples/Tracon.Samples.FileRunStore.Tests/JsonFileSharedTenantContractTests.cs | A store contract test class that sets its store up once per class keeps this context in its fixture and hands it to UseAmbientTenant.
 Tracon.Workflows:Tracon.WorkflowNodeRetryPolicy | doc:concepts/workflow-function-nodes.md | A consumer passes one to AddWorkflowFunction to retry a node.
+Tracon.Core:Tracon.VoiceTurnError | doc:guides/voice.md | A consumer's VoiceConversationOptions.ResolveTurnError builds the answer it returns with the code and message of a failed turn's error frame.
+Tracon.Core:Tracon.VoiceTurnErrorContext | doc:guides/voice.md | A consumer unit-tests its ResolveTurnError delegate with a context built by object initializer; Tracon builds it for a real turn.

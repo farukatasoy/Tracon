@@ -62,6 +62,7 @@ internal sealed class KestrelVoiceHost : IAsyncDisposable
     /// <param name="configureServices">Changes the registrations after the conversation was added: a store that throws, a handler.</param>
     /// <param name="configureEndpoints">Changes the endpoint settings, such as the authorization policy that guards them.</param>
     /// <param name="configureApp">Changes the application after the endpoints are mapped, such as a middleware that logs what the server sends.</param>
+    /// <param name="modelFails">Whether every model call fails with a provider SDK's own exception, as an outage does.</param>
     /// <returns>The running host.</returns>
     public static async Task<KestrelVoiceHost> StartAsync(
         Action<VoiceConversationOptions>? configure = null,
@@ -69,7 +70,8 @@ internal sealed class KestrelVoiceHost : IAsyncDisposable
         bool agentEnds = false,
         Action<IServiceCollection>? configureServices = null,
         Action<TraconEndpointOptions>? configureEndpoints = null,
-        Action<WebApplication>? configureApp = null)
+        Action<WebApplication>? configureApp = null,
+        bool modelFails = false)
     {
         var voice = new StubVoiceProvider();
         var clock = new ManualClock();
@@ -87,7 +89,7 @@ internal sealed class KestrelVoiceHost : IAsyncDisposable
         builder.Services.AddSingleton<ISpeechSynthesizer>(voice);
 
         builder.Services.AddTracon()
-            .AddModelProvider(model)
+            .AddModelProvider(modelFails ? new OutageModelProvider(Provider) : model)
             .AddAgent(new AgentDefinition
             {
                 Name = Agent,

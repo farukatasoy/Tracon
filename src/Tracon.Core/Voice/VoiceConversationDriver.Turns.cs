@@ -17,6 +17,7 @@ internal sealed partial class VoiceConversationDriver
         /// <summary>Processes one conversation turn from start to end.</summary>
         private async Task ProcessTurnAsync(VoiceUtterance utterance, CancellationToken cancellationToken)
         {
+            _turnRunId = null;
             var spoken = new StringBuilder();
             var cancelled = false;
             var failed = false;
@@ -93,7 +94,7 @@ internal sealed partial class VoiceConversationDriver
 
                 var correlationId = SafeErrorText.NewCorrelationId();
                 driver._logger.LogError(exception, "The voice turn failed. (ref: {CorrelationId})", correlationId);
-                await SendAsync(Error(SafeErrorText.ForPersistence(exception, correlationId))).ConfigureAwait(false);
+                await SendAsync(await FailureAsync(exception, correlationId, isOpening: false).ConfigureAwait(false)).ConfigureAwait(false);
             }
 
             if (cancelled)
@@ -164,6 +165,7 @@ internal sealed partial class VoiceConversationDriver
         /// <summary>Speaks the greeting, or runs the opening prompt, as the first turn of the connection.</summary>
         private async Task ProcessOpeningAsync(CancellationToken cancellationToken)
         {
+            _turnRunId = null;
             var spoken = new StringBuilder();
             var cancelled = false;
             var failed = false;
@@ -198,7 +200,7 @@ internal sealed partial class VoiceConversationDriver
 
                 var correlationId = SafeErrorText.NewCorrelationId();
                 driver._logger.LogError(exception, "The voice opening failed. (ref: {CorrelationId})", correlationId);
-                await SendAsync(Error(SafeErrorText.ForPersistence(exception, correlationId))).ConfigureAwait(false);
+                await SendAsync(await FailureAsync(exception, correlationId, isOpening: true).ConfigureAwait(false)).ConfigureAwait(false);
             }
 
             if (cancelled)
@@ -323,6 +325,7 @@ internal sealed partial class VoiceConversationDriver
             CancellationToken cancellationToken)
         {
             var runId = TraconId.NewId();
+            _turnRunId = runId;
 
             await SendAsync(new VoiceServerMessage
             {
@@ -498,6 +501,70 @@ internal sealed partial class VoiceConversationDriver
 
         private static VoiceServerMessage Error(string message)
             => new() { Type = VoiceConversationProtocol.ServerError, Message = message };
+
+        /// <summary>
+        /// The <c>error</c> frame of a turn, or of the opening, that ended with <paramref name="exception"/>: Tracon's code and
+        /// text, or what the host's turn error resolver decided.
+        /// </summary>
+        /// <param name="exception">The failure; already logged with <paramref name="correlationId"/>.</param>
+        /// <param name="correlationId">The reference the log line carries.</param>
+        /// <param name="isOpening">Whether the opening of the conversation failed.</param>
+        private async Task<VoiceServerMessage> FailureAsync(Exception exception, string correlationId, bool isOpening)
+        {
+            var code = SafeErrorText.CodeOf(exception);
+            var message = SafeErrorText.ForPersistence(exception, correlationId);
+
+            if (_options.ResolveTurnError is not { } resolve)
+            {
+                return new VoiceServerMessage { Type = VoiceConversationProtocol.ServerError, Code = code, Message = message };
+            }
+
+            var context = new VoiceTurnErrorContext
+            {
+                AgentName = _agentName,
+                SessionId = request.SessionId,
+                TenantId = request.TenantId,
+                User = request.User ?? new ClaimsPrincipal(new ClaimsIdentity()),
+                RunId = _turnRunId,
+                IsOpening = isOpening,
+                Exception = exception,
+                ErrorType = (exception as TraconException)?.ErrorType,
+                CorrelationId = correlationId,
+                Code = code,
+                Message = message,
+            };
+
+            VoiceTurnError? decided;
+
+            try
+            {
+                decided = await resolve(context, _connectionToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_connectionToken.IsCancellationRequested)
+            {
+                // The client left while the resolver ran: nobody is left to read the frame, and nothing failed.
+                decided = null;
+            }
+            catch (Exception resolverFailure)
+            {
+                // The client is told about the failure either way; a resolver that cannot decide leaves Tracon's text.
+                driver._logger.LogError(
+                    resolverFailure,
+                    "The voice turn error resolver failed for agent '{AgentName}', session {SessionId}; the error frame carries Tracon's own text. (ref: {CorrelationId})",
+                    _agentName,
+                    request.SessionId,
+                    correlationId);
+
+                decided = null;
+            }
+
+            return new VoiceServerMessage
+            {
+                Type = VoiceConversationProtocol.ServerError,
+                Code = string.IsNullOrWhiteSpace(decided?.Code) ? code : decided.Code,
+                Message = string.IsNullOrWhiteSpace(decided?.Message) ? message : decided.Message,
+            };
+        }
 
         private static VoiceServerMessage Idle()
             => new() { Type = VoiceConversationProtocol.ServerIdle };

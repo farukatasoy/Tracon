@@ -207,6 +207,12 @@ internal sealed record VoiceServerMessage
     /// <summary>Gets the number of completed turns (<c>done</c>).</summary>
     public int? Turn { get; init; }
 
+    /// <summary>
+    /// Gets the stable code of the failure (<c>error</c> of a failed turn or opening); absent on the frames of a malformed
+    /// control message and of a refused run.
+    /// </summary>
+    public string? Code { get; init; }
+
     /// <summary>Gets the error description (<c>error</c>).</summary>
     public string? Message { get; init; }
 

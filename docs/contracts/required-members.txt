@@ -545,6 +545,14 @@ Tracon.VoiceSessionRecord.Id
 Tracon.VoiceSessionRecord.SessionId
 Tracon.VoiceSessionRecord.StartedAt
 Tracon.VoiceSessionRecord.TenantId
+Tracon.VoiceTurnErrorContext.AgentName
+Tracon.VoiceTurnErrorContext.Code
+Tracon.VoiceTurnErrorContext.CorrelationId
+Tracon.VoiceTurnErrorContext.Exception
+Tracon.VoiceTurnErrorContext.Message
+Tracon.VoiceTurnErrorContext.SessionId
+Tracon.VoiceTurnErrorContext.TenantId
+Tracon.VoiceTurnErrorContext.User
 Tracon.WebhookDelivery.CreatedAt
 Tracon.WebhookDelivery.EventType
 Tracon.WebhookDelivery.Id
