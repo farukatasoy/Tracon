@@ -109,7 +109,7 @@ curl "http://localhost:5081/tracon/api/runs?label=team:payments&label=team:billi
 curl "http://localhost:5081/tracon/api/stats" | jq '.byUser, .byLabel'
 ```
 
-Repeat `label` and `status` to ask for several values; [Find runs](/concepts/runs/#find-runs) has the rules.
+Repeat `label` and `status` to ask for several values; [Find runs](/concepts/finding-runs/) has the rules.
 
 `byLabel` rows do **not** sum to `totalRuns`: a run carrying three labels appears
 in three of them. A label set is not a partition of the runs.

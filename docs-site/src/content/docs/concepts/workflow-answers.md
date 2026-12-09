@@ -228,7 +228,7 @@ An answer never rewrites the run that asked, in either response mode. That run s
 time limit keeps it waiting. To follow
 the work, read the run the call returned, or the newest run under the chain's label
 (`IRunStore.ListLatestByLabelAsync`, see [the newest run of each label
-value](/concepts/runs/#the-newest-run-of-each-label-value)); the request itself says whether it
+value](/concepts/finding-runs/#the-newest-run-of-each-label-value)); the request itself says whether it
 was answered.
 
 ## Read next

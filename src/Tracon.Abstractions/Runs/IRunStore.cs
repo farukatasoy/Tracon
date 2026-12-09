@@ -429,6 +429,50 @@ public interface IRunStore
         long fromSequence = 0,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Reads the events of several runs in one call.</summary>
+    /// <param name="query">The runs and the event types to read.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// The events, grouped by run in the order <see cref="RunEventsQuery.RunIds"/> names the runs, and each run's events in
+    /// <see cref="RunEvent.Sequence"/> order. A run that has no matching event has no entry.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// Reads in the ambient tenant, like <see cref="ReadEventsAsync"/>: a run of another tenant, and a run that does not
+    /// exist, add nothing to the answer and are not an error. An empty <see cref="RunEventsQuery.RunIds"/> reads nothing.
+    /// </para>
+    /// <para>
+    /// A list screen that shows data the host wrote into each run's events reads a whole page this way, in one round trip
+    /// on the SQL stores, instead of calling <see cref="ReadEventsAsync"/> once for each run.
+    /// </para>
+    /// <para>
+    /// <strong>The default implementation calls <see cref="ReadEventsAsync"/> for each run, in order, and filters in
+    /// memory.</strong> It gives the same answer as one read, with one call per run. A store that can read the runs in one
+    /// statement should override it; the SQL stores do. The in-memory store keeps the default, which costs it nothing.
+    /// </para>
+    /// </remarks>
+    async ValueTask<IReadOnlyList<RunEvent>> ReadEventsOfRunsAsync(
+        RunEventsQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var events = new List<RunEvent>();
+
+        foreach (var runId in query.RunIds)
+        {
+            await foreach (var runEvent in ReadEventsAsync(runId, 0, cancellationToken).ConfigureAwait(false))
+            {
+                if (query.Matches(runEvent))
+                {
+                    events.Add(runEvent);
+                }
+            }
+        }
+
+        return events;
+    }
+
     /// <summary>Records a settled tool call.</summary>
     /// <param name="invocation">The call summary.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

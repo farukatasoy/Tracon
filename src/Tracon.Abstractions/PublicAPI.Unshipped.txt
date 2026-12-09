@@ -6466,3 +6466,22 @@ override Tracon.TenantDirectoryEntry.ToString() -> string!
 static Tracon.TenantDirectoryEntry.operator !=(Tracon.TenantDirectoryEntry? left, Tracon.TenantDirectoryEntry? right) -> bool
 static Tracon.TenantDirectoryEntry.operator ==(Tracon.TenantDirectoryEntry? left, Tracon.TenantDirectoryEntry? right) -> bool
 static Tracon.ApiKeyGenerator.Generate(string! tenantId, string! keyPrefix) -> Tracon.GeneratedApiKey!
+Tracon.IRunStore.ReadEventsOfRunsAsync(Tracon.RunEventsQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.RunEvent!>!>
+Tracon.RunEventsQuery
+Tracon.RunEventsQuery.<Clone>$() -> Tracon.RunEventsQuery!
+Tracon.RunEventsQuery.CustomTypes.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Tracon.RunEventsQuery.CustomTypes.init -> void
+Tracon.RunEventsQuery.Equals(Tracon.RunEventsQuery? other) -> bool
+Tracon.RunEventsQuery.Matches(Tracon.RunEvent! runEvent) -> bool
+Tracon.RunEventsQuery.RunEventsQuery() -> void
+Tracon.RunEventsQuery.RunIds.get -> System.Collections.Generic.IReadOnlyList<System.Guid>!
+Tracon.RunEventsQuery.RunIds.init -> void
+Tracon.RunEventsQuery.Types.get -> System.Collections.Generic.IReadOnlyList<Tracon.RunEventType>?
+Tracon.RunEventsQuery.Types.init -> void
+const Tracon.RunEventsQuery.MaxCustomTypes = 32 -> int
+const Tracon.RunEventsQuery.MaxRunIds = 100 -> int
+override Tracon.RunEventsQuery.Equals(object? obj) -> bool
+override Tracon.RunEventsQuery.GetHashCode() -> int
+override Tracon.RunEventsQuery.ToString() -> string!
+static Tracon.RunEventsQuery.operator !=(Tracon.RunEventsQuery? left, Tracon.RunEventsQuery? right) -> bool
+static Tracon.RunEventsQuery.operator ==(Tracon.RunEventsQuery? left, Tracon.RunEventsQuery? right) -> bool

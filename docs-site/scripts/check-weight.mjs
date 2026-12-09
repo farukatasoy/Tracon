@@ -54,6 +54,9 @@ const dist = resolve(here, '../dist');
 // 2026-12-09: guides/voice (59 995 B here, 495 B over the ceiling) took the section on the host's own error text for
 // a failed turn, and moved its Troubleshooting section to guides/voice-troubleshooting; the old heading points to it.
 //
+// 2026-12-09: concepts/runs (59 945 B here, 445 B over the ceiling) took the read of the events of a page of runs, and
+// moved its Find runs section to concepts/finding-runs; the old heading points to it.
+//
 // When a page crosses the ceiling, split it instead of raising the number. Every earlier crossing was settled
 // that way (the build diagnostics, voice, live voice, function nodes, upgrades and the package-level
 // configuration each moved to a page of their own); the ceiling was raised only when a page sat within a few

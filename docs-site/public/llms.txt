@@ -283,6 +283,7 @@ columns. Every generated reference page under /api/ and /http-api/ has one too.
 - [Run an agent until the work is done](https://tracon.dev/concepts/agent-loops/) — Re-invoke an agent until a declared stop criterion says the work is finished, with every iteration recorded in the run and a reviewer agent or your own criterion.
 - [Agents and definitions](https://tracon.dev/concepts/agents/) — An agent as data, where definitions come from, how they are compiled, and what versioning gives you.
 - [Evaluation and experiments](https://tracon.dev/concepts/evaluation/) — Improve agents with regression suites, production-run promotion, online judges, human feedback, and controlled experiments.
+- [Find runs](https://tracon.dev/concepts/finding-runs/) — Filter the run list by status and labels, read the newest run of each label value, and read the events of a page of runs in one call.
 - [Governance](https://tracon.dev/concepts/governance/) — Govern agents with tenant isolation, audit, approvals, quotas, retention, content guards, API keys, and webhooks.
 - [Architecture](https://tracon.dev/concepts/) — The layers, the dependency direction, and the four conventions behind the default setup and the extension model.
 - [Quotas](https://tracon.dev/concepts/quotas/) — Tenant quotas on runs, tokens and cost, with threshold notices, call-tree counting and refused starts.

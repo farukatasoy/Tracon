@@ -665,6 +665,9 @@ public sealed class JsonFileRunStore : IRunStore
             snapshot = [.. log];
         }
 
+        // ReadEventsAsync promises sequence order; the log keeps arrival order, and two writes can arrive out of order.
+        Array.Sort(snapshot, static (left, right) => left.Sequence.CompareTo(right.Sequence));
+
         foreach (var runEvent in snapshot)
         {
             if (runEvent.Sequence < fromSequence)

@@ -324,6 +324,7 @@ Tracon.RunEvent.RunId
 Tracon.RunEvent.Sequence
 Tracon.RunEvent.Timestamp
 Tracon.RunEvent.Type
+Tracon.RunEventsQuery.RunIds
 Tracon.RunInputRecord.CreatedAt
 Tracon.RunInputRecord.Messages
 Tracon.RunInputRecord.RunId

@@ -1505,3 +1505,7 @@ Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.The_same_long_req
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_request_id_over_the_stores_limit_is_refused_by_name_and_nothing_changes() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_claim_lookup_by_a_request_id_over_any_limit_finds_nothing_and_does_not_fail() -> System.Threading.Tasks.Task!
 virtual Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.ExternalKeyLimit.get -> int?
+Tracon.Testing.Contracts.Storage.RunStoreContract.ReadEventsOfRunsAsync_reads_as_many_runs_as_a_query_may_name() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ReadEventsOfRunsAsync_reads_nothing_for_no_runs_and_a_run_without_events() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ReadEventsOfRunsAsync_reads_only_the_named_types_and_custom_types() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunStoreContract.ReadEventsOfRunsAsync_returns_the_ambient_tenants_runs_in_the_order_named_and_each_run_in_sequence_order() -> System.Threading.Tasks.Task!

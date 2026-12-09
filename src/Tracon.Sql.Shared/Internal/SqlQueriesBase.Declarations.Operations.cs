@@ -198,6 +198,18 @@ internal abstract partial class SqlQueriesBase
     /// <summary>Gets the query that reads the run events by sequence number.</summary>
     public string SelectRunEvents { get; protected set; } = string.Empty;
 
+    /// <summary>The marker inside <see cref="SelectEventsOfRuns"/> where the run identifiers (<c>@run_0, @run_1, …</c>) are written.</summary>
+    public const string EventRunIdsMarker = "{{event_run_ids}}";
+
+    /// <summary>The marker inside <see cref="SelectEventsOfRuns"/> where the type and custom type conditions are written.</summary>
+    public const string EventTypeFiltersMarker = "{{event_type_filters}}";
+
+    /// <summary>
+    /// Gets the query that reads the events of several runs, in the ambient tenant. The text carries
+    /// <see cref="EventRunIdsMarker"/> and <see cref="EventTypeFiltersMarker"/>; the store replaces them before it sends it.
+    /// </summary>
+    public string SelectEventsOfRuns { get; protected set; } = string.Empty;
+
     /// <summary>Gets the query that returns the highest sequence number a run has written.</summary>
     public string SelectLastRunEventSequence { get; protected set; } = string.Empty;
 

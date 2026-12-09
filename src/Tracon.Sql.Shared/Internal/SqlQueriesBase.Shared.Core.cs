@@ -209,6 +209,15 @@ internal abstract partial class SqlQueriesBase
             ORDER BY e.seq;
             """;
 
+        SelectEventsOfRuns = $"""
+            SELECT e.run_id, e.seq, e.type, e.text, e.tool_name, e.tool_call_id, e.payload, e.created_at, e.custom_type
+            FROM {Table("run_events")} e
+            JOIN {Table("runs")} r ON r.id = e.run_id
+            WHERE e.run_id IN ({EventRunIdsMarker}) AND {TenantPredicate("r.tenant_id")}
+            {EventTypeFiltersMarker}
+            ORDER BY e.run_id, e.seq;
+            """;
+
         // No tenant join: the caller is the run's own writer, which is resuming
         // a run it already holds. A tenant filter here would answer "no events"
         // for a legitimate takeover whose ambient tenant differs from the run's

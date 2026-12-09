@@ -242,6 +242,116 @@ internal sealed partial class SqlRunStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<RunEvent>> ReadEventsOfRunsAsync(
+        RunEventsQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        if (query.RunIds.Count == 0)
+        {
+            return [];
+        }
+
+        var (sql, bind) = PrepareEventsOfRuns(query);
+
+        var rows = await _context.ExecuteStatementAsync(
+            sql,
+            bind,
+            (command, token) => DbHelpers.ReadListAsync(command, ReadEvent, token),
+            cancellationToken).ConfigureAwait(false);
+
+        // The statement orders by the run column, and the dialects sort an identifier differently; the answer follows the
+        // order the query named the runs in, each run's events in sequence order as the statement read them.
+        var byRun = new Dictionary<Guid, List<RunEvent>>(query.RunIds.Count);
+
+        foreach (var row in rows)
+        {
+            if (!byRun.TryGetValue(row.RunId, out var events))
+            {
+                events = [];
+                byRun.Add(row.RunId, events);
+            }
+
+            events.Add(row);
+        }
+
+        var ordered = new List<RunEvent>(rows.Count);
+
+        foreach (var runId in query.RunIds)
+        {
+            if (byRun.TryGetValue(runId, out var events))
+            {
+                ordered.AddRange(events);
+            }
+        }
+
+        return ordered;
+    }
+
+    /// <summary>The statement and the parameters <see cref="ReadEventsOfRunsAsync"/> sends.</summary>
+    /// <param name="query">The query; it names at least one run.</param>
+    /// <returns>The finished statement text and the action that binds its parameters.</returns>
+    internal (string Sql, Action<DbCommand> Bind) PrepareEventsOfRuns(RunEventsQuery query)
+    {
+        var runIds = query.RunIds;
+        var types = query.Types is { Count: > 0 } ? query.Types : null;
+        var customTypes = query.CustomTypes is { Count: > 0 } ? query.CustomTypes : null;
+
+        var filters = new System.Text.StringBuilder();
+
+        if (types is not null)
+        {
+            filters.Append("AND e.type IN (").Append(ParameterList("type_", types.Count)).Append(") ");
+        }
+
+        if (customTypes is not null)
+        {
+            filters.Append("AND e.custom_type IN (").Append(ParameterList("custom_type_", customTypes.Count)).Append(") ");
+        }
+
+        var sql = _sql.SelectEventsOfRuns
+            .Replace(SqlQueriesBase.EventRunIdsMarker, ParameterList("run_", runIds.Count), StringComparison.Ordinal)
+            .Replace(SqlQueriesBase.EventTypeFiltersMarker, filters.ToString().TrimEnd(), StringComparison.Ordinal);
+
+        return (
+            sql,
+            command =>
+            {
+                DbHelpers.AddTenant(command, _tenantContext.TenantId);
+
+                for (var index = 0; index < runIds.Count; index++)
+                {
+                    DbHelpers.Add(command, "run_" + index.ToString(CultureInfo.InvariantCulture), runIds[index]);
+                }
+
+                for (var index = 0; types is not null && index < types.Count; index++)
+                {
+                    Dialect.AddInt16(command, "type_" + index.ToString(CultureInfo.InvariantCulture), (short)types[index]);
+                }
+
+                for (var index = 0; customTypes is not null && index < customTypes.Count; index++)
+                {
+                    AddNullableText(command, "custom_type_" + index.ToString(CultureInfo.InvariantCulture), customTypes[index]);
+                }
+            }
+        );
+    }
+
+    /// <summary>The parameter names <c>@{prefix}0, @{prefix}1, …</c> of a list of <paramref name="count"/> values.</summary>
+    private static string ParameterList(string prefix, int count)
+    {
+        var names = new string[count];
+
+        for (var index = 0; index < count; index++)
+        {
+            names[index] = "@" + prefix + index.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return string.Join(", ", names);
+    }
+
+    /// <inheritdoc />
     [TenantAgnostic(
         "The caller is the run's OWN event writer resuming a run it already holds, and it asks " +
         "only how far its own stream got. A tenant filter would answer 'no events' for a " +

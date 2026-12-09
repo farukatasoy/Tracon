@@ -74,6 +74,7 @@ cannot:
 | Event order | `RunEvent.Sequence` is assigned by the caller, not the store; events are append-only; `ReadEventsAsync`'s `fromSequence` is inclusive |
 | Duplicate `Sequence` | A second `AppendEventAsync` call reusing a sequence number already written for that run is a caller error — reject it with `TraconException`, do not silently accept or silently drop it |
 | Groups of events | `AppendEventsAsync` has a default implementation, so your store works without it; override it to write a group in one call (see below). The rules of `AppendEventAsync` hold for every event of the group |
+| Events of several runs | `ReadEventsOfRunsAsync` has a default implementation that calls `ReadEventsAsync` for each run and filters in memory; override it to read a page of runs in one call. The answer is the same: the ambient tenant only, the runs in the order the query names them, each run's events in sequence order, and `Types` and `CustomTypes` both applied |
 
 The full text lives on `IRunStore`'s own XML documentation — see [the API
 reference](/api/tracon.irunstore/) for the exact wording each method carries.

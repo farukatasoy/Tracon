@@ -98,12 +98,15 @@ public sealed class TenantCoverageTests
         // ListLatestByLabelAsync filters by the ambient tenant (or the one its query names) like QueryRunsAsync:
         // RunStoreContract.ListLatestByLabelAsync_never_returns_the_runs_of_another_tenant puts a newer run of the same label
         // under another tenant and asserts that it neither replaces the newest run nor appears.
+        // ReadEventsOfRunsAsync reads in the ambient tenant like ReadEventsAsync:
+        // RunStoreContract.ReadEventsOfRunsAsync_returns_the_ambient_tenants_runs_in_the_order_named_and_each_run_in_sequence_order
+        // names runs of two tenants in one query and asserts that each tenant reads only its own.
         ["SqlRunStore"] =
             ["StartRunAsync", "GetRunAsync", "QueryRunsAsync", "ReadEventsAsync", "ListToolInvocationsAsync",
              "GetToolUsageAsync", "GetStatisticsAsync", "GetTimeSeriesAsync", "GetExperimentResultsAsync",
              "AppendEventAsync", "AppendEventsAsync", "CompleteRunAsync", "UpdateRunCostAsync", "RecordToolInvocationAsync",
              "CompleteLateToolInvocationAsync", "RecordNonTokenUsageAsync", "ListNonTokenUsageAsync",
-             "RequestCancellationAsync", "PromoteQueuedRunAsync", "ListLatestByLabelAsync"],
+             "RequestCancellationAsync", "PromoteQueuedRunAsync", "ListLatestByLabelAsync", "ReadEventsOfRunsAsync"],
         ["SqlSessionStore"] =
             ["SaveAsync", "GetAsync", "DeleteAsync", "QueryAsync", "TryCreateAsync", "TryUpdateAsync"],
         ["SqlSkillScriptGrantStore"] = ["ListAsync", "FindActiveAsync", "GrantAsync", "RevokeAsync"],
