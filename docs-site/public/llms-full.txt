@@ -9262,7 +9262,7 @@ production, require role policies even when the proxy already authenticates user
 ## The names Tracon shows on the wire
 
 Some names leave the installation on every request: header names, the `User-Agent` of a webhook, the start of an
-API key, the voice sub-protocols and the names an MCP peer reads. By default they say `Tracon`, which tells a caller
+API key, the voice sub-protocols, the AG-UI event names, the health check entry and the names an MCP peer reads. By default they say `Tracon`, which tells a caller
 or a receiver which product, and so which published advisories, sit behind your service. One setting renames them
 all:
 
@@ -9283,6 +9283,9 @@ app.MapTracon("/acme");       // the path prefix is a separate choice: rename it
 | Webhook `User-Agent` | `Tracon/1.0` | `Acme/1.0` |
 | New API keys | `ap_…` | `acme_…` |
 | Voice sub-protocols | `tracon.voice.v1`, `tracon.token.` | `acme.voice.v1`, `acme.token.` |
+| AG-UI `CUSTOM` events | `tracon.run`, `tracon.client_call_withheld` | `acme.run`, `acme.client_call_withheld` |
+| AG-UI message ids Tracon fills in | `tracon-message-1` | `acme-message-1` |
+| Health check entry of `AddTraconHealthChecks()` | `tracon` | `acme` |
 | MCP server and client name, version | `tracon`, `1.0.0` | `acme`, `1.0.0` |
 | MCP tool names | `tracon_{agent}` | `acme_{agent}` |
 
@@ -9295,7 +9298,9 @@ startup.
 
 Three settings you may already have keep their meaning. A `TraconTenancyOptions.HeaderName` you set wins over the
 derived tenant header, a `TraconMcpServerOptions.ToolNamePrefix` you set wins over the derived tool prefix, and a
-`McpServerOptions.ServerInfo` your application sets wins over the derived server name.
+`McpServerOptions.ServerInfo` your application sets wins over the derived server name, and a name you pass to
+`AddTraconHealthChecks("…")` wins over the derived entry name. The run's record keeps its stored event types: the
+`tracon.client_call_withheld` event in `GET /api/runs/{id}/events` is a stored name, not a wire name.
 
 Signed-in clients learn the names without a setting of their own: `GET /api/meta` returns them in `protocol`
 (`targetTenantHeader`, `voiceSubProtocol`, `voiceTokenSubProtocolPrefix`) to a caller the other endpoints would let
@@ -10288,6 +10293,11 @@ the rule covers every call of the tool:
 
 The first event after `RUN_STARTED` is a `CUSTOM` event named `tracon.run`. Its value carries the Tracon run
 id, which is how a front end finds the run in the console and in `GET /api/runs/{id}`.
+
+The names of the two `CUSTOM` events Tracon adds are wire names: they take the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire). With `Tracon:Identity:Name` set to
+`acme` the events are `acme.run` and `acme.client_call_withheld`, and a message id Tracon fills in for a provider that
+sends none reads `acme-message-1`. A front end that reads the run id matches the name its own installation uses.
 
 A failure after the stream began is a `RUN_ERROR` event: its `code` is an error code and its message says
 what failed. The code is the stable error type of a failure Tracon knows (`content_blocked`, `upstream_error`
@@ -13039,7 +13049,9 @@ Each held call is recorded, so you can tell a run that ended without the client 
 run in which the model never asked for it. The run gets a `tracon.client_call_withheld`
 event for each one, with the `toolCallId` the model gave the call and the `toolName`, never
 its arguments. On the [AG-UI endpoint](/guides/ag-ui/#when-a-client-call-is-held-back) the
-same event is sent to the front end as a `CUSTOM` event.
+same event is sent to the front end as a `CUSTOM` event, named after the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire)
+(`acme.client_call_withheld` for the name `acme`); the run's record keeps `tracon.client_call_withheld`.
 
 ### When the server tool waits for approval
 
@@ -19716,13 +19728,25 @@ It reads the cached model-provider health view:
 | `Unhealthy` | Storage is unreachable or migrations are pending |
 
 A provider that has not been probed yet is not a degradation, and the description
-says so: `Healthy. No model provider has been probed yet`. The status reflects only
+says so: `The setup is healthy. No model provider has been probed yet.` The status reflects only
 what is known to be wrong, so a correct installation reads green from its first
 request and a real outage stands out against it.
 
 Provider probes call the provider's model-list health surface, not a completion. A
 provider that has no health implementation reports `Unknown`. Read the cache with
 `GET /api/models/health`; add `?refresh=true` to request a fresh probe.
+
+The entry is named after the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire): `tracon` by default, `acme` for
+`Tracon:Identity:Name = "acme"`. Pass a name (`AddTraconHealthChecks("ai")`) to choose it yourself. A health route
+is often open without a credential, so the descriptions state the condition and name no setting, route or setup
+method. The remedies:
+
+| Description | What to do |
+|---|---|
+| `No model provider has been probed yet.` | Nothing is wrong. Call `GET /api/models/health`, or set `Tracon:Health:BackgroundInterval` |
+| `No model provider is registered; no agent can run.` | Register a provider (`UseOpenAI()`, `UseAnthropic()` …) |
+| `More than one persistence provider is registered (2); '…' is in use.` | Keep one storage call (`UsePostgreSql()`, `UseSqlServer()` or `UseSqlite()`) |
 
 Health results are cached for 60 seconds by default. No background refresh timer runs
 unless `Tracon:Health:BackgroundInterval` is set. Nothing else fills the cache — a
@@ -30163,7 +30187,7 @@ for the exact runtime interpretation.
 |---|---|---|
 | `Name` | `tracon` | The name every other value derives from. 1 to 32 characters: an ASCII letter, then ASCII letters, digits and `-` |
 | `HeaderPrefix` | `X-` and `Name` capitalized part by part (`X-Tracon`; `acme-ai` gives `X-Acme-Ai`) | Prefix of the tenant, target tenant, export count, webhook and inbound trigger headers, without the trailing `-`. 1 to 48 characters: an ASCII letter, then ASCII letters, digits and `-` |
-| `ProtocolPrefix` | `Name` in lower case | Prefix of the voice sub-protocols (`{prefix}.voice.v1`, `{prefix}.token.`), and the default MCP server name, client name and tool prefix. 1 to 32 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `-` |
+| `ProtocolPrefix` | `Name` in lower case | Prefix of the voice sub-protocols (`{prefix}.voice.v1`, `{prefix}.token.`), the AG-UI `CUSTOM` event names (`{prefix}.run`, `{prefix}.client_call_withheld`), the default health check entry name, and the default MCP server name, client name and tool prefix. 1 to 32 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `-` |
 | `ApiKeyPrefix` | `ap_` for `tracon`; otherwise `Name` in lower case with `-` as `_`, and a trailing `_` (`acme_`) | Start of a new API key. 2 to 16 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `_`, ending in `_` |
 | `UserAgent` | `Name` capitalized part by part and `/1.0` (`Tracon/1.0`) | `User-Agent` of a webhook delivery. Must be a valid `User-Agent` value |
 | `McpServerName` | the protocol prefix | Name the MCP server reports in `serverInfo`. A `McpServerOptions.ServerInfo` your application sets wins |

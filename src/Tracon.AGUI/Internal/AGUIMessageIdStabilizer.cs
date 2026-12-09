@@ -18,7 +18,11 @@ namespace Tracon;
 /// as it does when the chunks are joined into a response.
 /// </para>
 /// </remarks>
-internal sealed class AGUIMessageIdStabilizer
+/// <param name="idPrefix">
+/// The prefix of a filled-in id: the installation's protocol prefix (<see cref="TraconIdentityOptions.EffectiveProtocolPrefix"/>),
+/// so the id is <c>tracon-message-1</c> by default and carries the host's own name when it set one.
+/// </param>
+internal sealed class AGUIMessageIdStabilizer(string idPrefix)
 {
     private string? _current;
     private ChatRole? _role;
@@ -40,7 +44,7 @@ internal sealed class AGUIMessageIdStabilizer
             if (_current is null || (update.Role is { } role && _role is { } previous && role != previous))
             {
                 _generated++;
-                _current = $"tracon-message-{_generated}";
+                _current = $"{idPrefix}-message-{_generated}";
             }
 
             update.MessageId = _current;

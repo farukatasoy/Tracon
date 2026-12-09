@@ -115,7 +115,9 @@ Each held call is recorded, so you can tell a run that ended without the client 
 run in which the model never asked for it. The run gets a `tracon.client_call_withheld`
 event for each one, with the `toolCallId` the model gave the call and the `toolName`, never
 its arguments. On the [AG-UI endpoint](/guides/ag-ui/#when-a-client-call-is-held-back) the
-same event is sent to the front end as a `CUSTOM` event.
+same event is sent to the front end as a `CUSTOM` event, named after the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire)
+(`acme.client_call_withheld` for the name `acme`); the run's record keeps `tracon.client_call_withheld`.
 
 ### When the server tool waits for approval
 

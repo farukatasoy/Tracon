@@ -1111,3 +1111,5 @@ Tracon.VoiceTurnErrorContext.TenantId.init -> void
 Tracon.VoiceTurnErrorContext.User.get -> System.Security.Claims.ClaimsPrincipal!
 Tracon.VoiceTurnErrorContext.User.init -> void
 Tracon.VoiceTurnErrorContext.VoiceTurnErrorContext() -> void
+Tracon.TraconIdentityOptions.EffectiveAGUIClientCallWithheldEventName.get -> string!
+Tracon.TraconIdentityOptions.EffectiveAGUIRunEventName.get -> string!

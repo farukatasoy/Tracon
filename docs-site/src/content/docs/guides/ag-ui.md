@@ -425,6 +425,11 @@ the rule covers every call of the tool:
 The first event after `RUN_STARTED` is a `CUSTOM` event named `tracon.run`. Its value carries the Tracon run
 id, which is how a front end finds the run in the console and in `GET /api/runs/{id}`.
 
+The names of the two `CUSTOM` events Tracon adds are wire names: they take the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire). With `Tracon:Identity:Name` set to
+`acme` the events are `acme.run` and `acme.client_call_withheld`, and a message id Tracon fills in for a provider that
+sends none reads `acme-message-1`. A front end that reads the run id matches the name its own installation uses.
+
 A failure after the stream began is a `RUN_ERROR` event: its `code` is an error code and its message says
 what failed. The code is the stable error type of a failure Tracon knows (`content_blocked`, `upstream_error`
 and the rest of `TraconErrorTypes`), and `internal_error` for an exception Tracon does not recognize, whose

@@ -145,12 +145,50 @@ public sealed class HealthCheckTests
                 services.AddSingleton<ISqlPersistenceDiagnostics>(new AlwaysHealthySqlDiagnostics("SQLite"));
                 services.AddHealthChecks().AddTraconHealthChecks();
             },
-            configureApp: static app => app.MapHealthChecks("/health"));
+            configureApp: static app => app.MapHealthChecks("/health", new HealthCheckOptions { ResponseWriter = WriteEntries }));
 
         using var response = await host.Client.GetAsync(Health);
+        var body = await response.Content.ReadAsStringAsync();
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await response.Content.ReadAsStringAsync()).ShouldContain("Degraded");
+        body.ShouldBe("tracon||More than one persistence provider is registered (2); 'SQLite' is in use.");
+        body.ShouldNotContain("Use*");
+    }
+
+    [Fact]
+    public async Task A_host_with_no_model_provider_is_Degraded_and_the_text_names_no_setup_method()
+    {
+        var services = new ServiceCollection();
+
+        services.AddLogging();
+        services.AddTracon();
+        services.AddHealthChecks().AddTraconHealthChecks();
+
+        await using var provider = services.BuildServiceProvider();
+        var report = await provider.GetRequiredService<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService>()
+            .CheckHealthAsync(TestContext.Current.CancellationToken);
+
+        var entry = report.Entries.ShouldHaveSingleItem();
+
+        entry.Key.ShouldBe("tracon");
+        entry.Value.Status.ShouldBe(Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded);
+        entry.Value.Description.ShouldBe("No model provider is registered; no agent can run.");
+    }
+
+    [Fact]
+    public void Without_AddTracon_the_entry_is_still_named_from_the_default_identity()
+    {
+        var services = new ServiceCollection();
+
+        services.AddHealthChecks().AddTraconHealthChecks(tags: ["ready"]);
+
+        using var provider = services.BuildServiceProvider();
+        var registration = provider
+            .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckServiceOptions>>()
+            .Value.Registrations.ShouldHaveSingleItem();
+
+        registration.Name.ShouldBe("tracon");
+        registration.Tags.ShouldHaveSingleItem().ShouldBe("ready");
     }
 
     [Fact]
@@ -204,6 +242,66 @@ public sealed class HealthCheckTests
 
         body.ShouldStartWith("Unhealthy");
         body.ShouldContain("2 migration(s) are pending");
+    }
+
+    [Fact]
+    public async Task The_entry_takes_the_identity_name_and_its_text_names_no_setting_route_or_method()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: static builder => builder.Services.Configure<TraconOptions>(static options => options.Identity.Name = "acme"),
+            configureServices: static services => services.AddHealthChecks().AddTraconHealthChecks(tags: ["ready"]),
+            configureApp: static app => app.MapHealthChecks("/health", new HealthCheckOptions { ResponseWriter = WriteEntries }));
+
+        using var response = await host.Client.GetAsync(Health);
+        var body = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        body.ShouldBe("acme|ready|The setup is healthy. No model provider has been probed yet.");
+        body.ShouldNotContain("Tracon");
+        body.ShouldNotContain("/api/");
+        body.ShouldNotContain("Use");
+    }
+
+    [Fact]
+    public async Task A_name_the_application_gives_wins_over_the_identity_name()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: static builder => builder.Services.Configure<TraconOptions>(static options => options.Identity.Name = "acme"),
+            configureServices: static services => services.AddHealthChecks().AddTraconHealthChecks("control-plane"),
+            configureApp: static app => app.MapHealthChecks("/health", new HealthCheckOptions { ResponseWriter = WriteEntries }));
+
+        using var response = await host.Client.GetAsync(Health);
+
+        (await response.Content.ReadAsStringAsync()).ShouldStartWith("control-plane|");
+    }
+
+    [Fact]
+    public async Task Without_an_identity_name_the_entry_keeps_the_default_name()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            configureServices: static services => services.AddHealthChecks().AddTraconHealthChecks(),
+            configureApp: static app => app.MapHealthChecks("/health", new HealthCheckOptions { ResponseWriter = WriteEntries }));
+
+        using var response = await host.Client.GetAsync(Health);
+
+        (await response.Content.ReadAsStringAsync()).ShouldStartWith("tracon||");
+    }
+
+    [Fact]
+    public void A_blank_name_is_refused_when_the_check_is_added()
+    {
+        var services = new ServiceCollection();
+
+        Should.Throw<ArgumentException>(() => services.AddHealthChecks().AddTraconHealthChecks(" "));
+    }
+
+    private static Task WriteEntries(HttpContext context, Microsoft.Extensions.Diagnostics.HealthChecks.HealthReport report)
+    {
+        context.Response.ContentType = "text/plain";
+
+        return context.Response.WriteAsync(string.Join(
+            "\n",
+            report.Entries.Select(static entry => $"{entry.Key}|{string.Join(",", entry.Value.Tags)}|{entry.Value.Description}")));
     }
 
     private sealed class PendingSqlDiagnostics(string providerName, params string[] pending) : ISqlPersistenceDiagnostics

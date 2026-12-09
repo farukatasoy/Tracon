@@ -4,7 +4,7 @@ namespace Tracon;
 
 /// <summary>
 /// The name the installation shows on the wire: header names, the user agent of outgoing webhooks, the API key prefix,
-/// the voice WebSocket sub-protocols and the MCP implementation names.
+/// the voice WebSocket sub-protocols, the AG-UI event names, the health check entry and the MCP implementation names.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,6 +18,8 @@ namespace Tracon;
 /// <item><term>Webhook user agent</term><description><c>Tracon/1.0</c> → <c>Acme/1.0</c></description></item>
 /// <item><term>API key prefix</term><description><c>ap_</c> → <c>acme_</c></description></item>
 /// <item><term>Voice sub-protocols</term><description><c>tracon.voice.v1</c>, <c>tracon.token.</c> → <c>acme.voice.v1</c>, <c>acme.token.</c></description></item>
+/// <item><term>AG-UI events</term><description><c>CUSTOM</c> event names <c>tracon.run</c>, <c>tracon.client_call_withheld</c> → <c>acme.run</c>, <c>acme.client_call_withheld</c></description></item>
+/// <item><term>Health check</term><description>the entry <c>AddTraconHealthChecks()</c> registers, <c>tracon</c> → <c>acme</c></description></item>
 /// <item><term>MCP</term><description>server and client name <c>tracon</c> → <c>acme</c>; tool names <c>tracon_{agent}</c> → <c>acme_{agent}</c></description></item>
 /// </list>
 /// <para>
@@ -66,7 +68,8 @@ public sealed class TraconIdentityOptions
     public string? HeaderPrefix { get; set; }
 
     /// <summary>
-    /// Gets or sets the prefix of the voice WebSocket sub-protocols. Default <see cref="Name"/> in lower case. From 1
+    /// Gets or sets the prefix of the voice WebSocket sub-protocols, the AG-UI event names, the health check entry and the
+    /// MCP names. Default <see cref="Name"/> in lower case. From 1
     /// to 32 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and <c>-</c>.
     /// </summary>
     public string? ProtocolPrefix { get; set; }
@@ -153,6 +156,19 @@ public sealed class TraconIdentityOptions
 
     /// <summary>Gets the prefix of the voice sub-protocol that carries the bearer token (<c>tracon.token.</c> by default).</summary>
     public string EffectiveVoiceTokenSubProtocolPrefix => EffectiveProtocolPrefix + ".token.";
+
+    /// <summary>
+    /// Gets the name of the AG-UI <c>CUSTOM</c> event that carries the run id, the first event after <c>RUN_STARTED</c>
+    /// (<c>tracon.run</c> by default).
+    /// </summary>
+    public string EffectiveAGUIRunEventName => EffectiveProtocolPrefix + ".run";
+
+    /// <summary>
+    /// Gets the name of the AG-UI <c>CUSTOM</c> event that tells the front end a client tool call was held back
+    /// (<c>tracon.client_call_withheld</c> by default). The run's own record keeps the custom type
+    /// <see cref="RunEventCustomTypes.ClientCallWithheld"/>: that is a stored name, not a wire name.
+    /// </summary>
+    public string EffectiveAGUIClientCallWithheldEventName => EffectiveProtocolPrefix + ".client_call_withheld";
 
     /// <summary>Gets the MCP server name in effect.</summary>
     public string EffectiveMcpServerName

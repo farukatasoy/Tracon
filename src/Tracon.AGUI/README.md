@@ -118,6 +118,10 @@ holds the client call back and the stream carries a `CUSTOM` event named `tracon
 `toolCallId` and `toolName`, before `RUN_FINISHED`; a server tool that waits for approval ends the run at the approval and
 the held client call does not run in that turn.
 
+The two `CUSTOM` event names are wire names. They take the installation's identity: with `Tracon:Identity:Name` set to
+`acme` they are `acme.run` and `acme.client_call_withheld`. The run's own record keeps the custom type
+`tracon.client_call_withheld`.
+
 ## Notes
 
 - A tool is defined only in code. An AG-UI request cannot add a tool or change a schema.

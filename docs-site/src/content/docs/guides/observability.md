@@ -745,13 +745,25 @@ It reads the cached model-provider health view:
 | `Unhealthy` | Storage is unreachable or migrations are pending |
 
 A provider that has not been probed yet is not a degradation, and the description
-says so: `Healthy. No model provider has been probed yet`. The status reflects only
+says so: `The setup is healthy. No model provider has been probed yet.` The status reflects only
 what is known to be wrong, so a correct installation reads green from its first
 request and a real outage stands out against it.
 
 Provider probes call the provider's model-list health surface, not a completion. A
 provider that has no health implementation reports `Unknown`. Read the cache with
 `GET /api/models/health`; add `?refresh=true` to request a fresh probe.
+
+The entry is named after the installation's
+[wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire): `tracon` by default, `acme` for
+`Tracon:Identity:Name = "acme"`. Pass a name (`AddTraconHealthChecks("ai")`) to choose it yourself. A health route
+is often open without a credential, so the descriptions state the condition and name no setting, route or setup
+method. The remedies:
+
+| Description | What to do |
+|---|---|
+| `No model provider has been probed yet.` | Nothing is wrong. Call `GET /api/models/health`, or set `Tracon:Health:BackgroundInterval` |
+| `No model provider is registered; no agent can run.` | Register a provider (`UseOpenAI()`, `UseAnthropic()` …) |
+| `More than one persistence provider is registered (2); '…' is in use.` | Keep one storage call (`UsePostgreSql()`, `UseSqlServer()` or `UseSqlite()`) |
 
 Health results are cached for 60 seconds by default. No background refresh timer runs
 unless `Tracon:Health:BackgroundInterval` is set. Nothing else fills the cache — a

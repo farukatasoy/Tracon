@@ -213,7 +213,7 @@ for the exact runtime interpretation.
 |---|---|---|
 | `Name` | `tracon` | The name every other value derives from. 1 to 32 characters: an ASCII letter, then ASCII letters, digits and `-` |
 | `HeaderPrefix` | `X-` and `Name` capitalized part by part (`X-Tracon`; `acme-ai` gives `X-Acme-Ai`) | Prefix of the tenant, target tenant, export count, webhook and inbound trigger headers, without the trailing `-`. 1 to 48 characters: an ASCII letter, then ASCII letters, digits and `-` |
-| `ProtocolPrefix` | `Name` in lower case | Prefix of the voice sub-protocols (`{prefix}.voice.v1`, `{prefix}.token.`), and the default MCP server name, client name and tool prefix. 1 to 32 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `-` |
+| `ProtocolPrefix` | `Name` in lower case | Prefix of the voice sub-protocols (`{prefix}.voice.v1`, `{prefix}.token.`), the AG-UI `CUSTOM` event names (`{prefix}.run`, `{prefix}.client_call_withheld`), the default health check entry name, and the default MCP server name, client name and tool prefix. 1 to 32 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `-` |
 | `ApiKeyPrefix` | `ap_` for `tracon`; otherwise `Name` in lower case with `-` as `_`, and a trailing `_` (`acme_`) | Start of a new API key. 2 to 16 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and `_`, ending in `_` |
 | `UserAgent` | `Name` capitalized part by part and `/1.0` (`Tracon/1.0`) | `User-Agent` of a webhook delivery. Must be a valid `User-Agent` value |
 | `McpServerName` | the protocol prefix | Name the MCP server reports in `serverInfo`. A `McpServerOptions.ServerInfo` your application sets wins |

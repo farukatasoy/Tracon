@@ -329,7 +329,7 @@ production, require role policies even when the proxy already authenticates user
 ## The names Tracon shows on the wire
 
 Some names leave the installation on every request: header names, the `User-Agent` of a webhook, the start of an
-API key, the voice sub-protocols and the names an MCP peer reads. By default they say `Tracon`, which tells a caller
+API key, the voice sub-protocols, the AG-UI event names, the health check entry and the names an MCP peer reads. By default they say `Tracon`, which tells a caller
 or a receiver which product, and so which published advisories, sit behind your service. One setting renames them
 all:
 
@@ -350,6 +350,9 @@ app.MapTracon("/acme");       // the path prefix is a separate choice: rename it
 | Webhook `User-Agent` | `Tracon/1.0` | `Acme/1.0` |
 | New API keys | `ap_…` | `acme_…` |
 | Voice sub-protocols | `tracon.voice.v1`, `tracon.token.` | `acme.voice.v1`, `acme.token.` |
+| AG-UI `CUSTOM` events | `tracon.run`, `tracon.client_call_withheld` | `acme.run`, `acme.client_call_withheld` |
+| AG-UI message ids Tracon fills in | `tracon-message-1` | `acme-message-1` |
+| Health check entry of `AddTraconHealthChecks()` | `tracon` | `acme` |
 | MCP server and client name, version | `tracon`, `1.0.0` | `acme`, `1.0.0` |
 | MCP tool names | `tracon_{agent}` | `acme_{agent}` |
 
@@ -362,7 +365,9 @@ startup.
 
 Three settings you may already have keep their meaning. A `TraconTenancyOptions.HeaderName` you set wins over the
 derived tenant header, a `TraconMcpServerOptions.ToolNamePrefix` you set wins over the derived tool prefix, and a
-`McpServerOptions.ServerInfo` your application sets wins over the derived server name.
+`McpServerOptions.ServerInfo` your application sets wins over the derived server name, and a name you pass to
+`AddTraconHealthChecks("…")` wins over the derived entry name. The run's record keeps its stored event types: the
+`tracon.client_call_withheld` event in `GET /api/runs/{id}/events` is a stored name, not a wire name.
 
 Signed-in clients learn the names without a setting of their own: `GET /api/meta` returns them in `protocol`
 (`targetTenantHeader`, `voiceSubProtocol`, `voiceTokenSubProtocolPrefix`) to a caller the other endpoints would let

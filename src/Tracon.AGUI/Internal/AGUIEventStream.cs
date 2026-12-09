@@ -5,6 +5,8 @@ using AGUI.Server;
 using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Tracon;
 
@@ -15,7 +17,7 @@ namespace Tracon;
 /// <para>
 /// The agent's updates go through the AG-UI event converter (<c>AsAGUIEventStreamAsync</c>); this class only prepares what
 /// goes into it and corrects what comes out of it. It adds nothing of its own to the protocol except one <c>CUSTOM</c> event
-/// that carries the Tracon run id.
+/// that carries the Tracon run id, named after the installation's identity (<see cref="TraconIdentityOptions.EffectiveAGUIRunEventName"/>).
 /// </para>
 /// <para>
 /// The session is saved before the stream ends, so a save that loses a race becomes the run's error and
@@ -24,9 +26,6 @@ namespace Tracon;
 /// </remarks>
 internal static class AGUIEventStream
 {
-    /// <summary>The name of the <c>CUSTOM</c> event that carries the Tracon run id.</summary>
-    internal const string RunEventName = "tracon.run";
-
     // The options the converter serializes the raw update of an event with. The interrupt content has to be registered, or
     // the first interrupt fails the stream with an error that says nothing.
     private static readonly JsonSerializerOptions ConverterOptions = CreateConverterOptions();
@@ -47,7 +46,10 @@ internal static class AGUIEventStream
         HttpContext httpContext,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var collector = new AGUIInterruptCollector();
+        // The two CUSTOM event names are wire names: they derive from the installation's identity, as the headers and the
+        // voice sub-protocols do, so a host that renamed itself does not show the product name in every browser.
+        var identity = httpContext.RequestServices.GetRequiredService<IOptions<TraconOptions>>().Value.Identity;
+        var collector = new AGUIInterruptCollector(identity.EffectiveAGUIClientCallWithheldEventName);
         var failure = new StreamFailure();
 
         // The converter reads the thread and run identities from here. The conversation itself is the session's, so the
@@ -99,7 +101,7 @@ internal static class AGUIEventStream
 
                 yield return new CustomEvent
                 {
-                    Name = RunEventName,
+                    Name = identity.EffectiveAGUIRunEventName,
                     Value = JsonSerializer.SerializeToElement(new { runId, threadId = input.ThreadId }),
                 };
             }
@@ -122,7 +124,8 @@ internal static class AGUIEventStream
             collector.OnClientCallWithheldAsync,
             cancellationToken);
         var enumerator = source.GetAsyncEnumerator(cancellationToken);
-        var messageIds = new AGUIMessageIdStabilizer();
+        var messageIds = new AGUIMessageIdStabilizer(
+            httpContext.RequestServices.GetRequiredService<IOptions<TraconOptions>>().Value.Identity.EffectiveProtocolPrefix);
 
         // What a canceled turn keeps (Tracon:Sessions:KeepCanceledTurns): the model must have started to answer, and the text
         // that streamed so far is the partial answer.

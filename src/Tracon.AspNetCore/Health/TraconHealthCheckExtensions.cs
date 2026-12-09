@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 
 namespace Tracon;
 
@@ -10,11 +11,15 @@ public static class TraconHealthCheckExtensions
     /// Registers the Tracon health check. The consumer sets up its own <c>/health</c> path.
     /// </summary>
     /// <param name="builder">The health checks builder.</param>
-    /// <param name="name">The name of the check. Default is <c>tracon</c>.</param>
+    /// <param name="name">
+    /// The name of the check. When <see langword="null"/>, the installation's identity names it
+    /// (<see cref="TraconIdentityOptions.EffectiveProtocolPrefix"/>): <c>tracon</c> by default, <c>acme</c> with
+    /// <c>Tracon:Identity:Name</c> set to <c>acme</c>. A name given here wins.
+    /// </param>
     /// <param name="tags">Tags to add to the check. Example: readiness/liveness separation.</param>
     /// <returns>The builder, for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="name"/> is empty.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is empty or white space.</exception>
     /// <remarks>
     /// <para>
     /// Tracon does not call <c>MapHealthChecks</c> — taking over the consumer's path
@@ -39,12 +44,30 @@ public static class TraconHealthCheckExtensions
     /// </remarks>
     public static IHealthChecksBuilder AddTraconHealthChecks(
         this IHealthChecksBuilder builder,
-        string name = "tracon",
+        string? name = null,
         IEnumerable<string>? tags = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
-        return builder.AddCheck<TraconHealthCheck>(name, tags: tags);
+        if (name is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+            return builder.AddCheck<TraconHealthCheck>(name, tags: tags);
+        }
+
+        // The identity is bound with the rest of the options, after this call: the registration is added when the health
+        // check service first reads its options, from the identity in effect then.
+        var tagList = tags?.ToArray();
+
+        builder.Services
+            .AddOptions<HealthCheckServiceOptions>()
+            .Configure<IOptions<TraconOptions>>((options, tracon) => options.Registrations.Add(new HealthCheckRegistration(
+                tracon.Value.Identity.EffectiveProtocolPrefix,
+                static provider => ActivatorUtilities.GetServiceOrCreateInstance<TraconHealthCheck>(provider),
+                failureStatus: null,
+                tagList)));
+
+        return builder;
     }
 }

@@ -175,8 +175,8 @@ public static class TraconAGUIEndpointRouteBuilderExtensions
                 "tool the agent does not carry is ignored and the run records the names. A tool that waits for approval, " +
                 "and an MCP server that asks the user for input, end the run with an interrupt in RUN_FINISHED; the answer " +
                 "is a 'resume' entry of the next request, with { approved, reason, remember } for an approval and the " +
-                "requested fields for an input. The first event after RUN_STARTED is a CUSTOM event named 'tracon.run' " +
-                "that carries the Tracon run id. No event carries 'rawEvent'. An API key needs the ChatRun or the RunsWrite scope. " +
+                "requested fields for an input. The first event after RUN_STARTED is a CUSTOM event named '{prefix}.run' " +
+                "('tracon.run' unless the installation set its identity name) that carries the Tracon run id. No event carries 'rawEvent'. An API key needs the ChatRun or the RunsWrite scope. " +
                 "A failure after the stream began is a RUN_ERROR event.")
             .Accepts<RunAgentInput>("application/json")
             .Produces<string>(StatusCodes.Status200OK, contentType: "text/event-stream")

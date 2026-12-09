@@ -41,6 +41,13 @@ namespace Tracon;
 /// probe itself is still never triggered from here: this check has no side
 /// effects, which is why it can be polled by an orchestrator.
 /// </para>
+/// <para>
+/// <strong>The descriptions state the condition, not the remedy.</strong> A health endpoint is often reachable without
+/// a credential (a container probe, a status page), so the text names no setting key, no route and no setup method. The
+/// remedies: a second persistence provider is a second <c>Use*()</c> storage call; no model provider is a missing
+/// provider call; a provider is probed by <c>GET /api/models/health</c> or on the interval
+/// <c>Tracon:Health:BackgroundInterval</c> sets.
+/// </para>
 /// </remarks>
 internal sealed class TraconHealthCheck(TraconDiagnosticsCollector collector) : IHealthCheck
 {
@@ -74,7 +81,7 @@ internal sealed class TraconHealthCheck(TraconDiagnosticsCollector collector) : 
         {
             return HealthCheckResult.Degraded(
                 $"More than one persistence provider is registered ({report.RegisteredPersistenceProviders}); " +
-                $"'{report.PersistenceProvider}' currently wins. Call only one Use*().",
+                $"'{report.PersistenceProvider}' is in use.",
                 data: data);
         }
 
@@ -90,7 +97,7 @@ internal sealed class TraconHealthCheck(TraconDiagnosticsCollector collector) : 
         if (report.ModelProviders.Count == 0)
         {
             return HealthCheckResult.Degraded(
-                "No model provider is registered; no agent can run. Call a Use*() provider method.",
+                "No model provider is registered; no agent can run.",
                 data: data);
         }
 
@@ -111,10 +118,7 @@ internal sealed class TraconHealthCheck(TraconDiagnosticsCollector collector) : 
 
         if (probed.Length == 0)
         {
-            return HealthCheckResult.Healthy(
-                "The setup is healthy. No model provider has been probed yet — a probe runs when " +
-                "GET /api/models/health is called, or on the interval set by Tracon:Health:BackgroundInterval.",
-                data: data);
+            return HealthCheckResult.Healthy("The setup is healthy. No model provider has been probed yet.", data: data);
         }
 
         return HealthCheckResult.Degraded(

@@ -28,6 +28,8 @@ public sealed class TraconIdentityOptionsTests
         identity.EffectiveVoiceSubProtocol.ShouldBe(VoiceConversationProtocol.SubProtocol);
         identity.EffectiveVoiceTokenSubProtocolPrefix.ShouldBe(VoiceConversationProtocol.TokenSubProtocolPrefix);
         identity.EffectiveMcpServerName.ShouldBe("tracon");
+        identity.EffectiveAGUIRunEventName.ShouldBe("tracon.run");
+        identity.EffectiveAGUIClientCallWithheldEventName.ShouldBe(RunEventCustomTypes.ClientCallWithheld, "the default wire name is the stored type");
         identity.EffectiveMcpClientName.ShouldBe("tracon");
         identity.EffectiveMcpServerVersion.ShouldBe("1.0.0");
         identity.EffectiveMcpClientVersion.ShouldBe("1.0.0");
@@ -47,6 +49,8 @@ public sealed class TraconIdentityOptionsTests
         identity.EffectiveVoiceSubProtocol.ShouldBe("acme-ai.voice.v1");
         identity.EffectiveVoiceTokenSubProtocolPrefix.ShouldBe("acme-ai.token.");
         identity.EffectiveMcpServerName.ShouldBe("acme-ai");
+        identity.EffectiveAGUIRunEventName.ShouldBe("acme-ai.run");
+        identity.EffectiveAGUIClientCallWithheldEventName.ShouldBe("acme-ai.client_call_withheld");
         identity.EffectiveMcpClientName.ShouldBe("acme-ai");
         identity.EffectiveMcpToolNamePrefix.ShouldBe("acme-ai");
     }
@@ -74,6 +78,7 @@ public sealed class TraconIdentityOptionsTests
         identity.EffectiveHeaderPrefix.ShouldBe("X-Corp", "the trailing '-' is trimmed");
         identity.EffectiveTargetTenantHeaderName.ShouldBe("X-Corp-Target-Tenant");
         identity.EffectiveVoiceSubProtocol.ShouldBe("corp.voice.v1");
+        identity.EffectiveAGUIRunEventName.ShouldBe("corp.run");
         identity.EffectiveApiKeyPrefix.ShouldBe("ck_");
         identity.EffectiveUserAgent.ShouldBe("Corp-Hooks/2.1 (+https://corp.example)");
         identity.EffectiveMcpServerName.ShouldBe("corp-server");

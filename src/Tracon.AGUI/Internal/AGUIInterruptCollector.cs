@@ -24,7 +24,11 @@ namespace Tracon;
 /// of an MCP server's request has the <c>input_required</c> reason and the server's own flat schema.
 /// </para>
 /// </remarks>
-internal sealed class AGUIInterruptCollector
+/// <param name="clientCallWithheldEventName">
+/// The name of the <c>CUSTOM</c> event a held-back client call is announced with
+/// (<see cref="TraconIdentityOptions.EffectiveAGUIClientCallWithheldEventName"/>).
+/// </param>
+internal sealed class AGUIInterruptCollector(string clientCallWithheldEventName)
 {
     private static readonly JsonElement ApprovalSchema = JsonDocument.Parse(
         """
@@ -83,7 +87,7 @@ internal sealed class AGUIInterruptCollector
     {
         _customEvents.Enqueue(new CustomEvent
         {
-            Name = RunEventCustomTypes.ClientCallWithheld,
+            Name = clientCallWithheldEventName,
             Value = JsonSerializer.SerializeToElement(new { toolCallId = runEvent.ToolCallId, toolName = runEvent.ToolName }),
         });
 
