@@ -720,7 +720,7 @@ public sealed class VoiceConversationConnectionTests
     }
 
     [Fact]
-    public async Task A_run_that_is_not_a_voice_conversation_goes_on_after_the_tool_even_when_the_model_spoke_first()
+    public async Task A_run_that_is_not_a_voice_conversation_ends_after_a_goodbye_like_a_conversation_does()
     {
         var model = new SpokenToolCallModelProvider(Provider)
             .SaysThenCalls("Goodbye, take care.", EndConversationTool.ToolName)
@@ -735,12 +735,18 @@ public sealed class VoiceConversationConnectionTests
 
         response.EnsureSuccessStatusCode();
 
-        model.Requests.ShouldBe(2, "nothing was ended, so the model gets its next request like after any tool");
-        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("Still here.");
+        model.Requests.ShouldBe(1, "the goodbye was said before the call, so the run ends there on every channel");
+
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        // The stream carries the goodbye in the two pieces the model sent it in.
+        body.ShouldContain("Goodbye, ");
+        body.ShouldContain("take care.");
+        body.ShouldNotContain("Still here.");
     }
 
     [Fact]
-    public async Task The_tool_ends_nothing_in_a_run_that_is_not_a_voice_conversation()
+    public async Task A_call_with_no_goodbye_in_a_run_that_is_not_a_voice_conversation_asks_the_model_for_one()
     {
         var model = Model().CallsTool(EndConversationTool.ToolName, new { }).EchoesLastToolResult();
 
@@ -757,8 +763,8 @@ public sealed class VoiceConversationConnectionTests
 
         response.EnsureSuccessStatusCode();
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .ShouldContain(EndConversationTool.NotAConversationText);
-        model.Requests.Count.ShouldBe(2, "the model answered from the tool's result, so the loop was not stopped");
+            .ShouldContain(EndConversationTool.EndingText);
+        model.Requests.Count.ShouldBe(2, "nothing was said before the call, so the model is asked once more for the goodbye");
     }
 
     [Fact]

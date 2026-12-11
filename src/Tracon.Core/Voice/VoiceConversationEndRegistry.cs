@@ -11,8 +11,8 @@ namespace Tracon;
 /// <para>
 /// The <c>end_conversation</c> tool runs inside the agent's run and knows only the run it belongs to (its root run). The
 /// connection that started that run is the one that has to close, so the connection registers the run before it starts and
-/// the tool finds it here. A run that no connection registered (an HTTP run of the same agent) finds nothing and ends
-/// nothing.
+/// the tool finds it here. A run that no connection registered (an HTTP run of the same agent) finds nothing here: there
+/// is no socket to close, and the tool's own rule about the goodbye is all that applies.
 /// </para>
 /// <para>
 /// A run identifier is unique and chosen by the connection, so one connection can never end another's conversation: the tool
@@ -61,13 +61,14 @@ internal sealed class VoiceConversationEndRegistry
 }
 
 /// <summary>
-/// The <c>end_conversation</c> tool: lets the agent end the voice conversation it is running in, after it has said its last
-/// words.
+/// The <c>end_conversation</c> tool: lets the agent end the conversation it is having, after it has said its last words.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The tool is registered by <c>UseVoiceConversation</c> and the agent has to name it in its <c>ToolNames</c>; an agent that
-/// does not can never end a conversation. It takes no argument and ends nothing outside a voice conversation.
+/// The tool is registered by <c>AddEndConversationTool</c> (which <c>UseVoiceConversation</c> calls) and the agent has to
+/// name it in its <c>ToolNames</c>; an agent that does not can never end a conversation. It takes no argument and follows
+/// one rule on every channel. A voice connection that runs the call's run also closes after the answer; on any other
+/// channel the call and its result in the run are what tells the caller the conversation is over.
 /// </para>
 /// <para>
 /// A model that says goodbye in the answer that carries the call has nothing left to say, and asking it again would cost the
@@ -85,8 +86,6 @@ internal sealed class EndConversationTool(VoiceConversationEndRegistry registry)
 
     internal const string EndedText = "The conversation has ended.";
 
-    internal const string NotAConversationText = "This run is not a voice conversation, so nothing was ended.";
-
     private const string Schema = """
         {
           "type": "object",
@@ -100,7 +99,7 @@ internal sealed class EndConversationTool(VoiceConversationEndRegistry registry)
 
     /// <inheritdoc />
     public override string Description =>
-        "Ends the voice conversation after your answer has been spoken. Call it when the conversation is over " +
+        "Ends the conversation after your answer. Call it when the conversation is over " +
         "(the topic is done, the time is up, or the caller said goodbye). Say a short goodbye first and call this tool " +
         "after it, in the same answer: if you call the tool before you have said anything, you are asked again for the " +
         "goodbye and the caller waits for it.";
@@ -113,11 +112,11 @@ internal sealed class EndConversationTool(VoiceConversationEndRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(arguments);
 
-        var rootRunId = TraconRunContext.Current?.RootRunId;
-
-        if (rootRunId is not { } run || !registry.TryRequestEnd(run))
+        // A voice connection that runs this run closes after the answer. No connection owns a run of another channel, and
+        // there the call and its result are the signal: the rule below is the same for both.
+        if (TraconRunContext.Current?.RootRunId is { } run)
         {
-            return ValueTask.FromResult<object?>(NotAConversationText);
+            registry.TryRequestEnd(run);
         }
 
         // The loop is read here, in the tool's own body: it is ambient state of the loop that runs this call, and it is absent

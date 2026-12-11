@@ -94,7 +94,6 @@ public static class LiveVoiceBuilderExtensions
         UnreadableConfigurationValidator.Add<VoiceLiveOptions>(services);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<VoiceLiveOptions>, VoiceLiveOptionsValidator>());
 
-        services.TryAddTraconDefault<IVoiceSessionStore, InMemoryVoiceSessionStore>();
         VoiceSessionRecorder.AddTo(services);
         services.TryAddSingleton<VoiceDurationPricing>();
 

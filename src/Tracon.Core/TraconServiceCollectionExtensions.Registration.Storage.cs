@@ -105,6 +105,10 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<TraconMetrics>()));
         services.TryAddTraconDefault<ITraceStore>(static provider => new InMemoryTraceStore(
             provider.GetRequiredService<ITenantContext>()));
+        // Voice session records. Registered whether or not a voice layer is on: a host that runs its conversations on
+        // another platform writes their summaries here, and the list endpoint and the console read them like any other.
+        // A persistent provider replaces it like every other store.
+        services.TryAddTraconDefault<IVoiceSessionStore, InMemoryVoiceSessionStore>();
         services.TryAddTraconDefault<IToolApprovalRuleStore>(static provider => new AuditingToolApprovalRuleStore(
             new InMemoryToolApprovalRuleStore(),
             provider.GetRequiredService<IAuditLog>(),

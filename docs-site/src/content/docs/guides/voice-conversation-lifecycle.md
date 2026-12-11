@@ -221,9 +221,8 @@ The server lets the answer finish, speaks it, sends `done`, writes the conversat
 then sends `ended` with `"reason": "agent"` and closes the socket normally. The record's end
 reason is `Agent`.
 If the user interrupts the goodbye (`cancel`), or the turn fails, the request is dropped and
-the conversation goes on. An agent that does not list the tool can never end a conversation,
-and the tool ends nothing when an agent runs outside a voice conversation. Every close has
-its own frame, description and end reason, [below](#how-a-conversation-closes).
+the conversation goes on. An agent that does not list the tool can never end a conversation.
+Every close has its own frame, description and end reason, [below](#how-a-conversation-closes).
 
 The order matters for the wait after the goodbye. When the model's answer already holds words
 before the call, the call ends the model's turn: there is no further model request, and `ended`
@@ -233,6 +232,32 @@ conversation still ends and the goodbye is still spoken, but the caller waits fo
 request. Words and a call that the model returns as two separate items of one answer count as
 one answer. A call that other tool calls of the same answer follow does not end the model's
 turn, so those calls still run and the model is asked once more.
+
+### The same agent in a written chat
+
+`UseVoiceConversation()` registers the tool. A host with no voice layer, or one whose agent also
+chats in writing, registers it with `AddEndConversationTool()`; calling both, in any order,
+registers it once:
+
+```csharp
+builder.AddTracon()
+       .AddEndConversationTool()
+       .AddAgent(new AgentDefinition
+       {
+           Name = "tutor",
+           Instructions = "When the lesson is done, say a short goodbye first, then call end_conversation.",
+           Model = new ModelBinding { Provider = OpenAIProviderNames.ChatCompletions, Model = "your-model" },
+           ToolNames = ["end_conversation"],
+       });
+```
+
+Outside a voice conversation there is no socket to close, and the rule about the goodbye is
+the same: a goodbye before the call ends the model's turn with no further request, and a call
+with no words before it gets a result that asks for the goodbye. The call and its result are
+part of the run, so an [AG-UI](/guides/ag-ui/) front end sees `TOOL_CALL_START` with
+`end_conversation` and its `TOOL_CALL_RESULT`, and can close the chat. A host that registers a
+tool of its own named `end_conversation` does not call `AddEndConversationTool()`: two tools
+with one name stop the host at start-up.
 
 ## What the agent says before a tool call
 
@@ -379,6 +404,46 @@ to answer the server's close, and then up to ten seconds for its observers. A `S
 shorter than the sum cuts the handler off wherever it is, and an observer that was not yet
 called is not called. The records are written before either wait. Set `ShutdownTimeout` to at
 least fifteen seconds when you use observers.
+
+## Record a conversation another platform ran
+
+A host that runs some conversations on another platform (a provider's own conversational
+agent, for example) can list them with the ones Tracon ran. `AddTracon` registers
+`IVoiceSessionStore` whether or not a voice layer is on: in memory, or the database store of
+`UsePostgreSql()`, `UseSqlServer()` or `UseSqlite()`. Write the summary when the other
+platform reports the end:
+
+```csharp
+// store: IVoiceSessionStore from DI; the other values come from the other platform's report.
+static ValueTask RecordAsync(
+    IVoiceSessionStore store,
+    string tenantId,
+    string conversationId,
+    DateTimeOffset startedAt,
+    DateTimeOffset endedAt,
+    int turns,
+    CancellationToken cancellationToken)
+    => store.SaveAsync(
+        new VoiceSessionRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            SessionId = conversationId,
+            AgentName = "tutor",
+            StartedAt = startedAt,
+            EndedAt = endedAt,
+            Turns = turns,
+            EndReason = VoiceSessionEndReason.Agent,
+            Provider = "other-platform",
+        },
+        cancellationToken);
+```
+
+`GET /api/voice/sessions` and the console then show the record to that tenant, with the
+`AgentName`, `Provider` and `Model` you wrote. Tracon does not check that the agent exists and
+prices nothing it did not run: `Cost` stays `null` unless you set it. A record is written again
+under the same `Id`; it is not merged. `IVoiceSessionObserver` is not called for a record you
+write yourself.
 
 ## Read next
 

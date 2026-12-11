@@ -22,6 +22,22 @@ Tracon stands in exactly two places on that path:
 
 The provider runs the conversation; your agents do the work.
 
+## Where a turn of the pipeline waits
+
+`UseVoiceConversation()` runs a turn as four steps, one after the other, and the caller hears
+nothing until the last one starts:
+
+| Step | What it waits for | What moves it |
+|---|---|---|
+| End of speech | The silence your client's voice activity detection waits for before it sends `commit`; the server runs none | The client's silence threshold |
+| Transcription | The whole utterance, sent in one request after the commit | The transcriber's speed and the utterance's length |
+| The agent | The first sentence of the answer: at least 12 characters and a sentence end, or 240 characters | The model's time to its first words; a reasoning level adds to it |
+| Synthesis | The first audio of that sentence | The synthesizer's time to its first bytes |
+
+The caller can interrupt with `cancel`, but only the client decides when. When a product needs
+an answer that starts about a second after the caller stops, and an interruption the model hears
+mid-sentence, the provider-hosted path on this page is the one built for it.
+
 ```mermaid
 sequenceDiagram
     accTitle: How a provider-hosted live voice session is created and supervised

@@ -176,7 +176,7 @@ public sealed class EndConversationToolTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_run_that_is_not_a_conversation_is_not_cut_short_whatever_the_model_said(bool streaming)
+    public async Task A_run_that_no_connection_owns_ends_after_a_goodbye_by_the_same_rule(bool streaming)
     {
         var model = new ScriptedModel(
             Turn(Said("Goodbye, take care."), Call("end-1")),
@@ -184,9 +184,26 @@ public sealed class EndConversationToolTests
 
         var outcome = await RunAsync(model, streaming, conversation: false);
 
-        outcome.EndRequested.ShouldBeFalse();
-        model.Requests.ShouldBe(2, "nothing ended, so the model gets its next turn like after any tool");
-        outcome.Text.ShouldContain("Still here.");
+        outcome.EndRequested.ShouldBeFalse("no connection owns the run, so there is no socket to close");
+        model.Requests.ShouldBe(1, "the goodbye was said before the call, so the loop stops on every channel");
+        outcome.Text.ShouldNotContain("Still here.");
+        outcome.EndResult.ShouldBe(EndConversationTool.EndedText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_call_with_no_goodbye_in_a_run_that_no_connection_owns_asks_for_one(bool streaming)
+    {
+        var model = new ScriptedModel(
+            Turn(Call("end-1")),
+            Turn(Said("Goodbye, take care.")));
+
+        var outcome = await RunAsync(model, streaming, conversation: false);
+
+        model.Requests.ShouldBe(2, "nothing was said before the call, so the model is asked for the goodbye");
+        outcome.EndResult.ShouldBe(EndConversationTool.EndingText);
+        outcome.Text.ShouldContain("Goodbye, take care.");
     }
 
     [Theory]

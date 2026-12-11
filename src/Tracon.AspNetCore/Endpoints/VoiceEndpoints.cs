@@ -322,14 +322,12 @@ internal static class VoiceEndpoints
 
     /// <summary>Lists the speech session records.</summary>
     /// <remarks>
-    /// The <see cref="IVoiceSessionStore"/> store is resolved optionally: if the
-    /// speech layer was not enabled, it is not registered, and the endpoint
-    /// returns an <strong>empty list</strong> instead of <c>501</c>.
-    /// the list endpoint reports the absence of data, not the presence of a
-    /// capability; the frontend panel renders without error.
+    /// The store is always registered, whether or not a voice layer is on: a host that runs its conversations on another
+    /// platform writes their records there. A host with no records gets an <strong>empty list</strong>, not <c>501</c>:
+    /// the list endpoint reports the absence of data, not the presence of a capability.
     /// </remarks>
     private static async Task<Results<Ok<IReadOnlyList<VoiceSessionRecord>>, ProblemHttpResult>> ListSessionsAsync(
-        [FromServices] IVoiceSessionStore? store,
+        [FromServices] IVoiceSessionStore store,
         ITenantContext tenantContext,
         [FromQuery] string? agentName,
         [FromQuery] string? sessionId,
@@ -341,11 +339,6 @@ internal static class VoiceEndpoints
         if (SessionIdLimits.Check(sessionId, "sessionId") is { } sessionIdProblem)
         {
             return sessionIdProblem;
-        }
-
-        if (store is null)
-        {
-            return TypedResults.Ok<IReadOnlyList<VoiceSessionRecord>>([]);
         }
 
         var records = await store.QueryAsync(

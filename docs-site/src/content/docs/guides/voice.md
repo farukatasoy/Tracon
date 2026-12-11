@@ -670,8 +670,9 @@ like any answer.
 ### Let the agent end the conversation
 
 An agent that lists the tool `end_conversation` in its `ToolNames` can end the conversation after
-its answer; the server sends `ended` and closes the socket. How to write the agent and what every
-close looks like are on the
+its answer; the server sends `ended` and closes the socket. The same agent can end a written chat
+when the host calls `AddEndConversationTool()`. How to write the agent and what every close looks
+like are on the
 [voice conversation lifecycle](/guides/voice-conversation-lifecycle/#let-the-agent-end-the-conversation) page.
 
 ### Write the error text yourself

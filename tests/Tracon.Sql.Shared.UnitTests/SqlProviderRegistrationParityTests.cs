@@ -158,8 +158,6 @@ public sealed class SqlProviderRegistrationParityTests
     /// </summary>
     private static readonly Dictionary<Type, string> NoAddTraconDefault = new()
     {
-        [typeof(IVoiceSessionStore)] =
-            "UseVoiceConversation() and UseLiveVoice() register its in-memory default, not AddTracon()",
         [typeof(IConversationBranchStore)] =
             "no in-memory equivalent: MAF's in-memory history cannot be copied up to a sequence number",
         [typeof(IVectorSearchStore)] = "no provider registers it; see NotEveryProviderImplements",
@@ -395,8 +393,7 @@ public sealed class SqlProviderRegistrationParityTests
         RegisteredServiceTypes(Sqlite).Contains(slot).ShouldBeFalse("SQLite leaves Core's empty slot");
 
         // A contract without an AddTracon() default must be declared, and a
-        // declared one must really have none — this is also what verifies that
-        // IVoiceSessionStore comes from the voice builders, not AddTracon().
+        // declared one must really have none.
         await using var baseline = Build(static _ => { });
 
         var undeclared = PersistenceContracts()

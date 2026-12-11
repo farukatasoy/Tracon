@@ -151,7 +151,7 @@ claim to provide an operating-system sandbox.
 | Speech tools | `Tracon.Voice` and `UseVoice()` | ElevenLabs synthesis and transcription, or consumer implementations of the speech contracts; every speech call obeys the tenant's egress policy; per-request provider settings (`elevenlabs.*`) are refused, never ignored, when unknown |
 | Named speech providers | `AddSpeechSynthesizer()`, `AddSpeechTranscriber()`, `AddElevenLabsSynthesizer()`, and `ISpeechProviderResolver` | Several text-to-speech and speech-to-text engines in one process (a second built-in ElevenLabs client has a concurrency pool of its own), selected by name from a workflow function node, `POST /api/voice/speak`, or `GET /api/voice/voices`; a tenant's own key reaches only an engine that supports it, otherwise the call is refused rather than billed to the host; a Microsoft.Extensions.AI speech client binds to a name with `TextToSpeechClientBinding` or `SpeechToTextClientBinding`, `UseOpenAISpeech()` registers OpenAI speech as the provider `openai`, `UseGoogleSpeech()` Gemini speech as `gemini` |
 | Multi-speaker dialogue | `GetDialogueSynthesizerAsync()` and ISpeechDialogueSynthesizer | Several voices in one request and one audio result, with each turn's time range where the provider reports it, from a workflow function node, through `ISpeechProviderResolver`; the built-in ElevenLabs client and `UseGoogleSpeech()` (two voices) implement it, and a request over the provider's voice or character limit is refused rather than split |
-| Live voice conversation | `UseVoiceConversation()` plus `MapTracon()` | A long-lived WebSocket joins transcription, an agent session, and synthesis; the host can decide the voice, open or end the conversation and write the error text of a failed turn (`ResolveTurnError`), and an `IVoiceSessionObserver` is told when a conversation or a live session has ended; it is absent until registered |
+| Live voice conversation | `UseVoiceConversation()` plus `MapTracon()` | A long-lived WebSocket joins transcription, an agent session, and synthesis; the host can decide the voice, open or end the conversation and write the error text of a failed turn (`ResolveTurnError`), and an `IVoiceSessionObserver` is told when a conversation or a live session has ended; it is absent until registered. The agent ends a conversation with `end_conversation`, which `AddEndConversationTool()` also registers for a written chat |
 | Provider-hosted live voice | `UseLiveVoice()` plus a provider such as `UseOpenAILive()` | The provider hosts the conversation and carries the media directly to the browser; Tracon creates the session so the key never leaves the server, and turns the work the model delegates into ordinary runs |
 
 A run is the unit of evidence. What is recorded is recorded against a run id, and a
@@ -16800,6 +16800,22 @@ Tracon stands in exactly two places on that path:
 
 The provider runs the conversation; your agents do the work.
 
+## Where a turn of the pipeline waits
+
+`UseVoiceConversation()` runs a turn as four steps, one after the other, and the caller hears
+nothing until the last one starts:
+
+| Step | What it waits for | What moves it |
+|---|---|---|
+| End of speech | The silence your client's voice activity detection waits for before it sends `commit`; the server runs none | The client's silence threshold |
+| Transcription | The whole utterance, sent in one request after the commit | The transcriber's speed and the utterance's length |
+| The agent | The first sentence of the answer: at least 12 characters and a sentence end, or 240 characters | The model's time to its first words; a reasoning level adds to it |
+| Synthesis | The first audio of that sentence | The synthesizer's time to its first bytes |
+
+The caller can interrupt with `cancel`, but only the client decides when. When a product needs
+an answer that starts about a second after the caller stops, and an interruption the model hears
+mid-sentence, the provider-hosted path on this page is the one built for it.
+
 ```mermaid
 sequenceDiagram
     accTitle: How a provider-hosted live voice session is created and supervised
@@ -24331,6 +24347,7 @@ mistake instead of hiding it.
 | Output assertion misses text that appeared in the stream | Inspect `run.Events`; verify message-delta recording is enabled for the host scenario |
 | Tests affect one another | Do not share a mutable `FakeModelProvider`; its queue and `Requests` last for its lifetime |
 | SQL behavior passes in the host but fails in deployment | The host is intentionally in-memory; add a database integration test for that contract |
+| A substitute of a Tracon store throws `ArgumentNullException` (`Parameter 'type'`) when you configure a member | Castle.Core 5.2.1 cannot proxy an interface member that has a default body, and NSubstitute (5.3.0 and 6.2.0 alike) fails inside it. Stores such as `IRunStore` add members with a default body (`ReadEventsOfRunsAsync`). Castle.Core 5.1.1, NSubstitute's own dependency, works; another package can lift it to 5.2.1. Pin 5.1.1 if your graph allows, or test against the real in-memory store `TraconTestHost` registers (`host.Services`) |
 | Live provider behavior differs from the fake | Add a bounded provider smoke test; fake scripts do not evaluate instruction following or schema support |
 
 ## Read next
@@ -24869,9 +24886,8 @@ The server lets the answer finish, speaks it, sends `done`, writes the conversat
 then sends `ended` with `"reason": "agent"` and closes the socket normally. The record's end
 reason is `Agent`.
 If the user interrupts the goodbye (`cancel`), or the turn fails, the request is dropped and
-the conversation goes on. An agent that does not list the tool can never end a conversation,
-and the tool ends nothing when an agent runs outside a voice conversation. Every close has
-its own frame, description and end reason, [below](#how-a-conversation-closes).
+the conversation goes on. An agent that does not list the tool can never end a conversation.
+Every close has its own frame, description and end reason, [below](#how-a-conversation-closes).
 
 The order matters for the wait after the goodbye. When the model's answer already holds words
 before the call, the call ends the model's turn: there is no further model request, and `ended`
@@ -24881,6 +24897,32 @@ conversation still ends and the goodbye is still spoken, but the caller waits fo
 request. Words and a call that the model returns as two separate items of one answer count as
 one answer. A call that other tool calls of the same answer follow does not end the model's
 turn, so those calls still run and the model is asked once more.
+
+### The same agent in a written chat
+
+`UseVoiceConversation()` registers the tool. A host with no voice layer, or one whose agent also
+chats in writing, registers it with `AddEndConversationTool()`; calling both, in any order,
+registers it once:
+
+```csharp
+builder.AddTracon()
+       .AddEndConversationTool()
+       .AddAgent(new AgentDefinition
+       {
+           Name = "tutor",
+           Instructions = "When the lesson is done, say a short goodbye first, then call end_conversation.",
+           Model = new ModelBinding { Provider = OpenAIProviderNames.ChatCompletions, Model = "your-model" },
+           ToolNames = ["end_conversation"],
+       });
+```
+
+Outside a voice conversation there is no socket to close, and the rule about the goodbye is
+the same: a goodbye before the call ends the model's turn with no further request, and a call
+with no words before it gets a result that asks for the goodbye. The call and its result are
+part of the run, so an [AG-UI](/guides/ag-ui/) front end sees `TOOL_CALL_START` with
+`end_conversation` and its `TOOL_CALL_RESULT`, and can close the chat. A host that registers a
+tool of its own named `end_conversation` does not call `AddEndConversationTool()`: two tools
+with one name stop the host at start-up.
 
 ## What the agent says before a tool call
 
@@ -25027,6 +25069,46 @@ to answer the server's close, and then up to ten seconds for its observers. A `S
 shorter than the sum cuts the handler off wherever it is, and an observer that was not yet
 called is not called. The records are written before either wait. Set `ShutdownTimeout` to at
 least fifteen seconds when you use observers.
+
+## Record a conversation another platform ran
+
+A host that runs some conversations on another platform (a provider's own conversational
+agent, for example) can list them with the ones Tracon ran. `AddTracon` registers
+`IVoiceSessionStore` whether or not a voice layer is on: in memory, or the database store of
+`UsePostgreSql()`, `UseSqlServer()` or `UseSqlite()`. Write the summary when the other
+platform reports the end:
+
+```csharp
+// store: IVoiceSessionStore from DI; the other values come from the other platform's report.
+static ValueTask RecordAsync(
+    IVoiceSessionStore store,
+    string tenantId,
+    string conversationId,
+    DateTimeOffset startedAt,
+    DateTimeOffset endedAt,
+    int turns,
+    CancellationToken cancellationToken)
+    => store.SaveAsync(
+        new VoiceSessionRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            SessionId = conversationId,
+            AgentName = "tutor",
+            StartedAt = startedAt,
+            EndedAt = endedAt,
+            Turns = turns,
+            EndReason = VoiceSessionEndReason.Agent,
+            Provider = "other-platform",
+        },
+        cancellationToken);
+```
+
+`GET /api/voice/sessions` and the console then show the record to that tenant, with the
+`AgentName`, `Provider` and `Model` you wrote. Tracon does not check that the agent exists and
+prices nothing it did not run: `Cost` stays `null` unless you set it. A record is written again
+under the same `Id`; it is not merged. `IVoiceSessionObserver` is not called for a record you
+write yourself.
 
 ## Read next
 
@@ -25806,8 +25888,9 @@ like any answer.
 ### Let the agent end the conversation
 
 An agent that lists the tool `end_conversation` in its `ToolNames` can end the conversation after
-its answer; the server sends `ended` and closes the socket. How to write the agent and what every
-close looks like are on the
+its answer; the server sends `ended` and closes the socket. The same agent can end a written chat
+when the host calls `AddEndConversationTool()`. How to write the agent and what every close looks
+like are on the
 [voice conversation lifecycle](/guides/voice-conversation-lifecycle/#let-the-agent-end-the-conversation) page.
 
 ### Write the error text yourself

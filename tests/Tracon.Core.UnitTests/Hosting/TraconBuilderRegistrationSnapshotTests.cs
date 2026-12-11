@@ -42,6 +42,8 @@ public sealed class TraconBuilderRegistrationSnapshotTests
         { "AddAgent(name, model, async factory, description)", "CodeAgentRegistration|Singleton|instance:CodeAgentRegistration ; CodeAgentRegistration|Singleton|instance:CodeAgentRegistration" },
         { "AddTool(factory, configure)", "TraconToolRegistration|Singleton|factory ; TraconToolRegistration|Singleton|factory" },
         { "AddTool(factory)", "TraconToolRegistration|Singleton|factory ; TraconToolRegistration|Singleton|factory" },
+        // The second call finds the registry and adds nothing: the tool can be registered once only.
+        { "AddEndConversationTool", "VoiceConversationEndRegistry|Singleton|type:VoiceConversationEndRegistry ; TraconToolRegistration|Singleton|factory" },
         { "AddAgentSource<T>", "IAgentSource|Singleton|type:SnapshotSource" },
         { "AddAgentSource(instance)", "IAgentSource|Singleton|instance:SnapshotSource ; IAgentSource|Singleton|instance:SnapshotSource" },
         { "AddAgentSource(factory)", "IAgentSource|Singleton|factory ; IAgentSource|Singleton|factory" },
@@ -198,6 +200,7 @@ public sealed class TraconBuilderRegistrationSnapshotTests
                 static (IServiceProvider _) => AIFunctionFactory.Create(() => "ok", "snapshot_factory_tool"),
                 static o => o.RequiresApproval = true),
             "AddTool(factory)" => builder.AddTool(static (IServiceProvider _) => AIFunctionFactory.Create(() => "ok", "snapshot_factory_tool")),
+            "AddEndConversationTool" => builder.AddEndConversationTool(),
             "AddAgentSource<T>" => builder.AddAgentSource<SnapshotSource>(),
             "AddAgentSource(instance)" => builder.AddAgentSource(new SnapshotSource()),
             "AddAgentSource(factory)" => builder.AddAgentSource(static _ => new SnapshotSource()),

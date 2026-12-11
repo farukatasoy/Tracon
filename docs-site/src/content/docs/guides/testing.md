@@ -404,6 +404,7 @@ mistake instead of hiding it.
 | Output assertion misses text that appeared in the stream | Inspect `run.Events`; verify message-delta recording is enabled for the host scenario |
 | Tests affect one another | Do not share a mutable `FakeModelProvider`; its queue and `Requests` last for its lifetime |
 | SQL behavior passes in the host but fails in deployment | The host is intentionally in-memory; add a database integration test for that contract |
+| A substitute of a Tracon store throws `ArgumentNullException` (`Parameter 'type'`) when you configure a member | Castle.Core 5.2.1 cannot proxy an interface member that has a default body, and NSubstitute (5.3.0 and 6.2.0 alike) fails inside it. Stores such as `IRunStore` add members with a default body (`ReadEventsOfRunsAsync`). Castle.Core 5.1.1, NSubstitute's own dependency, works; another package can lift it to 5.2.1. Pin 5.1.1 if your graph allows, or test against the real in-memory store `TraconTestHost` registers (`host.Services`) |
 | Live provider behavior differs from the fake | Add a bounded provider smoke test; fake scripts do not evaluate instruction following or schema support |
 
 ## Read next

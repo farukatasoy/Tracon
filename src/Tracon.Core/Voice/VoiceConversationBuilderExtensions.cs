@@ -60,9 +60,8 @@ public static class VoiceConversationBuilderExtensions
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// <para>
-    /// Registrations are made with <c>TryAdd*</c>: if the consumer registered
-    /// its own <see cref="IVoiceSessionStore"/> implementation before this
-    /// call, theirs is preserved.
+    /// The voice session records go to the <see cref="IVoiceSessionStore"/> that <c>AddTracon</c> registers (in memory
+    /// until a persistent provider replaces it); an implementation the consumer registers wins, whatever the order.
     /// </para>
     /// <para>
     /// The transcription and synthesis providers are resolved <em>optionally</em>
@@ -110,14 +109,11 @@ public static class VoiceConversationBuilderExtensions
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<VoiceConversationOptions>, VoiceConversationOptionsValidator>());
 
-        services.TryAddTraconDefault<IVoiceSessionStore, InMemoryVoiceSessionStore>();
         VoiceSessionRecorder.AddTo(services);
 
-        services.TryAddSingleton<VoiceConversationEndRegistry>();
-
-        // The tool is listed by name in an agent's ToolNames to take effect; registering it opens nothing by itself. It is
-        // built with the registry at setup time: the tool's own service provider is empty at call time.
-        builder.AddTool(static provider => new EndConversationTool(provider.GetRequiredService<VoiceConversationEndRegistry>()));
+        // The tool is listed by name in an agent's ToolNames to take effect; registering it opens nothing by itself. A host
+        // that also calls AddEndConversationTool() gets it once.
+        builder.AddEndConversationTool();
 
         services.TryAddSingleton(static provider => new VoiceAudioArchive(
             provider.GetRequiredService<IAttachmentStore>(),

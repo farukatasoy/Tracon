@@ -249,6 +249,7 @@ public sealed class ServiceRegistrationSnapshotTests
         "Tracon.ISkillScriptGrantStore | Singleton | Factory",
         "Tracon.ISessionStore | Singleton | Factory",
         "Tracon.ITraceStore | Singleton | Factory",
+        "Tracon.IVoiceSessionStore | Singleton | Tracon.InMemoryVoiceSessionStore",
         "Tracon.IToolApprovalRuleStore | Singleton | Factory",
         "Tracon.IMcpServerStore | Singleton | Factory",
         "Tracon.AttachmentTypeGuard | Singleton | Tracon.AttachmentTypeGuard",

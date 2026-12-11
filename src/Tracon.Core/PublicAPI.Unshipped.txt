@@ -1113,3 +1113,4 @@ Tracon.VoiceTurnErrorContext.User.init -> void
 Tracon.VoiceTurnErrorContext.VoiceTurnErrorContext() -> void
 Tracon.TraconIdentityOptions.EffectiveAGUIClientCallWithheldEventName.get -> string!
 Tracon.TraconIdentityOptions.EffectiveAGUIRunEventName.get -> string!
+static Tracon.TraconBuilderExtensions.AddEndConversationTool(this Tracon.ITraconBuilder! builder) -> Tracon.ITraconBuilder!
