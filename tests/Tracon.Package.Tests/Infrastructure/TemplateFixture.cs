@@ -131,7 +131,22 @@ public sealed class TemplateFixture : IAsyncLifetime
     /// Runs <c>dotnet new tracon-api</c>; a <c>NuGet.config</c> pointing at the
     /// packed version is written to the target directory beforehand.
     /// </summary>
-    public async Task<ProcessResult> NewAsync(string name, string outputDirectory, string extraArgs = "")
+    /// <remarks>
+    /// <c>--no-update-check</c> is required, not an optimization. Without it the
+    /// command asks the package source for a newer template version AFTER it
+    /// wrote the project, and does not exit until the source answers. Measured
+    /// 2026-12-20: one run hung for the whole two-minute timeout with "was
+    /// created successfully" already printed; against a source that accepts the
+    /// connection and stays silent the command never exits, and with the flag
+    /// it opens no connection at all. <c>dotnet new sln</c>, <c>install</c> from
+    /// a local package and <c>uninstall</c> open none either way.
+    /// <c>TemplateNetworkTests</c> keeps this closed.
+    /// </remarks>
+    public async Task<ProcessResult> NewAsync(
+        string name,
+        string outputDirectory,
+        string extraArgs = "",
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         if (string.IsNullOrEmpty(Version))
         {
@@ -143,8 +158,9 @@ public sealed class TemplateFixture : IAsyncLifetime
 
         return await ProcessRunner.RunAsync(
             "dotnet",
-            $"new tracon-api -n {name} -o \"{outputDirectory}\" --skip-restore {extraArgs}",
-            timeout: InstallTimeout);
+            $"new tracon-api -n {name} -o \"{outputDirectory}\" --skip-restore --no-update-check {extraArgs}",
+            timeout: InstallTimeout,
+            environment: environment);
     }
 
     private static string MetaProjectPath => Path.Combine(RepoPaths.Root, "src", "Tracon", "Tracon.csproj");
