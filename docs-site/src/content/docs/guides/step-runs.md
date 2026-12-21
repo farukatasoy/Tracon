@@ -1,6 +1,6 @@
 ---
 title: Step runs and measured media
-description: Record the work your own code does without a model call as a Tracon run, and generate images and speech from code under the tenant's provider rules, with the spend measured.
+description: Record work your code does without a model call as a run, with the spend of images and speech measured.
 ---
 
 An agent run and a workflow run record themselves. A job that your own code does

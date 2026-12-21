@@ -52,7 +52,8 @@ guarded exceptions.
 Your host controls outbound connections: configured model providers, exporters,
 webhooks, and integrations can send data outside the process. You can use a cloud
 model API or a compatible self-hosted engine such as Ollama or vLLM — see
-[picking a model provider](/packages/#picking-a-model-provider).
+[picking a model provider](/packages/#picking-a-model-provider). For a first run without a
+key, see [local models](/guides/local-models/).
 
 ## Four rules it will not break
 

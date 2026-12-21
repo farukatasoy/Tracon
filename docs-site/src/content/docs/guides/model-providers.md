@@ -126,6 +126,8 @@ tracon.UseOpenAICompatible("ollama", options =>
 });
 ```
 
+[Local models](/guides/local-models/) has what was measured with Ollama and Foundry Local.
+
 A compatible registration creates only the Chat Completions route by default. Set
 `EnableResponsesSurface = true` only if the server implements `/v1/responses`. The
 second provider is then named `{name}-responses`.

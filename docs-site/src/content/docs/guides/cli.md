@@ -1,6 +1,6 @@
 ---
 title: Typed client and CLI
-description: Call the management API from a typed client, and apply migrations, check health, or write the coding-agent gate skill without starting the application, using the tracon CLI.
+description: Call the management API from a typed client; migrate, check health, or write the gate skill with the tracon CLI.
 ---
 
 :::note[Preview package]

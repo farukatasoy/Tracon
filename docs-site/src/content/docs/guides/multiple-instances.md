@@ -1,6 +1,6 @@
 ---
 title: Run more than one instance
-description: Tracon supports two instances on one SQL database. What you set, what the production profile checks, what the instances share, what stays per instance, and what was measured.
+description: Run two instances on one SQL database. What you set, what they share, what stays per instance, as measured.
 ---
 
 Tracon supports **two instances** that share **one PostgreSQL or SQL Server database**. This page is the support

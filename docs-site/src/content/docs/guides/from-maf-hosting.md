@@ -1,6 +1,6 @@
 ---
 title: Move an agent from AddAIAgent to Tracon
-description: Map the Microsoft Agent Framework hosting calls (AddAIAgent, WithAITool, AddWorkflow) to the Tracon call for each, and see what the move keeps and what it adds.
+description: Map AddAIAgent, WithAITool, and AddWorkflow of MAF hosting to Tracon calls, and see what the move adds.
 ---
 
 You built an agent with `AddAIAgent` from Microsoft Agent Framework (MAF) hosting. What

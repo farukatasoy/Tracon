@@ -17,6 +17,13 @@ dotnet run --project samples/Tracon.AppHost
 The console prints a dashboard address with a login token. The AppHost starts PostgreSQL, then the sample API
 (`samples/Tracon.Api`), and opens no browser.
 
+The sample API encrypts stored content, so with a database it needs its key, once. Without the key the
+`tracon-api` resource stops at start and names the missing setting:
+
+```bash
+dotnet user-secrets set "Tracon:ContentProtection:RawKeys:sample" "$(openssl rand -base64 32)" --project samples/Tracon.Api
+```
+
 ```mermaid
 flowchart LR
     accTitle: What the Aspire AppHost starts and how the parts connect
@@ -76,6 +83,35 @@ builder.Build().Run();
 
 The AppHost adds no data volume, so each start creates a new database. Stop the AppHost and Aspire removes the
 container.
+
+## Start a local model from the AppHost
+
+The sample AppHost can also start Ollama, so the first run needs no model key. It is off
+until you name a model:
+
+```bash
+dotnet run --project samples/Tracon.AppHost -- --Ollama:Model=qwen3:1.7b
+```
+
+Pull the model once, while the AppHost runs:
+
+```bash
+docker exec tracon-ollama ollama pull qwen3:1.7b
+```
+
+With the setting on, the AppHost adds four things (read `samples/Tracon.AppHost/Program.cs`
+for the code):
+
+| The AppHost adds | Why |
+|---|---|
+| A container from `ollama/ollama`, named `tracon-ollama`, with a health check | The dashboard shows it as the `ollama` resource, and the host starts after it answers |
+| The volume `tracon-ollama-models` | The model is not downloaded again at the next start. Remove the volume to free the disk space |
+| `Tracon__Providers__OpenAICompatible__ollama__Endpoint` on the host | The host registers the `ollama` provider when this address is set |
+| `Tracon__Providers__OpenAICompatible__ollama__DefaultModel` on the host | With no OpenAI key, the demo agents run on this model |
+
+Without the setting, the AppHost starts only PostgreSQL and the host, as before. If the host
+has an OpenAI key, the demo agents stay on OpenAI and `ollama` is one more provider.
+[Local models](/guides/local-models/) has what was measured with Ollama and its limits.
 
 ## Send Tracon telemetry to the dashboard
 

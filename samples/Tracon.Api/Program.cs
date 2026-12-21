@@ -6,7 +6,8 @@
 //
 // Two configurations are both supported (the "zero surprises" rule):
 //   - an API key is configured  -> real OpenAI models
-//   - no API key is configured  -> EchoModelProvider, which makes no network calls
+//   - no API key is configured  -> EchoModelProvider, which makes no network calls, or a
+//     local model server (Ollama, Foundry Local) when its address and model are set
 //   - a connection string is configured -> a SQL persistence store; otherwise
 //     in-memory stores
 //
@@ -558,30 +559,34 @@ tracon.AddSpeechSynthesizer(ToneSpeechSynthesizer.Name, static _ => new ToneSpee
 // Framework hands a tool an empty service provider at call time.
 tracon.AddTool(provider => NarrateTool.Create(TonePricing.From(provider)));
 
-// A local model server example (Ollama/LM Studio). Setup is the SAME call as
-// any OpenAI-compatible endpoint; the only difference is omitting ApiKey (the
-// local server does not require one) and pointing at the local address. This
-// example is OFF by default: Ollama may not be running on most developer
-// machines, and a closed port only drops that provider from the list without
-// breaking anything else. To try it:
+// Local model servers need no key. Each one is the same UseOpenAICompatible call as any
+// other compatible endpoint, and registers only when its address is set:
 //
-//   ollama serve
-//   ollama pull llama3.1
+//   Tracon:Providers:OpenAICompatible:ollama:Endpoint          http://localhost:11434/v1
+//   Tracon:Providers:OpenAICompatible:ollama:DefaultModel      qwen3:1.7b
 //
-// then enable the two lines below:
-//
-// tracon.UseOpenAICompatible("ollama", o =>
-// {
-//     o.Endpoint = new Uri("http://localhost:11434/v1");
-//     o.DefaultModel = "llama3.1";
-//     // No ApiKey — the local server does not require one. OpenAIClient does
-//     // not accept an empty credential, so Tracon uses a fixed
-//     // placeholder (unrelated to OPENAI001; the provider never sees it).
-// });
-//
-// A known difference: Ollama's tool_choice support varies by model; on
-// servers that do not send usage in the stream, RunRecord.TotalTokens stays
-// null — this is not a bug.
+// "foundry-local" reads the same two keys under its own name. When no OpenAI key is set,
+// the demo agents run on the first of the two that also names a DefaultModel, so the
+// first run needs no key at all. samples/Tracon.AppHost sets both keys for Ollama.
+// A closed port only marks that provider unhealthy; nothing else changes.
+ModelBinding? localModel = null;
+
+foreach (var name in (string[])["ollama", "foundry-local"])
+{
+    var section = builder.Configuration.GetSection($"{OpenAICompatibleProviderOptions.SectionName}:{name}");
+
+    if (string.IsNullOrWhiteSpace(section["Endpoint"]))
+    {
+        continue;
+    }
+
+    tracon.UseOpenAICompatible(name, section);
+
+    if (section["DefaultModel"] is { Length: > 0 } localModelName)
+    {
+        localModel ??= new ModelBinding { Provider = name, Model = localModelName };
+    }
+}
 
 var model = openAiEnabled
     ? new ModelBinding
@@ -589,7 +594,7 @@ var model = openAiEnabled
         Provider = OpenAIProviderNames.ChatCompletions,
         Model = openAi["DefaultModel"] ?? "gpt-5.4-mini",
     }
-    : new ModelBinding { Provider = "echo", Model = "echo-1" };
+    : localModel ?? new ModelBinding { Provider = "echo", Model = "echo-1" };
 
 // Online evaluation. 🚨 This call only registers WHICH model is USED as the
 // judge — by itself it SCORES nothing. The real gate is
