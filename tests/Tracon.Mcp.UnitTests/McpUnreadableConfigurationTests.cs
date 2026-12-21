@@ -25,7 +25,7 @@ namespace Tracon.Mcp.UnitTests;
 /// </para>
 /// <para>
 /// Every case composes the container the way a host does (<c>AddTracon().UseMcp(section)</c>)
-/// and starts it through <see cref="IStartupValidator"/>. Reading <c>IOptions&lt;T&gt;.Value</c>
+/// and starts it through <see cref="IAsyncStartupValidator"/>. Reading <c>IOptions&lt;T&gt;.Value</c>
 /// runs a validator too, so it would not prove that the application refuses to start.
 /// </para>
 /// </remarks>
@@ -128,7 +128,7 @@ public sealed class McpUnreadableConfigurationTests
 
         using var provider = Compose(values);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var options = provider.GetRequiredService<IOptions<TraconMcpOptions>>().Value;
         var defaults = new TraconMcpOptions();
@@ -146,7 +146,7 @@ public sealed class McpUnreadableConfigurationTests
             ("Tracon:Mcp:ConnectionTimeout", "00:00:45"),
             ("Tracon:Mcp:MaxResourceBytesPerResource", " 1024 ")));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var options = provider.GetRequiredService<IOptions<TraconMcpOptions>>().Value;
 
@@ -291,7 +291,7 @@ public sealed class McpUnreadableConfigurationTests
     {
         try
         {
-            provider.GetRequiredService<IStartupValidator>().Validate();
+            provider.RunStartupValidation();
 
             return null;
         }

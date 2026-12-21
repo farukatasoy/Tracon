@@ -893,6 +893,20 @@ returned it and the model continues; each call is billed and counted. A turn sti
 paused after five continuations fails the run with `upstream_error`, fault
 `AnthropicTurnPausedException`.
 
+**An Anthropic call fails with an HTTP status.** The failure leaves the provider as an
+`HttpRequestException`: `StatusCode` carries the status, and the SDK's `AnthropicApiException`
+is the inner exception. The message is the service's sentence without a leading status number.
+
+**An Anthropic API key has whitespace around it or a line break in it.** The SDK trims surrounding
+whitespace and accepts the key. It refuses a key with a line break inside:
+`The credential for the 'Authorization' header contains a line break.`
+
+**The input tokens of an Anthropic conversation with server tools rise.** The SDK sends the
+server tool blocks (web search, code execution) of an earlier turn back on the next request.
+
+**An Anthropic stream ends after five idle minutes.** The SDK cuts a stream that carries
+nothing for five minutes (`StreamIdleTimeout`).
+
 **A working prompt gets rejected by the pre-flight check.** The token estimate is
 approximate. Raise `ReserveRatio` toward zero, or call `/estimate` to see the
 counted value against the model's real `ContextWindowTokens` before deciding.

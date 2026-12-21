@@ -38,7 +38,7 @@ public static class TraconA2ABuilderExtensions
     /// <c>contextId</c> starts a new one. A consumer replaces the storage by
     /// registering an <c>AgentSessionStore</c>, keyed by the agent name or
     /// without a key, and the caller identification by registering an
-    /// <c>AgentIsolationKeyProvider</c>.
+    /// <c>IsolationKeyProvider</c>.
     /// </para>
     /// <para>
     /// Every message is first put to the installation's <see cref="IRunAuthorizationHandler"/>, as a run start
@@ -72,10 +72,10 @@ public static class TraconA2ABuilderExtensions
         services.AddSingleton(options);
 
         // A2A conversations are scoped to the caller. The provider
-        // is a TryAdd so a consumer's own AgentIsolationKeyProvider wins; it
+        // is a TryAdd so a consumer's own IsolationKeyProvider wins; it
         // reads the request, so the accessor is registered with it.
         services.AddHttpContextAccessor();
-        services.TryAddSingleton<AgentIsolationKeyProvider, TraconCallerIsolationKeyProvider>();
+        services.TryAddSingleton<IsolationKeyProvider, TraconCallerIsolationKeyProvider>();
 
         foreach (var agentName in options.ExposedAgents)
         {
@@ -85,11 +85,11 @@ public static class TraconA2ABuilderExtensions
             A2ASessionStore.Register(services, agentName);
 
             // MAF has no mid-run approval suspension. A task response is another form of that
-            // same suspension, so every run has to answer with a single message. Microsoft Agent
-            // Framework 1.28 no longer takes the run mode: the registration always builds the
-            // handler with `AgentRunMode.ReturnMessage`, and the single-message answer is the
-            // framework default Tracon relies on. A2ARunModeTests fails the day that default
-            // moves, and then Tracon registers its own handler instead.
+            // same suspension, so every run has to answer with a single message. The registration
+            // takes no run mode: without a handler of the application's own it builds a
+            // message-only server, which answers with a message and refuses every task operation
+            // (-32004). That is the framework default Tracon relies on. A2ARunModeTests fails the
+            // day that default moves, and then Tracon registers its own handler instead.
             services.AddA2AServer(proxy);
         }
 

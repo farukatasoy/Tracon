@@ -317,7 +317,7 @@ public sealed partial class A2AConversationTests
         var provider = Provider();
         await using var host = await StartAsync(
             provider,
-            configureServices: static services => services.AddSingleton<AgentIsolationKeyProvider>(new FixedIsolationKeyProvider("one-room")));
+            configureServices: static services => services.AddSingleton<IsolationKeyProvider>(new FixedIsolationKeyProvider("one-room")));
         var first = await CreateKeyAsync(host, "first");
         var second = await CreateKeyAsync(host, "second");
 
@@ -1022,7 +1022,7 @@ public sealed partial class A2AConversationTests
         }
     }
 
-    private sealed class FixedIsolationKeyProvider(string key) : AgentIsolationKeyProvider
+    private sealed class FixedIsolationKeyProvider(string key) : IsolationKeyProvider
     {
         public override ValueTask<string?> GetIsolationKeyAsync(CancellationToken cancellationToken = default)
             => ValueTask.FromResult<string?>(key);

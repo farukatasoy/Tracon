@@ -26,7 +26,7 @@ public sealed class McpLimitRangeValidationTests
     {
         using var provider = Build(($"Tracon:Mcp:{member}", value));
 
-        var failure = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        var failure = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation());
 
         failure.Message.ShouldContain($"{nameof(TraconMcpOptions)}.{member}", Case.Sensitive);
         failure.Message.ShouldContain("at least 1", Case.Sensitive);
@@ -39,7 +39,7 @@ public sealed class McpLimitRangeValidationTests
     {
         using var provider = Build(("Tracon:Mcp:OAuthTokenSlidingLifetime", value));
 
-        var failure = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        var failure = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation());
 
         failure.Message.ShouldContain(nameof(TraconMcpOptions.OAuthTokenSlidingLifetime), Case.Sensitive);
         failure.Message.ShouldContain("greater than zero", Case.Sensitive);
@@ -55,7 +55,7 @@ public sealed class McpLimitRangeValidationTests
     {
         using var provider = Build(($"Tracon:Mcp:{member}", value));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     private static ServiceProvider Build(params (string Key, string Value)[] settings)

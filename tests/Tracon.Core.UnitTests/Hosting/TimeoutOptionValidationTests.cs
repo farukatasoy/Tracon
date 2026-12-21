@@ -24,7 +24,7 @@ namespace Tracon.Core.UnitTests.Hosting;
 /// <para>
 /// Each check uses <c>TimerPeriod.IsValid</c> (one millisecond to about 49.7 days).
 /// None of these options documents zero or infinite as meaningful. The tests go
-/// through <c>AddTracon</c> → <see cref="IStartupValidator"/>, the path the host
+/// through <c>AddTracon</c> → <see cref="IAsyncStartupValidator"/>, the path the host
 /// runs; the other packages' options have their own tests next to their code.
 /// </para>
 /// </remarks>
@@ -151,7 +151,7 @@ public sealed class TimeoutOptionValidationTests
             static (builder, section) => builder.UseLiveVoice(section.GetSection("Voice:Live")),
             ("Tracon:Voice:Live:DelegationTimeout", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(VoiceLiveOptions.DelegationTimeout));
     }
 
@@ -164,7 +164,7 @@ public sealed class TimeoutOptionValidationTests
             static (builder, section) => builder.UseVoiceConversation(section.GetSection("Voice:Conversation")),
             ($"Tracon:Voice:Conversation:{option}", "50.00:00:00"));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(option);
     }
 
@@ -210,7 +210,7 @@ public sealed class TimeoutOptionValidationTests
     {
         using var provider = Build(settings);
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(optionName);
     }
 
@@ -218,7 +218,7 @@ public sealed class TimeoutOptionValidationTests
     {
         using var provider = Build(settings);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     private static ServiceProvider Build((string Key, string Value)[] settings)

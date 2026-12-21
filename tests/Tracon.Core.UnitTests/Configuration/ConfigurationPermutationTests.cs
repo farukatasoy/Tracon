@@ -589,7 +589,7 @@ public sealed partial class ConfigurationPermutationTests
         {
             try
             {
-                provider.GetRequiredService<IStartupValidator>().Validate();
+                provider.RunStartupValidation();
             }
             catch (OptionsValidationException exception)
             {

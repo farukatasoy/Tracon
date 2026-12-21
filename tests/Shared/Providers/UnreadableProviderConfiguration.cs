@@ -64,9 +64,9 @@ internal sealed record ProviderConfiguration<TOptions>(
 
     /// <summary>Runs the startup validation the host runs and returns its failure.</summary>
     /// <param name="keys">The keys to write on top of <see cref="ValidKeys"/>.</param>
-    /// <returns>The failure <see cref="IStartupValidator"/> raised.</returns>
+    /// <returns>The failure <see cref="IAsyncStartupValidator"/> raised.</returns>
     /// <remarks>
-    /// Goes through <see cref="IStartupValidator"/>, not <c>IOptions&lt;T&gt;.Value</c>: reading the value runs
+    /// Goes through <see cref="IAsyncStartupValidator"/>, not <c>IOptions&lt;T&gt;.Value</c>: reading the value runs
     /// a validator even without a <c>ValidateOnStart</c> registration, so it could not prove the host refuses
     /// to start.
     /// </remarks>
@@ -74,7 +74,7 @@ internal sealed record ProviderConfiguration<TOptions>(
     {
         using var provider = Build(keys);
 
-        return Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        return Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation());
     }
 
     /// <summary>Runs the startup validation, expects it to pass, and returns the options the container built.</summary>
@@ -85,7 +85,7 @@ internal sealed record ProviderConfiguration<TOptions>(
     {
         using var provider = Build(keys, afterBinding);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         return provider.GetRequiredService<IOptions<TOptions>>().Value;
     }
@@ -100,7 +100,7 @@ internal sealed record ProviderConfiguration<TOptions>(
 /// The binders are written by hand. A scalar added to an options type and read with the old
 /// skip-and-keep-the-default pattern, or not read at all, compiles and passes the binding tests that only
 /// write valid text. The probes reflect over the options type, so a new scalar is covered the day it is
-/// added, and they go through the container and <see cref="IStartupValidator"/>, the path a host takes.
+/// added, and they go through the container and <see cref="IAsyncStartupValidator"/>, the path a host takes.
 /// </remarks>
 internal static class UnreadableProviderConfiguration
 {
@@ -174,7 +174,7 @@ internal static class UnreadableProviderConfiguration
         using (var container = provider.Build([], options => property.SetValue(options, "   ")))
         {
             var failure = Should.Throw<OptionsValidationException>(
-                () => container.GetRequiredService<IStartupValidator>().Validate());
+                () => container.RunStartupValidation());
 
             failure.Message.ShouldContain(expected);
         }

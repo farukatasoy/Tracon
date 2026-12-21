@@ -13,7 +13,7 @@ namespace Tracon.Mcp.UnitTests;
 /// negative value threw there and, under .NET's default
 /// <c>BackgroundServiceExceptionBehavior</c> (<c>StopHost</c>), stopped the
 /// host after startup; zero turned the loop into a busy loop. The test goes
-/// through the real registration path to <see cref="IStartupValidator"/>.
+/// through the real registration path to <see cref="IAsyncStartupValidator"/>.
 /// </remarks>
 public sealed class McpRefreshIntervalValidationTests
 {
@@ -26,7 +26,7 @@ public sealed class McpRefreshIntervalValidationTests
     {
         using var provider = Build(("Tracon:Mcp:RefreshInterval", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(TraconMcpOptions.RefreshInterval));
     }
 
@@ -35,7 +35,7 @@ public sealed class McpRefreshIntervalValidationTests
     {
         using var provider = Build(("Tracon:Mcp:Enabled", "false"), ("Tracon:Mcp:RefreshInterval", "00:00:00"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     /// <summary>
@@ -53,7 +53,7 @@ public sealed class McpRefreshIntervalValidationTests
     {
         using var provider = Build(("Tracon:Mcp:Enabled", enabled), ("Tracon:Mcp:ConnectionTimeout", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(TraconMcpOptions.ConnectionTimeout));
     }
 
@@ -62,7 +62,7 @@ public sealed class McpRefreshIntervalValidationTests
     {
         using var provider = Build();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     private static ServiceProvider Build(params (string Key, string Value)[] settings)

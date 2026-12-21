@@ -21,9 +21,10 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Microsoft Agent Framework's <c>IsolationKeyScopedAgentSessionStore</c> wraps
-/// this store and adds the <c>isolation</c> partition from
-/// <see cref="TraconCallerIsolationKeyProvider"/>. This class turns that
+/// Microsoft Agent Framework's A2A handler wraps this store per request and adds
+/// two partitions to the key: <c>agentId</c>, the exposed agent, and
+/// <c>isolation</c>, the caller <see cref="TraconCallerIsolationKeyProvider"/>
+/// named when the request started. This class turns that
 /// partitioned key into the single identity Tracon keeps sessions under, and
 /// hands the rest to <see cref="TraconAgentSessionStore"/>: the same tenant
 /// boundary and state version as every other run surface.
@@ -57,6 +58,11 @@ internal sealed class A2ASessionStore : DelegatingAgentSessionStore
     internal const string SessionIdPrefix = "a2a:";
 
     private const string IsolationPartitionName = "isolation";
+
+    /// <summary>
+    /// The partition Microsoft Agent Framework's A2A handler adds since 1.29: the name of the exposed agent.
+    /// </summary>
+    private const string AgentPartitionName = "agentId";
 
     private readonly ITenantContext _tenantContext;
     private readonly ISessionStore _sessions;
@@ -279,30 +285,49 @@ internal sealed class A2ASessionStore : DelegatingAgentSessionStore
 
     /// <summary>Replaces the partitioned key with the identity the session is stored under.</summary>
     /// <exception cref="InvalidOperationException">The key has no <c>isolation</c> partition.</exception>
-    /// <exception cref="NotSupportedException">The key carries a partition other than <c>isolation</c>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The key carries a partition other than <c>isolation</c> and <c>agentId</c>, or an <c>agentId</c> that is not
+    /// the agent the store is asked for.
+    /// </exception>
     private AgentSessionStoreKey Rewrite(AIAgent agent, AgentSessionStoreKey key)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(key);
 
-        if (key.Partitions is not { Count: > 0 } partitions)
+        var agentName = agent.Name ?? agent.Id;
+        var partitions = key.Partitions;
+
+        // The agent partition repeats what the digest already carries. It is read only to refuse a key that
+        // names another agent: storing it under this agent's identity would answer one agent with the other's state.
+        string? agentPartition = null;
+        string? isolationKey = null;
+        var hasAgentPartition = partitions?.TryGetValue(AgentPartitionName, out agentPartition) ?? false;
+        var hasIsolationPartition = partitions?.TryGetValue(IsolationPartitionName, out isolationKey) ?? false;
+
+        if ((partitions?.Count ?? 0) != (hasAgentPartition ? 1 : 0) + (hasIsolationPartition ? 1 : 0))
+        {
+            throw new NotSupportedException(
+                $"The A2A session store supports only the '{IsolationPartitionName}' and '{AgentPartitionName}' partitions; " +
+                $"received: {string.Join(", ", partitions!.Keys)}.");
+        }
+
+        if (hasAgentPartition && !string.Equals(agentPartition, agentName, StringComparison.Ordinal))
+        {
+            throw new NotSupportedException(
+                $"The A2A session key names the agent '{agentPartition}', and the store was asked for '{agentName}'.");
+        }
+
+        if (!hasIsolationPartition)
         {
             // Fail closed. Storing the conversation under the bare contextId
             // would hand it to every caller that sends the same value.
             throw new InvalidOperationException(
                 "An A2A conversation is stored per caller, and this key carries no isolation partition. " +
-                "Register an AgentIsolationKeyProvider, or remove the replacement that bypasses it.");
-        }
-
-        if (partitions.Count != 1 || !partitions.TryGetValue(IsolationPartitionName, out var isolationKey))
-        {
-            throw new NotSupportedException(
-                $"The A2A session store supports only the '{IsolationPartitionName}' partition; " +
-                $"received: {string.Join(", ", partitions.Keys)}.");
+                "Register an IsolationKeyProvider, or remove the replacement that bypasses it.");
         }
 
         return new AgentSessionStoreKey(
-            SessionId(_tenantContext.TenantId, agent.Name ?? agent.Id, isolationKey, key.SessionId));
+            SessionId(_tenantContext.TenantId, agentName, isolationKey!, key.SessionId));
     }
 }
 #pragma warning restore MAAI001

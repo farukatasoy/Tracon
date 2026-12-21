@@ -218,6 +218,13 @@ cosmetic — and an inconsistency between the two produces a silent `404` or a t
 rather than an error. Use the same string in both places.
 :::
 
+The factory runs for every run. Build the `Workflow` and its executors inside it on every
+call, and do not return a cached one: Microsoft Agent Framework 1.29 refuses a second run on a
+`Workflow` object that holds a shared executor instance. A delegate bound with `BindAsExecutor`
+is a shared instance unless you pass `threadsafe: true`. An executor that implements
+`IResettableExecutor` needs its own `ResetAsync`. A stored workflow definition is not
+affected: Tracon compiles a new graph for every run.
+
 A graph with a way back or a human gate is built in code with `AddWorkflow`. Two helpers give its steps
 what a stored chain's steps have: `GetWorkflowFunction` binds a registered function with its time limit,
 retry, budget gate and cost line, and `GetWorkflowAgentStep` binds an agent as a plain step that a message

@@ -215,9 +215,10 @@ internal static partial class ProviderErrorTexts
 
     // "HTTP 400 (invalid_request_error: invalid_value)" opens the message of the OpenAI client, and System.ClientModel's own
     // "Service request failed. Status: 400 (Bad Request)" opens the one it writes for an answer it could not read: both say
-    // what StatusCode and ProviderErrorCode already say, and neither is the provider's sentence. The Anthropic SDK opens its
-    // message with "Status Code: BadRequest" (the status's name, or its number for a status the enum does not name), measured
-    // against the shipped SDK; it took the first words of the bounded text.
+    // what StatusCode and ProviderErrorCode already say, and neither is the provider's sentence. An Anthropic SDK before 13.23
+    // opened its message with "Status Code: BadRequest" (the status's name, or its number for a status the enum does not
+    // name); it took the first words of the bounded text. From 13.23 the SDK starts with the status number, which the
+    // Anthropic package takes off where it hands the status over as a value.
     [GeneratedRegex(
         @"\A\s*(?:HTTP\s+[1-5]\d{2}\s+\([^)\r\n]{0,200}\)|Service request failed\.\s*Status:\s*[1-5]\d{2}\s+\([^)\r\n]{0,100}\)|Status Code:\s*(?:[1-5]\d{2}|[A-Za-z]+)\b)\s*",
         RegexOptions.CultureInvariant,

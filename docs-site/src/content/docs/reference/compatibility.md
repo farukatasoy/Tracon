@@ -223,12 +223,13 @@ Lifecycle, read on 2026-11-06).
 ### SQLite
 
 `Tracon.Sqlite.IntegrationTests`, 1 880 tests (one skips unless a run names the engine version it expects). SQLite is a library, so its version is the version of the native file the
-process loads. `Microsoft.Data.Sqlite` 10.0.15 brings 3.53.3. The floor row replaces that file with the one a package of the
+process loads. `Microsoft.Data.Sqlite` 11.0.1 brings 3.53.4; the first row below is the run on 3.53.3, the library the
+earlier driver brought. The floor row replaces that file with the one a package of the
 same family carried, and the project asks the engine for its version to be sure the replacement is the file that ran.
 
 | SQLite | Result | Run |
 |---|---|---|
-| 3.53.3, the bundled library | Verified: 1 879 of 1 880 (one skips) | `test-sqlite` · 2026-11-11 |
+| 3.53.3, the bundled library of that run | Verified: 1 879 of 1 880 (one skips) | `test-sqlite` · 2026-11-11 |
 | 3.44.0 | Verified: 1 880 of 1 880 | `sqlite-floor` · cell `3.44.0` · 2026-11-11 |
 
 The same table applies to a SQLite library your application loads itself (a system library, or
@@ -270,13 +271,13 @@ These are the versions they declare.
 
 | Package | Declared dependencies |
 |---|---|
-| `Tracon.Abstractions` | `Microsoft.Agents.AI.Abstractions` 1.28.0 · `Microsoft.Extensions.AI.Abstractions` 10.11.0 |
-| `Tracon.Core` | `Microsoft.Agents.AI` 1.28.0 · `Microsoft.Agents.AI.Harness` 1.28.0 · `Microsoft.Extensions.AI` 10.11.0 · `Microsoft.Extensions.AI.Evaluation` 10.11.0 |
-| `Tracon.Workflows` | `Microsoft.Agents.AI.Workflows` 1.28.0 |
-| `Tracon.OpenAI` | `Microsoft.Agents.AI.OpenAI` 1.28.0 · `Microsoft.Extensions.AI.OpenAI` 10.11.0 |
-| `Tracon.Azure` | `Microsoft.Extensions.AI.OpenAI` 10.11.0 |
-| `Tracon.Testing.Contracts.Xunit` | `Microsoft.Agents.AI` 1.28.0 · `Microsoft.Extensions.AI` 10.11.0 |
-| `Tracon.AspNetCore` | `Microsoft.Agents.AI.Hosting`, `.Hosting.AspNetCore`, and `.Hosting.A2A` at exactly a 1.28.0 pre-release · `.Hosting.OpenAI` at exactly a 1.28.0 alpha · `A2A.AspNetCore` at exactly `1.0.0-preview4` |
+| `Tracon.Abstractions` | `Microsoft.Agents.AI.Abstractions` 1.29.0 · `Microsoft.Extensions.AI.Abstractions` 11.1.0 |
+| `Tracon.Core` | `Microsoft.Agents.AI` 1.29.0 · `Microsoft.Agents.AI.Harness` 1.29.0 · `Microsoft.Extensions.AI` 11.1.0 · `Microsoft.Extensions.AI.Evaluation` 11.1.0 |
+| `Tracon.Workflows` | `Microsoft.Agents.AI.Workflows` 1.29.0 |
+| `Tracon.OpenAI` | `Microsoft.Agents.AI.OpenAI` 1.29.0 · `Microsoft.Extensions.AI.OpenAI` 11.1.0 |
+| `Tracon.Azure` | `Microsoft.Extensions.AI.OpenAI` 11.1.0 |
+| `Tracon.Testing.Contracts.Xunit` | `Microsoft.Agents.AI` 1.29.0 · `Microsoft.Extensions.AI` 11.1.0 |
+| `Tracon.AspNetCore` | `Microsoft.Agents.AI.Hosting`, `.Hosting.AspNetCore`, and `.Hosting.A2A` at exactly a 1.29.0 pre-release · `.Hosting.OpenAI` at exactly a 1.29.0 alpha · `A2A.AspNetCore` at exactly `1.0.0-preview4` |
 
 `Tracon.AspNetCore` is the only package that carries a pre-release Agent Framework
 dependency, and it is the only one permitted to.
@@ -284,7 +285,7 @@ dependency, and it is the only one permitted to.
 ### A pre-release dependency is an exact pin
 
 The five pre-release entries of `Tracon.AspNetCore` are exact ranges, such as
-`[1.28.0-preview.261106.1]`. A pre-release package makes no compatibility promise
+`[1.29.0-preview.261207.1]`. A pre-release package makes no compatibility promise
 between its own previews, and this one broke: `Microsoft.Agents.AI.Hosting.AgentSessionStore`
 left the Hosting assembly in `1.22.0-preview`, so a project that raised Hosting under
 `1.0.0-preview.2` restored without a warning and failed at run time with a
@@ -297,7 +298,7 @@ that is built against it.
 
 ### A stable dependency is a floor, not a pin
 
-Every other entry above is a minimum. NuGet reads `1.28.0` as `[1.28.0, )` and then resolves
+Every other entry above is a minimum. NuGet reads `1.29.0` as `[1.29.0, )` and then resolves
 the **lowest** version that satisfies every constraint in the graph, so a project that
 asks for nothing else restores exactly the version listed. You get a different version
 only when something asks for one: a direct `PackageReference` to a higher version, or
@@ -322,18 +323,22 @@ find out last.
 To decide the version yourself instead of leaving it to the graph, reference the Agent
 Framework packages explicitly at the version you intend, or commit a lock file.
 
-**`OpenAI` 2.15.** Do not raise `OpenAI` to 2.15.0 yet. That release changed the return type of
-`ResponsesClient.CreateResponseStreamingAsync`, and `Microsoft.Extensions.AI.OpenAI` (10.11.0 and 11.0.0, the newest) calls
-the old one, so the `openai-responses` provider fails at its first streamed call with a `MissingMethodException`.
-Restore does not warn, because Tracon declares no upper bound. Tracon stays on 2.14.0 until a
-`Microsoft.Extensions.AI.OpenAI` release is built against 2.15.
+**`Microsoft.Extensions.AI` 11 on `net10.0`.** The Tracon packages target `net10.0` only, and their floors are
+`Microsoft.Extensions.AI` 11.1.0 and the `Microsoft.Extensions.*` platform packages 11.0.1. Tracon does not choose this
+line alone. Agent Framework 1.29.0 asks for `Microsoft.Extensions.AI` 11.0.1 and `Microsoft.Extensions.*` 11.0.0 on
+`net10.0`, and `ModelContextProtocol` 2.5.0 asks for `Microsoft.Extensions.AI.Abstractions` 11.1.0. A `net10.0`
+application therefore carries the 11.0 platform packages beside its runtime. A direct reference to a 10.x version of
+one of them is a downgrade, and restore reports it as `NU1605`: raise the reference or remove it.
 
-**`Microsoft.Extensions.AI` 11.** The floor stays at 10.11.0 although 11.0.0 is out. The
-11.0 packages belong to .NET 11: on `net10.0` they ask for the 11.0 `Microsoft.Extensions.*`
-and `System.Text.Json` packages, and Agent Framework 1.28 itself stands on 10.11.0.
-Tracon tests 11.0.0 as an **upper bound**: a project that references it next to the
-Tracon packages restores, starts, and runs an Agent Framework agent turn over a chat client written against it. The public surfaces of 10.11 and
-11.0 are the same, so an application that wants 11.0 can take it by referencing it.
+**The ASP.NET Core packages stay on 10.0.** `Microsoft.AspNetCore.OpenApi`, `Microsoft.AspNetCore.TestHost` and
+`Microsoft.AspNetCore.Mvc.Testing` 11.x carry only a `net11.0` asset, so a `net10.0` project keeps their newest 10.0
+patch.
+
+**`OpenAI` and `Microsoft.Extensions.AI.OpenAI` move together.** `OpenAI` 2.15.0 changed the return type of
+`ResponsesClient.CreateResponseStreamingAsync`, and `Microsoft.Extensions.AI.OpenAI` 11 is built against the new one.
+The floor of `OpenAI` is therefore 2.15.0. An older `OpenAI` under `Microsoft.Extensions.AI.OpenAI` 11 fails with a
+`MissingMethodException` at the first streamed call of the `openai-responses` provider. Do not pin one of the two
+below the other.
 
 ### When Tracon moves the floor
 

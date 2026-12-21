@@ -12,7 +12,7 @@ namespace Tracon.Workflows.UnitTests;
 /// <remarks>
 /// Recovery resumes from checkpoints: turned on while checkpointing is off, every
 /// interrupted run would find nothing to resume from, long after the host started.
-/// The cases go through <c>UseWorkflows</c> to <see cref="IStartupValidator"/>.
+/// The cases go through <c>UseWorkflows</c> to <see cref="IAsyncStartupValidator"/>.
 /// </remarks>
 public sealed class WorkflowRecoveryOptionsValidationTests
 {
@@ -21,7 +21,7 @@ public sealed class WorkflowRecoveryOptionsValidationTests
     {
         using var provider = Build();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var options = provider.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value;
         options.ResumeInterruptedRuns.ShouldBeFalse();
@@ -39,7 +39,7 @@ public sealed class WorkflowRecoveryOptionsValidationTests
             ("Tracon:Workflows:ResumeInterruptedRuns", "true"),
             ("Tracon:Workflows:EnableCheckpointing", "false"));
 
-        var message = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate()).Message;
+        var message = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation()).Message;
 
         message.ShouldContain(nameof(TraconWorkflowOptions.ResumeInterruptedRuns));
         message.ShouldContain(nameof(TraconWorkflowOptions.EnableCheckpointing));
@@ -52,7 +52,7 @@ public sealed class WorkflowRecoveryOptionsValidationTests
     {
         using var provider = Build(("Tracon:Workflows:MaxResumeAttempts", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(TraconWorkflowOptions.MaxResumeAttempts));
     }
 
@@ -63,7 +63,7 @@ public sealed class WorkflowRecoveryOptionsValidationTests
             ("Tracon:Workflows:ResumeInterruptedRuns", "true"),
             ("Tracon:Workflows:MaxResumeAttempts", "2"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var policy = provider.GetRequiredService<IWorkflowRecoveryPolicy>();
 
@@ -87,7 +87,7 @@ public sealed class WorkflowRecoveryOptionsValidationTests
             ("Tracon:Workflows:ResumeInterruptedRuns", "true"),
             ("Tracon:Workflows:MaxResumeAttempts", "0"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var policy = provider.GetRequiredService<IWorkflowRecoveryPolicy>();
 

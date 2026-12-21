@@ -19,7 +19,7 @@ namespace Tracon.Voice.UnitTests;
 /// </para>
 /// <para>
 /// The tests compose the real <c>AddTracon().UseVoice(...)</c> registration and
-/// read <see cref="IStartupValidator"/>: the defect lived in the DI composition,
+/// read <see cref="IAsyncStartupValidator"/>: the defect lived in the DI composition,
 /// which a validator called by hand does not see.
 /// </para>
 /// </remarks>
@@ -39,7 +39,7 @@ public sealed class CustomVoiceProviderTests
 
         using var provider = services.BuildServiceProvider();
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("pcm_16000");
     }
 
@@ -51,7 +51,7 @@ public sealed class CustomVoiceProviderTests
 
         using var provider = services.BuildServiceProvider();
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("user-secrets");
     }
 
@@ -72,7 +72,7 @@ public sealed class CustomVoiceProviderTests
 
         using var provider = services.BuildServiceProvider();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
         provider.GetRequiredService<IOptions<VoiceOptions>>().Value.DefaultVoiceId.ShouldBe("customer-care");
     }
 
@@ -89,7 +89,7 @@ public sealed class CustomVoiceProviderTests
 
         using var provider = services.BuildServiceProvider();
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("BEFORE calling UseVoice");
     }
 
@@ -122,7 +122,7 @@ public sealed class CustomVoiceProviderTests
         provider.GetRequiredService<VoiceProviderBinding>().UsesBuiltInClient.ShouldBeTrue();
 
         // Without a key the built-in client still fails at startup, in both orders.
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("user-secrets");
     }
 
@@ -148,7 +148,7 @@ public sealed class CustomVoiceProviderTests
         }
 
         await using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var resolver = provider.GetRequiredService<ISpeechProviderResolver>();
 

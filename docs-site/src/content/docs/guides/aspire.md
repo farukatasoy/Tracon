@@ -30,11 +30,12 @@ flowchart LR
 
 ## The AppHost
 
-The AppHost project uses `Aspire.AppHost.Sdk` and references your Tracon host project. It references no Tracon
-package.
+The AppHost is a plain `Microsoft.NET.Sdk` project that takes three Aspire hosting packages. Since Aspire 17
+`Aspire.AppHost.Sdk` is obsolete (`ASPIRE012`). The project references no Tracon package and no project: the
+code names your Tracon host by the path of its project file.
 
 ```xml
-<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -42,8 +43,9 @@ package.
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../YourTraconHost/YourTraconHost.csproj" />
-    <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
   </ItemGroup>
 
 </Project>
@@ -59,7 +61,7 @@ var postgres = builder.AddPostgres("postgres")
 
 var database = postgres.AddDatabase("tracon");
 
-builder.AddProject<Projects.YourTraconHost>("tracon-host")
+builder.AddDotnetProject("tracon-host", "../YourTraconHost/YourTraconHost.csproj")
     .WithEnvironment("Tracon__PostgreSql__ConnectionString", database)
     .WaitFor(database);
 

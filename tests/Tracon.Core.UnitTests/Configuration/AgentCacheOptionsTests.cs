@@ -139,7 +139,7 @@ public sealed class AgentCacheOptionsTests
         using var provider = services.BuildServiceProvider();
 
         var failure = Should.Throw<OptionsValidationException>(
-            () => provider.GetRequiredService<IStartupValidator>().Validate());
+            () => provider.RunStartupValidation());
 
         failure.Message.ShouldContain(nameof(TraconOptions.AgentCache));
     }

@@ -102,7 +102,7 @@ public sealed class ElevenLabsNamedSynthesizerTests
 
         await using var provider = services.BuildServiceProvider();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var resolver = provider.GetRequiredService<ISpeechProviderResolver>();
         var batch = await resolver.GetSynthesizerAsync("batch", TestContext.Current.CancellationToken);
@@ -130,7 +130,7 @@ public sealed class ElevenLabsNamedSynthesizerTests
         await using var provider = services.BuildServiceProvider();
 
         // The host starts: the named synthesizer is not built until it is asked for.
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var failure = await Should.ThrowAsync<TraconException>(
             async () => await provider.GetRequiredService<ISpeechProviderResolver>().GetSynthesizerAsync("batch", TestContext.Current.CancellationToken));

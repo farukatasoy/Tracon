@@ -18,7 +18,7 @@ namespace Tracon.Voice.UnitTests;
 /// </para>
 /// <para>
 /// The tests compose the real <c>AddTracon().UseVoice(...)</c> registration and read
-/// <see cref="IStartupValidator"/>: the lesson is that a defect in the DI
+/// <see cref="IAsyncStartupValidator"/>: the lesson is that a defect in the DI
 /// composition is invisible to a validator or a resolver built by hand.
 /// </para>
 /// </remarks>
@@ -56,7 +56,7 @@ public sealed class VoiceDialogueRegistrationTests
             services.AddTracon().UseVoice(static options => options.ApiKey = "k");
         });
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var exception = await Should.ThrowAsync<TraconException>(
             async () => await provider.GetRequiredService<ISpeechProviderResolver>()
@@ -125,7 +125,7 @@ public sealed class VoiceDialogueRegistrationTests
             .GetSection(VoiceOptions.SectionName);
 
         await using var provider = Build(services => services.AddTracon().UseVoice(section));
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var options = provider.GetRequiredService<IOptions<VoiceOptions>>().Value;
         options.DialogueModelId.ShouldBe("eleven_v4");
@@ -148,7 +148,7 @@ public sealed class VoiceDialogueRegistrationTests
             options.MaxDialogueCharactersPerRequest = limit;
         }));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("dialogue character limit");
     }
 

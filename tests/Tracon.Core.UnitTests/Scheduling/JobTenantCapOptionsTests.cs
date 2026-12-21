@@ -140,7 +140,7 @@ public sealed class JobTenantCapOptionsTests
             ("Tracon:Scheduling:TenantCaps:1:HandlerKeys:1", JobHandlerKeys.AgentBatch),
             ("Tracon:Scheduling:TenantCaps:1:MaxLeasedPerTenant", "7"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var caps = provider.GetRequiredService<JobTenantBindings>().CapSource.ShouldNotBeNull().Current;
 
@@ -162,7 +162,7 @@ public sealed class JobTenantCapOptionsTests
             ("Tracon:Scheduling:TenantCaps:0:HandlerKeys:0", "contoso.podcats"),
             ("Tracon:Scheduling:TenantCaps:0:MaxLeasedPerTenant", "3"));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("contoso.podcats");
     }
 
@@ -173,7 +173,7 @@ public sealed class JobTenantCapOptionsTests
             ("Tracon:Scheduling:TenantCaps:0:HandlerKeys:0", Key),
             ("Tracon:Scheduling:TenantCaps:0:MaxLeasedPerTenant", "two"));
 
-        var message = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate()).Message;
+        var message = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation()).Message;
 
         message.ShouldContain("Tracon:Scheduling:TenantCaps:0:MaxLeasedPerTenant");
         message.ShouldContain("two");
@@ -184,7 +184,7 @@ public sealed class JobTenantCapOptionsTests
     {
         using var provider = Build(("Tracon:Scheduling:TenantCaps", "2"));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("Tracon:Scheduling:TenantCaps");
     }
 
@@ -195,7 +195,7 @@ public sealed class JobTenantCapOptionsTests
     {
         using var provider = Build((key, value));
 
-        var message = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate()).Message;
+        var message = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation()).Message;
 
         message.ShouldContain($"Tracon:Scheduling:{named}");
         message.ShouldContain("no longer read");
@@ -207,7 +207,7 @@ public sealed class JobTenantCapOptionsTests
     {
         using var provider = Build(("Tracon:Scheduling:TenantCaps:0:MaxLeasedPerTenant", "3"));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("names no handler key");
     }
 
@@ -216,7 +216,7 @@ public sealed class JobTenantCapOptionsTests
     {
         using var provider = Build();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         provider.GetRequiredService<JobTenantBindings>().CapSource.ShouldBeNull();
     }

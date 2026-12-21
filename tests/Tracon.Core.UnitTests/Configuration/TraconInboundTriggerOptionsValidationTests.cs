@@ -14,7 +14,7 @@ namespace Tracon.Core.UnitTests.Configuration;
 /// something else. <see cref="ConfigurationPermutationTests"/> found them the day the section got a name.
 /// </para>
 /// <para>
-/// The cases go through the container and <see cref="IStartupValidator"/>, from configuration and from code: a value
+/// The cases go through the container and <see cref="IAsyncStartupValidator"/>, from configuration and from code: a value
 /// assigned in code never passes the binder.
 /// </para>
 /// </remarks>
@@ -54,7 +54,7 @@ public sealed class TraconInboundTriggerOptionsValidationTests
 
         using var provider = services.BuildServiceProvider();
 
-        var failure = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        var failure = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation());
 
         failure.Failures.Count().ShouldBe(3, "all three limits are reported together");
     }

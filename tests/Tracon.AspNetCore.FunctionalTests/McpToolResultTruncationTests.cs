@@ -82,7 +82,7 @@ public sealed class McpToolResultTruncationTests
     /// <summary>The text a provider adapter sends for this tool result.</summary>
     private static string Describe(object? result)
         => result as string
-           ?? JsonSerializer.Serialize(result, AIJsonUtilities.DefaultOptions.GetTypeInfo(typeof(object)));
+           ?? JsonSerializer.Serialize(result, AIJsonUtilities.DefaultOptions.GetTypeInfo<object?>());
 
     private static async Task<McpClient> ConnectAsync(TraconTestHost host)
     {

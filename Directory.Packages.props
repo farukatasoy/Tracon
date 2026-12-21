@@ -15,14 +15,15 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- All MAF GA packages move on the same version. -->
-    <MicrosoftAgentsAIVersion>1.28.0</MicrosoftAgentsAIVersion>
+    <MicrosoftAgentsAIVersion>1.29.0</MicrosoftAgentsAIVersion>
     <!--
-      MEAI 10.11.0 requires System.Text.Json >= 10.0.13 (measured 2026-10-16:
-      nuspec); staying on 10.0.11 gives NU1605 (package downgrade) and breaks
-      restore under TreatWarningsAsErrors. This line is a REQUIRED consequence of
-      the MEAI upgrade, not a separate choice.
+      The Microsoft.Extensions.* line follows the one Microsoft Agent Framework stands on.
+      Agent Framework 1.29.0 asks for Microsoft.Extensions.* 11.0.0 on net10.0 (measured
+      2026-12-21: nuspec), so staying on the 10.0 line gives NU1605 (package downgrade) and
+      breaks restore under TreatWarningsAsErrors. 11.0.1 and not 11.0.0: the 11.0.0 packages
+      of System.Text.Json and Microsoft.Bcl.Cryptography carry open advisories.
     -->
-    <MicrosoftExtensionsVersion>10.0.15</MicrosoftExtensionsVersion>
+    <MicrosoftExtensionsVersion>11.0.1</MicrosoftExtensionsVersion>
   </PropertyGroup>
 
   <ItemGroup Label="Microsoft Agent Framework - GA">
@@ -37,8 +38,8 @@
     <!--
       A new package needs a justification. This is not an ADDITION; it makes an
       existing transitive dependency EXPLICIT. `Microsoft.Extensions.AI.Evaluation`
-      10.11.0 is ALREADY in the Tracon.Core/AspNetCore/Cli graphs; `Microsoft.Agents.AI`
-      1.28.0 brings it with a 10.11.0 lower bound (measured 2026-11-14: nuspec).
+      is ALREADY in the Tracon.Core/AspNetCore/Cli graphs; `Microsoft.Agents.AI`
+      1.29.0 brings it with an 11.0.1 lower bound (measured 2026-12-21: nuspec).
       The `IEvaluator` bridge (EvaluatorRunJudge) binds to that interface DIRECTLY, so
       relying on a transitive reference is fragile - MAF may drop it one day.
       Net transitive weight: 0.
@@ -48,8 +49,8 @@
       reference it. A consumer who wants the catalog adds it and wires it with
       `AddEvaluatorJudge`. Whoever does not use it sees no growth in the graph.
     -->
-    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation" Version="10.11.0" />
-    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.Quality" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation" Version="11.1.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.Quality" Version="11.1.0" />
   </ItemGroup>
 
   <ItemGroup Label="Microsoft Agent Framework - prerelease (Tracon.AspNetCore only)">
@@ -63,40 +64,55 @@
       packages stay on a lower bound. Guards: ReleaseArtifactTests.
       EveryPrereleaseThirdPartyDependencyIsExact and `gate.py release`. An upgrade
       changes these five lines TOGETHER.
+
+      Agent Framework 1.29 dropped its net8.0 and net9.0 assets and reworked the Hosting
+      preview surface: the isolation key provider was renamed, the scoped session store and
+      the hosted agent wrapper became internal, and the A2A handler now writes the agent and
+      the caller as two partitions of the session key. Tracon.AspNetCore reads both.
     -->
-    <PackageVersion Include="Microsoft.Agents.AI.Hosting" Version="[1.28.0-preview.261106.1]" />
-    <PackageVersion Include="Microsoft.Agents.AI.Hosting.OpenAI" Version="[1.28.0-alpha.261106.1]" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting" Version="[1.29.0-preview.261207.1]" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting.OpenAI" Version="[1.29.0-alpha.261207.1]" />
     <!--
-      The A2A server that exposes Tracon. Same version line
-      (1.28.0-preview.261106.1), Tracon.AspNetCore only.
+      The A2A server that exposes Tracon. Same version line as the Hosting package above,
+      Tracon.AspNetCore only.
       `Microsoft.Agents.AI.Hosting.AspNetCore` is needed too: `AddA2AServer` only
       REGISTERS, and the HTTP endpoint is exposed by the `MapA2A`/`MapHttpA2A`
       extensions of `A2A.AspNetCore`. Measured incremental cost: A2A, A2A.AspNetCore,
       Microsoft.Agents.AI.Hosting.A2A, Microsoft.Agents.AI.Hosting.AspNetCore
       (4 packages, all the same SDK family; no foreign dependency).
     -->
-    <PackageVersion Include="Microsoft.Agents.AI.Hosting.A2A" Version="[1.28.0-preview.261106.1]" />
-    <PackageVersion Include="Microsoft.Agents.AI.Hosting.AspNetCore" Version="[1.28.0-preview.261106.1]" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting.A2A" Version="[1.29.0-preview.261207.1]" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting.AspNetCore" Version="[1.29.0-preview.261207.1]" />
     <PackageVersion Include="A2A.AspNetCore" Version="[1.0.0-preview4]" />
+    <!--
+      Advisory enforcement. The Hosting packages above ask for System.Text.Json 11.0.0, which
+      carries two high-severity advisories (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89; first
+      patched version 11.0.1). NuGetAudit fails the restore on it (NU1903), and a consumer of
+      Tracon.AspNetCore would resolve the same version. A direct PackageReference in
+      Tracon.AspNetCore moves every graph that takes it to the patched version (measured
+      2026-12-21). When the Hosting packages raise their own floor, this line and that
+      reference go together.
+    -->
+    <PackageVersion Include="System.Text.Json" Version="$(MicrosoftExtensionsVersion)" />
   </ItemGroup>
 
   <!--
-    Why MEAI stays on 10.11.0 although 11.0.0 is out (2026-11-10), and why Microsoft.Extensions.* stays
-    on the 10.0 line. The 11.0 packages belong to .NET 11: Microsoft.Extensions.AI 11.0.0 asks for
-    Microsoft.Extensions.{Caching,DependencyInjection,Logging}.Abstractions 11.0.0 and
-    System.Text.Json 11.0.0 on net10.0, so every net10.0 application that took Tracon would carry the
-    .NET 11 platform packages next to its own runtime. Microsoft.AspNetCore.OpenApi and TestHost 11.0.0
-    carry only a net11.0 asset. Microsoft Agent Framework 1.28.0 itself still stands on MEAI 10.11.0
-    and Microsoft.Extensions.* 10.0.13. A stable dependency is a lower bound, so a consumer that wants
-    MEAI 11 can take it; Tracon tests it as an upper bound (a consumer project that references
-    11.0.0 restores, starts and runs; the forward probe finds no missing member). The two public
-    surfaces are identical (measured 2026-11-14, type by type). This reopens when Agent Framework
-    raises its own floor to MEAI 11 or when a net11.0 target is added.
+    Microsoft.Extensions.AI and Microsoft.Extensions.* are on the 11 line, on net10.0. This is not a
+    choice Tracon makes alone: Microsoft Agent Framework 1.29.0 asks for Microsoft.Extensions.AI 11.0.1,
+    Microsoft.Extensions.* 11.0.0 and OpenAI 2.15.0 on net10.0, and ModelContextProtocol 2.5.0 asks for
+    Microsoft.Extensions.AI.Abstractions 11.1.0 (measured 2026-12-21: nuspec). Every net10.0 application
+    that takes Agent Framework 1.29 carries these packages beside its runtime, with Tracon or without it.
+    They are ordinary NuGet assemblies with net10.0 assets; the application's copy wins over the shared
+    framework's by assembly version.
+
+    The ASP.NET Core packages are the exception: Microsoft.AspNetCore.OpenApi, TestHost and Mvc.Testing
+    11.x carry only a net11.0 asset, so they stay on the newest 10.0 patch. A net11.0 target is a
+    separate decision.
   -->
   <ItemGroup Label="Microsoft.Extensions.AI">
-    <PackageVersion Include="Microsoft.Extensions.AI" Version="10.11.0" />
-    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.0" />
-    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI" Version="11.1.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.1.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.1.0" />
   </ItemGroup>
 
   <!--
@@ -140,17 +156,16 @@
     Gemini gets none of them.
   -->
   <ItemGroup Label="Providers">
-    <PackageVersion Include="Anthropic" Version="13.8.0" />
-    <PackageVersion Include="Google.GenAI" Version="2.1.0" />
+    <PackageVersion Include="Anthropic" Version="13.23.0" />
+    <PackageVersion Include="Google.GenAI" Version="2.7.0" />
     <!--
-      OpenAI stays on 2.14.0 although 2.15.0 is out (2026-11-05). 2.15.0 changed the return type of
-      ResponsesClient.CreateResponseStreamingAsync from AsyncCollectionResult<StreamingResponseUpdate> to
-      Task<AsyncStreamingResult<StreamingResponseUpdate>>, and Microsoft.Extensions.AI.OpenAI (10.11.0 and 11.0.0, the
-      newest) is built against the old signature: a run of the openai-responses provider fails at its first streamed
-      call with a MissingMethodException (measured 2026-11-14, one provider test and the key canary tests of that
-      provider turned red). This moves when Microsoft.Extensions.AI.OpenAI ships against 2.15.
+      OpenAI 2.15.0 changed the return type of ResponsesClient.CreateResponseStreamingAsync to
+      Task<AsyncStreamingResult<StreamingResponseUpdate>>. Microsoft.Extensions.AI.OpenAI is built against
+      that signature from 11.0.1 on, and Microsoft Agent Framework 1.29.0 asks for 2.15.0, so the two move
+      together: an older OpenAI under this Microsoft.Extensions.AI.OpenAI, or the reverse, fails with a
+      MissingMethodException at the first streamed call of the openai-responses provider.
     -->
-    <PackageVersion Include="OpenAI" Version="2.14.0" />
+    <PackageVersion Include="OpenAI" Version="2.15.0" />
     <!--
       Azure OpenAI. Tracon.Azure talks to the resource's v1
       endpoint ({endpoint}/openai/v1/) through the plain OpenAI SDK; the Azure
@@ -164,44 +179,45 @@
       is an AuthenticationTokenProvider, so System.ClientModel's BearerTokenPolicy
       wraps it without Azure.Identity or Azure.AI.OpenAI.
     -->
-    <PackageVersion Include="Azure.Core" Version="1.65.0" />
+    <PackageVersion Include="Azure.Core" Version="1.65.1" />
   </ItemGroup>
 
   <ItemGroup Label="Data access">
-    <PackageVersion Include="Npgsql" Version="10.0.3" />
+    <PackageVersion Include="Npgsql" Version="11.0.0" />
     <!--
       Vector store connectors for the sample host and the tests only. No shipped package
       references one: the vector store is the host's own registration. CommunityToolkit.VectorData.* is
       the maintained line of Microsoft.Extensions.VectorData connectors (1.0 GA, built against
-      Microsoft.Extensions.VectorData.Abstractions 10.8). 🚨 The Microsoft.SemanticKernel.Connectors.*
+      Microsoft.Extensions.VectorData.Abstractions 11.1). 🚨 The Microsoft.SemanticKernel.Connectors.*
       line (1.74.0-preview, the latest) is NOT usable here: every one of them calls
       VectorSearchOptions.OldFilter, which Abstractions 10.7 removed, and declares 10.1.0 as its floor, so
       NuGet raises no warning and a search fails with MissingMethodException at run time (measured on the
       sample host, 2026-10-22).
     -->
-    <PackageVersion Include="CommunityToolkit.VectorData.PgVector" Version="1.0.1" />
-    <PackageVersion Include="CommunityToolkit.VectorData.InMemory" Version="1.0.1" />
+    <PackageVersion Include="CommunityToolkit.VectorData.PgVector" Version="1.0.3" />
+    <PackageVersion Include="CommunityToolkit.VectorData.InMemory" Version="1.0.2" />
     <!--
       SQL Server driver. NOT marked for trimming/AOT; therefore
       Tracon.SqlServer sets TraconAotCompatible=false.
     -->
-    <PackageVersion Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+    <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!--
-      CVE enforcement. SqlClient 7.0.2 through 7.1.1 pulled a System.Security.Cryptography.Pkcs with
-      open advisories (net10.0 9.0.13 and 9.0.18, GHSA-846f-f764-76mx high, GHSA-2fmv-rv2c-59x7
-      medium), and a direct PackageReference in Tracon.SqlServer forced a patched version. SqlClient
-      7.1.2 pulls Pkcs 9.0.21 (measured 2026-11-14: an empty net10.0 project, NuGetAudit with every
-      level on, no warning), so the pin is gone, as its own note said it would be. If a later
-      SqlClient pulls an advised version again, NuGetAudit fails the restore (NU1902/NU1903) and a
-      direct reference at a patched version comes back here and in Tracon.SqlServer.
+      Advisory enforcement. SqlClient 8.0.0 asks for Microsoft.Bcl.Cryptography 10.0.15, which carries
+      a high-severity advisory (GHSA-jhxf-6qff-p2jg; first patched version 10.0.16). NuGetAudit fails
+      the restore on it (NU1903), so the line above pins the patched version and Tracon.SqlServer
+      references it directly: a consumer of Tracon.SqlServer resolves the patched version too (measured
+      2026-12-21). The earlier System.Security.Cryptography.Pkcs pin went the same way and left when
+      SqlClient pulled a patched one. When a later SqlClient asks for 10.0.16 or newer, this line and
+      that reference go together; measure first in an empty project with NuGetAudit on every level.
     -->
     <!--
       SQLite driver. SQLitePCLRaw carries a native library; the AOT/publish
       effect is measured.
-      The SQLitePCLRaw version is a dependency of Microsoft.Data.Sqlite (10.0.15 ->
-      2.1.13, no open advisory); the old CVE pins are gone.
+      The SQLitePCLRaw version is a dependency of Microsoft.Data.Sqlite (11.0.1 ->
+      3.0.5, no open advisory); the old CVE pins are gone.
     -->
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>
 
   <!--
@@ -209,10 +225,12 @@
     connection planes meet on the SAME NpgsqlDataSource
     (docs-site/src/content/docs/guides/ef-core.md). Tracon does not use EF Core;
     this dependency lives only under samples/ and enters no shipped package.
-    Same version series as Npgsql 10.0.3.
+    It stays on the 10.0 line while Npgsql is on 11: Npgsql.EntityFrameworkCore.PostgreSQL 11 needs
+    EF Core 11 and carries only a net11.0 asset. The 10.0 provider runs on Npgsql 11 (the sample's
+    tests open the shared data source through both).
   -->
   <ItemGroup Label="Sample-only: EF Core">
-    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
   </ItemGroup>
 
   <!--
@@ -222,7 +240,7 @@
     lives only under samples/ and enters no shipped package.
   -->
   <ItemGroup Label="Sample-only: Redis distributed cache">
-    <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="11.0.1" />
   </ItemGroup>
 
   <!--
@@ -230,27 +248,28 @@
     These packages live only under samples/ and enter the graph of no shipped package;
     Tracon exposes its own `ActivitySource` and `Meter` names, and the consumer's
     application chooses the export (docs-site guides/observability.md).
-    The `Aspire.AppHost.Sdk` version lives in the csproj's `Sdk=` attribute (13.6.5);
-    it must match the hosting package here.
+    Since Aspire 17 the app host is a Microsoft.NET.Sdk project: `Aspire.AppHost.Sdk` is obsolete
+    (ASPIRE012) and the three hosting packages below carry the version, on one line.
   -->
   <ItemGroup Label="Sample-only: Aspire and OpenTelemetry">
-    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
-    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.1" />
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
   </ItemGroup>
 
   <!--
     MCP client. `.Core`, NOT `ModelContextProtocol`: the full package also pulls
     Microsoft.Extensions.Hosting.Abstractions and Caching.Abstractions, which are for
     server hosting, and Tracon.Mcp is only a client.
-    `.Core` dependencies (2.2.0 nuspec, measured 2026-08-21): Microsoft.Extensions.AI.Abstractions
-    10.8.3, Logging.Abstractions 10.0.10, System.IO.Pipelines, System.Net.ServerSentEvents.
-    The two versioned ones are FLOORS; our pins (10.11.0 and 10.0.15) are higher, so
-    NuGet picks ours and no extra package arrives.
+    `.Core` dependencies on net10.0 (2.5.0 nuspec, measured 2026-12-21): Microsoft.Extensions.AI.Abstractions
+    11.1.0 and Microsoft.Extensions.Logging.Abstractions 11.0.1. Both are FLOORS and both equal the
+    pins above, so no extra package arrives.
   -->
   <ItemGroup Label="Model Context Protocol">
-    <PackageVersion Include="ModelContextProtocol.Core" Version="2.4.0" />
+    <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
     <!--
       The MCP server that exposes Tracon. The `.Core` note above no longer covers
       everything: Tracon is not only a client now. This package enters only
@@ -263,7 +282,7 @@
       Tracon.Mcp graph is 32 packages on net10.0 (38/38 on net9.0/net8.0 that day),
       unchanged. API diff: +1 member (`McpClientOptions.TimeProvider`), 0 removals.
     -->
-    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <!--
       MCP Tasks extension (2026-07-28 spec). Enters only Tracon.AspNetCore.
       Measured (2026-08-26, real restore, net10.0, clean project): + ModelContextProtocol.AspNetCore
@@ -271,7 +290,7 @@
       all twelve transitive packages are already in the graph through .AspNetCore.
       Tracon.Mcp (the client) never sees this package, so the boundary holds.
     -->
-    <PackageVersion Include="ModelContextProtocol.Extensions.Tasks" Version="2.4.0" />
+    <PackageVersion Include="ModelContextProtocol.Extensions.Tasks" Version="2.5.0" />
   </ItemGroup>
 
   <!--
@@ -280,8 +299,8 @@
     these two packages; writing the same converter by hand would mean copying the
     protocol's wire format. Publisher "AG-UI Protocol" (not Microsoft), MIT, owner
     verified on nuget.org, author signature valid (`dotnet nuget verify`, 2026-10-23).
-    The only dependency is Microsoft.Extensions.AI.Abstractions >= 10.6.0 (Tracon is on
-    10.11.0). Enters only Tracon.AGUI; the graphs of Tracon.AspNetCore and the meta
+    The only dependency is Microsoft.Extensions.AI.Abstractions >= 10.6.0 (the pin above is
+    higher). Enters only Tracon.AGUI; the graphs of Tracon.AspNetCore and the meta
     package do not change. The version is fixed; since it is stable, the whole family
     ships on a single version line.
   -->
@@ -297,14 +316,14 @@
     this client reads the wire format with its own parser and runs the event sequence
     through its own state machine (RUN_STARTED ... RUN_FINISHED), so it sees what a
     consumer sees. Its dependencies are AGUI.Formatting 1.0.1 and
-    Microsoft.Extensions.AI (10.6.0; Tracon is on 10.11.0).
+    Microsoft.Extensions.AI (10.6.0; the pin above is higher).
   -->
   <ItemGroup Label="AG-UI client (test only)">
     <PackageVersion Include="AGUI.Client" Version="1.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="Analyzers (PrivateAssets=all)">
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.303" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.359" />
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="MinVer" Version="8.0.0" />
@@ -339,24 +358,24 @@
       WebApplicationFactory<T> needs an entry-point assembly and Tracon is a library.
       TestHost is enough to start the minimal API endpoints in its own host.
     -->
-    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
     <!--
       Only for testing an actual application ENTRY POINT (samples/Tracon.Embedded),
       not the library: WebApplicationFactory<T> needs one, and Tracon.* itself
       is a library with none — TestHost above stays the pattern for testing it.
-      Same 10.0.15 ASP.NET Core line as TestHost/OpenApi.
+      Same ASP.NET Core 10.0 line as TestHost/OpenApi.
     -->
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <!--
       Only the UI package (not SwaggerGen): the document is already produced by
       Microsoft.AspNetCore.OpenApi (AddOpenApi/MapOpenApi); this package only shows
       /openapi/v1.json on an interactive page. Not used outside samples/Tracon.Api.
     -->
-    <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.0" />
+    <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
     <!-- xunit.v3 4.x is built on Microsoft Testing Platform 2.x; TrxReport pulls the same
          platform version. Running with 1.x gives TypeLoadException at run time. -->
-    <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.1" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />
     <!--
       Code coverage for the test projects, opt-in: only a build with
       -p:TraconCoverage=true references it (tests/Directory.Build.props), so a plain
@@ -369,22 +388,22 @@
       package; the test fixture downloads it itself when it is missing (see
       tests/Tracon.Ui.E2ETests/Infrastructure/BrowserFixture.cs).
     -->
-    <PackageVersion Include="Microsoft.Playwright" Version="1.63.0" />
+    <PackageVersion Include="Microsoft.Playwright" Version="1.66.1" />
     <!--
       Property-based testing (CsCheck): generators, shrinking, and a seed printed with every failure.
       Test-only; it never reaches a Tracon package or a consumer.
     -->
-    <PackageVersion Include="CsCheck" Version="5.0.0" />
+    <PackageVersion Include="CsCheck" Version="5.0.2" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
     <!--
-      The Testcontainers 4.16.0 patch version pulls SSH.NET 2026.0.0 directly
-      (GHSA-q939-rpr3-3284 is closed); the old SSH.NET pin is gone.
+      Testcontainers pulls SSH.NET 2026.0.0 directly (measured at 4.17.0: nuspec;
+      GHSA-q939-rpr3-3284 is closed); the old SSH.NET pin is gone.
       If the pin ever has to come back, measure first in an empty project with `NuGetAudit`.
     -->
-    <PackageVersion Include="Testcontainers.MsSql" Version="4.16.0" />
-    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
-    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
     <!--
       Tracon.Testing.Contracts.Xunit is a LIBRARY of abstract
       [Fact]/[Theory] fixtures, not a runnable test project: the plain
@@ -398,8 +417,8 @@
       3.2.2 is the SHIPPED FLOOR, not a stale pin. The
       repo's own tests run on xunit.v3 4.x; this package's nuspec keeps
       asking for ">= 3.2.2" so a consumer still on xunit.v3 3.x restores
-      without NU1608. Measured: the preview.4 package (built on 3.2.2) runs
-      green on xunit.v3 4.0.2 + TrxReport 2.5.1. Raising it forces every
+      without NU1608. Measured: the library, built on 3.2.2, runs its own
+      tests green under xunit.v3 4.0.4 + TrxReport 2.5.3. Raising it forces every
       consumer to xunit.v3 4 and is a compatibility decision, not a bump
       (.github/dependabot.yml ignores both sub-packages for that reason).
     -->

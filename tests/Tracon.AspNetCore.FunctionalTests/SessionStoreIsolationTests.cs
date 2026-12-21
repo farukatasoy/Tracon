@@ -17,10 +17,11 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// <remarks>
 /// <para>
 /// 🚨 A tenant boundary. Since MAF 1.22 a store key carries named partitions
-/// next to the session id; <c>IsolationKeyScopedAgentSessionStore</c> keeps its
-/// scope there. A bridge that read only <c>key.SessionId</c> would hand one
-/// caller's session to another whenever a consumer wrapped it. Nothing in the
-/// build notices — the types line up either way.
+/// next to the session id; the framework's hosting endpoints keep the caller
+/// (<c>isolation</c>) and, since 1.29, the agent (<c>agentId</c>) there. A bridge
+/// that read only <c>key.SessionId</c> would hand one caller's session to
+/// another whenever a consumer wrapped it. Nothing in the build notices — the
+/// types line up either way.
 /// </para>
 /// <para>
 /// The second contract is the lookup: <c>GetSessionAsync</c> "never creates a
@@ -40,7 +41,7 @@ public sealed class SessionStoreIsolationTests
         await using var host = await TraconTestHost.StartAsync(
             configureTracon: static builder => builder.AddAgent(TestData.Definition()),
             configureServices: services => services.AddSingleton<AgentSessionStore>(sp =>
-                new IsolationKeyScopedAgentSessionStore(
+                new IsolatingSessionStore(
                     new TraconAgentSessionStore(
                         sp.GetRequiredService<AgentSessionManager>(),
                         sp.GetRequiredService<SessionDeletion>()),
@@ -76,9 +77,50 @@ public sealed class SessionStoreIsolationTests
             .ShouldContain(static record => record.Id == @"a\:b\\c::conv");
     }
 
+    [Fact]
+    public async Task The_agent_partition_of_the_hosting_endpoints_is_accepted_and_stays_out_of_the_identity()
+    {
+        await using var host = await StartAsync();
+        var (store, manager, agent) = Resolve(host);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // The two shapes Microsoft Agent Framework 1.29 sends: the agent alone, and the agent beside the caller.
+        var plain = new AgentSessionStoreKey("conv").WithPartition("agentId", agent.Name!);
+        var isolated = plain.WithPartition("isolation", "tenant-a");
+
+        await store.SaveSessionAsync(agent, plain, await store.GetOrCreateSessionAsync(agent, plain, cancellationToken), cancellationToken);
+        await store.SaveSessionAsync(agent, isolated, await store.GetOrCreateSessionAsync(agent, isolated, cancellationToken), cancellationToken);
+
+        // The identities are the ones written before the partition existed, so stored sessions stay addressable.
+        (await manager.QuerySessionsAsync(new SessionQuery(), cancellationToken))
+            .Select(static record => record.Id)
+            .Order(StringComparer.Ordinal)
+            .ShouldBe(["conv", "tenant-a::conv"]);
+
+        (await store.GetSessionAsync(agent, new AgentSessionStoreKey("conv"), cancellationToken)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task An_agent_partition_that_names_another_agent_is_refused_and_writes_nothing()
+    {
+        await using var host = await StartAsync();
+        var (store, manager, agent) = Resolve(host);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var key = new AgentSessionStoreKey("conv").WithPartition("agentId", "another-agent");
+        var session = await store.GetOrCreateSessionAsync(agent, new AgentSessionStoreKey("other"), cancellationToken);
+
+        await Should.ThrowAsync<NotSupportedException>(async () => await store.GetSessionAsync(agent, key, cancellationToken));
+        await Should.ThrowAsync<NotSupportedException>(async () => await store.GetOrCreateSessionAsync(agent, key, cancellationToken));
+        await Should.ThrowAsync<NotSupportedException>(async () => await store.SaveSessionAsync(agent, key, session, cancellationToken));
+        await Should.ThrowAsync<NotSupportedException>(async () => await store.DeleteSessionAsync(agent, key, cancellationToken));
+
+        (await manager.QuerySessionsAsync(new SessionQuery(), cancellationToken)).ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("region")]
     [InlineData("Isolation")]
+    [InlineData("AgentId")]
     public async Task A_partition_the_bridge_does_not_understand_is_refused_not_ignored(string partition)
     {
         await using var host = await StartAsync();
@@ -214,12 +256,35 @@ public sealed class SessionStoreIsolationTests
     }
 
     /// <summary>An isolation key a test switches between calls, like a caller's identity would.</summary>
-    private sealed class SwitchableIsolationKeyProvider : AgentIsolationKeyProvider
+    private sealed class SwitchableIsolationKeyProvider : IsolationKeyProvider
     {
         public string? Current { get; set; }
 
         public override ValueTask<string?> GetIsolationKeyAsync(CancellationToken cancellationToken = default)
             => ValueTask.FromResult(Current);
+    }
+
+    /// <summary>
+    /// The wrapper a consumer writes to keep callers apart: it adds the caller as the <c>isolation</c> partition.
+    /// Microsoft Agent Framework's own wrapper is internal since 1.29.
+    /// </summary>
+    private sealed class IsolatingSessionStore(AgentSessionStore inner, SwitchableIsolationKeyProvider keys)
+        : DelegatingAgentSessionStore(inner)
+    {
+        public override ValueTask<AgentSession?> GetSessionAsync(AIAgent agent, AgentSessionStoreKey key, CancellationToken cancellationToken = default)
+            => InnerStore.GetSessionAsync(agent, Scope(key), cancellationToken);
+
+        public override ValueTask<AgentSession> GetOrCreateSessionAsync(AIAgent agent, AgentSessionStoreKey key, CancellationToken cancellationToken = default)
+            => InnerStore.GetOrCreateSessionAsync(agent, Scope(key), cancellationToken);
+
+        public override ValueTask SaveSessionAsync(AIAgent agent, AgentSessionStoreKey key, AgentSession session, CancellationToken cancellationToken = default)
+            => InnerStore.SaveSessionAsync(agent, Scope(key), session, cancellationToken);
+
+        public override ValueTask DeleteSessionAsync(AIAgent agent, AgentSessionStoreKey key, CancellationToken cancellationToken = default)
+            => InnerStore.DeleteSessionAsync(agent, Scope(key), cancellationToken);
+
+        private AgentSessionStoreKey Scope(AgentSessionStoreKey key)
+            => key.WithPartition("isolation", keys.Current ?? throw new InvalidOperationException("The test named no caller."));
     }
 }
 #pragma warning restore MAAI001

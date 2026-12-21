@@ -125,7 +125,7 @@ public sealed class VoiceBuilderExtensionsTests
     {
         using var provider = BuildFromConfiguration(("Tracon:Voice:ApiKey", "k"), ("Tracon:Voice:MaxRetries", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("MaxRetries", Case.Sensitive);
     }
 

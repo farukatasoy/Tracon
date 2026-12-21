@@ -90,6 +90,8 @@
     <PackageReference Include="Microsoft.Agents.AI.Hosting.A2A" />
     <PackageReference Include="Microsoft.Agents.AI.Hosting.AspNetCore" />
     <PackageReference Include="A2A.AspNetCore" />
+    <!-- Advisory enforcement (Directory.Packages.props, the note under the prerelease group). -->
+    <PackageReference Include="System.Text.Json" />
   </ItemGroup>
 
   <!--

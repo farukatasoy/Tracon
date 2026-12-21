@@ -158,7 +158,8 @@ tracon.AddTool(provider =>
 
 The factory runs once, when Tracon builds its tool registry at start. Do not ask it for
 `IToolRegistry`, or for a service that needs the registry: the registry is built from the
-result of the factory, and Tracon stops the host with an error that names this. For a
+result of the factory, and Tracon stops the host with a `TraconException` that names this
+(the container's own `InvalidOperationException` is its inner exception). For a
 dependency that must be new on every call, use `AddScopedTool`.
 
 `ToolRegistrationOptions` contains `RequiresApproval`, `Effect`,

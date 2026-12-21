@@ -14,8 +14,8 @@ namespace Tracon.Core.UnitTests.Approvals;
 /// the function</strong>: no wrapper outside the approval layer of the tool runs for that call.</item>
 /// <item>The approval agent has one way to settle a request by rule: <em>approve</em>. A rule returns
 /// <see langword="true"/> (let it through) or <see langword="false"/> (ask the caller); there is no verdict that refuses.</item>
-/// <item>A refusal that reaches the loop as a rejected approval response is a fixed sentence plus the reason, ending in
-/// "must not be retried" — the wrong advice for a call whose arguments the model should correct.</item>
+/// <item>A refusal that reaches the loop as a rejected approval response is a fixed sentence plus the reason
+/// ("Tool call invocation rejected.") — the wrong advice for a call whose arguments the model should correct.</item>
 /// </list>
 /// </remarks>
 public sealed class ApprovalSeamTests
@@ -75,7 +75,7 @@ public sealed class ApprovalSeamTests
     }
 
     [Fact]
-    public async Task A_rejected_approval_tells_the_model_the_call_must_not_be_retried_and_appends_the_reason()
+    public async Task A_rejected_approval_tells_the_model_the_call_was_rejected_and_appends_the_reason()
     {
         var model = new ScriptedModel();
         var agent = AgentOver(model, tool: Approval(Body(static () => { })));
@@ -92,7 +92,7 @@ public sealed class ApprovalSeamTests
         var results = model.Requests[^1].SelectMany(static message => message.Contents).OfType<FunctionResultContent>().ToList();
 
         results.ShouldHaveSingleItem().Result?.ToString().ShouldBe(
-            "Tool call invocation was rejected by the approver and must not be retried. The order id is not recognized.");
+            "Tool call invocation rejected. The order id is not recognized.");
     }
 
     [Fact]

@@ -96,7 +96,7 @@ internal sealed class OpenAIAudioTransport
 
         try
         {
-            await target.Pipeline.SendAsync(message).ConfigureAwait(false);
+            await target.Pipeline.SendAsync(message, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (cancellationToken.IsCancellationRequested && exception is not OperationCanceledException)
         {
@@ -152,7 +152,7 @@ internal sealed class OpenAIAudioTransport
 
         try
         {
-            await target.Pipeline.SendAsync(message).ConfigureAwait(false);
+            await target.Pipeline.SendAsync(message, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (cancellationToken.IsCancellationRequested && exception is not OperationCanceledException)
         {

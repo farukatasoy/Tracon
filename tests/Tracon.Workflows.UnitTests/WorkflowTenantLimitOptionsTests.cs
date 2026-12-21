@@ -22,7 +22,7 @@ public sealed class WorkflowTenantLimitOptionsTests
     {
         using var provider = Build();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         provider.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value.MaxConcurrentRunsPerTenant.ShouldBeNull();
         provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldBeEmpty();
@@ -33,7 +33,7 @@ public sealed class WorkflowTenantLimitOptionsTests
     {
         using var provider = Build(("Tracon:Workflows:MaxConcurrentRunsPerTenant", "2"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var cap = provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldHaveSingleItem();
 
@@ -48,7 +48,7 @@ public sealed class WorkflowTenantLimitOptionsTests
             ("Tracon:Workflows:MaxConcurrentRuns", "6"),
             ("Tracon:Workflows:MaxConcurrentRunsPerTenant", "6"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         provider.GetRequiredService<IJobTenantCapSource>().Current.ShouldHaveSingleItem().MaxLeasedPerTenant.ShouldBe(6);
     }
@@ -63,7 +63,7 @@ public sealed class WorkflowTenantLimitOptionsTests
             ("Tracon:Workflows:MaxConcurrentRuns", "4"),
             ("Tracon:Workflows:MaxConcurrentRunsPerTenant", value));
 
-        var message = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate()).Message;
+        var message = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation()).Message;
 
         message.ShouldContain(nameof(TraconWorkflowOptions.MaxConcurrentRunsPerTenant));
         message.ShouldContain(nameof(TraconWorkflowOptions.MaxConcurrentRuns));
@@ -74,7 +74,7 @@ public sealed class WorkflowTenantLimitOptionsTests
     {
         using var provider = Build(("Tracon:Workflows:MaxConcurrentRunsPerTenant", "plenty"));
 
-        Should.Throw<Exception>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        Should.Throw<Exception>(() => provider.RunStartupValidation());
     }
 
     [Fact]

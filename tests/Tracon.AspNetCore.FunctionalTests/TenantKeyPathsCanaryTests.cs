@@ -205,7 +205,7 @@ public sealed class TenantKeyPathsCanaryTests
                 }),
             configureServices: services =>
             {
-                services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection([new(KeyName, Stem + "-trailing-newline\n")]).Build());
+                services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection([new(KeyName, Stem + "-inner\nline-break")]).Build());
                 services.AddLogging(logging => logging.AddProvider(structured));
                 services.Configure<TraconEgressOptions>(static options => options.AllowPrivateNetworkTargets = true);
                 services.Configure<TraconOptions>(static options =>
@@ -227,10 +227,11 @@ public sealed class TenantKeyPathsCanaryTests
         await drive.RunTheSixWaysAsync(AgentName);
         await drive.ReadEverythingAsync();
 
-        // The SDK refuses the key before a request is made: the failure is the framework's own sentence about the header value,
-        // which quotes the key, and the call's own key is replaced in it. The sentence has to be there for the search to mean anything.
-        drive.Seen.ShouldContain("is invalid", Case.Sensitive, "the key was accepted as it is, so the run did not fail the way this test is about");
-        drive.Seen.ShouldContain("[redacted]", Case.Sensitive);
+        // The SDK refuses the key before a request is made. Since Anthropic 13.23 it trims the key (a trailing line break is
+        // sent away, and the call succeeds) and refuses a line break inside it with a sentence of its own that does not quote
+        // the key, where the framework's sentence about the header value did. The refusal has to be there for the search to
+        // mean anything; the search below is what proves no output carries the key.
+        drive.Seen.ShouldContain("line break", Case.Sensitive, "the key was accepted as it is, so the run did not fail the way this test is about");
 
         var outputs = new Dictionary<string, string>(StringComparer.Ordinal)
         {

@@ -27,7 +27,7 @@ public sealed class WhitespaceOnlyTextOptionTests
 
         using var provider = services.BuildServiceProvider();
 
-        var failure = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        var failure = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation());
 
         failure.Message.ShouldContain("Audit.ChainKeyId", Case.Sensitive);
     }

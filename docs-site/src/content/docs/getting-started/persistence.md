@@ -403,6 +403,19 @@ A deployment step that already runs your own code can apply them in process
 instead: resolve `IMigrationApplier` and call `ApplyAsync()`. Every SQL provider
 registers it, so the same call works whichever provider the application uses.
 
+## What the SQL Server driver decides
+
+`Tracon.SqlServer` opens its connections through `Microsoft.Data.SqlClient` 8.0.0. Two of the driver's
+rules reach a host through its connection string:
+
+- **One `Connect Timeout` covers the pool wait and the login.** An open that waits for a pooled
+  connection can time out sooner than it did on SqlClient 7, where the two had separate budgets.
+  Raise `Connect Timeout` or the pool size when opens time out under contention.
+- **`MultiSubnetFailover` is on by default** for an eligible TCP connection when the connection
+  string omits it. Write `MultiSubnetFailover=False` to turn it off.
+
+The defaults of `Encrypt` and `TrustServerCertificate` are unchanged.
+
 ## Giving your own data source instead of a connection string
 
 Each provider's `Options.DataSource` field accepts a `DbDataSource` you built

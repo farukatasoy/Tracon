@@ -73,9 +73,9 @@ internal static class SectionBinding
     /// <summary>Runs the startup validation the host runs and returns its failure.</summary>
     /// <param name="values">The configuration.</param>
     /// <param name="compose">The rest of the Tracon chain.</param>
-    /// <returns>The failure <see cref="IStartupValidator"/> raised.</returns>
+    /// <returns>The failure <see cref="IAsyncStartupValidator"/> raised.</returns>
     /// <remarks>
-    /// Goes through <see cref="IStartupValidator"/>, not <c>IOptions&lt;T&gt;.Value</c>:
+    /// Goes through <see cref="IAsyncStartupValidator"/>, not <c>IOptions&lt;T&gt;.Value</c>:
     /// reading the value runs a validator even without a <c>ValidateOnStart</c>
     /// registration, so it cannot prove the application refuses to start.
     /// </remarks>
@@ -85,7 +85,7 @@ internal static class SectionBinding
     {
         using var provider = Build(values, compose);
 
-        return Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        return Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation());
     }
 
     /// <summary>Runs the startup validation the host runs and expects it to pass.</summary>
@@ -97,7 +97,7 @@ internal static class SectionBinding
     {
         using var provider = Build(values, compose);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     /// <summary>Composes the container without running any validation.</summary>

@@ -11,7 +11,7 @@ namespace Tracon.Testing.UnitTests;
 /// before the first request, and names the key and the text.
 /// </summary>
 /// <remarks>
-/// The unit tests of the binders run <c>IStartupValidator</c> on a bare container. This one goes
+/// The unit tests of the binders run <c>IAsyncStartupValidator</c> on a bare container. This one goes
 /// through the path an application takes: <c>WebApplication</c>, <c>AddTracon()</c> reading the
 /// <c>Tracon</c> section of the host configuration, and the hosted service that runs
 /// <c>ValidateOnStart</c>.

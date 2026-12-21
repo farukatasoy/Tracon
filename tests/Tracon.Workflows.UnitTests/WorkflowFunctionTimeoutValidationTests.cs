@@ -181,13 +181,13 @@ public sealed class WorkflowFunctionTimeoutValidationTests
     {
         using (var refused = Build(("Tracon:Workflows:RunTimeout", "00:10:00"), ("Tracon:Workflows:MaxRunTimeout", "00:01:00")))
         {
-            Should.Throw<OptionsValidationException>(() => refused.GetRequiredService<IStartupValidator>().Validate())
+            Should.Throw<OptionsValidationException>(() => refused.RunStartupValidation())
                 .Message.ShouldContain(nameof(TraconWorkflowOptions.MaxRunTimeout));
         }
 
         using var provider = Build(("Tracon:Workflows:MaxRunTimeout", "01:00:00"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var policy = provider.GetRequiredService<IWorkflowRunLimits>();
 
@@ -200,7 +200,7 @@ public sealed class WorkflowFunctionTimeoutValidationTests
     {
         using var provider = Build();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
         provider.GetRequiredService<IWorkflowRunLimits>().MaxRunTimeout.ShouldBeNull();
     }
 

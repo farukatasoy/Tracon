@@ -145,7 +145,7 @@ internal sealed class OpenAIChatClientFactory
     /// <param name="model">The image model.</param>
     /// <returns>The native Microsoft.Extensions.AI image generator.</returns>
     /// <remarks>
-    /// The image surface is marked experimental by MEAI 10.11.0. It remains in
+    /// The image surface is marked experimental by MEAI 11.1.0. It remains in
     /// this one factory method so a future MEAI change does not spread through
     /// the provider package.
     /// </remarks>
@@ -170,7 +170,7 @@ internal sealed class OpenAIChatClientFactory
     /// <param name="model">The speech model. The client is bound to it for its whole life.</param>
     /// <returns>The text-to-speech client.</returns>
     /// <remarks>
-    /// The speech surface is marked experimental by MEAI 10.11.0. Like the image surface
+    /// The speech surface is marked experimental by MEAI 11.1.0. Like the image surface
     /// above, it stays in this factory so a future MEAI change does not spread through the package.
     /// The client is Tracon's own, written over the shared pipeline: see
     /// <see cref="OpenAITextToSpeechClient"/> and <see cref="OpenAIAudioTransport"/> for the measurements.

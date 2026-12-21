@@ -26,7 +26,7 @@ public sealed class CodeWorkflowRegistrationValidationTests
             static options => options.RunTimeout = TimeSpan.FromHours(2),
             ("Tracon:Workflows:RunTimeout", "00:10:00"));
 
-        var message = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate()).Message;
+        var message = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation()).Message;
 
         message.ShouldContain("Workflow 'long-job'", Case.Sensitive);
         message.ShouldContain(nameof(WorkflowRegistrationOptions.RunTimeout), Case.Sensitive);
@@ -41,7 +41,7 @@ public sealed class CodeWorkflowRegistrationValidationTests
             ("Tracon:Workflows:RunTimeout", "00:10:00"),
             ("Tracon:Workflows:MaxRunTimeout", "03:00:00"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class CodeWorkflowRegistrationValidationTests
             static options => options.RunTimeout = TimeSpan.FromMinutes(1),
             ("Tracon:Workflows:RunTimeout", "00:10:00"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed class CodeWorkflowRegistrationValidationTests
             static options => options.RunTimeout = TimeSpan.FromHours(2),
             ("Tracon:Workflows:Enabled", "false"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class CodeWorkflowRegistrationValidationTests
 
         using var provider = services.BuildServiceProvider();
 
-        var message = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate()).Message;
+        var message = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation()).Message;
 
         message.ShouldContain("Workflow 'first'", Case.Sensitive);
         message.ShouldContain("Workflow 'second'", Case.Sensitive);

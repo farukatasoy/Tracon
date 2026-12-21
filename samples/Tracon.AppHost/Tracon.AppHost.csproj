@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -18,9 +18,13 @@
   <ItemGroup>
     <!--
       The AppHost starts the sample API as a child process and hands it the dashboard's OTLP address.
-      It references no Tracon package: Tracon is not a dependency of the orchestrator.
+      It references no Tracon package and no project: Tracon is not a dependency of the orchestrator, and
+      Program.cs names the API by the path of its project file (`AddDotnetProject`). Since Aspire 17 the
+      app host is a plain Microsoft.NET.Sdk project that takes the hosting packages; `Aspire.AppHost.Sdk`
+      is obsolete there.
     -->
-    <ProjectReference Include="../Tracon.Api/Tracon.Api.csproj" />
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
   </ItemGroup>
 

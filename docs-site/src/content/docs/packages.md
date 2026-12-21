@@ -241,6 +241,17 @@ package to another version stops at restore.
 - No `Azure.Identity` unless you use managed identity — the Azure package binds to the
   `Azure.Core` abstraction and lets you choose the credential
 
+## What every Tracon graph carries
+
+The packages target `net10.0` and depend on Microsoft Agent Framework 1.29, which asks for
+`Microsoft.Extensions.AI` 11 and the `Microsoft.Extensions.*` 11.0 platform packages on that target.
+A `net10.0` application therefore carries those 11.0 packages beside its runtime. A direct reference
+to a 10.x version of one of them stops at restore as a downgrade (`NU1605`). The versions and the
+reasons are in [Compatibility](/reference/compatibility/#what-is-tested-and-what-is-promised).
+
+The `tracon` tool package (`Tracon.Cli`) is about 40 MB: `SQLitePCLRaw` 3 bundles native libraries
+for mobile platforms too.
+
 ## What enters your graph if you opt in
 
 Choosing a provider package pulls its official SDK. One of them brings extra

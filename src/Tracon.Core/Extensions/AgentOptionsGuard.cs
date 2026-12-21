@@ -143,6 +143,11 @@ internal static class AgentOptionsGuard
         // written once per turn, not once per model call.
         .Protect(nameof(ChatClientAgentOptions.EnableMessageInjection), static options => options.EnableMessageInjection)
         .Protect(nameof(ChatClientAgentOptions.RequirePerServiceCallChatHistoryPersistence), static options => options.RequirePerServiceCallChatHistoryPersistence)
+
+        // When a streamed turn is cancelled, MAF writes the user message and the partial reply to the
+        // chat history with this member set. That history is the tenant's, and what a cancelled run
+        // leaves behind is Tracon's to decide with the run record, not an extension's.
+        .Protect(nameof(ChatClientAgentOptions.PersistPartialMessagesOnCancellation), static options => options.PersistPartialMessagesOnCancellation)
         .Free(
             nameof(ChatClientAgentOptions.ClearOnChatHistoryProviderConflict),
             nameof(ChatClientAgentOptions.DisableApprovalNotRequiredFunctionBypassing),

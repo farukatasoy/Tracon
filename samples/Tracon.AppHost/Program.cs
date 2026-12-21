@@ -24,7 +24,7 @@ var database = postgres.AddDatabase("tracon");
 // 🚨 Tracon reads `Tracon:PostgreSql:ConnectionString`; `WithReference` would write `ConnectionStrings__tracon`, which
 // the API never reads. The environment variable below is the same key in the `__` form, and it wins over the user-secrets
 // value the API may carry for a shared local database.
-builder.AddProject<Projects.Tracon_Api>("tracon-api")
+builder.AddDotnetProject("tracon-api", "../Tracon.Api/Tracon.Api.csproj")
     .WithEnvironment("Tracon__PostgreSql__ConnectionString", database)
     .WaitFor(database);
 

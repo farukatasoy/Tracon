@@ -25,7 +25,7 @@ public sealed class McpCallbackBaseAddressValidationTests
     {
         using var provider = Build(address);
 
-        var failure = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        var failure = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation());
 
         failure.Message.ShouldContain($"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.OAuthCallbackBaseUri)}", Case.Sensitive);
         failure.Message.ShouldContain("must end with a slash", Case.Sensitive);
@@ -44,7 +44,7 @@ public sealed class McpCallbackBaseAddressValidationTests
     {
         using var provider = Build(address);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class McpCallbackBaseAddressValidationTests
     {
         using var provider = Build(address: null);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     private static ServiceProvider Build(string? address)

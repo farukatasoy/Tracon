@@ -57,7 +57,7 @@ internal static class A2ACallerScope
         var bindAttribution = RunAttributionGate.Validate(attribution) is null;
         var (userId, labels) = bindAttribution ? RunAttributionReader.Read(attribution) : (null, null);
 
-        var isolationKey = services.GetService<AgentIsolationKeyProvider>() is TraconCallerIsolationKeyProvider provider
+        var isolationKey = services.GetService<IsolationKeyProvider>() is TraconCallerIsolationKeyProvider provider
             ? provider.ResolveFor(httpContext)
             : null;
 

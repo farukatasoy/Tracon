@@ -17,7 +17,7 @@ namespace Tracon.OpenAI.UnitTests;
 /// and ignores the options name.
 /// </para>
 /// <para>
-/// The case starts the container the way a host does and goes through <see cref="IStartupValidator"/>.
+/// The case starts the container the way a host does and goes through <see cref="IAsyncStartupValidator"/>.
 /// The unnamed options are never configured here, so a fix that validated them on start would fail this
 /// class for the wrong reason (a missing API key on options nobody uses).
 /// </para>
@@ -32,7 +32,7 @@ public sealed class OpenAICompatibleUnreadableConfigurationTests
         using var provider = Compose(("Timeout", "30s"));
 
         var failure = Should.Throw<OptionsValidationException>(
-            () => provider.GetRequiredService<IStartupValidator>().Validate());
+            () => provider.RunStartupValidation());
 
         failure.Message.ShouldContain($"{Section}:Timeout is '30s'");
     }
@@ -43,7 +43,7 @@ public sealed class OpenAICompatibleUnreadableConfigurationTests
         using var provider = Compose(("Models:0:Name", "gpt-x"), ("Models:0:ContextWindowTokens", "128k"));
 
         var failure = Should.Throw<OptionsValidationException>(
-            () => provider.GetRequiredService<IStartupValidator>().Validate());
+            () => provider.RunStartupValidation());
 
         failure.Message.ShouldContain($"{Section}:Models:0:ContextWindowTokens is '128k'");
     }
@@ -53,7 +53,7 @@ public sealed class OpenAICompatibleUnreadableConfigurationTests
     {
         using var provider = Compose(("Timeout", "00:00:30"));
 
-        Should.NotThrow(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        Should.NotThrow(() => provider.RunStartupValidation());
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class OpenAICompatibleUnreadableConfigurationTests
             configure: static options => options.Timeout = TimeSpan.FromSeconds(45),
             ("Timeout", "30s"));
 
-        Should.NotThrow(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        Should.NotThrow(() => provider.RunStartupValidation());
     }
 
     [Theory]
@@ -75,7 +75,7 @@ public sealed class OpenAICompatibleUnreadableConfigurationTests
         using var fromConfiguration = Compose((member, "   "));
 
         var failure = Should.Throw<OptionsValidationException>(
-            () => fromConfiguration.GetRequiredService<IStartupValidator>().Validate());
+            () => fromConfiguration.RunStartupValidation());
 
         failure.Message.ShouldContain($"{nameof(OpenAIProviderOptions)}.{member} is only white space (3 characters).");
 
@@ -83,7 +83,7 @@ public sealed class OpenAICompatibleUnreadableConfigurationTests
         var property = typeof(OpenAIProviderOptions).GetProperty(member)!;
         using var fromCode = Compose(options => property.SetValue(options, "   "));
 
-        Should.Throw<OptionsValidationException>(() => fromCode.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => fromCode.RunStartupValidation())
             .Message.ShouldContain($"{nameof(OpenAIProviderOptions)}.{member} is only white space (3 characters).");
     }
 

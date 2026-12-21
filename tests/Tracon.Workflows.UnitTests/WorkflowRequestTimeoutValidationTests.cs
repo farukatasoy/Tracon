@@ -26,7 +26,7 @@ public sealed class WorkflowRequestTimeoutValidationTests
     {
         using var provider = Build(("Tracon:Workflows:RequestExpirationScanInterval", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(TraconWorkflowOptions.RequestExpirationScanInterval));
     }
 
@@ -37,7 +37,7 @@ public sealed class WorkflowRequestTimeoutValidationTests
             ("Tracon:Workflows:Enabled", "false"),
             ("Tracon:Workflows:RequestExpirationScanInterval", "00:00:00"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     [Theory]
@@ -47,7 +47,7 @@ public sealed class WorkflowRequestTimeoutValidationTests
     {
         using var provider = Build(("Tracon:Workflows:MaxRequestExpirationsPerScan", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(TraconWorkflowOptions.MaxRequestExpirationsPerScan));
     }
 
@@ -56,7 +56,7 @@ public sealed class WorkflowRequestTimeoutValidationTests
     {
         using var provider = Build();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var options = provider.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value;
 

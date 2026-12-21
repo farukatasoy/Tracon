@@ -11,7 +11,7 @@ namespace Tracon.Workflows.UnitTests;
 /// <remarks>
 /// A limit of zero or less would refuse every function node that carries settings with a
 /// message that blames the operator, and nothing would say the configuration is the cause.
-/// The test goes through <c>UseWorkflows</c> to <see cref="IStartupValidator"/>, like
+/// The test goes through <c>UseWorkflows</c> to <see cref="IAsyncStartupValidator"/>, like
 /// <see cref="WorkflowRunTimeoutValidationTests"/>.
 /// </remarks>
 public sealed class WorkflowNodeSettingsLimitValidationTests
@@ -23,7 +23,7 @@ public sealed class WorkflowNodeSettingsLimitValidationTests
     {
         using var provider = Build(("Tracon:Workflows:MaxNodeSettingsLength", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(TraconWorkflowOptions.MaxNodeSettingsLength));
     }
 
@@ -32,7 +32,7 @@ public sealed class WorkflowNodeSettingsLimitValidationTests
     {
         using var provider = Build(("Tracon:Workflows:Enabled", "false"), ("Tracon:Workflows:MaxNodeSettingsLength", "0"));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(TraconWorkflowOptions.MaxNodeSettingsLength));
     }
 
@@ -41,12 +41,12 @@ public sealed class WorkflowNodeSettingsLimitValidationTests
     {
         using var smallest = Build(("Tracon:Workflows:MaxNodeSettingsLength", "1"));
 
-        smallest.GetRequiredService<IStartupValidator>().Validate();
+        smallest.RunStartupValidation();
         smallest.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value.MaxNodeSettingsLength.ShouldBe(1);
 
         using var defaults = Build();
 
-        defaults.GetRequiredService<IStartupValidator>().Validate();
+        defaults.RunStartupValidation();
         defaults.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value.MaxNodeSettingsLength.ShouldBe(16 * 1024);
     }
 

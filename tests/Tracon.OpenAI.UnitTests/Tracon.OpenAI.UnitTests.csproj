@@ -30,4 +30,12 @@
     <Compile Include="../Shared/Time/ManualClock.cs" Link="Shared/Time/ManualClock.cs" />
   </ItemGroup>
 
+  <!--
+    The startup validation a host runs, callable on a bare container. One copy, so the
+    tests follow the host's validator interface from a single place.
+  -->
+  <ItemGroup Label="Shared startup validation">
+    <Compile Include="../Shared/Hosting/StartupValidation.cs" Link="Shared/Hosting/StartupValidation.cs" />
+  </ItemGroup>
+
 </Project>

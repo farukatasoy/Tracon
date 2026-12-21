@@ -24,7 +24,7 @@ namespace Tracon.Voice.UnitTests;
 /// </para>
 /// <para>
 /// Every case composes the container the way a host does (<c>AddTracon().UseVoice(section)</c>)
-/// and starts it through <see cref="IStartupValidator"/>. Reading <c>IOptions&lt;T&gt;.Value</c>
+/// and starts it through <see cref="IAsyncStartupValidator"/>. Reading <c>IOptions&lt;T&gt;.Value</c>
 /// runs a validator too, so it would not prove that the application refuses to start. Every
 /// configuration carries an API key, so the keyless-setup failure of
 /// <c>VoiceOptionsValidator</c> never stands in for the failure under test.
@@ -130,7 +130,7 @@ public sealed class VoiceUnreadableConfigurationTests
 
         using var provider = Compose(values);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var options = provider.GetRequiredService<IOptions<VoiceOptions>>().Value;
         var defaults = new VoiceOptions();
@@ -149,7 +149,7 @@ public sealed class VoiceUnreadableConfigurationTests
             ("Tracon:Voice:MaxConcurrentRequests", " 4 "),
             ("Tracon:Voice:RequireApproval", "true")));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var options = provider.GetRequiredService<IOptions<VoiceOptions>>().Value;
 
@@ -285,7 +285,7 @@ public sealed class VoiceUnreadableConfigurationTests
     {
         try
         {
-            provider.GetRequiredService<IStartupValidator>().Validate();
+            provider.RunStartupValidation();
 
             return null;
         }

@@ -149,7 +149,7 @@ internal sealed class OpenAIModelProvider : ITenantCredentialModelProvider, ILiv
 
     /// <inheritdoc />
     /// <remarks>
-    /// Measured from the Microsoft.Extensions.AI.OpenAI 10.11.0 adapters (2026-10-20): Chat
+    /// Measured from the Microsoft.Extensions.AI.OpenAI 11.1.0 adapters (decompiled 2026-12-21): Chat
     /// Completions sends the seed, the stop sequences and both penalties and has no top-k or
     /// reasoning output; the Responses API sends the temperature and top-p (measured on the wire,
     /// 2026-10-28) but none of the other sampling fields, and is the one that carries the reasoning
@@ -191,7 +191,7 @@ internal sealed class OpenAIModelProvider : ITenantCredentialModelProvider, ILiv
 
     /// <inheritdoc />
     /// <remarks>
-    /// Measured from the Microsoft.Extensions.AI.OpenAI 10.11.0 adapters (2026-10-20): the Responses
+    /// Measured from the Microsoft.Extensions.AI.OpenAI 11.1.0 adapters (decompiled 2026-12-21): the Responses
     /// API runs a web search, a code interpreter and a file search. Chat Completions maps only the web
     /// search, and Tracon does not report it (the surface answers <c>400</c> for a model that cannot
     /// search); it drops the code interpreter without an error, so the model answers as if it

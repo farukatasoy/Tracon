@@ -17,7 +17,7 @@ public sealed class WorkflowLaneOptionsTests
     {
         using var provider = Build();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         provider.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value.LaneByWorkflow.ShouldBeEmpty();
         provider.GetRequiredService<IWorkflowLaneSource>().LaneOf("render-episode").ShouldBeNull();
@@ -30,7 +30,7 @@ public sealed class WorkflowLaneOptionsTests
             ("Tracon:Workflows:LaneByWorkflow:render-episode", "media-generation"),
             ("Tracon:Workflows:LaneByWorkflow:check-session", "pipeline"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var lanes = provider.GetRequiredService<IWorkflowLaneSource>();
 
@@ -47,7 +47,7 @@ public sealed class WorkflowLaneOptionsTests
     {
         using var provider = Build(("Tracon:Workflows:LaneByWorkflow:render-episode", lane));
 
-        var message = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate()).Message;
+        var message = Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation()).Message;
 
         message.ShouldContain("LaneByWorkflow['render-episode']");
         message.ShouldContain($"'{lane}'");
@@ -59,7 +59,7 @@ public sealed class WorkflowLaneOptionsTests
     {
         using var provider = Build(("Tracon:Workflows:LaneByWorkflow:saved-later", "media-generation"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class WorkflowLaneOptionsTests
             ("Tracon:Workflows:Enabled", "false"),
             ("Tracon:Workflows:LaneByWorkflow:render-episode", "Not A Lane"));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation());
     }
 
     [Fact]

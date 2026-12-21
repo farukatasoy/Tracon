@@ -153,12 +153,15 @@ internal sealed class AnthropicChatClientFactory
         // a paused turn's continuation goes out with the same settings.
         // The cache-usage reader sits below it, directly on the adapter, so every API call
         // (a continuation included) reports its own cache writes before the layers above sum them.
+        // The status translation is the outermost of the three: an error answer of any API call of the
+        // turn leaves this chain with its HTTP status as a value.
         return new AnthropicProviderSettingsChatClient(
-            new AnthropicStopReasonChatClient(
-                new AnthropicCacheUsageChatClient(
-                    _client.AsIChatClient(model, _defaultMaxOutputTokens),
-                    settings.CacheTtl,
-                    _loggerFactory?.CreateLogger<AnthropicCacheUsageChatClient>())),
+            new AnthropicStatusChatClient(
+                new AnthropicStopReasonChatClient(
+                    new AnthropicCacheUsageChatClient(
+                        _client.AsIChatClient(model, _defaultMaxOutputTokens),
+                        settings.CacheTtl,
+                        _loggerFactory?.CreateLogger<AnthropicCacheUsageChatClient>()))),
             model,
             _defaultMaxOutputTokens,
             settings);

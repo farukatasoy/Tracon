@@ -21,7 +21,7 @@ namespace Tracon.Workflows.UnitTests;
 /// The probe walks the public settable scalars of the options type by reflection, so a scalar added later is covered
 /// without anyone remembering to add a case. Every case composes the container the way a host does
 /// (<c>AddTracon().UseWorkflows()</c> over the container's <see cref="IConfiguration"/>) and starts it through
-/// <see cref="IStartupValidator"/>: reading <c>IOptions&lt;T&gt;.Value</c> runs a validator too, so it would not prove
+/// <see cref="IAsyncStartupValidator"/>: reading <c>IOptions&lt;T&gt;.Value</c> runs a validator too, so it would not prove
 /// that the application refuses to start.
 /// </para>
 /// </remarks>
@@ -120,7 +120,7 @@ public sealed class WorkflowsUnreadableConfigurationTests
 
         using var provider = Compose(values);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var options = provider.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value;
         var defaults = new TraconWorkflowOptions();
@@ -139,7 +139,7 @@ public sealed class WorkflowsUnreadableConfigurationTests
             ("Tracon:Workflows:MaxRunTimeout", "1.00:00:00"),
             ("Tracon:Workflows:MaxSuperSteps", " 7 ")));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var options = provider.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value;
 
@@ -266,7 +266,7 @@ public sealed class WorkflowsUnreadableConfigurationTests
     {
         try
         {
-            provider.GetRequiredService<IStartupValidator>().Validate();
+            provider.RunStartupValidation();
 
             return null;
         }

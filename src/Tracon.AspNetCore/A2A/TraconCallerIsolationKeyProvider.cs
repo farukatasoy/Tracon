@@ -40,10 +40,10 @@ namespace Tracon;
 /// </list>
 /// <para>
 /// A consumer replaces this provider by registering an
-/// <see cref="AgentIsolationKeyProvider"/> of their own.
+/// <see cref="IsolationKeyProvider"/> of their own.
 /// </para>
 /// </remarks>
-internal sealed class TraconCallerIsolationKeyProvider : AgentIsolationKeyProvider
+internal sealed class TraconCallerIsolationKeyProvider : IsolationKeyProvider
 {
     private readonly IHttpContextAccessor _accessor;
     private readonly IAuditActorResolver _actors;

@@ -11,7 +11,7 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <strong>Measured, not guessed</strong> (Microsoft.Extensions.AI.OpenAI 10.11.0, decompiled): the client
+/// <strong>Measured, not guessed</strong> (Microsoft.Extensions.AI.OpenAI 11.1.0, decompiled): the client
 /// runs a response schema through its <c>StrictSchemaTransformCache</c> on <strong>every</strong> request, with
 /// the strict flag on or off. The flag only decides the <c>strict</c> field of the wire format. The transform
 /// is <c>internal</c> to the library, so <see cref="Strictness"/> is a copy: the same four options, and the

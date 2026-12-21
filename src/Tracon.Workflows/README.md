@@ -53,6 +53,11 @@ builder.AddWorkflow("custom-graph", services =>
 });
 ```
 
+Build the `Workflow` and its executors inside the factory on every call, as above. Do not return
+a cached `Workflow`: Microsoft Agent Framework 1.29 refuses a second run on a `Workflow` object
+that holds a shared executor instance, and a delegate bound with `BindAsExecutor` is one unless
+`threadsafe: true` is passed.
+
 A graph built in code writes no spans unless its builder calls `.WithOpenTelemetry()`. With the call, its
 steps (`executor.process <id>`) join the trace of the run, next to the agent and chat spans; without it the
 trace is what it was. Pass no `ActivitySource`: the run trace listens to the framework's own source and to

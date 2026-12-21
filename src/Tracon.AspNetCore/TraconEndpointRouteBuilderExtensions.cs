@@ -521,8 +521,7 @@ public static class TraconEndpointRouteBuilderExtensions
     /// <para>
     /// If the consumer registered their own <see cref="AgentSessionStore"/>
     /// implementation, it wins (the replaceable-extension rule). For example a multi-tenant setup
-    /// might register a store wrapped with MAF's
-    /// <c>IsolationKeyScopedAgentSessionStore</c> class.
+    /// might register a store that keeps each caller's sessions apart.
     /// </para>
     /// <para>
     /// If nothing is registered, the default bridge built on

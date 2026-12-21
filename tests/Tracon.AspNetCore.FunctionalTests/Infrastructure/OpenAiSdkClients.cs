@@ -42,9 +42,17 @@ internal static class OpenAiSdkClients
     /// <param name="host">The running host.</param>
     /// <returns>The client.</returns>
     public static ConversationClient Conversations(TraconTestHost host)
-        => new(Credential, Options(host));
+        => new(Credential, ConversationOptions(host));
 
     private static OpenAIClientOptions Options(TraconTestHost host)
+        => new()
+        {
+            Endpoint = Endpoint(host),
+            Transport = new HttpClientPipelineTransport(host.Client),
+            RetryPolicy = new ClientRetryPolicy(maxRetries: 0),
+        };
+
+    private static ConversationClientOptions ConversationOptions(TraconTestHost host)
         => new()
         {
             Endpoint = Endpoint(host),

@@ -12,7 +12,7 @@ namespace Tracon.OpenAI.UnitTests;
 /// The binder used to skip such a value and keep the shipped default:
 /// <c>Timeout = "30s"</c> kept the default timeout, and <c>EnableResponsesSurface = "evet"</c> kept the
 /// Responses surface off, both without a word. Every case goes through the container a host builds and
-/// <c>IStartupValidator</c>. The probes in <see cref="UnreadableProviderConfiguration"/> reflect over
+/// <c>IAsyncStartupValidator</c>. The probes in <see cref="UnreadableProviderConfiguration"/> reflect over
 /// <see cref="OpenAIProviderOptions"/> and <see cref="ModelDescriptor"/>, so a scalar added later is
 /// covered the day it is added.
 /// </para>

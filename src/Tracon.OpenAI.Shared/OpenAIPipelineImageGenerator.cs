@@ -254,15 +254,7 @@ internal sealed class OpenAIPipelineImageGenerator : IImageGenerator
 
         try
         {
-            // The token already travels on the message: `RequestOptions` above set it. System.ClientModel
-            // 1.17 added a `SendAsync(message, token)` overload that does exactly that (it assigns the token
-            // to the message and calls the one-argument method), so the analyzer asks for it where the
-            // restored System.ClientModel is 1.17 (Tracon.Azure, through Azure.Core). This file is also
-            // compiled into Tracon.OpenAI, which restores 1.16 where the overload does not exist, and the
-            // package must not raise that floor for a call that behaves the same.
-#pragma warning disable CA2016
-            await target.Pipeline.SendAsync(message).ConfigureAwait(false);
-#pragma warning restore CA2016
+            await target.Pipeline.SendAsync(message, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (cancellationToken.IsCancellationRequested && exception is not OperationCanceledException)
         {

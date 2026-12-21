@@ -108,6 +108,53 @@ public sealed class A2ASessionStoreTests
     }
 
     [Fact]
+    public async Task The_agent_partition_of_the_A2A_handler_is_accepted_and_does_not_change_the_identity()
+    {
+        await using var host = await StartAsync();
+        var (store, manager, agent) = Resolve(host);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // The key Microsoft Agent Framework 1.29 builds: the agent first, then the caller.
+        var key = new AgentSessionStoreKey("ctx-1").WithPartition("agentId", agent.Name!).WithPartition("isolation", "apikey:key-1");
+
+        await store.SaveSessionAsync(agent, key, await store.GetOrCreateSessionAsync(agent, key, cancellationToken), cancellationToken);
+
+        // A conversation stored before the partition existed is the same conversation.
+        (await manager.QuerySessionsAsync(new SessionQuery(), cancellationToken))
+            .ShouldHaveSingleItem().Id
+            .ShouldBe(A2ASessionStore.SessionId("default", agent.Name!, "apikey:key-1", "ctx-1"));
+        (await store.GetSessionAsync(agent, Isolated("ctx-1"), cancellationToken)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task An_agent_partition_that_names_another_agent_is_refused_and_writes_nothing()
+    {
+        await using var host = await StartAsync();
+        var (store, manager, agent) = Resolve(host);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var key = Isolated("ctx-1").WithPartition("agentId", "another-agent");
+
+        await Should.ThrowAsync<NotSupportedException>(async () => await store.GetSessionAsync(agent, key, cancellationToken));
+        await Should.ThrowAsync<NotSupportedException>(async () => await store.GetOrCreateSessionAsync(agent, key, cancellationToken));
+
+        (await manager.QuerySessionsAsync(new SessionQuery(), cancellationToken)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_agent_partition_without_an_isolation_partition_is_refused()
+    {
+        await using var host = await StartAsync();
+        var (store, manager, agent) = Resolve(host);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var key = new AgentSessionStoreKey("ctx-1").WithPartition("agentId", agent.Name!);
+
+        await Should.ThrowAsync<InvalidOperationException>(async () => await store.GetOrCreateSessionAsync(agent, key, cancellationToken));
+
+        (await manager.QuerySessionsAsync(new SessionQuery(), cancellationToken))
+            .ShouldBeEmpty("a key that names no caller must not store a conversation every caller can reach");
+    }
+
+    [Fact]
     public async Task A_second_partition_beside_the_isolation_one_is_refused()
     {
         await using var host = await StartAsync();

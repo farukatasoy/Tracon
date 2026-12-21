@@ -14,7 +14,7 @@ namespace Tracon.OpenAI.UnitTests;
 /// starts", but <c>UseOpenAILive</c> registered it without
 /// <c>ValidateOnStart</c>: an invalid value surfaced only when the first
 /// session read the options. The tests go through the real registration path
-/// to <see cref="IStartupValidator"/>.
+/// to <see cref="IAsyncStartupValidator"/>.
 /// </remarks>
 public sealed class OpenAILiveStartupValidationTests
 {
@@ -28,7 +28,7 @@ public sealed class OpenAILiveStartupValidationTests
 
         using var provider = services.BuildServiceProvider();
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(OpenAILiveOptions.MaxAppendCharacters));
     }
 
@@ -40,7 +40,7 @@ public sealed class OpenAILiveStartupValidationTests
 
         using var provider = services.BuildServiceProvider();
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain("UseOpenAI(...)");
     }
 
@@ -64,7 +64,7 @@ public sealed class OpenAILiveStartupValidationTests
 
         using var provider = services.BuildServiceProvider();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
         provider.GetRequiredService<IOptions<OpenAILiveOptions>>().Value.Model.ShouldBe("gpt-live-test");
     }
 
@@ -78,6 +78,6 @@ public sealed class OpenAILiveStartupValidationTests
 
         using var provider = services.BuildServiceProvider();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 }

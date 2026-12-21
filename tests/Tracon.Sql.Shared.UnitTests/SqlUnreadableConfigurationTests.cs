@@ -20,7 +20,7 @@ namespace Tracon.SqlProviders.Tests;
 /// one key, and expects the host to refuse to start.
 /// </para>
 /// <para>
-/// Every case builds the container a host builds and runs <see cref="IStartupValidator"/>, the
+/// Every case builds the container a host builds and runs <see cref="IAsyncStartupValidator"/>, the
 /// startup path. The validators run and no hosted service starts, so no case opens a connection.
 /// </para>
 /// <para>
@@ -163,7 +163,7 @@ public abstract class SqlUnreadableConfigurationTests<TOptions>
 
         using var provider = Build(Values([.. scalars.Select(scalar => (scalar.Name, text))]));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var bound = provider.GetRequiredService<IOptions<TOptions>>().Value;
         var defaults = new TOptions();
@@ -179,7 +179,7 @@ public abstract class SqlUnreadableConfigurationTests<TOptions>
     {
         using var provider = Build(Values((CommandTimeoutSeconds, " 45 "), (AutoApplyMigrations, " false "), (EnableReadViews, " true ")));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var bound = provider.GetRequiredService<IOptions<TOptions>>().Value;
 
@@ -193,7 +193,7 @@ public abstract class SqlUnreadableConfigurationTests<TOptions>
     {
         using var provider = Build(Values());
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public abstract class SqlUnreadableConfigurationTests<TOptions>
                 Assign(options, AutoApplyMigrations, false);
             }));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
 
         var bound = provider.GetRequiredService<IOptions<TOptions>>().Value;
 
@@ -298,6 +298,6 @@ public abstract class SqlUnreadableConfigurationTests<TOptions>
     {
         using var provider = Build(values, afterBinding);
 
-        return Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        return Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation());
     }
 }

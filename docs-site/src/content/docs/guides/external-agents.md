@@ -253,8 +253,10 @@ adding a new name requires an application restart and registration change. There
 no expose-all switch.
 
 Tracon declares streaming, push notifications, and background A2A runs as
-unsupported. The same `ExternalInvoke`, approval, tenant, and budget boundaries as
-the MCP server apply.
+unsupported. A message is answered with a message, never with a task: since Microsoft
+Agent Framework 1.29 the A2A server is message-only, and `tasks/get` and `tasks/cancel`
+answer `UnsupportedOperation` (`-32004`). The same `ExternalInvoke`, approval, tenant,
+and budget boundaries as the MCP server apply.
 
 ### A2A conversations
 
@@ -293,9 +295,9 @@ Keep these effects in mind:
   and keeps its turn running after the caller has gone, then saves the session when the
   model answers. Tracon keeps the caller's tenant, key and user for that save, so the
   finished turn is part of the conversation like any other. The model call is not
-  cancelled: a caller that leaves still pays for the turn. An `AgentIsolationKeyProvider`
-  of your own is asked at that save, when the request is over, and has to answer without
-  one; a provider that needs the request loses the turn.
+  cancelled: a caller that leaves still pays for the turn. An `IsolationKeyProvider`
+  of your own is asked once, when the request starts, and not again at that save, so it
+  can read the request.
 - **Refusals.** A call Tracon refuses reaches the caller as a JSON-RPC error with the
   code `-32603` and a text that says which refusal it is: the process is draining
   (retry shortly), the name has no agent in the catalog, the agent needs a parameter a
@@ -324,9 +326,14 @@ Keep these effects in mind:
 
 To store conversations somewhere else, register an `AgentSessionStore` keyed by the
 agent name, or without a key; Tracon uses yours. To name the caller differently,
-register an `AgentIsolationKeyProvider`. Both types come from Microsoft Agent
-Framework and are marked experimental there. A store of your own receives the caller
-as the `isolation` partition of the key and must keep the callers apart.
+register an `IsolationKeyProvider` (namespace `Microsoft.Agents.AI.Hosting`; it was
+`AgentIsolationKeyProvider` before Microsoft Agent Framework 1.29). Both types come from
+Microsoft Agent Framework and are marked experimental there. A store of your own receives
+two partitions on the key: `agentId`, the agent's name, and `isolation`, the caller. It must
+accept both and keep the callers apart. Tracon's own stores check `agentId` against the agent
+and keep it out of the stored identity, so a conversation stored before 1.29 stays addressable.
+The framework's `IsolationKeyScopedAgentSessionStore` is internal since 1.29: to put a store
+in front of Tracon's, write a `DelegatingAgentSessionStore` that adds the `isolation` partition.
 
 Both surfaces are configured in code, never from the console:
 `TraconMcpServerOptions` for the MCP server and `TraconA2AOptions` for A2A.

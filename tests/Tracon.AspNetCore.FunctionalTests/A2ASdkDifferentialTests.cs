@@ -110,8 +110,11 @@ public sealed class A2ASdkDifferentialTests
     }
 
     [Fact]
-    public async Task Getting_or_canceling_a_task_that_does_not_exist_is_a_TaskNotFound_the_SDK_raises()
+    public async Task Getting_or_canceling_a_task_is_an_UnsupportedOperation_the_SDK_raises()
     {
+        // Tracon answers a message with a message and never with a task. Since Microsoft Agent Framework 1.29 the
+        // server it builds for that is message-only: a task operation is refused as unsupported, where the earlier
+        // server looked the task up in an empty store and answered that it was not found.
         await using var host = await StartAsync();
         using var client = Client(host);
 
@@ -120,8 +123,8 @@ public sealed class A2ASdkDifferentialTests
         var cancel = await Should.ThrowAsync<A2AException>(
             async () => await client.CancelTaskAsync(new CancelTaskRequest { Id = "no-such-task" }, TestContext.Current.CancellationToken));
 
-        get.ErrorCode.ShouldBe(A2AErrorCode.TaskNotFound);
-        cancel.ErrorCode.ShouldBe(A2AErrorCode.TaskNotFound);
+        get.ErrorCode.ShouldBe(A2AErrorCode.UnsupportedOperation);
+        cancel.ErrorCode.ShouldBe(A2AErrorCode.UnsupportedOperation);
     }
 
     [Fact]

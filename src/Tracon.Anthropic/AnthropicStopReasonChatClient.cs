@@ -12,7 +12,7 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Measured (Anthropic SDK 13.8.0, the adapter decompiled 2026-11-14; the mapping is the one the first measure found): <c>ToFinishReason</c> maps
+/// Measured (Anthropic SDK 13.23.0, the adapter decompiled 2026-12-21; the mapping is the one the first measure found): <c>ToFinishReason</c> maps
 /// <c>end_turn</c> and <c>stop_sequence</c> to <see cref="ChatFinishReason.Stop"/>,
 /// <c>max_tokens</c> and <c>model_context_window_exceeded</c> to
 /// <see cref="ChatFinishReason.Length"/>, <c>tool_use</c> to
@@ -34,8 +34,8 @@ namespace Tracon;
 /// one) before the model finished. The turn is not over. As the API documents, the paused
 /// response is sent back as it is, as the last assistant message, and the model continues
 /// where it stopped; this repeats up to <see cref="MaxPauseContinuations"/> times. The
-/// blocks are sent back from the API's own JSON: the adapter would drop a server tool's
-/// call and result if they went through its own conversion. A turn still paused after the
+/// blocks are sent back from the API's own JSON, which the adapter passes on as it is: the
+/// continuation carries exactly what the API paused on, not a conversion of it. A turn still paused after the
 /// last continuation fails with <see cref="AnthropicTurnPausedException"/>.
 /// </para>
 /// <para>
@@ -198,7 +198,7 @@ internal sealed class AnthropicStopReasonChatClient(IChatClient inner) : Delegat
     /// <remarks>
     /// The SDK's own <c>MessageContentAggregator</c> builds the message from the stream's events, and its blocks are sent
     /// back the way a buffered turn's are (<see cref="ContentBlockParam"/> over the block's own JSON). Measured on the same
-    /// stream as the code that stood here (an earlier SDK release; the aggregator is the code 13.8.0 has): thinking with its signature in pieces, redacted thinking, a text with
+    /// stream as the code that stood here (an earlier SDK release; the aggregator is the code 13.23.0 has): thinking with its signature in pieces, redacted thinking, a text with
     /// two streamed citations and a block of a type the SDK has no name for come out as the JSON the API wrote, and a server
     /// tool's call with its input streamed in pieces is merged by the aggregator itself. The first version of this client
     /// rebuilt the blocks by hand because the aggregator of that time threw on a server tool's first

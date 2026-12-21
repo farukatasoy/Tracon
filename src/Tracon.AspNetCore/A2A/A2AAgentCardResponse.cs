@@ -50,7 +50,7 @@ internal static class A2AAgentCardResponse
         ArgumentNullException.ThrowIfNull(build);
 
         var card = build(InterfaceAddress(httpContext.Request, interfacePath));
-        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(card, A2AJsonUtilities.DefaultOptions.GetTypeInfo(typeof(AgentCard))));
+        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(card, A2AJsonUtilities.DefaultOptions.GetTypeInfo<AgentCard>()));
 
         var headers = httpContext.Response.Headers;
         headers.CacheControl = CacheControl;

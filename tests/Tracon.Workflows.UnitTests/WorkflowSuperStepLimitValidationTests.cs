@@ -21,7 +21,7 @@ public sealed class WorkflowSuperStepLimitValidationTests
     {
         using var provider = Build(("Tracon:Workflows:MaxSuperSteps", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(TraconWorkflowOptions.MaxSuperSteps));
     }
 
@@ -30,7 +30,7 @@ public sealed class WorkflowSuperStepLimitValidationTests
     {
         using var provider = Build(("Tracon:Workflows:Enabled", "false"), ("Tracon:Workflows:MaxSuperSteps", "0"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class WorkflowSuperStepLimitValidationTests
     {
         using var provider = Build(("Tracon:Workflows:MaxSuperSteps", "1"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
         provider.GetRequiredService<IOptions<TraconWorkflowOptions>>().Value.MaxSuperSteps.ShouldBe(1);
     }
 

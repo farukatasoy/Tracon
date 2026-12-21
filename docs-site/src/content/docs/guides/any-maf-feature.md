@@ -506,7 +506,7 @@ Microsoft 365 tenant. The fourth, a stdio MCP server, was tried on 2026-11-14 wi
   nothing else. The executor asks for approval by default, and Tracon reports that tool as
   one that needs approval. Do not use `LocalShellExecutor` on a shared host: it runs the
   command on the host itself.
-- **A remote agent** (`Microsoft.Agents.AI.A2A`, preview). `A2AClient.AsAIAgent()` returns
+- **A remote agent** (`Microsoft.Agents.AI.A2A`, release candidate). `A2AClient.AsAIAgent()` returns
   an agent that sends each turn to another A2A server. Register it with
   `AddAgent(name, factory)`. The run is recorded at the agent level, and the session keeps
   the remote `contextId`, so the next turn on the same Tracon session continues the remote

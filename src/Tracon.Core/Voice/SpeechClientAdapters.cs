@@ -1,4 +1,4 @@
-// MEAI001: Microsoft.Extensions.AI marks its speech clients "experimental" (10.11.0).
+// MEAI001: Microsoft.Extensions.AI marks its speech clients "experimental" (11.1.0).
 // This file is the ONLY place in Tracon.Core that names them, and no public member does
 // (a release criterion): when MEAI changes the surface, the change lands here.
 #pragma warning disable MEAI001

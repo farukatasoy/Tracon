@@ -12,7 +12,7 @@ namespace Tracon.Workflows.UnitTests;
 /// Every run arms the value with a <see cref="CancellationTokenSource"/>, which refuses
 /// a negative value or more than about 49.7 days; out of range, every run threw when it
 /// started. The options had no validator. The test goes through <c>UseWorkflows</c> to
-/// <see cref="IStartupValidator"/>.
+/// <see cref="IAsyncStartupValidator"/>.
 /// </remarks>
 public sealed class WorkflowRunTimeoutValidationTests
 {
@@ -24,7 +24,7 @@ public sealed class WorkflowRunTimeoutValidationTests
     {
         using var provider = Build(("Tracon:Workflows:RunTimeout", value));
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(nameof(TraconWorkflowOptions.RunTimeout));
     }
 
@@ -33,7 +33,7 @@ public sealed class WorkflowRunTimeoutValidationTests
     {
         using var provider = Build(("Tracon:Workflows:Enabled", "false"), ("Tracon:Workflows:RunTimeout", "50.00:00:00"));
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class WorkflowRunTimeoutValidationTests
     {
         using var provider = Build();
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     private static ServiceProvider Build(params (string Key, string Value)[] settings)

@@ -100,10 +100,12 @@ internal static partial class ProviderFailureNormalizer
     /// Four shapes, each measured against the shipped SDK with an empty
     /// error body (<c>ProviderErrorStatusTests</c>): OpenAI's own body gives
     /// "HTTP 404 (...)"; System.ClientModel without one gives "Status: 404 (Not
-    /// Found)" (OpenAI and Azure OpenAI); the Anthropic SDK gives "Status Code:
+    /// Found)" (OpenAI and Azure OpenAI); an Anthropic SDK before 13.23 gave "Status Code:
     /// NotFound", an <see cref="System.Net.HttpStatusCode"/> NAME; Google.GenAI gives
     /// "Request failed with status code 404: Not Found". Only "HTTP nnn" was read,
-    /// so the other three looked like a failure with no response at all.
+    /// so the other three looked like a failure with no response at all. The text of an
+    /// SDK is not a contract: the Anthropic and Google packages now hand the status over
+    /// as <see cref="HttpRequestException.StatusCode"/>, which is read before any text.
     /// </remarks>
     internal static int? ReadFrameStatus(Exception frame)
     {

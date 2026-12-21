@@ -18,7 +18,7 @@ namespace Tracon;
 /// Two kinds of port are checked. A <see cref="RequestPort"/> node is listed by <c>Workflow.ReflectPorts()</c>. The host of
 /// an agent opens two ports of its own when it runs, <c>{executor id}_UserInput</c> for tool approvals and
 /// <c>{executor id}_FunctionCall</c> for unanswered function calls, and <c>ReflectPorts()</c> does not list them (measured
-/// with Microsoft Agent Framework 1.28.0); their names are derived from the executor id, and the executor id of an agent
+/// with Microsoft Agent Framework 1.29.0); their names are derived from the executor id, and the executor id of an agent
 /// carries the agent's name, which a workflow defined in code can make as long as it likes.
 /// </para>
 /// </remarks>

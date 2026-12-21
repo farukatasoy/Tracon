@@ -18,7 +18,7 @@ namespace Tracon.Core.UnitTests.Configuration;
 /// </para>
 /// <para>
 /// Every case goes through <see cref="SectionBinding"/>: the container a host builds,
-/// <c>IStartupValidator</c> as the startup path. A validator tested by calling it
+/// <c>IAsyncStartupValidator</c> as the startup path. A validator tested by calling it
 /// directly would not prove the host refuses to start.
 /// </para>
 /// </remarks>
@@ -290,7 +290,7 @@ public sealed class UnreadableConfigurationValidatorTests
 
         using var provider = services.BuildServiceProvider();
 
-        var thrown = Should.Throw<Exception>(() => provider.GetRequiredService<IStartupValidator>().Validate());
+        var thrown = Should.Throw<Exception>(() => provider.RunStartupValidation());
 
         return thrown switch
         {

@@ -7300,6 +7300,13 @@ cosmetic — and an inconsistency between the two produces a silent `404` or a t
 rather than an error. Use the same string in both places.
 :::
 
+The factory runs for every run. Build the `Workflow` and its executors inside it on every
+call, and do not return a cached one: Microsoft Agent Framework 1.29 refuses a second run on a
+`Workflow` object that holds a shared executor instance. A delegate bound with `BindAsExecutor`
+is a shared instance unless you pass `threadsafe: true`. An executor that implements
+`IResettableExecutor` needs its own `ResetAsync`. A stored workflow definition is not
+affected: Tracon compiles a new graph for every run.
+
 A graph with a way back or a human gate is built in code with `AddWorkflow`. Two helpers give its steps
 what a stored chain's steps have: `GetWorkflowFunction` binds a registered function with its time limit,
 retry, budget gate and cost line, and `GetWorkflowAgentStep` binds an agent as a plain step that a message
@@ -8730,6 +8737,19 @@ CLI guide](/guides/cli/) for setup and the rest of the commands.
 A deployment step that already runs your own code can apply them in process
 instead: resolve `IMigrationApplier` and call `ApplyAsync()`. Every SQL provider
 registers it, so the same call works whichever provider the application uses.
+
+## What the SQL Server driver decides
+
+`Tracon.SqlServer` opens its connections through `Microsoft.Data.SqlClient` 8.0.0. Two of the driver's
+rules reach a host through its connection string:
+
+- **One `Connect Timeout` covers the pool wait and the login.** An open that waits for a pooled
+  connection can time out sooner than it did on SqlClient 7, where the two had separate budgets.
+  Raise `Connect Timeout` or the pool size when opens time out under contention.
+- **`MultiSubnetFailover` is on by default** for an eligible TCP connection when the connection
+  string omits it. Write `MultiSubnetFailover=False` to turn it off.
+
+The defaults of `Encrypt` and `TrustServerCertificate` are unchanged.
 
 ## Giving your own data source instead of a connection string
 
@@ -10908,7 +10928,7 @@ Microsoft 365 tenant. The fourth, a stdio MCP server, was tried on 2026-11-14 wi
   nothing else. The executor asks for approval by default, and Tracon reports that tool as
   one that needs approval. Do not use `LocalShellExecutor` on a shared host: it runs the
   command on the host itself.
-- **A remote agent** (`Microsoft.Agents.AI.A2A`, preview). `A2AClient.AsAIAgent()` returns
+- **A remote agent** (`Microsoft.Agents.AI.A2A`, release candidate). `A2AClient.AsAIAgent()` returns
   an agent that sends each turn to another A2A server. Register it with
   `AddAgent(name, factory)`. The run is recorded at the agent level, and the session keeps
   the remote `contextId`, so the next turn on the same Tracon session continues the remote
@@ -11031,11 +11051,12 @@ flowchart LR
 
 ## The AppHost
 
-The AppHost project uses `Aspire.AppHost.Sdk` and references your Tracon host project. It references no Tracon
-package.
+The AppHost is a plain `Microsoft.NET.Sdk` project that takes three Aspire hosting packages. Since Aspire 17
+`Aspire.AppHost.Sdk` is obsolete (`ASPIRE012`). The project references no Tracon package and no project: the
+code names your Tracon host by the path of its project file.
 
 ```xml
-<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -11043,8 +11064,9 @@ package.
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../YourTraconHost/YourTraconHost.csproj" />
-    <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
   </ItemGroup>
 
 </Project>
@@ -11060,7 +11082,7 @@ var postgres = builder.AddPostgres("postgres")
 
 var database = postgres.AddDatabase("tracon");
 
-builder.AddProject<Projects.YourTraconHost>("tracon-host")
+builder.AddDotnetProject("tracon-host", "../YourTraconHost/YourTraconHost.csproj")
     .WithEnvironment("Tracon__PostgreSql__ConnectionString", database)
     .WaitFor(database);
 
@@ -14274,7 +14296,7 @@ The same seam exists on `TraconSqlServerOptions.DataSource` and
 `TraconSqliteOptions.DataSource`, for symmetry. Neither
 `Microsoft.Data.SqlClient` nor `Microsoft.Data.Sqlite` ships a `DbDataSource`
 implementation of its own today (measured against `Microsoft.Data.SqlClient
-7.1.2` and `Microsoft.Data.Sqlite` 10.0.15), so there is no equivalent "give EF Core's data source to Tracon" call
+8.0.0` and `Microsoft.Data.Sqlite` 11.0.1), so there is no equivalent "give EF Core's data source to Tracon" call
 for those two providers yet — the field is ready for the day the ecosystem catches
 up, or for a `DbDataSource` adapter you write yourself.
 
@@ -15383,8 +15405,10 @@ adding a new name requires an application restart and registration change. There
 no expose-all switch.
 
 Tracon declares streaming, push notifications, and background A2A runs as
-unsupported. The same `ExternalInvoke`, approval, tenant, and budget boundaries as
-the MCP server apply.
+unsupported. A message is answered with a message, never with a task: since Microsoft
+Agent Framework 1.29 the A2A server is message-only, and `tasks/get` and `tasks/cancel`
+answer `UnsupportedOperation` (`-32004`). The same `ExternalInvoke`, approval, tenant,
+and budget boundaries as the MCP server apply.
 
 ### A2A conversations
 
@@ -15423,9 +15447,9 @@ Keep these effects in mind:
   and keeps its turn running after the caller has gone, then saves the session when the
   model answers. Tracon keeps the caller's tenant, key and user for that save, so the
   finished turn is part of the conversation like any other. The model call is not
-  cancelled: a caller that leaves still pays for the turn. An `AgentIsolationKeyProvider`
-  of your own is asked at that save, when the request is over, and has to answer without
-  one; a provider that needs the request loses the turn.
+  cancelled: a caller that leaves still pays for the turn. An `IsolationKeyProvider`
+  of your own is asked once, when the request starts, and not again at that save, so it
+  can read the request.
 - **Refusals.** A call Tracon refuses reaches the caller as a JSON-RPC error with the
   code `-32603` and a text that says which refusal it is: the process is draining
   (retry shortly), the name has no agent in the catalog, the agent needs a parameter a
@@ -15454,9 +15478,14 @@ Keep these effects in mind:
 
 To store conversations somewhere else, register an `AgentSessionStore` keyed by the
 agent name, or without a key; Tracon uses yours. To name the caller differently,
-register an `AgentIsolationKeyProvider`. Both types come from Microsoft Agent
-Framework and are marked experimental there. A store of your own receives the caller
-as the `isolation` partition of the key and must keep the callers apart.
+register an `IsolationKeyProvider` (namespace `Microsoft.Agents.AI.Hosting`; it was
+`AgentIsolationKeyProvider` before Microsoft Agent Framework 1.29). Both types come from
+Microsoft Agent Framework and are marked experimental there. A store of your own receives
+two partitions on the key: `agentId`, the agent's name, and `isolation`, the caller. It must
+accept both and keep the callers apart. Tracon's own stores check `agentId` against the agent
+and keep it out of the stored identity, so a conversation stored before 1.29 stays addressable.
+The framework's `IsolationKeyScopedAgentSessionStore` is internal since 1.29: to put a store
+in front of Tracon's, write a `DelegatingAgentSessionStore` that adds the `isolation` partition.
 
 Both surfaces are configured in code, never from the console:
 `TraconMcpServerOptions` for the MCP server and `TraconA2AOptions` for A2A.
@@ -18070,6 +18099,20 @@ of its own server tools (`pause_turn`). Tracon sends the paused answer back as t
 returned it and the model continues; each call is billed and counted. A turn still
 paused after five continuations fails the run with `upstream_error`, fault
 `AnthropicTurnPausedException`.
+
+**An Anthropic call fails with an HTTP status.** The failure leaves the provider as an
+`HttpRequestException`: `StatusCode` carries the status, and the SDK's `AnthropicApiException`
+is the inner exception. The message is the service's sentence without a leading status number.
+
+**An Anthropic API key has whitespace around it or a line break in it.** The SDK trims surrounding
+whitespace and accepts the key. It refuses a key with a line break inside:
+`The credential for the 'Authorization' header contains a line break.`
+
+**The input tokens of an Anthropic conversation with server tools rise.** The SDK sends the
+server tool blocks (web search, code execution) of an earlier turn back on the next request.
+
+**An Anthropic stream ends after five idle minutes.** The SDK cuts a stream that carries
+nothing for five minutes (`StreamIdleTimeout`).
 
 **A working prompt gets rejected by the pre-flight check.** The token estimate is
 approximate. Raise `ReserveRatio` toward zero, or call `/estimate` to see the
@@ -28252,7 +28295,8 @@ tracon.AddTool(provider =>
 
 The factory runs once, when Tracon builds its tool registry at start. Do not ask it for
 `IToolRegistry`, or for a service that needs the registry: the registry is built from the
-result of the factory, and Tracon stops the host with an error that names this. For a
+result of the factory, and Tracon stops the host with a `TraconException` that names this
+(the container's own `InvalidOperationException` is its inner exception). For a
 dependency that must be new on every call, use `AddScopedTool`.
 
 `ToolRegistrationOptions` contains `RequiresApproval`, `Effect`,
@@ -29107,6 +29151,17 @@ package to another version stops at restore.
 - No `Azure.Identity` unless you use managed identity — the Azure package binds to the
   `Azure.Core` abstraction and lets you choose the credential
 
+## What every Tracon graph carries
+
+The packages target `net10.0` and depend on Microsoft Agent Framework 1.29, which asks for
+`Microsoft.Extensions.AI` 11 and the `Microsoft.Extensions.*` 11.0 platform packages on that target.
+A `net10.0` application therefore carries those 11.0 packages beside its runtime. A direct reference
+to a 10.x version of one of them stops at restore as a downgrade (`NU1605`). The versions and the
+reasons are in [Compatibility](/reference/compatibility/#what-is-tested-and-what-is-promised).
+
+The `tracon` tool package (`Tracon.Cli`) is about 40 MB: `SQLitePCLRaw` 3 bundles native libraries
+for mobile platforms too.
+
 ## What enters your graph if you opt in
 
 Choosing a provider package pulls its official SDK. One of them brings extra
@@ -29504,12 +29559,13 @@ Lifecycle, read on 2026-11-06).
 ### SQLite
 
 `Tracon.Sqlite.IntegrationTests`, 1 880 tests (one skips unless a run names the engine version it expects). SQLite is a library, so its version is the version of the native file the
-process loads. `Microsoft.Data.Sqlite` 10.0.15 brings 3.53.3. The floor row replaces that file with the one a package of the
+process loads. `Microsoft.Data.Sqlite` 11.0.1 brings 3.53.4; the first row below is the run on 3.53.3, the library the
+earlier driver brought. The floor row replaces that file with the one a package of the
 same family carried, and the project asks the engine for its version to be sure the replacement is the file that ran.
 
 | SQLite | Result | Run |
 |---|---|---|
-| 3.53.3, the bundled library | Verified: 1 879 of 1 880 (one skips) | `test-sqlite` · 2026-11-11 |
+| 3.53.3, the bundled library of that run | Verified: 1 879 of 1 880 (one skips) | `test-sqlite` · 2026-11-11 |
 | 3.44.0 | Verified: 1 880 of 1 880 | `sqlite-floor` · cell `3.44.0` · 2026-11-11 |
 
 The same table applies to a SQLite library your application loads itself (a system library, or
@@ -29551,13 +29607,13 @@ These are the versions they declare.
 
 | Package | Declared dependencies |
 |---|---|
-| `Tracon.Abstractions` | `Microsoft.Agents.AI.Abstractions` 1.28.0 · `Microsoft.Extensions.AI.Abstractions` 10.11.0 |
-| `Tracon.Core` | `Microsoft.Agents.AI` 1.28.0 · `Microsoft.Agents.AI.Harness` 1.28.0 · `Microsoft.Extensions.AI` 10.11.0 · `Microsoft.Extensions.AI.Evaluation` 10.11.0 |
-| `Tracon.Workflows` | `Microsoft.Agents.AI.Workflows` 1.28.0 |
-| `Tracon.OpenAI` | `Microsoft.Agents.AI.OpenAI` 1.28.0 · `Microsoft.Extensions.AI.OpenAI` 10.11.0 |
-| `Tracon.Azure` | `Microsoft.Extensions.AI.OpenAI` 10.11.0 |
-| `Tracon.Testing.Contracts.Xunit` | `Microsoft.Agents.AI` 1.28.0 · `Microsoft.Extensions.AI` 10.11.0 |
-| `Tracon.AspNetCore` | `Microsoft.Agents.AI.Hosting`, `.Hosting.AspNetCore`, and `.Hosting.A2A` at exactly a 1.28.0 pre-release · `.Hosting.OpenAI` at exactly a 1.28.0 alpha · `A2A.AspNetCore` at exactly `1.0.0-preview4` |
+| `Tracon.Abstractions` | `Microsoft.Agents.AI.Abstractions` 1.29.0 · `Microsoft.Extensions.AI.Abstractions` 11.1.0 |
+| `Tracon.Core` | `Microsoft.Agents.AI` 1.29.0 · `Microsoft.Agents.AI.Harness` 1.29.0 · `Microsoft.Extensions.AI` 11.1.0 · `Microsoft.Extensions.AI.Evaluation` 11.1.0 |
+| `Tracon.Workflows` | `Microsoft.Agents.AI.Workflows` 1.29.0 |
+| `Tracon.OpenAI` | `Microsoft.Agents.AI.OpenAI` 1.29.0 · `Microsoft.Extensions.AI.OpenAI` 11.1.0 |
+| `Tracon.Azure` | `Microsoft.Extensions.AI.OpenAI` 11.1.0 |
+| `Tracon.Testing.Contracts.Xunit` | `Microsoft.Agents.AI` 1.29.0 · `Microsoft.Extensions.AI` 11.1.0 |
+| `Tracon.AspNetCore` | `Microsoft.Agents.AI.Hosting`, `.Hosting.AspNetCore`, and `.Hosting.A2A` at exactly a 1.29.0 pre-release · `.Hosting.OpenAI` at exactly a 1.29.0 alpha · `A2A.AspNetCore` at exactly `1.0.0-preview4` |
 
 `Tracon.AspNetCore` is the only package that carries a pre-release Agent Framework
 dependency, and it is the only one permitted to.
@@ -29565,7 +29621,7 @@ dependency, and it is the only one permitted to.
 ### A pre-release dependency is an exact pin
 
 The five pre-release entries of `Tracon.AspNetCore` are exact ranges, such as
-`[1.28.0-preview.261106.1]`. A pre-release package makes no compatibility promise
+`[1.29.0-preview.261207.1]`. A pre-release package makes no compatibility promise
 between its own previews, and this one broke: `Microsoft.Agents.AI.Hosting.AgentSessionStore`
 left the Hosting assembly in `1.22.0-preview`, so a project that raised Hosting under
 `1.0.0-preview.2` restored without a warning and failed at run time with a
@@ -29578,7 +29634,7 @@ that is built against it.
 
 ### A stable dependency is a floor, not a pin
 
-Every other entry above is a minimum. NuGet reads `1.28.0` as `[1.28.0, )` and then resolves
+Every other entry above is a minimum. NuGet reads `1.29.0` as `[1.29.0, )` and then resolves
 the **lowest** version that satisfies every constraint in the graph, so a project that
 asks for nothing else restores exactly the version listed. You get a different version
 only when something asks for one: a direct `PackageReference` to a higher version, or
@@ -29603,18 +29659,22 @@ find out last.
 To decide the version yourself instead of leaving it to the graph, reference the Agent
 Framework packages explicitly at the version you intend, or commit a lock file.
 
-**`OpenAI` 2.15.** Do not raise `OpenAI` to 2.15.0 yet. That release changed the return type of
-`ResponsesClient.CreateResponseStreamingAsync`, and `Microsoft.Extensions.AI.OpenAI` (10.11.0 and 11.0.0, the newest) calls
-the old one, so the `openai-responses` provider fails at its first streamed call with a `MissingMethodException`.
-Restore does not warn, because Tracon declares no upper bound. Tracon stays on 2.14.0 until a
-`Microsoft.Extensions.AI.OpenAI` release is built against 2.15.
+**`Microsoft.Extensions.AI` 11 on `net10.0`.** The Tracon packages target `net10.0` only, and their floors are
+`Microsoft.Extensions.AI` 11.1.0 and the `Microsoft.Extensions.*` platform packages 11.0.1. Tracon does not choose this
+line alone. Agent Framework 1.29.0 asks for `Microsoft.Extensions.AI` 11.0.1 and `Microsoft.Extensions.*` 11.0.0 on
+`net10.0`, and `ModelContextProtocol` 2.5.0 asks for `Microsoft.Extensions.AI.Abstractions` 11.1.0. A `net10.0`
+application therefore carries the 11.0 platform packages beside its runtime. A direct reference to a 10.x version of
+one of them is a downgrade, and restore reports it as `NU1605`: raise the reference or remove it.
 
-**`Microsoft.Extensions.AI` 11.** The floor stays at 10.11.0 although 11.0.0 is out. The
-11.0 packages belong to .NET 11: on `net10.0` they ask for the 11.0 `Microsoft.Extensions.*`
-and `System.Text.Json` packages, and Agent Framework 1.28 itself stands on 10.11.0.
-Tracon tests 11.0.0 as an **upper bound**: a project that references it next to the
-Tracon packages restores, starts, and runs an Agent Framework agent turn over a chat client written against it. The public surfaces of 10.11 and
-11.0 are the same, so an application that wants 11.0 can take it by referencing it.
+**The ASP.NET Core packages stay on 10.0.** `Microsoft.AspNetCore.OpenApi`, `Microsoft.AspNetCore.TestHost` and
+`Microsoft.AspNetCore.Mvc.Testing` 11.x carry only a `net11.0` asset, so a `net10.0` project keeps their newest 10.0
+patch.
+
+**`OpenAI` and `Microsoft.Extensions.AI.OpenAI` move together.** `OpenAI` 2.15.0 changed the return type of
+`ResponsesClient.CreateResponseStreamingAsync`, and `Microsoft.Extensions.AI.OpenAI` 11 is built against the new one.
+The floor of `OpenAI` is therefore 2.15.0. An older `OpenAI` under `Microsoft.Extensions.AI.OpenAI` 11 fails with a
+`MissingMethodException` at the first streamed call of the `openai-responses` provider. Do not pin one of the two
+below the other.
 
 ### When Tracon moves the floor
 

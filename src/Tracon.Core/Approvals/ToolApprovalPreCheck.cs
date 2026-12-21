@@ -19,7 +19,7 @@ namespace Tracon;
 /// <strong>Where it sits, and why it does not reject.</strong> The framework's approval agent settles a request by rule
 /// in one way only: it approves (a rule answers <see langword="true"/> to let a request through, or
 /// <see langword="false"/> to leave it to the caller; no answer refuses it). A refusal sent as a rejected approval would
-/// also reach the model as "must not be retried", which is the wrong advice for arguments the model should correct. So the
+/// also reach the model as a rejected invocation, which is the wrong advice for arguments the model should correct. So the
 /// rule here lets a refused call through the approval step and the chain refuses it with its own words: the model reads the
 /// text it reads for a tool without approval, and the run record, the event and the denial mark are the ones such a call
 /// already has. The request is never shown, never recorded as pending and never reaches an AG-UI client.

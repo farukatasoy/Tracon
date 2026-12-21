@@ -33,7 +33,7 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// It also keeps <see cref="ModelBinding.AllowMultipleToolCalls"/> from being dropped
-/// without a word. Measured (Anthropic 13.8.0 adapter, decompiled 2026-11-14; the same code as in the first measure): the adapter reads
+/// without a word. Measured (Anthropic 13.23.0 adapter, decompiled 2026-12-21; the same code as in the first measure): the adapter reads
 /// <see cref="ChatOptions.AllowMultipleToolCalls"/> only while it builds <c>tool_choice</c>
 /// from <see cref="ChatOptions.ToolMode"/>, so a request that sets the first and not the
 /// second goes out without <c>disable_parallel_tool_use</c>. When the request carries tools

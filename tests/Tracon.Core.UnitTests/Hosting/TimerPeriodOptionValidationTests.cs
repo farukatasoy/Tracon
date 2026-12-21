@@ -21,7 +21,7 @@ namespace Tracon.Core.UnitTests.Hosting;
 /// </para>
 /// <para>
 /// The tests go through the real registration path (<c>AddTracon</c> →
-/// <see cref="IStartupValidator"/>), which is what the host runs. A validator
+/// <see cref="IAsyncStartupValidator"/>), which is what the host runs. A validator
 /// that exists but is not registered with <c>ValidateOnStart</c> stays red.
 /// </para>
 /// </remarks>
@@ -159,7 +159,7 @@ public sealed class TimerPeriodOptionValidationTests
     {
         using var provider = Build(settings);
 
-        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate())
+        Should.Throw<OptionsValidationException>(() => provider.RunStartupValidation())
             .Message.ShouldContain(optionName);
     }
 
@@ -167,7 +167,7 @@ public sealed class TimerPeriodOptionValidationTests
     {
         using var provider = Build(settings);
 
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        provider.RunStartupValidation();
     }
 
     private static ServiceProvider Build((string Key, string Value)[] settings)

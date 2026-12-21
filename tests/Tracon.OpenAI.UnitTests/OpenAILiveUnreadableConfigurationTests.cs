@@ -11,7 +11,7 @@ namespace Tracon.OpenAI.UnitTests;
 /// <para>
 /// <c>UseOpenAILive</c> registers its own check: the live options are not the provider options, and
 /// <c>UseOpenAI</c> registers the check only for those. Every case goes through the container a host builds
-/// (<c>UseOpenAI(key).UseOpenAILive(section)</c>) and <c>IStartupValidator</c>. The probe reflects over
+/// (<c>UseOpenAI(key).UseOpenAILive(section)</c>) and <c>IAsyncStartupValidator</c>. The probe reflects over
 /// <see cref="OpenAILiveOptions"/>, so a scalar added later is covered the day it is added.
 /// </para>
 /// <para>

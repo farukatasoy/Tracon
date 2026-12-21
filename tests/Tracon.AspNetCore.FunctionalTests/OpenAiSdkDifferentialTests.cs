@@ -320,7 +320,10 @@ public sealed class OpenAiSdkDifferentialTests
         var responses = OpenAiSdkClients.Responses(host);
         var updates = new List<StreamingResponseUpdate>();
 
-        await foreach (var update in responses.CreateResponseStreamingAsync(Agent, "hi", previousResponseId: null, TestContext.Current.CancellationToken))
+        // Since OpenAI 2.15 the call returns once the response headers arrived, and the events are read from the result.
+        await using var stream = await responses.CreateResponseStreamingAsync(Agent, "hi", previousResponseId: null, TestContext.Current.CancellationToken);
+
+        await foreach (var update in stream)
         {
             updates.Add(update);
         }

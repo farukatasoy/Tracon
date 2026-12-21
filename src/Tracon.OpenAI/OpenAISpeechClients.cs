@@ -1,4 +1,4 @@
-// MEAI001: Microsoft.Extensions.AI marks its speech clients "experimental" (10.11.0).
+// MEAI001: Microsoft.Extensions.AI marks its speech clients "experimental" (11.1.0).
 // This file and OpenAIChatClientFactory are the only places in Tracon.OpenAI that name
 // them for speech; no public member does (a release criterion).
 #pragma warning disable MEAI001
@@ -60,6 +60,9 @@ internal static class OpenAISpeechClientRegistration
 //     tts-1-hd. The endpoint's default stream is raw chunked audio, which every model serves.
 //  3. The adapter sends every transcription stream as "audio.mp3".
 //  4. AudioClient cannot be published with Native AOT (see OpenAIAudioTransport).
+// Read again from the decompiled adapters of Microsoft.Extensions.AI.OpenAI 11.1.0 (2026-12-21): the
+// transcription adapter now also recognizes an Ogg header and names that stream "ogg"; points 1 and 2 were
+// not measured again on the wire. These clients do not go through the adapter, so nothing here depends on it.
 //
 /// <summary>
 /// An OpenAI text-to-speech client bound to one model, written over the shared client's pipeline

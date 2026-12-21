@@ -42,10 +42,7 @@ internal sealed class ToolRegistry : IToolRegistry, IVerifiedToolRegistry
         // with a stack overflow. The flag turns that into an error that names the cause.
         if (ReferenceEquals(_buildingFor, provider))
         {
-            throw new TraconException(
-                "A tool factory registered with AddTool asked for IToolRegistry, or for a service that depends on it, " +
-                "while the tool registry was being built from the result of that factory. A factory builds a tool; " +
-                "take the dependencies the tool needs, not the registry.");
+            throw new TraconException(FactoryAskedForRegistry);
         }
 
         var previous = _buildingFor;
@@ -55,11 +52,30 @@ internal sealed class ToolRegistry : IToolRegistry, IVerifiedToolRegistry
         {
             return CreateCore(provider);
         }
+        catch (InvalidOperationException exception) when (IsCircularDependency(exception))
+        {
+            // Microsoft.Extensions.DependencyInjection 11 sees the loop itself and refuses the second
+            // resolution before it reaches the flag above. Its sentence names the service that was asked
+            // for first (the registry, or the service that led to it) and not the cause, so the same
+            // error is raised here, with the container's as the inner one.
+            throw new TraconException(FactoryAskedForRegistry, exception);
+        }
         finally
         {
             _buildingFor = previous;
         }
     }
+
+    private const string FactoryAskedForRegistry =
+        "A tool factory registered with AddTool asked for IToolRegistry, or for a service that depends on it, " +
+        "while the tool registry was being built from the result of that factory. A factory builds a tool; " +
+        "take the dependencies the tool needs, not the registry.";
+
+    // The container's refusal of a loop. It has no type of its own, so it is known by its sentence
+    // ("A circular dependency was detected for the service of type ..."). While the registry is being
+    // built, the only resolutions that run are the tool factories', so a loop here goes through one.
+    private static bool IsCircularDependency(InvalidOperationException exception)
+        => exception.Message.Contains("circular dependency", StringComparison.OrdinalIgnoreCase);
 
     private static ToolRegistry CreateCore(IServiceProvider provider)
     {
