@@ -151,6 +151,7 @@ internal static class ClientTextColumns
         Elsewhere("run_events.custom_type", "A custom event type is a lower-case name of at most 128 characters (RunEventCustomTypes)."),
         External("run_events.tool_call_id", ForeignNameRule),
         External("run_events.tool_name", ForeignNameRule),
+        Elsewhere("run_injections.user_id", "The user identifier of an injection is the attribution of the caller, checked against the limits of the run labels (RunLabels) where the attribution is read."),
         Operator("run_non_token_usage.currency", "A currency code the operator's price table names."),
         Follows("run_non_token_usage.model", "runs.model_id"),
         Operator("run_non_token_usage.node_name", "The name of a function node, registered in code; a workflow definition only references it and a reference to an unknown function is refused when the definition is saved."),

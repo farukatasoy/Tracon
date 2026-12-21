@@ -1,5 +1,5 @@
 {
-  "measuredAt": "2026-12-05T18:11:50Z",
+  "measuredAt": "2026-12-21T18:35:17Z",
   "benchmarks": {
     "Tracon.Benchmarks.AgentDefinitionLookupBenchmarks.ScanOfAListingBuiltEachCall": {
       "allocatedBytes": 200024,
@@ -42,16 +42,16 @@
       "meanNanoseconds": 519.0699812571207
     },
     "Tracon.Benchmarks.RunEventWriterStoreBenchmarks.AllChunksAsOneGroup": {
-      "allocatedBytes": 267944,
-      "meanNanoseconds": 1401512.0894252232
+      "allocatedBytes": 268080,
+      "meanNanoseconds": 1407716.9760366587
     },
     "Tracon.Benchmarks.RunEventWriterStoreBenchmarks.BuildOnly": {
-      "allocatedBytes": 41096,
-      "meanNanoseconds": 247752.74869791666
+      "allocatedBytes": 41232,
+      "meanNanoseconds": 266114.57588289224
     },
     "Tracon.Benchmarks.RunEventWriterStoreBenchmarks.EachChunkOnItsOwn": {
-      "allocatedBytes": 1481096,
-      "meanNanoseconds": 14206815.757142857
+      "allocatedBytes": 1481232,
+      "meanNanoseconds": 13915967.988116197
     },
     "Tracon.Benchmarks.RunStoreQueryBenchmarks.QueryRuns": {
       "allocatedBytes": 58952,

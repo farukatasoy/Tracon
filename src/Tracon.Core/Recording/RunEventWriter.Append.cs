@@ -340,9 +340,12 @@ public sealed partial class RunEventWriter
 
         var pending = call.AsTask();
 
+        var succeeded = false;
+
         try
         {
             await pending.WaitAsync(timeout, _timeProvider, cancellationToken).ConfigureAwait(false);
+            succeeded = true;
         }
         catch (TimeoutException timedOut) when (!pending.IsCompleted)
         {
@@ -355,6 +358,13 @@ public sealed partial class RunEventWriter
             throw new TimeoutException(
                 $"The run event sink {sink.GetType().Name} did not take an event within {timeout}.",
                 timedOut);
+        }
+        finally
+        {
+            if (!succeeded && pending.IsCompleted)
+            {
+                _ = pending.Exception;
+            }
         }
     }
 

@@ -343,7 +343,7 @@ export function ContextSection({
             />
             {t('fields.allowMessageInjection')}
           </label>
-          <p className="mt-1 text-sm text-muted">{t('agentEditor.allowMessageInjectionNotice')}</p>
+          <p className="mt-1 text-sm text-muted wrap-anywhere">{t('agentEditor.allowMessageInjectionNotice')}</p>
         </div>
       </div>
     </Panel>

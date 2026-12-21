@@ -295,6 +295,26 @@ internal static class UpgradeProbes
             events[3].CustomType.ShouldBe("support.audit");
         }),
 
+        Read("run injections", ["run_injections"], async scope =>
+        {
+            var injections = new SqlRunInjectionStore(scope.Context);
+            var rows = await injections.ListAsync(scope.TenantId, ProbeScope.Id("run-completed"));
+
+            var row = rows.ShouldHaveSingleItem();
+
+            if (!scope.Strict)
+            {
+                return;
+            }
+
+            row.Id.ShouldBe(ProbeScope.Id("injection-1"));
+            row.RunId.ShouldBe(ProbeScope.Id("run-completed"));
+            row.TenantId.ShouldBe(scope.TenantId);
+            row.Text.ShouldBe("Focus on recent orders.");
+            row.UserId.ShouldBe("operator-1");
+            row.DeliveredAt.ShouldNotBeNull();
+        }),
+
         Read("tool invocations", ["tool_invocations"], async scope =>
         {
             var runs = new SqlRunStore(scope.Context, scope.Tenant);

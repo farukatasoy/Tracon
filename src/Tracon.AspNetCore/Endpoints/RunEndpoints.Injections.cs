@@ -172,7 +172,7 @@ internal static partial class RunEndpoints
 internal sealed record RunInjectionRequest
 {
     [Description("The user message text to append on the next model call.")]
-    public string Text { get; init; } = string.Empty;
+    public string Text { get; init; } = default!;
 }
 
 [Description("Summary of a message queued for delivery into a running agent run.")]

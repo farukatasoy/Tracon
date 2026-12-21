@@ -94,8 +94,8 @@ export function AgentEditorScreen({ name }: { name?: string }): ReactNode {
       )}
       {editor.validate.data && <div className="mb-4"><ValidationReportPanel report={editor.validate.data} /></div>}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="flex min-w-0 flex-col gap-4">
           <IdentitySection form={form} setForm={setForm} editing={editing} />
           <InstructionsSection form={form} setForm={setForm} />
           <ModelSection
@@ -117,7 +117,7 @@ export function AgentEditorScreen({ name }: { name?: string }): ReactNode {
           <ContextSection form={form} setForm={setForm} />
         </div>
 
-        <div className="lg:sticky lg:top-16 lg:self-start">
+        <div className="min-w-0 lg:sticky lg:top-16 lg:self-start">
           <PreviewSection request={editor.request} editing={editing} name={name} />
         </div>
       </div>

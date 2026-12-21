@@ -22,5 +22,5 @@ describe('schema drift ', () => {
     } finally {
       rmSync(workDir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 });

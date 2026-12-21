@@ -5,6 +5,7 @@
 # (2026-10-28): Npgsql and Tracon.PostgreSql LEFT the graph of the `# Tracon` shape - the meta package carries no store, and a store is always an explicit reference. The baseline only shrank.
 # (2026-11-14): Google.Protobuf LEFT the graph of three packages - Microsoft.ML.Tokenizers 3.0.0 no longer depends on it (2.0.1 did, in both its net8.0 and netstandard2.0 groups). The baseline only shrank.
 # (2026-12-21): System.Diagnostics.DiagnosticSource ENTERED the graph of three packages, and System.IO.Pipelines, System.Text.Encodings.Web and System.Text.Json the `# Tracon` shape - Microsoft Agent Framework 1.29 asks for the 11.0 platform packages on net10.0, where the shared framework carries 10.0. MimeTypes LEFT Tracon.Google (Google.GenAI 2.7.0 no longer depends on it). The three sections are sorted by name since this change.
+# (2026-12-21): ModelContextProtocol.Extensions.Skills ENTERED the `# Tracon` shape - Tracon.Mcp added MCP 2.5 skill exposure.
 
 # Tracon
 A2A
@@ -58,6 +59,7 @@ Microsoft.ML.Tokenizers.Data.O200kBase
 ModelContextProtocol
 ModelContextProtocol.AspNetCore
 ModelContextProtocol.Core
+ModelContextProtocol.Extensions.Skills
 ModelContextProtocol.Extensions.Tasks
 OpenAI
 OpenTelemetry.Api

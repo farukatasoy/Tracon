@@ -185,11 +185,14 @@ internal sealed partial class JobWorkerBackgroundService
             throw;
         }
 
+        var succeeded = false;
+
         try
         {
-            return await call.WaitAsync(budget, _clock, token).ConfigureAwait(false)
-                ? RenewalOutcome.Renewed
-                : RenewalOutcome.Refused;
+            var renewed = await call.WaitAsync(budget, _clock, token).ConfigureAwait(false);
+            succeeded = true;
+
+            return renewed ? RenewalOutcome.Renewed : RenewalOutcome.Refused;
         }
         catch (TimeoutException) when (!call.IsCompleted)
         {
@@ -198,8 +201,15 @@ internal sealed partial class JobWorkerBackgroundService
         }
         finally
         {
-            if (call.IsCompleted)
+            if (succeeded)
             {
+                callSource.Dispose();
+            }
+            else if (call.IsCompleted)
+            {
+                // WaitAsync may have exited on cancellation or timeout right before call faulted; reading Exception
+                // prevents a faulted renewal from leaking as an unobserved task exception.
+                _ = call.Exception;
                 callSource.Dispose();
             }
             else

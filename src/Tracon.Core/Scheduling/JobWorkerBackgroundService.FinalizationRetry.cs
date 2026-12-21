@@ -274,9 +274,14 @@ internal sealed partial class JobWorkerBackgroundService
             throw;
         }
 
+        var succeeded = false;
+
         try
         {
-            return await started.WaitAsync(budget, _clock, stoppingToken).ConfigureAwait(false);
+            var result = await started.WaitAsync(budget, _clock, stoppingToken).ConfigureAwait(false);
+            succeeded = true;
+
+            return result;
         }
         catch (TimeoutException exception) when (!started.IsCompleted)
         {
@@ -285,8 +290,15 @@ internal sealed partial class JobWorkerBackgroundService
         }
         finally
         {
-            if (started.IsCompleted)
+            if (succeeded)
             {
+                callSource.Dispose();
+            }
+            else if (started.IsCompleted)
+            {
+                // WaitAsync may have exited on cancellation or timeout right before started faulted; reading Exception
+                // prevents a faulted store call from leaking as an unobserved task exception.
+                _ = started.Exception;
                 callSource.Dispose();
             }
             else

@@ -190,7 +190,7 @@ public sealed class KeyCollationCatalogTests(SqlServerSchemaFixture schema) : IC
             context,
             "c.name IN (N'owner_id', N'user_id', N'actor') AND t.name <> N'singleton_leases'");
 
-        columns.Count.ShouldBe(4, "the query has to find the identity columns it guards: sessions.owner_id, runs.user_id, job_schedules.user_id and audit_log.actor");
+        columns.Count.ShouldBe(5, "the query has to find the identity columns it guards: sessions.owner_id, runs.user_id, run_injections.user_id, job_schedules.user_id and audit_log.actor");
         columns
             .Where(static column => !string.Equals(column.Collation, Ordinal, StringComparison.Ordinal))
             .Select(static column => $"{column.Name} ({column.Collation})")
