@@ -27,8 +27,12 @@ namespace Tracon.Generators.UnitTests.SiteExamples;
 /// </remarks>
 internal static class SitePageCompiler
 {
+    // Its own reference objects, not AnalyzerTestHelper.References. Roslyn keeps assembly symbols on the reference
+    // objects, and a later block reads a variable an earlier block declared with the symbol that block bound. With
+    // objects other compilations had used first, the two could bind two symbols of Tracon.Core, and a page that
+    // compiles reported CS1929 ('ITraconBuilder' requires 'Tracon.ITraconBuilder').
     private static readonly ImmutableArray<MetadataReference> References =
-        [.. AnalyzerTestHelper.References, MetadataReference.CreateFromFile(typeof(SiteGlobals).Assembly.Location)];
+        [.. AnalyzerTestHelper.BuildReferences(), MetadataReference.CreateFromFile(typeof(SiteGlobals).Assembly.Location)];
 
     private static readonly ImmutableArray<string> Usings =
     [

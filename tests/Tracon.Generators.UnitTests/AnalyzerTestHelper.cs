@@ -100,7 +100,8 @@ internal static class AnalyzerTestHelper
         errors.ShouldBeEmpty();
     }
 
-    private static ImmutableArray<MetadataReference> BuildReferences()
+    /// <summary>Builds a new set of references, for a caller that must not share <see cref="References"/>.</summary>
+    internal static ImmutableArray<MetadataReference> BuildReferences()
     {
         var builder = ImmutableArray.CreateBuilder<MetadataReference>();
         var trustedAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
