@@ -41,6 +41,7 @@ public sealed partial class ToolSourceGovernanceTests
         "src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs",
         "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
         "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
+        "src/Tracon.Core/Tools/ExtensionToolGovernance.cs",
         "src/Tracon.Core/Tools/ToolRegistry.cs",
         "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
         "src/Tracon.Mcp/Internal/McpTenantTools.cs",
@@ -68,6 +69,9 @@ public sealed partial class ToolSourceGovernanceTests
         ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: Tracon context provider:ConversationMemoryScopeProvider"] = "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: framework provider:FileAccessProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: Tracon context provider:SessionWorkspaceProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
+
+        // A provider an agent extension adds brings its own tools; they are composed when the model request is made.
+        ["src/Tracon.Core/Extensions/AgentOptionsGuard.cs :: extension provider ×2"] = "src/Tracon.Core/Tools/ExtensionToolGovernance.cs",
     };
 
     /// <summary>Sources whose tools stay outside the chain, each with the reason.</summary>
@@ -89,8 +93,6 @@ public sealed partial class ToolSourceGovernanceTests
             "The harness agent's own providers (mode_* and the rest) report no cost and change only the agent's own state.",
         ["src/Tracon.Core/Graph/SubAgentToolNames.cs :: AsAIFunction"] =
             "Makes the function of an agent called as a tool; the wrapper owns the depth, the budget, the tenant and the wait limits.",
-        ["src/Tracon.Core/Extensions/AgentOptionsGuard.cs :: extension provider ×2"] =
-            "A provider an agent extension adds brings its own tools; the guard lets the provider through and does not inspect its tools.",
     };
 
     /// <summary>Sources the patterns see that add no tool to the request, and why.</summary>

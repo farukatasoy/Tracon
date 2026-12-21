@@ -106,10 +106,13 @@ internal sealed class AgentExtensionRegistry
     /// <param name="services">The root service provider.</param>
     /// <param name="chatOptions">The options of a chat agent, or <see langword="null"/>.</param>
     /// <param name="harnessOptions">The options of a harness agent, or <see langword="null"/>.</param>
-    /// <returns>The wrappers and the chat client rings the extensions added, each in the order they were added.</returns>
+    /// <returns>
+    /// The wrappers and the chat client rings the extensions added, each in the order they were added, and what they
+    /// declared about their tools.
+    /// </returns>
     /// <exception cref="TraconCompilationException">
-    /// A name is not registered or appears twice, an extension threw, or an extension changed a
-    /// protected member.
+    /// A name is not registered or appears twice, an extension threw, an extension changed a
+    /// protected member, or two extensions describe one tool name.
     /// </exception>
     public ExtensionConfiguration Configure(
         AgentDefinition definition,
@@ -137,6 +140,8 @@ internal sealed class AgentExtensionRegistry
         var wrappers = new List<ExtensionWrapper>();
         var modelCallRings = new List<ExtensionChatClientRing>();
         var turnRings = new List<ExtensionChatClientRing>();
+        var tools = new Dictionary<string, ExtensionToolOptions>(StringComparer.Ordinal);
+        var describedBy = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var name in definition.ExtensionNames)
         {
@@ -174,6 +179,22 @@ internal sealed class AgentExtensionRegistry
                 };
             }
 
+            foreach (var (tool, options) in context.Tools)
+            {
+                // Two declarations of one name could disagree about approval or effect; neither may win silently.
+                if (!describedBy.TryAdd(tool, name))
+                {
+                    throw new TraconCompilationException(
+                        $"Agent extensions '{describedBy[tool]}' and '{name}' both describe the tool '{tool}' " +
+                        $"while agent '{definition.Name}' was compiled. A tool is described once.")
+                    {
+                        AgentName = definition.Name,
+                    };
+                }
+
+                tools.Add(tool, options);
+            }
+
             wrappers.AddRange(context.Wrappers.Select(wrap => new ExtensionWrapper(name, wrap)));
 
             foreach (var (slot, ring) in context.Rings)
@@ -186,7 +207,8 @@ internal sealed class AgentExtensionRegistry
             wrappers,
             modelCallRings.Count == 0 && turnRings.Count == 0
                 ? ChatClientRings.Empty
-                : new ChatClientRings(definition.Name, modelCallRings, turnRings));
+                : new ChatClientRings(definition.Name, modelCallRings, turnRings),
+            tools);
     }
 
     /// <summary>
@@ -269,10 +291,15 @@ internal sealed class AgentExtensionRegistry
 /// <summary>What the extensions of one agent added besides their changes to the options object.</summary>
 /// <param name="Wrappers">The wrappers, in the order they were added.</param>
 /// <param name="Rings">The chat client rings, in the order they were added.</param>
-internal sealed record ExtensionConfiguration(IReadOnlyList<ExtensionWrapper> Wrappers, ChatClientRings Rings)
+/// <param name="Tools">What the extensions declared about their tools, by name.</param>
+internal sealed record ExtensionConfiguration(
+    IReadOnlyList<ExtensionWrapper> Wrappers,
+    ChatClientRings Rings,
+    IReadOnlyDictionary<string, ExtensionToolOptions> Tools)
 {
     /// <summary>Gets the result for an agent that names no extension.</summary>
-    public static ExtensionConfiguration Empty { get; } = new([], ChatClientRings.Empty);
+    public static ExtensionConfiguration Empty { get; } =
+        new([], ChatClientRings.Empty, new Dictionary<string, ExtensionToolOptions>(StringComparer.Ordinal));
 }
 
 /// <summary>A wrapper an extension added, with the extension's name for the error message.</summary>

@@ -1,7 +1,9 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Tracon.Core.UnitTests.Fakes;
+using Tracon.Core.UnitTests.Tools;
 
 namespace Tracon.Core.UnitTests.Extensions;
 
@@ -102,6 +104,65 @@ public sealed class ChatClientRingOrderTests
         entries.ShouldBe(["ring-1", "ring-2"]);
     }
 
+    /// <summary>
+    /// The ring that puts an extension's tools into the tool chain sits right above the tool-call loop, under every
+    /// Turn ring: what a Turn ring adds is governed before the loop and the model see it. A fallback link gets the same.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_tool_ring_is_below_the_Turn_rings_and_above_the_ModelCall_rings(bool fallback)
+    {
+        var seen = new List<(string Ring, bool Governed)>();
+        var services = new ServiceCollection().AddSingleton(BuiltInToolGovernanceTestSupport.Create()).BuildServiceProvider();
+        var compiler = new AgentDefinitionCompiler(
+            TestData.Providers(
+                new FakeModelProvider(new UnavailableChatClient(), name: "primary"),
+                new FakeModelProvider(name: "fake")),
+            TestData.Registry(),
+            new AgentCompilationServices
+            {
+                Provider = services,
+                AgentExtensions = [new DelegateAgentExtension("tools", context =>
+                {
+                    context.UseChatClient(ChatClientSlot.Turn, inner => new ToolRing(inner, "turn", add: true, seen));
+                    context.UseChatClient(ChatClientSlot.ModelCall, inner => new ToolRing(inner, "model-call", add: false, seen));
+                }, null)],
+            });
+        var definition = Named("tools") with
+        {
+            Model = fallback
+                ? new ModelBinding
+                {
+                    Provider = "primary",
+                    Model = "fake-model",
+                    Fallbacks = [new ModelFallback { Provider = "fake", Model = "fake-model" }],
+                }
+                : TestData.Binding(),
+        };
+
+        var agent = compiler.Compile(definition);
+        await agent.RunAsync("hi", cancellationToken: TestContext.Current.CancellationToken);
+
+        // The primary's rings first; with a fallback, the link's rings after them see the same order.
+        seen.TakeLast(2).ShouldBe([("turn", false), ("model-call", true)]);
+        seen.Count.ShouldBe(fallback ? 4 : 2);
+    }
+
+    [Fact]
+    public void Only_an_agent_that_names_an_extension_has_the_tool_rules()
+    {
+        var compiler = Compiler(new DelegateAgentExtension("none", static _ => { }, null));
+
+        var plain = compiler.Compile(Named());
+        var extended = compiler.Compile(Named("none"));
+
+        plain.GetService<ToolGovernanceAgent>().ShouldBeNull();
+        plain.GetService<IChatClient>()!.GetService(typeof(ToolGovernanceChatClient)).ShouldBeNull();
+        extended.GetService<ToolGovernanceAgent>().ShouldNotBeNull();
+        extended.GetService<IChatClient>()!.GetService(typeof(ToolGovernanceChatClient)).ShouldNotBeNull();
+    }
+
     [Fact]
     public void The_registry_hands_the_compiler_the_rings_per_slot_in_the_order_they_were_added()
     {
@@ -172,6 +233,23 @@ public sealed class ChatClientRingOrderTests
         public void Dispose()
         {
             // The fake owns nothing.
+        }
+    }
+
+    // Adds a tool above the tool ring, or records below it whether the tool arrived governed.
+    private sealed class ToolRing(IChatClient inner, string tag, bool add, List<(string Ring, bool Governed)> seen) : DelegatingChatClient(inner)
+    {
+        public override Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            if (add)
+            {
+                options = options?.Clone() ?? new ChatOptions();
+                options.Tools = [.. options.Tools ?? [], TestData.Tool("ring_tool")];
+            }
+
+            seen.Add((tag, options!.Tools!.Single().GetService<CallRecordingAIFunction>() is not null));
+
+            return base.GetResponseAsync(messages, options, cancellationToken);
         }
     }
 

@@ -14,6 +14,10 @@ namespace Tracon;
 /// ring: they serve their own call, not the agent's turn.
 /// </para>
 /// <para>
+/// An agent that names extensions also carries its tool rules here (<see cref="ToolGovernance"/>), so that the
+/// registry places them in the same pipelines as the rings.
+/// </para>
+/// <para>
 /// A ring factory runs each time a pipeline is built: when the agent is compiled, and when a
 /// fallback link is first used. A failure names the extension and the exception type only;
 /// the message of a host's exception can carry a connection string.
@@ -28,11 +32,14 @@ internal sealed class ChatClientRings
     /// <param name="agentName">The agent's name, for the error.</param>
     /// <param name="modelCall">The <see cref="ChatClientSlot.ModelCall"/> rings, the first one innermost.</param>
     /// <param name="turn">The <see cref="ChatClientSlot.Turn"/> rings, the first one innermost.</param>
+    /// <param name="toolGovernance">The tool rules of the agent, or <see langword="null"/> when it names no extension.</param>
     public ChatClientRings(
         string agentName,
         IReadOnlyList<ExtensionChatClientRing> modelCall,
-        IReadOnlyList<ExtensionChatClientRing> turn)
+        IReadOnlyList<ExtensionChatClientRing> turn,
+        ExtensionToolGovernance? toolGovernance = null)
     {
+        ToolGovernance = toolGovernance;
         AgentName = agentName;
         _modelCall = modelCall;
         _turn = turn;
@@ -44,12 +51,22 @@ internal sealed class ChatClientRings
     /// <summary>Gets the name of the agent the rings belong to.</summary>
     public string AgentName { get; }
 
+    /// <summary>Gets the tool rules of the agent, or <see langword="null"/> when it names no extension.</summary>
+    public ExtensionToolGovernance? ToolGovernance { get; }
+
     /// <summary>Gets a value indicating whether no extension added a ring.</summary>
     public bool IsEmpty => _modelCall.Count == 0 && _turn.Count == 0;
 
     /// <summary>Gets the names of the extensions that added a ring, each once, in the order they added the first one.</summary>
     public IReadOnlyList<string> Extensions
         => [.. _modelCall.Concat(_turn).Select(static ring => ring.Extension).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>Makes a copy of these rings that also carries the tool rules of the agent.</summary>
+    /// <param name="agentName">The agent's name.</param>
+    /// <param name="toolGovernance">The tool rules.</param>
+    /// <returns>The rings with the rules.</returns>
+    public ChatClientRings WithToolGovernance(string agentName, ExtensionToolGovernance toolGovernance)
+        => new(agentName, _modelCall, _turn, toolGovernance);
 
     /// <summary>Puts the rings of one slot around a client, the first one innermost.</summary>
     /// <param name="slot">The slot whose rings are applied.</param>

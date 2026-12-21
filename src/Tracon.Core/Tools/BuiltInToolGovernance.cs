@@ -122,11 +122,22 @@ internal sealed class BuiltInToolGovernance
         || string.Equals(toolName, ConversationMemoryScopeProvider.SearchToolName, StringComparison.Ordinal);
 
     /// <summary>Wraps a tool in the tool chain.</summary>
-    /// <param name="function">The tool to wrap, with no approval layer of its own.</param>
+    /// <param name="function">
+    /// The tool to wrap. An <see cref="ApprovalRequiredAIFunction"/> it already carries keeps asking for approval, and
+    /// <paramref name="requiresApproval"/> is then <see langword="false"/> so that the chain adds no second one.
+    /// </param>
     /// <param name="effect">The effect class the authorization handler and the run record see.</param>
-    /// <param name="requiresApproval">Whether the call waits for a person's approval.</param>
+    /// <param name="requiresApproval">Whether the chain holds the call for a person's approval.</param>
+    /// <param name="timeout">The tool's timeout, or <see langword="null"/> for the installation's default.</param>
+    /// <param name="maxOutputBytes">The tool's output limit, or <see langword="null"/> for the installation's default.</param>
     /// <returns>The wrapped tool.</returns>
-    internal AIFunctionDeclaration Govern(AIFunction function, ToolEffect effect, bool requiresApproval)
+    /// <exception cref="TraconException">The tool's name is not a valid tool name.</exception>
+    internal AIFunctionDeclaration Govern(
+        AIFunction function,
+        ToolEffect effect,
+        bool requiresApproval,
+        TimeSpan? timeout = null,
+        int? maxOutputBytes = null)
     {
         ArgumentNullException.ThrowIfNull(function);
 
@@ -134,6 +145,8 @@ internal sealed class BuiltInToolGovernance
         {
             RequiresApproval = requiresApproval,
             Effect = effect,
+            Timeout = timeout,
+            MaxOutputBytes = maxOutputBytes,
         };
 
         var descriptor = new ToolDescriptor
@@ -143,7 +156,9 @@ internal sealed class BuiltInToolGovernance
             JsonSchema = function.JsonSchema.ValueKind == System.Text.Json.JsonValueKind.Undefined
                 ? null
                 : function.JsonSchema.GetRawText(),
-            RequiresApproval = requiresApproval || _approvalPolicies.Contains(function.Name),
+            RequiresApproval = requiresApproval
+                || function.GetService<ApprovalRequiredAIFunction>() is not null
+                || _approvalPolicies.Contains(function.Name),
             RunsOnClient = false,
             Effect = effect,
         };

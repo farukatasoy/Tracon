@@ -75,19 +75,51 @@ public sealed partial class AgentDefinitionCompiler
         // The model client is built after it, with the extensions' rings.
         var extensions = _agentExtensions.Configure(
             definition, ResolveTenantId(definition), _services ?? NoServices.Instance, chatOptions: options, harnessOptions: null);
-        var client = BuildChatClient(definition, pendingClient, extensions.Rings);
+        var toolRules = ToolRules(definition, extensions, backgroundAgents is not null);
+        var client = BuildChatClient(definition, pendingClient, RingsWithToolRules(definition, extensions, toolRules));
 
         return AgentExtensionRegistry.Wrap(
             AgentExtensionRegistry.Build(
                 () =>
                 {
-                    AIAgent compiled = client.AsAIAgent(options, _loggerFactory, _services);
+                    AIAgent compiled = Governed(client.AsAIAgent(options, _loggerFactory, _services), toolRules);
                     return definition.AllowMessageInjection ? new InjectedMessageBoundaryAgent(compiled) : compiled;
                 },
                 definition),
             extensions.Wrappers,
             definition.Name);
     }
+
+    // An agent that names extensions runs every tool they bring through the tool chain; an agent that names none keeps
+    // its pipeline as it was. Which tools the framework features of the definition offer is fixed by the definition, so
+    // the list is computed here and not at each request.
+    private ExtensionToolGovernance? ToolRules(AgentDefinition definition, ExtensionConfiguration extensions, bool hasBackgroundAgents)
+    {
+        if (definition.ExtensionNames.Count == 0)
+        {
+            return null;
+        }
+
+        var frameworkTools = SubAgentToolNames.FrameworkProviderTools(definition).Select(static tool => tool.Name);
+
+        if (hasBackgroundAgents)
+        {
+            frameworkTools = frameworkTools.Concat(SubAgentToolNames.BackgroundAgentToolNames);
+        }
+
+        return new ExtensionToolGovernance(definition.Name, _context.BuiltInToolGovernance, extensions.Tools, frameworkTools);
+    }
+
+    // The same rules inside the model pipeline govern what a ring of the pipeline adds.
+    private static ChatClientRings RingsWithToolRules(
+        AgentDefinition definition,
+        ExtensionConfiguration extensions,
+        ExtensionToolGovernance? toolRules)
+        => toolRules is null ? extensions.Rings : extensions.Rings.WithToolGovernance(definition.Name, toolRules);
+
+    // The rules above the framework's chat client middleware govern what the agent itself adds.
+    private static AIAgent Governed(AIAgent agent, ExtensionToolGovernance? toolRules)
+        => toolRules is null ? agent : new ToolGovernanceAgent(agent, toolRules);
 
     /// <summary>The tenant an agent is compiled for: the current tenant, then the definition's own, then the default.</summary>
     private string ResolveTenantId(AgentDefinition definition)
@@ -557,13 +589,15 @@ public sealed partial class AgentDefinitionCompiler
         // The model client is built after it, with the extensions' rings.
         var extensions = _agentExtensions.Configure(
             definition, ResolveTenantId(definition), _services ?? NoServices.Instance, chatOptions: null, harnessOptions: options);
-        var client = BuildChatClient(definition, pendingClient, extensions.Rings);
+        var toolRules = ToolRules(definition, extensions, backgroundAgents is not null);
+        var client = BuildChatClient(definition, pendingClient, RingsWithToolRules(definition, extensions, toolRules));
 
         return AgentExtensionRegistry.Wrap(
             AgentExtensionRegistry.Build(
                 () =>
                 {
-                    AIAgent compiled = new HarnessLoopBoundaryChatClient(client).AsHarnessAgent(options, _loggerFactory, _services);
+                    AIAgent compiled = Governed(
+                        new HarnessLoopBoundaryChatClient(client).AsHarnessAgent(options, _loggerFactory, _services), toolRules);
                     return definition.AllowMessageInjection ? new InjectedMessageBoundaryAgent(compiled) : compiled;
                 },
                 definition),

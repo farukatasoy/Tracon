@@ -545,7 +545,9 @@ public static partial class TraconBuilderExtensions
     /// to a member the definition or a tenant and security decision owns (the tool chain,
     /// the tool approval settings, the chat history provider, file access, the
     /// working-directory skill scan and the model parameters among them). It does not look
-    /// inside a provider or a wrapper the extension adds.
+    /// inside a provider or a wrapper the extension adds. A tool that one of them brings
+    /// into the run goes through the tool chain like a tool registered in code (see
+    /// <see cref="AgentExtensionContext.DescribeTool"/>).
     /// </para>
     /// <example>
     /// Adds your own context provider to the agents that select it:

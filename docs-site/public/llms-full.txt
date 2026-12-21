@@ -48,7 +48,7 @@ workflow, MCP, voice, and external protocol packages add their own explicit call
 |---|---|---|---|
 | Declarative agents | Instructions, model binding, tools, skills, callable agents, metadata, and runtime policy as data | `ITraconBuilder.AddAgent(AgentDefinition)` | A code definition wins a name collision with a database definition |
 | Factory agents | A direct escape hatch that returns any MAF `AIAgent` | `AddAgent(name, model, factory)` | The catalog still applies Tracon decorators. The agent skips the compiler. With a declared model, `context.ChatClient` carries the model rings, the tenant provider key, and the egress policy, and the run record names the model and its cost; a request field on the binding is refused. `AddAgent(name, factory)` declares no model: it loses the key, the egress policy, and cost, and Tracon writes one warning per agent name. See [Use any Microsoft Agent Framework feature](/guides/any-maf-feature/) |
-| Agent extensions | Code that sets a Microsoft Agent Framework option, adds an `AIContextProvider` or a chat client ring, or wraps the compiled agent, while the agent keeps the model rings, the tenant's key, egress, and cost | `AddAgentExtension(name, configure)`; a definition selects it in AgentDefinition.ExtensionNames | Code defines, data selects. The compiler refuses a change to what the definition or the tenant owns (tool chain, chat history, file access, model settings). A tool a provider adds skips the tool chain |
+| Agent extensions | Code that sets a Microsoft Agent Framework option, adds an `AIContextProvider` or a chat client ring, or wraps the compiled agent, while the agent keeps the model rings, the tenant's key, egress, and cost | `AddAgentExtension(name, configure)`; a definition selects it in AgentDefinition.ExtensionNames | Code defines, data selects. The compiler refuses a change to what the definition or the tenant owns (tool chain, chat history, file access, model settings). A tool that the extension brings runs through the tool chain; `DescribeTool` with ExtensionToolOptions declares its effect and approval |
 | Database definitions | Create, validate, version, diff, roll back, and delete definitions at run time | HTTP API or console after `MapTracon()` | Code-defined agents are visible but read-only |
 | Definition transfer | Export agents, workflows, skills and MCP servers as one file; import it with a dry run first, version pins translated, nothing written unless the whole file is valid | `tracon export/import` | No history, run, `secret`, token or plain header value travels ([guide](/guides/move-definitions/)) |
 | Agent source | Lists agents from a repository or external runtime, and builds each agent itself | `AddAgentSource<T>()`, instance, or factory | Custom agents are visible but read-only in the management API. The agent is opaque: it takes no parameter values |
@@ -1160,9 +1160,11 @@ Three rules complete the contract:
   runs the extensions it names.
 - **Listing runs no code.** `GET /api/agent-extensions` returns the registered names and
   descriptions. The agent editor offers them as a list.
-- **A provider can add tools, and they skip the tool chain.** A tool that an extension's
-  provider adds is not authorized, approved, or timed by Tracon. A replay that plays tools
-  back does not run extensions for this reason.
+- **A tool that an extension brings goes through the tool chain.** A tool from the
+  extension's context provider, chat client ring, or run options is authorized, approved,
+  timed, and recorded like a tool that code registers. `DescribeTool` declares its effect
+  and whether it needs approval. See
+  [Tools that an extension brings](/guides/any-maf-feature/#tools-that-an-extension-brings).
 
 [Use any Microsoft Agent Framework feature](/guides/any-maf-feature/) compares this door
 with the decorator, the factory agent, and the custom agent source.
@@ -10508,7 +10510,7 @@ flowchart TD
 |---|---|---|---|
 | Container registration | Tracon reads the type from the container | Everything | Nothing |
 | Agent decorator | The feature is agent middleware, tool middleware, or a message context provider | Everything: the model rings, the tenant key, the egress policy, cost | A full context provider |
-| Agent extension | The feature is a framework option, a full context provider, or a chat client ring, and a definition describes the agent | Everything a decorator keeps, plus the definition: console editing, versions, validation | The options the definition owns are protected. A tool that your provider adds skips the tool chain |
+| Agent extension | The feature is a framework option, a full context provider, or a chat client ring, and a definition describes the agent | Everything a decorator keeps, plus the definition: console editing, versions, validation. A tool that your code brings keeps the tool chain | The options the definition owns are protected |
 | Factory agent that declares its model | Code builds the agent and it calls a model through Tracon | The run record, the model rings, the tenant key, the egress policy, cost, the wrapped tools | Console editing, the request fields on the binding (set them in the factory), and the features the compiler wires |
 | Factory agent that declares none | Code builds the agent and it does not call a model through Tracon, such as a wrapper of another runtime | The run record and the wrapped tools; the model rings if you build the client from the registry | The tenant key, the egress policy, cost |
 | Custom agent source | The agents live outside your code: a repository, or another runtime | The same as a factory agent that declares its model | Console editing and the features the compiler wires |
@@ -10658,11 +10660,12 @@ The two slots, from the outside of the pipeline in:
 ```mermaid
 flowchart TB
     accTitle: Where a chat client ring sits
-    accDescr: The model pipeline of a compiled agent from the outside in. Error normalization, finish-reason detection, the fallback chain, the circuit breaker, and attachment resolution are outermost. The Turn slot is next, above the tool-call loop. The ModelCall slot is right below the loop. The run budget, the response cache, hosted tool usage, the chat span, the content guard, and the concurrency limit are below it, and the provider's raw client is innermost.
+    accDescr: The model pipeline of a compiled agent from the outside in. Error normalization, finish-reason detection, the fallback chain, the circuit breaker, and attachment resolution are outermost. The Turn slot is next. Below it, an agent that names an extension puts the tools of the request into the tool chain, above the tool-call loop. The ModelCall slot is right below the loop. The run budget, the response cache, hosted tool usage, the chat span, the content guard, and the concurrency limit are below it, and the provider's raw client is innermost.
     N["Error normalization · finish reason"] --> FB["Fallback chain · circuit breaker"]
     FB --> A["Attachment resolution"]
     A --> T[["Turn slot"]]
-    T --> L["Tool-call loop"]
+    T --> TR["Tool chain for the request's tools<br/>(agents that name an extension)"]
+    TR --> L["Tool-call loop"]
     L --> M[["ModelCall slot"]]
     M --> B["Run budget · response cache · hosted tool usage"]
     B --> O["chat span"]
@@ -10701,7 +10704,89 @@ it. With several rings in one slot, the first one added is the innermost. Derive
 from `DelegatingChatClient`. A `Turn` ring that hides the tool-call loop from `GetService`
 fails the compilation, because the framework would add a second loop above it. A host that
 replaces `IModelProviderRegistry` with its own cannot place a ring: an agent that selects a
-ring extension fails to compile on that host, with an error that names the extension.
+ring extension fails to compile on that host, with an error that names the extension. The
+tool chain of an extension's tools does not need a ring, and it applies on that host too.
+
+## Tools that an extension brings
+
+A context provider, a `Turn` ring, and a wrapper that passes run options can each give the
+model a tool whose body runs in your process. Tracon runs each of these tools through the
+same tool chain as a tool that code registers: the run budget, the tenant's tool policy, your
+`IToolAuthorizationHandler`, your argument validator, the timeout, approval, output trimming,
+and the call record. An approval policy that code registers for the tool's name applies too.
+
+A tool that the extension does not describe counts as an `External` effect, asks for no
+approval of its own, and gets the installation's timeout and output limit. `DescribeTool`
+changes that:
+
+```csharp
+public const string ExtensionName = "order-tools";
+
+public const string CancelOrderToolName = "cancel_order";
+
+// ...
+
+return builder.AddAgentExtension(
+    ExtensionName,
+    context =>
+    {
+        var options = context.ChatAgentOptions!;
+        options.AIContextProviders = [.. options.AIContextProviders ?? [], new OrderToolsProvider()];
+
+        context.DescribeTool(
+            CancelOrderToolName,
+            new ExtensionToolOptions
+            {
+                Effect = ToolEffect.Destructive,
+                RequiresApproval = true,
+                Timeout = TimeSpan.FromSeconds(30),
+            });
+    },
+    description: "Adds the order tools; cancelling an order waits for approval.");
+
+// ...
+
+private sealed class OrderToolsProvider : AIContextProvider
+{
+    private static readonly AIFunction CancelOrder = AIFunctionFactory.Create(
+        (string orderId) => $"Order {orderId} was cancelled.",
+        CancelOrderToolName,
+        "Cancels an order.");
+
+    protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default)
+        => new(new AIContext { Tools = [CancelOrder] });
+}
+```
+
+The sample test runs an agent that names this extension and sees the run stop at the approval
+request. A provider that wraps its tool in an
+`ApprovalRequiredAIFunction` keeps that requirement, with or without a declaration.
+
+Some tools stay as they are:
+
+- **Tools without a body on the server.** A [hosted tool](/guides/hosted-tools/) and a
+  [client-side tool](/guides/client-side-tools/) run elsewhere.
+- **Tools that the definition turns on.** The skill tools, the task list, the agent mode,
+  file memory, and the tools of sub-agents keep their own rules. The exemption is for the
+  framework's own tools only: a tool of yours with such a name goes through the chain.
+
+The name carries the approval rules and the tenant's tool policy, so it names one tool. A
+request with a tool of your extension and another tool of the same name fails with an error
+that names both. Two extensions that describe one name fail the compilation.
+
+Two cases are not covered:
+
+- **A tool that a tool adds while the loop runs** is refused when the model calls it. Give the
+  loop every tool before it starts.
+- **Code of a function middleware.** A middleware that `context.Use` adds runs inside a tool
+  call. Around a tool of your extension it stands inside the chain, so a refused call never
+  reaches it. Around a registered tool it stands outside the chain. In both places, a function
+  that the middleware calls itself, or puts into `context.Function`, is your code: Tracon does
+  not apply the chain of that function.
+
+A host that replaces `IModelProviderRegistry` and builds a client with its own tool-call loop
+keeps the chain for the tools of each request. It does not check a tool that a tool adds while
+that loop runs.
 
 What to know about this door:
 
@@ -10739,11 +10824,11 @@ What to know about this door:
   `ThrowOnChatHistoryProviderConflict`. The check covers the options object. It does not look inside a
   provider or a wrapper that the extension adds, so a provider you add can still read files
   or load skills by itself. Register only extension code that you trust, as you do for a tool.
-- **A provider can add tools, and Tracon does not run them through the tool chain.**
-  Authorization, approval, and the timeout apply to the tools that the tool registry gives
-  an agent. A tool that your own provider adds skips them. The run record still shows the
-  call.
-- **A replay that plays tools back does not run the extension**, for the same reason.
+- **A tool that your code brings goes through the tool chain.** See
+  [Tools that an extension brings](#tools-that-an-extension-brings).
+- **A replay that plays tools back does not run the extension.** The replay puts recorded
+  results in place of the tools that the definition names. It cannot do that for a tool that
+  your code adds at run time.
 - **Model options for one run follow the same rule.** To add instructions to one run, set
   `TraconRunOptions.AdditionalInstructions`: it carries the run's identifier too, so the code can find
   the run record afterwards. For any other option, code can run a catalog agent with

@@ -65,6 +65,15 @@ internal sealed class PendingChatClient
             };
         }
 
+        // A host's own registry built the client. The agent governs the tools above it; only the guard of the loop needs a
+        // place here, so a client without a loop gets one (the framework adds none when it finds one).
+        if (rings.ToolGovernance is { } governance && _built!.GetService(typeof(FunctionInvokingChatClient)) is null)
+        {
+            return _built.AsBuilder()
+                .UseFunctionInvocation(configure: loop => loop.FunctionInvoker = governance.InvokeAsync)
+                .Build();
+        }
+
         return _built!;
     }
 }

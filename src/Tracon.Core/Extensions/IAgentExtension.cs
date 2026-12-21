@@ -19,6 +19,13 @@ namespace Tracon;
 /// a stored definition carries; the user interface cannot write the code behind it.
 /// </para>
 /// <para>
+/// <strong>Tools.</strong> A tool that an extension brings into the tool-call loop, and whose
+/// body runs on the server, runs through the same tool chain as a tool registered in code: the
+/// run budget, the tenant's tool policy, the authorization handler, argument validation, the
+/// timeout, approval, output trimming and the call record. <see cref="AgentExtensionContext.DescribeTool"/>
+/// declares the tool's effect class and its approval requirement.
+/// </para>
+/// <para>
 /// <see cref="Configure"/> runs when an agent is compiled, not on every run. The
 /// compiled agent is cached per tenant, agent name and definition, so the result
 /// serves the runs of that agent that follow. Two runs that start before the cache

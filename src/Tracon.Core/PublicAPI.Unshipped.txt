@@ -1116,3 +1116,21 @@ Tracon.VoiceTurnErrorContext.VoiceTurnErrorContext() -> void
 Tracon.TraconIdentityOptions.EffectiveAGUIClientCallWithheldEventName.get -> string!
 Tracon.TraconIdentityOptions.EffectiveAGUIRunEventName.get -> string!
 static Tracon.TraconBuilderExtensions.AddEndConversationTool(this Tracon.ITraconBuilder! builder) -> Tracon.ITraconBuilder!
+Tracon.AgentExtensionContext.DescribeTool(string! name, Tracon.ExtensionToolOptions! options) -> void
+Tracon.ExtensionToolOptions
+Tracon.ExtensionToolOptions.<Clone>$() -> Tracon.ExtensionToolOptions!
+Tracon.ExtensionToolOptions.Effect.get -> Tracon.ToolEffect
+Tracon.ExtensionToolOptions.Effect.init -> void
+Tracon.ExtensionToolOptions.Equals(Tracon.ExtensionToolOptions? other) -> bool
+Tracon.ExtensionToolOptions.ExtensionToolOptions() -> void
+Tracon.ExtensionToolOptions.MaxOutputBytes.get -> int?
+Tracon.ExtensionToolOptions.MaxOutputBytes.init -> void
+Tracon.ExtensionToolOptions.RequiresApproval.get -> bool
+Tracon.ExtensionToolOptions.RequiresApproval.init -> void
+Tracon.ExtensionToolOptions.Timeout.get -> System.TimeSpan?
+Tracon.ExtensionToolOptions.Timeout.init -> void
+override Tracon.ExtensionToolOptions.Equals(object? obj) -> bool
+override Tracon.ExtensionToolOptions.GetHashCode() -> int
+override Tracon.ExtensionToolOptions.ToString() -> string!
+static Tracon.ExtensionToolOptions.operator !=(Tracon.ExtensionToolOptions? left, Tracon.ExtensionToolOptions? right) -> bool
+static Tracon.ExtensionToolOptions.operator ==(Tracon.ExtensionToolOptions? left, Tracon.ExtensionToolOptions? right) -> bool

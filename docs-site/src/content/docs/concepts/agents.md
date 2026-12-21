@@ -455,9 +455,11 @@ Three rules complete the contract:
   runs the extensions it names.
 - **Listing runs no code.** `GET /api/agent-extensions` returns the registered names and
   descriptions. The agent editor offers them as a list.
-- **A provider can add tools, and they skip the tool chain.** A tool that an extension's
-  provider adds is not authorized, approved, or timed by Tracon. A replay that plays tools
-  back does not run extensions for this reason.
+- **A tool that an extension brings goes through the tool chain.** A tool from the
+  extension's context provider, chat client ring, or run options is authorized, approved,
+  timed, and recorded like a tool that code registers. `DescribeTool` declares its effect
+  and whether it needs approval. See
+  [Tools that an extension brings](/guides/any-maf-feature/#tools-that-an-extension-brings).
 
 [Use any Microsoft Agent Framework feature](/guides/any-maf-feature/) compares this door
 with the decorator, the factory agent, and the custom agent source.

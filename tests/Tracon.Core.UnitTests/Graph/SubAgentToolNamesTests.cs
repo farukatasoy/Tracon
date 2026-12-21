@@ -97,9 +97,17 @@ public sealed class SubAgentToolNamesTests
         // The task list and agent mode names are private to the framework. They were measured, and this pins
         // them: a provider run on a fake chat client must offer exactly the names the rule checks.
         var client = new FakeChatClient();
+        var child = new FakeChatClient().AsAIAgent(new ChatClientAgentOptions { Name = "child" });
         var agent = client.AsAIAgent(new ChatClientAgentOptions
         {
-            AIContextProviders = [new TodoProvider(new TodoProviderOptions()), new AgentModeProvider(new AgentModeProviderOptions())],
+            AIContextProviders =
+            [
+                new TodoProvider(new TodoProviderOptions()),
+                new AgentModeProvider(new AgentModeProviderOptions()),
+#pragma warning disable MAAI001 // BackgroundAgentsProvider is "evaluation purposes only"; only its tool names are read.
+                new BackgroundAgentsProvider([child], new BackgroundAgentsProviderOptions()),
+#pragma warning restore MAAI001
+            ],
         });
 
         await agent.RunAsync("hi");
@@ -110,6 +118,8 @@ public sealed class SubAgentToolNamesTests
             .ShouldBe(SubAgentToolNames.TodoToolNames, ignoreOrder: true);
         offered.Where(static name => name.StartsWith("mode_", StringComparison.Ordinal))
             .ShouldBe(SubAgentToolNames.AgentModeToolNames, ignoreOrder: true);
+        offered.Where(static name => name.StartsWith("background_agents_", StringComparison.Ordinal))
+            .ShouldBe(SubAgentToolNames.BackgroundAgentToolNames, ignoreOrder: true);
     }
 
     [Fact]

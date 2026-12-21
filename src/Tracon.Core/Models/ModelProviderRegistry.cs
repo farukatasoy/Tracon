@@ -749,6 +749,12 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
                     {
                         fic.MaximumIterationsPerRequest = limit;
                     }
+
+                    // A tool added to the request while the loop runs never passed the governance ring above the loop.
+                    if (rings.ToolGovernance is { } toolRules)
+                    {
+                        fic.FunctionInvoker = toolRules.InvokeAsync;
+                    }
                 })
             .Build();
 
@@ -756,6 +762,14 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
         // approval-required tool into an approval request, and the check that runs before the request is opened finds the
         // tool in this list (ToolApprovalPreCheck). It changes neither the request nor the answer.
         chatClient = new ToolOfferChatClient(chatClient);
+
+        // The tools an agent extension brought (a context provider, a Turn ring, a wrapper's run options) go into the tool
+        // chain here, above the offer list, so the approval pre-check and the loop both see the governed tools. An agent
+        // without extensions has no such ring.
+        if (rings.ToolGovernance is { } governance)
+        {
+            chatClient = new ToolGovernanceChatClient(chatClient, governance);
+        }
 
         // An extension's Turn ring sits right above the loop: one call per agent
         // turn, with the loop inside it. Attachment resolution, the circuit, the

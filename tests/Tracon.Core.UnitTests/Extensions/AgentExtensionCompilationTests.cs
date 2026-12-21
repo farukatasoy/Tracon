@@ -105,7 +105,9 @@ public sealed class AgentExtensionCompilationTests
         outer.Tag.ShouldBe("two");
         var inner = outer.Inner.ShouldBeOfType<TagAgent>();
         inner.Tag.ShouldBe("one");
-        inner.Inner.ShouldBeOfType<ChatClientAgent>();
+
+        // The compiled agent carries the tool rules of its extensions, below every wrapper.
+        inner.Inner.ShouldBeOfType<ToolGovernanceAgent>().GetService<ChatClientAgent>().ShouldNotBeNull();
     }
 
     [Fact]
@@ -115,7 +117,7 @@ public sealed class AgentExtensionCompilationTests
 
         var agent = compiler.Compile(Named("tag") with { Harness = new HarnessSettings() });
 
-        agent.ShouldBeOfType<TagAgent>().Inner.ShouldBeOfType<HarnessAgent>();
+        agent.ShouldBeOfType<TagAgent>().Inner.ShouldBeOfType<ToolGovernanceAgent>().GetService<HarnessAgent>().ShouldNotBeNull();
     }
 
     [Fact]
@@ -332,7 +334,7 @@ public sealed class AgentExtensionCompilationTests
 
         var agent = compiler.Compile(Named("strict-history"));
 
-        agent.ShouldBeOfType<ChatClientAgent>();
+        agent.ShouldBeOfType<ToolGovernanceAgent>().GetService<ChatClientAgent>().ShouldNotBeNull();
         seen!.ThrowOnChatHistoryProviderConflict.ShouldBeTrue();
     }
 
@@ -347,6 +349,20 @@ public sealed class AgentExtensionCompilationTests
 
         exception.Message.ShouldContain("'rude'");
         exception.Message.ShouldNotContain("'polite'");
+    }
+
+    [Fact]
+    public void Two_extensions_that_describe_one_tool_fail_the_compilation_naming_both()
+    {
+        var compiler = Compiler(
+            new DelegateAgentExtension("first", static context => context.DescribeTool("probe", new ExtensionToolOptions()), null),
+            new DelegateAgentExtension("second", static context => context.DescribeTool("probe", new ExtensionToolOptions { RequiresApproval = true }), null));
+
+        var exception = Should.Throw<TraconCompilationException>(() => compiler.Compile(Named("first", "second")));
+
+        exception.Message.ShouldContain("'first'", Case.Sensitive);
+        exception.Message.ShouldContain("'second'", Case.Sensitive);
+        exception.Message.ShouldContain("'probe'", Case.Sensitive);
     }
 
     private static AgentDefinition Named(params string[] extensionNames)

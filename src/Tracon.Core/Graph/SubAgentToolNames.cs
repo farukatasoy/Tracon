@@ -38,6 +38,18 @@ internal static class SubAgentToolNames
 
     internal static readonly string[] AgentModeToolNames = ["mode_get", "mode_set"];
 
+    // The background agent tools (BackgroundAgentsProvider). Private to the framework as well, so measured and pinned by
+    // SubAgentToolNamesTests like the task list names.
+    internal static readonly string[] BackgroundAgentToolNames =
+    [
+        "background_agents_start_task",
+        "background_agents_wait_for_first_completion",
+        "background_agents_get_task_results",
+        "background_agents_get_all_tasks",
+        "background_agents_continue_task",
+        "background_agents_clear_completed_task",
+    ];
+
     // The framework's public names for the file memory tools (FileMemoryProvider). Tracon builds that
     // provider when the definition turns file memory on.
 #pragma warning disable MAAI001 // FileMemoryProvider is "evaluation purposes only"; the same rationale.
@@ -103,41 +115,9 @@ internal static class SubAgentToolNames
             taken.TryAdd(name, $"the tool '{name}' in toolNames");
         }
 
-        if (definition.SkillNames.Count > 0)
+        foreach (var (name, holder) in FrameworkProviderTools(definition))
         {
-            foreach (var name in SkillToolNames)
-            {
-                taken.TryAdd(name, $"the skill tool '{name}'");
-            }
-        }
-
-        // The providers that offer fixed names: a harness agent has the task list and the agent mode on unless
-        // it turns them off, a plain agent has the task list only when its memory asks for it, and file memory
-        // is on for either when the memory settings ask for it.
-        var harness = definition.Harness;
-
-        if (harness is null ? definition.Memory is { EnableTodo: true } : !harness.DisableTodoProvider)
-        {
-            foreach (var name in TodoToolNames)
-            {
-                taken.TryAdd(name, $"the task list tool '{name}'");
-            }
-        }
-
-        if (harness is { DisableAgentModeProvider: false })
-        {
-            foreach (var name in AgentModeToolNames)
-            {
-                taken.TryAdd(name, $"the agent mode tool '{name}'");
-            }
-        }
-
-        if (definition.Memory is { EnableFileMemory: true } && harness is not { DisableFileMemory: true })
-        {
-            foreach (var name in FileMemoryToolNames)
-            {
-                taken.TryAdd(name, $"the file memory tool '{name}'");
-            }
+            taken.TryAdd(name, holder);
         }
 
         if (definition.Workspace is { Enabled: true })
@@ -175,6 +155,54 @@ internal static class SubAgentToolNames
         }
 
         return problems ?? [];
+    }
+
+    /// <summary>
+    /// Lists the tools of the framework providers a definition turns on, apart from the background agent tools: the
+    /// skill tools, the task list, the agent mode and the file memory.
+    /// </summary>
+    /// <param name="definition">The definition.</param>
+    /// <returns>Each tool's name, with what holds it for a message.</returns>
+    public static IEnumerable<(string Name, string Holder)> FrameworkProviderTools(AgentDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+
+        if (definition.SkillNames.Count > 0)
+        {
+            foreach (var name in SkillToolNames)
+            {
+                yield return (name, $"the skill tool '{name}'");
+            }
+        }
+
+        // The providers that offer fixed names: a harness agent has the task list and the agent mode on unless
+        // it turns them off, a plain agent has the task list only when its memory asks for it, and file memory
+        // is on for either when the memory settings ask for it.
+        var harness = definition.Harness;
+
+        if (harness is null ? definition.Memory is { EnableTodo: true } : !harness.DisableTodoProvider)
+        {
+            foreach (var name in TodoToolNames)
+            {
+                yield return (name, $"the task list tool '{name}'");
+            }
+        }
+
+        if (harness is { DisableAgentModeProvider: false })
+        {
+            foreach (var name in AgentModeToolNames)
+            {
+                yield return (name, $"the agent mode tool '{name}'");
+            }
+        }
+
+        if (definition.Memory is { EnableFileMemory: true } && harness is not { DisableFileMemory: true })
+        {
+            foreach (var name in FileMemoryToolNames)
+            {
+                yield return (name, $"the file memory tool '{name}'");
+            }
+        }
     }
 
     /// <summary>Makes one tool for each sub-agent wrapper.</summary>

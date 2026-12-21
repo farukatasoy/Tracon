@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,7 +14,8 @@ namespace Tracon.Samples.MafFeatures.Tests;
 /// The guide "Use any Microsoft Agent Framework feature" quotes this sample's code and
 /// makes claims about what each door keeps. These tests check them: the middleware sees
 /// every tool call of every door; an extension adds a context provider and a chat client
-/// ring to a data agent, and the ring sees every model call; a factory agent that declares
+/// ring to a data agent, and the ring sees every model call; a tool that an extension brings
+/// waits for the approval the extension declares; a factory agent that declares
 /// its model and a custom source get the tenant's key, a cost, and the egress policy; and
 /// a factory agent that declares no model gets none of the three, and Tracon says so once.
 /// </remarks>
@@ -75,6 +77,38 @@ public sealed class MafFeaturesSampleTests
         var run = await SingleRunAsync(host, MafFeaturesRegistration.SupportAgentName);
         run.ModelId.ShouldBe("fake-model");
         run.Cost.ShouldNotBeNull().InputCost.ShouldNotBeNull().ShouldBeGreaterThan(0m);
+    }
+
+    [Fact]
+    public async Task A_tool_that_an_extension_brings_waits_for_the_approval_the_extension_declares()
+    {
+        const string deskAgent = "order-desk";
+        var provider = new FakeModelProvider("fake")
+            .CallsTool(OrderToolsExtensionRegistration.CancelOrderToolName, new { orderId = "1042" })
+            .EchoesLastToolResult();
+        var services = new ServiceCollection();
+        services.AddTracon()
+            .AddModelProvider(provider)
+            .AddMafFeatures(new ModelBinding { Provider = "fake", Model = "fake-model" })
+            .AddAgent(new AgentDefinition
+            {
+                Name = deskAgent,
+                Instructions = "Cancel the order the customer names.",
+                Model = new ModelBinding { Provider = "fake", Model = "fake-model" },
+                ExtensionNames = [OrderToolsExtensionRegistration.ExtensionName],
+            });
+        await using var host = services.BuildServiceProvider();
+
+        var agent = await host.GetRequiredService<IAgentCatalog>()
+            .ResolveAsync(deskAgent, cancellationToken: TestContext.Current.CancellationToken);
+        agent.ShouldNotBeNull();
+
+        var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("Cancel order 1042.", session, cancellationToken: TestContext.Current.CancellationToken);
+
+        response.Messages.SelectMany(static message => message.Contents).OfType<ToolApprovalRequestContent>()
+            .ShouldHaveSingleItem();
+        response.Text.ShouldNotContain("was cancelled");
     }
 
     [Fact]

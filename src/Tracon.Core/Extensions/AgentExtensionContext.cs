@@ -19,6 +19,7 @@ public sealed class AgentExtensionContext
 {
     private readonly List<Func<AIAgent, AIAgent>> _wrappers = [];
     private readonly List<(ChatClientSlot Slot, Func<IChatClient, IChatClient> Ring)> _rings = [];
+    private readonly Dictionary<string, ExtensionToolOptions> _tools = new(StringComparer.Ordinal);
 
     internal AgentExtensionContext(
         AgentDefinition definition,
@@ -75,7 +76,16 @@ public sealed class AgentExtensionContext
     /// </para>
     /// <para>
     /// A wrapper is not checked. It sees what the model call sees and can change it;
-    /// that is what a middleware is for.
+    /// that is what a middleware is for. A tool that it passes to the agent in its run
+    /// options runs through the tool chain, as every tool of an extension does (see
+    /// <see cref="DescribeTool"/>).
+    /// </para>
+    /// <para>
+    /// A function middleware is code inside a tool call. Around a tool of an extension it
+    /// runs inside the chain, so a call that the chain refuses never reaches it. Around a
+    /// tool registered in code it stands outside the chain and sees the call first. In both
+    /// places a function that the middleware calls itself, in place of the tool it wraps,
+    /// is the middleware's own code: the chain of that function does not run.
     /// </para>
     /// </remarks>
     public void Use(Func<AIAgent, AIAgent> wrap)
@@ -104,9 +114,11 @@ public sealed class AgentExtensionContext
     /// <para>
     /// With several rings in one slot the first one added is the innermost, as with
     /// <see cref="Use"/>. A ring is not checked. It sees what the model call sees and can
-    /// change it. The content guard still inspects the user, assistant and tool messages that it
-    /// sends. The guard does not inspect a system message or <c>ChatOptions.Instructions</c>, and
-    /// the ring receives the response after the guard has inspected it.
+    /// change it. A tool that a <see cref="ChatClientSlot.Turn"/> ring adds to the request runs
+    /// through the tool chain (see <see cref="DescribeTool"/>). The content guard still inspects
+    /// the user, assistant and tool messages that it sends. The guard does not inspect a system
+    /// message or <c>ChatOptions.Instructions</c>, and the ring receives the response after the
+    /// guard has inspected it.
     /// </para>
     /// <para>
     /// <paramref name="ring"/> runs each time the pipeline is built: when the agent is compiled,
@@ -144,7 +156,81 @@ public sealed class AgentExtensionContext
         _rings.Add((slot, ring));
     }
 
+    /// <summary>
+    /// Declares how Tracon governs a tool that the extension brings into a run, by the tool's name.
+    /// </summary>
+    /// <param name="name">The name of the tool, as the model sees it.</param>
+    /// <param name="options">The effect class, the approval requirement and the limits of the tool.</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="name"/> is empty or white space, or this context already describes a tool with that name.
+    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A value of <paramref name="options"/> is not accepted: an effect class that is not defined, a timeout outside one
+    /// millisecond to about 49 days, or an output limit that is too small to hold a shortened result.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// A tool that an extension brings into the tool-call loop runs through the same tool chain as a tool registered in
+    /// code: the run budget, the tenant's tool policy, the authorization handler, the argument validator, the timeout,
+    /// approval, output trimming and the call record. This holds for a tool a context provider adds, for a tool a
+    /// <see cref="ChatClientSlot.Turn"/> ring adds and for a tool a wrapper passes in its run options. A tool that the
+    /// extension does not describe gets the <see cref="ToolEffect.External"/> effect class, no approval requirement
+    /// and the installation's limits. An approval policy registered for the name applies, as for any tool.
+    /// </para>
+    /// <para>
+    /// A declaration does not apply to a tool that is registered in code, to a hosted tool, or to a tool of a
+    /// framework feature that the definition turns on (skills, the task list, the agent mode, file memory and
+    /// background agents). The extension's tool must not use the name of such a tool, or of another tool that runs
+    /// through the chain: a request with both fails.
+    /// </para>
+    /// <example>
+    /// <code>
+    /// builder.AddTracon()
+    ///        .AddAgentExtension(
+    ///            "order-tools",
+    ///            context =>
+    ///            {
+    ///                // The context provider of this extension, not shown, adds the "cancel_order" tool.
+    ///                context.DescribeTool(
+    ///                    "cancel_order",
+    ///                    new ExtensionToolOptions { Effect = ToolEffect.Destructive, RequiresApproval = true });
+    ///            });
+    /// </code>
+    /// </example>
+    /// </remarks>
+    public void DescribeTool(string name, ExtensionToolOptions options)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (!Enum.IsDefined(options.Effect))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.Effect, $"{options.Effect} is not a {nameof(ToolEffect)} value.");
+        }
+
+        if (options.Timeout is { } timeout && !TimerPeriod.IsValid(timeout))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), timeout, TimerPeriod.Failure(nameof(ExtensionToolOptions.Timeout), timeout));
+        }
+
+        if (options.MaxOutputBytes is { } maxOutputBytes && maxOutputBytes < TruncatingAIFunction.MinimumEnvelopeBytes)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                maxOutputBytes,
+                $"{nameof(ExtensionToolOptions.MaxOutputBytes)} must be at least {TruncatingAIFunction.MinimumEnvelopeBytes}.");
+        }
+
+        if (!_tools.TryAdd(name, options))
+        {
+            throw new ArgumentException($"The tool '{name}' is already described.", nameof(name));
+        }
+    }
+
     internal IReadOnlyList<Func<AIAgent, AIAgent>> Wrappers => _wrappers;
 
     internal IReadOnlyList<(ChatClientSlot Slot, Func<IChatClient, IChatClient> Ring)> Rings => _rings;
+
+    internal IReadOnlyDictionary<string, ExtensionToolOptions> Tools => _tools;
 }

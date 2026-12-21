@@ -120,6 +120,18 @@ provider key, the egress policy, and cost. An extension cannot change an option 
 definition or a tenant and security decision owns, such as the tool chain or the chat
 history provider; the compilation fails and names the extension and the option.
 
+A tool that an extension brings into the run (from a context provider, a chat client ring or
+a wrapper) goes through the same tool chain as a tool registered in code: the run budget, the
+tenant's tool policy, your authorization handler, argument validation, the timeout, approval,
+output trimming and the call record. Declare what a tool does with `DescribeTool`; a tool you do
+not describe counts as an external effect with no approval of its own:
+
+```csharp
+context.DescribeTool(
+    "cancel_order",
+    new ExtensionToolOptions { Effect = ToolEffect.Destructive, RequiresApproval = true });
+```
+
 An extension can also put a chat client into the model pipeline with
 `context.UseChatClient`. In `ChatClientSlot.ModelCall` it sits inside the tool-call loop and
 sees every model call; in `ChatClientSlot.Turn` it sees one call for each agent turn. The
