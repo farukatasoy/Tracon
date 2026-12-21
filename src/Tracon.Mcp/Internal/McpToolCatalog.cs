@@ -408,6 +408,7 @@ internal sealed class McpToolCatalog : IAsyncDisposable
                 _logger,
                 _egressGuard,
                 _keySpace,
+                _coreOptions.Value.Tools.DefaultTimeout,
                 _timeProvider,
                 cancellationToken)
             .ConfigureAwait(false);

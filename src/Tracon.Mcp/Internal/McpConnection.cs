@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using Microsoft.Extensions.AI;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Extensions.Tasks;
 using ModelContextProtocol.Protocol;
 
 namespace Tracon;
@@ -16,6 +18,9 @@ namespace Tracon;
 /// </summary>
 internal sealed class McpConnection : IAsyncDisposable
 {
+    // The first protocol revision the Tasks extension's requests work on.
+    private const string TasksRevision = "2026-07-28";
+
     // Process-wide: two connections never share a generation, not even the
     // connection that replaces a deleted server re-added with the same definition.
     private static long _lastGeneration;
@@ -24,6 +29,13 @@ internal sealed class McpConnection : IAsyncDisposable
 
     // The host's clock: the limit of a resource read runs on it, as the connect and the list limits do.
     private readonly TimeProvider _timeProvider;
+
+    // The host's limit of any tool call; it still bounds the request that opens a task (McpTaskTool).
+    private readonly TimeSpan _toolTimeout;
+
+    // The tasks/cancel requests sent for tasks the connection's calls gave up on. Nothing else awaits them, so the
+    // connection does before it closes its client.
+    private readonly ConcurrentDictionary<Task, byte> _cancellations = new();
 
     // The names of the tools the client's tool cache holds on this connection's behalf (ListToolsAsync).
     private readonly HashSet<string> _cachedToolNames = new(StringComparer.Ordinal);
@@ -60,9 +72,11 @@ internal sealed class McpConnection : IAsyncDisposable
         string sourceFingerprint,
         TraconMcpOptions options,
         ILogger logger,
+        TimeSpan toolTimeout,
         TimeProvider timeProvider)
     {
         _client = client;
+        _toolTimeout = toolTimeout;
         _timeProvider = timeProvider;
         _serverName = serverName;
         _requiresApproval = requiresApproval;
@@ -111,6 +125,14 @@ internal sealed class McpConnection : IAsyncDisposable
     /// <summary>Whether the server reports the <c>resources</c> capability.</summary>
     public bool SupportsResources => ServerCapabilities.Resources is not null;
 
+    // A tool is called as a task only when the installation turned tasks on and the server offers the extension on a
+    // connection that can use it: tasks/get and tasks/cancel need the 2026-07-28 revision or later, and a server on an
+    // older one may still name the extension.
+    private bool CallsToolsAsTasks =>
+        _options.EnableTasks
+        && ServerCapabilities.Extensions?.ContainsKey(TasksProtocol.ExtensionId) == true
+        && string.CompareOrdinal(_client.NegotiatedProtocolVersion, TasksRevision) >= 0;
+
     /// <summary>
     /// The fingerprint of the fields in the server definition that require
     /// the connection to be re-established.
@@ -157,6 +179,7 @@ internal sealed class McpConnection : IAsyncDisposable
         ILogger logger,
         EgressSocketGuard? egressGuard,
         McpKeySpace keySpace,
+        TimeSpan toolTimeout,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -192,6 +215,15 @@ internal sealed class McpConnection : IAsyncDisposable
                 },
             };
 
+            // Tasks need the protocol revision the SDK negotiates with its first request. A server that answers it
+            // after the SDK's short window is spoken to with the older handshake, and its tools are then called
+            // directly with no word of why. With tasks on, the window is half of the connection limit; a server that
+            // never answers that request still gets the older handshake inside the limit.
+            if (options.EnableTasks && options.ConnectionTimeout / 2 > clientOptions.DiscoverProbeTimeout)
+            {
+                clientOptions.DiscoverProbeTimeout = options.ConnectionTimeout / 2;
+            }
+
             // 🚨 The connection is created on a clean execution context. The SDK's receive loop keeps the
             // context it was started in and delivers every request the server sends on its own, outside a
             // tool call, from there. A connection opened inside a run would otherwise carry that run's
@@ -216,6 +248,7 @@ internal sealed class McpConnection : IAsyncDisposable
                 ToolSourceFingerprint.ForEndpoint(server.Endpoint),
                 options,
                 logger,
+                toolTimeout,
                 timeProvider);
 
             // A new connection has no earlier list to keep: anything but a listing fails it.
@@ -450,6 +483,9 @@ internal sealed class McpConnection : IAsyncDisposable
         _subscriptions.Clear();
         _subscribedUris.Clear();
 
+        // Each one is bounded by the connection timeout and catches its own failure.
+        await Task.WhenAll(_cancellations.Keys).ConfigureAwait(false);
+
         // _resourceGate is not disposed: a read that is inside the gate when the connection is closed still
         // releases it in its finally, and a closed gate would turn that Release into an ObjectDisposedException
         // that replaces the read's own status. It is a binary lock with no wait handle, so it holds nothing.
@@ -564,12 +600,14 @@ internal sealed class McpConnection : IAsyncDisposable
     /// <param name="function">The tool, already named with its qualified name.</param>
     /// <param name="serverName">The configured server name; becomes <see cref="TraconToolRegistration.Source"/>.</param>
     /// <param name="requiresApproval">The server's approval setting.</param>
+    /// <param name="timeout">The tool's own timeout; <see langword="null"/> takes the host's tool timeout.</param>
     /// <returns>The registration.</returns>
     internal static TraconToolRegistration CreateRegistration(
         AIFunctionDeclaration function,
         string serverName,
-        bool requiresApproval) =>
-        new(function) { RequiresApproval = requiresApproval, Source = serverName };
+        bool requiresApproval,
+        TimeSpan? timeout = null) =>
+        new(function) { RequiresApproval = requiresApproval, Source = serverName, Timeout = timeout };
 
     [Description("Reads a declared MCP resource.")]
     private async Task<string> ReadResourceToolBodyAsync(
@@ -637,6 +675,18 @@ internal sealed class McpConnection : IAsyncDisposable
     {
         var registrations = new List<TraconToolRegistration>();
         var listed = new HashSet<string>(StringComparer.Ordinal);
+        var tasks = CallsToolsAsTasks
+            ? new McpTaskContext(
+                _serverName,
+                _toolTimeout,
+                options.ConnectionTimeout,
+                options.TaskMinPollInterval,
+                options.TaskMaxPollInterval,
+                _timeProvider,
+                () => _closed,
+                Track,
+                logger)
+            : null;
 
         await foreach (var tool in McpPaging.ToolsAsync(_client, cancellationToken).ConfigureAwait(false))
         {
@@ -677,13 +727,17 @@ internal sealed class McpConnection : IAsyncDisposable
             _cachedToolNames.Add(tool.Name);
             listed.Add(tool.Name);
 
+            var discovered = new McpClientTool(_client, tool, serializerOptions: null).WithName(qualified);
+            AIFunction remote = tasks is null ? discovered : new McpTaskTool(discovered, _client, tasks);
+
             // The remote tool definition lives on the server, not in code,
             // and the server can change it at any time. This is why
             // approval defaults to required.
             registrations.Add(CreateRegistration(
-                new McpElicitingTool(new McpClientTool(_client, tool, serializerOptions: null).WithName(qualified), _serverName, () => _closed),
+                new McpElicitingTool(remote, _serverName, () => _closed),
                 _serverName,
-                _requiresApproval));
+                _requiresApproval,
+                tasks is null ? null : options.TaskTimeout));
         }
 
         // Only a list that was read to its end (or to the limit) says which tools are gone; a read that failed half-way
@@ -697,6 +751,24 @@ internal sealed class McpConnection : IAsyncDisposable
         }
 
         return registrations;
+    }
+
+    // A cancel that has not ended yet is kept until it does; one that already ended is not kept at all.
+    private void Track(Task cancellation)
+    {
+        if (cancellation.IsCompleted)
+        {
+            return;
+        }
+
+        _cancellations[cancellation] = 0;
+
+        _ = cancellation.ContinueWith(
+            static (done, state) => ((ConcurrentDictionary<Task, byte>)state!).TryRemove(done, out _),
+            _cancellations,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     /// <summary>Reads the server's resource list page by page and stops at <see cref="TraconMcpOptions.MaxResourcesPerServer"/>.</summary>

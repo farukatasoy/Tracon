@@ -663,6 +663,20 @@ The `Keys` and `Columns` checks run while `Enabled` is `false` too: rows encrypt
 earlier are still read through `Keys` after protection is turned off. A `Columns`
 list replaces the default; an empty one keeps every column.
 
+### MCP client tasks
+
+<p class="reads-this">Read by <code>Tracon.Mcp</code> through the configuration overload of <code>UseMcp()</code>. Needs the <code>Tracon.Mcp</code> package.</p>
+
+| Key | Default | What it does |
+|---|---:|---|
+| `Mcp:EnableTasks` | `false`<!-- claim:option TraconMcpOptions.EnableTasks=false --> | Call a tool of a server that offers MCP Tasks as a task |
+| `Mcp:TaskTimeout` | `00:10:00`<!-- claim:option TraconMcpOptions.TaskTimeout=00:10:00 --> | The longest one tool call run as a task may take; at least `Tools:DefaultTimeout` |
+| `Mcp:TaskMinPollInterval` | `00:00:01`<!-- claim:option TraconMcpOptions.TaskMinPollInterval=00:00:01 --> | The shortest wait between two polls; at least 100 milliseconds |
+| `Mcp:TaskMaxPollInterval` | `00:00:30`<!-- claim:option TraconMcpOptions.TaskMaxPollInterval=00:00:30 --> | The longest wait between two polls, whatever the server suggests |
+
+The last three are checked at startup only while `EnableTasks` is on. See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
+
 ## Retention defaults
 
 <p class="reads-this">Read by <code>Tracon.Core</code>. Deletion needs a persistence package; the in-memory stores have nothing to retain across a restart.</p>
