@@ -29,6 +29,10 @@ public static class OpenAIImageBuilderExtensions
     /// lowers it for image calls alone: <c>0</c> sends a call once, and chat calls are not affected.
     /// </para>
     /// <para>
+    /// A tenant with its own binding for <c>openai</c> draws on its own key, through the client its chat calls use; a
+    /// binding's endpoint override applies, behind the outbound address guard.
+    /// </para>
+    /// <para>
     /// The <c>generate_image</c> tool stays absent until
     /// <see cref="TraconImageOptions.Enabled"/> is true. Registering this
     /// generator alone does not expose a paid capability to agents.
@@ -64,6 +68,13 @@ public static class OpenAIImageBuilderExtensions
             var model = ImageProviderRegistrations.RequireModel(provider, OpenAIProviderNames.ChatCompletions, "OpenAI image generation");
 
             return provider.GetRequiredService<OpenAINamedChatClientFactoryCache>().Setup(Options.DefaultName).CreateImageGenerator(model);
+        });
+        services.TryAddKeyedSingleton<TenantImageGeneratorFactory>(OpenAIProviderNames.ChatCompletions, static (provider, _) =>
+        {
+            var model = ImageProviderRegistrations.RequireModel(provider, OpenAIProviderNames.ChatCompletions, "OpenAI image generation");
+            var openAI = provider.GetRequiredKeyedService<OpenAIModelProvider>(OpenAIProviderNames.ChatCompletions);
+
+            return credential => openAI.GetTenantFactory(credential).SharedImageGenerator(model);
         });
 
         return builder;

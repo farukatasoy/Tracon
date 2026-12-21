@@ -238,12 +238,20 @@ without them the default provider and its model draw, and an unregistered provid
 attachment descriptors and the observed image usage. It does not create a `tool_invocations` row because it
 is not part of a run.
 
-Both paths apply the tenant's provider checks before the prompt leaves the process.
-If the tenant has an egress policy that does not name the image provider
-(`Images:Provider`), the endpoint returns `403` and the tool call fails. If the
-tenant has its own key for the image provider, generation is refused in the same
-way: the provider package builds the generator with the setup key and cannot use
-the tenant's, so Tracon does not generate the tenant's images on the host's account.
+Every path applies the tenant's provider checks before the prompt leaves the process.
+If the tenant has an egress policy that does not name the image provider, the endpoint
+returns `403` and the tool call fails.
+
+A tenant with its own [binding](/guides/model-providers/#per-tenant-credentials-byok)
+for the image provider draws on its own key. `openai`, `azure-openai` and `google`
+build the generator of that key from the client the tenant's chat calls use, with the
+model and the settings you registered. A binding's endpoint override applies to images
+too, behind the outbound network guard; for `azure-openai` it is the tenant's own
+resource. A generator you register yourself cannot take a tenant's key, even under one
+of those three names: for a bound tenant, generation is refused with `403`, so the
+tenant's images are not billed to your account. A binding whose key has no value is
+refused in the same way.
+
 When the provider names a configuration key for its key and address, the image generator
 sends the pair that is current when it generates; see
 [change the provider key without a restart](/guides/model-providers/#change-the-provider-key-without-a-restart).
@@ -323,8 +331,9 @@ supports the detected MIME type. Upload validation covers transport safety, not 
 capability.
 
 **Image generation returns `403`.** The tenant's egress policy does not allow the
-image provider, or the tenant has its own key for it. Add the provider to the
-policy, or remove the tenant's binding for it.
+image provider, or the tenant has a binding for it that the call cannot use: its key
+has no value, or the generator is one you registered yourself. Add the provider to
+the policy, or fix or remove the tenant's binding.
 
 **A queued run returns `400`.** Attachments are not supported with
 `Prefer: respond-async`. Use the live SSE run endpoint.

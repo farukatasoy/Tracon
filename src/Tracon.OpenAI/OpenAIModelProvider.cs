@@ -300,6 +300,16 @@ internal sealed class OpenAIModelProvider : ITenantCredentialModelProvider, ILiv
     private IChatClient SetupChatClient(LiveSetup<OpenAIChatClientFactory> live, ModelBinding binding)
         => live.ChatClient(live.Snapshot(), binding, (factory, liveBinding) => factory.CreateChatClient(liveBinding, ApiSurface));
 
+    /// <summary>Returns the client factory for a tenant credential (BYOK), the one the tenant's chat clients are built from.</summary>
+    /// <param name="credential">The tenant's resolved credential.</param>
+    /// <returns>The same factory for the same credential.</returns>
+    /// <remarks>
+    /// OpenAI images and speech share it: a tenant has one SDK client per credential, whether it chats, draws or speaks,
+    /// and a rotated key replaces it once.
+    /// </remarks>
+    internal OpenAIChatClientFactory GetTenantFactory(ModelProviderCredential credential)
+        => _core.GetTenantFactory(credential, BuildCredentialFactory, TenantEnvironment(credential));
+
     /// <summary>Builds a per-tenant client factory from a resolved credential (BYOK).</summary>
     /// <remarks>
     /// The endpoint falls back to the setup-time endpoint when the credential
@@ -324,7 +334,7 @@ internal sealed class OpenAIModelProvider : ITenantCredentialModelProvider, ILiv
 
         var client = OpenAIChatClientFactory.CreateClient(options, _core.GuardFor(overrideEndpoint), _core.Clock);
 
-        return OpenAIChatClientFactory.FromClient(client, options.DefaultModel);
+        return OpenAIChatClientFactory.FromClient(client, options.Endpoint, options.DefaultModel);
     }
 
     /// <inheritdoc />

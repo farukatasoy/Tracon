@@ -233,6 +233,16 @@ internal sealed class AzureOpenAIModelProvider : ITenantCredentialModelProvider,
     private static IChatClient SetupChatClient(LiveSetup<AzureOpenAIChatClientFactory> live, ModelBinding binding)
         => live.ChatClient(live.Snapshot(), binding, static (factory, liveBinding) => factory.CreateChatClient(liveBinding));
 
+    /// <summary>Returns the client factory for a tenant credential (BYOK), the one the tenant's chat clients are built from.</summary>
+    /// <param name="credential">The tenant's resolved credential.</param>
+    /// <returns>The same factory for the same credential.</returns>
+    /// <remarks>
+    /// Azure OpenAI images share it: a tenant has one SDK client per credential, whether it chats or draws, and a rotated
+    /// key replaces it once.
+    /// </remarks>
+    internal AzureOpenAIChatClientFactory GetTenantFactory(ModelProviderCredential credential)
+        => _core.GetTenantFactory(credential, BuildCredentialFactory, TenantEnvironment(credential));
+
     /// <summary>Builds a per-tenant client factory from a resolved credential (BYOK).</summary>
     /// <remarks>
     /// See <c>OpenAIModelProvider.BuildCredentialFactory</c> for the endpoint
@@ -258,7 +268,8 @@ internal sealed class AzureOpenAIModelProvider : ITenantCredentialModelProvider,
 
         var client = AzureOpenAIChatClientFactory.CreateClient(options, _core.GuardFor(overrideEndpoint), timeProvider: _core.Clock);
 
-        return AzureOpenAIChatClientFactory.FromClient(client, options.DefaultDeployment);
+        // CreateClient has refused an empty endpoint: Azure has no address of its own.
+        return AzureOpenAIChatClientFactory.FromClient(client, options.Endpoint!, options.DefaultDeployment);
     }
 
     /// <inheritdoc />

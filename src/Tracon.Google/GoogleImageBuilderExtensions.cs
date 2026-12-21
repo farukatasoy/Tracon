@@ -36,6 +36,10 @@ public static class GoogleImageBuilderExtensions
     /// version is the provider's, shared by chat and images: raising it moves the chat models to <c>v1beta</c> too.
     /// </para>
     /// <para>
+    /// A tenant with its own binding for <c>google</c> draws on its own key, through the client its chat calls use; a
+    /// binding's endpoint override applies, behind the outbound address guard.
+    /// </para>
+    /// <para>
     /// The adapter generates from a prompt only. <c>Count</c> is passed as the
     /// candidate count and an image model commonly returns one image whatever
     /// you ask for. A requested media type is passed to the model and the
@@ -83,6 +87,12 @@ public static class GoogleImageBuilderExtensions
             return setup.Live is null
                 ? provider.GetRequiredService<GoogleChatClientFactory>().CreateImageGenerator()
                 : new GoogleImageGenerator(() => setup.Current().Client);
+        });
+        services.TryAddKeyedSingleton<TenantImageGeneratorFactory>(GoogleProviderNames.Google, static (provider, _) =>
+        {
+            var google = provider.GetRequiredService<GoogleModelProvider>();
+
+            return credential => google.GetTenantFactory(credential).SharedImageGenerator();
         });
 
         return builder;

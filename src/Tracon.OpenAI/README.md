@@ -20,7 +20,8 @@ tracon.UseOpenAIImages(provider =>
 The generator key is `openai`. The settings are this provider's own: another image
 provider registered beside it keeps its own model. `openai.quality` (`low`, `medium`,
 `high` or `auto`) is the one provider setting. Configure `Tracon:Pricing:Images:openai`
-when cost reporting is required; Tracon never supplies an image price.
+when cost reporting is required; Tracon never supplies an image price. A tenant with its own
+`openai` binding draws on its own key.
 
 ## Speech (text-to-speech and speech-to-text)
 
@@ -39,7 +40,8 @@ builder.AddTracon()
 
 A caller selects the synthesizer with `"provider": "openai"` on `POST /api/voice/speak`. The
 provider name is `openai`, the name the chat provider uses, so one egress rule covers chat,
-images, and speech. A tenant that has its own OpenAI key is refused for speech.
+images, and speech. A tenant with its own `openai` binding speaks and transcribes on its own key;
+a binding with an endpoint override is refused for speech.
 
 - A name is bound to **one model**. A request that names another model is refused; register a
   second model under another `SynthesizerName` or `TranscriberName`.

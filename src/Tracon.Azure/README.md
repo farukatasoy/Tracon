@@ -14,7 +14,9 @@ tracon.UseAzureOpenAIImages(provider => provider.Model = "image-deployment")
 ```
 
 The generator key is `azure-openai`. Configure prices under
-`Tracon:Pricing:Images:azure-openai` when cost reporting is required.
+`Tracon:Pricing:Images:azure-openai` when cost reporting is required. A tenant with its own
+`azure-openai` binding draws on its own key, and on its own resource when the binding names an
+endpoint.
 
 ```csharp
 builder.AddTracon()

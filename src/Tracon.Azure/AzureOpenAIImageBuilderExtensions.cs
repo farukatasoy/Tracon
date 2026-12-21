@@ -20,6 +20,10 @@ public static class AzureOpenAIImageBuilderExtensions
     /// OpenAI client sends a failed call again up to three times; it has no retry option of its own, so
     /// <see cref="TraconImageProviderOptions.MaxRetries"/> is the way to ask for fewer for image calls. Chat calls keep the
     /// client's count.
+    /// <para>
+    /// A tenant with its own binding for <c>azure-openai</c> draws on its own key, through the client its chat calls use;
+    /// a binding's endpoint override names the tenant's own resource and applies, behind the outbound address guard.
+    /// </para>
     /// <example>
     /// <code>
     /// builder.AddTracon()
@@ -55,6 +59,16 @@ public static class AzureOpenAIImageBuilderExtensions
                 "Azure OpenAI image generation");
 
             return provider.GetRequiredService<AzureOpenAISetup>().CreateImageGenerator(deploymentName);
+        });
+        services.TryAddKeyedSingleton<TenantImageGeneratorFactory>(AzureOpenAIProviderNames.AzureOpenAI, static (provider, _) =>
+        {
+            var deploymentName = ImageProviderRegistrations.RequireModel(
+                provider,
+                AzureOpenAIProviderNames.AzureOpenAI,
+                "Azure OpenAI image generation");
+            var azure = provider.GetRequiredService<AzureOpenAIModelProvider>();
+
+            return credential => azure.GetTenantFactory(credential).SharedImageGenerator(deploymentName);
         });
 
         return builder;

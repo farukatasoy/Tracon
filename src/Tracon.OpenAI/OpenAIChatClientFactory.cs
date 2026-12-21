@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Collections.Concurrent;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using OpenAI;
@@ -34,9 +35,17 @@ internal sealed class OpenAIChatClientFactory
     private static readonly Uri DefaultEndpoint = new("https://api.openai.com/v1/");
 
     private readonly OpenAIClient _client;
-    private readonly Uri? _endpoint;
+    private readonly Uri _endpoint;
     private readonly string? _defaultModel;
     private readonly ILoggerFactory? _loggerFactory;
+
+    // One image generator and one speech client for each model: what a tenant's factory hands out stays the same instance
+    // for the life of the credential, and the telemetry ring Core or the speech bridge builds around it is built once.
+#pragma warning disable MEAI001
+    private readonly ConcurrentDictionary<string, IImageGenerator> _imageGenerators = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ITextToSpeechClient> _textToSpeechClients = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ISpeechToTextClient> _speechToTextClients = new(StringComparer.Ordinal);
+#pragma warning restore MEAI001
 
     /// <summary>Initializes a new factory from options.</summary>
     /// <param name="options">Provider options.</param>
@@ -68,14 +77,14 @@ internal sealed class OpenAIChatClientFactory
 
     /// <summary>Initializes a new factory from an existing client.</summary>
     /// <param name="client">The OpenAI client to use.</param>
-    /// <param name="endpoint">The API base the client was built with, or <see langword="null"/> when it is not known.</param>
+    /// <param name="endpoint">The API base the client was built with; images and speech post to it.</param>
     /// <param name="defaultModel">The model to use when no model name is given.</param>
     /// <param name="loggerFactory">Logger factory handed to the produced clients.</param>
     /// <exception cref="ArgumentNullException"><paramref name="client"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// <see cref="FromClient"/> calls this constructor.
     /// </remarks>
-    private OpenAIChatClientFactory(OpenAIClient client, Uri? endpoint, string? defaultModel, ILoggerFactory? loggerFactory)
+    private OpenAIChatClientFactory(OpenAIClient client, Uri endpoint, string? defaultModel, ILoggerFactory? loggerFactory)
     {
         ArgumentNullException.ThrowIfNull(client);
 
@@ -87,6 +96,10 @@ internal sealed class OpenAIChatClientFactory
 
     /// <summary>Initializes a new factory from an existing client.</summary>
     /// <param name="client">The OpenAI client to use.</param>
+    /// <param name="endpoint">
+    /// The API base the client was built with, or <see langword="null"/> when it was built without one and so calls the
+    /// client library's own.
+    /// </param>
     /// <param name="defaultModel">The model to use when no model name is given.</param>
     /// <param name="loggerFactory">Logger factory handed to the produced clients.</param>
     /// <returns>The new factory.</returns>
@@ -96,8 +109,12 @@ internal sealed class OpenAIChatClientFactory
     /// creates the client for that credential (or for a named compatible
     /// endpoint), then wraps it here.
     /// </remarks>
-    public static OpenAIChatClientFactory FromClient(OpenAIClient client, string? defaultModel = null, ILoggerFactory? loggerFactory = null)
-        => new(client, endpoint: null, defaultModel, loggerFactory);
+    public static OpenAIChatClientFactory FromClient(
+        OpenAIClient client,
+        Uri? endpoint,
+        string? defaultModel = null,
+        ILoggerFactory? loggerFactory = null)
+        => new(client, endpoint ?? DefaultEndpoint, defaultModel, loggerFactory);
 
     /// <summary>Creates a chat client for the given binding.</summary>
     /// <param name="binding">The model binding.</param>
@@ -156,14 +173,14 @@ internal sealed class OpenAIChatClientFactory
 
         // Not GetImageClient(model).AsIImageGenerator(): a host that constructs an ImageClient
         // cannot be published with Native AOT (see OpenAIPipelineImageGenerator).
-        return new OpenAIPipelineImageGenerator(
-            _client,
-            _endpoint ?? throw new TraconException(
-                "OpenAI images need the setup-time OpenAI client, whose address is known. " +
-                "A client built from a tenant's own credential carries no image registration."),
-            model,
-            OpenAIProviderNames.ChatCompletions);
+        return new OpenAIPipelineImageGenerator(_client, _endpoint, model, OpenAIProviderNames.ChatCompletions);
     }
+
+    /// <summary>Returns the image generator this factory keeps for a model, creating it the first time.</summary>
+    /// <param name="model">The image model.</param>
+    /// <returns>The same generator for the same model.</returns>
+    internal IImageGenerator SharedImageGenerator(string model)
+        => _imageGenerators.GetOrAdd(model, static (name, factory) => factory.CreateImageGenerator(name), this);
 #pragma warning restore MEAI001
 
     /// <summary>Creates a text-to-speech client that shares this factory's OpenAI client.</summary>
@@ -190,6 +207,18 @@ internal sealed class OpenAIChatClientFactory
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         return new OpenAISpeechToTextClient(AudioTransport(), model);
     }
+
+    /// <summary>Returns the text-to-speech client this factory keeps for a model, creating it the first time.</summary>
+    /// <param name="model">The speech model.</param>
+    /// <returns>The same client for the same model.</returns>
+    internal ITextToSpeechClient SharedTextToSpeechClient(string model)
+        => _textToSpeechClients.GetOrAdd(model, static (name, factory) => factory.CreateTextToSpeechClient(name), this);
+
+    /// <summary>Returns the speech-to-text client this factory keeps for a model, creating it the first time.</summary>
+    /// <param name="model">The transcription model.</param>
+    /// <returns>The same client for the same model.</returns>
+    internal ISpeechToTextClient SharedSpeechToTextClient(string model)
+        => _speechToTextClients.GetOrAdd(model, static (name, factory) => factory.CreateSpeechToTextClient(name), this);
 #pragma warning restore MEAI001
 
     private OpenAIAudioTransport AudioTransport()
@@ -201,23 +230,11 @@ internal sealed class OpenAIChatClientFactory
 
     /// <summary>Gets the pipeline and the address image generation posts to.</summary>
     /// <returns>The pair of this factory's client.</returns>
-    /// <exception cref="TraconException">The factory was built from a tenant's own credential and knows no address.</exception>
-    internal OpenAIPipelineTarget ImageTarget()
-        => OpenAIPipelineTarget.Of(
-            _client,
-            _endpoint ?? throw new TraconException(
-                "OpenAI images need the setup-time OpenAI client, whose address is known. " +
-                "A client built from a tenant's own credential carries no image registration."));
+    internal OpenAIPipelineTarget ImageTarget() => OpenAIPipelineTarget.Of(_client, _endpoint);
 
     /// <summary>Gets the pipeline and the address speech posts to.</summary>
     /// <returns>The pair of this factory's client.</returns>
-    /// <exception cref="TraconException">The factory was built from a tenant's own credential and knows no address.</exception>
-    internal OpenAIPipelineTarget AudioTarget()
-        => OpenAIPipelineTarget.Of(
-            _client,
-            _endpoint ?? throw new TraconException(
-                "OpenAI speech needs the setup-time OpenAI client, whose address is known. " +
-                "A client built from a tenant's own credential carries no speech registration."));
+    internal OpenAIPipelineTarget AudioTarget() => OpenAIPipelineTarget.Of(_client, _endpoint);
 
     /// <summary>Gets the key the setup-time client sends, as it is sent; <see langword="null"/> for a factory built from a client.</summary>
     /// <remarks>

@@ -55,6 +55,12 @@ internal sealed class ScriptedOpenAIAudioServer : IAsyncDisposable
     /// <summary>Gets each form received on <c>/v1/audio/transcriptions</c>, in order.</summary>
     public List<TranscriptionForm> Transcriptions { get; } = [];
 
+    /// <summary>
+    /// Gets the <c>Authorization</c> header of each request and, for speech, the text it carried (empty for a
+    /// transcription), in arrival order.
+    /// </summary>
+    public List<(string Authorization, string Input)> Credentials { get; } = [];
+
     /// <summary>How many bytes of <see cref="Mp3"/> the gated speech answer sends before it waits.</summary>
     public const int FirstChunkLength = 6;
 
@@ -106,6 +112,8 @@ internal sealed class ScriptedOpenAIAudioServer : IAsyncDisposable
                 server.SpeechBodies.Add(body);
             }
 
+            server.Keep(context, body["input"]?.GetValue<string>() ?? string.Empty);
+
             if (server._failures.TryDequeue(out var status))
             {
                 return Failure(status);
@@ -141,6 +149,8 @@ internal sealed class ScriptedOpenAIAudioServer : IAsyncDisposable
             var form = await context.Request.ReadFormAsync().ConfigureAwait(false);
             var file = form.Files.Count > 0 ? form.Files[0] : null;
 
+            server.Keep(context, input: string.Empty);
+
             lock (server.Transcriptions)
             {
                 server.Transcriptions.Add(new TranscriptionForm(
@@ -167,6 +177,14 @@ internal sealed class ScriptedOpenAIAudioServer : IAsyncDisposable
     {
         await _app.StopAsync().ConfigureAwait(false);
         await _app.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private void Keep(HttpContext context, string input)
+    {
+        lock (Credentials)
+        {
+            Credentials.Add((context.Request.Headers.Authorization.ToString(), input));
+        }
     }
 
     private static IResult Failure(int status)

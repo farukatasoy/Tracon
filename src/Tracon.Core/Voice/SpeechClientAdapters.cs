@@ -1,9 +1,11 @@
 // MEAI001: Microsoft.Extensions.AI marks its speech clients "experimental" (11.1.0).
-// This file is the ONLY place in Tracon.Core that names them, and no public member does
+// Only this file and TenantSpeechClientFactories.cs name them in Tracon.Core, and no public member does
 // (a release criterion): when MEAI changes the surface, the change lands here.
 #pragma warning disable MEAI001
 
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -15,11 +17,15 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The adapter holds no tenant data and reads no credential. <see cref="SpeechRequest.Credential"/>
-/// is never copied into the options: <c>LoggingTextToSpeechClient</c> writes the options to the
-/// log at Trace level, so a value placed there can leave the process. The default
-/// <see cref="ISpeechSynthesizer.SupportsTenantCredentials"/> (<see langword="false"/>) makes the
-/// resolver refuse a tenant that has its own key before this class is reached.
+/// The adapter takes a tenant credential only when the package that bound the client also registered a
+/// <see cref="TenantTextToSpeechClientFactory"/> under the binding's key (<c>UseOpenAISpeech</c> does). Without one,
+/// <see cref="SupportsTenantCredentials"/> is <see langword="false"/> and the resolver refuses a tenant that has its own
+/// key before this class is reached.
+/// </para>
+/// <para>
+/// <see cref="SpeechRequest.Credential"/> only picks the client. It is never copied into the options:
+/// <c>LoggingTextToSpeechClient</c> writes the options to the log at Trace level, so a value placed there can leave the
+/// process.
 /// </para>
 /// <para>
 /// The adapter does not implement <see cref="ISpeechDialogueSynthesizer"/>, so a dialogue request
@@ -29,17 +35,20 @@ namespace Tracon;
 internal sealed class TextToSpeechClientSynthesizer : ISpeechSynthesizer
 {
     private readonly ITextToSpeechClient _client;
+    private readonly TenantSpeechClients<ITextToSpeechClient>? _tenantClients;
     private readonly IReadOnlyList<VoiceDescriptor> _voices;
     private readonly string? _defaultModelId;
 
     private TextToSpeechClientSynthesizer(
         ITextToSpeechClient client,
+        TenantSpeechClients<ITextToSpeechClient>? tenantClients,
         string providerName,
         int maxCharactersPerRequest,
         IReadOnlyList<VoiceDescriptor> voices,
         string? defaultModelId)
     {
         _client = client;
+        _tenantClients = tenantClients;
         ProviderName = providerName;
         MaxCharactersPerRequest = maxCharactersPerRequest;
         _voices = voices;
@@ -48,6 +57,9 @@ internal sealed class TextToSpeechClientSynthesizer : ISpeechSynthesizer
 
     /// <inheritdoc />
     public string ProviderName { get; }
+
+    /// <inheritdoc />
+    public bool SupportsTenantCredentials => _tenantClients is not null;
 
     /// <inheritdoc />
     public int MaxCharactersPerRequest { get; }
@@ -82,12 +94,20 @@ internal sealed class TextToSpeechClientSynthesizer : ISpeechSynthesizer
         // the ring is built once; it is not disposed with the adapter because that would dispose the consumer's
         // client. EnableSensitiveData stays the library's default (the consumer's switch): the trace store filter
         // decides what is kept.
-        var ring = new TextToSpeechClientBuilder(client)
-            .UseOpenTelemetry(services.GetService<ILoggerFactory>(), TraconDiagnostics.ActivitySourceName)
+        var loggerFactory = services.GetService<ILoggerFactory>();
+        ITextToSpeechClient Ring(ITextToSpeechClient inner) => new TextToSpeechClientBuilder(inner)
+            .UseOpenTelemetry(loggerFactory, TraconDiagnostics.ActivitySourceName)
             .Build();
 
+        var tenantFactory = binding.ServiceKey is null
+            ? null
+            : services.GetKeyedService<TenantTextToSpeechClientFactory>(binding.ServiceKey);
+
         return new TextToSpeechClientSynthesizer(
-            ring,
+            Ring(client),
+            tenantFactory is null
+                ? null
+                : new TenantSpeechClients<ITextToSpeechClient>(credential => tenantFactory(credential), Ring),
             providerName,
             binding.MaxCharactersPerRequest,
             [.. binding.Voices],
@@ -100,12 +120,13 @@ internal sealed class TextToSpeechClientSynthesizer : ISpeechSynthesizer
         ArgumentNullException.ThrowIfNull(request);
 
         RefuseAlignment(request);
+        var client = ClientFor(request.Credential);
 
         TextToSpeechResponse response;
 
         try
         {
-            response = await _client
+            response = await client
                 .GetAudioAsync(request.Text, ToOptions(request), cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -132,17 +153,18 @@ internal sealed class TextToSpeechClientSynthesizer : ISpeechSynthesizer
     /// <inheritdoc />
     public async IAsyncEnumerable<ReadOnlyMemory<byte>> SynthesizeStreamingAsync(
         SpeechRequest request,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         RefuseAlignment(request);
+        var client = ClientFor(request.Credential);
 
         IAsyncEnumerator<TextToSpeechResponseUpdate> updates;
 
         try
         {
-            updates = _client
+            updates = client
                 .GetStreamingAudioAsync(request.Text, ToOptions(request), cancellationToken)
                 .GetAsyncEnumerator(cancellationToken);
         }
@@ -184,6 +206,23 @@ internal sealed class TextToSpeechClientSynthesizer : ISpeechSynthesizer
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<VoiceDescriptor>> ListVoicesAsync(CancellationToken cancellationToken = default)
         => ValueTask.FromResult(_voices);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The voices are the binding's declaration and no service is asked, so the tenant's credential changes nothing.
+    /// </remarks>
+    public ValueTask<IReadOnlyList<VoiceDescriptor>> ListVoicesWithCredentialAsync(
+        ModelProviderCredential? credential,
+        CancellationToken cancellationToken = default)
+        => credential is null || _tenantClients is not null
+            ? ValueTask.FromResult(_voices)
+            : throw new NotSupportedException(
+                $"The speech synthesizer '{ProviderName}' cannot list voices with a tenant credential.");
+
+    // With tenant clients, a tenant credential picks the tenant's client. Without them the resolver refuses such a
+    // tenant before this class is reached, so a credential here is a caller's own and the bound client serves the call.
+    private ITextToSpeechClient ClientFor(ModelProviderCredential? credential)
+        => credential is not null && _tenantClients is { } tenantClients ? tenantClients.For(credential) : _client;
 
     private static void RefuseAlignment(SpeechRequest request)
     {
@@ -276,23 +315,38 @@ internal sealed class TextToSpeechClientSynthesizer : ISpeechSynthesizer
 /// Serves a Tracon speech transcriber from a <c>Microsoft.Extensions.AI</c> speech-to-text client.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The client's contract takes a stream and no media type, so <c>mediaType</c> is not passed on.
 /// What the client does with the stream is its own rule.
+/// </para>
+/// <para>
+/// A tenant credential is taken under the same rule as <see cref="TextToSpeechClientSynthesizer"/>: only with a
+/// <see cref="TenantSpeechToTextClientFactory"/> under the binding's key, and only to pick the client.
+/// </para>
 /// </remarks>
 internal sealed class SpeechToTextClientTranscriber : ISpeechTranscriber
 {
     private readonly ISpeechToTextClient _client;
+    private readonly TenantSpeechClients<ISpeechToTextClient>? _tenantClients;
     private readonly string? _defaultModelId;
 
-    private SpeechToTextClientTranscriber(ISpeechToTextClient client, string providerName, string? defaultModelId)
+    private SpeechToTextClientTranscriber(
+        ISpeechToTextClient client,
+        TenantSpeechClients<ISpeechToTextClient>? tenantClients,
+        string providerName,
+        string? defaultModelId)
     {
         _client = client;
+        _tenantClients = tenantClients;
         ProviderName = providerName;
         _defaultModelId = defaultModelId;
     }
 
     /// <inheritdoc />
     public string ProviderName { get; }
+
+    /// <inheritdoc />
+    public bool SupportsTenantCredentials => _tenantClients is not null;
 
     /// <summary>Takes the client from the container and checks what the binding must say.</summary>
     /// <param name="services">The container that holds the client.</param>
@@ -321,11 +375,22 @@ internal sealed class SpeechToTextClientTranscriber : ISpeechTranscriber
             metadata?.ProviderName);
 
         // See TextToSpeechClientSynthesizer.Create.
-        var ring = new SpeechToTextClientBuilder(client)
-            .UseOpenTelemetry(services.GetService<ILoggerFactory>(), TraconDiagnostics.ActivitySourceName)
+        var loggerFactory = services.GetService<ILoggerFactory>();
+        ISpeechToTextClient Ring(ISpeechToTextClient inner) => new SpeechToTextClientBuilder(inner)
+            .UseOpenTelemetry(loggerFactory, TraconDiagnostics.ActivitySourceName)
             .Build();
 
-        return new SpeechToTextClientTranscriber(ring, providerName, metadata?.DefaultModelId);
+        var tenantFactory = binding.ServiceKey is null
+            ? null
+            : services.GetKeyedService<TenantSpeechToTextClientFactory>(binding.ServiceKey);
+
+        return new SpeechToTextClientTranscriber(
+            Ring(client),
+            tenantFactory is null
+                ? null
+                : new TenantSpeechClients<ISpeechToTextClient>(credential => tenantFactory(credential), Ring),
+            providerName,
+            metadata?.DefaultModelId);
     }
 
     /// <inheritdoc />
@@ -337,6 +402,11 @@ internal sealed class SpeechToTextClientTranscriber : ISpeechTranscriber
     {
         ArgumentNullException.ThrowIfNull(audio);
 
+        // See TextToSpeechClientSynthesizer.ClientFor.
+        var client = options?.Credential is { } credential && _tenantClients is { } tenantClients
+            ? tenantClients.For(credential)
+            : _client;
+
         var clientOptions = new SpeechToTextOptions
         {
             ModelId = NullIfBlank(options?.ModelId),
@@ -347,7 +417,7 @@ internal sealed class SpeechToTextClientTranscriber : ISpeechTranscriber
 
         try
         {
-            response = await _client.GetTextAsync(audio, clientOptions, cancellationToken).ConfigureAwait(false);
+            response = await client.GetTextAsync(audio, clientOptions, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (SpeechClientFailure.IsProviderFailure(exception, cancellationToken))
         {
@@ -367,6 +437,27 @@ internal sealed class SpeechToTextClientTranscriber : ISpeechTranscriber
 
     private static string? NullIfBlank(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value;
+}
+
+/// <summary>The clients of tenants' own credentials for one bridged registration, each inside its own telemetry ring.</summary>
+/// <typeparam name="TClient">The Microsoft.Extensions.AI client type.</typeparam>
+/// <remarks>
+/// The ring is kept by the client instance the factory hands out, so N calls of one tenant build one ring. The table
+/// holds its keys weakly: a client that a rotated key replaced, and its ring, are collected with it. Neither is disposed
+/// here, because the factory owns the client.
+/// </remarks>
+internal sealed class TenantSpeechClients<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TClient>(
+    Func<ModelProviderCredential, TClient> factory,
+    Func<TClient, TClient> wrap)
+    where TClient : class
+{
+    private readonly ConditionalWeakTable<TClient, TClient> _rings = new();
+
+    /// <summary>Returns the client of a tenant's credential.</summary>
+    /// <param name="credential">The tenant's resolved credential.</param>
+    /// <returns>The same ringed client for the same credential.</returns>
+    public TClient For(ModelProviderCredential credential)
+        => _rings.GetValue(factory(credential), inner => wrap(inner));
 }
 
 /// <summary>The rules for the provider name of a bridged client.</summary>

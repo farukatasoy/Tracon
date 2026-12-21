@@ -33,6 +33,12 @@ internal sealed class GoogleChatClientFactory : IDisposable
     private readonly string? _defaultModel;
     private readonly ILoggerFactory? _loggerFactory;
 
+    // One image generator per factory: what a tenant's factory hands out stays the same instance for the life of the
+    // credential, so Core builds one telemetry ring around it.
+#pragma warning disable MEAI001
+    private IImageGenerator? _imageGenerator;
+#pragma warning restore MEAI001
+
     /// <summary>Builds a new factory from settings.</summary>
     /// <param name="options">Provider settings.</param>
     /// <param name="loggerFactory">Logger factory passed to produced clients.</param>
@@ -193,6 +199,11 @@ internal sealed class GoogleChatClientFactory : IDisposable
     /// <returns>The native Microsoft.Extensions.AI image generator.</returns>
 #pragma warning disable MEAI001
     internal IImageGenerator CreateImageGenerator() => new GoogleImageGenerator(Client);
+
+    /// <summary>Returns the image generator this factory keeps, creating it the first time.</summary>
+    /// <returns>The same generator for the life of the factory.</returns>
+    internal IImageGenerator SharedImageGenerator()
+        => LazyInitializer.EnsureInitialized(ref _imageGenerator, CreateImageGenerator);
 #pragma warning restore MEAI001
 
     /// <summary>Gets the key the setup-time client sends, as it is sent; <see langword="null"/> for a factory built from a client.</summary>

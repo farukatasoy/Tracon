@@ -63,10 +63,12 @@ OpenAI dashboard, allow the model, or set a model the project can use in
 ## A speech call returns `403`
 
 The tenant's egress policy does not name the provider the engine reports, or the
-tenant has its own key for that provider and the engine cannot take one. The message
-names the tenant and the provider. Add the provider name to the policy, or remove the
-binding; `GET /api/voice/providers` shows each engine's provider name and whether it
-accepts a tenant key.
+tenant has its own binding for that provider and the call cannot use it: the engine
+cannot take a tenant key, the binding sets an endpoint override, or its key has no
+value. The message names the tenant and the provider. Add the provider name to the
+policy, or remove or fix the binding; `GET /api/voice/providers` shows each engine's
+provider name and whether it accepts a tenant key. The engines of `UseOpenAISpeech`
+and `UseGoogleSpeech` accept one.
 
 ## A dialogue node fails before any audio is made
 

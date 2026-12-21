@@ -25,7 +25,8 @@ size-tier settings. `Count` is passed as the candidate count, and an image model
 commonly returns one image whatever you ask for. A requested media type is passed to
 the model and the answer is checked: if the model returns another format the call
 fails rather than handing back bytes that do not match the request. Configure prices
-under `Tracon:Pricing:Images:google` when cost reporting is required.
+under `Tracon:Pricing:Images:google` when cost reporting is required. A tenant with its own
+`google` binding draws on its own key.
 
 ```csharp
 builder.AddTracon()

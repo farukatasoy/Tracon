@@ -158,7 +158,7 @@ public sealed class AzureOpenAISetupKeyTests
     [Fact]
     public void A_provider_built_on_a_ready_made_client_reports_no_key()
     {
-        var factory = AzureOpenAIChatClientFactory.FromClient(AzureOpenAIChatClientFactory.CreateClient(TestData.Options()));
+        var factory = AzureOpenAIChatClientFactory.FromClient(AzureOpenAIChatClientFactory.CreateClient(TestData.Options()), TestData.Endpoint);
 
         new AzureOpenAIModelProvider(AzureOpenAIProviderNames.AzureOpenAI, factory, []).SetupApiKeys.ShouldBeEmpty();
     }

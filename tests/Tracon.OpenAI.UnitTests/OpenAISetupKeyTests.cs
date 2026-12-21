@@ -144,7 +144,7 @@ public sealed class OpenAISetupKeyTests
     [Fact]
     public void A_provider_built_on_a_ready_made_client_reports_no_key()
     {
-        var factory = OpenAIChatClientFactory.FromClient(OpenAIChatClientFactory.CreateClient(TestData.Options()));
+        var factory = OpenAIChatClientFactory.FromClient(OpenAIChatClientFactory.CreateClient(TestData.Options()), endpoint: null);
 
         new OpenAIModelProvider(OpenAIProviderNames.ChatCompletions, OpenAIApiSurface.ChatCompletions, factory, []).SetupApiKeys.ShouldBeEmpty();
     }

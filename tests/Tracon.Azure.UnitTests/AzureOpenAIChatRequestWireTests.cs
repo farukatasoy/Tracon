@@ -94,7 +94,7 @@ public sealed class AzureOpenAIChatRequestWireTests
                 o.CredentialFactory = () => credential;
             }),
             transport: new HttpClientPipelineTransport(new HttpClient(handler)));
-        using var chatClient = AzureOpenAIChatClientFactory.FromClient(client).CreateChatClient(TestData.Binding());
+        using var chatClient = AzureOpenAIChatClientFactory.FromClient(client, TestData.Endpoint).CreateChatClient(TestData.Binding());
 
         await chatClient.GetResponseAsync("ping", cancellationToken: TestContext.Current.CancellationToken);
 

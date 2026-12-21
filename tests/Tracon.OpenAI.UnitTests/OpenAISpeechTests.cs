@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenAI;
 using Tracon.OpenAI.UnitTests.Infrastructure;
+using Tracon.ProviderCore.Tests;
 
 namespace Tracon.OpenAI.UnitTests;
 
@@ -41,8 +42,33 @@ public sealed class OpenAISpeechTests
         synthesizer.ProviderName.ShouldBe(OpenAIProviderNames.ChatCompletions);
         transcriber.ProviderName.ShouldBe(OpenAIProviderNames.ChatCompletions);
         synthesizer.MaxCharactersPerRequest.ShouldBe(4096);
-        synthesizer.SupportsTenantCredentials.ShouldBeFalse();
-        transcriber.SupportsTenantCredentials.ShouldBeFalse();
+        synthesizer.SupportsTenantCredentials.ShouldBeTrue();
+        transcriber.SupportsTenantCredentials.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_tenant_client_posts_with_the_tenant_key_and_is_the_same_instance_for_the_same_model()
+    {
+        await using var server = StubHttpServer.Respond(200, "OK", """{"text":"ok"}""");
+        var options = new OpenAIProviderOptions { ApiKey = TestData.ApiKey, Endpoint = new Uri(server.BaseAddress, "v1") };
+        var provider = new OpenAIModelProvider(
+            OpenAIProviderNames.ChatCompletions,
+            OpenAIApiSurface.ChatCompletions,
+            new OpenAIChatClientFactory(options),
+            [],
+            healthCheckOptions: options);
+        var factory = provider.GetTenantFactory(new ModelProviderCredential { ApiKey = "tenant-speech-key-77aa" });
+
+        var transcriber = factory.SharedSpeechToTextClient("stt-test");
+        transcriber.ShouldBeSameAs(factory.SharedSpeechToTextClient("stt-test"));
+        factory.SharedTextToSpeechClient("tts-test").ShouldBeSameAs(factory.SharedTextToSpeechClient("tts-test"));
+
+        await transcriber.GetTextAsync(new MemoryStream([1, 2]), cancellationToken: TestContext.Current.CancellationToken);
+
+        var head = await server.RequestHead;
+        head.ShouldStartWith("POST /v1/audio/transcriptions HTTP/1.1");
+        head.ShouldContain("Authorization: Bearer tenant-speech-key-77aa");
+        head.ShouldNotContain(TestData.ApiKey);
     }
 
     [Fact]

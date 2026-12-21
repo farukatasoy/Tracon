@@ -22,11 +22,16 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// Both paths return the generator inside Microsoft.Extensions.AI's OpenTelemetry ring, so a generation is
-/// a span of the run that asked for it. The ring is built once per registered generator and kept: the resolver is asked
+/// a span of the run that asked for it. The ring is built once per generator instance and kept: the resolver is asked
 /// on every generation, and a ring owns an <see cref="System.Diagnostics.ActivitySource"/> and a
 /// <see cref="System.Diagnostics.Metrics.Meter"/>. It is not disposed here, because disposing it would dispose the
 /// consumer's generator. The ring never sets <c>EnableSensitiveData</c>: that switch stays the consumer's, and the
 /// trace store filter decides what is kept.
+/// </para>
+/// <para>
+/// A tenant with its own credential gets the generator the provider package builds with it
+/// (<see cref="TenantImageGeneratorFactory"/>), masked with that credential. A generator Tracon did not build has no
+/// such factory, and the call is refused.
 /// </para>
 /// </remarks>
 #pragma warning disable MEAI001
@@ -74,15 +79,16 @@ internal sealed class ImageGeneratorResolver
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
 
-        var generator = _services.GetKeyedService<IImageGenerator>(providerName)
-            ?? _services.GetService<IImageGenerator>();
+        var generator = Registered(providerName);
 
         return generator is null
             ? throw new TraconException(
                 $"Image generation is enabled but no image generator is registered for provider " +
                 $"'{providerName}'. Install a supported provider package and call UseOpenAIImages(), " +
                 "UseAzureOpenAIImages(), or UseGoogleImages().")
-            : _rings.GetValue(generator, candidate => WrapInRing(candidate, providerName));
+            : _rings.GetValue(
+                generator,
+                candidate => WrapInRing(ProviderFailureMasking.Wrap(candidate, _services, providerName)));
     }
 
     /// <summary>
@@ -91,12 +97,12 @@ internal sealed class ImageGeneratorResolver
     /// <param name="tenantId">The tenant the images are generated for.</param>
     /// <param name="providerName">The provider the images are generated with.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The generator.</returns>
+    /// <returns>The generator of the setup credential, or the one of the tenant's own credential when it has one.</returns>
     /// <exception cref="TraconTenantProviderRefusedException">
-    /// The tenant's egress policy does not allow the image provider, or the tenant
-    /// has its own credential for it. The generator was built with the setup
-    /// credential and cannot use the tenant's; generating anyway would bill the
-    /// host's account, so the call is refused rather than sent (the live-voice rule).
+    /// The tenant's egress policy does not allow the image provider; or the tenant's binding names a key that has no
+    /// value or that it may not read; or the tenant has its own credential and the provider's generator cannot use it
+    /// (a generator Tracon did not build). Generating on the setup credential would bill the host's account, so the call
+    /// is refused rather than sent (the live-voice rule).
     /// </exception>
     /// <remarks>
     /// The order is the one <see cref="TenantProviderAccess"/> fixes: the policy
@@ -129,18 +135,35 @@ internal sealed class ImageGeneratorResolver
             .ResolveCredentialAsync(_providerBindings, _credentialResolver, tenantId, providerName, cancellationToken)
             .ConfigureAwait(false);
 
-        if (credential is not null)
+        // A store that does not observe the token returns normally after the caller cancelled; no generator is handed
+        // out then, or the caller calls it.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return credential is null ? Resolve(providerName) : ResolveWithCredential(tenantId, providerName, credential);
+    }
+
+    // The generator that would draw is asked first: a consumer's own registration under the provider's name wins it, and
+    // the package's generator for the tenant's key must not stand in for it. Only then is the package's factory built.
+    private IImageGenerator ResolveWithCredential(string tenantId, string providerName, ModelProviderCredential credential)
+    {
+        if (Registered(providerName) is not ITraconImageGenerator
+            || _services.GetKeyedService<TenantImageGeneratorFactory>(providerName) is not { } factory)
         {
             throw new TraconTenantProviderRefusedException(
                 $"Tenant '{tenantId}' has its own credential for '{providerName}', and the image generator " +
                 "cannot use it. The image is not generated on the setup credential.");
         }
 
-        return Resolve(providerName);
+        return _rings.GetValue(
+            factory(credential),
+            candidate => WrapInRing(ProviderFailureMasking.WrapTenant(candidate, _services, providerName, credential)));
     }
 
-    private IImageGenerator WrapInRing(IImageGenerator generator, string providerName)
-        => new ImageGeneratorBuilder(ProviderFailureMasking.Wrap(generator, _services, providerName))
+    private IImageGenerator? Registered(string providerName)
+        => _services.GetKeyedService<IImageGenerator>(providerName) ?? _services.GetService<IImageGenerator>();
+
+    private IImageGenerator WrapInRing(IImageGenerator masked)
+        => new ImageGeneratorBuilder(masked)
             .UseOpenTelemetry(_services.GetService<ILoggerFactory>(), TraconDiagnostics.ActivitySourceName)
             .Build();
 }

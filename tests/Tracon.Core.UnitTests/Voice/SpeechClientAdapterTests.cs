@@ -138,6 +138,89 @@ public sealed class SpeechClientAdapterTests
     }
 
     [Fact]
+    public async Task With_a_tenant_client_factory_a_tenant_credential_picks_the_tenant_client_and_stays_out_of_the_options()
+    {
+        const string Key = "tenant-voice-value";
+
+        var setup = new FakeTextToSpeechClient();
+        var own = new FakeTextToSpeechClient();
+        var setupTranscriber = new FakeSpeechToTextClient();
+        var ownTranscriber = new FakeSpeechToTextClient();
+        var services = new ServiceCollection();
+        services.AddKeyedSingleton<ITextToSpeechClient>("bound", setup);
+        services.AddKeyedSingleton<TenantTextToSpeechClientFactory>("bound", (_, _) => _ => own);
+        services.AddKeyedSingleton<ISpeechToTextClient>("bound", setupTranscriber);
+        services.AddKeyedSingleton<TenantSpeechToTextClientFactory>("bound", (_, _) => _ => ownTranscriber);
+        services.AddTracon()
+            .AddSpeechSynthesizer(
+                Studio,
+                new TextToSpeechClientBinding
+                {
+                    ServiceKey = "bound",
+                    ProviderName = Studio,
+                    MaxCharactersPerRequest = 100,
+                    Voices = [new VoiceDescriptor { VoiceId = "nova", Name = "Nova" }],
+                })
+            .AddSpeechTranscriber(Studio, new SpeechToTextClientBinding { ServiceKey = "bound", ProviderName = Studio });
+        await using var provider = services.BuildServiceProvider();
+        var credential = new ModelProviderCredential { ApiKey = Key };
+
+        var synthesizer = await Synthesizer(provider);
+        var transcriber = await Transcriber(provider);
+
+        synthesizer.SupportsTenantCredentials.ShouldBeTrue();
+        transcriber.SupportsTenantCredentials.ShouldBeTrue();
+
+        await synthesizer.SynthesizeAsync(
+            new SpeechRequest { Text = "hello", Credential = credential },
+            TestContext.Current.CancellationToken);
+
+        await foreach (var chunk in synthesizer.SynthesizeStreamingAsync(
+                           new SpeechRequest { Text = "streamed", Credential = credential },
+                           TestContext.Current.CancellationToken))
+        {
+            chunk.Length.ShouldBeGreaterThan(0);
+        }
+
+        await transcriber.TranscribeAsync(
+            new MemoryStream([1, 2]),
+            "audio/wav",
+            new SpeechTranscriptionOptions { Credential = credential },
+            TestContext.Current.CancellationToken);
+
+        setup.Calls.ShouldBeEmpty();
+        setupTranscriber.Calls.ShouldBeEmpty();
+        own.Calls.Count.ShouldBe(2);
+        own.Calls.ShouldAllBe(call => call.Options!.RawRepresentationFactory == null && call.Options.AdditionalProperties == null);
+        var options = ownTranscriber.Calls.ShouldHaveSingleItem().Options.ShouldNotBeNull();
+        options.RawRepresentationFactory.ShouldBeNull();
+        options.AdditionalProperties.ShouldBeNull();
+
+        // The declared voices, with or without the credential: no service is asked.
+        (await synthesizer.ListVoicesWithCredentialAsync(credential, TestContext.Current.CancellationToken))
+            .ShouldHaveSingleItem().VoiceId.ShouldBe("nova");
+    }
+
+    [Fact]
+    public void A_tenant_client_is_ringed_once_however_often_it_is_asked()
+    {
+        var client = new FakeTextToSpeechClient();
+        var rings = 0;
+        var clients = new TenantSpeechClients<ITextToSpeechClient>(
+            _ => client,
+            inner =>
+            {
+                rings++;
+
+                return inner;
+            });
+        var credential = new ModelProviderCredential { ApiKey = "tenant-voice-value" };
+
+        clients.For(credential).ShouldBeSameAs(clients.For(credential));
+        rings.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task The_audio_is_the_client_bytes_with_an_estimated_character_count()
     {
         var client = new FakeTextToSpeechClient

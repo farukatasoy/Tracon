@@ -15,7 +15,7 @@ namespace Tracon;
 // `predict`, and the SDK's own run log says GenerateImagesAsync is deprecated
 // in favour of GenerateContentAsync with an image model.
 #pragma warning disable MEAI001
-internal sealed class GoogleImageGenerator : IImageGenerator
+internal sealed class GoogleImageGenerator : ITraconImageGenerator
 {
     /// <summary>
     /// The response modality that makes an image model return image bytes.

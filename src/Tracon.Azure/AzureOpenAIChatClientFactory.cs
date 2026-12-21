@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Collections.Concurrent;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using OpenAI;
@@ -48,9 +49,15 @@ internal sealed class AzureOpenAIChatClientFactory
     internal const string ApiKeyOptionName = nameof(AzureOpenAIProviderOptions) + "." + nameof(AzureOpenAIProviderOptions.ApiKey);
 
     private readonly OpenAIClient _client;
-    private readonly Uri? _endpoint;
+    private readonly Uri _endpoint;
     private readonly string? _defaultDeployment;
     private readonly ILoggerFactory? _loggerFactory;
+
+    // One image generator for each deployment: what a tenant's factory hands out stays the same instance for the life of
+    // the credential, so Core builds one telemetry ring around it.
+#pragma warning disable MEAI001
+    private readonly ConcurrentDictionary<string, IImageGenerator> _imageGenerators = new(StringComparer.Ordinal);
+#pragma warning restore MEAI001
 
     /// <summary>Builds a new factory from options.</summary>
     /// <param name="options">The provider options.</param>
@@ -79,15 +86,19 @@ internal sealed class AzureOpenAIChatClientFactory
     /// <param name="loggerFactory">The logger factory passed to produced clients.</param>
     /// <param name="timeProvider">The clock the client's retry wait runs on.</param>
     private AzureOpenAIChatClientFactory(AzureOpenAIProviderOptions options, string? setupApiKey, ILoggerFactory? loggerFactory, TimeProvider? timeProvider)
-        : this(Build(options, setupApiKey, egressGuard: null, transport: null, timeProvider), options.DefaultDeployment, loggerFactory)
+        // The client is built first: Build has refused an empty endpoint by the time the address is read.
+        : this(
+            Build(options, setupApiKey, egressGuard: null, transport: null, timeProvider),
+            V1Endpoint(options.Endpoint!),
+            options.DefaultDeployment,
+            loggerFactory)
     {
-        // Build has already refused an empty endpoint.
-        _endpoint = V1Endpoint(options.Endpoint!);
         SetupApiKey = setupApiKey;
     }
 
     /// <summary>Builds a new factory from a ready-made client.</summary>
     /// <param name="client">The client, already pointed at the resource's v1 endpoint.</param>
+    /// <param name="v1Endpoint">The v1 address the client was built with; images post to it.</param>
     /// <param name="defaultDeployment">The name to use when no deployment name is given.</param>
     /// <param name="loggerFactory">The logger factory passed to produced clients.</param>
     /// <exception cref="ArgumentNullException"><paramref name="client"/> is <see langword="null"/>.</exception>
@@ -96,31 +107,41 @@ internal sealed class AzureOpenAIChatClientFactory
     /// </remarks>
     private AzureOpenAIChatClientFactory(
         OpenAIClient client,
+        Uri v1Endpoint,
         string? defaultDeployment,
         ILoggerFactory? loggerFactory)
     {
         ArgumentNullException.ThrowIfNull(client);
 
         _client = client;
+        _endpoint = v1Endpoint;
         _defaultDeployment = Trim(defaultDeployment);
         _loggerFactory = loggerFactory;
     }
 
     /// <summary>Builds a new factory from a ready-made client.</summary>
     /// <param name="client">The client, already pointed at the resource's v1 endpoint.</param>
+    /// <param name="resourceEndpoint">The resource address the client was built with, with or without the v1 suffix.</param>
     /// <param name="defaultDeployment">The name to use when no deployment name is given.</param>
     /// <param name="loggerFactory">The logger factory passed to produced clients.</param>
     /// <returns>The new factory.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="client"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="client"/> or <paramref name="resourceEndpoint"/> is <see langword="null"/>.
+    /// </exception>
     /// <remarks>
     /// The model provider builds a tenant's own-credential factory this way: it
     /// creates the client for that credential, then wraps it here.
     /// </remarks>
     public static AzureOpenAIChatClientFactory FromClient(
         OpenAIClient client,
+        Uri resourceEndpoint,
         string? defaultDeployment = null,
         ILoggerFactory? loggerFactory = null)
-        => new(client, defaultDeployment, loggerFactory);
+    {
+        ArgumentNullException.ThrowIfNull(resourceEndpoint);
+
+        return new(client, V1Endpoint(resourceEndpoint), defaultDeployment, loggerFactory);
+    }
 
     /// <summary>Produces a chat client for the given binding.</summary>
     /// <param name="binding">The model binding. <see cref="ModelBinding.Model"/> is the deployment name.</param>
@@ -343,25 +364,19 @@ internal sealed class AzureOpenAIChatClientFactory
 
         // Not GetImageClient(deploymentName).AsIImageGenerator(): a host that constructs an
         // ImageClient cannot be published with Native AOT (see OpenAIPipelineImageGenerator).
-        return new OpenAIPipelineImageGenerator(
-            _client,
-            _endpoint ?? throw new TraconException(
-                "Azure OpenAI images need the setup-time client, whose address is known. " +
-                "A client built from a tenant's own credential carries no image registration."),
-            deploymentName,
-            AzureOpenAIProviderNames.AzureOpenAI);
+        return new OpenAIPipelineImageGenerator(_client, _endpoint, deploymentName, AzureOpenAIProviderNames.AzureOpenAI);
     }
+
+    /// <summary>Returns the image generator this factory keeps for a deployment, creating it the first time.</summary>
+    /// <param name="deploymentName">The Azure image deployment name.</param>
+    /// <returns>The same generator for the same deployment.</returns>
+    internal IImageGenerator SharedImageGenerator(string deploymentName)
+        => _imageGenerators.GetOrAdd(deploymentName, static (name, factory) => factory.CreateImageGenerator(name), this);
 #pragma warning restore MEAI001
 
     /// <summary>Gets the pipeline and the address image generation posts to.</summary>
     /// <returns>The pair of this factory's client.</returns>
-    /// <exception cref="TraconException">The factory was built from a tenant's own credential and knows no address.</exception>
-    internal OpenAIPipelineTarget ImageTarget()
-        => OpenAIPipelineTarget.Of(
-            _client,
-            _endpoint ?? throw new TraconException(
-                "Azure OpenAI images need the setup-time client, whose address is known. " +
-                "A client built from a tenant's own credential carries no image registration."));
+    internal OpenAIPipelineTarget ImageTarget() => OpenAIPipelineTarget.Of(_client, _endpoint);
 
     private static string? Trim(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

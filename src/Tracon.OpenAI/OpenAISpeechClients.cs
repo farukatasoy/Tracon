@@ -25,23 +25,47 @@ internal sealed record OpenAISpeechClientKey(SpeechProviderKind Kind, string Nam
 /// <summary>Registers the OpenAI speech clients that <c>UseOpenAISpeech</c> binds.</summary>
 internal static class OpenAISpeechClientRegistration
 {
-    /// <summary>Registers a text-to-speech client bound to one model.</summary>
+    /// <summary>Registers a text-to-speech client bound to one model, and the one a tenant's own key uses.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="key">The key the Tracon binding names.</param>
     /// <param name="model">The model.</param>
     public static void AddTextToSpeech(IServiceCollection services, OpenAISpeechClientKey key, string model)
-        => services.AddKeyedSingleton<ITextToSpeechClient>(
+    {
+        services.AddKeyedSingleton<ITextToSpeechClient>(
             key,
             (provider, _) => OpenAISetupFor(provider).CreateTextToSpeechClient(model));
+        services.AddKeyedSingleton<TenantTextToSpeechClientFactory>(
+            key,
+            (provider, _) =>
+            {
+                var openAI = TenantSource(provider);
 
-    /// <summary>Registers a speech-to-text client bound to one model.</summary>
+                return credential => openAI.GetTenantFactory(credential).SharedTextToSpeechClient(model);
+            });
+    }
+
+    /// <summary>Registers a speech-to-text client bound to one model, and the one a tenant's own key uses.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="key">The key the Tracon binding names.</param>
     /// <param name="model">The model.</param>
     public static void AddSpeechToText(IServiceCollection services, OpenAISpeechClientKey key, string model)
-        => services.AddKeyedSingleton<ISpeechToTextClient>(
+    {
+        services.AddKeyedSingleton<ISpeechToTextClient>(
             key,
             (provider, _) => OpenAISetupFor(provider).CreateSpeechToTextClient(model));
+        services.AddKeyedSingleton<TenantSpeechToTextClientFactory>(
+            key,
+            (provider, _) =>
+            {
+                var openAI = TenantSource(provider);
+
+                return credential => openAI.GetTenantFactory(credential).SharedSpeechToTextClient(model);
+            });
+    }
+
+    // The provider whose tenant factory the tenant's `openai` chat calls use, so one client serves chat and speech.
+    private static OpenAIModelProvider TenantSource(IServiceProvider provider)
+        => provider.GetRequiredKeyedService<OpenAIModelProvider>(OpenAIProviderNames.ChatCompletions);
 
     private static OpenAISetup OpenAISetupFor(IServiceProvider provider)
         => provider.GetService<OpenAIChatClientFactory>() is not null

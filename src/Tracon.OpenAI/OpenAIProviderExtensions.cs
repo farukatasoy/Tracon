@@ -112,10 +112,14 @@ public static class OpenAIProviderExtensions
             return builder;
         }
 
-        builder.AddModelProvider(static provider => CreateProvider(
+        // The Chat Completions provider is a service of its own: the image and speech registrations build a tenant's
+        // clients from the factory its chat calls use. The registry still sees the one instance.
+        services.AddKeyedSingleton(OpenAIProviderNames.ChatCompletions, static (provider, _) => CreateProvider(
             provider,
             OpenAIProviderNames.ChatCompletions,
             OpenAIApiSurface.ChatCompletions));
+        builder.AddModelProvider(static provider =>
+            provider.GetRequiredKeyedService<OpenAIModelProvider>(OpenAIProviderNames.ChatCompletions));
 
         builder.AddModelProvider(static provider => CreateProvider(
             provider,

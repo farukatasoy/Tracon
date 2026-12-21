@@ -42,7 +42,7 @@ public sealed class OpenAIRetryClockTests
     {
         var clock = new ManualClock();
         var client = OpenAIChatClientFactory.CreateClient(TestData.Options(o => o.Endpoint = ClosedEndpoint()), timeProvider: clock);
-        using var chat = OpenAIChatClientFactory.FromClient(client).CreateChatClient(TestData.Binding(), OpenAIApiSurface.ChatCompletions);
+        using var chat = OpenAIChatClientFactory.FromClient(client, endpoint: null).CreateChatClient(TestData.Binding(), OpenAIApiSurface.ChatCompletions);
 
         await AssertWaitsOnAsync(clock, chat);
     }

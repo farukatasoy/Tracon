@@ -126,7 +126,9 @@ public static class AzureOpenAIProviderExtensions
             return builder;
         }
 
-        builder.AddModelProvider(static provider =>
+        // The provider is a service of its own: the image registration builds a tenant's generator from the factory its
+        // chat calls use. The registry still sees the one instance.
+        services.AddSingleton(static provider =>
         {
             var options = provider.GetRequiredService<IOptions<AzureOpenAIProviderOptions>>().Value;
 
@@ -140,6 +142,7 @@ public static class AzureOpenAIProviderExtensions
                 timeProvider: provider.GetService<TimeProvider>(),
                 liveSetup: provider.GetRequiredService<AzureOpenAISetup>().Live);
         });
+        builder.AddModelProvider(static provider => provider.GetRequiredService<AzureOpenAIModelProvider>());
 
         return builder;
     }

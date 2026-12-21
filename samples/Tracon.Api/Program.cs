@@ -397,8 +397,8 @@ if (openAiEnabled)
     // The transcriber is reached through ISpeechProviderResolver.GetTranscriberAsync("openai");
     // there is no HTTP route for transcription. Every call passes the tenant's provider checks
     // first, against the provider name "openai" the chat provider uses: a tenant whose egress
-    // policy does not name it gets 403, and a tenant with its own OpenAI key is refused for
-    // speech (the client was built with this application's key).
+    // policy does not name it gets 403, and a tenant with its own "openai" binding speaks and
+    // transcribes on its own key.
     tracon.UseOpenAISpeech(options =>
     {
         options.SynthesisModel = "gpt-4o-mini-tts";

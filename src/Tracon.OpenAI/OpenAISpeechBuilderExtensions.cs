@@ -24,8 +24,9 @@ public static class OpenAISpeechBuilderExtensions
     /// <para>
     /// The providers are named speech providers: every call passes the tenant's egress policy
     /// against the provider name <c>openai</c>, the name the chat provider uses, so one rule
-    /// covers chat, images and speech. A tenant that has its own OpenAI key is refused for
-    /// speech: the client was built with the setup key and cannot use another.
+    /// covers chat, images and speech. A tenant with its own <c>openai</c> binding speaks and
+    /// transcribes on its own key, through the client its chat calls use. A binding with an
+    /// endpoint override is refused: speech calls the configured address.
     /// </para>
     /// <para>
     /// Billing is an estimate. The speech endpoint reports no billed characters, so Tracon records

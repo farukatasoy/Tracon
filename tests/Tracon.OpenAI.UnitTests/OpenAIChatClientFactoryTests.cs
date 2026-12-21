@@ -214,7 +214,7 @@ public sealed class OpenAIChatClientFactoryTests
 
     [Fact]
     public void Null_client_is_rejected()
-        => Should.Throw<ArgumentNullException>(() => OpenAIChatClientFactory.FromClient(client: null!));
+        => Should.Throw<ArgumentNullException>(() => OpenAIChatClientFactory.FromClient(client: null!, endpoint: null));
 
     [Fact]
     public void Null_options_is_rejected()

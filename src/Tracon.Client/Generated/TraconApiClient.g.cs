@@ -15510,7 +15510,7 @@ namespace Tracon.Client.Generated
         /// Generates images and saves them as attachments.
         /// </summary>
         /// <remarks>
-        /// This is an operator action outside a run. Generated images are saved as attachments and the response returns their descriptors and configured cost. 'provider' and 'model' choose what draws; without them the configured default draws. An unregistered provider, or one with no model, returns 400. To record usage in tool_invocations, use the agent's generate_image tool instead. Returns 403 when the tenant's egress policy does not allow the image provider, or when the tenant has its own credential for it: the generator uses the setup credential, and the image is not generated on it.
+        /// This is an operator action outside a run. Generated images are saved as attachments and the response returns their descriptors and configured cost. 'provider' and 'model' choose what draws; without them the configured default draws. An unregistered provider, or one with no model, returns 400. To record usage in tool_invocations, use the agent's generate_image tool instead. A tenant with its own binding for openai, azure-openai or google draws on its own credential. Returns 403 when the tenant's egress policy does not allow the image provider, when its binding's key has no value, or when it has its own credential and the generator cannot use it (a generator of the host's own): the image is not generated on the setup credential.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>

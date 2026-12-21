@@ -131,21 +131,27 @@ public sealed class SpeechClientBridgeTests
     }
 
     [Fact]
-    public async Task A_tenant_with_its_own_key_is_refused_and_the_setup_key_is_not_used()
+    public async Task A_tenant_with_its_own_key_is_refused_by_a_bridged_client_that_cannot_use_it()
     {
-        // The client was built with the setup key. Speaking anyway bills the host for the
-        // tenant's speech (as for images).
-        await using var server = await ScriptedOpenAIAudioServer.StartAsync();
-        await using var host = await StartAsync(
-            server,
-            configureServices: static services => services.AddSingleton<IConfiguration>(
-                new ConfigurationBuilder().AddInMemoryCollection([new(KeyName, "tenant-speech-key")]).Build()));
+        // A client the host registered itself was built with its own key, and the bridge has no way to build another.
+        // Speaking anyway bills the host for the tenant's speech (as for images).
+        var client = new CountingTextToSpeechClient();
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: static builder => builder.AddSpeechSynthesizer(
+                "studio",
+                new TextToSpeechClientBinding { ProviderName = "vendor-x", MaxCharactersPerRequest = 100 }),
+            configureServices: services =>
+            {
+                services.AddSingleton<ITextToSpeechClient>(client);
+                services.AddSingleton<IConfiguration>(
+                    new ConfigurationBuilder().AddInMemoryCollection([new(KeyName, "tenant-speech-key")]).Build());
+            });
 
         await host.Services.GetRequiredService<ITenantProviderBindingStore>().UpsertAsync(
             new TenantProviderBinding
             {
                 TenantId = "default",
-                ProviderName = "openai",
+                ProviderName = "vendor-x",
                 ApiKeyConfigurationName = KeyName,
                 UpdatedAt = DateTimeOffset.UtcNow,
             },
@@ -153,14 +159,19 @@ public sealed class SpeechClientBridgeTests
 
         using var response = await host.Client.PostAsJsonAsync(
             SpeakUri,
-            new { text = "hello", provider = "openai" },
+            new { text = "hello", provider = "studio" },
             TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         // The reason, not just the status: a binding whose key has no value is refused with other words.
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("own credential");
-        server.Requests.ShouldBe(0);
+        client.Calls.ShouldBe(0);
+
+        using var providers = await host.Client.GetAsync(
+            new Uri("/tracon/api/voice/providers", UriKind.Relative),
+            TestContext.Current.CancellationToken);
+        (await TraconTestHost.ReadJsonAsync(providers))[0].GetProperty("supportsTenantCredentials").GetBoolean().ShouldBeFalse();
     }
 
     [Fact]
@@ -222,7 +233,7 @@ public sealed class SpeechClientBridgeTests
     }
 
     [Fact]
-    public async Task The_provider_list_shows_the_bridged_names_and_that_they_take_no_tenant_key()
+    public async Task The_provider_list_shows_the_openai_names_and_that_they_take_a_tenant_key()
     {
         await using var server = await ScriptedOpenAIAudioServer.StartAsync();
         await using var host = await StartAsync(server);
@@ -241,8 +252,8 @@ public sealed class SpeechClientBridgeTests
 
         listed.ShouldBe(
         [
-            ("openai", "Synthesizer", "openai", false),
-            ("openai", "Transcriber", "openai", false),
+            ("openai", "Synthesizer", "openai", true),
+            ("openai", "Transcriber", "openai", true),
         ]);
         server.Requests.ShouldBe(0, "listing the providers must not call the service");
     }

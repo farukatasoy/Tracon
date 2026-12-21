@@ -49,7 +49,7 @@ namespace Tracon;
 /// refused before the request is sent.
 /// </para>
 /// </remarks>
-internal sealed class OpenAIPipelineImageGenerator : IImageGenerator
+internal sealed class OpenAIPipelineImageGenerator : ITraconImageGenerator
 {
     private readonly Func<OpenAIPipelineTarget> _target;
     private readonly string _model;

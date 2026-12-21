@@ -550,6 +550,10 @@ is refused for that tenant rather than billed to the host. The console lists spe
 providers next to the model providers, by the name a policy uses. See
 [tenant policy and credentials for speech](/guides/voice/#tenant-policy-and-credentials-for-speech).
 
+Image generation takes them too: a tenant bound to `openai`, `azure-openai` or
+`google` draws on its own key, through the same client its chat calls use. See
+[generate an image as an attachment](/guides/multimodal/#generate-an-image-as-an-attachment).
+
 ## Change the provider key without a restart
 
 A `Use...()` call receives a key and an address, and the provider reads them once, when

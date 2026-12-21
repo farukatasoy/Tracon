@@ -136,6 +136,6 @@ internal sealed class OpenAINamedChatClientFactoryCache
             MaxRetries = options.MaxRetries,
         }, timeProvider: _timeProvider);
 
-        return OpenAIChatClientFactory.FromClient(client, options.DefaultModel, _loggerFactory);
+        return OpenAIChatClientFactory.FromClient(client, endpoint, options.DefaultModel, _loggerFactory);
     }
 }

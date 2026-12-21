@@ -147,9 +147,9 @@ claim to provide an operating-system sandbox.
 | Attachments | Attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation |
 | Document channel | A run's `documents` field | Reference text kept apart from instructions in the message list and the run record; a convention and an audit trail, not a security guarantee |
 | Multimodal messages | MAF content types plus stored attachments | Providers receive supported image, audio, document, and text content without a new Tracon message abstraction |
-| Image generation | `Use{OpenAI,AzureOpenAI,Google}Images()` and the Tracon:Images options | `UseOpenAIImages()`, `UseAzureOpenAIImages()` and `UseGoogleImages()` each keep their own model and settings, `ConfigureImages()` sets what they share, and a request can choose the provider. Optional `generate_image` tool stores a verified attachment and records image or token usage |
+| Image generation | `Use{OpenAI,AzureOpenAI,Google}Images()` and the Tracon:Images options | `UseOpenAIImages()`, `UseAzureOpenAIImages()` and `UseGoogleImages()` each keep their own model and settings, `ConfigureImages()` sets what they share, and a request can choose the provider. A tenant with its own key for one of them draws on that key. Optional `generate_image` tool stores a verified attachment and records image or token usage |
 | Speech tools | `Tracon.Voice` and `UseVoice()` | ElevenLabs synthesis and transcription, or consumer implementations of the speech contracts; every speech call obeys the tenant's egress policy; per-request provider settings (`elevenlabs.*`) are refused, never ignored, when unknown |
-| Named speech providers | `AddSpeechSynthesizer()`, `AddSpeechTranscriber()`, `AddElevenLabsSynthesizer()`, and `ISpeechProviderResolver` | Several text-to-speech and speech-to-text engines in one process (a second built-in ElevenLabs client has a concurrency pool of its own), selected by name from a workflow function node, `POST /api/voice/speak`, or `GET /api/voice/voices`; a tenant's own key reaches only an engine that supports it, otherwise the call is refused rather than billed to the host; a Microsoft.Extensions.AI speech client binds to a name with `TextToSpeechClientBinding` or `SpeechToTextClientBinding`, `UseOpenAISpeech()` registers OpenAI speech as the provider `openai`, `UseGoogleSpeech()` Gemini speech as `gemini` |
+| Named speech providers | `AddSpeechSynthesizer()`, `AddSpeechTranscriber()`, `AddElevenLabsSynthesizer()`, and `ISpeechProviderResolver` | Several text-to-speech and speech-to-text engines in one process (a second built-in ElevenLabs client has a concurrency pool of its own), selected by name from a workflow function node, `POST /api/voice/speak`, or `GET /api/voice/voices`; a tenant's own key reaches only an engine that supports it (OpenAI and Gemini speech do), otherwise the call is refused rather than billed to the host; a Microsoft.Extensions.AI speech client binds to a name with `TextToSpeechClientBinding` or `SpeechToTextClientBinding`, `UseOpenAISpeech()` registers OpenAI speech as the provider `openai`, `UseGoogleSpeech()` Gemini speech as `gemini` |
 | Multi-speaker dialogue | `GetDialogueSynthesizerAsync()` and ISpeechDialogueSynthesizer | Several voices in one request and one audio result, with each turn's time range where the provider reports it, from a workflow function node, through `ISpeechProviderResolver`; the built-in ElevenLabs client and `UseGoogleSpeech()` (two voices) implement it, and a request over the provider's voice or character limit is refused rather than split |
 | Live voice conversation | `UseVoiceConversation()` plus `MapTracon()` | A long-lived WebSocket joins transcription, an agent session, and synthesis; the host can decide the voice, open or end the conversation and write the error text of a failed turn (`ResolveTurnError`), and an `IVoiceSessionObserver` is told when a conversation or a live session has ended; it is absent until registered. The agent ends a conversation with `end_conversation`, which `AddEndConversationTool()` also registers for a written chat |
 | Provider-hosted live voice | `UseLiveVoice()` plus a provider such as `UseOpenAILive()` | The provider hosts the conversation and carries the media directly to the browser; Tracon creates the session so the key never leaves the server, and turns the work the model delegates into ordinary runs |
@@ -17784,6 +17784,10 @@ is refused for that tenant rather than billed to the host. The console lists spe
 providers next to the model providers, by the name a policy uses. See
 [tenant policy and credentials for speech](/guides/voice/#tenant-policy-and-credentials-for-speech).
 
+Image generation takes them too: a tenant bound to `openai`, `azure-openai` or
+`google` draws on its own key, through the same client its chat calls use. See
+[generate an image as an attachment](/guides/multimodal/#generate-an-image-as-an-attachment).
+
 ## Change the provider key without a restart
 
 A `Use...()` call receives a key and an address, and the provider reads them once, when
@@ -18684,12 +18688,20 @@ without them the default provider and its model draw, and an unregistered provid
 attachment descriptors and the observed image usage. It does not create a `tool_invocations` row because it
 is not part of a run.
 
-Both paths apply the tenant's provider checks before the prompt leaves the process.
-If the tenant has an egress policy that does not name the image provider
-(`Images:Provider`), the endpoint returns `403` and the tool call fails. If the
-tenant has its own key for the image provider, generation is refused in the same
-way: the provider package builds the generator with the setup key and cannot use
-the tenant's, so Tracon does not generate the tenant's images on the host's account.
+Every path applies the tenant's provider checks before the prompt leaves the process.
+If the tenant has an egress policy that does not name the image provider, the endpoint
+returns `403` and the tool call fails.
+
+A tenant with its own [binding](/guides/model-providers/#per-tenant-credentials-byok)
+for the image provider draws on its own key. `openai`, `azure-openai` and `google`
+build the generator of that key from the client the tenant's chat calls use, with the
+model and the settings you registered. A binding's endpoint override applies to images
+too, behind the outbound network guard; for `azure-openai` it is the tenant's own
+resource. A generator you register yourself cannot take a tenant's key, even under one
+of those three names: for a bound tenant, generation is refused with `403`, so the
+tenant's images are not billed to your account. A binding whose key has no value is
+refused in the same way.
+
 When the provider names a configuration key for its key and address, the image generator
 sends the pair that is current when it generates; see
 [change the provider key without a restart](/guides/model-providers/#change-the-provider-key-without-a-restart).
@@ -18769,8 +18781,9 @@ supports the detected MIME type. Upload validation covers transport safety, not 
 capability.
 
 **Image generation returns `403`.** The tenant's egress policy does not allow the
-image provider, or the tenant has its own key for it. Add the provider to the
-policy, or remove the tenant's binding for it.
+image provider, or the tenant has a binding for it that the call cannot use: its key
+has no value, or the generator is one you registered yourself. Add the provider to
+the policy, or fix or remove the tenant's binding.
 
 **A queued run returns `400`.** Attachments are not supported with
 `Prefer: respond-async`. Use the live SSE run endpoint.
@@ -25261,10 +25274,12 @@ OpenAI dashboard, allow the model, or set a model the project can use in
 ## A speech call returns `403`
 
 The tenant's egress policy does not name the provider the engine reports, or the
-tenant has its own key for that provider and the engine cannot take one. The message
-names the tenant and the provider. Add the provider name to the policy, or remove the
-binding; `GET /api/voice/providers` shows each engine's provider name and whether it
-accepts a tenant key.
+tenant has its own binding for that provider and the call cannot use it: the engine
+cannot take a tenant key, the binding sets an endpoint override, or its key has no
+value. The message names the tenant and the provider. Add the provider name to the
+policy, or remove or fix the binding; `GET /api/voice/providers` shows each engine's
+provider name and whether it accepts a tenant key. The engines of `UseOpenAISpeech`
+and `UseGoogleSpeech` accept one.
 
 ## A dialogue node fails before any audio is made
 
@@ -25538,7 +25553,8 @@ What the bridge does and does not do:
 - **The host stops at startup** when the client is not registered, or when neither the binding nor
   the client names a provider. A provider with no name would pass every egress policy.
 - **A tenant with its own key for the provider is refused** with `403`. The client was built with
-  your key and cannot take another.
+  your key and cannot take another. [OpenAI speech](#openai-speech) is the exception: Tracon
+  builds its client for the tenant's key.
 - **Billing is an estimate.** The client reports no billed characters, so Tracon records the length
   of the text and marks it as estimated. A transcription has a duration only when the client reports
   a start and an end time; without one it has no cost.
@@ -25595,6 +25611,9 @@ Rules that follow from the OpenAI service:
 - **Streaming passes the audio on as the service sends it,** chunked and not as server-sent events,
   so playback can start early and every speech model serves it.
 - **Provider settings are refused.** OpenAI speech reads none.
+- **A tenant with its own `openai` binding speaks and transcribes on its own key,** through the
+  client its chat calls use. A binding with an endpoint override is refused: speech calls the
+  configured address.
 - **A transcription has no cost.** The answer carries no duration. The file name sent to the service
   follows the audio bytes, so a WAV stream is sent as a WAV file.
 - **The project needs the model.** Without access the call fails with
@@ -25749,7 +25768,8 @@ run before any text or audio leaves the process:
   it arrives in `SpeechRequest.Credential`, `SpeechTranscriptionOptions.Credential`,
   `SpeechDialogueRequest.Credential` and `ListVoicesWithCredentialAsync`. Any other
   implementation is refused for that tenant rather than called on its own configured
-  key — the wrong account. The built-in ElevenLabs client does not take a tenant key,
+  key — the wrong account. The engines of `UseOpenAISpeech` and `UseGoogleSpeech` take a
+  tenant key. The built-in ElevenLabs client and a client you bind yourself do not,
   and a request that carries one directly fails with `NotSupportedException` instead
   of using the configured key.
 - A binding whose configuration key has no value, or that sets an endpoint override,

@@ -36,7 +36,7 @@ public sealed class AzureOpenAIRetryAfterTests
             TestData.Options(),
             transport: new HttpClientPipelineTransport(new HttpClient(handler)),
             timeProvider: clock);
-        using var chatClient = AzureOpenAIChatClientFactory.FromClient(client).CreateChatClient(TestData.Binding());
+        using var chatClient = AzureOpenAIChatClientFactory.FromClient(client, TestData.Endpoint).CreateChatClient(TestData.Binding());
 
         var response = chatClient.GetResponseAsync("ping", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -58,7 +58,7 @@ public sealed class AzureOpenAIRetryAfterTests
             TestData.Options(),
             transport: new HttpClientPipelineTransport(new HttpClient(handler)),
             timeProvider: clock);
-        using var chatClient = AzureOpenAIChatClientFactory.FromClient(client).CreateChatClient(TestData.Binding());
+        using var chatClient = AzureOpenAIChatClientFactory.FromClient(client, TestData.Endpoint).CreateChatClient(TestData.Binding());
 
         var response = chatClient.GetResponseAsync("ping", cancellationToken: TestContext.Current.CancellationToken);
 

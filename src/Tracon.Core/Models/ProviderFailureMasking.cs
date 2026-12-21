@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Tracon;
 
 /// <summary>
-/// Puts the key a provider was set up with out of the failures of an image call.
+/// Puts the key an image call was made with out of its failures: the provider's setup key, or a tenant's own.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -46,6 +46,35 @@ internal static class ProviderFailureMasking
         }
 
         return new MaskingImageGenerator(inner, canonicalName, mask, registry.RecordsProviderErrorText);
+    }
+
+    /// <summary>Wraps the image generator of a tenant's own credential, with the mask of that credential.</summary>
+    /// <param name="inner">The tenant's generator.</param>
+    /// <param name="services">The container that holds the model provider registry.</param>
+    /// <param name="providerName">The provider the generator belongs to.</param>
+    /// <param name="credential">The tenant's resolved credential.</param>
+    /// <returns>The wrapper.</returns>
+    /// <remarks>
+    /// Always wrapped: the setup keys do not mask a tenant's key, and the provider's failure can quote it.
+    /// </remarks>
+    internal static IImageGenerator WrapTenant(
+        IImageGenerator inner,
+        IServiceProvider services,
+        string providerName,
+        ModelProviderCredential credential)
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
+        ArgumentNullException.ThrowIfNull(credential);
+
+        var registry = services.GetService<IModelProviderRegistry>() as ModelProviderRegistry;
+
+        return new MaskingImageGenerator(
+            inner,
+            providerName,
+            ProviderSecretMask.For(credential),
+            () => registry?.RecordsProviderErrorText() == true);
     }
 
     private sealed class MaskingImageGenerator(IImageGenerator inner, string provider, ProviderSecretMask mask, Func<bool> recordText) : DelegatingImageGenerator(inner)
