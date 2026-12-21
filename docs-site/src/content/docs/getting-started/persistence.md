@@ -228,6 +228,13 @@ The `job_max_duration` migration only adds: a nullable `max_duration_ms` column 
 `Scheduling:MaxDurationByHandlerKey` maps the job's handler key to applies, and a key
 the map does not list has none ([Background work](/guides/background-work/)).
 
+The `run_injections` migration only adds: `0078` on PostgreSQL, `0072` on SQL Server and
+`0066` on SQLite. It creates the `run_injections` table that queues user messages for
+running agent runs whose definition sets `AllowMessageInjection`. Rows belong to a run
+(`ON DELETE CASCADE`), encrypt `text` at rest when content protection is configured, and
+participate in retention (`run_injections`) and data-subject archive/export
+([Runs](/concepts/runs/)).
+
 The `job_schedule_user` migration only adds: `0077` on PostgreSQL, `0070` on SQL Server and
 `0065` on SQLite. It adds a nullable `user_id` column on `job_schedules`, the user the runs of a
 schedule belong to. Existing schedules keep `NULL`: neither a `userId` in their payload nor

@@ -40,7 +40,7 @@ guides/any-maf-feature.md#a3e0a11d | CS0103: The name 'AgentName' does not exist
 guides/any-maf-feature.md#9e57e9a5 | CS0103: The name 'AgentName' does not exist in the current context
 guides/any-maf-feature.md#02bed66f | CS0103: The name 'AgentName' does not exist in the current context
 guides/any-maf-feature.md#105a386c | CS0103: The name 'models' does not exist in the current context
-guides/aspire.md#053590e0 | CS0103: The name 'DistributedApplication' does not exist in the current context
+guides/aspire.md#47cbd7b6 | CS0103: The name 'DistributedApplication' does not exist in the current context
 guides/aspire.md#5e813450 | CS1061: 'IServiceCollection' does not contain a definition for 'AddOpenTelemetry' and no accessible extension method 'AddOpenTelemetry' accepting a first argument of type 'IServiceCollection' could be found (are you missing a using directive or an assembly reference?)
 guides/build-diagnostics.md#be401f39 | CS0103: The name 'MyMethod' does not exist in the current context
 guides/build-diagnostics.md#3b0ecb13 | CS0246: The type or namespace name 'JsonSerializerContext' could not be found (are you missing a using directive or an assembly reference?)

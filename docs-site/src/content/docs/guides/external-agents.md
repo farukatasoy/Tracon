@@ -345,6 +345,12 @@ They do not carry the same settings.
 server's. A2A has neither — its names are fixed at registration, which is why
 there is no expose-all switch for it.
 
+`ExposedSkills` and `ExposeAllSkills` are also **MCP-server settings only**.
+They opt enabled skills from the tenant's catalog into the MCP Skills extension
+(`skills/list`, `skills/get`, and `resources/read`); skill scripts are never
+published over MCP. If `ExposedSkills` is empty and `ExposeAllSkills` is off,
+no skill is exposed.
+
 Left unset, `ToolNamePrefix` follows the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire): `tracon`, or `acme`
 for `Tracon:Identity:Name = "acme"`. The same identity names the server in its MCP `serverInfo`

@@ -17,6 +17,8 @@ eval_run_diff_unavailable
 external_call_rejected
 greeting_resolution_failed
 handoff_limit_exceeded
+injection_not_enabled
+injection_queue_full
 internal_error
 interrupted
 invalid_parameters
@@ -38,6 +40,7 @@ replay_tool_mismatch
 request_already_answered
 run_budget_exceeded
 run_not_authorized
+run_not_running
 service_unavailable
 session_conflict
 session_owner_required

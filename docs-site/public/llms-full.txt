@@ -8574,6 +8574,13 @@ The `job_max_duration` migration only adds: a nullable `max_duration_ms` column 
 `Scheduling:MaxDurationByHandlerKey` maps the job's handler key to applies, and a key
 the map does not list has none ([Background work](/guides/background-work/)).
 
+The `run_injections` migration only adds: `0078` on PostgreSQL, `0072` on SQL Server and
+`0066` on SQLite. It creates the `run_injections` table that queues user messages for
+running agent runs whose definition sets `AllowMessageInjection`. Rows belong to a run
+(`ON DELETE CASCADE`), encrypt `text` at rest when content protection is configured, and
+participate in retention (`run_injections`) and data-subject archive/export
+([Runs](/concepts/runs/)).
+
 The `job_schedule_user` migration only adds: `0077` on PostgreSQL, `0070` on SQL Server and
 `0065` on SQLite. It adds a nullable `user_id` column on `job_schedules`, the user the runs of a
 schedule belong to. Existing schedules keep `NULL`: neither a `userId` in their payload nor
@@ -15510,6 +15517,12 @@ They do not carry the same settings.
 `ToolNamePrefix` keeps the published tool names from colliding with another
 server's. A2A has neither — its names are fixed at registration, which is why
 there is no expose-all switch for it.
+
+`ExposedSkills` and `ExposeAllSkills` are also **MCP-server settings only**.
+They opt enabled skills from the tenant's catalog into the MCP Skills extension
+(`skills/list`, `skills/get`, and `resources/read`); skill scripts are never
+published over MCP. If `ExposedSkills` is empty and `ExposeAllSkills` is off,
+no skill is exposed.
 
 Left unset, `ToolNamePrefix` follows the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire): `tracon`, or `acme`
@@ -28966,7 +28979,7 @@ store is in memory.
 | `Tracon.Abstractions` | Contracts. No provider, no web framework, no database |
 | `Tracon.Core` | Catalog, definition compiler, tool registry, run recording, the startup composition gates, and the build-time analyzer |
 | `Tracon.OpenAI` | OpenAI, plus any OpenAI-compatible endpoint — OpenRouter, Groq, or a self-hosted engine such as Ollama or vLLM |
-| `Tracon.AspNetCore` | The HTTP API, the access layers and opt-in cross-tenant access for platform operators |
+| `Tracon.AspNetCore` | The HTTP API (including mid-run message injection endpoints), the access layers and opt-in cross-tenant access for platform operators |
 | `Tracon.Workflows` | Multi-agent workflows, function nodes with typed settings, timeouts, a report of what they spent beyond tokens and a start gate on the call tree's cost and time budget, checkpoints, human input, run parameters, per-workflow run timeouts, a version history with rollback and agent version pins (in a graph built in code, fixed or chosen by a run parameter), a per-function concurrency limit, a per-tenant run limit, and the same step capabilities in graphs built in code (`GetWorkflowFunction`, `GetWorkflowAgentStep`) |
 | `Tracon.Mcp` | Tools discovered from remote MCP servers, and their requests for user input |
 | `Tracon.UI` | The embedded console |
