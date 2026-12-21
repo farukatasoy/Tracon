@@ -71,14 +71,25 @@ internal sealed partial class KnowledgeIngestionService
     public bool IsSupported => _store is not null && _embeddings is not null;
 
     /// <summary>
+    /// Whether a search in <paramref name="mode"/> (the host's mode when <see langword="null"/>) asks for keyword
+    /// search from a store that cannot do it. Such a search is refused, never run by vector alone.
+    /// </summary>
+    /// <param name="mode">The mode the caller asked for.</param>
+    /// <returns><see langword="true"/> when the search must be refused.</returns>
+    public bool RefusesMode(KnowledgeSearchMode? mode)
+        => (mode ?? _options.SearchMode) == KnowledgeSearchMode.Hybrid && _store is { SupportsKeywordSearch: false };
+
+    /// <summary>
     /// Ingests a document: chunks it (if not given), embeds it (if not given), and writes it.
     /// </summary>
     /// <param name="collection">The collection name.</param>
     /// <param name="sourceId">The source identity. Re-ingesting with the same identity replaces the old one.</param>
     /// <param name="text">
     /// Raw text. If given, it is chunked with
-    /// <see cref="TraconKnowledgeOptions.ChunkSize"/> and
-    /// <see cref="TraconKnowledgeOptions.ChunkOverlap"/>, and each chunk is
+    /// <see cref="TraconKnowledgeOptions.ChunkSize"/>,
+    /// <see cref="TraconKnowledgeOptions.ChunkOverlap"/>,
+    /// <see cref="TraconKnowledgeOptions.ChunkUnit"/> and
+    /// <see cref="TraconKnowledgeOptions.SplitOnMarkdownHeadings"/>, and each chunk is
     /// embedded. Cannot be given together with <paramref name="chunks"/>.
     /// </param>
     /// <param name="chunks">
@@ -134,18 +145,22 @@ internal sealed partial class KnowledgeIngestionService
         return prepared.Count;
     }
 
-    /// <summary>Embeds a query text and returns the nearest chunks.</summary>
+    /// <summary>Embeds a query text and returns the chunks ranked for it.</summary>
     /// <param name="collection">The collection name.</param>
     /// <param name="query">The query text.</param>
     /// <param name="top">How many results to return. If not given, <see cref="TraconKnowledgeOptions.MaxResults"/>.</param>
+    /// <param name="mode">How to rank. If not given, <see cref="TraconKnowledgeOptions.SearchMode"/>.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>Results sorted by ascending distance.</returns>
+    /// <returns>Results sorted by ascending distance, or by descending score in hybrid mode.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="top"/> is given and is less than 1.</exception>
-    /// <exception cref="TraconException"><see cref="IsSupported"/> is <see langword="false"/>.</exception>
+    /// <exception cref="TraconException">
+    /// <see cref="IsSupported"/> is <see langword="false"/>, or the mode is refused (<see cref="RefusesMode"/>).
+    /// </exception>
     public async ValueTask<IReadOnlyList<VectorSearchHit>> SearchAsync(
         string collection,
         string query,
         int? top = null,
+        KnowledgeSearchMode? mode = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(collection);
@@ -154,6 +169,12 @@ internal sealed partial class KnowledgeIngestionService
         ArgumentOutOfRangeException.ThrowIfLessThan(top ?? 1, 1, nameof(top));
         RequireSupported();
 
+        if (RefusesMode(mode))
+        {
+            throw new TraconException(KnowledgeSearchRefusal.Message);
+        }
+
+        var hybrid = (mode ?? _options.SearchMode) == KnowledgeSearchMode.Hybrid;
         var queryEmbedding = await GenerateAsync(query, cancellationToken).ConfigureAwait(false);
 
         return await _store!.SearchAsync(
@@ -162,6 +183,7 @@ internal sealed partial class KnowledgeIngestionService
                 TenantId = _tenantContext.TenantId,
                 Collection = collection,
                 QueryEmbedding = queryEmbedding,
+                QueryText = hybrid ? query : null,
                 Top = top ?? _options.MaxResults,
             },
             cancellationToken).ConfigureAwait(false);
@@ -199,7 +221,12 @@ internal sealed partial class KnowledgeIngestionService
 
     private async ValueTask<IReadOnlyList<VectorChunk>> EmbedTextAsync(string text, CancellationToken cancellationToken)
     {
-        var pieces = TextChunker.Split(text, _options.ChunkSize, _options.ChunkOverlap);
+        var pieces = TextChunker.Split(
+            text,
+            _options.ChunkSize,
+            _options.ChunkOverlap,
+            _options.ChunkUnit,
+            _options.SplitOnMarkdownHeadings);
 
         if (pieces.Count == 0)
         {

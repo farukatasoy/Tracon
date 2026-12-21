@@ -179,7 +179,8 @@ public sealed partial class AgentDefinitionCompiler
     /// </summary>
     /// <exception cref="TraconCompilationException">
     /// Semantic search is requested but <see cref="IVectorSearchStore"/>, the
-    /// embedding generator, or the tenant cannot be resolved.
+    /// embedding generator, or the tenant cannot be resolved, or the host asks for
+    /// hybrid search from a store without keyword search.
     /// </exception>
     private void AddVectorSearchTool(AgentDefinition definition, List<AITool> tools)
     {
@@ -193,6 +194,15 @@ public sealed partial class AgentDefinitionCompiler
             throw new TraconCompilationException(
                 $"Agent '{definition.Name}' wants semantic search, but this host has no vector search store. " +
                 "Turn on EnableKnowledge in UsePostgreSql() (the Tracon.PostgreSql package), or register your own IVectorSearchStore.")
+            {
+                AgentName = definition.Name,
+            };
+        }
+
+        // An agent never searches by vector alone while the host asked for hybrid search.
+        if (_knowledgeSearchMode == KnowledgeSearchMode.Hybrid && !_vectorSearchStore.SupportsKeywordSearch)
+        {
+            throw new TraconCompilationException($"Agent '{definition.Name}' wants semantic search. {KnowledgeSearchRefusal.Message}")
             {
                 AgentName = definition.Name,
             };
@@ -237,7 +247,7 @@ public sealed partial class AgentDefinitionCompiler
 
         tools.Add(governance.Govern(
             VectorSearchToolFactory.Create(
-                _vectorSearchStore, _embeddingGenerator, tenantId, collection, _knowledgeMaxResults, access, usageMeter),
+                _vectorSearchStore, _embeddingGenerator, tenantId, collection, _knowledgeMaxResults, _knowledgeSearchMode, access, usageMeter),
             ToolEffect.External,
             requiresApproval: false));
     }

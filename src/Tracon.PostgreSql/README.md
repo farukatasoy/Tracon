@@ -86,10 +86,18 @@ whether the schema is up to date and lists anything pending.
 
 ## Vector search
 
-Migration `0024` creates the `vector` extension and a `document_embeddings` table with
-an **HNSW** index over cosine distance. This is what backs the knowledge endpoints —
-document upload, source listing, and semantic search — and it is why those endpoints
-answer `501` on any other provider.
+With `EnableKnowledge`, the knowledge migration set creates the `vector` extension and a
+`document_embeddings` table with an **HNSW** index over cosine distance. This is what
+backs the knowledge endpoints — document upload, source listing, and semantic search —
+and it is why those endpoints answer `501` on any other provider.
+
+Set `Tracon:Knowledge:SearchMode` to `Hybrid` to rank a keyword search next to the vector
+search, so a chunk that holds an exact error code or product number is found even when
+its embedding is far from the query. The same set adds a generated `tsvector` column and
+a GIN index for it; on a table that already holds chunks, that migration rewrites the
+table and rebuilds the HNSW index, so allow for the time and raise
+`CommandTimeoutSeconds` for the upgrade. See
+<https://tracon.dev/guides/knowledge/#hybrid-search>.
 
 The embedding dimension is fixed when the table is created, because a vector column's
 width is part of its type. Changing embedding models later means a new migration, not

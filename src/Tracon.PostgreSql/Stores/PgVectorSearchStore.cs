@@ -19,6 +19,12 @@ namespace Tracon;
 /// server picks it as a deadlock victim.
 /// </para>
 /// <para>
+/// With <see cref="VectorSearchRequest.QueryText"/> the search is hybrid: one statement ranks the
+/// chunks by cosine distance and, apart, by <c>ts_rank</c> over the generated <c>content_tsv</c>
+/// column, then fuses the two rankings by reciprocal rank. Both legs filter the tenant and the
+/// collection themselves.
+/// </para>
+/// <para>
 /// The embedding is sent as <strong>text</strong> (<c>@embedding::vector</c> cast).
 /// No vector package dependency was added;
 /// AOT compatibility is therefore unaffected.
@@ -26,6 +32,12 @@ namespace Tracon;
 /// </remarks>
 internal sealed class PgVectorSearchStore : IVectorSearchStore
 {
+    /// <summary>Each leg of a hybrid search takes this many times <c>Top</c> candidates.</summary>
+    private const int CandidatesPerResult = 4;
+
+    /// <summary>The constant of reciprocal rank fusion; 60 is the value of the original paper.</summary>
+    private const int RankFusionConstant = 60;
+
     private readonly SqlStoreContext _context;
     private readonly NpgsqlDataSource _dataSource;
     private readonly string _schema;
@@ -54,6 +66,9 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
 
     /// <inheritdoc />
     public int Dimensions { get; }
+
+    /// <inheritdoc />
+    public bool SupportsKeywordSearch => true;
 
     /// <inheritdoc />
     public async ValueTask UpsertAsync(
@@ -153,15 +168,20 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
         ArgumentException.ThrowIfNullOrWhiteSpace(request.TenantId, nameof(request));
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Collection, nameof(request));
 
-        var command = _dataSource.CreateCommand(
-            $"""
-             SELECT source_id, chunk_index, content, metadata, embedding <=> @query::vector AS distance
-             FROM {_schema}.document_embeddings
-             WHERE tenant_id = @tenant_id AND collection = @collection
-               AND (@max_distance::double precision IS NULL OR embedding <=> @query::vector <= @max_distance)
-             ORDER BY embedding <=> @query::vector
-             LIMIT @top;
-             """);
+        var command = _dataSource.CreateCommand(request.QueryText is null ? VectorSql() : HybridSql());
+
+        if (request.QueryText is { } queryText)
+        {
+            command.Parameters.Add(new NpgsqlParameter("words", NpgsqlDbType.Array | NpgsqlDbType.Text)
+            {
+                Value = KeywordQueryTerms.From(queryText),
+            });
+            command.Parameters.Add(new NpgsqlParameter("candidates", NpgsqlDbType.Bigint)
+            {
+                Value = Math.Max(0L, request.Top) * CandidatesPerResult,
+            });
+            command.Parameters.Add(new NpgsqlParameter("rank_constant", NpgsqlDbType.Integer) { Value = RankFusionConstant });
+        }
 
         command.Parameters.Add(new NpgsqlParameter("tenant_id", NpgsqlDbType.Text) { Value = AmbientTenantScope.Normalize(request.TenantId) });
         command.Parameters.Add(new NpgsqlParameter("collection", NpgsqlDbType.Text) { Value = request.Collection });
@@ -187,6 +207,7 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
                     Content = reader.GetString(2),
                     Metadata = DeserializeMetadata(reader.GetString(3)),
                     Distance = reader.GetDouble(4),
+                    Score = request.QueryText is null ? null : reader.GetDouble(5),
                 });
             }
         }
@@ -274,6 +295,75 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
             return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
     }
+
+    private string VectorSql()
+        => $"""
+            SELECT source_id, chunk_index, content, metadata, embedding <=> @query::vector AS distance
+            FROM {_schema}.document_embeddings
+            WHERE tenant_id = @tenant_id AND collection = @collection
+              AND (@max_distance::double precision IS NULL OR embedding <=> @query::vector <= @max_distance)
+            ORDER BY embedding <=> @query::vector
+            LIMIT @top;
+            """;
+
+    /// <summary>
+    /// Both rankings and their fusion in one statement, so they read one snapshot.
+    /// </summary>
+    /// <remarks>
+    /// The keyword query is built from <c>phraseto_tsquery</c> of each word, which accepts any text; user text never
+    /// reaches <c>to_tsquery</c>. A word the parser reads as nothing adds no term, and with no term the keyword leg is
+    /// empty, so the result is the vector ranking.
+    /// </remarks>
+    private string HybridSql()
+        => $"""
+            WITH terms AS (
+                SELECT string_agg('(' || phrases.query::text || ')', ' | ')::tsquery AS query
+                FROM (
+                    SELECT DISTINCT phraseto_tsquery('pg_catalog.simple', word) AS query
+                    FROM unnest(@words) AS word
+                ) AS phrases
+                WHERE numnode(phrases.query) > 0
+            ),
+            vector_leg AS (
+                SELECT id, row_number() OVER (ORDER BY distance, id) AS leg_rank
+                FROM (
+                    SELECT id, embedding <=> @query::vector AS distance
+                    FROM {_schema}.document_embeddings
+                    WHERE tenant_id = @tenant_id AND collection = @collection
+                      AND (@max_distance::double precision IS NULL OR embedding <=> @query::vector <= @max_distance)
+                    ORDER BY embedding <=> @query::vector
+                    LIMIT @candidates
+                ) AS nearest
+            ),
+            keyword_leg AS (
+                SELECT id, row_number() OVER (ORDER BY relevance DESC, distance, id) AS leg_rank
+                FROM (
+                    SELECT id,
+                           ts_rank(content_tsv, (SELECT query FROM terms)) AS relevance,
+                           embedding <=> @query::vector AS distance
+                    FROM {_schema}.document_embeddings
+                    WHERE tenant_id = @tenant_id AND collection = @collection
+                      AND content_tsv @@ (SELECT query FROM terms)
+                    ORDER BY relevance DESC, distance, id
+                    LIMIT @candidates
+                ) AS matched
+            ),
+            fused AS (
+                SELECT id, sum(1.0::double precision / (@rank_constant + leg_rank)) AS score
+                FROM (
+                    SELECT id, leg_rank FROM vector_leg
+                    UNION ALL
+                    SELECT id, leg_rank FROM keyword_leg
+                ) AS legs
+                GROUP BY id
+            )
+            SELECT source_id, chunk_index, content, metadata, embedding <=> @query::vector AS distance, fused.score
+            FROM fused
+            JOIN {_schema}.document_embeddings AS chunk USING (id)
+            WHERE chunk.tenant_id = @tenant_id AND chunk.collection = @collection
+            ORDER BY fused.score DESC, distance, source_id, chunk_index
+            LIMIT @top;
+            """;
 
     /// <summary>Converts the embedding to <c>pgvector</c>'s text form: <c>[0.1,0.2,...]</c>.</summary>
     private static string FormatVector(ReadOnlyMemory<float> vector)

@@ -41,6 +41,9 @@ public sealed class TraconKnowledgeOptionsBindingTests
             ["Tracon:Knowledge:MaxResults"] = "8",
             ["Tracon:Knowledge:EmbeddingProvider"] = "azure-openai",
             ["Tracon:Knowledge:EmbeddingModel"] = "text-embedding-3-small",
+            ["Tracon:Knowledge:SearchMode"] = "Hybrid",
+            ["Tracon:Knowledge:ChunkUnit"] = "tokens",
+            ["Tracon:Knowledge:SplitOnMarkdownHeadings"] = "true",
         };
 
         var options = Bind(values);
@@ -51,6 +54,9 @@ public sealed class TraconKnowledgeOptionsBindingTests
         options.MaxResults.ShouldBe(8);
         string.Equals(options.EmbeddingProvider, "azure-openai", StringComparison.Ordinal).ShouldBeTrue();
         string.Equals(options.EmbeddingModel, "text-embedding-3-small", StringComparison.Ordinal).ShouldBeTrue();
+        options.SearchMode.ShouldBe(KnowledgeSearchMode.Hybrid);
+        options.ChunkUnit.ShouldBe(KnowledgeChunkUnit.Tokens);
+        options.SplitOnMarkdownHeadings.ShouldBeTrue();
         OptionsKeyCoverage.ShouldCoverEveryMember(values, "Tracon:Knowledge", options);
     }
 
@@ -65,6 +71,33 @@ public sealed class TraconKnowledgeOptionsBindingTests
         options.MaxResults.ShouldBe(5);
         options.EmbeddingProvider.ShouldBeNull();
         options.EmbeddingModel.ShouldBeNull();
+        options.SearchMode.ShouldBe(KnowledgeSearchMode.Vector);
+        options.ChunkUnit.ShouldBe(KnowledgeChunkUnit.Characters);
+        options.SplitOnMarkdownHeadings.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("Tracon:Knowledge:SearchMode", "Fuzzy")]
+    [InlineData("Tracon:Knowledge:SearchMode", "7")]
+    [InlineData("Tracon:Knowledge:ChunkUnit", "Words")]
+    [InlineData("Tracon:Knowledge:SplitOnMarkdownHeadings", "yes")]
+    public void A_value_that_names_no_member_fails_at_start(string key, string value)
+    {
+        var exception = Should.Throw<OptionsValidationException>(
+            () => Bind(new Dictionary<string, string?>(StringComparer.Ordinal) { [key] = value }));
+
+        exception.Message.ShouldContain(key);
+    }
+
+    [Fact]
+    public void An_undefined_value_set_in_code_fails_validation()
+    {
+        var validator = new TraconKnowledgeOptionsValidator();
+
+        validator.Validate(null, new TraconKnowledgeOptions { SearchMode = (KnowledgeSearchMode)7 })
+            .FailureMessage.ShouldNotBeNull().ShouldContain(nameof(TraconKnowledgeOptions.SearchMode));
+        validator.Validate(null, new TraconKnowledgeOptions { ChunkUnit = (KnowledgeChunkUnit)7 })
+            .FailureMessage.ShouldNotBeNull().ShouldContain(nameof(TraconKnowledgeOptions.ChunkUnit));
     }
 
     [Theory]

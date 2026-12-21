@@ -35,6 +35,7 @@ public sealed class OptionalMigrationSetTests(PostgresFixture fixture)
         var snapshotEnabled = await enabled.Migrations.GetSnapshotAsync();
 
         snapshotEnabled.PendingMigrations.ShouldContain(static name => string.Equals(name, "knowledge:0001_vector", StringComparison.Ordinal));
+        snapshotEnabled.PendingMigrations.ShouldContain(static name => string.Equals(name, "knowledge:0002_keyword_search", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -194,9 +195,9 @@ public sealed class OptionalMigrationSetTests(PostgresFixture fixture)
 
         var appliedOnSecondRun = await second.Migrations.ApplyAsync();
 
-        // Only the knowledge set's single migration is new; the core set is
+        // Only the knowledge set's two migrations are new; the core set is
         // already fully applied and does not run again.
-        appliedOnSecondRun.ShouldBe(1);
+        appliedOnSecondRun.ShouldBe(2);
 
         var hasDocumentEmbeddings = await second.ScalarAsync<bool>(
             $"SELECT EXISTS (SELECT 1 FROM information_schema.tables " +

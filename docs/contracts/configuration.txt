@@ -69,10 +69,13 @@ Tracon:InboundTriggers:MaxRequestsPerMinute
 Tracon:InboundTriggers:TimestampTolerance
 Tracon:Knowledge:ChunkOverlap
 Tracon:Knowledge:ChunkSize
+Tracon:Knowledge:ChunkUnit
 Tracon:Knowledge:Dimensions
 Tracon:Knowledge:EmbeddingModel
 Tracon:Knowledge:EmbeddingProvider
 Tracon:Knowledge:MaxResults
+Tracon:Knowledge:SearchMode
+Tracon:Knowledge:SplitOnMarkdownHeadings
 Tracon:MaxParameterValueLength
 Tracon:Mcp:AllowedConfigurationPrefix
 Tracon:Mcp:ConnectionTimeout

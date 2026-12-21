@@ -586,8 +586,11 @@ not enable sampling.
 | `ContentGuard:Pattern:MaskedPii` | `None`; comma-separated names, empty means none. A name it does not know fails at startup |
 | `ContentGuard:Pattern:MaskReplacement` | `[redacted]` |
 | `Knowledge:Dimensions` | `1536` |
-| `Knowledge:ChunkSize` | `1000` characters |
-| `Knowledge:ChunkOverlap` | `100` characters |
+| `Knowledge:ChunkSize` | `1000`, in `ChunkUnit` units |
+| `Knowledge:ChunkOverlap` | `100`, in `ChunkUnit` units |
+| `Knowledge:ChunkUnit` | `Characters`; or `Tokens`, estimated with the `o200k_base` encoding |
+| `Knowledge:SplitOnMarkdownHeadings` | `false` |
+| `Knowledge:SearchMode` | `Vector`; or `Hybrid`, which needs a store with keyword search. See [Hybrid search](/guides/knowledge/#hybrid-search) |
 | `Knowledge:MaxResults` | `5` |
 
 Quota enforcement with no stored rule rejects nothing. Pattern settings do no work

@@ -341,6 +341,13 @@ internal static class UpgradeHarness
         var kept = await QueryColumnAsync(database, $"SELECT content || '|' || embedding::text FROM {database.Qualify("document_embeddings")};").ConfigureAwait(false);
 
         kept.ShouldBe([$"what the release wrote|{VectorLiteral(database)}"], "the vector the release wrote reads back as it was");
+
+        // The keyword column is generated, so the upgrade fills it for the rows the release wrote: no backfill step exists.
+        var found = await QueryColumnAsync(
+            database,
+            $"SELECT content FROM {database.Qualify("document_embeddings")} WHERE content_tsv @@ phraseto_tsquery('pg_catalog.simple', 'release');").ConfigureAwait(false);
+
+        found.ShouldBe(["what the release wrote"], "a row of the release is found by keyword after the upgrade");
     }
 
     private static string VectorLiteral(IUpgradeDatabase database)

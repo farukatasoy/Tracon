@@ -221,6 +221,30 @@ A custom `ITraceStore` has to key by tenant and run, and `TraceSpanBatch.RunId` 
 See the [observability guide](/guides/observability/#configure-trace-persistence) for how a run's
 trace is read.
 
+## Knowledge base keyword index
+
+The knowledge migration set gets a second file, `keyword_search`, for
+[hybrid search](/guides/knowledge/#hybrid-search). It runs for every PostgreSQL host with
+`EnableKnowledge` on, whatever the search mode, and nothing else changes: a database
+without the knowledge set is not touched.
+
+The migration adds a generated `tsvector` column to `document_embeddings` and a GIN index
+over it. PostgreSQL **rewrites the table** to fill the column, and a rewrite rebuilds
+every index on it, the HNSW vector index included, while it holds an exclusive lock: no
+search and no upload runs until it commits.
+
+- **Allow for the time, and raise the command timeout.** With 20,000 chunks of 1,536
+  dimensions the migration took about 65 seconds in a test container with the default
+  `maintenance_work_mem`, nearly all of it rebuilding the HNSW index; the time grows with
+  the number of chunks. Migrations run under `Tracon:PostgreSql:CommandTimeoutSeconds`,
+  30 by default, so a larger knowledge base needs a larger value or `0` for this upgrade.
+  A migration that times out rolls back, and the host does not start.
+- **Run it in a maintenance window.** Apply it with `tracon migrate` before you roll out
+  the new version. A higher `maintenance_work_mem` for that session or database makes the
+  HNSW rebuild much faster.
+- **Old nodes keep working.** The column fills itself, so an instance of the earlier
+  version still uploads and searches after the migration.
+
 ## When the state preflight comes back red
 
 Run `tracon state-check` with the **new** tool version against a copy of

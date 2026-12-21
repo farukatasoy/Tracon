@@ -6897,8 +6897,8 @@
           "Tracon",
           "Knowledge"
         ],
-        "summary": "Performs a semantic search in a collection (for diagnostics and calibration).",
-        "description": "This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance \u2014 smaller is closer \u2014 along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. The query passes the tenant\u0027s provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.",
+        "summary": "Searches a collection (for diagnostics and calibration).",
+        "description": "This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance \u2014 smaller is closer \u2014 along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. \u0027mode\u0027 picks vector or hybrid ranking for this request (the host\u0027s Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant\u0027s provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.",
         "operationId": "TraconSearchKnowledge",
         "parameters": [
           {
@@ -15145,6 +15145,13 @@
         },
         "description": "The result of manually scoring a run."
       },
+      "KnowledgeSearchMode": {
+        "enum": [
+          "Vector",
+          "Hybrid"
+        ],
+        "description": "How a knowledge search ranks the chunks of a collection."
+      },
       "LiveVoiceSessionCreateRequest": {
         "required": [
           "sessionId",
@@ -19234,6 +19241,16 @@
             "description": "Cosine distance. A smaller value means closer.",
             "format": "double"
           },
+          "score": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Rank score of a hybrid search; a larger value ranks higher. Null when the search ranked by distance only. It orders one search\u0027s results and is not comparable between searches.",
+            "format": "double"
+          },
           "metadata": {
             "type": [
               "null",
@@ -19266,6 +19283,17 @@
             ],
             "description": "Number of results to return. If not given, the default in configuration is used.",
             "format": "int32"
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "How to rank the results for this call. If not given, the host\u0027s\n\u0060Tracon:Knowledge:SearchMode\u0060 applies. \u0060Hybrid\u0060 needs a store with keyword\nsearch; without it the answer is \u0060501\u0060. It is meant for comparing the two\nrankings, not for changing what agents do.",
+                "$ref": "#/components/schemas/KnowledgeSearchMode"
+              }
+            ]
           }
         },
         "description": "A semantic search request."
