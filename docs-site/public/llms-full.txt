@@ -17207,17 +17207,20 @@ How the PostgreSQL store ranks:
   four times `top` candidates, then reciprocal rank fusion (constant 60) adds
   `1 / (60 + position)` for each list a chunk appears in. `score` is that sum: it orders
   one search and is not a similarity or a probability.
-- **`MaxDistance` limits the vector list only**, so a chunk that holds the exact code is
-  not dropped because its embedding is far. `distance` is always the cosine distance.
+- **A chunk only the keyword list found can have a large `distance`.** `distance` is
+  always the cosine distance; the order comes from `score`.
 - **Words are joined with OR.** When the query has words that contain a digit (`ERR-9042`,
   `X200`, `6698`), only those are searched for: the keyword ranking has no rarity
   weighting, so the common words of a sentence would otherwise outrank the code. A query
-  without such words searches every word. A word that PostgreSQL reads as several tokens
-  (`ERR-9042` is `err` followed by `-9042`) must match them next to each other.
+  without such words searches every word, common words included (there are no stop words),
+  so hybrid mode helps most when the query carries a code or a number. A word that
+  PostgreSQL reads as several tokens (`ERR-9042` is `err` followed by `-9042`) must match
+  them next to each other.
 - **No stemming and no stop words** (the `simple` configuration), because one database
   often holds documents in several languages. Case is folded by the database's locale:
-  on a UTF-8 locale such as `en_US.UTF-8`, `İADE-42` matches `iade-42` and `IADE-42` but
-  not `ıade-42`; on a `C` locale only ASCII letters are folded.
+  on a UTF-8 locale such as `en_US.UTF-8` it folds non-ASCII letters too — the dotted
+  capital I (U+0130) matches `i`, while the dotless i (U+0131) stays a different letter —
+  and on a `C` locale only ASCII letters are folded.
 - The PostgreSQL text parser decides what a word is. For example it reads `a/b` as one
   word, so `ERR-1/ERR-2` is not found by `ERR-2`.
 - Only the first 65,536 characters of a chunk are indexed for keywords, because

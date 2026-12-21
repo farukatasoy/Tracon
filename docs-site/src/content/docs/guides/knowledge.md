@@ -315,8 +315,8 @@ How the PostgreSQL store ranks:
   four times `top` candidates, then reciprocal rank fusion (constant 60) adds
   `1 / (60 + position)` for each list a chunk appears in. `score` is that sum: it orders
   one search and is not a similarity or a probability.
-- **`MaxDistance` limits the vector list only**, so a chunk that holds the exact code is
-  not dropped because its embedding is far. `distance` is always the cosine distance.
+- **A chunk only the keyword list found can have a large `distance`.** `distance` is
+  always the cosine distance; the order comes from `score`.
 - **Words are joined with OR.** When the query has words that contain a digit (`ERR-9042`,
   `X200`, `6698`), only those are searched for: the keyword ranking has no rarity
   weighting, so the common words of a sentence would otherwise outrank the code. A query

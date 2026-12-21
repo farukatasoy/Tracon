@@ -77,6 +77,8 @@ public sealed class KnowledgeHybridSearchTests
     [Theory]
     [InlineData(null, "Hybrid", "what is ERR-9042")]
     [InlineData("Hybrid", "Vector", null)]
+    [InlineData(null, "hybrid", "what is ERR-9042")]
+    [InlineData("Hybrid", "vector", null)]
     public async Task A_search_request_may_choose_its_own_mode(string? hostMode, string requestMode, string? expectedText)
     {
         var store = new CountingKnowledgeStore { SupportsKeywordSearch = true };
