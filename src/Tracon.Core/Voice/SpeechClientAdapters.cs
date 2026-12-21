@@ -19,8 +19,9 @@ namespace Tracon;
 /// <para>
 /// The adapter takes a tenant credential only when the package that bound the client also registered a
 /// <see cref="TenantTextToSpeechClientFactory"/> under the binding's key (<c>UseOpenAISpeech</c> does). Without one,
-/// <see cref="SupportsTenantCredentials"/> is <see langword="false"/> and the resolver refuses a tenant that has its own
-/// key before this class is reached.
+/// <see cref="SupportsTenantCredentials"/> is <see langword="false"/>, the resolver refuses a tenant that has its own
+/// key before this class is reached, and a request a caller hands a credential to directly throws
+/// <see cref="NotSupportedException"/>.
 /// </para>
 /// <para>
 /// <see cref="SpeechRequest.Credential"/> only picks the client. It is never copied into the options:
@@ -219,10 +220,15 @@ internal sealed class TextToSpeechClientSynthesizer : ISpeechSynthesizer
             : throw new NotSupportedException(
                 $"The speech synthesizer '{ProviderName}' cannot list voices with a tenant credential.");
 
-    // With tenant clients, a tenant credential picks the tenant's client. Without them the resolver refuses such a
-    // tenant before this class is reached, so a credential here is a caller's own and the bound client serves the call.
+    // A tenant credential picks the tenant's client and never falls back to the client of the host's key. Without tenant
+    // clients the resolver refuses such a tenant before this class is reached; a credential a direct caller hands in is
+    // refused here.
     private ITextToSpeechClient ClientFor(ModelProviderCredential? credential)
-        => credential is not null && _tenantClients is { } tenantClients ? tenantClients.For(credential) : _client;
+        => credential is null
+            ? _client
+            : _tenantClients?.For(credential) ?? throw new NotSupportedException(
+                $"The speech synthesizer '{ProviderName}' cannot use a tenant credential. The call is not made on the " +
+                "bound client, which holds the host's own key.");
 
     private static void RefuseAlignment(SpeechRequest request)
     {
@@ -321,7 +327,8 @@ internal sealed class TextToSpeechClientSynthesizer : ISpeechSynthesizer
 /// </para>
 /// <para>
 /// A tenant credential is taken under the same rule as <see cref="TextToSpeechClientSynthesizer"/>: only with a
-/// <see cref="TenantSpeechToTextClientFactory"/> under the binding's key, and only to pick the client.
+/// <see cref="TenantSpeechToTextClientFactory"/> under the binding's key, and only to pick the client. Without one, a
+/// request that carries a credential throws <see cref="NotSupportedException"/>.
 /// </para>
 /// </remarks>
 internal sealed class SpeechToTextClientTranscriber : ISpeechTranscriber
@@ -403,9 +410,11 @@ internal sealed class SpeechToTextClientTranscriber : ISpeechTranscriber
         ArgumentNullException.ThrowIfNull(audio);
 
         // See TextToSpeechClientSynthesizer.ClientFor.
-        var client = options?.Credential is { } credential && _tenantClients is { } tenantClients
-            ? tenantClients.For(credential)
-            : _client;
+        var client = options?.Credential is not { } credential
+            ? _client
+            : _tenantClients?.For(credential) ?? throw new NotSupportedException(
+                $"The speech transcriber '{ProviderName}' cannot use a tenant credential. The call is not made on the " +
+                "bound client, which holds the host's own key.");
 
         var clientOptions = new SpeechToTextOptions
         {

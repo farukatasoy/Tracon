@@ -125,6 +125,49 @@ public sealed class ImageGeneratorResolverTests
         first.GetService(typeof(ActivitySource)).ShouldNotBeNull("the tenant generator is not inside the OpenTelemetry ring");
     }
 
+    [Fact]
+    public async Task A_caller_cancelled_while_the_binding_is_read_gets_no_generator()
+    {
+        // The store does not observe the token and answers anyway, as a store may. The resolver must not build the
+        // tenant's generator for a caller that has left.
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var built = 0;
+        var binding = new TenantProviderBinding
+        {
+            TenantId = "default",
+            ProviderName = "custom",
+            ApiKeyConfigurationName = "Tracon:ProviderKeys:Custom",
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var services = new ServiceCollection();
+        services.AddKeyedSingleton<IImageGenerator>("custom", new MarkedImageGenerator());
+        services.AddKeyedSingleton<TenantImageGeneratorFactory>(
+            "custom",
+            (_, _) => _ =>
+            {
+                built++;
+
+                return new MarkedImageGenerator();
+            });
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection([new("Tracon:ProviderKeys:Custom", "tenant-image-value")])
+            .Build());
+        services.AddSingleton<ITenantProviderBindingStore>(new CancellingBindingStore(binding, cancellation));
+        services.AddOptions<TraconImageOptions>();
+        services.AddOptions<TraconTenantProviderOptions>();
+        services.AddOptions<TraconOptions>();
+        services.AddSingleton<TenantProviderCredentialResolver>();
+        services.AddSingleton<ImageProviderSelection>();
+        services.AddSingleton<ImageGeneratorResolver>();
+
+        await using var provider = services.BuildServiceProvider();
+        var resolver = provider.GetRequiredService<ImageGeneratorResolver>();
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await resolver.ResolveForTenantAsync("default", "custom", cancellation.Token));
+        built.ShouldBe(0);
+    }
+
     // The resolver returns the registered generator inside the library's OpenTelemetry ring: the ring is what a
     // consumer's generator is called through, and the registered instance is what the ring wraps.
     private static void AssertRingOver(StubImageGenerator registered, IImageGenerator resolved)
@@ -148,6 +191,26 @@ public sealed class ImageGeneratorResolverTests
         public void Dispose()
         {
         }
+    }
+
+    private sealed class CancellingBindingStore(TenantProviderBinding binding, CancellationTokenSource cancellation)
+        : ITenantProviderBindingStore
+    {
+        public async ValueTask<TenantProviderBinding?> GetAsync(string tenantId, string providerName, CancellationToken cancellationToken = default)
+        {
+            await cancellation.CancelAsync();
+
+            return binding;
+        }
+
+        public ValueTask<IReadOnlyList<TenantProviderBinding>> ListAsync(string tenantId, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public ValueTask UpsertAsync(TenantProviderBinding binding, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public ValueTask<bool> DeleteAsync(string tenantId, string providerName, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     private sealed class StubImageGenerator : IImageGenerator

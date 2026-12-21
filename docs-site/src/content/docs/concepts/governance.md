@@ -203,8 +203,15 @@ same one the run judge calls, and keeps the shared setup-time key.
 Speech calls obey the same policy and the same bindings: text-to-speech,
 speech-to-text and the voice list check the provider name the engine reports, before
 any text or audio leaves the process. A tenant's own key reaches only an engine that
-accepts one (the [Gemini speech](/guides/gemini-speech/) provider does, on the `google` name); for any other engine the call is refused rather than billed to the host.
+accepts one: the engines of [`UseOpenAISpeech`](/guides/voice/#openai-speech) do, on the
+`openai` name, and the [Gemini speech](/guides/gemini-speech/) provider does, on the
+`google` name. For any other engine the call is refused rather than billed to the host.
 See [tenant policy and credentials for speech](/guides/voice/#tenant-policy-and-credentials-for-speech).
+
+Image generation checks the provider it draws with in the same way. A tenant bound to
+`openai`, `azure-openai` or `google` draws on its own key. An image generator you register
+yourself cannot take a tenant's key, so for a bound tenant the call is refused. See
+[generate an image as an attachment](/guides/multimodal/#generate-an-image-as-an-attachment).
 
 Knowledge base embedding calls obey the policy too: an upload, a knowledge search and
 the `search_knowledge` tool check the provider that `Tracon:Knowledge:EmbeddingProvider`

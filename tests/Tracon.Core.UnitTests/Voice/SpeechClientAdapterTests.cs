@@ -73,68 +73,55 @@ public sealed class SpeechClientAdapterTests
         options.AdditionalProperties.ShouldBeNull();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_tenant_credential_never_reaches_the_client_options(bool withProviderSettings)
+    [Fact]
+    public async Task Without_a_tenant_client_factory_a_synthesis_credential_is_refused_and_the_client_is_not_called()
     {
-        // LoggingTextToSpeechClient writes the options to the log at Trace level: a key
-        // placed in any of them leaves the process.
+        // The client was built with the host's key. Calling it with a tenant's credential in hand would bill the host
+        // for the tenant's speech without a word.
         const string Key = "tenant-voice-value";
 
         var client = new FakeTextToSpeechClient();
         await using var provider = Build(client);
+        var synthesizer = await Synthesizer(provider);
+        var request = new SpeechRequest { Text = "hello", Credential = new ModelProviderCredential { ApiKey = Key } };
 
-        await (await Synthesizer(provider)).SynthesizeAsync(
-            new SpeechRequest
+        var single = await Should.ThrowAsync<NotSupportedException>(
+            async () => await synthesizer.SynthesizeAsync(request, TestContext.Current.CancellationToken));
+        var streamed = await Should.ThrowAsync<NotSupportedException>(async () =>
+        {
+            await foreach (var chunk in synthesizer.SynthesizeStreamingAsync(request, TestContext.Current.CancellationToken))
             {
-                Text = "hello",
-                Credential = new ModelProviderCredential { ApiKey = Key },
-                ProviderSettings = withProviderSettings
-                    ? new Dictionary<string, JsonElement>(StringComparer.Ordinal)
-                    {
-                        ["studio.mood"] = JsonSerializer.SerializeToElement("calm"),
-                    }
-                    : new Dictionary<string, JsonElement>(StringComparer.Ordinal),
-            },
-            TestContext.Current.CancellationToken);
+                chunk.Length.ShouldBeGreaterThan(0);
+            }
+        });
+        var listed = await Should.ThrowAsync<NotSupportedException>(async () => await synthesizer
+            .ListVoicesWithCredentialAsync(request.Credential, TestContext.Current.CancellationToken));
 
-        var options = client.Calls.ShouldHaveSingleItem().Options.ShouldNotBeNull();
-        options.RawRepresentationFactory.ShouldBeNull();
-        options.VoiceId.ShouldBeNull();
-        options.ModelId.ShouldBeNull();
-        options.AudioFormat.ShouldBeNull();
-        options.Language.ShouldBeNull();
+        client.Calls.ShouldBeEmpty("the client of the host's key was called for a tenant's credential");
 
-        if (withProviderSettings)
+        foreach (var exception in new[] { single, streamed, listed })
         {
-            options.AdditionalProperties!.Keys.ShouldBe(["studio.mood"]);
+            exception.ToString().ShouldNotContain(Key);
         }
-        else
-        {
-            options.AdditionalProperties.ShouldBeNull();
-        }
-
-        JsonSerializer.Serialize(options.AdditionalProperties).ShouldNotContain(Key);
     }
 
     [Fact]
-    public async Task A_transcription_never_hands_the_tenant_credential_to_the_client()
+    public async Task Without_a_tenant_client_factory_a_transcription_credential_is_refused_and_the_client_is_not_called()
     {
         const string Key = "tenant-voice-value";
 
         var client = new FakeSpeechToTextClient();
         await using var provider = Build(speechToText: client);
+        var transcriber = await Transcriber(provider);
 
-        await (await Transcriber(provider)).TranscribeAsync(
+        var exception = await Should.ThrowAsync<NotSupportedException>(async () => await transcriber.TranscribeAsync(
             new MemoryStream([1, 2]),
             "audio/wav",
             new SpeechTranscriptionOptions { Credential = new ModelProviderCredential { ApiKey = Key } },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken));
 
-        var options = client.Calls.ShouldHaveSingleItem().Options.ShouldNotBeNull();
-        options.RawRepresentationFactory.ShouldBeNull();
-        options.AdditionalProperties.ShouldBeNull();
+        client.Calls.ShouldBeEmpty("the client of the host's key was called for a tenant's credential");
+        exception.ToString().ShouldNotContain(Key);
     }
 
     [Fact]
@@ -172,7 +159,15 @@ public sealed class SpeechClientAdapterTests
         transcriber.SupportsTenantCredentials.ShouldBeTrue();
 
         await synthesizer.SynthesizeAsync(
-            new SpeechRequest { Text = "hello", Credential = credential },
+            new SpeechRequest
+            {
+                Text = "hello",
+                Credential = credential,
+                ProviderSettings = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+                {
+                    ["studio.mood"] = JsonSerializer.SerializeToElement("calm"),
+                },
+            },
             TestContext.Current.CancellationToken);
 
         await foreach (var chunk in synthesizer.SynthesizeStreamingAsync(
@@ -191,7 +186,12 @@ public sealed class SpeechClientAdapterTests
         setup.Calls.ShouldBeEmpty();
         setupTranscriber.Calls.ShouldBeEmpty();
         own.Calls.Count.ShouldBe(2);
-        own.Calls.ShouldAllBe(call => call.Options!.RawRepresentationFactory == null && call.Options.AdditionalProperties == null);
+        // LoggingTextToSpeechClient writes the options to the log at Trace level: a key placed in any of them leaves
+        // the process.
+        own.Calls.ShouldAllBe(call => call.Options!.RawRepresentationFactory == null);
+        own.Calls[0].Options!.AdditionalProperties!.Keys.ShouldBe(["studio.mood"]);
+        JsonSerializer.Serialize(own.Calls[0].Options!.AdditionalProperties).ShouldNotContain(Key);
+        own.Calls[1].Options!.AdditionalProperties.ShouldBeNull();
         var options = ownTranscriber.Calls.ShouldHaveSingleItem().Options.ShouldNotBeNull();
         options.RawRepresentationFactory.ShouldBeNull();
         options.AdditionalProperties.ShouldBeNull();

@@ -7,7 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 - **A tenant with its own provider binding generates images and speaks on its own key.** Image generation through the `openai`, `azure-openai` and `google` providers, and speech through the engines `UseOpenAISpeech` registers, now use the credential of the tenant's binding, from the client the tenant's chat calls use. Before, such a tenant was refused with `403` on `POST /api/images/generate`, on the `generate_image` tool, on `IImageGenerationService` and on OpenAI speech. A bound tenant is never served on the host's key. A binding's endpoint override applies to images, behind the outbound network guard; speech still refuses a binding with an endpoint override. An image generator you register yourself, and a Microsoft.Extensions.AI speech client you bind yourself, cannot take a tenant key and still refuse such a tenant. `GET /api/voice/providers` reports `supportsTenantCredentials: true` for the OpenAI engines.
+  A Microsoft.Extensions.AI speech client you bind yourself now throws `NotSupportedException` when a caller hands it a tenant credential directly, as the built-in ElevenLabs client does; before, it ignored the credential and called on your key. Tracon's own paths never hand it one.
   What to do:
+  - **Breaking: if your code sets `SpeechRequest.Credential` or `SpeechTranscriptionOptions.Credential` on a bridged speech client, leave it empty, or take the provider from `ISpeechProviderResolver`.**
   - **Expect image and speech usage on a bound tenant's own provider account.** Those calls failed before.
   - **If you relied on the refusal to keep a bound tenant away from image generation or speech, take the `generate_image` and `speak` tools out of its agents and put your own authorization on the endpoints.**
 

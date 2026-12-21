@@ -2301,8 +2301,15 @@ same one the run judge calls, and keeps the shared setup-time key.
 Speech calls obey the same policy and the same bindings: text-to-speech,
 speech-to-text and the voice list check the provider name the engine reports, before
 any text or audio leaves the process. A tenant's own key reaches only an engine that
-accepts one (the [Gemini speech](/guides/gemini-speech/) provider does, on the `google` name); for any other engine the call is refused rather than billed to the host.
+accepts one: the engines of [`UseOpenAISpeech`](/guides/voice/#openai-speech) do, on the
+`openai` name, and the [Gemini speech](/guides/gemini-speech/) provider does, on the
+`google` name. For any other engine the call is refused rather than billed to the host.
 See [tenant policy and credentials for speech](/guides/voice/#tenant-policy-and-credentials-for-speech).
+
+Image generation checks the provider it draws with in the same way. A tenant bound to
+`openai`, `azure-openai` or `google` draws on its own key. An image generator you register
+yourself cannot take a tenant's key, so for a bound tenant the call is refused. See
+[generate an image as an attachment](/guides/multimodal/#generate-an-image-as-an-attachment).
 
 Knowledge base embedding calls obey the policy too: an upload, a knowledge search and
 the `search_knowledge` tool check the provider that `Tracon:Knowledge:EmbeddingProvider`
@@ -23448,8 +23455,8 @@ the failure mask.
 
 Both services:
 
-- apply the tenant's egress policy and refuse a call when the tenant has its own key
-  that the setup-built client cannot use;
+- apply the tenant's egress policy, use the tenant's own key where the provider can
+  take it, and refuse the call where it cannot;
 - throw `ProviderInvocationException` with the provider, the status and whether a retry
   can help when an image provider or the built-in ElevenLabs client fails (see
   [decide a retry from the failure](/concepts/run-errors/#decide-a-retry-from-the-failure-not-from-its-text)).
@@ -25553,8 +25560,9 @@ What the bridge does and does not do:
 - **The host stops at startup** when the client is not registered, or when neither the binding nor
   the client names a provider. A provider with no name would pass every egress policy.
 - **A tenant with its own key for the provider is refused** with `403`. The client was built with
-  your key and cannot take another. [OpenAI speech](#openai-speech) is the exception: Tracon
-  builds its client for the tenant's key.
+  your key and cannot take another, so a request that carries a tenant credential directly fails
+  with `NotSupportedException`. [OpenAI speech](#openai-speech) is the exception: Tracon builds its
+  client for the tenant's key.
 - **Billing is an estimate.** The client reports no billed characters, so Tracon records the length
   of the text and marks it as estimated. A transcription has a duration only when the client reports
   a start and an end time; without one it has no cost.
@@ -25769,8 +25777,8 @@ run before any text or audio leaves the process:
   `SpeechDialogueRequest.Credential` and `ListVoicesWithCredentialAsync`. Any other
   implementation is refused for that tenant rather than called on its own configured
   key — the wrong account. The engines of `UseOpenAISpeech` and `UseGoogleSpeech` take a
-  tenant key. The built-in ElevenLabs client and a client you bind yourself do not,
-  and a request that carries one directly fails with `NotSupportedException` instead
+  tenant key. The built-in ElevenLabs client and a `Microsoft.Extensions.AI` client you bind
+  yourself do not, and a request that carries one directly fails with `NotSupportedException` instead
   of using the configured key.
 - A binding whose configuration key has no value, or that sets an endpoint override,
   is refused; the call never falls back to the shared key.

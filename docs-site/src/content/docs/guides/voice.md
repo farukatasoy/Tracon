@@ -241,8 +241,9 @@ What the bridge does and does not do:
 - **The host stops at startup** when the client is not registered, or when neither the binding nor
   the client names a provider. A provider with no name would pass every egress policy.
 - **A tenant with its own key for the provider is refused** with `403`. The client was built with
-  your key and cannot take another. [OpenAI speech](#openai-speech) is the exception: Tracon
-  builds its client for the tenant's key.
+  your key and cannot take another, so a request that carries a tenant credential directly fails
+  with `NotSupportedException`. [OpenAI speech](#openai-speech) is the exception: Tracon builds its
+  client for the tenant's key.
 - **Billing is an estimate.** The client reports no billed characters, so Tracon records the length
   of the text and marks it as estimated. A transcription has a duration only when the client reports
   a start and an end time; without one it has no cost.
@@ -457,8 +458,8 @@ run before any text or audio leaves the process:
   `SpeechDialogueRequest.Credential` and `ListVoicesWithCredentialAsync`. Any other
   implementation is refused for that tenant rather than called on its own configured
   key — the wrong account. The engines of `UseOpenAISpeech` and `UseGoogleSpeech` take a
-  tenant key. The built-in ElevenLabs client and a client you bind yourself do not,
-  and a request that carries one directly fails with `NotSupportedException` instead
+  tenant key. The built-in ElevenLabs client and a `Microsoft.Extensions.AI` client you bind
+  yourself do not, and a request that carries one directly fails with `NotSupportedException` instead
   of using the configured key.
 - A binding whose configuration key has no value, or that sets an endpoint override,
   is refused; the call never falls back to the shared key.

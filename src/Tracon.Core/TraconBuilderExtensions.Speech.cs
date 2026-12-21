@@ -118,8 +118,9 @@ public static partial class TraconBuilderExtensions
     /// <see cref="AddSpeechSynthesizer(ITraconBuilder, string, Func{IServiceProvider, ISpeechSynthesizer})"/>
     /// apply. Every call passes the tenant's egress policy against the provider name. A client
     /// that the host registers was built with its own key and cannot use a tenant's, so a
-    /// tenant that has its own key for that provider is refused. <c>UseOpenAISpeech</c> binds
-    /// clients that can: the call runs on the tenant's key.
+    /// tenant that has its own key for that provider is refused, and a request that carries a
+    /// tenant credential directly throws <see cref="NotSupportedException"/>.
+    /// <c>UseOpenAISpeech</c> binds clients that can: the call runs on the tenant's key.
     /// </para>
     /// <para>
     /// The host does not start when the client is not registered or has no provider name.

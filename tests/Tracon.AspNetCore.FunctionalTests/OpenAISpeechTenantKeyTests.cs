@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
+using FakeModelProvider = Tracon.Testing.FakeModelProvider;
 
 namespace Tracon.AspNetCore.FunctionalTests;
 
@@ -196,13 +197,19 @@ public sealed class OpenAISpeechTenantKeyTests
         using var database = new TempSqliteDatabase("speech-tenant-key-quote");
         using var probe = new LeakProbe();
         var structured = new StructuredLogProbe();
+        var transcribeArguments = new Dictionary<string, object?>(StringComparer.Ordinal);
 
         await using var wire = await CanaryWireServer.StartAsync();
         wire.Mode = CanaryWireServer.Behavior.RefuseAndQuote;
 
         await using var host = await StartAsync(
             wire.BaseAddress,
-            configureTracon: builder => builder.UseSqlite(database.ConnectionString),
+            configureTracon: builder =>
+            {
+                builder.UseSqlite(database.ConnectionString);
+                AddToolAgent(builder, "speak", new Dictionary<string, object?>(StringComparer.Ordinal) { ["text"] = "hello from a run" });
+                AddToolAgent(builder, "transcribe", transcribeArguments);
+            },
             configureServices: services =>
             {
                 services.AddLogging(logging => logging.AddProvider(structured));
@@ -214,30 +221,81 @@ public sealed class OpenAISpeechTenantKeyTests
                 });
             });
         await BindAsync(host, "tenant-a", TenantAKeyName);
+        var recording = await host.Services.GetRequiredService<IAttachmentStore>().SaveAsync(
+            new AttachmentContent
+            {
+                TenantId = "tenant-a",
+                FileName = "question.mp3",
+                MediaType = "audio/mpeg",
+                Data = ScriptedOpenAIAudioServer.Mp3,
+            },
+            TestContext.Current.CancellationToken);
+        transcribeArguments["attachmentId"] = recording.Id.ToString();
 
+        // The endpoint.
         var drive = new CanaryDrive(host, "tenant-a");
         var status = await drive.SendAsync(HttpMethod.Post, "/tracon/api/voice/speak", new { text = "hello", provider = "openai" });
         status.ShouldBe(HttpStatusCode.BadGateway, drive.Seen);
 
+        // The host's own code: the whole exception, inner exceptions included.
         using (AmbientTenantScope.Begin("tenant-a"))
         {
-            var transcriber = await host.Services.GetRequiredService<ISpeechProviderResolver>()
-                .GetTranscriberAsync("openai", TestContext.Current.CancellationToken);
-            var failure = await Should.ThrowAsync<TraconException>(async () => await transcriber.TranscribeAsync(
+            var resolver = host.Services.GetRequiredService<ISpeechProviderResolver>();
+            var synthesizer = await resolver.GetSynthesizerAsync("openai", TestContext.Current.CancellationToken);
+            var transcriber = await resolver.GetTranscriberAsync("openai", TestContext.Current.CancellationToken);
+
+            var spoken = await Should.ThrowAsync<TraconException>(async () => await synthesizer.SynthesizeAsync(
+                new SpeechRequest { Text = "hello" },
+                TestContext.Current.CancellationToken));
+            var transcribed = await Should.ThrowAsync<TraconException>(async () => await transcriber.TranscribeAsync(
                 new MemoryStream(ScriptedOpenAIAudioServer.Mp3),
                 "audio/mpeg",
                 options: null,
                 TestContext.Current.CancellationToken));
-            drive.Keep(failure.Message);
+            drive.Keep(spoken.ToString());
+            drive.Keep(transcribed.ToString());
+        }
+
+        // The speak and transcribe tools inside agent runs.
+        foreach (var toolName in new[] { "speak", "transcribe" })
+        {
+            await drive.SendAsync(HttpMethod.Post, $"/tracon/api/agents/{toolName}-agent/run", new AgentRunRequest { Message = toolName });
+
+            var runs = host.Services.GetRequiredService<IRunStore>();
+            var run = (await runs.QueryRunsAsync(
+                    new RunQuery { AgentName = $"{toolName}-agent", TenantId = "tenant-a" },
+                    TestContext.Current.CancellationToken))
+                .ShouldHaveSingleItem();
+            drive.Keep(run.ToString());
+
+            using (AmbientTenantScope.Begin("tenant-a"))
+            {
+                var invocation = (await runs.ListToolInvocationsAsync(run.Id, TestContext.Current.CancellationToken))
+                    .ShouldHaveSingleItem();
+                invocation.ToolName.ShouldBe(toolName);
+                invocation.Succeeded.ShouldBeFalse();
+                invocation.Error.ShouldNotBeNull().ShouldContain("HTTP 401", customMessage: "the tool never reached the provider");
+                drive.Keep(invocation.Error!);
+
+                var events = 0;
+
+                await foreach (var runEvent in runs.ReadEventsAsync(run.Id, cancellationToken: TestContext.Current.CancellationToken))
+                {
+                    drive.Keep(runEvent.ToString());
+                    events++;
+                }
+
+                events.ShouldBeGreaterThan(0);
+            }
         }
 
         wire.Credentials.Count(credential => credential.Contains(TenantAKey, StringComparison.Ordinal))
-            .ShouldBeGreaterThanOrEqualTo(2, "both calls must have reached the provider with the tenant key");
+            .ShouldBeGreaterThanOrEqualTo(5, "the endpoint, both direct calls and both tools must reach the provider with the tenant key");
         wire.Credentials.ShouldAllBe(credential => !credential.Contains(SetupKey, StringComparison.Ordinal));
 
         var outputs = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["responses and records"] = drive.Seen,
+            ["responses, records and exceptions"] = drive.Seen,
             ["log lines"] = host.Logs.AllText,
             ["log records (state, scopes, exception parts)"] = structured.Text,
             ["span names, tags, baggage and events"] = probe.Spans,
@@ -254,6 +312,19 @@ public sealed class OpenAISpeechTenantKeyTests
 
         hits.ShouldBeEmpty();
     }
+
+    private static void AddToolAgent(ITraconBuilder builder, string toolName, Dictionary<string, object?> arguments)
+        => builder
+            .AddModelProvider(new FakeModelProvider($"{toolName}-model")
+                .CallsTool(toolName, arguments)
+                .EchoesLastToolResult())
+            .AddAgent(new AgentDefinition
+            {
+                Name = $"{toolName}-agent",
+                Instructions = "Use the tool.",
+                Model = new ModelBinding { Provider = $"{toolName}-model", Model = "m" },
+                ToolNames = [toolName],
+            });
 
     private static Task<HttpResponseMessage> SpeakAsync(TraconTestHost host, string tenant, string text)
     {

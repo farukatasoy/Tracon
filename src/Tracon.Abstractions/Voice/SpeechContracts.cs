@@ -53,7 +53,10 @@ public interface ISpeechSynthesizer
     /// that has its own binding for <see cref="ProviderName"/> rather than make it on
     /// the configured credential, which would bill the wrong account. An
     /// implementation that returns <see langword="true"/> uses the credential for the
-    /// call it came with and never falls back to its configured one.
+    /// call it came with and never falls back to its configured one. Tracon's
+    /// implementations that cannot use one (the built-in ElevenLabs client and a bridged
+    /// client the host registers) throw <see cref="NotSupportedException"/> for a request
+    /// that carries one.
     /// </remarks>
     bool SupportsTenantCredentials => false;
 
@@ -159,7 +162,9 @@ public interface ISpeechTranscriber
     /// <remarks>
     /// The default is <see langword="false"/>: Tracon refuses a call for a tenant that
     /// has its own binding for <see cref="ProviderName"/> rather than make it on the
-    /// configured credential.
+    /// configured credential. Tracon's implementations that cannot use one (the built-in
+    /// ElevenLabs client and a bridged client the host registers) throw
+    /// <see cref="NotSupportedException"/> for a request that carries one.
     /// </remarks>
     bool SupportsTenantCredentials => false;
 

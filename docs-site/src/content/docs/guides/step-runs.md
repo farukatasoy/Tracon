@@ -97,8 +97,8 @@ the failure mask.
 
 Both services:
 
-- apply the tenant's egress policy and refuse a call when the tenant has its own key
-  that the setup-built client cannot use;
+- apply the tenant's egress policy, use the tenant's own key where the provider can
+  take it, and refuse the call where it cannot;
 - throw `ProviderInvocationException` with the provider, the status and whether a retry
   can help when an image provider or the built-in ElevenLabs client fails (see
   [decide a retry from the failure](/concepts/run-errors/#decide-a-retry-from-the-failure-not-from-its-text)).
