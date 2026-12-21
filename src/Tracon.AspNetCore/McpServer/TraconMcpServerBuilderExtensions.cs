@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol.Extensions.Skills;
 using ModelContextProtocol.Extensions.Tasks;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -62,6 +63,7 @@ public static class TraconMcpServerBuilderExtensions
     /// </example>
     /// </remarks>
 #pragma warning disable MCPEXP002
+#pragma warning disable MCPEXP005
     public static ITraconBuilder UseMcpServer(
         this ITraconBuilder builder,
         Action<TraconMcpServerOptions>? configure = null)
@@ -106,11 +108,27 @@ public static class TraconMcpServerBuilderExtensions
         var taskStore = new RunBackedMcpTaskStore();
         services.AddSingleton(taskStore);
 
-        services.AddMcpServer()
+        var probe = new TraconMcpServerOptions();
+        configure?.Invoke(probe);
+        var skillsEnabled = probe.ExposeAllSkills || probe.ExposedSkills.Count > 0;
+
+        var mcpBuilder = services.AddMcpServer()
             .WithHttpTransport()
             .WithListToolsHandler(CatalogToolListHandler.HandleAsync)
-            .WithCallToolHandler(CatalogToolCallHandler.HandleAsync)
-            .WithTasks(taskStore, taskOptions => taskOptions.ExecutionModeSelector = SelectExecutionMode);
+            .WithCallToolHandler(CatalogToolCallHandler.HandleAsync);
+
+        if (skillsEnabled)
+        {
+            mcpBuilder
+                .WithReadResourceHandler(CatalogSkillHandlers.ReadResourceAsync)
+                .WithSkills(static skills =>
+                {
+                    skills.ListSkillsHandler = CatalogSkillHandlers.ListAsync;
+                    skills.GetSkillHandler = CatalogSkillHandlers.GetAsync;
+                });
+        }
+
+        mcpBuilder.WithTasks(taskStore, taskOptions => taskOptions.ExecutionModeSelector = SelectExecutionMode);
 
         return builder;
     }
@@ -128,4 +146,5 @@ public static class TraconMcpServerBuilderExtensions
         return enabled ? McpTaskExecutionMode.Optional : McpTaskExecutionMode.Synchronous;
     }
 }
+#pragma warning restore MCPEXP005
 #pragma warning restore MCPEXP002

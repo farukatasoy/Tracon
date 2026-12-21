@@ -458,6 +458,7 @@ public sealed class AgentDefinitionPayloadRoundTripTests(SqliteFixture fixture)
             },
             Parameters = [new AgentParameter { Name = "tone", Kind = AgentParameterKind.Text }],
             SharedInstructionsName = "shared-block",
+            PersistPartialMessagesOnCancellation = true,
         };
 
     private static bool IsIndistinguishableFromUnset(object? read, object? bare)

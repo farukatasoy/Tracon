@@ -3,14 +3,14 @@
   "isRoot": true,
   "tools": {
     "docfx": {
-      "version": "2.81.0",
+      "version": "2.82.0",
       "commands": [
         "docfx"
       ],
       "rollForward": false
     },
     "nswag.consolecore": {
-      "version": "14.7.1",
+      "version": "14.8.0",
       "commands": [
         "nswag"
       ],

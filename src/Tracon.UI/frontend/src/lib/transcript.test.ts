@@ -682,4 +682,19 @@ describe('the feedback a loop gives the model', () => {
       ]);
     });
   });
+
+  describe('workflow executor attribution', () => {
+    it('splits consecutive MessageDelta blocks when toolName (executorId) changes and preserves speaker', () => {
+      const state = foldRunEvents([
+        { runId: 'r1', sequence: 1, type: 'MessageDelta', text: 'Draft ', toolName: 'writer', timestamp: '2026-12-21T00:00:00Z' },
+        { runId: 'r1', sequence: 2, type: 'MessageDelta', text: 'ready.', toolName: 'writer', timestamp: '2026-12-21T00:00:01Z' },
+        { runId: 'r1', sequence: 3, type: 'MessageDelta', text: 'Looks good.', toolName: 'reviewer', timestamp: '2026-12-21T00:00:02Z' },
+      ]);
+
+      expect(state.items).toEqual([
+        { kind: 'text', id: 'text-0', text: 'Draft ready.', speaker: 'writer' },
+        { kind: 'text', id: 'text-1', text: 'Looks good.', speaker: 'reviewer' },
+      ]);
+    });
+  });
 });

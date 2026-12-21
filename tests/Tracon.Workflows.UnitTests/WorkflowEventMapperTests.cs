@@ -36,6 +36,21 @@ public sealed class WorkflowEventMapperTests
     }
 
     [Fact]
+    public void Agent_update_falls_back_to_executor_id_additional_property_when_event_executor_id_is_empty()
+    {
+        var update = new AgentResponseUpdate(ChatRole.Assistant, "chunk")
+        {
+            AdditionalProperties = new AdditionalPropertiesDictionary { ["executorId"] = "reviewer" },
+        };
+
+        var mapping = WorkflowEventMapper.Map(new AgentResponseUpdateEvent(string.Empty, update));
+
+        mapping.IsKnown.ShouldBeTrue();
+        mapping.Draft!.Value.Type.ShouldBe(RunEventType.MessageDelta);
+        mapping.Draft!.Value.ToolName.ShouldBe("reviewer");
+    }
+
+    [Fact]
     public void Full_agent_response_is_skipped()
     {
         // In a streaming run, updates already carry the text; also writing the

@@ -31,6 +31,8 @@ Tracon.AgentDefinitionRequest.Name.get -> string!
 Tracon.AgentDefinitionRequest.Name.init -> void
 Tracon.AgentDefinitionRequest.Parameters.get -> System.Collections.Generic.IReadOnlyList<Tracon.AgentParameter!>!
 Tracon.AgentDefinitionRequest.Parameters.init -> void
+Tracon.AgentDefinitionRequest.PersistPartialMessagesOnCancellation.get -> bool
+Tracon.AgentDefinitionRequest.PersistPartialMessagesOnCancellation.init -> void
 Tracon.AgentDefinitionRequest.SharedInstructionsName.get -> string?
 Tracon.AgentDefinitionRequest.SharedInstructionsName.init -> void
 Tracon.AgentDefinitionRequest.SkillNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -175,7 +177,10 @@ Tracon.TraconMcpServerOptions.EnableTasks.get -> bool
 Tracon.TraconMcpServerOptions.EnableTasks.set -> void
 Tracon.TraconMcpServerOptions.ExposeAllAgents.get -> bool
 Tracon.TraconMcpServerOptions.ExposeAllAgents.set -> void
+Tracon.TraconMcpServerOptions.ExposeAllSkills.get -> bool
+Tracon.TraconMcpServerOptions.ExposeAllSkills.set -> void
 Tracon.TraconMcpServerOptions.ExposedAgents.get -> System.Collections.Generic.IList<string!>!
+Tracon.TraconMcpServerOptions.ExposedSkills.get -> System.Collections.Generic.IList<string!>!
 Tracon.TraconMcpServerOptions.TaskPollInterval.get -> System.TimeSpan
 Tracon.TraconMcpServerOptions.TaskPollInterval.set -> void
 Tracon.TraconMcpServerOptions.TaskTimeToLive.get -> System.TimeSpan

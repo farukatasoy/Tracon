@@ -25,6 +25,9 @@ public sealed partial class AgentDefinitionCompiler
             Description = definition.Description,
             ChatOptions = chatOptions,
             ChatHistoryProvider = _chatHistoryProvider,
+#pragma warning disable MAAI001 // PersistPartialMessagesOnCancellation is marked experimental in MAF 1.29.
+            PersistPartialMessagesOnCancellation = definition.PersistPartialMessagesOnCancellation,
+#pragma warning restore MAAI001
         };
 
         var providers = new List<AIContextProvider>(2);

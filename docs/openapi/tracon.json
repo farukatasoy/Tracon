@@ -9658,6 +9658,10 @@
               "string"
             ],
             "description": "Gets the name of another definition whose \u0060Instructions\u0060 text is\nprepended to this definition\u0027s own resolved instructions at compile time."
+          },
+          "persistPartialMessagesOnCancellation": {
+            "type": "boolean",
+            "description": "Gets a value indicating whether a cancelled streaming run persists the request\nmessages and the partial reply produced so far into the session\u0027s chat history.\nDefault \u0060false\u0060."
           }
         },
         "description": "The full definition of an agent. The same type is used whether the agent is\ndeclared in code or stored in the database; AgentDefinitionOrigin AgentDefinition.Origin tells the two apart."
@@ -9838,6 +9842,10 @@
               "string"
             ],
             "description": "The referenced shared instructions block. See \u0060AgentDefinition.SharedInstructionsName\u0060."
+          },
+          "persistPartialMessagesOnCancellation": {
+            "type": "boolean",
+            "description": "Whether a cancelled streaming run persists partial messages into session history. See \u0060AgentDefinition.PersistPartialMessagesOnCancellation\u0060."
           }
         },
         "description": "Request to create or update an agent definition."

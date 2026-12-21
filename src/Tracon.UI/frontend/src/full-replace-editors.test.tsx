@@ -202,6 +202,7 @@ const agentRequest: Complete<AgentDefinitionRequest> = {
   metadata: { owner: 'platform-team' } as never,
   parameters: [{ name: 'tone', kind: 'Text', required: true, defaultValue: 'warm', description: 'Voice of the answer.' }],
   sharedInstructionsName: 'shared-block',
+  persistPartialMessagesOnCancellation: true,
 };
 
 /** The functions the code registered: one with settings, one without. */

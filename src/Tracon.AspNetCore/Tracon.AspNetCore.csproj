@@ -102,6 +102,8 @@
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <!-- MCP Tasks extension. Net new transitive weight: zero (Directory.Packages.props). -->
     <PackageReference Include="ModelContextProtocol.Extensions.Tasks" />
+    <!-- MCP Skills extension. Publishes opted-in agent skills over the MCP server surface. -->
+    <PackageReference Include="ModelContextProtocol.Extensions.Skills" />
   </ItemGroup>
 
 </Project>

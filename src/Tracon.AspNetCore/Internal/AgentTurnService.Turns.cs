@@ -510,8 +510,38 @@ internal sealed class OpenedTurn
     /// <returns>The completion task. A failure to write is logged, never thrown: the turn is already over.</returns>
     public async ValueTask RecordCanceledTurnAsync(HttpContext httpContext, string? partialAnswer)
     {
-        if (_session is null ||
-            httpContext.RequestServices.GetService<Microsoft.Extensions.Options.IOptionsMonitor<TraconSessionOptions>>()
+        if (_session is null)
+        {
+            return;
+        }
+
+#pragma warning disable MAAI001 // PersistPartialMessagesOnCancellation is marked experimental in MAF 1.29.
+        var frameworkPersistsPartial = _turn.Agent.GetService<Microsoft.Agents.AI.ChatClientAgentOptions>()
+            ?.PersistPartialMessagesOnCancellation == true;
+#pragma warning restore MAAI001
+
+        if (frameworkPersistsPartial)
+        {
+            // The framework already notified the chat history provider with the partial reply on cancellation;
+            // only save the session state so the history is not written twice even when KeepCanceledTurns is on.
+            try
+            {
+                await httpContext.RequestServices.GetRequiredService<AgentSessionManager>()
+                    .SaveSessionAsync(_turn.Agent, _session, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                AuthorizationGateDiagnostics.CreateLogger(httpContext, "Tracon.Sessions").LogWarning(
+                    exception,
+                    "The session state of cancelled run '{RunId}' could not be saved.",
+                    _turn.RunId);
+            }
+
+            return;
+        }
+
+        if (httpContext.RequestServices.GetService<Microsoft.Extensions.Options.IOptionsMonitor<TraconSessionOptions>>()
                 is not { CurrentValue.KeepCanceledTurns: true })
         {
             return;

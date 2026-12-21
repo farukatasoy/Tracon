@@ -48,7 +48,7 @@ internal static class WorkflowEventMapper
             AgentResponseUpdateEvent update => new RunEventDraft(RunEventType.MessageDelta)
             {
                 Text = update.Update?.Text,
-                ToolName = update.ExecutorId,
+                ToolName = ResolveExecutorId(update),
             },
 
             // In a streaming run the update events already carry the text; writing
@@ -182,6 +182,20 @@ internal static class WorkflowEventMapper
         ArgumentNullException.ThrowIfNull(output);
 
         return DescribeData(output.Data);
+    }
+
+    private static string? ResolveExecutorId(AgentResponseUpdateEvent update)
+    {
+        if (!string.IsNullOrWhiteSpace(update.ExecutorId))
+        {
+            return update.ExecutorId;
+        }
+
+        return update.Update?.AdditionalProperties?.TryGetValue("executorId", out var raw) == true
+            && raw is string executorId
+            && !string.IsNullOrWhiteSpace(executorId)
+                ? executorId
+                : null;
     }
 
     private static string? DescribeData(object? data)

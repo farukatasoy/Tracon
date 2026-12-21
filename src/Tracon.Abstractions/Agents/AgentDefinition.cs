@@ -222,4 +222,17 @@ public sealed record AgentDefinition
     /// </para>
     /// </remarks>
     public string? SharedInstructionsName { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether a cancelled streaming run persists the request
+    /// messages and the partial reply produced so far into the session's chat history.
+    /// Default <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// Applies to chat agents compiled from this definition and is enforced as a
+    /// definition-owned option (an agent extension cannot flip it). On streamed HTTP
+    /// and AG-UI turns, enabling this option supersedes <c>Tracon:Sessions:KeepCanceledTurns</c>
+    /// for this agent so the partial reply is written once and the session is saved.
+    /// </remarks>
+    public bool PersistPartialMessagesOnCancellation { get; init; }
 }

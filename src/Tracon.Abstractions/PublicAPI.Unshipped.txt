@@ -33,6 +33,8 @@ Tracon.AgentDefinition.Origin.get -> Tracon.AgentDefinitionOrigin
 Tracon.AgentDefinition.Origin.init -> void
 Tracon.AgentDefinition.Parameters.get -> System.Collections.Generic.IReadOnlyList<Tracon.AgentParameter!>!
 Tracon.AgentDefinition.Parameters.init -> void
+Tracon.AgentDefinition.PersistPartialMessagesOnCancellation.get -> bool
+Tracon.AgentDefinition.PersistPartialMessagesOnCancellation.init -> void
 Tracon.AgentDefinition.SharedInstructionsName.get -> string?
 Tracon.AgentDefinition.SharedInstructionsName.init -> void
 Tracon.AgentDefinition.SkillNames.get -> System.Collections.Generic.IReadOnlyList<string!>!

@@ -219,6 +219,75 @@ public sealed class CanceledTurnHistoryTests
         record.ShouldNotBeNull().OwnerId.ShouldBe("user-a", "writing the turn is the first save, and the first save claims the session");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Definition_persist_partial_messages_writes_once_and_saves_session(bool keepCanceledTurns)
+    {
+        var model = new StreamThenHangModelProvider("stream-hang", Partial);
+
+        await using var host = await TraconTestHost.StartAsync(
+            builder => builder
+                .AddModelProvider(model)
+                .AddAgent(Definition("stream-hang") with { PersistPartialMessagesOnCancellation = true }),
+            configureServices: services => services.Configure<TraconSessionOptions>(options => options.KeepCanceledTurns = keepCanceledTurns));
+
+        await CancelStreamingTurnAsync(host, model, "keep this partial reply", SessionId);
+        await WaitForCanceledRunAsync(host, SessionId);
+
+        IReadOnlyList<ChatMessage>? history = null;
+
+        await WaitUntil.TrueAsync(
+            async () =>
+            {
+                history = await ReadAsync(host, SessionId);
+                return history is { Count: > 0 };
+            },
+            "the cancelled partial turn to be saved to the session");
+
+        history.ShouldNotBeNull();
+        history.Count(static m => m.Role == ChatRole.User).ShouldBe(1);
+        history.Count(static m => m.Role == ChatRole.Assistant).ShouldBe(1);
+        history.Single(static m => m.Role == ChatRole.User).Text.ShouldBe("keep this partial reply");
+        history.Single(static m => m.Role == ChatRole.Assistant).Text.ShouldContain(Partial);
+    }
+
+    [Fact]
+    public async Task Code_streaming_run_persists_partial_messages_when_definition_enables_it()
+    {
+        var model = new StreamThenHangModelProvider("stream-hang", Partial);
+
+        await using var host = await TraconTestHost.StartAsync(
+            builder => builder
+                .AddModelProvider(model)
+                .AddAgent(Definition("stream-hang") with { PersistPartialMessagesOnCancellation = true }));
+
+        var manager = host.Services.GetRequiredService<AgentSessionManager>();
+        var agent = await ResolveAsync(host);
+        var session = await manager.GetOrCreateSessionAsync(agent, "code-partial-1", TestContext.Current.CancellationToken);
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var update in agent.RunStreamingAsync("code streaming question", session, cancellationToken: cts.Token))
+            {
+                if (!string.IsNullOrEmpty(update.Text))
+                {
+                    await cts.CancelAsync();
+                }
+            }
+        });
+
+        await manager.SaveSessionAsync(agent, session, TestContext.Current.CancellationToken);
+
+        var history = await ReadAsync(host, "code-partial-1");
+        history.ShouldNotBeNull();
+        history.Count(static m => m.Role == ChatRole.User).ShouldBe(1);
+        history.Count(static m => m.Role == ChatRole.Assistant).ShouldBe(1);
+        history.Single(static m => m.Role == ChatRole.Assistant).Text.ShouldContain(Partial);
+    }
+
     /// <summary>A store that reads nothing and fails every write with the exception it was given.</summary>
     private sealed class WriteFailureSessionStore(Exception failure) : ISessionStore
     {

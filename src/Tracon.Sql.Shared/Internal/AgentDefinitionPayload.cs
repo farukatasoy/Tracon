@@ -100,6 +100,9 @@ internal sealed record AgentDefinitionPayload
     /// <summary>Gets the referenced shared instructions block.</summary>
     public string? SharedInstructionsName { get; init; }
 
+    /// <summary>Gets whether cancelled streaming runs persist partial messages into chat history.</summary>
+    public bool PersistPartialMessagesOnCancellation { get; init; }
+
     /// <summary>Reads a stored payload, upgrading a row written before the tool loop settings moved.</summary>
     /// <param name="json">The stored JSON.</param>
     /// <returns>The payload, or <see langword="null"/> when the JSON is the literal <c>null</c>.</returns>
@@ -182,6 +185,7 @@ internal sealed record AgentDefinitionPayload
                 : new Dictionary<string, JsonElement>(definition.Metadata, StringComparer.Ordinal),
             Parameters = definition.Parameters,
             SharedInstructionsName = definition.SharedInstructionsName,
+            PersistPartialMessagesOnCancellation = definition.PersistPartialMessagesOnCancellation,
         };
 
     /// <summary>Builds the full definition by merging the payload with the column values.</summary>
@@ -221,5 +225,6 @@ internal sealed record AgentDefinitionPayload
                 : new Dictionary<string, JsonElement>(Metadata, StringComparer.Ordinal),
             Parameters = Parameters ?? [],
             SharedInstructionsName = SharedInstructionsName,
+            PersistPartialMessagesOnCancellation = PersistPartialMessagesOnCancellation,
         };
 }

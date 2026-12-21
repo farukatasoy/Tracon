@@ -26,6 +26,7 @@ internal sealed class AGUIMessageIdStabilizer(string idPrefix)
 {
     private string? _current;
     private ChatRole? _role;
+    private string? _executorId;
     private int _generated;
 
     /// <summary>Fills in the message id of a chunk that has none.</summary>
@@ -35,13 +36,19 @@ internal sealed class AGUIMessageIdStabilizer(string idPrefix)
     {
         ArgumentNullException.ThrowIfNull(update);
 
+        var executorId = TryReadExecutorId(update);
+
         if (update.MessageId is { Length: > 0 } given)
         {
             _current = given;
         }
         else
         {
-            if (_current is null || (update.Role is { } role && _role is { } previous && role != previous))
+            var roleChanged = update.Role is { } role && _role is { } previous && role != previous;
+            var executorChanged = executorId is not null && _executorId is not null
+                && !string.Equals(executorId, _executorId, StringComparison.Ordinal);
+
+            if (_current is null || roleChanged || executorChanged)
             {
                 _generated++;
                 _current = $"{idPrefix}-message-{_generated}";
@@ -51,7 +58,15 @@ internal sealed class AGUIMessageIdStabilizer(string idPrefix)
         }
 
         _role = update.Role ?? _role;
+        _executorId = executorId ?? _executorId;
 
         return update;
     }
+
+    internal static string? TryReadExecutorId(ChatResponseUpdate update)
+        => update.AdditionalProperties?.TryGetValue("executorId", out var raw) == true
+            && raw is string id
+            && !string.IsNullOrWhiteSpace(id)
+                ? id
+                : null;
 }

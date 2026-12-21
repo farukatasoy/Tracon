@@ -121,6 +121,9 @@ public sealed record AgentDefinitionRequest
     /// <summary>The referenced shared instructions block. See <c>AgentDefinition.SharedInstructionsName</c>.</summary>
     public string? SharedInstructionsName { get; init; }
 
+    /// <summary>Whether a cancelled streaming run persists partial messages into session history. See <c>AgentDefinition.PersistPartialMessagesOnCancellation</c>.</summary>
+    public bool PersistPartialMessagesOnCancellation { get; init; }
+
     /// <summary>Converts the request into a persistable definition.</summary>
     /// <returns>A definition ready to be written to the database.</returns>
     public AgentDefinition ToDefinition()
@@ -146,6 +149,7 @@ public sealed record AgentDefinitionRequest
             Metadata = Metadata,
             Parameters = Parameters,
             SharedInstructionsName = SharedInstructionsName,
+            PersistPartialMessagesOnCancellation = PersistPartialMessagesOnCancellation,
             Origin = AgentDefinitionOrigin.Database,
         };
 }

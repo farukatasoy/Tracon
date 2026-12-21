@@ -36,7 +36,7 @@ interface ChatContent {
  * the database an hour later.
  */
 export type TranscriptItem =
-  | { kind: 'text'; id: string; text: string }
+  | { kind: 'text'; id: string; text: string; speaker?: string }
   | { kind: 'reasoning'; id: string; text: string }
   | { kind: 'error'; id: string; message: string }
   /** Context compaction ran. Not an error — a visible note that history was rewritten. */
@@ -252,16 +252,31 @@ function stringify(value: unknown): string | null {
  * `foldUpdate`/`foldRunEvents` fold one continuous stream and never pass it,
  * so their merging is unrestricted as before.
  */
-function appendText(items: TranscriptItem[], kind: 'text' | 'reasoning', text: string, boundary = 0): void {
+function appendText(
+  items: TranscriptItem[],
+  kind: 'text' | 'reasoning',
+  text: string,
+  boundary = 0,
+  speaker?: string,
+): void {
   const last = items[items.length - 1];
 
-  if (last !== undefined && last.kind === kind && items.length - 1 >= boundary) {
+  if (
+    last !== undefined &&
+    last.kind === kind &&
+    items.length - 1 >= boundary &&
+    (last.kind !== 'text' || last.speaker === speaker)
+  ) {
     last.text += text;
 
     return;
   }
 
-  items.push({ kind, id: `${kind}-${items.length}`, text });
+  if (kind === 'text') {
+    items.push(speaker !== undefined ? { kind, id: `${kind}-${items.length}`, text, speaker } : { kind, id: `${kind}-${items.length}`, text });
+  } else {
+    items.push({ kind, id: `${kind}-${items.length}`, text });
+  }
 }
 
 function applyContent(state: TranscriptState, content: ChatContent, boundary = 0): void {
@@ -736,7 +751,8 @@ export function foldRunEvents(events: readonly RunEvent[]): TranscriptState {
             state.items.push({ kind: 'feedback', id: `feedback-${event.sequence}`, text: event.text });
             feedbackNext = false;
           } else {
-            appendText(state.items, 'text', event.text);
+            const speaker = typeof event.toolName === 'string' && event.toolName.length > 0 ? event.toolName : undefined;
+            appendText(state.items, 'text', event.text, 0, speaker);
           }
 
           sawDelta = true;

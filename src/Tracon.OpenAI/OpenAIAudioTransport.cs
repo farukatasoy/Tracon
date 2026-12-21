@@ -6,22 +6,12 @@ using OpenAI;
 
 namespace Tracon;
 
-// 🚨 Why the protocol level (measured 2026-10-19, versions below).
+// Why the protocol level (re-measured 2026-12-21 on OpenAI 2.15.0 + Azure.Core 1.65.1):
 //
-// OpenAI 2.14.0 was built against System.ClientModel 1.15.0. System.ClientModel 1.16.0 renamed
-// AsyncStreamingClientResult<T> to AsyncStreamingResult<T>, and a host that also uses Tracon.Azure
-// resolves 1.16.0 (Azure.Core 1.63.0 and 1.64.0 require it). The member signatures of AudioClient and
-// ImageClient still name the old type, so Native AOT cannot compile a host that merely constructs
-// one: "Failed to load type 'System.ClientModel.AsyncStreamingClientResult`1'". A ten-line program
-// reproduced it (1.16.0 fails; the same program with 1.15.0 publishes clean), and a JIT host only
-// notices when it runs one of the streaming members. Re-measure on the next OpenAI or
-// System.ClientModel upgrade: if the repro publishes clean, AudioClient is usable again.
-//
-// Measured again on 2026-11-14: OpenAI 2.15.0 is built against System.ClientModel 1.16.0, and the same
-// program (AudioClient and ImageClient constructed, a host that also resolves System.ClientModel 1.17.0 through
-// Azure.Core 1.65.0) publishes clean, where OpenAI 2.14.0 still fails. The reason for the protocol level
-// is gone with that SDK release, which Tracon cannot take yet: it changes the streaming return type of the
-// Responses client and Microsoft.Extensions.AI.OpenAI still calls the old signature. The class stays.
+// OpenAI 2.15.0 resolves the earlier System.ClientModel type rename and publishes clean under Native
+// AOT with AudioClient. This transport remains at the pipeline level because AudioClient buffers
+// generated speech into BinaryData rather than streaming raw HTTP chunks (which tts-1/tts-1-hd need),
+// and because the pipeline allows hot-reloaded client/endpoint targets and explicit container naming.
 //
 /// <summary>
 /// Posts to the OpenAI audio endpoints through the shared client's own pipeline, without
@@ -29,12 +19,9 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A host that constructs an <c>AudioClient</c> cannot be published with Native AOT while the
-/// OpenAI client library and the <c>System.ClientModel</c> a host resolves disagree on a type name
-/// (the package's Native AOT promise is proved by a publish, not by a flag). The pipeline is the same one
-/// every sub-client uses, so authentication, the organisation header, retries, the network timeout
-/// and the transport the client was built with all apply. Only the request and the response are
-/// written here, and both are small: a JSON body and a multipart form.
+/// The pipeline is the same one every sub-client uses, so authentication, the organisation header,
+/// retries, the network timeout and the transport the client was built with all apply, while still
+/// supporting raw chunked streaming for speech synthesis and hot-reloaded targets.
 /// </para>
 /// </remarks>
 internal sealed class OpenAIAudioTransport

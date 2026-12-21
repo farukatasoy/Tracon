@@ -3232,6 +3232,12 @@ export interface components {
              *     prepended to this definition's own resolved instructions at compile time.
              */
             sharedInstructionsName?: null | string;
+            /**
+             * @description Gets a value indicating whether a cancelled streaming run persists the request
+             *     messages and the partial reply produced so far into the session's chat history.
+             *     Default `false`.
+             */
+            persistPartialMessagesOnCancellation?: boolean;
         };
         /**
          * @description Tells where an agent definition came from.
@@ -3288,6 +3294,8 @@ export interface components {
             parameters?: components["schemas"]["AgentParameter"][];
             /** @description The referenced shared instructions block. See `AgentDefinition.SharedInstructionsName`. */
             sharedInstructionsName?: null | string;
+            /** @description Whether a cancelled streaming run persists partial messages into session history. See `AgentDefinition.PersistPartialMessagesOnCancellation`. */
+            persistPartialMessagesOnCancellation?: boolean;
         };
         /**
          * @description A summary view of an agent listed in the catalog. It carries everything the user

@@ -21,6 +21,20 @@ public sealed class TraconMcpServerOptions
     /// </summary>
     public bool ExposeAllAgents { get; set; }
 
+    /// <summary>
+    /// Names of enabled skills to publish through the MCP Skills extension
+    /// (<c>skills/list</c>, <c>skills/get</c>, and <c>resources/read</c>).
+    /// If empty and <see cref="ExposeAllSkills"/> is off, no skill is exposed.
+    /// </summary>
+    public IList<string> ExposedSkills { get; } = [];
+
+    /// <summary>
+    /// Publishes every enabled skill in the tenant's catalog through the MCP Skills
+    /// extension. Default <see langword="false"/>; enabling it is an explicit choice.
+    /// Skill scripts are never published over MCP.
+    /// </summary>
+    public bool ExposeAllSkills { get; set; }
+
     private string? _toolNamePrefix;
 
     /// <summary>

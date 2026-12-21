@@ -291,6 +291,12 @@
       Tracon.Mcp (the client) never sees this package, so the boundary holds.
     -->
     <PackageVersion Include="ModelContextProtocol.Extensions.Tasks" Version="2.5.0" />
+    <!--
+      MCP Skills extension (2.5.0 GA). Enters only Tracon.AspNetCore alongside .AspNetCore
+      and .Extensions.Tasks to publish enabled agent_skills through skills/list, skills/get,
+      and resources/read with verifiable SHA-256 digests.
+    -->
+    <PackageVersion Include="ModelContextProtocol.Extensions.Skills" Version="2.5.0" />
   </ItemGroup>
 
   <!--

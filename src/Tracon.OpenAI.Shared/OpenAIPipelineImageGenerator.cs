@@ -10,21 +10,14 @@ using OpenAI;
 
 namespace Tracon;
 
-// 🚨 Why the protocol level (measured 2026-10-19, same cause as OpenAIAudioTransport).
+// Why the protocol level (re-measured 2026-12-21 on OpenAI 2.15.0 + Azure.Core 1.65.1):
 //
-// OpenAI 2.14.0 was built against System.ClientModel 1.15.0. System.ClientModel 1.16.0 renamed
-// AsyncStreamingClientResult<T> to AsyncStreamingResult<T>, and a host that also uses Tracon.Azure
-// resolves 1.16.0. ImageClient's member signatures still name the old type, so Native AOT cannot
-// compile a host that merely constructs one: ilc stops with "Failed to load type
-// 'System.ClientModel.AsyncStreamingClientResult`1'". Measured with the provider AOT smoke sample
-// built against these sources: the publish failed with GetImageClient(...).AsIImageGenerator() and
-// is clean with this class. Re-measure on the next OpenAI or System.ClientModel upgrade.
-//
-// Measured again on 2026-11-14: OpenAI 2.15.0 is built against System.ClientModel 1.16.0, and the same
-// program (AudioClient and ImageClient constructed, a host that also resolves System.ClientModel 1.17.0 through
-// Azure.Core 1.65.0) publishes clean, where OpenAI 2.14.0 still fails. The reason for the protocol level
-// is gone with that SDK release, which Tracon cannot take yet: it changes the streaming return type of the
-// Responses client and Microsoft.Extensions.AI.OpenAI still calls the old signature. The class stays.
+// OpenAI 2.15.0 resolves the earlier System.ClientModel type rename and publishes clean under Native
+// AOT with ImageClient. This class remains at the pipeline level for its functional capabilities that
+// ImageClient's high-level API does not expose directly: hot-reloaded client/endpoint targets
+// (Func<OpenAIPipelineTarget>), dynamic per-call ModelId override on one registered generator,
+// per-message retry ceilings (tracon.maxRetries via OpenAIBoundedRetryPolicy.CapRetries), and
+// unified handling of OpenAI and Azure OpenAI v1 deployments.
 #pragma warning disable MEAI001 // Microsoft.Extensions.AI marks its image surface experimental.
 
 /// <summary>
