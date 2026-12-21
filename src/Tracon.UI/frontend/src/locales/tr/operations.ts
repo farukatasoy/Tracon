@@ -127,6 +127,7 @@ export const trOperations: Pick<Messages, keyof typeof enOperations> = {
   "retention.target.runScores": 'Çalıştırma puanları',
   "retention.target.idempotencyKeys": 'Idempotency anahtarları',
   "retention.target.runInputs": 'Çalıştırma girdileri',
+  "retention.target.runInjections": 'Çalıştırma enjeksiyonları',
   "retention.target.documentEmbeddings": 'Belge gömmeleri',
   "retention.target.workflowRequests": 'Workflow istekleri',
   "retention.target.workflowSessionContent": 'Workflow oturum içeriği (kullanıcı verisi)',

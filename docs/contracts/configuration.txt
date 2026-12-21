@@ -259,6 +259,8 @@ Tracon:Retention:Jobs:Archive
 Tracon:Retention:Jobs:MaxAgeDays
 Tracon:Retention:RunEvents:Archive
 Tracon:Retention:RunEvents:MaxAgeDays
+Tracon:Retention:RunInjections:Archive
+Tracon:Retention:RunInjections:MaxAgeDays
 Tracon:Retention:RunInputs:Archive
 Tracon:Retention:RunInputs:MaxAgeDays
 Tracon:Retention:RunScores:Archive

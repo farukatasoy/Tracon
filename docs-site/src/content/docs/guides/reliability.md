@@ -441,6 +441,11 @@ is a run whose input was never recorded or was deleted by a retention policy (th
 no turn to send again). The interrupted run stays `Failed` and a `RunContinuationBlocked`
 event on it says why; no second run is opened.
 
+A continued run also keeps message injections from its source chain: already-delivered
+injections are re-appended on the first model call (without emitting a duplicate
+`tracon.run.injected` event), and pending injections on the source run are claimed
+by the continuation.
+
 | Setting | Default | Effect |
 |---|---:|---|
 | `RunContinuation.Enabled` | `false` | No continuation is attempted until `RunReconciliation` is also enabled |

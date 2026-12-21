@@ -501,6 +501,7 @@ public abstract class AgentDefinitionStoreContract : TenantIsolationContract<IAg
             ],
             SharedInstructionsName = "house-rules",
             PersistPartialMessagesOnCancellation = true,
+            AllowMessageInjection = true,
         };
 
         await Store.SaveAsync(original);
@@ -559,6 +560,7 @@ public abstract class AgentDefinitionStoreContract : TenantIsolationContract<IAg
         loaded.Parameters[1].DefaultValue.ShouldBe("formal");
         loaded.SharedInstructionsName.ShouldBe("house-rules");
         loaded.PersistPartialMessagesOnCancellation.ShouldBeTrue();
+        loaded.AllowMessageInjection.ShouldBeTrue();
     }
 
     [Fact]

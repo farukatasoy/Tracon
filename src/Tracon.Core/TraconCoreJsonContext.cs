@@ -75,6 +75,9 @@ namespace Tracon;
 // The client call withheld notice's Custom run-event payload.
 [JsonSerializable(typeof(ClientCallWithheldEventPayload))]
 
+// The run injected notice's Custom run-event payload.
+[JsonSerializable(typeof(RunInjectionEventPayload))]
+
 // The LoopIterationCompleted run-event payload.
 [JsonSerializable(typeof(LoopIterationCompletedEventPayload))]
 internal sealed partial class TraconCoreJsonContext : JsonSerializerContext;

@@ -277,6 +277,18 @@ public static partial class RunEventCustomTypes
     public const string ClientCallWithheld = ReservedPrefix + "client_call_withheld";
 
     /// <summary>
+    /// The <see cref="RunEventType.Custom"/> type of the event a run writes when a queued user
+    /// message injected into the running turn is claimed by a model call.
+    /// </summary>
+    /// <remarks>
+    /// The payload is a JSON object with <c>injectionId</c>, <c>length</c> (in characters), and
+    /// <c>text</c> only when <c>Tracon:RunRecording:RecordRunInput</c> is enabled. With
+    /// <c>RecordRunInput</c> off, the <c>text</c> property is omitted. The event is emitted once
+    /// per claimed injection even when <c>RecordToolPayloads</c> is off.
+    /// </remarks>
+    public const string RunInjected = ReservedPrefix + "run.injected";
+
+    /// <summary>
     /// Checks whether <paramref name="customType"/> is a valid custom event
     /// type: 1-128 characters, lowercase ASCII letters, digits, <c>.</c>,
     /// <c>_</c>, or <c>-</c>, starting with a letter or digit.

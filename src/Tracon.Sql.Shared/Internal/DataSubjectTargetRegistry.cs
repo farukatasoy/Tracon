@@ -39,6 +39,9 @@ internal static class DataSubjectTargetRegistry
     /// <summary>A run's recorded input messages. Export only; see the type remarks.</summary>
     public const string RunInputs = "run_inputs";
 
+    /// <summary>The <c>run_injections</c> table — cleared by cascade when <see cref="Runs"/> is erased.</summary>
+    public const string RunInjections = "run_injections";
+
     /// <summary>Uploaded attachment metadata and bytes.</summary>
     public const string Attachments = "attachments";
 
@@ -104,7 +107,7 @@ internal static class DataSubjectTargetRegistry
     /// <summary>The targets read for an export, in a stable order.</summary>
     public static IReadOnlyList<string> ExportTargets { get; } =
     [
-        Sessions, Runs, RunInputs, Attachments, VoiceSessions, RunScores, WorkflowCheckpoints, Conversations,
+        Sessions, Runs, RunInputs, RunInjections, Attachments, VoiceSessions, RunScores, WorkflowCheckpoints, Conversations,
         ConversationItems, Responses, EvalCases, IdempotencyKeys, Jobs, JobItems,
     ];
 
@@ -141,6 +144,7 @@ internal static class DataSubjectTargetRegistry
     {
         Sessions => ["state"],
         RunInputs => ["messages", "parameters"],
+        RunInjections => ["text"],
         ConversationItems => ["item"],
         Responses => ["payload"],
         WorkflowCheckpoints => ["state"],
@@ -199,6 +203,7 @@ internal static class DataSubjectTargetRegistry
         var conversationItems = Table("conversation_items");
         var responses = Table("responses");
         var runInputs = Table("run_inputs");
+        var runInjections = Table("run_injections");
         var workflowCheckpoints = Table("workflow_checkpoints");
         var evalSuites = Table("eval_suites");
         var evalCases = Table("eval_cases");
@@ -224,6 +229,12 @@ internal static class DataSubjectTargetRegistry
 
             RunInputs => (
                 runInputs,
+                $"{tenant} AND run_id IN (SELECT id FROM {runs} " +
+                $"WHERE {tenant} AND ({InSessions($"{runs}.session_id")} OR {InRuns($"{runs}.id")}))",
+                "*"),
+
+            RunInjections => (
+                runInjections,
                 $"{tenant} AND run_id IN (SELECT id FROM {runs} " +
                 $"WHERE {tenant} AND ({InSessions($"{runs}.session_id")} OR {InRuns($"{runs}.id")}))",
                 "*"),

@@ -310,6 +310,14 @@ public sealed class InMemoryRunInputStoreContractTests : RunInputStoreContract
 }
 
 /// <inheritdoc cref="InMemoryAgentDefinitionStoreContractTests" />
+public sealed class InMemoryRunInjectionStoreContractTests : RunInjectionStoreContract
+{
+    /// <inheritdoc />
+    protected override ValueTask<IRunInjectionStore> CreateStoreAsync()
+        => ValueTask.FromResult<IRunInjectionStore>(new InMemoryRunInjectionStore());
+}
+
+/// <inheritdoc cref="InMemoryAgentDefinitionStoreContractTests" />
 public sealed class InMemoryPendingApprovalStoreContractTests : PendingApprovalStoreContract
 {
     /// <inheritdoc />

@@ -2,6 +2,8 @@
 Tracon.AgentDefinitionRequest
 Tracon.AgentDefinitionRequest.<Clone>$() -> Tracon.AgentDefinitionRequest!
 Tracon.AgentDefinitionRequest.AgentDefinitionRequest() -> void
+Tracon.AgentDefinitionRequest.AllowMessageInjection.get -> bool
+Tracon.AgentDefinitionRequest.AllowMessageInjection.init -> void
 Tracon.AgentDefinitionRequest.CallableAgents.get -> System.Collections.Generic.IReadOnlyList<Tracon.CallableAgentReference!>!
 Tracon.AgentDefinitionRequest.CallableAgents.init -> void
 Tracon.AgentDefinitionRequest.Compaction.get -> Tracon.CompactionSettings?

@@ -726,6 +726,21 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<ILoggerFactory>(),
             provider.GetService<TimeProvider>()));
 
+        // Queues user messages for running agent runs from host code and POST /api/runs/{id}/inject.
+        // Scoped: it reads the current tenant and attribution context.
+        services.TryAddScoped<IRunInjectionService>(static provider => new RunInjectionService(
+            provider.GetRequiredService<IRunStore>(),
+            provider.GetRequiredService<AgentDefinitionLookup>(),
+            provider.GetRequiredService<IRunInjectionStore>(),
+            provider.GetRequiredService<ITenantContext>(),
+            provider.GetService<IRunAttributionContext>(),
+            provider.GetService<TimeProvider>(),
+            new RunCancellationAudit(
+                provider.GetRequiredService<IAuditLog>(),
+                provider.GetRequiredService<IAuditActorResolver>(),
+                provider.GetRequiredService<TraconMetrics>()),
+            provider.GetRequiredService<ILoggerFactory>()));
+
         // Wrappers. Application order is determined by Order:
         // run recording (0) → telemetry (10) → tool approval (20) → agent.
         //

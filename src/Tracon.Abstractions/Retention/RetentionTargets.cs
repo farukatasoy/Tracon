@@ -96,6 +96,11 @@ public static class RetentionTargets
     public const string RunInputs = "run_inputs";
 
     /// <summary>
+    /// User messages injected into running agent runs.
+    /// </summary>
+    public const string RunInjections = "run_injections";
+
+    /// <summary>
     /// Knowledge-base chunks and their embeddings. The table
     /// exists only in the PostgreSQL migration set; binding this target to a
     /// policy on SQL Server or SQLite fails at run time (no such table).
@@ -150,6 +155,7 @@ public static class RetentionTargets
         RunScores,
         IdempotencyKeys,
         RunInputs,
+        RunInjections,
         DocumentEmbeddings,
         WorkflowRequests,
         WorkflowSessionContent,

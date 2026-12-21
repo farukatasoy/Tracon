@@ -56,4 +56,10 @@ public enum ProtectedColumn
     /// serialized checkpoint of a workflow run, which carries the run's messages.
     /// </summary>
     WorkflowCheckpointState = 11,
+
+    /// <summary>
+    /// The <c>run_injections.text</c> column — a user message queued for delivery
+    /// into a running agent run.
+    /// </summary>
+    RunInjectionText = 12,
 }

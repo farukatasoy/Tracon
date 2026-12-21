@@ -40,6 +40,7 @@ type RetentionTarget =
   | 'run_scores'
   | 'idempotency_keys'
   | 'run_inputs'
+  | 'run_injections'
   | 'document_embeddings'
   | 'workflow_requests'
   | 'workflow_session_content';
@@ -60,6 +61,7 @@ const TARGETS: { value: RetentionTarget; label: MessageKey }[] = [
   { value: 'run_scores', label: 'retention.target.runScores' },
   { value: 'idempotency_keys', label: 'retention.target.idempotencyKeys' },
   { value: 'run_inputs', label: 'retention.target.runInputs' },
+  { value: 'run_injections', label: 'retention.target.runInjections' },
   { value: 'document_embeddings', label: 'retention.target.documentEmbeddings' },
   { value: 'workflow_requests', label: 'retention.target.workflowRequests' },
   { value: 'workflow_session_content', label: 'retention.target.workflowSessionContent' },

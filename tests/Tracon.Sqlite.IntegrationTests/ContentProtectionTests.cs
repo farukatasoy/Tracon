@@ -318,6 +318,35 @@ public sealed class ContentProtectionTests(SqliteFixture fixture)
     }
 
     [Fact]
+    public async Task Run_injection_text_is_encrypted_at_rest()
+    {
+        await using var baseContext = await SqliteTestContext.CreateAsync(fixture);
+        var protectingContext = BuildProtectingContext(baseContext, "k1", new HashSet<ProtectedColumn> { ProtectedColumn.RunInjectionText });
+        var injections = new SqlRunInjectionStore(protectingContext);
+        var runs = new SqlRunStore(protectingContext, baseContext.TenantContext);
+        var runId = Guid.NewGuid();
+        var injectionId = Guid.NewGuid();
+
+        await runs.StartRunAsync(TestData.Run(runId));
+        (await injections.EnqueueAsync(new RunInjection
+        {
+            Id = injectionId,
+            RunId = runId,
+            TenantId = baseContext.TenantContext.TenantId,
+            Text = "Secret Steering Directive 42",
+            CreatedAt = DateTimeOffset.UtcNow,
+        })).ShouldBeTrue();
+
+        var rawText = await baseContext.ScalarAsync<string>($"SELECT text FROM {baseContext.TablePrefix}run_injections WHERE id = '{injectionId.ToString().ToUpperInvariant()}';");
+        rawText.ShouldNotBeNull();
+        rawText.ShouldContain("$apEnc");
+        rawText.ShouldNotContain("Secret Steering Directive");
+
+        var loaded = await injections.ListAsync(baseContext.TenantContext.TenantId, runId);
+        loaded.ShouldHaveSingleItem().Text.ShouldBe("Secret Steering Directive 42");
+    }
+
+    [Fact]
     public async Task Run_event_text_and_payload_are_encrypted_at_rest()
     {
         await using var baseContext = await SqliteTestContext.CreateAsync(fixture);

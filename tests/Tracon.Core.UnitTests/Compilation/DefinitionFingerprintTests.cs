@@ -143,5 +143,6 @@ public sealed class DefinitionFingerprintTests
             baseline with { Parameters = [new AgentParameter { Name = "customer", Kind = AgentParameterKind.Text }] });
         yield return (nameof(AgentDefinition.SharedInstructionsName), baseline with { SharedInstructionsName = "house-rules" });
         yield return (nameof(AgentDefinition.PersistPartialMessagesOnCancellation), baseline with { PersistPartialMessagesOnCancellation = true });
+        yield return (nameof(AgentDefinition.AllowMessageInjection), baseline with { AllowMessageInjection = true });
     }
 }

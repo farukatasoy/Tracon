@@ -33,6 +33,28 @@ internal sealed partial class PostgresQueries
             ON CONFLICT (run_id) DO NOTHING;
             """;
 
+        InsertRunInjection = $"""
+            WITH locked AS (
+                SELECT 1 FROM {Schema}.runs r
+                WHERE r.id = @run_id AND {TenantPredicate("r.tenant_id")}
+                FOR UPDATE
+            )
+            INSERT INTO {Schema}.run_injections (id, run_id, tenant_id, text, user_id, created_at, delivered_at)
+            SELECT @id, @run_id, @tenant_id, @text, @user_id, @created_at, NULL
+            FROM locked
+            WHERE (SELECT COUNT(*) FROM {Schema}.run_injections i
+                   WHERE i.run_id = @run_id AND {TenantPredicate("i.tenant_id")} AND i.delivered_at IS NULL) < @max_pending;
+            """;
+
+        ClaimRunInjections = $"""
+            UPDATE {Schema}.run_injections
+            SET delivered_at = @delivered_at
+            WHERE {TenantPredicate("tenant_id")}
+              AND delivered_at IS NULL
+              AND run_id IN ({RunInjectionIdsMarker})
+            RETURNING id, run_id, tenant_id, text, user_id, created_at, delivered_at;
+            """;
+
         // --- Tool invocations ---
 
         // Average duration is computed only over calls that carry a

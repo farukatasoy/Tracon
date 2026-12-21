@@ -21,6 +21,7 @@ import {
 import { StatusDot, STATUS_TEXT, type StatusTone } from '../components/status-dot';
 import { Menu, type MenuItem } from '../components/menu';
 import { CancelRunButton } from '../components/cancel-run-button';
+import { RunInjectionBox } from '../components/run-injection-box';
 import { FeedbackControl } from '../components/feedback-control';
 import { NonTokenUsagePanel, hasNonTokenUsage } from '../components/non-token-usage-panel';
 import { PromoteToEvalCase } from '../components/promote-to-eval-case';
@@ -207,6 +208,18 @@ export function RunDetailScreen({ id }: { id: string }): ReactNode {
   // children of its own, or it is itself a child. A run with neither has no
   // tree to draw and the request is skipped.
   const partOfTree = run.data != null && (run.data.childRunCount > 0 || run.data.parentRunId != null);
+
+  const activeAgent = run.data != null && run.data.kind === 'Agent' && (run.data.status === 'Running' || run.data.status === 'Queued');
+  const agentDefinition = useQuery({
+    queryKey: ['agent-injection-flag', run.data?.agentName],
+    queryFn: () =>
+      unwrap(
+        client.GET('/api/agents/{name}', { params: { path: { name: run.data!.agentName } } }),
+      ),
+    enabled: activeAgent,
+    retry: false,
+  });
+  const agentAllowsInjection = agentDefinition.data?.definition?.allowMessageInjection === true;
 
   const tree = useQuery({
     queryKey: ['run-tree', id],
@@ -448,6 +461,17 @@ export function RunDetailScreen({ id }: { id: string }): ReactNode {
         <div className="mb-4">
           <ErrorNote error={error} />
         </div>
+      )}
+
+      {record.kind === 'Agent' && (
+        <RunInjectionBox
+          runId={record.id}
+          active={record.status === 'Running' || record.status === 'Queued'}
+          canInject={
+            (record.status === 'Running' || record.status === 'Queued')
+            && agentAllowsInjection === true
+          }
+        />
       )}
 
       {finished && (

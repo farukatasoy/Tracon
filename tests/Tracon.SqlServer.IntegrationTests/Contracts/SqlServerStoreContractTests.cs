@@ -600,6 +600,28 @@ public sealed class SqlServerRunInputStoreContractTests(SqlServerSchemaFixture s
 }
 
 /// <inheritdoc cref="SqlServerAgentDefinitionStoreContractTests" />
+public sealed class SqlServerRunInjectionStoreContractTests(SqlServerSchemaFixture schema)
+    : RunInjectionStoreContract, IClassFixture<SqlServerSchemaFixture>
+{
+    /// <inheritdoc />
+    protected override async ValueTask<IRunInjectionStore> CreateStoreAsync()
+    {
+        await schema.ResetAsync();
+        return schema.Context.RunInjections;
+    }
+
+    /// <inheritdoc />
+    protected override async ValueTask PrepareRunAsync(Guid runId, string tenantId)
+        => await schema.Context.Runs.StartRunAsync(new RunStartInfo
+        {
+            RunId = runId,
+            AgentName = "contract",
+            StartedAt = DateTimeOffset.UtcNow,
+            TenantId = tenantId,
+        });
+}
+
+/// <inheritdoc cref="SqlServerAgentDefinitionStoreContractTests" />
 public sealed class SqlServerPendingApprovalStoreContractTests(SqlServerSchemaFixture schema)
     : PendingApprovalStoreContract, IClassFixture<SqlServerSchemaFixture>
 {

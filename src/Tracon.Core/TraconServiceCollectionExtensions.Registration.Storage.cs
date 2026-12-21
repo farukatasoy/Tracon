@@ -66,6 +66,11 @@ public static partial class TraconServiceCollectionExtensions
         // providers replace this with their own implementations.
         services.TryAddTraconDefault<IRunInputStore, InMemoryRunInputStore>();
 
+        // Injected messages for running agent runs. Always registered like
+        // run inputs; persistent SQL providers replace this default so an
+        // injection accepted on any instance reaches the executing instance.
+        services.TryAddTraconDefault<IRunInjectionStore, InMemoryRunInjectionStore>();
+
         // Async approval inbox. The store is always registered (the
         // SAME rationale): if a queued run requests approval, the
         // store works even without a persistent provider. Persistent providers

@@ -148,6 +148,7 @@ public sealed class TraconRetentionOptionsBindingTests
         "Conversations",
         "IdempotencyKeys",
         "RunInputs",
+        "RunInjections",
         "VoiceSessions",
         "RunScores",
         "DocumentEmbeddings",

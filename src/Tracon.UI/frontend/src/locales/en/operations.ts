@@ -122,6 +122,7 @@ export const enOperations = {
   "retention.target.runScores": 'Run scores',
   "retention.target.idempotencyKeys": 'Idempotency keys',
   "retention.target.runInputs": 'Run inputs',
+  "retention.target.runInjections": 'Run injections',
   "retention.target.documentEmbeddings": 'Document embeddings',
   "retention.target.workflowRequests": 'Workflow requests',
   "retention.target.workflowSessionContent": 'Workflow session content (user data)',

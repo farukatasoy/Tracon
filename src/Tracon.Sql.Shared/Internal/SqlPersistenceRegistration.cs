@@ -250,6 +250,10 @@ internal static class SqlPersistenceRegistration
         // is persisted.
         services.ReplaceTraconDefault(ServiceDescriptor.Singleton<IRunInputStore, SqlRunInputStore>());
 
+        // Injected messages for running agent runs. Replaces the in-memory
+        // default so an injection accepted on any instance reaches the runner.
+        services.ReplaceTraconDefault(ServiceDescriptor.Singleton<IRunInjectionStore, SqlRunInjectionStore>());
+
         // Asynchronous approval inbox.
         services.ReplaceTraconDefault(ServiceDescriptor.Singleton<IPendingApprovalStore, SqlPendingApprovalStore>());
         services.ReplaceTraconDefault(ServiceDescriptor.Singleton<IWorkflowResponseStore, SqlWorkflowResponseStore>());

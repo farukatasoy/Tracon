@@ -78,7 +78,13 @@ public sealed partial class AgentDefinitionCompiler
         var client = BuildChatClient(definition, pendingClient, extensions.Rings);
 
         return AgentExtensionRegistry.Wrap(
-            AgentExtensionRegistry.Build(() => client.AsAIAgent(options, _loggerFactory, _services), definition),
+            AgentExtensionRegistry.Build(
+                () =>
+                {
+                    AIAgent compiled = client.AsAIAgent(options, _loggerFactory, _services);
+                    return definition.AllowMessageInjection ? new InjectedMessageBoundaryAgent(compiled) : compiled;
+                },
+                definition),
             extensions.Wrappers,
             definition.Name);
     }
@@ -554,7 +560,13 @@ public sealed partial class AgentDefinitionCompiler
         var client = BuildChatClient(definition, pendingClient, extensions.Rings);
 
         return AgentExtensionRegistry.Wrap(
-            AgentExtensionRegistry.Build(() => new HarnessLoopBoundaryChatClient(client).AsHarnessAgent(options, _loggerFactory, _services), definition),
+            AgentExtensionRegistry.Build(
+                () =>
+                {
+                    AIAgent compiled = new HarnessLoopBoundaryChatClient(client).AsHarnessAgent(options, _loggerFactory, _services);
+                    return definition.AllowMessageInjection ? new InjectedMessageBoundaryAgent(compiled) : compiled;
+                },
+                definition),
             extensions.Wrappers,
             definition.Name);
 #pragma warning restore MAAI001

@@ -235,4 +235,16 @@ public sealed record AgentDefinition
     /// for this agent so the partial reply is written once and the session is saved.
     /// </remarks>
     public bool PersistPartialMessagesOnCancellation { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether callers may inject user messages into a running
+    /// execution of this agent between model calls. Default <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// When enabled, pending messages written through <see cref="IRunInjectionService"/>
+    /// or <c>POST /api/runs/{runId}/inject</c> are claimed before the next model call,
+    /// appended as user messages, recorded in chat history in order, and stripped from
+    /// outward response and streaming surfaces.
+    /// </remarks>
+    public bool AllowMessageInjection { get; init; }
 }

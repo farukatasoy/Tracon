@@ -282,7 +282,7 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-189-operation HTTP reference.
+191-operation HTTP reference.
 
 ## Embedding points
 
@@ -4234,6 +4234,17 @@ the budget is a warning in the log and not an error: the run is cancelled, and a
 **Cancelling a run you answered is cancelling its answer too.** An answered workflow run stays
 `AwaitingInput` until its request's time comes, and the run that carried out the answer is a run of its own.
 Cancelling the first one also cancels the second when it is still in flight.
+
+### Steering a running run
+
+Set `allowMessageInjection: true` on an agent definition (`AgentDefinition.AllowMessageInjection`) to let callers steer an active tool loop without cancelling the run.
+
+- `POST /api/runs/{runId}/inject` (role `Operator`, scope `RunsWrite`, authorization action `RunAccess.Inject`) accepts `{ "text": "..." }` and queues the message in `run_injections`. It returns `202` with status `pending`, `400` for empty, whitespace, or over-limit text (`RunInjection.MaxTextLength`, 32,768 characters), `404` when the run does not exist in the current tenant or is denied by the authorization handler, and `409` with problem type `run_not_running`, `injection_not_enabled`, or `injection_queue_full` (`RunInjection.MaxPendingPerRun`, 16 pending messages).
+- `GET /api/runs/{runId}/injections` (role `Reader`, scope `RunsRead`, `RunAccess.Read`) lists messages in acceptance order with derived status `pending`, `delivered`, or `expired` (unclaimed once the run ends).
+- The executing instance claims pending messages right before its next model call, appends them as user messages so content guards, budgets, caching, and extension `ModelCall` rings see them, echoes them into chat history in order (`tool -> user -> assistant`), and strips them from outward response, SSE, and AG-UI surfaces.
+- Each claimed injection emits one `tracon.run.injected` custom event (`injectionId`, `length`, and `text` only while `Tracon:RunRecording:RecordRunInput` is enabled) and writes one `run.inject` audit entry without the message text.
+- Embedded host code calls `IRunInjectionService.InjectAsync` directly.
+- Stored message text is protected with `ProtectedColumn.RunInjectionText` and bounded by `TraconRetentionOptions.RunInjections` (`Tracon:Retention:RunInjections:MaxAgeDays`, default 30 days).
 
 ## Observing events beyond the store
 
@@ -8196,7 +8207,7 @@ pin the exact package version when reproducibility matters.
 |---|---|
 | **Definitions** | An agent as data: model, prompt, tools, skills, callable agents. Versioned, with rollback |
 | **Runs** | Default-on recording — status, timings, tokens, cost, tool calls, traces, and an ordered event stream |
-| **HTTP API** | 189 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
+| **HTTP API** | 191 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
 | **Console** | 31 screens embedded when you add `Tracon.UI` and call `UseUI()` |
 | **Workflows** | Multi-agent execution with checkpoints and human-in-the-loop |
 | **Evaluation** | Suites, cases, automatic judges, and A/B experiments between agent versions |
@@ -10704,7 +10715,10 @@ What to know about this door:
   `RequirePerServiceCallChatHistoryPersistence` act on each model call only when they are under
   the tool loop. Tracon's tool loop is inside the model client, so these layers are above it. An
   injected message does not reach the running turn, and the history is written once per turn.
-  A layer of this kind belongs in the `ModelCall` slot of a chat client ring.
+  For steering a running tool loop, enable `AllowMessageInjection` on the agent definition
+  and call `POST /api/runs/{runId}/inject` or `IRunInjectionService` (see
+  [Steering a running run](/concepts/runs/#steering-a-running-run)). Any other model-call
+  layer belongs in the `ModelCall` slot of a chat client ring.
   An extension that changes a protected option fails the compilation with
   an error that names the extension and the option. Tracon does not undo the change. The
   provider list is append-only. The other options are yours, for example
@@ -18915,6 +18929,10 @@ limit for the deployment as a whole:
 
 ### Rate limits across instances
 
+Message steering (`POST /api/runs/{runId}/inject`) uses the shared `run_injections` table on SQL providers, so a message accepted on any instance is claimed by the owning instance on its next model call without waiting for a heartbeat.
+
+### Rate limits across instances
+
 `Tracon:RateLimit:Scope` chooses where the counter lives, for both rate limiters (the endpoint groups and the inbound
 trigger accept endpoint):
 
@@ -22021,6 +22039,11 @@ off, or it predates parameter recording — is not continued on the defaults, an
 is a run whose input was never recorded or was deleted by a retention policy (there is
 no turn to send again). The interrupted run stays `Failed` and a `RunContinuationBlocked`
 event on it says why; no second run is opened.
+
+A continued run also keeps message injections from its source chain: already-delivered
+injections are re-appended on the first model call (without emitting a duplicate
+`tracon.run.injected` event), and pending injections on the source run are claimed
+by the continuation.
 
 | Setting | Default | Effect |
 |---|---:|---|
@@ -27592,8 +27615,9 @@ pin the exact version for reproducible builds.
 
 The three built-in providers (`Tracon.PostgreSql`, `.SqlServer`, `.Sqlite`) cover
 most deployments. When none of them fit — a document database, an existing
-event-sourced system, a managed table service — `IRunStore` and the 36 other store
-interfaces in `Tracon.Abstractions` are the extension point. This guide covers the
+event-sourced system, a managed table service — `IRunStore` and the 37 other store
+interfaces in `Tracon.Abstractions` (including `IRunInjectionStore`, backed by
+`RunInjectionStoreContract`) are the extension point. This guide covers the
 largest and most-documented one, `IRunStore`, using its behavior contract to verify
 the result.
 
@@ -27825,7 +27849,7 @@ The same three things every store contract leaves to you, regardless of interfac
 ## Other store interfaces
 
 `IRunStore` is the largest and most heavily documented seam, but the same package
-ships a contract class for 32 of the other store interfaces in `Tracon.Abstractions` —
+ships a contract class for 33 of the other store interfaces in `Tracon.Abstractions` —
 sessions, agent definitions, jobs, evals, experiments, webhooks, and more. Each follows
 the same shape: derive the matching `*Contract` class, supply a store instance, run
 `dotnet test`.
@@ -28548,7 +28572,7 @@ public void All_tool_contracts_are_covered()
 
 Source: https://tracon.dev/http-api/
 
-189 operations across 148 paths. This page is the shape they all share; the groups in
+191 operations across 150 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as
@@ -29433,7 +29457,7 @@ dependency graph. `AOT` states the promise made by the package itself.
 | `Tracon.Voice` | No | net10 | Yes | ElevenLabs speech tools and reusable speech contracts. The Native AOT check runs synthesis, transcription and the voice list; dialogue is not part of it |
 | `Tracon.AGUI` | No | net10 | No | The AG-UI endpoint; it sits on `Tracon.AspNetCore`, whose minimal API routing uses reflection |
 | `Tracon.Testing` | No | net10 | No promise | Assertions use reflection and the test host uses runtime JSON serialization |
-| `Tracon.Testing.Contracts.Xunit` | No | net10 | No promise | Behavior contract suite for nine extension families — storage (`IRunStore` and 32 other store interfaces), model providers, run judges, agent sources, agent definition sources, job handlers, skill script executors, custom tools, and the host tenant scope — as xunit.v3 fixtures; uses reflection for a build-time coverage check |
+| `Tracon.Testing.Contracts.Xunit` | No | net10 | No promise | Behavior contract suite for nine extension families — storage (`IRunStore` and 33 other store interfaces), model providers, run judges, agent sources, agent definition sources, job handlers, skill script executors, custom tools, and the host tenant scope — as xunit.v3 fixtures; uses reflection for a build-time coverage check |
 | `Tracon.Templates` | No | net10 output | N/A | `dotnet new tracon-api` content package |
 | `Tracon.Client` | No | net10 | No | Typed management client generated from the OpenAPI document; every request/response call is hand-wired to a generic `JsonSerializer` overload the trim/AOT analyzer cannot prove type coverage for |
 | `Tracon.Cli` | No | net10 (`DotnetTool`) | No | The `tracon` global tool; wraps `Tracon.Client` and ships as IL, not native code |
@@ -29789,7 +29813,7 @@ method exists to prevent.
 
 ## HTTP surface compatibility
 
-The generated HTTP reference contains 189 management and OpenAI-compatible
+The generated HTTP reference contains 191 management and OpenAI-compatible
 operations grouped under 23 domain tags.
 
 Being in the reference and being live in your process are different questions.
@@ -39324,6 +39348,11 @@ value.
 A run that continues one interrupted by a process crash names the run it continues,
 right next to the session and parent-run links, as a clickable id that opens the
 source run.
+
+When an active agent run belongs to a definition with **Allow injecting user messages**
+enabled (under **Context** in the agent editor), the run detail screen shows a
+**Steer running turn** box and lists recorded injections with their status badge
+(`pending`, `delivered`, or `expired`).
 
 ## Sessions
 

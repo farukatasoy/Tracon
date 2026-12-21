@@ -180,6 +180,7 @@ export interface FormState {
   compaction: CompactionForm;
   memory: MemorySettings;
   persistPartialMessagesOnCancellation: boolean;
+  allowMessageInjection: boolean;
   preserved: PreservedFields;
 }
 
@@ -224,6 +225,7 @@ export const emptyForm: FormState = {
   compaction: emptyCompaction,
   memory: emptyMemory,
   persistPartialMessagesOnCancellation: false,
+  allowMessageInjection: false,
   preserved: emptyPreserved,
 };
 
@@ -333,6 +335,7 @@ export function toRequest(form: FormState): AgentDefinitionRequest {
     parameters: form.preserved.parameters,
     sharedInstructionsName: form.preserved.sharedInstructionsName,
     persistPartialMessagesOnCancellation: form.persistPartialMessagesOnCancellation,
+    allowMessageInjection: form.allowMessageInjection,
   };
 }
 
@@ -392,6 +395,7 @@ export function fromDefinition(definition: AgentDefinition): FormState {
     compaction: definition.compaction ?? emptyCompaction,
     memory: definition.memory ?? emptyMemory,
     persistPartialMessagesOnCancellation: definition.persistPartialMessagesOnCancellation ?? false,
+    allowMessageInjection: definition.allowMessageInjection ?? false,
     preserved: {
       subAgents: definition.subAgents ?? null,
       mcpResourceUris: definition.mcpResourceUris ?? [],

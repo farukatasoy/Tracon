@@ -540,6 +540,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{runId}/inject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queues a user message for delivery into a running agent run.
+         * @description Stores a user message in the persistent injection queue so the executing instance claims it before its next model call, whichever instance accepted the HTTP request. Requires the agent definition to set 'allowMessageInjection' to true and the run to be Queued or Running. Returns 409 with problem type 'run_not_running', 'injection_not_enabled', or 'injection_queue_full'.
+         */
+        post: operations["TraconInjectRunMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{runId}/injections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists messages injected into a run together with their delivery status.
+         * @description Returns every injection recorded for the run in acceptance order. Status is 'delivered' once claimed by a model call, 'pending' while the run is Queued or Running, and 'expired' when the run is no longer active and the message was never claimed.
+         */
+        get: operations["TraconListRunInjections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{runId}/feedback": {
         parameters: {
             query?: never;
@@ -3238,6 +3278,11 @@ export interface components {
              *     Default `false`.
              */
             persistPartialMessagesOnCancellation?: boolean;
+            /**
+             * @description Gets a value indicating whether callers may inject user messages into a running
+             *     execution of this agent between model calls. Default `false`.
+             */
+            allowMessageInjection?: boolean;
         };
         /**
          * @description Tells where an agent definition came from.
@@ -3296,6 +3341,8 @@ export interface components {
             sharedInstructionsName?: null | string;
             /** @description Whether a cancelled streaming run persists partial messages into session history. See `AgentDefinition.PersistPartialMessagesOnCancellation`. */
             persistPartialMessagesOnCancellation?: boolean;
+            /** @description Whether callers may inject user messages into running executions of this agent. See `AgentDefinition.AllowMessageInjection`. */
+            allowMessageInjection?: boolean;
         };
         /**
          * @description A summary view of an agent listed in the catalog. It carries everything the user
@@ -6913,6 +6960,38 @@ export interface components {
             /** @description Free-text comment. */
             comment?: null | string;
         };
+        /** @description Request body for injecting a user message into a running agent run. */
+        RunInjectionRequest: {
+            /** @description The user message text to append on the next model call. */
+            text?: string;
+        };
+        /** @description Summary of a message queued for delivery into a running agent run. */
+        RunInjectionResponse: {
+            /**
+             * Format: uuid
+             * @description Unique identifier of the injection.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Target run identifier.
+             */
+            runId: string;
+            /** @description Delivery status: 'pending', 'delivered', or 'expired'. */
+            status: string;
+            /**
+             * Format: date-time
+             * @description Timestamp when the injection was accepted.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Timestamp when a model call claimed the injection, or null while unclaimed.
+             */
+            deliveredAt?: null | string;
+            /** @description Identifier of the user who submitted the injection, if known. */
+            userId?: null | string;
+        };
         /** @description HTTP response for a run's recorded input. */
         RunInputResponse: {
             /**
@@ -9975,6 +10054,8 @@ export type RunErrorClass = components['schemas']['RunErrorClass'];
 export type RunErrorCluster = components['schemas']['RunErrorCluster'];
 export type RunErrorStatistics = components['schemas']['RunErrorStatistics'];
 export type RunFeedbackRequest = components['schemas']['RunFeedbackRequest'];
+export type RunInjectionRequest = components['schemas']['RunInjectionRequest'];
+export type RunInjectionResponse = components['schemas']['RunInjectionResponse'];
 export type RunInputResponse = components['schemas']['RunInputResponse'];
 export type RunKind = components['schemas']['RunKind'];
 export type RunLabelStatistics = components['schemas']['RunLabelStatistics'];
@@ -11280,6 +11361,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunRecord"];
+                };
+            };
+        };
+    };
+    TraconInjectRunMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunInjectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunInjectionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TraconListRunInjections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunInjectionResponse"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

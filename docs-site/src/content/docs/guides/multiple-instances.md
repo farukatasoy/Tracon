@@ -143,6 +143,10 @@ limit for the deployment as a whole:
 
 ### Rate limits across instances
 
+Message steering (`POST /api/runs/{runId}/inject`) uses the shared `run_injections` table on SQL providers, so a message accepted on any instance is claimed by the owning instance on its next model call without waiting for a heartbeat.
+
+### Rate limits across instances
+
 `Tracon:RateLimit:Scope` chooses where the counter lives, for both rate limiters (the endpoint groups and the inbound
 trigger accept endpoint):
 

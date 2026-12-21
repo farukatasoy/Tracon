@@ -799,6 +799,17 @@
     "custom_type": null
    }
   ],
+  "run_injections": [
+   {
+    "id": "g:injection-1",
+    "run_id": "g:run-completed",
+    "tenant_id": "default",
+    "text": "Focus on recent orders.",
+    "user_id": "operator-1",
+    "created_at": "ts:2026-03-01T10:14:30.000000Z",
+    "delivered_at": "ts:2026-03-01T10:14:35.000000Z"
+   }
+  ],
   "run_inputs": [
    {
     "run_id": "g:run-completed",

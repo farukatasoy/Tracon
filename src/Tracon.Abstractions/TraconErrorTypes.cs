@@ -208,4 +208,13 @@ public static class TraconErrorTypes
 
     /// <summary>The host's own code that decides the opening sentence of an AG-UI conversation failed, so nothing was written.</summary>
     public const string GreetingResolutionFailed = "greeting_resolution_failed";
+
+    /// <summary>The target run is not queued or running and cannot accept injected messages.</summary>
+    public const string RunNotRunning = "run_not_running";
+
+    /// <summary>The target run is not backed by an agent definition with message injection enabled.</summary>
+    public const string InjectionNotEnabled = "injection_not_enabled";
+
+    /// <summary>The target run has already reached the maximum number of pending injected messages.</summary>
+    public const string InjectionQueueFull = "injection_queue_full";
 }

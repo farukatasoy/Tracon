@@ -253,6 +253,18 @@ internal abstract partial class SqlQueriesBase
     /// <summary>Gets the query that reads the stored input of a run.</summary>
     public string SelectRunInput { get; protected set; } = string.Empty;
 
+    /// <summary>Placeholder replaced per call with the parameterized run identifier list for <see cref="ClaimRunInjections"/>.</summary>
+    public const string RunInjectionIdsMarker = "{{run_ids}}";
+
+    /// <summary>Gets the query that atomically enqueues a pending run injection if below the pending cap.</summary>
+    public string InsertRunInjection { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query template that atomically claims pending injections for a set of runs.</summary>
+    public string ClaimRunInjections { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that lists every injection of a run in acceptance order.</summary>
+    public string SelectRunInjections { get; protected set; } = string.Empty;
+
     /// <summary>Gets the query that lists the eval suites of a tenant.</summary>
     public string SelectEvalSuites { get; protected set; } = string.Empty;
 

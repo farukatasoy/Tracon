@@ -136,6 +136,7 @@ public sealed class DataSubjectCoverageTests
         [ProtectedColumn.ConversationItem] = ("conversation_items", "item"),
         [ProtectedColumn.RunInput] = ("run_inputs", "messages"),
         [ProtectedColumn.RunInputParameters] = ("run_inputs", "parameters"),
+        [ProtectedColumn.RunInjectionText] = ("run_injections", "text"),
         [ProtectedColumn.RunEventText] = ("run_events", "text"),
         [ProtectedColumn.RunEventPayload] = ("run_events", "payload"),
         [ProtectedColumn.ToolArguments] = ("tool_invocations", "arguments"),

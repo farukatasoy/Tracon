@@ -602,6 +602,28 @@ public sealed class SqliteRunInputStoreContractTests(SqliteSchemaFixture schema)
 }
 
 /// <inheritdoc cref="SqliteAgentDefinitionStoreContractTests" />
+public sealed class SqliteRunInjectionStoreContractTests(SqliteSchemaFixture schema)
+    : RunInjectionStoreContract, IClassFixture<SqliteSchemaFixture>
+{
+    /// <inheritdoc />
+    protected override async ValueTask<IRunInjectionStore> CreateStoreAsync()
+    {
+        await schema.ResetAsync();
+        return schema.Context.RunInjections;
+    }
+
+    /// <inheritdoc />
+    protected override async ValueTask PrepareRunAsync(Guid runId, string tenantId)
+        => await schema.Context.Runs.StartRunAsync(new RunStartInfo
+        {
+            RunId = runId,
+            AgentName = "contract",
+            StartedAt = DateTimeOffset.UtcNow,
+            TenantId = tenantId,
+        });
+}
+
+/// <inheritdoc cref="SqliteAgentDefinitionStoreContractTests" />
 public sealed class SqlitePendingApprovalStoreContractTests(SqliteSchemaFixture schema)
     : PendingApprovalStoreContract, IClassFixture<SqliteSchemaFixture>
 {

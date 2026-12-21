@@ -90,6 +90,7 @@ internal sealed class SqlServerTestContext : IAsyncDisposable
         RateLimitCounters = new SqlRateLimitCounterStore(wrapped);
         IdempotencyKeys = new SqlIdempotencyStore(wrapped);
         RunInputs = new SqlRunInputStore(wrapped);
+        RunInjections = new SqlRunInjectionStore(wrapped);
         ConversationBranches = new SqlConversationBranchStore(wrapped);
         PendingApprovals = new SqlPendingApprovalStore(wrapped, TenantContext);
         WorkflowResponses = new SqlWorkflowResponseStore(wrapped, TenantContext);
@@ -223,6 +224,8 @@ internal sealed class SqlServerTestContext : IAsyncDisposable
 
     /// <summary>Run input store.</summary>
     public SqlRunInputStore RunInputs { get; }
+
+    public SqlRunInjectionStore RunInjections { get; }
 
     /// <summary>Conversation branching store.</summary>
     public SqlConversationBranchStore ConversationBranches { get; }

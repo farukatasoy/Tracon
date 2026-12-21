@@ -35,6 +35,23 @@ internal sealed partial class SqlServerQueries
             WHERE NOT EXISTS (SELECT 1 FROM {Schema}.run_inputs WITH (UPDLOCK, HOLDLOCK) WHERE run_id = @run_id);
             """;
 
+        InsertRunInjection = $"""
+            INSERT INTO {Schema}.run_injections (id, run_id, tenant_id, text, user_id, created_at, delivered_at)
+            SELECT @id, @run_id, @tenant_id, @text, @user_id, @created_at, NULL
+            WHERE EXISTS (SELECT 1 FROM {Schema}.runs r WHERE r.id = @run_id AND {TenantPredicate("r.tenant_id")})
+              AND (SELECT COUNT(*) FROM {Schema}.run_injections i WITH (UPDLOCK, HOLDLOCK)
+                   WHERE i.run_id = @run_id AND {TenantPredicate("i.tenant_id")} AND i.delivered_at IS NULL) < @max_pending;
+            """;
+
+        ClaimRunInjections = $"""
+            UPDATE {Schema}.run_injections
+            SET delivered_at = @delivered_at
+            OUTPUT inserted.id, inserted.run_id, inserted.tenant_id, inserted.text, inserted.user_id, inserted.created_at, inserted.delivered_at
+            WHERE {TenantPredicate("tenant_id")}
+              AND delivered_at IS NULL
+              AND run_id IN ({RunInjectionIdsMarker});
+            """;
+
         // --- Tool invocations ---
 
         SelectToolUsage = $"""

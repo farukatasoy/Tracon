@@ -265,7 +265,8 @@ public sealed partial class RunEventWriter
             or RunEventCustomTypes.OutputFiltered
             or RunEventCustomTypes.ToolInputDeclined
             or RunEventCustomTypes.ClientCallWithheld
-            or RunEventCustomTypes.Context;
+            or RunEventCustomTypes.Context
+            or RunEventCustomTypes.RunInjected;
 
     /// <summary>Fans the event out to every registered, not-yet-failed sink.</summary>
     private async ValueTask DispatchToSinksAsync(RunEvent runEvent, CancellationToken cancellationToken)

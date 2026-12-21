@@ -50,7 +50,8 @@ public sealed class MigrationRunnerTests(SqlServerFixture fixture)
         // The `agent_definition_version_counters` table: 52 -> 53.
         // The `tenant_tool_policies` table: 53 -> 54.
         // The `rate_limit_counters` table: 54 -> 55.
-        tableCount.ShouldBe(55);
+        // The `run_injections` table: 55 -> 56.
+        tableCount.ShouldBe(56);
     }
 
     [Fact]

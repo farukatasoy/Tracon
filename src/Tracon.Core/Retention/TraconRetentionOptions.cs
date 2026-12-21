@@ -95,6 +95,12 @@ public sealed class TraconRetentionOptions
     public RetentionTargetOptions RunInputs { get; } = new() { MaxAgeDays = 30 };
 
     /// <summary>
+    /// Gets the default for <see cref="RetentionTargets.RunInjections"/>.
+    /// It follows the same default lifetime as <see cref="RunInputs"/>.
+    /// </summary>
+    public RetentionTargetOptions RunInjections { get; } = new() { MaxAgeDays = 30 };
+
+    /// <summary>
     /// Gets the default for <see cref="RetentionTargets.VoiceSessions"/>.
     /// The record contains summary metrics only, not audio bytes; see the target note.
     /// </summary>
@@ -147,6 +153,7 @@ public sealed class TraconRetentionOptions
             RetentionTargets.Conversations => Conversations,
             RetentionTargets.IdempotencyKeys => IdempotencyKeys,
             RetentionTargets.RunInputs => RunInputs,
+            RetentionTargets.RunInjections => RunInjections,
             RetentionTargets.VoiceSessions => VoiceSessions,
             RetentionTargets.RunScores => RunScores,
             RetentionTargets.DocumentEmbeddings => DocumentEmbeddings,

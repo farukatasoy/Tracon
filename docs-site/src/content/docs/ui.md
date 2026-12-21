@@ -249,6 +249,11 @@ A run that continues one interrupted by a process crash names the run it continu
 right next to the session and parent-run links, as a clickable id that opens the
 source run.
 
+When an active agent run belongs to a definition with **Allow injecting user messages**
+enabled (under **Context** in the agent editor), the run detail screen shows a
+**Steer running turn** box and lists recorded injections with their status badge
+(`pending`, `delivered`, or `expired`).
+
 ## Sessions
 
 <a class="ui-shot" href="/screenshots/sessions.png"><img src="/screenshots/sessions.png" alt="The session list with message counts and last activity" width="2880" height="1800" loading="lazy" decoding="async" /></a>

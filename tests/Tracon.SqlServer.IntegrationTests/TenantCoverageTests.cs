@@ -129,6 +129,7 @@ public sealed class TenantCoverageTests
         ["SqlRateLimitCounterStore"] = [],
         ["SqlIdempotencyStore"] = ["ReserveAsync", "CompleteAsync", "ReleaseAsync"],
         ["SqlRunInputStore"] = ["SaveAsync", "GetAsync"],
+        ["SqlRunInjectionStore"] = ["EnqueueAsync", "ClaimPendingAsync", "ListAsync"],
         ["SqlConversationBranchStore"] = ["BranchAsync"],
         // ExpireAsync is NOT listed: it is [TenantAgnostic] maintenance work. It
         // used to be listed here instead, which meant the gate passed on an

@@ -696,6 +696,16 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
             chatClient,
             _loggerFactory?.CreateLogger<MessageSourceRecordingChatClient>());
 
+        // Message injection sits directly below the tool-call loop and above the message source
+        // recorder and extension ModelCall rings: claimed messages enter the request so source
+        // counting, extension rings, budget, cache, telemetry and content guards all see them,
+        // and the echoed user messages ride back through the loop into chat history. When the
+        // run scope carries no injection tracker (the default), the ring passes straight through.
+        chatClient = new RunInjectionChatClient(
+            chatClient,
+            _services,
+            _loggerFactory?.CreateLogger<RunInjectionChatClient>());
+
         // 🚨 The mixed-call ring sits directly under the loop: the loop stops at the first declaration-only (client)
         // call and hands back EVERY call of that iteration, so a server call that shared the response would never run
         // and the next request would carry it without a result. The ring withholds the client calls of such a

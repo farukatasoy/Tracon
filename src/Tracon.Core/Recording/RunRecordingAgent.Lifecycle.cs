@@ -350,6 +350,9 @@ public sealed partial class RunRecordingAgent
             ToolInputs = new ToolInputLedger(),
             AfterLoopIterationRecorded = depth == 0 ? runOptions?.AfterLoopIterationRecorded : null,
             AfterClientCallWithheldRecorded = depth == 0 ? runOptions?.AfterClientCallWithheldRecorded : null,
+            Injection = InnerAgent.GetService<MessageInjectionMarker>() is not null
+                ? new RunInjectionTracker(runId, depth == 0 ? runOptions?.ContinuedFromRunId : null)
+                : null,
         };
 
         return new RunStart(

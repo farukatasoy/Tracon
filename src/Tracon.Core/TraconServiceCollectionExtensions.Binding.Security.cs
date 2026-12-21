@@ -337,6 +337,7 @@ public static partial class TraconServiceCollectionExtensions
         // added HERE - a signature change is not considered complete until
         // applied at EVERY call site of the body (see AGENTS.md, the note).
         BindRetentionTarget(section.GetSection(nameof(TraconRetentionOptions.RunInputs)), options.RunInputs, options);
+        BindRetentionTarget(section.GetSection(nameof(TraconRetentionOptions.RunInjections)), options.RunInjections, options);
         BindRetentionTarget(section.GetSection(nameof(TraconRetentionOptions.VoiceSessions)), options.VoiceSessions, options);
         BindRetentionTarget(section.GetSection(nameof(TraconRetentionOptions.RunScores)), options.RunScores, options);
         BindRetentionTarget(section.GetSection(nameof(TraconRetentionOptions.DocumentEmbeddings)), options.DocumentEmbeddings, options);

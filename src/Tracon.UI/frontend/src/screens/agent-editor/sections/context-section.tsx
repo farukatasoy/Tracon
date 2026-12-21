@@ -333,6 +333,17 @@ export function ContextSection({
             {t('fields.persistPartialMessagesOnCancellation')}
           </label>
           <p className="mt-1 text-sm text-muted">{t('agentEditor.persistPartialNotice')}</p>
+          <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              data-testid="agent-allow-message-injection"
+              className="accent-[var(--tracon-accent)]"
+              checked={form.allowMessageInjection}
+              onChange={(event) => setForm({ ...form, allowMessageInjection: event.target.checked })}
+            />
+            {t('fields.allowMessageInjection')}
+          </label>
+          <p className="mt-1 text-sm text-muted">{t('agentEditor.allowMessageInjectionNotice')}</p>
         </div>
       </div>
     </Panel>

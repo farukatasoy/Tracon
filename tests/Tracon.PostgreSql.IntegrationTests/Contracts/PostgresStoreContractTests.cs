@@ -596,6 +596,28 @@ public sealed class PostgresRunInputStoreContractTests(PostgresSchemaFixture sch
 }
 
 /// <inheritdoc cref="PostgresAgentDefinitionStoreContractTests" />
+public sealed class PostgresRunInjectionStoreContractTests(PostgresSchemaFixture schema)
+    : RunInjectionStoreContract, IClassFixture<PostgresSchemaFixture>
+{
+    /// <inheritdoc />
+    protected override async ValueTask<IRunInjectionStore> CreateStoreAsync()
+    {
+        await schema.ResetAsync();
+        return schema.Context.RunInjections;
+    }
+
+    /// <inheritdoc />
+    protected override async ValueTask PrepareRunAsync(Guid runId, string tenantId)
+        => await schema.Context.Runs.StartRunAsync(new RunStartInfo
+        {
+            RunId = runId,
+            AgentName = "contract",
+            StartedAt = DateTimeOffset.UtcNow,
+            TenantId = tenantId,
+        });
+}
+
+/// <inheritdoc cref="PostgresAgentDefinitionStoreContractTests" />
 public sealed class PostgresPendingApprovalStoreContractTests(PostgresSchemaFixture schema)
     : PendingApprovalStoreContract, IClassFixture<PostgresSchemaFixture>
 {

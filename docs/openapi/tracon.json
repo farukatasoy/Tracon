@@ -1804,6 +1804,137 @@
         }
       }
     },
+    "/tracon/api/runs/{runId}/inject": {
+      "post": {
+        "tags": [
+          "Tracon",
+          "Runs"
+        ],
+        "summary": "Queues a user message for delivery into a running agent run.",
+        "description": "Stores a user message in the persistent injection queue so the executing instance claims it before its next model call, whichever instance accepted the HTTP request. Requires the agent definition to set \u0027allowMessageInjection\u0027 to true and the run to be Queued or Running. Returns 409 with problem type \u0027run_not_running\u0027, \u0027injection_not_enabled\u0027, or \u0027injection_queue_full\u0027.",
+        "operationId": "TraconInjectRunMessage",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunInjectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunInjectionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tracon/api/runs/{runId}/injections": {
+      "get": {
+        "tags": [
+          "Tracon",
+          "Runs"
+        ],
+        "summary": "Lists messages injected into a run together with their delivery status.",
+        "description": "Returns every injection recorded for the run in acceptance order. Status is \u0027delivered\u0027 once claimed by a model call, \u0027pending\u0027 while the run is Queued or Running, and \u0027expired\u0027 when the run is no longer active and the message was never claimed.",
+        "operationId": "TraconListRunInjections",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunInjectionResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tracon/api/runs/{runId}/feedback": {
       "post": {
         "tags": [
@@ -9662,6 +9793,10 @@
           "persistPartialMessagesOnCancellation": {
             "type": "boolean",
             "description": "Gets a value indicating whether a cancelled streaming run persists the request\nmessages and the partial reply produced so far into the session\u0027s chat history.\nDefault \u0060false\u0060."
+          },
+          "allowMessageInjection": {
+            "type": "boolean",
+            "description": "Gets a value indicating whether callers may inject user messages into a running\nexecution of this agent between model calls. Default \u0060false\u0060."
           }
         },
         "description": "The full definition of an agent. The same type is used whether the agent is\ndeclared in code or stored in the database; AgentDefinitionOrigin AgentDefinition.Origin tells the two apart."
@@ -9846,6 +9981,10 @@
           "persistPartialMessagesOnCancellation": {
             "type": "boolean",
             "description": "Whether a cancelled streaming run persists partial messages into session history. See \u0060AgentDefinition.PersistPartialMessagesOnCancellation\u0060."
+          },
+          "allowMessageInjection": {
+            "type": "boolean",
+            "description": "Whether callers may inject user messages into running executions of this agent. See \u0060AgentDefinition.AllowMessageInjection\u0060."
           }
         },
         "description": "Request to create or update an agent definition."
@@ -17542,6 +17681,62 @@
           }
         },
         "description": "Request body for writing a run/message score."
+      },
+      "RunInjectionRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The user message text to append on the next model call."
+          }
+        },
+        "description": "Request body for injecting a user message into a running agent run."
+      },
+      "RunInjectionResponse": {
+        "required": [
+          "id",
+          "runId",
+          "status",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique identifier of the injection.",
+            "format": "uuid"
+          },
+          "runId": {
+            "type": "string",
+            "description": "Target run identifier.",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "Delivery status: \u0027pending\u0027, \u0027delivered\u0027, or \u0027expired\u0027."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Timestamp when the injection was accepted.",
+            "format": "date-time"
+          },
+          "deliveredAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Timestamp when a model call claimed the injection, or null while unclaimed.",
+            "format": "date-time"
+          },
+          "userId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Identifier of the user who submitted the injection, if known."
+          }
+        },
+        "description": "Summary of a message queued for delivery into a running agent run."
       },
       "RunInputResponse": {
         "required": [

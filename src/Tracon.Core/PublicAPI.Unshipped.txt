@@ -534,6 +534,7 @@ Tracon.TraconRetentionOptions.IdempotencyKeys.get -> Tracon.RetentionTargetOptio
 Tracon.TraconRetentionOptions.Jobs.get -> Tracon.RetentionTargetOptions!
 Tracon.TraconRetentionOptions.RunEvents.get -> Tracon.RetentionTargetOptions!
 Tracon.TraconRetentionOptions.RunInputs.get -> Tracon.RetentionTargetOptions!
+Tracon.TraconRetentionOptions.RunInjections.get -> Tracon.RetentionTargetOptions!
 Tracon.TraconRetentionOptions.RunScores.get -> Tracon.RetentionTargetOptions!
 Tracon.TraconRetentionOptions.Sessions.get -> Tracon.RetentionTargetOptions!
 Tracon.TraconRetentionOptions.SkillScriptGrants.get -> Tracon.RetentionTargetOptions!

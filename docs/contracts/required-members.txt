@@ -325,6 +325,12 @@ Tracon.RunEvent.Sequence
 Tracon.RunEvent.Timestamp
 Tracon.RunEvent.Type
 Tracon.RunEventsQuery.RunIds
+Tracon.RunInjection.CreatedAt
+Tracon.RunInjection.Id
+Tracon.RunInjection.RunId
+Tracon.RunInjection.TenantId
+Tracon.RunInjection.Text
+Tracon.RunInjectionResult.Outcome
 Tracon.RunInputRecord.CreatedAt
 Tracon.RunInputRecord.Messages
 Tracon.RunInputRecord.RunId

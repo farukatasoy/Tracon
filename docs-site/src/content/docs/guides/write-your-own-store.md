@@ -10,8 +10,9 @@ pin the exact version for reproducible builds.
 
 The three built-in providers (`Tracon.PostgreSql`, `.SqlServer`, `.Sqlite`) cover
 most deployments. When none of them fit — a document database, an existing
-event-sourced system, a managed table service — `IRunStore` and the 36 other store
-interfaces in `Tracon.Abstractions` are the extension point. This guide covers the
+event-sourced system, a managed table service — `IRunStore` and the 37 other store
+interfaces in `Tracon.Abstractions` (including `IRunInjectionStore`, backed by
+`RunInjectionStoreContract`) are the extension point. This guide covers the
 largest and most-documented one, `IRunStore`, using its behavior contract to verify
 the result.
 
@@ -243,7 +244,7 @@ The same three things every store contract leaves to you, regardless of interfac
 ## Other store interfaces
 
 `IRunStore` is the largest and most heavily documented seam, but the same package
-ships a contract class for 32 of the other store interfaces in `Tracon.Abstractions` —
+ships a contract class for 33 of the other store interfaces in `Tracon.Abstractions` —
 sessions, agent definitions, jobs, evals, experiments, webhooks, and more. Each follows
 the same shape: derive the matching `*Contract` class, supply a store instance, run
 `dotnet test`.

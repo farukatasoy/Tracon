@@ -92,6 +92,8 @@ public sealed class AuditContentPolicyTests
         // Reviewed: run.cancel names the run and, when the host gives one, the reason in the host's own words (at most
         // 256 characters, never the run's content); it is the record the cancel endpoint has always written.
         "src/Tracon.Core/Runs/RunCancellationService.cs",
+        // Reviewed: run.inject records only injectionId and userId on the run entity, never the injected message text.
+        "src/Tracon.Core/Runs/RunInjectionService.cs",
 
         // Core - the answer to a human request and the decision about a tool call. Both live in Core since the queue
         // that takes an answer from host code shares them with the HTTP endpoints.

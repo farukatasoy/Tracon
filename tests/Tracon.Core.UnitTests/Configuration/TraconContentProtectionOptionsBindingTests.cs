@@ -161,7 +161,7 @@ public sealed class TraconContentProtectionOptionsBindingTests
         options.Keys.ShouldBeEmpty();
 
         // Every member of ProtectedColumn - twelve today.
-        options.Columns.Count.ShouldBe(12);
+        options.Columns.Count.ShouldBe(13);
         options.Columns.ShouldBe(Enum.GetValues<ProtectedColumn>(), ignoreOrder: true);
     }
 }

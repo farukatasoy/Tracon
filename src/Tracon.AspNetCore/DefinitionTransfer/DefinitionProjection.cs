@@ -85,6 +85,7 @@ internal static class DefinitionProjection
             Parameters = definition.Parameters,
             SharedInstructionsName = definition.SharedInstructionsName,
             PersistPartialMessagesOnCancellation = definition.PersistPartialMessagesOnCancellation,
+            AllowMessageInjection = definition.AllowMessageInjection,
         };
     }
 

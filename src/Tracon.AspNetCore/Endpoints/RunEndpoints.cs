@@ -335,6 +335,8 @@ internal static partial class RunEndpoints
                 "carries the decision out is canceled, and the 202 carries that run. Returns 409 when the run has already ended. Canceling a root run also " +
                 "stops every child run in the tree; canceling a child run on its own does not affect the root.");
 
+        MapRunInjectionEndpoints(builder, roles);
+
         builder.MapPost("/api/runs/{runId:guid}/feedback", SaveFeedbackAsync)
             .RequireRole(roles.Operator)
             .RequireApiKeyScope(ApiKeyScope.RunsWrite)

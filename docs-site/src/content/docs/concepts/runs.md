@@ -613,6 +613,17 @@ the budget is a warning in the log and not an error: the run is cancelled, and a
 `AwaitingInput` until its request's time comes, and the run that carried out the answer is a run of its own.
 Cancelling the first one also cancels the second when it is still in flight.
 
+### Steering a running run
+
+Set `allowMessageInjection: true` on an agent definition (`AgentDefinition.AllowMessageInjection`) to let callers steer an active tool loop without cancelling the run.
+
+- `POST /api/runs/{runId}/inject` (role `Operator`, scope `RunsWrite`, authorization action `RunAccess.Inject`) accepts `{ "text": "..." }` and queues the message in `run_injections`. It returns `202` with status `pending`, `400` for empty, whitespace, or over-limit text (`RunInjection.MaxTextLength`, 32,768 characters), `404` when the run does not exist in the current tenant or is denied by the authorization handler, and `409` with problem type `run_not_running`, `injection_not_enabled`, or `injection_queue_full` (`RunInjection.MaxPendingPerRun`, 16 pending messages).
+- `GET /api/runs/{runId}/injections` (role `Reader`, scope `RunsRead`, `RunAccess.Read`) lists messages in acceptance order with derived status `pending`, `delivered`, or `expired` (unclaimed once the run ends).
+- The executing instance claims pending messages right before its next model call, appends them as user messages so content guards, budgets, caching, and extension `ModelCall` rings see them, echoes them into chat history in order (`tool -> user -> assistant`), and strips them from outward response, SSE, and AG-UI surfaces.
+- Each claimed injection emits one `tracon.run.injected` custom event (`injectionId`, `length`, and `text` only while `Tracon:RunRecording:RecordRunInput` is enabled) and writes one `run.inject` audit entry without the message text.
+- Embedded host code calls `IRunInjectionService.InjectAsync` directly.
+- Stored message text is protected with `ProtectedColumn.RunInjectionText` and bounded by `TraconRetentionOptions.RunInjections` (`Tracon:Retention:RunInjections:MaxAgeDays`, default 30 days).
+
 ## Observing events beyond the store
 
 Register an `IRunEventSink` to receive every event as it is written, in addition to

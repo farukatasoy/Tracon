@@ -72,6 +72,7 @@ public sealed class AuditCoverageTests
     {
         [typeof(IRunStore)] = "machine-written: a run row IS the record of the run",
         [typeof(IRunInputStore)] = "machine-written: the run's own input payload",
+        [typeof(IRunInjectionStore)] = "audited by RunInjectionService as run.inject",
         [typeof(IRunScoreStore)] = "machine-written: judge and feedback output",
         [typeof(ITraceStore)] = "machine-written: observability spans",
         [typeof(IJobStore)] = "machine-written: queue state",

@@ -282,7 +282,10 @@ What to know about this door:
   `RequirePerServiceCallChatHistoryPersistence` act on each model call only when they are under
   the tool loop. Tracon's tool loop is inside the model client, so these layers are above it. An
   injected message does not reach the running turn, and the history is written once per turn.
-  A layer of this kind belongs in the `ModelCall` slot of a chat client ring.
+  For steering a running tool loop, enable `AllowMessageInjection` on the agent definition
+  and call `POST /api/runs/{runId}/inject` or `IRunInjectionService` (see
+  [Steering a running run](/concepts/runs/#steering-a-running-run)). Any other model-call
+  layer belongs in the `ModelCall` slot of a chat client ring.
   An extension that changes a protected option fails the compilation with
   an error that names the extension and the option. Tracon does not undo the change. The
   provider list is append-only. The other options are yours, for example

@@ -281,6 +281,12 @@ public sealed record AgentRunScope
     internal Func<RunEvent, CancellationToken, ValueTask>? AfterClientCallWithheldRecorded { get; init; }
 
     /// <summary>
+    /// Gets the tracker for messages injected into this run while it executes.
+    /// <see langword="null"/> when the agent definition does not enable message injection.
+    /// </summary>
+    internal RunInjectionTracker? Injection { get; init; }
+
+    /// <summary>
     /// Gets the event writer for this run. A sub-run writes its summary events here.
     /// </summary>
     /// <remarks>

@@ -232,6 +232,9 @@ public enum RunAccess
 
     /// <summary>Listing, reading, or deciding an approval request.</summary>
     Approval = 5,
+
+    /// <summary>Injecting a user message into a running agent run.</summary>
+    Inject = 6,
 }
 
 /// <summary>The kind of access a <see cref="SessionAuthorizationRequest"/> asks about.</summary>

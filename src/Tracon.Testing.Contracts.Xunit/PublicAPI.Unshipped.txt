@@ -1509,3 +1509,14 @@ Tracon.Testing.Contracts.Storage.RunStoreContract.ReadEventsOfRunsAsync_reads_as
 Tracon.Testing.Contracts.Storage.RunStoreContract.ReadEventsOfRunsAsync_reads_nothing_for_no_runs_and_a_run_without_events() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.ReadEventsOfRunsAsync_reads_only_the_named_types_and_custom_types() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.RunStoreContract.ReadEventsOfRunsAsync_returns_the_ambient_tenants_runs_in_the_order_named_and_each_run_in_sequence_order() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunInjectionStoreContract
+Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.Another_tenant_cannot_list_or_claim_injections() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.Claiming_multiple_run_ids_returns_all_pending_in_order() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.Concurrent_claims_deliver_each_row_at_most_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.Enqueue_stops_at_max_pending_per_run_and_resumes_after_claim() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.Enqueued_messages_round_trip_and_claim_marks_them_delivered() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.RunInjectionStoreContract() -> void
+override Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.CancellableReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.CancellableWriteAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.WroteAnythingAsync() -> System.Threading.Tasks.ValueTask<bool>
+virtual Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.PrepareRunAsync(System.Guid runId, string! tenantId) -> System.Threading.Tasks.ValueTask

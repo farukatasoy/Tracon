@@ -2242,6 +2242,7 @@ Tracon.ProtectedColumn.RunEventPayload = 4 -> Tracon.ProtectedColumn
 Tracon.ProtectedColumn.RunEventText = 3 -> Tracon.ProtectedColumn
 Tracon.ProtectedColumn.RunInput = 2 -> Tracon.ProtectedColumn
 Tracon.ProtectedColumn.RunInputParameters = 10 -> Tracon.ProtectedColumn
+Tracon.ProtectedColumn.RunInjectionText = 12 -> Tracon.ProtectedColumn
 Tracon.ProtectedColumn.SessionState = 0 -> Tracon.ProtectedColumn
 Tracon.ProtectedColumn.ToolArguments = 5 -> Tracon.ProtectedColumn
 Tracon.ProtectedColumn.ToolResult = 6 -> Tracon.ProtectedColumn
@@ -4702,6 +4703,7 @@ const Tracon.RetentionTargets.IdempotencyKeys = "idempotency_keys" -> string!
 const Tracon.RetentionTargets.Jobs = "jobs" -> string!
 const Tracon.RetentionTargets.RunEvents = "run_events" -> string!
 const Tracon.RetentionTargets.RunInputs = "run_inputs" -> string!
+const Tracon.RetentionTargets.RunInjections = "run_injections" -> string!
 const Tracon.RetentionTargets.RunScores = "run_scores" -> string!
 const Tracon.RetentionTargets.Sessions = "sessions" -> string!
 const Tracon.RetentionTargets.SkillScriptGrants = "skill_script_grants" -> string!
@@ -6172,6 +6174,9 @@ const Tracon.RunEventCustomTypes.ToolInputDeclined = "tracon.tool.input.declined
 const Tracon.RunEventCustomTypes.AGUIToolsIgnored = "tracon.agui.tools.ignored" -> string!
 const Tracon.RunEventCustomTypes.ClientCallWithheld = "tracon.client_call_withheld" -> string!
 const Tracon.TraconErrorTypes.GreetingResolutionFailed = "greeting_resolution_failed" -> string!
+const Tracon.TraconErrorTypes.InjectionNotEnabled = "injection_not_enabled" -> string!
+const Tracon.TraconErrorTypes.InjectionQueueFull = "injection_queue_full" -> string!
+const Tracon.TraconErrorTypes.RunNotRunning = "run_not_running" -> string!
 const Tracon.TraconErrorTypes.ParameterResolutionFailed = "parameter_resolution_failed" -> string!
 const Tracon.TraconTenantQuotaExceededException.TenantQuotaExceededErrorType = "tenant_quota_exceeded" -> string!
 override Tracon.TraconTenantQuotaExceededException.ErrorType.get -> string!
@@ -6487,3 +6492,57 @@ override Tracon.RunEventsQuery.GetHashCode() -> int
 override Tracon.RunEventsQuery.ToString() -> string!
 static Tracon.RunEventsQuery.operator !=(Tracon.RunEventsQuery? left, Tracon.RunEventsQuery? right) -> bool
 static Tracon.RunEventsQuery.operator ==(Tracon.RunEventsQuery? left, Tracon.RunEventsQuery? right) -> bool
+Tracon.AgentDefinition.AllowMessageInjection.get -> bool
+Tracon.AgentDefinition.AllowMessageInjection.init -> void
+Tracon.IRunInjectionService
+Tracon.IRunInjectionService.InjectAsync(System.Guid runId, string! text, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.RunInjectionResult!>
+Tracon.IRunInjectionStore
+Tracon.IRunInjectionStore.ClaimPendingAsync(string! tenantId, System.Collections.Generic.IReadOnlyList<System.Guid>! runIds, System.DateTimeOffset at, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.RunInjection!>!>
+Tracon.IRunInjectionStore.EnqueueAsync(Tracon.RunInjection! injection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+Tracon.IRunInjectionStore.ListAsync(string! tenantId, System.Guid runId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.RunInjection!>!>
+Tracon.RunAccess.Inject = 6 -> Tracon.RunAccess
+Tracon.RunInjection
+Tracon.RunInjection.<Clone>$() -> Tracon.RunInjection!
+Tracon.RunInjection.CreatedAt.get -> System.DateTimeOffset
+Tracon.RunInjection.CreatedAt.init -> void
+Tracon.RunInjection.DeliveredAt.get -> System.DateTimeOffset?
+Tracon.RunInjection.DeliveredAt.init -> void
+Tracon.RunInjection.Equals(Tracon.RunInjection? other) -> bool
+Tracon.RunInjection.Id.get -> System.Guid
+Tracon.RunInjection.Id.init -> void
+Tracon.RunInjection.RunId.get -> System.Guid
+Tracon.RunInjection.RunId.init -> void
+Tracon.RunInjection.RunInjection() -> void
+Tracon.RunInjection.TenantId.get -> string!
+Tracon.RunInjection.TenantId.init -> void
+Tracon.RunInjection.Text.get -> string!
+Tracon.RunInjection.Text.init -> void
+Tracon.RunInjection.UserId.get -> string?
+Tracon.RunInjection.UserId.init -> void
+Tracon.RunInjectionOutcome
+Tracon.RunInjectionOutcome.Accepted = 0 -> Tracon.RunInjectionOutcome
+Tracon.RunInjectionOutcome.NotEnabled = 3 -> Tracon.RunInjectionOutcome
+Tracon.RunInjectionOutcome.NotFound = 1 -> Tracon.RunInjectionOutcome
+Tracon.RunInjectionOutcome.NotRunning = 2 -> Tracon.RunInjectionOutcome
+Tracon.RunInjectionOutcome.QueueFull = 4 -> Tracon.RunInjectionOutcome
+Tracon.RunInjectionResult
+Tracon.RunInjectionResult.<Clone>$() -> Tracon.RunInjectionResult!
+Tracon.RunInjectionResult.Equals(Tracon.RunInjectionResult? other) -> bool
+Tracon.RunInjectionResult.Injection.get -> Tracon.RunInjection?
+Tracon.RunInjectionResult.Injection.init -> void
+Tracon.RunInjectionResult.Outcome.get -> Tracon.RunInjectionOutcome
+Tracon.RunInjectionResult.Outcome.init -> void
+Tracon.RunInjectionResult.RunInjectionResult() -> void
+const Tracon.RunEventCustomTypes.RunInjected = "tracon.run.injected" -> string!
+const Tracon.RunInjection.MaxPendingPerRun = 16 -> int
+const Tracon.RunInjection.MaxTextLength = 32768 -> int
+override Tracon.RunInjection.Equals(object? obj) -> bool
+override Tracon.RunInjection.GetHashCode() -> int
+override Tracon.RunInjection.ToString() -> string!
+override Tracon.RunInjectionResult.Equals(object? obj) -> bool
+override Tracon.RunInjectionResult.GetHashCode() -> int
+override Tracon.RunInjectionResult.ToString() -> string!
+static Tracon.RunInjection.operator !=(Tracon.RunInjection? left, Tracon.RunInjection? right) -> bool
+static Tracon.RunInjection.operator ==(Tracon.RunInjection? left, Tracon.RunInjection? right) -> bool
+static Tracon.RunInjectionResult.operator !=(Tracon.RunInjectionResult? left, Tracon.RunInjectionResult? right) -> bool
+static Tracon.RunInjectionResult.operator ==(Tracon.RunInjectionResult? left, Tracon.RunInjectionResult? right) -> bool

@@ -203,6 +203,7 @@ const agentRequest: Complete<AgentDefinitionRequest> = {
   parameters: [{ name: 'tone', kind: 'Text', required: true, defaultValue: 'warm', description: 'Voice of the answer.' }],
   sharedInstructionsName: 'shared-block',
   persistPartialMessagesOnCancellation: true,
+  allowMessageInjection: true,
 };
 
 /** The functions the code registered: one with settings, one without. */

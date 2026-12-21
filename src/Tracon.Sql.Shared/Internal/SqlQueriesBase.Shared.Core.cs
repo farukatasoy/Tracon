@@ -284,6 +284,13 @@ internal abstract partial class SqlQueriesBase
             WHERE run_id = @run_id AND {TenantPredicate("tenant_id")};
             """;
 
+        SelectRunInjections = $"""
+            SELECT id, run_id, tenant_id, text, user_id, created_at, delivered_at
+            FROM {Table("run_injections")}
+            WHERE run_id = @run_id AND {TenantPredicate("tenant_id")}
+            ORDER BY created_at ASC, id ASC;
+            """;
+
         // Same tenant guard as InsertRunEvent.
         InsertToolInvocation = $"""
             INSERT INTO {Table("tool_invocations")}

@@ -78,6 +78,9 @@ internal static class RetentionTargetRegistry
     /// <summary>The key of <c>run_inputs</c>: one row per run.</summary>
     private static readonly string[] RunInputKey = ["run_id"];
 
+    /// <summary>The key of <c>run_injections</c>: one row per injected message.</summary>
+    private static readonly string[] RunInjectionKey = ["id"];
+
     /// <summary>The key of <c>workflow_requests</c>: <c>(run_id, request_id)</c>.</summary>
     private static readonly string[] WorkflowRequestKey = ["run_id", "request_id"];
 
@@ -104,6 +107,7 @@ internal static class RetentionTargetRegistry
         RetentionTargets.Attachments => ["content"],
         RetentionTargets.Sessions => ["state"],
         RetentionTargets.RunInputs => ["messages", "parameters"],
+        RetentionTargets.RunInjections => ["text"],
         _ => [],
     };
 
@@ -349,6 +353,14 @@ internal static class RetentionTargetRegistry
                     + $"WHERE rr.id = {Table("run_inputs")}.run_id AND rr.status = {awaitingInput}) "
                     + "THEN NULL ELSE created_at END",
                 RunInputKey),
+
+            RetentionTargets.RunInjections => new RetentionTargetDefinition(
+                Table("run_injections"),
+                "created_at < @cutoff",
+                dialect.TenantPredicate("tenant_id"),
+                "created_at",
+                "created_at",
+                RunInjectionKey),
 
             // The inbox rows of workflow requests. A row is OPEN while its run waits for
             // an answer and is the request's entry in the inbox, so it is never old; it is CLOSED when
