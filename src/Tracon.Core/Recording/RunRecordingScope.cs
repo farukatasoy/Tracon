@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace Tracon;
 
@@ -27,6 +28,12 @@ internal sealed record RunRecordingScope(
     ObservedUsageAccumulator? ObservedUsage = null)
 {
     private int _quotaWritten;
+
+    /// <summary>Equality is by identity, so the mutable <see cref="QuotaWritten"/> state never participates in value equality.</summary>
+    public bool Equals(RunRecordingScope? other) => ReferenceEquals(this, other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => RuntimeHelpers.GetHashCode(this);
 
     /// <summary>Gets whether this run's entry has reached the quota counter (or was given up on after a store failure).</summary>
     /// <remarks>

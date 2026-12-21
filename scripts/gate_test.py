@@ -469,6 +469,16 @@ class PreflightTests(unittest.TestCase):
         for command in gate.preflight_commands("abc", site=True):
             self.assertIn(command.display, closing)
 
+    def test_preflight_and_close_run_tracon_client_tests_when_openapi_or_client_changes(self):
+        for changed in (["docs/openapi/tracon.json"], ["packages/tracon-client/src/client.ts"], None):
+            preflight = [command.display for command in gate.preflight_commands("abc", paths=changed)]
+            closing = [command.display for command in gate.closing_commands("abc", paths=changed)]
+            self.assertIn("(cd packages/tracon-client && npm test)", preflight, changed)
+            self.assertIn("(cd packages/tracon-client && npm test)", closing, changed)
+
+        unrelated = [command.display for command in gate.preflight_commands("abc", paths=["src/Tracon.Core/Thing.cs"])]
+        self.assertNotIn("(cd packages/tracon-client && npm test)", unrelated)
+
     def test_a_red_step_does_not_stop_the_run_and_every_red_is_listed(self):
         commands = [gate.Command(("first",)), gate.Command(("second",)), gate.Command(("third",))]
         runner = mock.Mock(side_effect=[mock.Mock(returncode=3), mock.Mock(returncode=0), mock.Mock(returncode=5)])

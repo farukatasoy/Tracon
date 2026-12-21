@@ -23,6 +23,7 @@ from .commands import (
 )
 from .constants import (
     ARTIFACTS,
+    NPM_CLIENT_PACKAGE_DIR,
     ROOT,
 )
 from .projects import (
@@ -72,6 +73,16 @@ PUBLIC_SCRIPT_TEST_FILES = frozenset({
     "docs-site/package.json",
     "docs/openapi/tracon.json",
 })
+
+
+def tracon_client_tests_needed(paths: Sequence[str] | None) -> bool:
+    """Run `packages/tracon-client` tests when the OpenAPI document or the client package itself changed."""
+    if paths is None:
+        return True
+    return any(
+        path == "docs/openapi/tracon.json" or path.startswith("packages/tracon-client/")
+        for path in paths
+    )
 
 
 def public_script_tests_needed(paths: Sequence[str] | None) -> bool:
@@ -544,6 +555,8 @@ def read_only_commands(
         slow.append(Command(("python3", extension.program, "remote-state")))
     if all_scripts or public_script_tests_needed(paths):
         slow.append(Command(("python3", "scripts/py_test_runner.py", "-s", "scripts")))
+    if all_scripts or tracon_client_tests_needed(paths):
+        slow.append(Command(("npm", "test"), NPM_CLIENT_PACKAGE_DIR))
     return [
         *(dataclasses.replace(command, group=READ_ONLY_FAST_GROUP) for command in fast),
         *(dataclasses.replace(command, group=READ_ONLY_GROUP) for command in slow),

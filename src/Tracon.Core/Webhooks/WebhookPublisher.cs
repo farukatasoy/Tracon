@@ -83,17 +83,19 @@ internal sealed class WebhookPublisher(
                     },
                     WebhookEventPayloadJsonContext.Default.WebhookEventPayload);
 
-                await store.CreateDeliveryAsync(
-                    new WebhookDelivery
-                    {
-                        Id = deliveryId,
-                        SubscriptionId = subscription.Id,
-                        TenantId = tenantId,
-                        EventType = eventType,
-                        Payload = body,
-                        Status = WebhookDeliveryStatus.Pending,
-                        CreatedAt = now,
-                    },
+                var delivery = new WebhookDelivery
+                {
+                    Id = deliveryId,
+                    SubscriptionId = subscription.Id,
+                    TenantId = tenantId,
+                    EventType = eventType,
+                    Payload = body,
+                    Status = WebhookDeliveryStatus.Pending,
+                    CreatedAt = now,
+                };
+
+                await RetryStoreWriteAsync(
+                    async ct => { _ = await store.CreateDeliveryAsync(delivery, ct).ConfigureAwait(false); },
                     cancellationToken).ConfigureAwait(false);
 
                 // Delivery uses the same queue, not a separate one.
@@ -107,20 +109,21 @@ internal sealed class WebhookPublisher(
                     new[] { deliveryId.ToString() },
                     WebhookJobPayloadJsonContext.Default.StringArray);
 
-                await jobStore.EnqueueAsync(
-                    new JobRecord
-                    {
-                        Id = TraconId.NewId(),
-                        TenantId = tenantId,
-                        HandlerKey = JobHandlerKeys.WebhookDelivery,
-                        TargetName = subscription.Name,
-                        Status = JobStatus.Pending,
-                        Payload = jobPayload,
-                        ScheduledFor = now,
-                        CreatedAt = now,
-                        MaxAttempts = Math.Max(1, options.RetryDelays.Count),
-                    },
-                    [deliveryId.ToString()],
+                var job = new JobRecord
+                {
+                    Id = TraconId.NewId(),
+                    TenantId = tenantId,
+                    HandlerKey = JobHandlerKeys.WebhookDelivery,
+                    TargetName = subscription.Name,
+                    Status = JobStatus.Pending,
+                    Payload = jobPayload,
+                    ScheduledFor = now,
+                    CreatedAt = now,
+                    MaxAttempts = Math.Max(1, options.RetryDelays.Count),
+                };
+
+                await RetryStoreWriteAsync(
+                    async ct => { await jobStore.EnqueueAsync(job, [deliveryId.ToString()], ct).ConfigureAwait(false); },
                     cancellationToken).ConfigureAwait(false);
 
                 published++;
@@ -136,6 +139,26 @@ internal sealed class WebhookPublisher(
             }
 
             return 0;
+        }
+    }
+
+    private const int MaxWriteAttempts = 3;
+
+    private static async ValueTask RetryStoreWriteAsync(
+        Func<CancellationToken, ValueTask> write,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await write(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception exception) when (attempt < MaxWriteAttempts && OperationCancellation.IsFailure(exception, cancellationToken))
+            {
+                // Retry immediately for transient store glitches without blocking on a timer.
+            }
         }
     }
 

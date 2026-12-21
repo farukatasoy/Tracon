@@ -137,7 +137,7 @@ public sealed class TreeQuotaCountOnceTests
             var store = new HoldingQuotaStore(new InMemoryQuotaStore());
             var enforcer = new QuotaEnforcer(
                 store,
-                new StaticOptionsMonitor<TraconQuotaOptions>(new TraconQuotaOptions()),
+                new StaticOptionsMonitor<TraconQuotaOptions>(new TraconQuotaOptions { PublishThresholdToRunStream = true }),
                 webhookPublisher: null,
                 clock);
 

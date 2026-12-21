@@ -253,7 +253,14 @@ internal sealed class RunCancellationService(
             ExceptionDispatchInfo.Capture(jobStoreFailure).Throw();
         }
 
-        if (jobCanceled && !registered && run.Status == RunStatus.Queued)
+        var joblessQueuedWorkflow = !jobCanceled
+            && !registered
+            && run.Status == RunStatus.Queued
+            && run.Kind == RunKind.Workflow
+            && await _jobs.GetAsync(tenantId, runId, cancellationToken).ConfigureAwait(false) is null
+            && !await WorkflowRunJobWriter.HasEventAsync(_runs, runId, cancellationToken).ConfigureAwait(false);
+
+        if ((jobCanceled || joblessQueuedWorkflow) && !registered && run.Status == RunStatus.Queued)
         {
             // The worker never picked the job up, so no recorder will ever close this row. The job is already cancelled, and
             // a caller that goes away now must not leave the row Queued.

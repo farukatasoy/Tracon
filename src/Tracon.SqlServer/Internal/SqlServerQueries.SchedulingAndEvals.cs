@@ -159,16 +159,16 @@ internal sealed partial class SqlServerQueries
               FROM OPENJSON(@cap_rows)
                    WITH (handler_key nvarchar(200) '$.k', grp int '$.g', max_leased int '$.m');
 
-            DECLARE @at_cap TABLE (tenant_id nvarchar(200) NOT NULL, handler_key nvarchar(200) NOT NULL, PRIMARY KEY (tenant_id, handler_key));
+            DECLARE @at_cap TABLE (tenant_id nvarchar(200) COLLATE Latin1_General_BIN2 NOT NULL, handler_key nvarchar(200) NOT NULL, PRIMARY KEY (tenant_id, handler_key));
 
             INSERT INTO @at_cap (tenant_id, handler_key)
             SELECT counted.tenant_id, member.handler_key
-              FROM (SELECT held.tenant_id, own.grp, own.max_leased
+              FROM (SELECT LOWER(held.tenant_id COLLATE Latin1_General_BIN2) AS tenant_id, own.grp, own.max_leased
                       FROM {Schema}.jobs AS held
                       JOIN @caps AS own ON own.handler_key = held.handler_key
                      WHERE held.status IN (1, 2)
                        AND held.lease_until >= {LeaseNow}
-                     GROUP BY held.tenant_id, own.grp, own.max_leased
+                     GROUP BY LOWER(held.tenant_id COLLATE Latin1_General_BIN2), own.grp, own.max_leased
                     HAVING COUNT(*) >= own.max_leased) AS counted
               JOIN @caps AS member ON member.grp = counted.grp;
 
@@ -181,7 +181,7 @@ internal sealed partial class SqlServerQueries
                OR (j.status IN (1, 2) AND j.lease_until < {LeaseNow}))
               AND (@lanes IS NULL OR EXISTS (SELECT 1 FROM OPENJSON(@lanes) WHERE value = j.lane))
               AND NOT EXISTS (SELECT 1 FROM @at_cap AS capped
-                               WHERE capped.tenant_id = j.tenant_id AND capped.handler_key = j.handler_key)
+                               WHERE capped.tenant_id = LOWER(j.tenant_id COLLATE Latin1_General_BIN2) AND capped.handler_key = j.handler_key)
             ORDER BY j.scheduled_for;
 
             {LeaseFirstCandidate}

@@ -213,7 +213,9 @@ internal sealed partial class SqlServerQueries
                 -- aggregated expression containing an outer reference").
                 CROSS APPLY (SELECT {PricedCurrency("r")} AS cost_currency,
                                     {ReportedCurrency("r")} AS non_token_currency) AS own
-                WHERE sub.tenant_id = r.tenant_id AND sub.root_run_id = r.id
+                WHERE sub.tenant_id = r.tenant_id
+                  AND LOWER(sub.tenant_id COLLATE Latin1_General_BIN2) = LOWER(r.tenant_id COLLATE Latin1_General_BIN2)
+                  AND sub.root_run_id = r.id
             ) AS tree
             """;
 

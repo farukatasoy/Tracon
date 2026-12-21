@@ -40,10 +40,21 @@ public abstract partial class RunStoreContract
 
         var runId = TraconId.NewId();
         await Store.StartRunAsync(TestData.Run(runId));
-        await Store.CompleteRunAsync(new RunCompletion { RunId = runId, Status = closedAs, CompletedAt = DateTimeOffset.UtcNow });
+        await Store.CompleteRunAsync(new RunCompletion
+        {
+            RunId = runId,
+            Status = closedAs,
+            CompletedAt = DateTimeOffset.UtcNow,
+            Error = closedAs == RunStatus.Failed
+                ? new RunError { Type = "UpstreamError", Message = "Provider timed out.", Class = RunErrorClass.ProviderError, Fingerprint = "fp-1" }
+                : null,
+        });
 
         (await Store.StartRunAsync(TestData.Run(runId))).Status.ShouldBe(RunStatus.Running);
-        (await Store.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Running);
+        var reopened = (await Store.GetRunAsync(runId)).ShouldNotBeNull();
+        reopened.Status.ShouldBe(RunStatus.Running);
+        reopened.CompletedAt.ShouldBeNull();
+        reopened.Error.ShouldBeNull();
     }
 
     [Fact]
@@ -58,7 +69,10 @@ public abstract partial class RunStoreContract
         await Store.CompleteRunAsync(Interrupted(runId));
 
         (await Store.StartRunAsync(TestData.Run(runId))).Status.ShouldBe(RunStatus.Running);
-        (await Store.GetRunAsync(runId))!.Status.ShouldBe(RunStatus.Running);
+        var reopened = (await Store.GetRunAsync(runId)).ShouldNotBeNull();
+        reopened.Status.ShouldBe(RunStatus.Running);
+        reopened.CompletedAt.ShouldBeNull();
+        reopened.Error.ShouldBeNull();
     }
 
     [Fact]

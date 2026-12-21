@@ -373,7 +373,13 @@ internal static class DataSubjectEndpoints
         DataSubjectScope scope,
         CancellationToken cancellationToken)
     {
-        List<string>? sessions = null;
+        if (scope.RunIds.Count == 0)
+        {
+            return null;
+        }
+
+        var knownSessions = scope.SessionIds.ToHashSet(StringComparer.Ordinal);
+        HashSet<string>? candidateSessions = null;
 
         foreach (var runId in scope.RunIds)
         {
@@ -384,14 +390,28 @@ internal static class DataSubjectEndpoints
                     SessionId: { Length: > 0 } sessionId,
                 } run
                 && string.Equals(run.TenantId, tenantId, StringComparison.Ordinal)
-                && !scope.SessionIds.Contains(sessionId, StringComparer.Ordinal)
-                && await sessionStore.GetAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
+                && !knownSessions.Contains(sessionId))
+            {
+                (candidateSessions ??= new HashSet<string>(StringComparer.Ordinal)).Add(sessionId);
+            }
+        }
+
+        if (candidateSessions is null)
+        {
+            return null;
+        }
+
+        List<string>? sessions = null;
+
+        foreach (var sessionId in candidateSessions)
+        {
+            if (await sessionStore.GetAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
             {
                 (sessions ??= []).Add(sessionId);
             }
         }
 
-        return sessions?.Distinct(StringComparer.Ordinal).ToArray();
+        return sessions;
     }
 
     /// <summary>Summarizes an erasure for the audit trail.</summary>

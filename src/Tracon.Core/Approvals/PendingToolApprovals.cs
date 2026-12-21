@@ -29,11 +29,22 @@ internal static class PendingToolApprovals
     {
         ArgumentNullException.ThrowIfNull(history);
 
-        var (requests, answered) = Read(history);
+        var (requests, answered, completedCalls) = Read(history);
 
         foreach (var requestId in answered)
         {
             requests.Remove(requestId);
+        }
+
+        if (completedCalls.Count > 0)
+        {
+            foreach (var completed in requests.Values
+                         .Where(request => HasResult(request, completedCalls))
+                         .Select(static request => request.RequestId)
+                         .ToList())
+            {
+                requests.Remove(completed);
+            }
         }
 
         if (session is null)
@@ -64,11 +75,11 @@ internal static class PendingToolApprovals
         ArgumentNullException.ThrowIfNull(session);
 
         var answered = new HashSet<string>(AnsweredInterrupts.Read(session), StringComparer.Ordinal);
-        var (requests, inHistory) = Read(history);
+        var (requests, inHistory, completedCalls) = Read(history);
 
         foreach (var request in requests.Values)
         {
-            if (!inHistory.Contains(request.RequestId) && IsRefused(session, request))
+            if (!inHistory.Contains(request.RequestId) && (HasResult(request, completedCalls) || IsRefused(session, request)))
             {
                 answered.Add(request.RequestId);
             }
@@ -84,10 +95,18 @@ internal static class PendingToolApprovals
     public static bool IsRefused(AgentSession session, ToolApprovalRequestContent request)
         => request.ToolCall is FunctionCallContent call && ToolGateRefusals.IsHeld(session, call.CallId, call.Name);
 
-    private static (Dictionary<string, ToolApprovalRequestContent> Requests, HashSet<string> Answered) Read(IReadOnlyList<ChatMessage> history)
+    /// <summary>Whether the call <paramref name="request"/> asks about already produced a <see cref="FunctionResultContent"/> in history.</summary>
+    internal static bool HasResult(ToolApprovalRequestContent request, IReadOnlySet<string> completedCalls)
+        => request.ToolCall is FunctionCallContent { CallId.Length: > 0 } call && completedCalls.Contains(call.CallId);
+
+    private static (
+        Dictionary<string, ToolApprovalRequestContent> Requests,
+        HashSet<string> Answered,
+        HashSet<string> CompletedCalls) Read(IReadOnlyList<ChatMessage> history)
     {
         var requests = new Dictionary<string, ToolApprovalRequestContent>(StringComparer.Ordinal);
         var answered = new HashSet<string>(StringComparer.Ordinal);
+        var completedCalls = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var message in history)
         {
@@ -103,12 +122,16 @@ internal static class PendingToolApprovals
                         answered.Add(response.RequestId);
                         break;
 
+                    case FunctionResultContent { CallId.Length: > 0 } result:
+                        completedCalls.Add(result.CallId);
+                        break;
+
                     default:
                         break;
                 }
             }
         }
 
-        return (requests, answered);
+        return (requests, answered, completedCalls);
     }
 }

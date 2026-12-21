@@ -459,9 +459,10 @@ internal sealed class QuotaEnforcer : IQuotaRecorder
             return;
         }
 
-        // Without a stream, the webhook is the only way the threshold is heard. A claim made without either is a
+        // Without an announcing stream, the webhook is the only way the threshold is heard. A claim made without either is a
         // threshold silenced for the rest of its period, so it is not made: not in the store, not in the fast path.
-        if (!hasOpenStream
+        var streamAnnounces = hasOpenStream && options.PublishThresholdToRunStream;
+        if (!streamAnnounces
             && (_webhookPublisher is null
                 || !await _webhookPublisher.HasSubscribersAsync(consumption.TenantId, WebhookEvents.QuotaThreshold, cancellationToken)
                     .ConfigureAwait(false)))

@@ -132,6 +132,40 @@ public sealed class RunAdmissionHttpParityTests
         (await Admission(host).CheckAsync(Agent, "open", TestContext.Current.CancellationToken)).IsAllowed.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task Another_users_workflow_session_is_forbidden_over_http_and_by_admission()
+    {
+        var identity = new SwitchableAttribution { UserId = "owner-a" };
+
+        await using var host = await StartAsync(identity, handler: null);
+
+        const string workflowSessionId = "wf-owned-session";
+        var runs = host.Services.GetRequiredService<IRunStore>();
+        await runs.StartRunAsync(
+            new RunStartInfo
+            {
+                RunId = TraconId.NewId(),
+                TenantId = "default",
+                AgentName = "wf-agent",
+                WorkflowName = "wf-agent",
+                SessionId = workflowSessionId,
+                Kind = RunKind.Workflow,
+                Status = RunStatus.Running,
+                StartedAt = DateTimeOffset.UtcNow,
+                UserId = "owner-a",
+            },
+            TestContext.Current.CancellationToken);
+
+        identity.UserId = "other-b";
+
+        using var http = await PostAsync(host, workflowSessionId);
+        http.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var decision = await Admission(host).CheckAsync(Agent, workflowSessionId, TestContext.Current.CancellationToken);
+        decision.IsAllowed.ShouldBeFalse();
+        decision.Denial.ShouldBe(RunAdmissionDenial.SessionNotAuthorized);
+    }
+
     private static RunAdmission Admission(TraconTestHost host) => host.Services.GetRequiredService<RunAdmission>();
 
     private static async Task<HttpResponseMessage> PostAsync(TraconTestHost host, string? sessionId)

@@ -408,7 +408,7 @@ public sealed class WorkflowInterruptionQuotaTests
     }
 
     [Fact]
-    public async Task A_claimed_child_whose_root_row_is_gone_writes_nothing_and_the_pass_goes_on()
+    public async Task A_claimed_child_whose_root_row_is_gone_attributes_to_the_child_and_the_pass_goes_on()
     {
         var quota = new EntryRecordingQuotaStore();
         using var logs = new RecordingLoggerProvider();
@@ -420,7 +420,7 @@ public sealed class WorkflowInterruptionQuotaTests
 
         await WaitForReconciliationPassAsync(host, root);
 
-        EntriesOf(quota, orphanChild).ShouldBeEmpty("there is no root counter to name");
+        EntriesOf(quota, orphanChild).ShouldHaveSingleItem().Cost.ShouldBe(0.3m, "child tool spend is not dropped when the root row is gone");
         EntriesOf(quota, root).ShouldHaveSingleItem().Cost.ShouldBe(0.2m, "the same pass goes on to the next row");
         logs.AllText.ShouldContain($"The root of interrupted run {orphanChild} is gone", Case.Sensitive);
     }

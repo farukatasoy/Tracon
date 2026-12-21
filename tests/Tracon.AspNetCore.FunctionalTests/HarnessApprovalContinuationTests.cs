@@ -87,6 +87,105 @@ public sealed class HarnessApprovalContinuationTests
             .ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// In a harness agent, a pre-check-refused call in an abandoned approval batch already has its refusal result in the
+    /// session history; it must not reappear as pending, and a later decision on it must be refused with 409 Conflict.
+    /// </summary>
+    [Fact]
+    public async Task A_refused_call_in_an_abandoned_harness_batch_stays_answered_and_refuses_later_decisions()
+    {
+        var deniedCalls = 0;
+        var waitingCalls = 0;
+        await using var host = await TraconTestHost.StartAsync(builder =>
+        {
+            builder.Services.AddSingleton<IToolAuthorizationHandler>(new DenyNamedToolHandler("denied_tool"));
+            builder
+                .AddModelProvider(new FakeModelProvider("harness-batch-model")
+                    .CallsTools(("denied_tool", new { id = "1" }), ("waiting_tool", new { id = "2" }))
+                    .RespondsWith("Abandoning the batch.")
+                    .EchoesLastToolResult())
+                .AddTool(
+                    (Func<string, string>)(id =>
+                    {
+                        Interlocked.Increment(ref deniedCalls);
+                        return $"denied {id}";
+                    }),
+                    name: "denied_tool",
+                    description: "Denied by authorization.",
+                    configure: static options => options.RequiresApproval = true)
+                .AddTool(
+                    (Func<string, string>)(id =>
+                    {
+                        Interlocked.Increment(ref waitingCalls);
+                        return $"waiting {id}";
+                    }),
+                    name: "waiting_tool",
+                    description: "Waits for approval.",
+                    configure: static options => options.RequiresApproval = true)
+                .AddAgent(new AgentDefinition
+                {
+                    Name = AgentName,
+                    Instructions = "Give a short answer.",
+                    Model = new ModelBinding { Provider = "harness-batch-model", Model = "harness-batch-1" },
+                    ToolNames = ["denied_tool", "waiting_tool"],
+                    Harness = new HarnessSettings(),
+                });
+        });
+
+        const string sessionId = "harness-abandoned-refused-batch";
+
+        // First turn: denied_tool is refused by the pre-check (and produces its refusal result), while waiting_tool pauses.
+        using var first = await host.Client.PostAsJsonAsync(
+            RunUri,
+            new AgentRunRequest { Message = "run both", SessionId = sessionId });
+        first.StatusCode.ShouldBe(HttpStatusCode.OK);
+        _ = await first.Content.ReadAsStringAsync();
+
+        // Find the refused request id from the session history (its call already has a FunctionResultContent).
+        var catalog = host.Services.GetRequiredService<IAgentCatalog>();
+        var agent = (await catalog.ResolveAsync(AgentName, cancellationToken: CancellationToken.None)).ShouldNotBeNull();
+        var sessions = host.Services.GetRequiredService<AgentSessionManager>();
+        var historyProvider = host.Services.GetRequiredService<Microsoft.Agents.AI.ChatHistoryProvider>();
+        var session = await sessions.GetOrCreateSessionAsync(agent, sessionId);
+        var history = await ChatHistoryReader.ReadAsync(agent, session, historyProvider, CancellationToken.None);
+        var refusedRequest = history
+            .SelectMany(static m => m.Contents)
+            .OfType<ToolApprovalRequestContent>()
+            .First(static r => r.ToolCall is FunctionCallContent { Name: "denied_tool" });
+
+        // Abandon the batch with a plain user message.
+        using var abandon = await host.Client.PostAsJsonAsync(
+            RunUri,
+            new AgentRunRequest { Message = "never mind", SessionId = sessionId });
+        abandon.StatusCode.ShouldBe(HttpStatusCode.OK);
+        _ = await abandon.Content.ReadAsStringAsync();
+
+        // Session detail pending list must not resurrect the refused request.
+        using var sessionDetail = await host.Client.GetAsync(new Uri($"/tracon/api/sessions/{sessionId}", UriKind.Relative));
+        sessionDetail.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var detail = (await sessionDetail.Content.ReadFromJsonAsync<SessionDetailResponse>()).ShouldNotBeNull();
+        (detail.PendingRequestIds ?? []).ShouldNotContain(id => string.Equals(id, refusedRequest.RequestId, StringComparison.Ordinal));
+
+        // Sending an approval decision for the refused request must be rejected with 409 Conflict.
+        using var decision = await host.Client.PostAsJsonAsync(
+            RunUri,
+            new AgentRunRequest
+            {
+                SessionId = sessionId,
+                Approvals = [new ToolApprovalDecision { RequestId = refusedRequest.RequestId, Approved = true, Remember = true }],
+            });
+        decision.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        deniedCalls.ShouldBe(0);
+    }
+
+    private sealed class DenyNamedToolHandler(string deniedToolName) : IToolAuthorizationHandler
+    {
+        public ValueTask<ToolAuthorizationResult> AuthorizeAsync(ToolAuthorizationRequest request, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(string.Equals(request.ToolName, deniedToolName, StringComparison.Ordinal)
+                ? ToolAuthorizationResult.Deny("Not authorized.")
+                : ToolAuthorizationResult.Allow());
+    }
+
     /// <param name="harness">Whether the agent is a harness agent.</param>
     /// <param name="onCall">Runs when the approved tool does.</param>
     private static Task<TraconTestHost> StartAsync(bool harness, Action onCall)

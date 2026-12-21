@@ -110,18 +110,19 @@ internal sealed class InterruptedRunQuotaWriter(
     private async ValueTask RecordChildAsync(RunRecord row, string tenant, CancellationToken cancellationToken)
     {
         // The counter is the root's: its name and its user, which the child's row does not carry.
+        // If the root row was already deleted, attribute the spend to the child row itself so it is not dropped.
         var root = row.RootRunId is { } rootId
             ? await runStore.GetRunAsync(rootId, cancellationToken).ConfigureAwait(false)
             : null;
 
-        if (root is null)
+        if (root is null && logger is not null && logger.IsEnabled(LogLevel.Information))
         {
-            logger?.LogWarning(
-                "The root of interrupted run {RunId} is gone; what its tools reported is not written to any quota counter.",
+            logger.LogInformation(
+                "The root of interrupted run {RunId} is gone; attributing its tool spend to the child run.",
                 row.Id);
-
-            return;
         }
+
+        var target = root ?? row;
 
         // The child's own items and tool rows: the root's share reads the root's, and the two do not overlap.
         var snapshot = await NonTokenCostAccumulator.SnapshotFromRecordsAsync(runStore, row.Id, currency, cancellationToken)
@@ -130,7 +131,7 @@ internal sealed class InterruptedRunQuotaWriter(
         _ = await TreeQuota.RecordClosedChildAsync(
             quota,
             tenant,
-            root,
+            target,
             row.Id,
             RunSpend.Total((RunCost?)null, snapshot),
             clock.GetUtcNow(),

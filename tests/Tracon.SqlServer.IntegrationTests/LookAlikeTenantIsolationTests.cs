@@ -85,11 +85,12 @@ public sealed class LookAlikeTenantIsolationTests(SqlServerSchemaFixture schema)
         var context = await schema.ResetAsync(tenantId: Tenant);
         await SeedSessionAsync(context, "shared", LookAlike, state: """{"owner":"look-alike"}""");
 
-        var failure = await Should.ThrowAsync<Exception>(
+        var failure = await Should.ThrowAsync<TraconException>(
             async () => await context.Sessions.SaveAsync(TestData.Session("shared")));
 
-        context.StoreContext.Dialect.IsUniqueViolation(failure).ShouldBeTrue(
-            $"the caller sees the duplicate key of the insert, not a silent overwrite; it saw {failure.GetType().Name}: {failure.Message}");
+        failure.InnerException.ShouldNotBeNull();
+        context.StoreContext.Dialect.IsUniqueViolation(failure.InnerException).ShouldBeTrue(
+            $"the caller sees a TraconException wrapping the duplicate key, not a raw provider error; it saw {failure.InnerException.GetType().Name}: {failure.InnerException.Message}");
 
         (await SessionStateAsync(context, "shared", LookAlike)).ShouldBe("""{"owner":"look-alike"}""");
     }

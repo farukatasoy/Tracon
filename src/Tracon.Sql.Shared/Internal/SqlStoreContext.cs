@@ -310,19 +310,35 @@ internal sealed class SqlStoreContext : IDisposable, IAsyncDisposable
                 : ExecuteAutocommitAsync(sql, bind, execute, retryDeadlockVictim: true, cancellationToken);
         }
 
-        return ExecuteInTransactionAsync(
-            async (connection, transaction) =>
-            {
-                var command = CreateCommand(sql, connection, transaction);
-                bind(command);
+        return ExecuteUpsertInTransactionAsync(sql, bind, execute, cancellationToken);
+    }
 
-                var result = await execute(command, cancellationToken).ConfigureAwait(false);
+    private async ValueTask<T> ExecuteUpsertInTransactionAsync<T>(
+        string sql,
+        Action<DbCommand> bind,
+        Func<DbCommand, CancellationToken, ValueTask<T>> execute,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ExecuteInTransactionAsync(
+                async (connection, transaction) =>
+                {
+                    var command = CreateCommand(sql, connection, transaction);
+                    bind(command);
 
-                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    var result = await execute(command, cancellationToken).ConfigureAwait(false);
 
-                return result;
-            },
-            cancellationToken);
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+                    return result;
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (Dialect.IsUniqueViolation(exception))
+        {
+            throw new TraconException("A record with the same key already exists.", exception);
+        }
     }
 
     /// <summary>Runs an upsert statement, and sends it once more when it fails with a unique violation (see <see cref="SqlDialect.RetriesUpsertUniqueViolation"/>).</summary>

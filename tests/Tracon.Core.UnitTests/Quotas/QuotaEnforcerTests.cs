@@ -267,7 +267,7 @@ public sealed class QuotaEnforcerTests
         // 22:30 UTC is already the next day in Istanbul (UTC+3): a filter
         // computed in UTC would name the wrong daily counter.
         var clock = new ManualClock(new DateTimeOffset(2026, 8, 3, 22, 30, 0, TimeSpan.Zero));
-        var enforcer = new QuotaEnforcer(store, Options(new TraconQuotaOptions { TimeZone = "Europe/Istanbul" }), null, clock);
+        var enforcer = new QuotaEnforcer(store, Options(new TraconQuotaOptions { TimeZone = "Europe/Istanbul", PublishThresholdToRunStream = true }), null, clock);
 
         await SaveQuotaAsync(store, maxRuns: 10);
 

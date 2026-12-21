@@ -215,7 +215,7 @@ internal abstract partial class SqlQueriesBase
                AND (@state = 2 OR (@state = 0 AND r.answered_at IS NULL) OR (@state = 1 AND r.answered_at IS NOT NULL))
                AND NOT EXISTS (
                        SELECT 1 FROM {Table("workflow_requests")} AS n
-                        WHERE n.tenant_id = r.tenant_id
+                        WHERE {TenantPredicate("n.tenant_id")}
                           AND n.session_id = r.session_id
                           AND n.request_id = r.request_id
                           AND n.status = @status_open

@@ -322,6 +322,7 @@ internal sealed class ApprovalResumeJobHandler(
         var messages = await ChatHistoryReader.ReadAsync(agent, session, chatHistory, cancellationToken).ConfigureAwait(false);
 
         var answered = new HashSet<string>(StringComparer.Ordinal);
+        var completedCalls = new HashSet<string>(StringComparer.Ordinal);
         ToolApprovalRequestContent? found = null;
 
         foreach (var message in messages)
@@ -346,13 +347,21 @@ internal sealed class ApprovalResumeJobHandler(
                         }
 
                         break;
+
+                    case FunctionResultContent { CallId.Length: > 0 } result:
+                        completedCalls.Add(result.CallId);
+                        break;
                 }
             }
         }
 
-        // A request that another surface applied but that no run has saved yet (its client left), or whose call the pre-check
-        // refused, is answered, not pending.
-        return found is null || AnsweredInterrupts.Read(session).Contains(requestId) || PendingToolApprovals.IsRefused(session, found)
+        // A request that another surface applied but that no run has saved yet (its client left), whose call already
+        // produced a result in history (e.g. a harness turn that dropped the approval response), or whose call the
+        // pre-check refused, is answered, not pending.
+        return found is null
+            || AnsweredInterrupts.Read(session).Contains(requestId)
+            || PendingToolApprovals.HasResult(found, completedCalls)
+            || PendingToolApprovals.IsRefused(session, found)
             ? (null, answered)
             : (found, answered);
     }

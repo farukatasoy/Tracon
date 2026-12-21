@@ -158,20 +158,37 @@ internal sealed class SqlAttachmentStore : IAttachmentStore
                 return null;
             }
 
-            // Read whole, as the column is: the envelope is opened as one value. An object written before protection was
-            // turned on carries no envelope and comes back as it is.
+            // Peek the 5-byte binary envelope prefix first. When the external object is not an envelope
+            // (protection was off or out of scope), stream it straight through without buffering the whole
+            // object into memory. Only an envelope is buffered whole to authenticate and decrypt.
+            var header = new byte[5];
+            var headerRead = 0;
+
+            while (headerRead < header.Length)
+            {
+                var n = await external.ReadAsync(header.AsMemory(headerRead), cancellationToken).ConfigureAwait(false);
+                if (n == 0)
+                {
+                    break;
+                }
+
+                headerRead += n;
+            }
+
+            if (!ContentProtectionEnvelope.IsBinaryEnvelope(header.AsSpan(0, headerRead)))
+            {
+                return new PrefixedStream(header, headerRead, external);
+            }
+
             await using (external.ConfigureAwait(false))
             {
                 using var buffer = new MemoryStream();
+                buffer.Write(header, 0, headerRead);
                 await external.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
 
                 var stored = buffer.ToArray();
 
-                // Only an envelope is opened. The storage held the file itself before protection was on, and still does
-                // when it is off or the content is out of scope; a file that happens to begin like an envelope is a file.
-                return new MemoryStream(
-                    ContentProtectionEnvelope.IsBinaryEnvelope(stored) ? ProtectedValue.ReadBytes(_context, stored)! : stored,
-                    writable: false);
+                return new MemoryStream(ProtectedValue.ReadBytes(_context, stored)!, writable: false);
             }
         }
 
@@ -382,4 +399,76 @@ internal sealed class SqlAttachmentStore : IAttachmentStore
         DbHelpers.GetNullableString(reader, 1));
 
     private sealed record ContentRow(byte[]? Content, string? ExternalUri);
+
+    /// <summary>
+    /// Streams the already-peeked header bytes followed directly by the remainder of the inner stream,
+    /// avoiding buffering plaintext external attachments into memory.
+    /// </summary>
+    private sealed class PrefixedStream(byte[] prefix, int prefixLength, Stream inner) : Stream
+    {
+        private int _offset;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+            => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (_offset < prefixLength)
+            {
+                var toCopy = Math.Min(buffer.Length, prefixLength - _offset);
+                prefix.AsSpan(_offset, toCopy).CopyTo(buffer);
+                _offset += toCopy;
+                return toCopy;
+            }
+
+            return inner.Read(buffer);
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_offset < prefixLength)
+            {
+                var toCopy = Math.Min(buffer.Length, prefixLength - _offset);
+                prefix.AsSpan(_offset, toCopy).CopyTo(buffer.Span);
+                _offset += toCopy;
+                return ValueTask.FromResult(toCopy);
+            }
+
+            return inner.ReadAsync(buffer, cancellationToken);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            await inner.DisposeAsync().ConfigureAwait(false);
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
+    }
 }

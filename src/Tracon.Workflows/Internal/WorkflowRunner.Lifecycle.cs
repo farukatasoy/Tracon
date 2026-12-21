@@ -207,12 +207,15 @@ internal sealed partial class WorkflowRunner
             // A runner's own writer never closes from outside, and only that kind of close comes back without its event.
             ?? throw new InvalidOperationException($"The closing event of workflow run {execution.RunId} was not written.");
 
-        if (!shareWritten)
+        if (!writer.StartRefused && !writer.ClosingRefused)
         {
-            await RecordQuotaAsync(execution, scope, nonTokenCost, CancellationToken.None).ConfigureAwait(false);
-        }
+            if (!shareWritten)
+            {
+                await RecordQuotaAsync(execution, scope, nonTokenCost, CancellationToken.None).ConfigureAwait(false);
+            }
 
-        await PublishWebhooksAsync(execution, scope, status, error, startedAt, nonTokenCost, awaiting).ConfigureAwait(false);
+            await PublishWebhooksAsync(execution, scope, status, error, startedAt, nonTokenCost, awaiting).ConfigureAwait(false);
+        }
 
         // 🚨 The checkpoints of a run awaiting a human are NEVER deleted: the
         // response resumes from exactly those checkpoints. The cleanup
@@ -225,15 +228,18 @@ internal sealed partial class WorkflowRunner
             await DiscardCheckpointsAsync(execution).ConfigureAwait(false);
         }
 
-        var elapsed = _services.TimeProvider.GetElapsedTime(startedAt);
+        if (!writer.StartRefused && !writer.ClosingRefused)
+        {
+            var elapsed = _services.TimeProvider.GetElapsedTime(startedAt);
 
-        _services.Metrics?.RecordRun(
-            execution.WorkflowName,
-            status,
-            scope.TenantId ?? _services.TenantContext.TenantId,
-            modelId: null,
-            elapsed,
-            usage: null);
+            _services.Metrics?.RecordRun(
+                execution.WorkflowName,
+                status,
+                scope.TenantId ?? _services.TenantContext.TenantId,
+                modelId: null,
+                elapsed,
+                usage: null);
+        }
 
         if (activity is null)
         {

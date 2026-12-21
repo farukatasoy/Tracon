@@ -22,6 +22,9 @@ internal enum EvalRunRefusal
 
     /// <summary>The suite has more cases than one job may carry.</summary>
     TooManyCases,
+
+    /// <summary>The requested repetition count exceeds the allowed maximum.</summary>
+    TooManyRepetitions,
 }
 
 /// <summary>What <see cref="EvalRunStarter.StartAsync"/> did.</summary>
@@ -58,6 +61,8 @@ internal sealed record EvalRunStart(EvalRun? Run, JobRecord? Job, EvalRunRefusal
 /// </remarks>
 internal static class EvalRunStarter
 {
+    /// <summary>Maximum number of repetitions allowed for a single eval run.</summary>
+    internal const int MaxRepetitions = 100;
     /// <summary>Starts an eval run, or says why it did not.</summary>
     /// <param name="tenantId">The tenant the run belongs to.</param>
     /// <param name="payload">The run's payload; <see langword="null"/> when the caller's payload could not be read.</param>
@@ -77,6 +82,7 @@ internal static class EvalRunStarter
     /// <param name="clock">Stamps the row and the job.</param>
     /// <param name="logger">Logs a row that could not be closed after a failed write.</param>
     /// <param name="cancellationToken">The cancellation token for the reads and the writes. A close after a failed write does not observe it.</param>
+    /// <param name="callWithBudget">Optional per-store-call budget wrapper supplied by the scheduler.</param>
     /// <returns>The run and its job, or the refusal.</returns>
     /// <remarks>
     /// A store error is thrown on. If the row write failed, the row (if the store wrote it after all) is closed
@@ -97,7 +103,8 @@ internal static class EvalRunStarter
         int maxItemsPerJob,
         TimeProvider clock,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<Func<CancellationToken, ValueTask<object?>>, ValueTask<object?>>? callWithBudget = null)
     {
         ArgumentNullException.ThrowIfNull(evalStore);
         ArgumentNullException.ThrowIfNull(jobStore);
@@ -111,7 +118,14 @@ internal static class EvalRunStarter
             return EvalRunStart.Refused(EvalRunRefusal.InvalidPayload, EvalJobPayload.MissingSuiteName);
         }
 
-        var suite = await evalStore.GetSuiteAsync(tenantId, payload.SuiteName, cancellationToken).ConfigureAwait(false);
+        if (payload.NumRepetitions is > MaxRepetitions)
+        {
+            return EvalRunStart.Refused(
+                EvalRunRefusal.TooManyRepetitions,
+                $"At most {MaxRepetitions} repetitions are supported; received {payload.NumRepetitions}.");
+        }
+
+        var suite = await CallAsync(ct => evalStore.GetSuiteAsync(tenantId, payload.SuiteName, ct), callWithBudget, cancellationToken).ConfigureAwait(false);
 
         if (suite is null)
         {
@@ -120,7 +134,7 @@ internal static class EvalRunStarter
 
         if (payload.AgentVersion is { } requestedVersion)
         {
-            var descriptors = await catalog.ListAsync(cancellationToken).ConfigureAwait(false);
+            var descriptors = await CallAsync(ct => catalog.ListAsync(ct), callWithBudget, cancellationToken).ConfigureAwait(false);
             var descriptor = descriptors.FirstOrDefault(
                 candidate => string.Equals(candidate.Name, suite.AgentName, StringComparison.Ordinal));
 
@@ -131,7 +145,7 @@ internal static class EvalRunStarter
                     $"'{suite.AgentName}' is defined in code and has no version history.");
             }
 
-            if (await definitions.GetVersionAsync(suite.AgentName, requestedVersion, cancellationToken).ConfigureAwait(false) is null)
+            if (await CallAsync(ct => definitions.GetVersionAsync(suite.AgentName, requestedVersion, ct), callWithBudget, cancellationToken).ConfigureAwait(false) is null)
             {
                 return EvalRunStart.Refused(
                     EvalRunRefusal.VersionNotFound,
@@ -139,7 +153,7 @@ internal static class EvalRunStarter
             }
         }
 
-        var cases = await evalStore.ListCasesAsync(suite.Id, cancellationToken).ConfigureAwait(false);
+        var cases = await CallAsync(ct => evalStore.ListCasesAsync(suite.Id, ct), callWithBudget, cancellationToken).ConfigureAwait(false);
 
         if (cases.Count == 0)
         {
@@ -172,7 +186,7 @@ internal static class EvalRunStarter
 
         try
         {
-            run = await evalStore.CreateRunAsync(opened, cancellationToken).ConfigureAwait(false);
+            run = await CallAsync(ct => evalStore.CreateRunAsync(opened, ct), callWithBudget, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -185,29 +199,46 @@ internal static class EvalRunStarter
         }
 
         // A queue that refuses the job closes the row above as failed.
-        var job = await EvalRunPlaceholder.EnqueueAsync(
-            jobStore,
-            evalStore,
-            new JobRecord
-            {
-                Id = jobId,
-                TenantId = tenantId,
-                ScheduleId = scheduleId,
-                HandlerKey = JobHandlerKeys.Eval,
-                Lane = lane ?? JobLanes.Default,
-                TargetName = suite.AgentName,
-                Status = JobStatus.Pending,
-                Payload = (payload with { SuiteName = suite.Name, UserId = userId }).Write(),
-                ScheduledFor = scheduledFor ?? now,
-                CreatedAt = now,
-            },
-            items,
-            run,
-            clock,
-            logger,
+        var job = await CallAsync(
+            ct => EvalRunPlaceholder.EnqueueAsync(
+                jobStore,
+                evalStore,
+                new JobRecord
+                {
+                    Id = jobId,
+                    TenantId = tenantId,
+                    ScheduleId = scheduleId,
+                    HandlerKey = JobHandlerKeys.Eval,
+                    Lane = lane ?? JobLanes.Default,
+                    TargetName = suite.AgentName,
+                    Status = JobStatus.Pending,
+                    Payload = (payload with { SuiteName = suite.Name, UserId = userId }).Write(),
+                    ScheduledFor = scheduledFor ?? now,
+                    CreatedAt = now,
+                },
+                items,
+                run,
+                clock,
+                logger,
+                ct),
+            callWithBudget,
             cancellationToken).ConfigureAwait(false);
 
         return new EvalRunStart(run, job, Refusal: null, Detail: null);
+    }
+
+    private static async ValueTask<T> CallAsync<T>(
+        Func<CancellationToken, ValueTask<T>> call,
+        Func<Func<CancellationToken, ValueTask<object?>>, ValueTask<object?>>? callWithBudget,
+        CancellationToken cancellationToken)
+    {
+        if (callWithBudget is null)
+        {
+            return await call(cancellationToken).ConfigureAwait(false);
+        }
+
+        var result = await callWithBudget(async ct => await call(ct).ConfigureAwait(false)).ConfigureAwait(false);
+        return (T)result!;
     }
 
     private static async Task CloseUnqueuedRunAsync(IEvalStore evalStore, EvalRun run, TimeProvider clock, ILogger logger)

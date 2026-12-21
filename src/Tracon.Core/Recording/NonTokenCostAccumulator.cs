@@ -180,7 +180,7 @@ internal sealed class NonTokenCostAccumulator
         {
             if (invocation.Usage is { } usage)
             {
-                accumulator.ReportToolMeasurement(invocation.ToolCallId ?? invocation.Id.ToString("N"), usage);
+                accumulator.ReportToolMeasurement(invocation.Id.ToString("N"), usage);
             }
         }
 

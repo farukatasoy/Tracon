@@ -664,8 +664,7 @@ public sealed class AgentSessionManager
         if (!await _store.TryCreateAsync(record, cancellationToken).ConfigureAwait(false))
         {
             throw new TraconSessionConflictException(
-                $"Another request also opened session '{sessionId}' at the same time and saved it before us. " +
-                "Retry again shortly.")
+                $"Session '{sessionId}' could not be created because it already exists or conflicts with an existing key.")
             {
                 SessionId = sessionId,
             };

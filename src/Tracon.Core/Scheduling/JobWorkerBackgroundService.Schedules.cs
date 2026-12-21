@@ -173,26 +173,22 @@ internal sealed partial class JobWorkerBackgroundService
                 var services = scope.ServiceProvider;
                 var payload = EvalJobPayload.TryRead(schedule.Payload);
 
-                var started = await CallWithinAsync(
-                    job: null,
-                    "eval schedule start",
-                    ct => EvalRunStarter.StartAsync(
-                        schedule.TenantId,
-                        payload,
-                        schedule.UserId,
-                        schedule.Id,
-                        LaneOf(schedule),
-                        nextRunAt,
-                        services.GetRequiredService<IEvalStore>(),
-                        jobStore,
-                        services.GetRequiredService<IAgentCatalog>(),
-                        services.GetRequiredService<IAgentDefinitionStore>(),
-                        optionsMonitor.CurrentValue.MaxItemsPerJob,
-                        _clock,
-                        (ILogger?)logger ?? NullLogger.Instance,
-                        ct),
-                    budget,
-                    stoppingToken).ConfigureAwait(false);
+                var started = await EvalRunStarter.StartAsync(
+                    schedule.TenantId,
+                    payload,
+                    schedule.UserId,
+                    schedule.Id,
+                    LaneOf(schedule),
+                    nextRunAt,
+                    services.GetRequiredService<IEvalStore>(),
+                    jobStore,
+                    services.GetRequiredService<IAgentCatalog>(),
+                    services.GetRequiredService<IAgentDefinitionStore>(),
+                    optionsMonitor.CurrentValue.MaxItemsPerJob,
+                    _clock,
+                    (ILogger?)logger ?? NullLogger.Instance,
+                    stoppingToken,
+                    callWithBudget: op => new ValueTask<object?>(CallWithinAsync(job: null, "eval schedule start", op, budget, stoppingToken))).ConfigureAwait(false);
 
                 if (started.Refusal is { } refusal && logger is not null && logger.IsEnabled(LogLevel.Warning))
                 {

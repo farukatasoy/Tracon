@@ -107,13 +107,15 @@ public sealed class WebhookDeliveryFinalWriteTests
         var recipient = new CountingRecipient();
         using var client = new WebhookHttpClient(recipient);
 
+        var clock = new ManualClock();
         // A third of the lease bounds the tries: 200 ms here.
-        var handler = CreateHandler(store, client, TimeSpan.FromMilliseconds(600));
+        var handler = CreateHandler(store, client, TimeSpan.FromMilliseconds(600), clock);
         var reported = new List<JobItemResult>();
 
         // Throwing here would hand the job back to the worker, and the next
         // attempt would find the delivery still Pending and send it again.
-        await handler.ExecuteAsync(BuildContext(delivery, attempt: 1, reported), TestContext.Current.CancellationToken);
+        var attempt = handler.ExecuteAsync(BuildContext(delivery, attempt: 1, reported), TestContext.Current.CancellationToken).AsTask();
+        await clock.AdvanceUntilAsync(attempt);
 
         recipient.Requests.ShouldBe(1);
         reported.Single().Status.ShouldBe(JobItemStatus.Completed);
@@ -134,12 +136,11 @@ public sealed class WebhookDeliveryFinalWriteTests
         var delivery = await ArrangeDeliveryAsync(store);
         var recipient = new CountingRecipient(HttpStatusCode.InternalServerError);
         using var client = new WebhookHttpClient(recipient);
-        var handler = CreateHandler(store, client, TimeSpan.FromMinutes(5));
+        var clock = new ManualClock();
+        var handler = CreateHandler(store, client, TimeSpan.FromMinutes(5), clock);
 
-        var retry = await Should.ThrowAsync<JobRetryException>(
-            async () => await handler.ExecuteAsync(
-                BuildContext(delivery, attempt: 1, []),
-                TestContext.Current.CancellationToken));
+        var attempt = handler.ExecuteAsync(BuildContext(delivery, attempt: 1, []), TestContext.Current.CancellationToken).AsTask();
+        var retry = await Should.ThrowAsync<JobRetryException>(async () => await clock.AdvanceUntilAsync(attempt));
 
         retry.RetryAfter.ShouldBe(new TraconWebhookOptions().RetryDelays[0]);
         recipient.Requests.ShouldBe(1);
@@ -159,14 +160,13 @@ public sealed class WebhookDeliveryFinalWriteTests
         var delivery = await ArrangeDeliveryAsync(store);
         var recipient = new CountingRecipient(HttpStatusCode.InternalServerError);
         using var client = new WebhookHttpClient(recipient);
-        var handler = CreateHandler(store, client, TimeSpan.FromMinutes(5));
+        var clock = new ManualClock();
+        var handler = CreateHandler(store, client, TimeSpan.FromMinutes(5), clock);
         var reported = new List<JobItemResult>();
         var lastAttempt = new TraconWebhookOptions().RetryDelays.Count;
 
-        var failure = await Should.ThrowAsync<TraconException>(
-            async () => await handler.ExecuteAsync(
-                BuildContext(delivery, attempt: lastAttempt, reported),
-                TestContext.Current.CancellationToken));
+        var attempt = handler.ExecuteAsync(BuildContext(delivery, attempt: lastAttempt, reported), TestContext.Current.CancellationToken).AsTask();
+        var failure = await Should.ThrowAsync<TraconException>(async () => await clock.AdvanceUntilAsync(attempt));
 
         failure.Message.ShouldContain($"after {lastAttempt} attempts");
         (await store.GetDeliveryAsync(delivery.Id, TestContext.Current.CancellationToken))!.Status

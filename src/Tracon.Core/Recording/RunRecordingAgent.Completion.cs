@@ -319,35 +319,41 @@ public sealed partial class RunRecordingAgent
         // every tree's spend.
         var elapsed = _services.TimeProvider.GetElapsedTime(scope.StartedAt);
 
-        // 🚨 Event publication runs ONLY on a root run. A child run is part of the same
-        // user request; a separate run.completed event would be emitted for every node.
-        if (scope.Depth == 0)
+        // 🚨 Event publication, online evaluation sampling and run/cost metrics run only when this close actually
+        // changed the row. If another closer already closed the row (ClosingRefused), emitting them here would publish
+        // duplicate run.completed webhooks and double-count metrics.
+        if (!scope.Writer.ClosingRefused)
         {
-            await _notifier.PublishRunEventAsync(scope, status, treeConsumption, error, elapsed, modelId, cancellationToken).ConfigureAwait(false);
-            await _notifier.SampleForOnlineEvalAsync(scope, status, cancellationToken).ConfigureAwait(false);
-        }
+            // 🚨 Event publication runs ONLY on a root run. A child run is part of the same
+            // user request; a separate run.completed event would be emitted for every node.
+            if (scope.Depth == 0)
+            {
+                await _notifier.PublishRunEventAsync(scope, status, treeConsumption, error, elapsed, modelId, cancellationToken).ConfigureAwait(false);
+                await _notifier.SampleForOnlineEvalAsync(scope, status, cancellationToken).ConfigureAwait(false);
+            }
 
-        _services.Metrics?.RecordRun(
-            scope.AgentName,
-            status,
-            scope.TenantId,
-            modelId,
-            elapsed,
-            usage,
-            agentVersion: _services.IncludeAgentVersionTag ? scope.AgentVersion : null);
-
-        // When the price is undefined (Source == Unknown), nothing is emitted: emitting an
-        // unknown cost as zero would make the real spend look smaller. The cost is emitted
-        // on cancellation and on failure as well: the money for the
-        // consumed tokens is already spent.
-        if (cost is { Source: not PricingSource.Unknown } knownCost)
-        {
-            _services.Metrics?.RecordCost(
+            _services.Metrics?.RecordRun(
                 scope.AgentName,
-                modelId,
+                status,
                 scope.TenantId,
-                knownCost.Total() ?? 0m,
-                knownCost.Currency ?? "unknown");
+                modelId,
+                elapsed,
+                usage,
+                agentVersion: _services.IncludeAgentVersionTag ? scope.AgentVersion : null);
+
+            // When the price is undefined (Source == Unknown), nothing is emitted: emitting an
+            // unknown cost as zero would make the real spend look smaller. The cost is emitted
+            // on cancellation and on failure as well: the money for the
+            // consumed tokens is already spent.
+            if (cost is { Source: not PricingSource.Unknown } knownCost)
+            {
+                _services.Metrics?.RecordCost(
+                    scope.AgentName,
+                    modelId,
+                    scope.TenantId,
+                    knownCost.Total() ?? 0m,
+                    knownCost.Currency ?? "unknown");
+            }
         }
 
         if (scope.Activity is null)

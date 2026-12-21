@@ -35,7 +35,14 @@ type RetentionTarget =
   | 'skill_script_grants'
   | 'attachments'
   | 'sessions'
-  | 'conversations';
+  | 'conversations'
+  | 'voice_sessions'
+  | 'run_scores'
+  | 'idempotency_keys'
+  | 'run_inputs'
+  | 'document_embeddings'
+  | 'workflow_requests'
+  | 'workflow_session_content';
 
 const TARGETS: { value: RetentionTarget; label: MessageKey }[] = [
   { value: 'run_events', label: 'retention.target.runEvents' },
@@ -49,6 +56,13 @@ const TARGETS: { value: RetentionTarget; label: MessageKey }[] = [
   { value: 'attachments', label: 'retention.target.attachments' },
   { value: 'sessions', label: 'retention.target.sessions' },
   { value: 'conversations', label: 'retention.target.conversations' },
+  { value: 'voice_sessions', label: 'retention.target.voiceSessions' },
+  { value: 'run_scores', label: 'retention.target.runScores' },
+  { value: 'idempotency_keys', label: 'retention.target.idempotencyKeys' },
+  { value: 'run_inputs', label: 'retention.target.runInputs' },
+  { value: 'document_embeddings', label: 'retention.target.documentEmbeddings' },
+  { value: 'workflow_requests', label: 'retention.target.workflowRequests' },
+  { value: 'workflow_session_content', label: 'retention.target.workflowSessionContent' },
 ];
 
 /**

@@ -176,6 +176,15 @@ internal sealed class EvalJobHandler(
             throw;
         }
 
+        // If the job was cancelled while the cases were running, close the eval run as Cancelled rather than
+        // Completed so the eval run status does not contradict the cancelled job.
+        var completion = outcome.Completion;
+        var cancelledWhileRunning = cancellationToken.IsCancellationRequested;
+        if (cancelledWhileRunning)
+        {
+            completion = completion with { Status = EvalRunStatus.Cancelled };
+        }
+
         // The cases are done; a store error from here on is the store's. The
         // write is tried again, and the completion is the same on every try. If
         // the store keeps refusing it, the error goes to the worker, and the
@@ -183,11 +192,11 @@ internal sealed class EvalJobHandler(
         // reported, so it only repeats this write.
         var recorded = await new JobOutcomeWriteRetry(context.Job.Id, schedulingOptions?.CurrentValue, _clock, logger)
             .RunAsync(
-                () => evalStore.CompleteRunAsync(outcome.Completion, CancellationToken.None),
+                () => evalStore.CompleteRunAsync(completion, CancellationToken.None),
                 $"record eval run {evalRun.Id}'s outcome",
                 cancellationToken)
             .ConfigureAwait(false)
-            || await HoldsAsync(context.Job.TenantId, outcome.Completion).ConfigureAwait(false);
+            || await HoldsAsync(context.Job.TenantId, completion).ConfigureAwait(false);
 
         // A run another writer closed while the cases ran (the job was cancelled, the endpoint closed the run) keeps that
         // outcome: the store refused this one, so subscribers are not told an outcome the run does not have. The job still
@@ -199,13 +208,16 @@ internal sealed class EvalJobHandler(
                 logger.LogWarning(
                     "Eval run {EvalRunId} was closed with another outcome while its cases ran; the outcome {Status} was not written.",
                     evalRun.Id,
-                    outcome.Completion.Status);
+                    completion.Status);
             }
 
             return;
         }
 
-        await PublishCompletedAsync(context.Job.TenantId, outcome.Summary, suite.Name, suite.AgentName).ConfigureAwait(false);
+        if (!cancelledWhileRunning)
+        {
+            await PublishCompletedAsync(context.Job.TenantId, outcome.Summary, suite.Name, suite.AgentName).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

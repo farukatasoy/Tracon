@@ -36,13 +36,15 @@ internal static class ContentProtectionEnvelope
     public const int KeySizeBytes = 32;
 
     private const string TagProperty = "$apEnc";
-    private const int FormatVersion = 1;
+    internal const int FormatVersion = 1;
+    internal const int FormatVersionV2 = 2;
     private const string KeyIdProperty = "kid";
     private const string NonceProperty = "n";
     private const string CiphertextProperty = "c";
 
     private static ReadOnlySpan<byte> BinaryMagic => "APEB"u8;
-    private const byte BinaryFormatVersion = 1;
+    internal const byte BinaryFormatVersion = 1;
+    internal const byte BinaryFormatVersionV2 = 2;
 
     /// <summary>
     /// Whether <paramref name="stored"/> starts like a binary envelope this version writes: the magic and the format version.
@@ -56,15 +58,16 @@ internal static class ContentProtectionEnvelope
     internal static bool IsBinaryEnvelope(ReadOnlySpan<byte> stored)
         => stored.Length > BinaryMagic.Length
            && stored[..BinaryMagic.Length].SequenceEqual(BinaryMagic)
-           && stored[BinaryMagic.Length] == BinaryFormatVersion;
+           && stored[BinaryMagic.Length] is BinaryFormatVersion or BinaryFormatVersionV2;
 
     /// <summary>Builds the JSON envelope for one protected text value.</summary>
     /// <param name="keyId">The key identifier the value was protected with.</param>
     /// <param name="nonce">The AES-GCM nonce.</param>
     /// <param name="ciphertext">The ciphertext.</param>
     /// <param name="tag">The AES-GCM authentication tag.</param>
+    /// <param name="version">The envelope format version (1 without AAD, 2 with AAD).</param>
     /// <returns>The envelope, as JSON text.</returns>
-    public static string Wrap(string keyId, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag)
+    public static string Wrap(string keyId, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag, int version = FormatVersion)
     {
         var combined = new byte[ciphertext.Length + tag.Length];
         ciphertext.CopyTo(combined);
@@ -75,7 +78,7 @@ internal static class ContentProtectionEnvelope
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
-            writer.WriteNumber(TagProperty, FormatVersion);
+            writer.WriteNumber(TagProperty, version);
             writer.WriteString(KeyIdProperty, keyId);
             writer.WriteBase64String(NonceProperty, nonce);
             writer.WriteBase64String(CiphertextProperty, combined);
@@ -116,11 +119,22 @@ internal static class ContentProtectionEnvelope
         out byte[] nonce,
         out byte[] ciphertext,
         out byte[] tag)
+        => TryUnwrap(stored, out keyId, out nonce, out ciphertext, out tag, out _);
+
+    /// <summary>Attempts to parse a stored text value as an envelope and reports its format version.</summary>
+    public static bool TryUnwrap(
+        string stored,
+        [NotNullWhen(true)] out string? keyId,
+        out byte[] nonce,
+        out byte[] ciphertext,
+        out byte[] tag,
+        out int version)
     {
         keyId = null;
         nonce = [];
         ciphertext = [];
         tag = [];
+        version = FormatVersion;
 
         JsonDocument document;
 
@@ -137,9 +151,19 @@ internal static class ContentProtectionEnvelope
         {
             var root = document.RootElement;
 
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(TagProperty, out _))
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(TagProperty, out var versionElement))
             {
                 return false;
+            }
+
+            if (versionElement.ValueKind == JsonValueKind.Number && versionElement.TryGetInt32(out var parsedVersion))
+            {
+                if (parsedVersion is not (FormatVersion or FormatVersionV2))
+                {
+                    throw new TraconException($"Unsupported content protection envelope version {parsedVersion}.");
+                }
+
+                version = parsedVersion;
             }
 
             if (!root.TryGetProperty(KeyIdProperty, out var keyIdElement) || keyIdElement.GetString() is not { Length: > 0 } parsedKeyId)
@@ -173,9 +197,10 @@ internal static class ContentProtectionEnvelope
     /// <param name="nonce">The AES-GCM nonce.</param>
     /// <param name="ciphertext">The ciphertext.</param>
     /// <param name="tag">The AES-GCM authentication tag.</param>
+    /// <param name="version">The binary envelope format version (1 without AAD, 2 with AAD).</param>
     /// <returns>Magic number, format version, key id length, key id, nonce, ciphertext, tag — in that order.</returns>
     /// <exception cref="TraconException"><paramref name="keyId"/> is too long to fit the header's one-byte length.</exception>
-    public static byte[] WrapBinary(string keyId, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag)
+    public static byte[] WrapBinary(string keyId, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag, byte version = BinaryFormatVersion)
     {
         var keyIdBytes = Encoding.UTF8.GetBytes(keyId);
 
@@ -192,7 +217,7 @@ internal static class ContentProtectionEnvelope
 
         BinaryMagic.CopyTo(span);
         var offset = BinaryMagic.Length;
-        span[offset++] = BinaryFormatVersion;
+        span[offset++] = version;
         span[offset++] = (byte)keyIdBytes.Length;
         keyIdBytes.CopyTo(span[offset..]);
         offset += keyIdBytes.Length;
@@ -225,11 +250,22 @@ internal static class ContentProtectionEnvelope
         out byte[] nonce,
         out byte[] ciphertext,
         out byte[] tag)
+        => TryUnwrapBinary(stored, out keyId, out nonce, out ciphertext, out tag, out _);
+
+    /// <summary>Attempts to parse a stored binary value as an envelope and reports its format version.</summary>
+    public static bool TryUnwrapBinary(
+        byte[] stored,
+        [NotNullWhen(true)] out string? keyId,
+        out byte[] nonce,
+        out byte[] ciphertext,
+        out byte[] tag,
+        out byte version)
     {
         keyId = null;
         nonce = [];
         ciphertext = [];
         tag = [];
+        version = BinaryFormatVersion;
 
         if (stored.Length < BinaryMagic.Length + 2 || !stored.AsSpan(0, BinaryMagic.Length).SequenceEqual(BinaryMagic))
         {
@@ -237,9 +273,9 @@ internal static class ContentProtectionEnvelope
         }
 
         var offset = BinaryMagic.Length;
-        var version = stored[offset++];
+        version = stored[offset++];
 
-        if (version != BinaryFormatVersion)
+        if (version is not (BinaryFormatVersion or BinaryFormatVersionV2))
         {
             throw new TraconException($"Unsupported content protection binary envelope version {version}.");
         }

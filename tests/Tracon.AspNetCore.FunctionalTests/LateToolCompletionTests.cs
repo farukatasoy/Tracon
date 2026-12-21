@@ -773,6 +773,47 @@ public sealed class LateToolCompletionTests
         publisher.Thresholds.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task A_late_amount_that_crosses_a_threshold_with_a_real_webhook_subscription_writes_one_delivery()
+    {
+        var finished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = NewRelease();
+        var quota = new EntryRecordingQuotaStore();
+        var clock = NewClock();
+
+        // Real DI WebhookPublisher (publisher: null) + real subscription through the HTTP API.
+        await using var host = await StartThresholdHostAsync(clock, release, finished, quota, publisher: null);
+        await SaveTenantCostRuleAsync(host, clock);
+
+        using var put = await host.Client.PutAsJsonAsync(
+            "/tracon/api/webhooks/quota-watch",
+            new
+            {
+                url = "https://hooks.example.test/quota",
+                events = new[] { WebhookEvents.QuotaThreshold },
+                enabled = true,
+            });
+        put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync());
+
+        var runId = await StartAsync(host, "s-late-threshold-real-webhook");
+
+        await CompleteAsync(host, clock, runId);
+        release.SetResult();
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        var webhookStore = host.Services.GetRequiredService<IWebhookStore>();
+        var deliveries = await WaitUntil.ValueAsync(
+            async () => (await webhookStore.QueryDeliveriesAsync(
+                    new WebhookDeliveryQuery { TenantId = "default" }))
+                .Where(static d => string.Equals(d.EventType, WebhookEvents.QuotaThreshold, StringComparison.Ordinal))
+                .ToList(),
+            static list => list.Count > 0,
+            "the real webhook delivery row");
+
+        deliveries.ShouldHaveSingleItem().EventType.ShouldBe(WebhookEvents.QuotaThreshold);
+        (await QuotaNoticesOfNextRunAsync(host)).ShouldBeEmpty();
+    }
+
     /// <summary>The cost limit the threshold cases cross: 0.04 of it is 80%.</summary>
     private const decimal CostLimit = 0.05m;
 

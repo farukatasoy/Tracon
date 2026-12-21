@@ -1,4 +1,5 @@
 using System.Collections;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -55,6 +56,22 @@ public sealed class SilentGapWarningTests
             [],
             retentionOptions,
             NullLogger<SilentGapWarningService>.Instance);
+
+        await service.StartAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task An_unresolvable_audit_log_is_skipped_without_stopping_the_host()
+    {
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        scopeFactory.CreateScope().Returns(_ => throw new InvalidOperationException("audit log resolution failed"));
+
+        var service = new SilentGapWarningService(
+            ProductionEnvironment(),
+            [],
+            Options.Create(new TraconRetentionOptions { Enabled = true }),
+            NullLogger<SilentGapWarningService>.Instance,
+            scopeFactory);
 
         await service.StartAsync(CancellationToken.None);
     }

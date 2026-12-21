@@ -54,15 +54,17 @@ public sealed class WebhookDeliveryOutcomeWarningTests
         var delivery = await ArrangeDeliveryAsync(store);
         using var client = new WebhookHttpClient(new Recipient(HttpStatusCode.InternalServerError));
         var options = new TraconWebhookOptions { DisableAfterConsecutiveFailures = 1 };
+        var clock = new ManualClock();
         var handler = new WebhookDeliveryJobHandler(
             store,
             client,
             new StaticOptionsMonitor<TraconWebhookOptions>(options),
             Options.Create(new TraconOptions()),
+            timeProvider: clock,
             logger: logger);
 
-        await Should.ThrowAsync<TraconException>(
-            async () => await handler.ExecuteAsync(BuildContext(delivery, options.RetryDelays.Count), TestContext.Current.CancellationToken));
+        var attempt = handler.ExecuteAsync(BuildContext(delivery, options.RetryDelays.Count), TestContext.Current.CancellationToken).AsTask();
+        await Should.ThrowAsync<TraconException>(async () => await clock.AdvanceUntilAsync(attempt));
 
         store.OutcomeCalls.ShouldBeGreaterThan(1, "the lost answer made the handler write again");
         logger.DisabledWarnings.ShouldHaveSingleItem().ShouldContain("'orders'");

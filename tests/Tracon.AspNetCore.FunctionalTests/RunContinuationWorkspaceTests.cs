@@ -32,8 +32,10 @@ public sealed class RunContinuationWorkspaceTests
     private const string RecordedContent = "the draft the interrupted run wrote";
     private const string ChangedContent = "changed after the crash";
 
-    [Fact]
-    public async Task A_workspace_write_that_completed_before_the_crash_is_played_back_not_repeated_and_asks_no_approval()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_workspace_write_that_completed_before_the_crash_is_played_back_not_repeated_and_asks_no_approval(bool harness)
     {
         var provider = new FakeModelProvider(ProviderName)
             .CallsTool("file_access_write", new { fileName = FileName, content = RecordedContent })
@@ -41,7 +43,7 @@ public sealed class RunContinuationWorkspaceTests
         var store = new CountingFileStore();
 
         await using var host = await StartHostAsync(provider, store);
-        var sourceRunId = await SeedCrashedRunAsync(host, WriteRecord(RecordedContent));
+        var sourceRunId = await SeedCrashedRunAsync(host, WriteRecord(RecordedContent), harness: harness);
 
         // The file changed after the crash: a write that ran again would put the recorded content back.
         await store.Inner.WriteAsync(FilePath(), ChangedContent);
@@ -423,7 +425,8 @@ public sealed class RunContinuationWorkspaceTests
     private static async ValueTask<Guid> SeedCrashedRunAsync(
         TraconTestHost host,
         ToolInvocationRecord? record = null,
-        string? tenant = null)
+        string? tenant = null,
+        bool harness = false)
     {
         var tenantId = tenant ?? host.Services.GetRequiredService<ITenantContext>().TenantId;
         var runs = host.Services.GetRequiredService<IRunStore>();
@@ -437,6 +440,7 @@ public sealed class RunContinuationWorkspaceTests
             Instructions = "Work with files.",
             Model = new ModelBinding { Provider = ProviderName, Model = "files-1" },
             Workspace = new WorkspaceSettings { Enabled = true },
+            Harness = harness ? new HarnessSettings() : null,
         });
 
         await host.Services.GetRequiredService<IRunInputStore>().SaveAsync(new RunInputRecord

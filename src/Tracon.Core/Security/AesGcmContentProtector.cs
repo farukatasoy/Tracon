@@ -54,9 +54,16 @@ internal sealed class AesGcmContentProtector : IContentProtector
     /// <inheritdoc />
     /// <exception cref="TraconException">
     /// <see cref="TraconContentProtectionOptions.ActiveKeyId"/> is not set, or its key
-    /// cannot be resolved (see <see cref="Unprotect"/> for the resolution failures).
+    /// cannot be resolved (see <see cref="Unprotect(string)"/> for the resolution failures).
     /// </exception>
     public string Protect(string plaintext)
+        => ProtectCore(plaintext, associatedData: default, useV2: false);
+
+    /// <summary>Protects a text value using envelope v2 bound to <paramref name="associatedData"/>.</summary>
+    internal string Protect(string plaintext, ReadOnlySpan<byte> associatedData)
+        => ProtectCore(plaintext, associatedData, useV2: !associatedData.IsEmpty);
+
+    private string ProtectCore(string plaintext, ReadOnlySpan<byte> associatedData, bool useV2)
     {
         ArgumentNullException.ThrowIfNull(plaintext);
 
@@ -68,10 +75,15 @@ internal sealed class AesGcmContentProtector : IContentProtector
 
         using (var aesGcm = new AesGcm(key, ContentProtectionEnvelope.TagSizeBytes))
         {
-            aesGcm.Encrypt(nonce, plaintextBytes, ciphertext, tag);
+            aesGcm.Encrypt(nonce, plaintextBytes, ciphertext, tag, associatedData);
         }
 
-        return ContentProtectionEnvelope.Wrap(keyId, nonce, ciphertext, tag);
+        return ContentProtectionEnvelope.Wrap(
+            keyId,
+            nonce,
+            ciphertext,
+            tag,
+            useV2 ? ContentProtectionEnvelope.FormatVersionV2 : ContentProtectionEnvelope.FormatVersion);
     }
 
     /// <inheritdoc />
@@ -82,10 +94,14 @@ internal sealed class AesGcmContentProtector : IContentProtector
     /// the key the value was written with.
     /// </exception>
     public string Unprotect(string stored)
+        => Unprotect(stored, associatedData: default);
+
+    /// <summary>Reverses <see cref="Protect(string, ReadOnlySpan{byte})"/>; reads v1 envelopes without AAD for backward compatibility.</summary>
+    internal string Unprotect(string stored, ReadOnlySpan<byte> associatedData)
     {
         ArgumentNullException.ThrowIfNull(stored);
 
-        if (!ContentProtectionEnvelope.TryUnwrap(stored, out var keyId, out var nonce, out var ciphertext, out var tag))
+        if (!ContentProtectionEnvelope.TryUnwrap(stored, out var keyId, out var nonce, out var ciphertext, out var tag, out var version))
         {
             return stored;
         }
@@ -93,7 +109,7 @@ internal sealed class AesGcmContentProtector : IContentProtector
         var key = ResolveKey(keyId);
         var plaintextBytes = new byte[ciphertext.Length];
 
-        Decrypt(keyId, key, nonce, ciphertext, tag, plaintextBytes);
+        Decrypt(keyId, key, nonce, ciphertext, tag, plaintextBytes, version == ContentProtectionEnvelope.FormatVersionV2 ? associatedData : default);
 
         return Encoding.UTF8.GetString(plaintextBytes);
     }
@@ -104,6 +120,13 @@ internal sealed class AesGcmContentProtector : IContentProtector
     /// cannot be resolved.
     /// </exception>
     public byte[] ProtectBytes(ReadOnlySpan<byte> plaintext)
+        => ProtectBytesCore(plaintext, associatedData: default, useV2: false);
+
+    /// <summary>Protects binary data using binary envelope v2 bound to <paramref name="associatedData"/>.</summary>
+    internal byte[] ProtectBytes(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> associatedData)
+        => ProtectBytesCore(plaintext, associatedData, useV2: !associatedData.IsEmpty);
+
+    private byte[] ProtectBytesCore(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> associatedData, bool useV2)
     {
         var (keyId, key) = ResolveActiveKey();
         var nonce = RandomNumberGenerator.GetBytes(ContentProtectionEnvelope.NonceSizeBytes);
@@ -112,10 +135,15 @@ internal sealed class AesGcmContentProtector : IContentProtector
 
         using (var aesGcm = new AesGcm(key, ContentProtectionEnvelope.TagSizeBytes))
         {
-            aesGcm.Encrypt(nonce, plaintext, ciphertext, tag);
+            aesGcm.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
         }
 
-        return ContentProtectionEnvelope.WrapBinary(keyId, nonce, ciphertext, tag);
+        return ContentProtectionEnvelope.WrapBinary(
+            keyId,
+            nonce,
+            ciphertext,
+            tag,
+            useV2 ? ContentProtectionEnvelope.BinaryFormatVersionV2 : ContentProtectionEnvelope.BinaryFormatVersion);
     }
 
     /// <inheritdoc />
@@ -125,10 +153,14 @@ internal sealed class AesGcmContentProtector : IContentProtector
     /// whose configured key is well-formed but is not the key the value was written with.
     /// </exception>
     public byte[] UnprotectBytes(ReadOnlySpan<byte> stored)
+        => UnprotectBytes(stored, associatedData: default);
+
+    /// <summary>Reverses <see cref="ProtectBytes(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>; reads v1 envelopes without AAD for backward compatibility.</summary>
+    internal byte[] UnprotectBytes(ReadOnlySpan<byte> stored, ReadOnlySpan<byte> associatedData)
     {
         var bytes = stored.ToArray();
 
-        if (!ContentProtectionEnvelope.TryUnwrapBinary(bytes, out var keyId, out var nonce, out var ciphertext, out var tag))
+        if (!ContentProtectionEnvelope.TryUnwrapBinary(bytes, out var keyId, out var nonce, out var ciphertext, out var tag, out var version))
         {
             return bytes;
         }
@@ -136,7 +168,7 @@ internal sealed class AesGcmContentProtector : IContentProtector
         var key = ResolveKey(keyId);
         var plaintextBytes = new byte[ciphertext.Length];
 
-        Decrypt(keyId, key, nonce, ciphertext, tag, plaintextBytes);
+        Decrypt(keyId, key, nonce, ciphertext, tag, plaintextBytes, version == ContentProtectionEnvelope.BinaryFormatVersionV2 ? associatedData : default);
 
         return plaintextBytes;
     }
@@ -167,12 +199,13 @@ internal sealed class AesGcmContentProtector : IContentProtector
         ReadOnlySpan<byte> nonce,
         ReadOnlySpan<byte> ciphertext,
         ReadOnlySpan<byte> tag,
-        Span<byte> plaintext)
+        Span<byte> plaintext,
+        ReadOnlySpan<byte> associatedData = default)
     {
         try
         {
             using var aesGcm = new AesGcm(key, ContentProtectionEnvelope.TagSizeBytes);
-            aesGcm.Decrypt(nonce, ciphertext, tag, plaintext);
+            aesGcm.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
         }
         catch (CryptographicException exception)
         {

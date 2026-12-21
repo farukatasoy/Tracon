@@ -365,7 +365,7 @@ internal sealed class WorkflowRecovery(
 
         // The closing event is the record's last line, not its status: a lost write (the old owner still alive and
         // writing) does not stop the row from closing, and the closer tells the sinks either way.
-        await _closure.CloseAsync(
+        var closed = await _closure.CloseAsync(
             new RunClosureRequest
             {
                 RunId = run.Id,
@@ -385,7 +385,7 @@ internal sealed class WorkflowRecovery(
             cancellationToken).ConfigureAwait(false);
 
         // After the row is closed, so a close that fails never leaves a share without its run.
-        if (quotaShare is not null)
+        if (closed && quotaShare is not null)
         {
             await quotaShare.RecordAsync(run, ran, cancellationToken).ConfigureAwait(false);
         }

@@ -64,6 +64,36 @@ public sealed class AesGcmContentProtectorTests
     }
 
     [Fact]
+    public void V2_envelope_binds_associated_data_and_rejects_mismatched_or_missing_aad_while_v1_stays_readable()
+    {
+        var protector = CreateProtector(activeKeyId: "k1", keys: ("k1", "Keys:k1"), configuration: ("Keys:k1", ValidKey));
+        byte[] aadA = "tenant-a:sessions.state"u8.ToArray();
+        byte[] aadB = "tenant-b:sessions.state"u8.ToArray();
+
+        // Text v2 round-trip and wrong/missing AAD refusal.
+        var v2Text = protector.Protect("secret", aadA);
+        protector.Unprotect(v2Text, aadA).ShouldBe("secret");
+        Should.Throw<TraconException>(() => protector.Unprotect(v2Text, aadB));
+        Should.Throw<TraconException>(() => protector.Unprotect(v2Text));
+
+        // Text v1 backward compatibility when caller passes AAD.
+        var v1Text = protector.Protect("legacy");
+        protector.Unprotect(v1Text, aadA).ShouldBe("legacy");
+
+        // Binary v2 round-trip and wrong/missing AAD refusal.
+        byte[] payload = [10, 20, 30, 40];
+        var v2Bytes = protector.ProtectBytes(payload, aadA);
+        ContentProtectionEnvelope.IsBinaryEnvelope(v2Bytes).ShouldBeTrue();
+        protector.UnprotectBytes(v2Bytes, aadA).ShouldBe(payload);
+        Should.Throw<TraconException>(() => protector.UnprotectBytes(v2Bytes, aadB));
+        Should.Throw<TraconException>(() => protector.UnprotectBytes(v2Bytes));
+
+        // Binary v1 backward compatibility when caller passes AAD.
+        var v1Bytes = protector.ProtectBytes(payload);
+        protector.UnprotectBytes(v1Bytes, aadA).ShouldBe(payload);
+    }
+
+    [Fact]
     public void IsEnabled_reflects_the_options_flag()
     {
         CreateProtector(enabled: true, activeKeyId: "k1", keys: ("k1", "Keys:k1"), configuration: ("Keys:k1", ValidKey))

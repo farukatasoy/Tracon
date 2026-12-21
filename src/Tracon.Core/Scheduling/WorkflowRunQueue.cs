@@ -194,7 +194,7 @@ internal sealed class WorkflowRunQueue(
             lane,
             CancellationToken.None).ConfigureAwait(false);
 
-        return await ReconcileAsync(job, new WorkflowRowShape(request.WorkflowName, sessionId, caller.UserId, caller.Labels), tenantId, continuedFromRunId: null)
+        return await ReconcileAsync(job, WorkflowRunJobPayload.RunOperation, new WorkflowRowShape(request.WorkflowName, sessionId, caller.UserId, caller.Labels), tenantId, continuedFromRunId: null)
             .ConfigureAwait(false);
     }
 
@@ -225,10 +225,15 @@ internal sealed class WorkflowRunQueue(
 
         if (request.NewRunId is { } chosen)
         {
-            (var queued, orphan, _) = await FindQueuedAsync(chosen, tenantId, WorkflowRunJobPayload.ResumeOperation, cancellationToken).ConfigureAwait(false);
+            (var queued, orphan, var stored) = await FindQueuedAsync(chosen, tenantId, WorkflowRunJobPayload.ResumeOperation, cancellationToken).ConfigureAwait(false);
 
             if (queued is not null)
             {
+                if (stored!.SourceRunId != request.RunId)
+                {
+                    throw WorkflowRunJobWriter.RunIdInUse(chosen);
+                }
+
                 return queued;
             }
         }
@@ -283,7 +288,7 @@ internal sealed class WorkflowRunQueue(
             lane,
             CancellationToken.None).ConfigureAwait(false);
 
-        return await ReconcileAsync(job, new WorkflowRowShape(source.WorkflowName!, source.SessionId!, caller.UserId, caller.Labels), tenantId, request.RunId)
+        return await ReconcileAsync(job, WorkflowRunJobPayload.ResumeOperation, new WorkflowRowShape(source.WorkflowName!, source.SessionId!, caller.UserId, caller.Labels), tenantId, request.RunId)
             .ConfigureAwait(false);
     }
 
@@ -566,6 +571,7 @@ internal sealed class WorkflowRunQueue(
     /// Builds the answer from the job the queue holds, the first call's, whoever wrote it.
     /// </summary>
     /// <param name="job">The job the queue holds under the run's id.</param>
+    /// <param name="expectedOperation">The operation this call attempted to queue.</param>
     /// <param name="written">The workflow, session and attribution this call wrote on the row.</param>
     /// <param name="tenantId">The caller's tenant.</param>
     /// <param name="continuedFromRunId">The run a resume continues; <see langword="null"/> for a run.</param>
@@ -574,8 +580,19 @@ internal sealed class WorkflowRunQueue(
     /// keeps one. The call that lost returns the winner's run and session, never its own, and puts the winner's session and
     /// attribution back on the row while the row is still queued (<see cref="WorkflowRunJobWriter.ReconcileRowAsync"/>).
     /// </remarks>
-    private async ValueTask<WorkflowQueuedRun> ReconcileAsync(JobRecord job, WorkflowRowShape written, string tenantId, Guid? continuedFromRunId)
+    private async ValueTask<WorkflowQueuedRun> ReconcileAsync(
+        JobRecord job,
+        string expectedOperation,
+        WorkflowRowShape written,
+        string tenantId,
+        Guid? continuedFromRunId)
     {
+        if (WorkflowRunJobPayload.Read(job.Payload, logger: null).Request is not { } stored ||
+            !string.Equals(stored.Operation, expectedOperation, StringComparison.Ordinal))
+        {
+            throw WorkflowRunJobWriter.RunIdInUse(job.Id);
+        }
+
         var session = await jobWriter.ReconcileRowAsync(job, written, tenantId, continuedFromRunId).ConfigureAwait(false);
 
         return new WorkflowQueuedRun { RunId = job.Id, JobId = job.Id, SessionId = session };

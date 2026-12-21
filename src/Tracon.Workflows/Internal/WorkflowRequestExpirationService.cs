@@ -315,7 +315,7 @@ internal sealed class WorkflowRequestExpirationService(
                     .ConfigureAwait(false);
             }
 
-            await _closure.CloseAsync(
+            var closed = await _closure.CloseAsync(
                 new RunClosureRequest
                 {
                     RunId = runId,
@@ -327,9 +327,12 @@ internal sealed class WorkflowRequestExpirationService(
                 cancellationToken).ConfigureAwait(false);
 
             // The run is closed: from here the close stands whatever the send does.
-            await PublishClosedAsync(tenantId, run, status, error, now).ConfigureAwait(false);
+            if (closed)
+            {
+                await PublishClosedAsync(tenantId, run, status, error, now).ConfigureAwait(false);
+            }
 
-            return true;
+            return closed;
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
         {
