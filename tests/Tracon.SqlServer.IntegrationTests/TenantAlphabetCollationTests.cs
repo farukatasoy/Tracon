@@ -86,7 +86,7 @@ public sealed class TenantAlphabetCollationTests(SqlServerSchemaFixture schema) 
         var dottedIFolds = await context.CatalogScalarAsync<int>(
             "SELECT CASE WHEN LOWER(NCHAR(0x0130) COLLATE Latin1_General_BIN2) = N'i' COLLATE Latin1_General_BIN2 THEN 1 ELSE 0 END");
 
-        // Measured on SQL Server: LOWER() does not fold U+212A to 'k', but DOES fold U+0130 ('İ') to ASCII 'i'
+        // Measured on SQL Server: LOWER() does not fold U+212A to 'k', but DOES fold U+0130 (Latin capital I with dot above) to ASCII 'i'
         // even under Latin1_General_BIN2. The tenant boundary stays closed because the closed ASCII alphabet
         // refuses both characters before any query runs.
         kelvinFolds.ShouldBe(0, "U+212A (Kelvin sign) does not fold to ASCII 'k' under LOWER(... COLLATE Latin1_General_BIN2)");

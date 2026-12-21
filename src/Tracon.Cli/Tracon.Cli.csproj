@@ -51,4 +51,17 @@
     <None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
   </ItemGroup>
 
+  <!--
+    SQLitePCLRaw 3 bundles mobile and browser native libraries (iOS, iOS Simulator,
+    Android, MacCatalyst, tvOS, watchOS, browser-wasm) that a desktop/server dotnet
+    tool never executes. Pruning them from the publish output trims ~10 MB from the
+    packed tool without touching any desktop or server runtime (win, linux, osx).
+  -->
+  <Target Name="PruneMobileNativeRuntimes" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(RelativePath)', '^runtimes[/\\](ios|iossimulator|android|maccatalyst|tvos|watchos|browser)[^/\\]*[/\\]', System.Text.RegularExpressions.RegexOptions.IgnoreCase))" />
+    </ItemGroup>
+  </Target>
+
 </Project>

@@ -57,7 +57,7 @@ SAMPLE_PROJECT = ROOT / "samples" / "Tracon.Api" / "Tracon.Api.csproj"
 SAMPLE_OUTPUT = ROOT / "artifacts" / "bin" / "Tracon.Api" / "release"
 DEFAULT_OUTPUT = ROOT / "artifacts" / "openapi-fuzz"
 
-SCHEMATHESIS_VERSION = "4.32.7"
+SCHEMATHESIS_VERSION = "4.36.4"
 """Must equal the version pinned in the requirements file; a test compares the two."""
 
 DEFAULT_SEED = 20261101

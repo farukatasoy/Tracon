@@ -89,7 +89,7 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
     /// exception's type name in a fixed sentence. Writing the thrown message here
     /// waits fifteen seconds for text that can never render.
     /// </remarks>
-    private const string FailedToolMessage = "Tool failed with InvalidOperationException";
+    private const string FailedToolMessage = "Tool execution failed.";
 
     /// <summary>The screens the UI guide shows, in the order the guide presents them.</summary>
     /// <remarks>

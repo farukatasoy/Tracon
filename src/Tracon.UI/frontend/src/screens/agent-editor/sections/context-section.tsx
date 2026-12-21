@@ -319,6 +319,21 @@ export function ContextSection({
             </div>
           )}
         </div>
+
+        <div className="mt-5 border-t border-line pt-4">
+          <p className="mb-2 text-sm font-medium text-muted">{t('agentEditor.cancellation')}</p>
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              data-testid="agent-persist-partial-on-cancel"
+              className="accent-[var(--tracon-accent)]"
+              checked={form.persistPartialMessagesOnCancellation}
+              onChange={(event) => setForm({ ...form, persistPartialMessagesOnCancellation: event.target.checked })}
+            />
+            {t('fields.persistPartialMessagesOnCancellation')}
+          </label>
+          <p className="mt-1 text-sm text-muted">{t('agentEditor.persistPartialNotice')}</p>
+        </div>
       </div>
     </Panel>
   );

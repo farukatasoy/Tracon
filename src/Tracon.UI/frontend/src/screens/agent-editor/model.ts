@@ -124,7 +124,6 @@ export interface PreservedFields {
   metadata: AgentDefinitionRequest['metadata'];
   parameters: AgentDefinitionRequest['parameters'];
   sharedInstructionsName: AgentDefinitionRequest['sharedInstructionsName'];
-  persistPartialMessagesOnCancellation: boolean;
   providerSettings: ModelBinding['providerSettings'];
   responseCache: ModelBinding['responseCache'];
 }
@@ -135,7 +134,6 @@ export const emptyPreserved: PreservedFields = {
   metadata: {},
   parameters: [],
   sharedInstructionsName: null,
-  persistPartialMessagesOnCancellation: false,
   providerSettings: {},
   responseCache: null,
 };
@@ -181,6 +179,7 @@ export interface FormState {
   harness: HarnessSettings;
   compaction: CompactionForm;
   memory: MemorySettings;
+  persistPartialMessagesOnCancellation: boolean;
   preserved: PreservedFields;
 }
 
@@ -224,6 +223,7 @@ export const emptyForm: FormState = {
   harness: {},
   compaction: emptyCompaction,
   memory: emptyMemory,
+  persistPartialMessagesOnCancellation: false,
   preserved: emptyPreserved,
 };
 
@@ -332,7 +332,7 @@ export function toRequest(form: FormState): AgentDefinitionRequest {
     metadata: form.preserved.metadata,
     parameters: form.preserved.parameters,
     sharedInstructionsName: form.preserved.sharedInstructionsName,
-    persistPartialMessagesOnCancellation: form.preserved.persistPartialMessagesOnCancellation,
+    persistPartialMessagesOnCancellation: form.persistPartialMessagesOnCancellation,
   };
 }
 
@@ -391,13 +391,13 @@ export function fromDefinition(definition: AgentDefinition): FormState {
     harness: definition.harness ?? {},
     compaction: definition.compaction ?? emptyCompaction,
     memory: definition.memory ?? emptyMemory,
+    persistPartialMessagesOnCancellation: definition.persistPartialMessagesOnCancellation ?? false,
     preserved: {
       subAgents: definition.subAgents ?? null,
       mcpResourceUris: definition.mcpResourceUris ?? [],
       metadata: definition.metadata ?? {},
       parameters: definition.parameters ?? [],
       sharedInstructionsName: definition.sharedInstructionsName ?? null,
-      persistPartialMessagesOnCancellation: definition.persistPartialMessagesOnCancellation ?? false,
       providerSettings: definition.model.providerSettings ?? {},
       responseCache: definition.model.responseCache ?? null,
     },
