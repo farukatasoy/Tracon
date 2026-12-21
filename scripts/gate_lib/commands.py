@@ -33,7 +33,7 @@ class Command:
     def display(self) -> str:
         command = shlex.join(self.args)
         if self.cwd != ROOT:
-            command = f"(cd {shlex.quote(str(self.cwd.relative_to(ROOT)))} && {command})"
+            command = f"(cd {shlex.quote(self.cwd.relative_to(ROOT).as_posix())} && {command})"
         return command
 
 
