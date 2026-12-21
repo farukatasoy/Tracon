@@ -7,6 +7,6 @@ internal static class ToolFailureText
     {
         null => null,
         TraconException => exception.Message,
-        _ => $"Tool failed with {exception.GetType().Name}.",
+        _ => "Tool execution failed.",
     };
 }

@@ -132,7 +132,7 @@ internal static partial class GovernanceEndpoints
                 "The tenant is resolved from the request. In a single-tenant setup, it always " +
                 "returns the default tenant. This endpoint is in the protected group; /api/meta does not carry tenant information. " +
                 "'ownTenantId' is the caller's own tenant and differs from 'tenantId' only while the request targets another " +
-                "tenant with the X-Tracon-Target-Tenant header. 'canSwitchTenant' says whether this caller may do so; " +
+                $"tenant with the {WireIdentity.Of(builder.ServiceProvider).EffectiveTargetTenantHeaderName} header. 'canSwitchTenant' says whether this caller may do so; " +
                 "'crossTenantAccess' is the mode in effect for it (Off when it may not).");
 
         builder.MapGet("/api/tenants/directory", async Task<Results<Ok<IReadOnlyList<TenantDirectoryEntry>>, ProblemHttpResult>> (

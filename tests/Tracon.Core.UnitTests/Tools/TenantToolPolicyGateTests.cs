@@ -29,7 +29,8 @@ public sealed class TenantToolPolicyGateTests
         var decision = TenantToolPolicyGate.Decide(policy: null, "get_order", requiredPermission: "orders.read", requirePolicy: true);
 
         decision.IsAllowed.ShouldBeFalse();
-        decision.Reason.ShouldNotBeNull().ShouldContain("Tracon:Tools:RequireTenantPolicy", Case.Sensitive);
+        decision.Reason.ShouldNotBeNull().ShouldContain("requires one", Case.Sensitive);
+        decision.Reason.ShouldNotContain("Tracon:", Case.Sensitive);
     }
 
     [Theory]

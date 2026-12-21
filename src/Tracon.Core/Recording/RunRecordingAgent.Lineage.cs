@@ -35,7 +35,8 @@ public sealed partial class RunRecordingAgent
     /// </remarks>
     private async ValueTask<NamedLineage> VerifyNamedLineageAsync(AgentRunOptions? options, CancellationToken cancellationToken)
     {
-        if (options is not TraconRunOptions runOptions || (runOptions.ParentRunId is null && runOptions.RootRunId is null))
+        if (options is not TraconRunOptions runOptions
+            || (runOptions.ParentRunId is null && runOptions.RootRunId is null && runOptions.SessionId is null))
         {
             return default;
         }
@@ -44,10 +45,12 @@ public sealed partial class RunRecordingAgent
         var enclosing = TraconRunContext.Current;
         var enclosingIsOwn = enclosing is not null && string.Equals(enclosing.TenantId, tenantId, StringComparison.Ordinal);
         var dropped = false;
+        var sessionIdDropped = false;
         Exception? unreadable = null;
 
         Guid? parent = null;
         Guid? parentRoot = null;
+        int? parentDepth = null;
         AgentRunScope? parentScope = null;
 
         if (runOptions.ParentRunId is { } namedParent)
@@ -76,6 +79,7 @@ public sealed partial class RunRecordingAgent
                     {
                         parent = namedParent;
                         parentRoot = row.RootRunId ?? row.Id;
+                        parentDepth = row.Depth;
                     }
 
                     break;
@@ -120,6 +124,32 @@ public sealed partial class RunRecordingAgent
             }
         }
 
+        if (runOptions.SessionId is { Length: > 0 } namedSessionId)
+        {
+            if (enclosing is not null
+                && !enclosingIsOwn
+                && string.Equals(enclosing.SessionId, namedSessionId, StringComparison.Ordinal))
+            {
+                sessionIdDropped = true;
+            }
+            else if (_services.SessionStore is { } sessionStore)
+            {
+                try
+                {
+                    var sessionRow = await sessionStore.GetAsync(namedSessionId, cancellationToken).ConfigureAwait(false);
+
+                    if (sessionRow is not null && !string.Equals(sessionRow.TenantId, tenantId, StringComparison.Ordinal))
+                    {
+                        sessionIdDropped = true;
+                    }
+                }
+                catch (Exception ex) when (OperationCancellation.IsFailure(ex, cancellationToken))
+                {
+                    unreadable ??= ex;
+                }
+            }
+        }
+
         if (unreadable is not null)
         {
             // Once per run, however many reads failed: one run lost one check.
@@ -133,7 +163,7 @@ public sealed partial class RunRecordingAgent
                 Name ?? InnerAgent.Id);
         }
 
-        return new NamedLineage(parent, root, parentScope, dropped);
+        return new NamedLineage(parent, root, parentRoot, parentDepth, parentScope, dropped, sessionIdDropped);
     }
 
     /// <summary>Judges a named id by what the run's own options and the enclosing scope already say.</summary>
@@ -160,6 +190,17 @@ public sealed partial class RunRecordingAgent
         {
             var row = await _services.RunStore.GetRunAsync(id, cancellationToken).ConfigureAwait(false);
 
+            if (row is not null && row.TenantId is null)
+            {
+                _logger.LogWarning(
+                    "Tracon run recording: run {ReferencedRunId} returned by the run store had no tenant id and was dropped " +
+                    "from the lineage of agent {AgentName}. Ensure the run store stamps TenantId on returned rows.",
+                    id,
+                    Name ?? InnerAgent.Id);
+
+                return (null, null);
+            }
+
             return (row is not null && string.Equals(row.TenantId, tenantId, StringComparison.Ordinal) ? row : null, null);
         }
         catch (Exception ex) when (OperationCancellation.IsFailure(ex, cancellationToken))
@@ -184,6 +225,8 @@ public sealed partial class RunRecordingAgent
     /// <summary>The parent and the root a run named, after <see cref="VerifyNamedLineageAsync"/>.</summary>
     /// <param name="ParentRunId">The parent that is kept; <see langword="null"/> when none was named or it was dropped.</param>
     /// <param name="RootRunId">The root that is kept; <see langword="null"/> when none was named or it was dropped.</param>
+    /// <param name="ParentRootRunId">The root of the kept parent when read from the store or enclosing scope.</param>
+    /// <param name="ParentDepth">The depth of the kept parent when read from the store outside its scope.</param>
     /// <param name="ParentScope">
     /// The enclosing scope when the run names it as the parent and it is of the run's own tenant: the run joins its tree.
     /// </param>
@@ -191,5 +234,15 @@ public sealed partial class RunRecordingAgent
     /// Whether a named id was dropped. Not recorded; the run then takes no budget the caller passed, since that budget
     /// belongs to the tree the run was not placed in.
     /// </param>
-    private readonly record struct NamedLineage(Guid? ParentRunId, Guid? RootRunId, AgentRunScope? ParentScope, bool Dropped);
+    /// <param name="SessionIdDropped">
+    /// Whether an explicit <see cref="TraconRunOptions.SessionId"/> belonged to another tenant and was dropped.
+    /// </param>
+    private readonly record struct NamedLineage(
+        Guid? ParentRunId,
+        Guid? RootRunId,
+        Guid? ParentRootRunId,
+        int? ParentDepth,
+        AgentRunScope? ParentScope,
+        bool Dropped,
+        bool SessionIdDropped);
 }

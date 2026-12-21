@@ -61,7 +61,7 @@ public sealed class TenantProviderEgressRequiredTests
 
         var body = await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         body.ShouldContain("has no egress policy");
-        body.ShouldContain(Setting);
+        body.ShouldContain("requires one");
         body.ShouldContain($"model provider '{ProviderName}'");
         provider.Requests.Count.ShouldBe(callsBeforeDelete, "the tenant's message must not reach a provider the tenant has no policy for");
     }
@@ -75,7 +75,7 @@ public sealed class TenantProviderEgressRequiredTests
         using var response = await CreateAgentRawAsync(host);
 
         response.StatusCode.ShouldNotBe(HttpStatusCode.Created);
-        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain(Setting);
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("requires one");
         provider.Requests.Count.ShouldBe(0);
     }
 
@@ -141,7 +141,7 @@ public sealed class TenantProviderEgressRequiredTests
 
         var body = await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         body.ShouldContain("has no egress policy");
-        body.ShouldContain(Setting);
+        body.ShouldContain("requires one");
 
         // Once the tenant has a policy that names the provider, the same request saves.
         await SavePolicyAsync(host, ProviderName);

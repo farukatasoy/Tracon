@@ -51,6 +51,18 @@ public static class AmbientTenantScope
     }
 
     /// <summary>
+    /// Temporarily clears the ambient tenant scope so a check runs against the caller's own HTTP tenant context,
+    /// restoring the previous scope on dispose.
+    /// </summary>
+    internal static IDisposable Suspend()
+    {
+        var previous = Ambient.Value;
+        Ambient.Value = null;
+
+        return new RestoreScope(previous);
+    }
+
+    /// <summary>
     /// Returns the canonical form a tenant identifier is compared and stored in.
     /// </summary>
     /// <param name="tenantId">The tenant identifier as written by the caller.</param>

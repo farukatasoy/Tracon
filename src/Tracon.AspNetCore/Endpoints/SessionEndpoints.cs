@@ -349,16 +349,11 @@ internal static partial class SessionEndpoints
         // 🚨 The SAME body a missing session gets, written a few lines below
         // from the same two strings: a denial that read differently would
         // confirm the session exists through a side channel.
-        if (await SessionOwnershipGate
-                .DeniesAsync(ownershipOptions, attributionContext, store, sessionId, httpContext, cancellationToken)
-                .ConfigureAwait(false))
-        {
-            return SessionNotFound(sessionId);
-        }
+        var (denied, record) = await SessionOwnershipGate
+            .TryLoadAsync(ownershipOptions, attributionContext, store, sessionId, httpContext, cancellationToken)
+            .ConfigureAwait(false);
 
-        var record = await store.GetAsync(sessionId, cancellationToken).ConfigureAwait(false);
-
-        if (record is null)
+        if (denied || record is null)
         {
             return SessionNotFound(sessionId);
         }
@@ -417,8 +412,18 @@ internal static partial class SessionEndpoints
             return authorizationProblem;
         }
 
+        // Load once for both the workflow-session fallback and the ownership gate.
+        var (denied, record) = await SessionOwnershipGate
+            .TryLoadAsync(ownershipOptions, attributionContext, store, sessionId, httpContext, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (denied)
+        {
+            return SessionNotFound(sessionId);
+        }
+
         // An id no record carries may be a workflow's session, anchored by the root workflow runs that carry it.
-        if (await store.GetAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
+        if (record is null)
         {
             var workflowRuns = await WorkflowSessionRuns
                 .ReadAsync(runs, tenantContext.TenantId, sessionId, cancellationToken)
@@ -430,14 +435,7 @@ internal static partial class SessionEndpoints
                         sessionId, workflowRuns, httpContext, deletion, attributionContext, ownershipOptions, cancellationToken)
                     .ConfigureAwait(false);
             }
-        }
 
-        // 🚨 Checked BEFORE the delete, not after: a denial must leave the
-        // other owner's session, and its attachments, untouched.
-        if (await SessionOwnershipGate
-                .DeniesAsync(ownershipOptions, attributionContext, store, sessionId, httpContext, cancellationToken)
-                .ConfigureAwait(false))
-        {
             return SessionNotFound(sessionId);
         }
 

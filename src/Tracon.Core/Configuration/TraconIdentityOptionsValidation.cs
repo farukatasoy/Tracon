@@ -51,13 +51,21 @@ internal static class TraconIdentityOptionsValidation
                 "letter, then lower-case ASCII letters, digits and '-'.");
         }
 
-        if (identity.ApiKeyPrefix is not null
-            && !(identity.ApiKeyPrefix.EndsWith('_')
-                 && IsWord(identity.ApiKeyPrefix, 2, MaxApiKeyPrefixLength, upperAllowed: false, separator: '_')))
+        if (identity.ApiKeyPrefix is not null && !IsValidApiKeyPrefix(identity.ApiKeyPrefix))
         {
             (failures ??= []).Add(
                 $"{Owner}.{nameof(TraconIdentityOptions.ApiKeyPrefix)} must be 2 to 16 characters: a lower-case ASCII " +
                 "letter, then lower-case ASCII letters, digits and '_', ending in '_'.");
+        }
+
+        foreach (var legacyPrefix in identity.LegacyApiKeyPrefixes)
+        {
+            if (!IsValidApiKeyPrefix(legacyPrefix))
+            {
+                (failures ??= []).Add(
+                    $"{Owner}.{nameof(TraconIdentityOptions.LegacyApiKeyPrefixes)} entry '{legacyPrefix}' must be 2 to " +
+                    "16 characters: a lower-case ASCII letter, then lower-case ASCII letters, digits and '_', ending in '_'.");
+            }
         }
 
         // A prefix derived from a long name obeys the same bound as one set on its own: a key's display prefix (the prefix
@@ -84,6 +92,12 @@ internal static class TraconIdentityOptionsValidation
         AddWhenNotImplementationText(identity.McpClientName, nameof(TraconIdentityOptions.McpClientName), ref failures);
         AddWhenNotImplementationText(identity.McpClientVersion, nameof(TraconIdentityOptions.McpClientVersion), ref failures);
     }
+
+    /// <summary>Whether the value is a valid API key prefix (2 to 16 chars, lower-case letter then letters/digits/'_', ending in '_').</summary>
+    private static bool IsValidApiKeyPrefix(string? value)
+        => value is not null
+           && value.EndsWith('_')
+           && IsWord(value, 2, MaxApiKeyPrefixLength, upperAllowed: false, separator: '_');
 
     /// <summary>Whether the value is a letter followed by letters, digits and the separator, within the length bounds.</summary>
     private static bool IsWord(string? value, int minLength, int maxLength, bool upperAllowed, char separator)

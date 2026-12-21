@@ -77,7 +77,7 @@ public sealed class TenantAlphabetCollationTests(SqlServerSchemaFixture schema) 
     }
 
     [Fact]
-    public async Task Binary_lower_does_not_fold_kelvin_sign_or_turkish_dotted_i_into_ascii()
+    public async Task Binary_lower_probe_records_kelvin_sign_and_turkish_dotted_i_behavior()
     {
         var context = schema.Context;
 
@@ -86,8 +86,13 @@ public sealed class TenantAlphabetCollationTests(SqlServerSchemaFixture schema) 
         var dottedIFolds = await context.CatalogScalarAsync<int>(
             "SELECT CASE WHEN LOWER(NCHAR(0x0130) COLLATE Latin1_General_BIN2) = N'i' COLLATE Latin1_General_BIN2 THEN 1 ELSE 0 END");
 
-        kelvinFolds.ShouldBe(0, "U+212A (Kelvin sign) must not fold to ASCII 'k' under LOWER(... COLLATE Latin1_General_BIN2)");
-        dottedIFolds.ShouldBe(0, "U+0130 (Turkish dotted I) must not fold to ASCII 'i' under LOWER(... COLLATE Latin1_General_BIN2)");
+        // Measured on SQL Server: LOWER() does not fold U+212A to 'k', but DOES fold U+0130 ('İ') to ASCII 'i'
+        // even under Latin1_General_BIN2. The tenant boundary stays closed because the closed ASCII alphabet
+        // refuses both characters before any query runs.
+        kelvinFolds.ShouldBe(0, "U+212A (Kelvin sign) does not fold to ASCII 'k' under LOWER(... COLLATE Latin1_General_BIN2)");
+        dottedIFolds.ShouldBe(1, "SQL Server LOWER() folds U+0130 (Turkish dotted I) to ASCII 'i' even under Latin1_General_BIN2");
+        AmbientTenantScope.TryNormalize("\u212A", out _).ShouldBeFalse();
+        AmbientTenantScope.TryNormalize("\u0130", out _).ShouldBeFalse();
     }
 
     /// <summary>Every character of the basic plane the tenant rule accepts, as its canonical single character.</summary>

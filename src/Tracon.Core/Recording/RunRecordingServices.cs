@@ -119,6 +119,11 @@ internal sealed class RunRecordingServices
     public RunReconciliationOptions? Reconciliation { get; init; }
 
     /// <summary>
+    /// Gets the session store used to verify that an explicit session identifier belongs to the run's tenant.
+    /// </summary>
+    public ISessionStore? SessionStore { get; init; }
+
+    /// <summary>
     /// Builds the services from the container.
     /// </summary>
     /// <remarks>
@@ -175,6 +180,7 @@ internal sealed class RunRecordingServices
             IncludeAgentVersionTag = options.Observability.IncludeAgentVersionTag,
             PricingCurrency = options.Pricing.Currency,
             Reconciliation = provider.GetService<IOptions<RunReconciliationOptions>>()?.Value,
+            SessionStore = provider.GetService<ISessionStore>(),
         };
     }
 

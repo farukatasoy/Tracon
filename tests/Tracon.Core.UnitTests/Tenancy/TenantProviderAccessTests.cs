@@ -53,7 +53,8 @@ public sealed class TenantProviderAccessTests
             () => TenantProviderAccess.EnsureAllowed(null, Tenant, "openai", requirePolicy: true, TenantProviderCallKind.Speech));
 
         exception.Message.ShouldContain($"Tenant '{Tenant}' has no egress policy");
-        exception.Message.ShouldContain("Tracon:TenantProviders:RequireEgressPolicy");
+        exception.Message.ShouldContain("requires one");
+        exception.Message.ShouldNotContain("Tracon:", Case.Sensitive);
         exception.Message.ShouldContain("speech provider 'openai'");
     }
 

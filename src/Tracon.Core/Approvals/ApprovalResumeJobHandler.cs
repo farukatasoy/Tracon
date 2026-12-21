@@ -320,50 +320,24 @@ internal sealed class ApprovalResumeJobHandler(
         CancellationToken cancellationToken)
     {
         var messages = await ChatHistoryReader.ReadAsync(agent, session, chatHistory, cancellationToken).ConfigureAwait(false);
+        var pending = PendingToolApprovals.Collect(messages, session);
 
         var answered = new HashSet<string>(StringComparer.Ordinal);
-        var completedCalls = new HashSet<string>(StringComparer.Ordinal);
-        ToolApprovalRequestContent? found = null;
 
         foreach (var message in messages)
         {
             foreach (var content in message.Contents)
             {
-                switch (content)
+                if (content is ToolApprovalResponseContent response && !pending.ContainsKey(response.RequestId))
                 {
-                    case ToolApprovalRequestContent request
-                        when string.Equals(request.RequestId, requestId, StringComparison.Ordinal):
-                        found = request;
-                        break;
-
-                    case ToolApprovalResponseContent response:
-                        answered.Add(response.RequestId);
-
-                        // This request is already answered, for example by a second
-                        // resume attempt, so it must not receive another response.
-                        if (string.Equals(response.RequestId, requestId, StringComparison.Ordinal))
-                        {
-                            found = null;
-                        }
-
-                        break;
-
-                    case FunctionResultContent { CallId.Length: > 0 } result:
-                        completedCalls.Add(result.CallId);
-                        break;
+                    answered.Add(response.RequestId);
                 }
             }
         }
 
-        // A request that another surface applied but that no run has saved yet (its client left), whose call already
-        // produced a result in history (e.g. a harness turn that dropped the approval response), or whose call the
-        // pre-check refused, is answered, not pending.
-        return found is null
-            || AnsweredInterrupts.Read(session).Contains(requestId)
-            || PendingToolApprovals.HasResult(found, completedCalls)
-            || PendingToolApprovals.IsRefused(session, found)
-            ? (null, answered)
-            : (found, answered);
+        return pending.TryGetValue(requestId, out var found)
+            ? (found, answered)
+            : (null, answered);
     }
 
     private async ValueTask CloseCancelledResumeAsync(Guid runId, string tenantId, Guid sourceRunId)

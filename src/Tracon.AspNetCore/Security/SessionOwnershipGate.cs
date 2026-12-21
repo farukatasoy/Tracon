@@ -180,32 +180,73 @@ internal static class SessionOwnershipGate
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(httpContext);
 
-        if (options?.CurrentValue is not { Enabled: true } settings)
+        if (options?.CurrentValue is not { Enabled: true })
         {
             return false;
         }
 
         var record = await store.GetAsync(sessionId, cancellationToken).ConfigureAwait(false);
 
+        return await DeniesRecordAsync(options, attribution, record, httpContext).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Loads a session record once and checks ownership against it, avoiding a second store read by the endpoint.
+    /// </summary>
+    /// <param name="options">The ownership settings, or <see langword="null"/> when unregistered.</param>
+    /// <param name="attribution">The identity pipeline the caller is read from.</param>
+    /// <param name="store">The session store.</param>
+    /// <param name="sessionId">The session being reached.</param>
+    /// <param name="httpContext">The request, used to evaluate the management policy.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// <c>(true, null)</c> when access is denied; <c>(false, record)</c> when access is allowed (where <c>record</c> may be
+    /// <see langword="null"/> if the session does not exist).
+    /// </returns>
+    public static async ValueTask<(bool Denied, SessionRecord? Record)> TryLoadAsync(
+        IOptionsMonitor<TraconSessionOwnershipOptions>? options,
+        IRunAttributionContext? attribution,
+        ISessionStore store,
+        string sessionId,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        var record = await store.GetAsync(sessionId, cancellationToken).ConfigureAwait(false);
+
         if (record is null)
         {
-            // Never opened. The endpoint's own lookup answers this, and
-            // RefuseUnownedSessions deliberately does NOT reach here — see the
-            // remarks above.
+            return (false, null);
+        }
+
+        if (await DeniesRecordAsync(options, attribution, record, httpContext).ConfigureAwait(false))
+        {
+            return (true, null);
+        }
+
+        return (false, record);
+    }
+
+    /// <summary>Answers whether the caller must be refused access to an already-loaded session record.</summary>
+    public static async ValueTask<bool> DeniesRecordAsync(
+        IOptionsMonitor<TraconSessionOwnershipOptions>? options,
+        IRunAttributionContext? attribution,
+        SessionRecord? record,
+        HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        if (options?.CurrentValue is not { Enabled: true } settings || record is null)
+        {
             return false;
         }
 
         if (record.OwnerId is not { } ownerId)
         {
-            // An unowned row: written before ownership was turned on, and
-            // Tracon cannot invent an owner for it. Reachable by default,
-            // refused when the deployment asks for it — except to a caller who
-            // satisfies the management policy, who already sees this row in the
-            // management listing and would otherwise be left looking at a row
-            // it cannot open. Every failure of that evaluation lands on the
-            // refusing side, the same fail-closed direction as the listing.
             return settings.RefuseUnownedSessions &&
-                   !await SatisfiesManagementPolicyAsync(settings, httpContext, sessionId).ConfigureAwait(false);
+                   !await SatisfiesManagementPolicyAsync(settings, httpContext, record.Id).ConfigureAwait(false);
         }
 
         var userId = AuthorizationGateDiagnostics.ReadUserId(attribution, httpContext);
@@ -472,12 +513,28 @@ internal static class SessionOwnershipGate
             return false;
         }
 
-        // A caller acting on another tenant was asked this in its own tenant, before the target came into effect. Asked
-        // inside the target, a policy whose requirement reads the ambient tenant would not find the caller's grant and
-        // would narrow the listing to the sessions the caller owns, which in another tenant is none.
-        if (TargetTenantRequestContext.GetTargetTenant(httpContext) is not null)
+        // A caller acting on another tenant evaluates the management policy lazily in its own tenant when a session
+        // endpoint actually asks, and caches the answer on the request. Evaluating inside the target tenant would not
+        // find a grant bound to the caller's own tenant, and evaluating eagerly on every cross-tenant request would
+        // invoke (and log errors from) a throwing policy on non-session endpoints.
+        if (TargetTenantRequestContext.GetOwnTenant(httpContext) is { } ownTenant)
         {
-            return TargetTenantRequestContext.ManagesSessions(httpContext);
+            if (TargetTenantRequestContext.TryGetManagesSessions(httpContext, out var cached))
+            {
+                return cached;
+            }
+
+            bool manages;
+
+            using (AmbientTenantScope.Suspend())
+            {
+                manages = await EvaluateManagementPolicyAsync(settings.ManagementPolicy, httpContext, sessionId)
+                    .ConfigureAwait(false);
+            }
+
+            TargetTenantRequestContext.SetManagesSessions(httpContext, manages);
+
+            return manages;
         }
 
         return await EvaluateManagementPolicyAsync(settings.ManagementPolicy, httpContext, sessionId).ConfigureAwait(false);

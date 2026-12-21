@@ -116,7 +116,7 @@ internal sealed class EmbeddingProviderAccess
                     $"Tenant '{tenantId}' " +
                     (policy is not null
                         ? "has an egress policy"
-                        : $"must have an egress policy ({TenantProviderAccess.RequirePolicySetting} is on)") +
+                        : "must have an egress policy (this installation requires one)") +
                     ", and the embedding provider is not named, so the " +
                     $"policy cannot be applied. Set {TraconKnowledgeOptions.SectionName}:" +
                     $"{nameof(TraconKnowledgeOptions.EmbeddingProvider)} to the provider the embedding generator calls.");

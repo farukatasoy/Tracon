@@ -92,6 +92,8 @@ internal static class TriggerEndpoints
         // API cannot supply it through [FromServices] (it is not a DI
         // registration) or through the route (it is not a route segment). The
         // same pattern AgentEndpoints uses to hand RunQueuedAsync its prefix.
+        var identity = WireIdentity.Of(builder.ServiceProvider);
+
         builder.MapPost(
                 "/api/triggers/{tenantId}/{name}",
                 (string tenantId,
@@ -109,7 +111,7 @@ internal static class TriggerEndpoints
             .WithSummary("Accepts a signed external event and queues a run.")
             .WithDescription(
                 "No bearer token: the caller authenticates with an HMAC signature over the raw " +
-                "body ('X-Tracon-Timestamp' + 'X-Tracon-Signature', the same headers " +
+                $"body ('{identity.EffectiveWebhookTimestampHeaderName}' + '{identity.EffectiveWebhookSignatureHeaderName}', the same headers " +
                 "outbound webhooks send, in the reverse direction). The event is " +
                 "ALWAYS queued and this ALWAYS returns 202 — there is no synchronous mode; a " +
                 "long model call would otherwise fail the caller's own webhook timeout. A missing " +

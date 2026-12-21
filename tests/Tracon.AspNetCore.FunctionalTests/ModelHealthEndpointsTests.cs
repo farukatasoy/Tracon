@@ -258,7 +258,7 @@ public sealed class ModelHealthEndpointsTests
         var failing = providers.Single(static p => string.Equals(
             p.GetProperty("providerName").GetString(), ThrowingHealthProvider.ProviderName, StringComparison.Ordinal));
         failing.GetProperty("status").GetString().ShouldBe("Unhealthy");
-        failing.GetProperty("detail").GetString().ShouldBe("The health check failed (InvalidOperationException).");
+        failing.GetProperty("detail").GetString().ShouldBe("The health check failed.");
     }
 
     private sealed class ThrowingTokenCredential : TokenCredential

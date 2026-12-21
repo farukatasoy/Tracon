@@ -25,7 +25,7 @@ Tracon.Abstractions:Tracon.SpeechAudio | sample:samples/Tracon.Api/ToneSpeechSyn
 Tracon.Abstractions:Tracon.SpeechDialogueAudio | doc:guides/voice.md | A consumer's ISpeechDialogueSynthesizer implementation builds the dialogue audio SynthesizeDialogueAsync returns; a class so equality never walks the audio.
 Tracon.Abstractions:Tracon.ToolApprovalContext | doc:guides/testing.md | A consumer's approval policy or IToolApprovalPresenter is unit-tested with a context built by object initializer (required init properties).
 Tracon.Abstractions:Tracon.TraconToolAttribute | attribute:samples/Tracon.Api/OrderTools.cs | A consumer writes the attribute on a method; the compiler builds it, so the constructor must be public.
-Tracon.Abstractions:Tracon.TraconToolRegistration | doc:guides/write-your-own-tool.md | A consumer builds the registration it adds to DI for a tool it constructs itself.
+Tracon.Abstractions:Tracon.TraconToolRegistration | sample:samples/Tracon.Samples.CustomTool.Tests/OrderFulfillmentToolTests.cs | A consumer builds the registration it adds to DI for a tool it constructs itself.
 Tracon.AGUI:Tracon.AGUIRunError | doc:guides/ag-ui.md | A consumer's TraconAGUIOptions.ResolveRunError builds the answer it returns with the code and message of a RUN_ERROR.
 Tracon.AGUI:Tracon.AGUIRunErrorContext | doc:guides/ag-ui.md | A consumer unit-tests its ResolveRunError delegate with a context built by object initializer; Tracon builds it for a real run.
 Tracon.Core:Tracon.AgentFactoryContext | doc:guides/testing.md | A consumer unit-tests an AddAgent factory with a context built by object initializer (required init properties); Tracon builds the real one.

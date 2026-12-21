@@ -21,12 +21,8 @@ internal static class TargetTenantRequestContext
     /// <param name="httpContext">The current request.</param>
     /// <param name="ownTenantId">The caller's own tenant, canonical.</param>
     /// <param name="targetTenantId">The tenant the request acts on, canonical.</param>
-    /// <param name="managesSessions">
-    /// Whether the caller satisfies the session management policy, decided in its own tenant before the target came
-    /// into effect.
-    /// </param>
-    public static void Set(HttpContext httpContext, string ownTenantId, string targetTenantId, bool managesSessions)
-        => httpContext.Items[ItemsKey] = new Entry(ownTenantId, targetTenantId, managesSessions);
+    public static void Set(HttpContext httpContext, string ownTenantId, string targetTenantId)
+        => httpContext.Items[ItemsKey] = new Entry(ownTenantId, targetTenantId);
 
     /// <summary>Gets the caller's own tenant while the request acts on another one.</summary>
     /// <param name="httpContext">The current request.</param>
@@ -41,12 +37,42 @@ internal static class TargetTenantRequestContext
         => httpContext.Items.TryGetValue(ItemsKey, out var value) && value is Entry entry ? entry.TargetTenantId : null;
 
     /// <summary>
-    /// Gets whether the caller, acting on another tenant, satisfied the session management policy in its own tenant.
+    /// Reads the cached result of the session management policy evaluation in the caller's own tenant, if already evaluated.
     /// </summary>
     /// <param name="httpContext">The current request.</param>
-    /// <returns><see langword="false"/> when the request acts on the caller's tenant, or the policy was not satisfied.</returns>
-    public static bool ManagesSessions(HttpContext httpContext)
-        => httpContext.Items.TryGetValue(ItemsKey, out var value) && value is Entry { ManagesSessions: true };
+    /// <param name="managesSessions">The cached answer when <see langword="true"/> is returned.</param>
+    /// <returns><see langword="true"/> when the policy has already been evaluated for this request.</returns>
+    public static bool TryGetManagesSessions(HttpContext httpContext, out bool managesSessions)
+    {
+        if (httpContext.Items.TryGetValue(ItemsKey, out var value) && value is Entry { ManagesSessions: { } cached })
+        {
+            managesSessions = cached;
 
-    private sealed record Entry(string OwnTenantId, string TargetTenantId, bool ManagesSessions);
+            return true;
+        }
+
+        managesSessions = false;
+
+        return false;
+    }
+
+    /// <summary>Caches the session management policy evaluation result on the current cross-tenant request.</summary>
+    /// <param name="httpContext">The current request.</param>
+    /// <param name="managesSessions">Whether the caller satisfied the policy in its own tenant.</param>
+    public static void SetManagesSessions(HttpContext httpContext, bool managesSessions)
+    {
+        if (httpContext.Items.TryGetValue(ItemsKey, out var value) && value is Entry entry)
+        {
+            entry.ManagesSessions = managesSessions;
+        }
+    }
+
+    private sealed class Entry(string ownTenantId, string targetTenantId)
+    {
+        public string OwnTenantId { get; } = ownTenantId;
+
+        public string TargetTenantId { get; } = targetTenantId;
+
+        public bool? ManagesSessions { get; set; }
+    }
 }

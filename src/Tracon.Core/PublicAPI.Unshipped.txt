@@ -1061,6 +1061,7 @@ Tracon.TraconIdentityOptions.EffectiveWebhookSignatureHeaderName.get -> string!
 Tracon.TraconIdentityOptions.EffectiveWebhookTimestampHeaderName.get -> string!
 Tracon.TraconIdentityOptions.HeaderPrefix.get -> string?
 Tracon.TraconIdentityOptions.HeaderPrefix.set -> void
+Tracon.TraconIdentityOptions.LegacyApiKeyPrefixes.get -> System.Collections.Generic.IList<string!>!
 Tracon.TraconIdentityOptions.McpClientName.get -> string?
 Tracon.TraconIdentityOptions.McpClientName.set -> void
 Tracon.TraconIdentityOptions.McpClientVersion.get -> string?

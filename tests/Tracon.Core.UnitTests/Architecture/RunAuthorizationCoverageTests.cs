@@ -127,7 +127,7 @@ public sealed class RunAuthorizationCoverageTests
 
     /// <summary>Matches either single-session ownership check on a session endpoint.</summary>
     private static readonly Regex OwnershipResourceMarker = new(
-        @"SessionOwnershipGate\s*\.\s*(DeniesAsync|ResolveListOwnerFilterAsync)\s*\(",
+        @"SessionOwnershipGate\s*\.\s*(DeniesAsync|TryLoadAsync|ResolveListOwnerFilterAsync)\s*\(",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
         TimeSpan.FromSeconds(5));
 

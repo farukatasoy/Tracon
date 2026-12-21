@@ -247,7 +247,11 @@ public sealed class TreeQuotaHostTests
                 .AddAgent(Writer("first-writer"))
                 .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-cancelled", AsksWriterAndIsCancelledDuringItsClaim(quota, outcome))
                 .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>("ask-second", AsksWriter(calls)),
-            services => services.AddSingleton<IQuotaStore>(quota));
+            services =>
+            {
+                services.AddSingleton<IQuotaStore>(quota);
+                services.Configure<TraconQuotaOptions>(static options => options.PublishThresholdToRunStream = true);
+            });
 
         // One turn of the priced model spends 4 + 6 = 10 tokens.
         await SaveTokenRuleAsync(host, DefaultTenant(host), maxTokens: 15);

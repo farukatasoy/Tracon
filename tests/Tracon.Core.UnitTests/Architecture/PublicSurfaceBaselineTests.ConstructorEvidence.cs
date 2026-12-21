@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -55,12 +56,15 @@ public sealed partial class PublicSurfaceBaselineTests
     {
         File.Exists(ConstructorBaselinePath).ShouldBeTrue($"'{ConstructorBaselinePath}' is missing.");
 
-        var failures = EvaluateConstructorEvidence(File.ReadAllLines(ConstructorBaselinePath), ReadRepositoryFile);
+        var failures = EvaluateConstructorEvidence(
+            File.ReadAllLines(ConstructorBaselinePath),
+            ReadRepositoryFile,
+            ReadSiteExampleExceptions());
 
         failures.ShouldBeEmpty(
             customMessage: $"An entry of the public constructor baseline is not proved by the file it names.{Environment.NewLine}" +
                            $"{string.Join(Environment.NewLine, failures)}{Environment.NewLine}" +
-                           $"Each entry is '{EvidenceLineShape}'. Point the proof at a page or sample that builds the type " +
+                           $"Each entry is '{EvidenceLineShape}'. Point the proof at a compiled page block or sample that builds the type " +
                            "with 'new <Name>' in code, or write that code; a moved page or sample needs its new path here.");
     }
 
@@ -317,7 +321,10 @@ public sealed partial class PublicSurfaceBaselineTests
     /// <param name="baselineLines">The lines of the baseline file.</param>
     /// <param name="readFile">Reads a file by its path from the repository root, with forward slashes; <see langword="null"/> when it does not exist.</param>
     /// <returns>One line per failure; empty when every entry is proved.</returns>
-    internal static List<string> EvaluateConstructorEvidence(IEnumerable<string> baselineLines, Func<string, string?> readFile)
+    internal static List<string> EvaluateConstructorEvidence(
+        IEnumerable<string> baselineLines,
+        Func<string, string?> readFile,
+        IReadOnlySet<string>? exceptedSiteBlocks = null)
     {
         var failures = new List<string>();
         var entries = 0;
@@ -331,7 +338,7 @@ public sealed partial class PublicSurfaceBaselineTests
 
             entries++;
 
-            if (EvaluateEvidenceEntry(line, readFile) is { } failure)
+            if (EvaluateEvidenceEntry(line, readFile, exceptedSiteBlocks) is { } failure)
             {
                 failures.Add(failure);
             }
@@ -345,7 +352,10 @@ public sealed partial class PublicSurfaceBaselineTests
         return failures;
     }
 
-    private static string? EvaluateEvidenceEntry(string line, Func<string, string?> readFile)
+    private static string? EvaluateEvidenceEntry(
+        string line,
+        Func<string, string?> readFile,
+        IReadOnlySet<string>? exceptedSiteBlocks)
     {
         var first = line.IndexOf(" | ", StringComparison.Ordinal);
         var second = first < 0 ? -1 : line.IndexOf(" | ", first + 3, StringComparison.Ordinal);
@@ -389,9 +399,12 @@ public sealed partial class PublicSurfaceBaselineTests
             return $"! {key}: '{path}' does not exist - a moved page or sample needs its new path here";
         }
 
+        var pageRelative = path.StartsWith(SitePageRoot, StringComparison.Ordinal)
+            ? path[SitePageRoot.Length..]
+            : null;
         var code = path.EndsWith(".cs", StringComparison.Ordinal)
             ? StripCommentsAndLiterals(content)
-            : StripCommentsAndLiterals(CSharpFences(StripHtmlComments(content)));
+            : StripCommentsAndLiterals(CSharpFences(StripHtmlComments(content), pageRelative, exceptedSiteBlocks));
 
         var proof = string.Equals(kind, "attribute", StringComparison.Ordinal)
             ? new Regex(
@@ -467,12 +480,40 @@ public sealed partial class PublicSurfaceBaselineTests
         return typeName[(typeName.LastIndexOf('.') + 1)..];
     }
 
+    private static HashSet<string> ReadSiteExampleExceptions()
+    {
+        var path = Path.Combine(
+            RepositoryRoot, "tests", "Tracon.Generators.UnitTests", "SiteExamples", "site-example-exceptions.txt");
+
+        if (!File.Exists(path))
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        return File.ReadAllLines(path)
+            .Select(static line => line.Trim())
+            .Where(static line => line.Length > 0 && line[0] != '#')
+            .Select(static line =>
+            {
+                var separator = line.IndexOf(" | ", StringComparison.Ordinal);
+
+                return separator >= 0 ? line[..separator].Trim() : line;
+            })
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     // The bodies of the C# fences of a Markdown page, one after another. A fence that is never closed is dropped:
-    // a page the site build would refuse proves nothing.
-    private static string CSharpFences(string page)
+    // a page the site build would refuse proves nothing. When a set of non-compiling site example exceptions is
+    // supplied, any fence whose page#digest appears in that set is skipped so an uncompiled snippet cannot serve
+    // as constructor evidence.
+    private static string CSharpFences(
+        string page,
+        string? pageRelativePath = null,
+        IReadOnlySet<string>? exceptedBlocks = null)
     {
         var builder = new StringBuilder();
-        var current = (StringBuilder?)null;
+        var current = (List<string>?)null;
+        var indent = 0;
         var inFence = false;
 
         foreach (var line in page.ReplaceLineEndings("\n").Split('\n'))
@@ -482,23 +523,49 @@ public sealed partial class PublicSurfaceBaselineTests
                 if (!inFence)
                 {
                     inFence = true;
-                    current = CSharpFenceOpening.IsMatch(line) ? new StringBuilder() : null;
+
+                    if (CSharpFenceOpening.IsMatch(line))
+                    {
+                        indent = line.Length - line.TrimStart().Length;
+                        current = [];
+                    }
+                    else
+                    {
+                        current = null;
+                    }
                 }
                 else
                 {
                     inFence = false;
-                    builder.Append(current).Append('\n');
+
+                    if (current is not null)
+                    {
+                        var blockCode = string.Join('\n', current);
+                        var isExcepted = pageRelativePath is not null
+                            && exceptedBlocks is { Count: > 0 }
+                            && exceptedBlocks.Contains($"{pageRelativePath}#{SiteBlockDigest(blockCode)}");
+
+                        if (!isExcepted)
+                        {
+                            builder.Append(blockCode).Append('\n');
+                        }
+                    }
+
                     current = null;
                 }
 
                 continue;
             }
 
-            current?.Append(line).Append('\n');
+            current?.Add(line.Length >= indent ? line[indent..] : line.TrimStart());
         }
 
         return builder.ToString();
     }
+
+    private static string SiteBlockDigest(string code)
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code.ReplaceLineEndings("\n").Trim())))[..8]
+            .ToLowerInvariant();
 
     // Removes the HTML comments of a Markdown page: a fence inside one is not shown to a reader.
     private static string StripHtmlComments(string page)

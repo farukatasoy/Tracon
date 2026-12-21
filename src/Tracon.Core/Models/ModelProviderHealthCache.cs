@@ -202,7 +202,7 @@ internal sealed class ModelProviderHealthCache
             {
                 ProviderName = providerName,
                 Status = ModelProviderHealthStatus.Unhealthy,
-                Detail = $"The health check failed ({exception.GetType().Name}).",
+                Detail = "The health check failed.",
                 CheckedAt = checkedAt,
             };
         }

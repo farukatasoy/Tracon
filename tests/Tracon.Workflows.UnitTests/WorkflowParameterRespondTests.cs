@@ -95,7 +95,7 @@ public sealed class WorkflowParameterRespondTests
         });
 
         refusal.Message.ShouldContain("did not record the values it started with", Case.Sensitive);
-        refusal.Message.ShouldContain("RecordRunInput", Case.Sensitive);
+        refusal.Message.ShouldContain("input recording is off", Case.Sensitive);
 
         // No second row: the refusal came before a run was opened.
         (await host.RunStore.QueryRunsAsync(new RunQuery { Take = 10 })).Count.ShouldBe(1);

@@ -31,7 +31,7 @@ public sealed class UnreadableProviderResponseTests
 
         invocation.IsTransient.ShouldBeTrue();
         invocation.StatusCode.ShouldBeNull();
-        invocation.Message.ShouldContain("JsonReaderException", Case.Sensitive, "the message keeps the fault type, which is what the run fingerprint reads");
+        invocation.Message.ShouldContain("fault: 'protocol'", Case.Sensitive, "the message keeps the fault kind, which is what the run fingerprint reads");
     }
 
     [Fact]

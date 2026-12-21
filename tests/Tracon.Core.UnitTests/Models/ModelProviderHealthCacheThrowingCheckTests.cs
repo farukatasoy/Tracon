@@ -30,7 +30,8 @@ public sealed class ModelProviderHealthCacheThrowingCheckTests
 
         var failing = all.Single(static health => string.Equals(health.ProviderName, ThrowingHealthProvider.ProviderName, StringComparison.Ordinal));
         failing.Status.ShouldBe(ModelProviderHealthStatus.Unhealthy);
-        failing.Detail.ShouldBe("The health check failed (InvalidOperationException).");
+        failing.Detail.ShouldBe("The health check failed.");
+        failing.Detail!.ShouldNotContain("InvalidOperationException");
         failing.Detail!.ShouldNotContain(ThrowingHealthProvider.Message);
 
         var entry = logs.Entries.ShouldHaveSingleItem();

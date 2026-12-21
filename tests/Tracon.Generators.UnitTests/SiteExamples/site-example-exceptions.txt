@@ -17,7 +17,6 @@ concepts/tools.md#d93ec2d7 | CS0103: The name 'GetReport' does not exist in the 
 concepts/tools.md#fb763a7a | CS0103: The name 'characters' does not exist in the current context
 concepts/workflow-answers.md#076f325e | CS0103: The name 'BuildPublishApproval' does not exist in the current context
 concepts/workflow-function-nodes.md#d154aade | CS0246: The type or namespace name 'AudioClip' could not be found (are you missing a using directive or an assembly reference?)
-concepts/workflow-function-nodes.md#f81d86f9 | CS0103: The name 'CallShippingApiAsync' does not exist in the current context
 concepts/workflow-function-nodes.md#0813ed1f | CS0103: The name 'RenderAsync' does not exist in the current context
 concepts/workflow-requests.md#9012fb45 | CS0103: The name 'BuildPublishApproval' does not exist in the current context
 getting-started/first-agent.md#9d57a851 | CS0103: The name 'modelName' does not exist in the current context

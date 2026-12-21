@@ -166,8 +166,8 @@ public sealed partial class RunRecordingAgent
         var parentScope = lineage.ParentScope;
 
         // A parent or a root of this tenant named outside the parent's scope (another task, a background job) still places
-        // the run below it, one level down unless the caller says how deep it is. Its row was read, its depth was not. With
-        // no parent and no root left, the run is a root whatever depth the caller gave: a depth below nothing means nothing.
+        // the run below it: when the parent row was read, its real depth and root are used unless the caller overrides depth.
+        // With no parent and no root left, the run is a root whatever depth the caller gave: a depth below nothing means nothing.
         var placedOutsideItsParent = parentScope is null && (lineage.ParentRunId is not null || lineage.RootRunId is not null);
         var depth = parentScope is null && !placedOutsideItsParent
             ? 0
@@ -175,7 +175,9 @@ public sealed partial class RunRecordingAgent
                 ? runOptions.Depth
                 : parentScope is not null
                     ? parentScope.Depth + 1
-                    : 1;
+                    : lineage.ParentDepth is { } parentDepth
+                        ? parentDepth + 1
+                        : 1;
 
         // The run that opened the trace buffer the spans of this run land in closes it. A run below another run in the same
         // execution context must not, or the spans of the whole tree would attach to the child that finishes first.
@@ -262,7 +264,8 @@ public sealed partial class RunRecordingAgent
 
         // The session comes from the parent with what the parent knows about it. A run given a session of its own (an
         // AgentSession or an explicit id) keeps that one and takes none of the parent's word about the parent's.
-        var inheritsSession = sessionId is null && runOptions?.SessionId is null;
+        var explicitSessionId = lineage.SessionIdDropped ? null : runOptions?.SessionId;
+        var inheritsSession = sessionId is null && explicitSessionId is null && !lineage.SessionIdDropped;
 
         // The record of what the caller bound; see TraconRunOptions.ParameterValues. An agent the catalog
         // compiled for resolve-time values carries the same record as a marker (BoundParameterValues);
@@ -276,6 +279,7 @@ public sealed partial class RunRecordingAgent
             RunId = runId,
             RootRunId = lineage.RootRunId
                 ?? parentScope?.RootRunId
+                ?? lineage.ParentRootRunId
                 ?? (depth > 0 ? lineage.ParentRunId : null)
                 ?? runId,
 
@@ -296,7 +300,7 @@ public sealed partial class RunRecordingAgent
             // that is produced there still belongs to the root session.
             // `RunStartInfo.SessionId` (that is, runs.session_id) DOES NOT USE this fallback
             // and keeps its meaning.
-            SessionId = sessionId ?? runOptions?.SessionId ?? (inheritsSession ? parentScope?.SessionId : null),
+            SessionId = sessionId ?? explicitSessionId ?? (inheritsSession ? parentScope?.SessionId : null),
 
             // Same attribution the run record gets - see the remark below on
             // 'attribution'. Read here, in the SAME synchronous body, so it is

@@ -134,13 +134,9 @@ internal static class TenantProviderAccess
 
         if (policy is null)
         {
-            // The tenant has no row and the deployment asked for one. The message
-            // names the setting so the operator learns WHY a tenant that was never
-            // restricted is refused, and what turns it back.
-            return $"Tenant '{tenantId}' has no egress policy, and {RequirePolicySetting} is on, so it is not " +
+            return $"Tenant '{tenantId}' has no egress policy and this installation requires one, so it is not " +
                    $"allowed to call {noun} '{provider}'{used}. Save an egress policy for the tenant " +
-                   "(PUT /api/tenants/{tenantId}/egress) that lists the providers it may call, or turn " +
-                   $"{RequirePolicySetting} off.";
+                   "that lists the providers it may call.";
         }
 
         var allowed = string.Join(", ", policy.AllowedProviders);

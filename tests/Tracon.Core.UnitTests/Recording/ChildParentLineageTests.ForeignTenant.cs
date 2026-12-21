@@ -360,6 +360,72 @@ public sealed partial class ChildParentLineageTests
         await ShouldBeARootAsync(provider, selfId, "default");
     }
 
+    [Fact]
+    public async Task An_explicit_session_id_matching_the_enclosing_foreign_scope_is_dropped()
+    {
+        var world = new World();
+        await using var provider = world.Build();
+        var foreignId = await OpenRootAsync(provider.GetRequiredService<IRunStore>(), TenantA);
+        var foreignScope = ForeignScope(foreignId);
+        var runId = Guid.CreateVersion7();
+
+        using (Enter(foreignScope))
+        using (AmbientTenantScope.Begin(TenantB))
+        {
+            await RunWriterAsync(provider, new TraconRunOptions
+            {
+                RunId = runId,
+                ParentRunId = foreignId,
+                SessionId = foreignScope.SessionId,
+            });
+        }
+
+        world.WriterScopes.ShouldHaveSingleItem().SessionId.ShouldBeNull();
+        using (AmbientTenantScope.Begin(TenantB))
+        {
+            var run = (await provider.GetRequiredService<IRunStore>().GetRunAsync(runId, Token)).ShouldNotBeNull();
+            run.SessionId.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public async Task A_parent_read_outside_its_scope_carries_its_real_depth_and_root()
+    {
+        var world = new World();
+        await using var provider = world.Build();
+        var store = provider.GetRequiredService<IRunStore>();
+        var rootId = await OpenRootAsync(store, TenantA);
+        var parentId = Guid.CreateVersion7();
+        var childId = Guid.CreateVersion7();
+
+        using (AmbientTenantScope.Begin(TenantA))
+        {
+            await store.StartRunAsync(
+                new RunStartInfo
+                {
+                    RunId = parentId,
+                    AgentName = Writer,
+                    StartedAt = DateTimeOffset.UtcNow,
+                    TenantId = TenantA,
+                    ParentRunId = rootId,
+                    RootRunId = rootId,
+                    Depth = 2,
+                },
+                Token);
+
+            await RunWriterAsync(provider, new TraconRunOptions { RunId = childId, ParentRunId = parentId });
+
+            var child = (await store.GetRunAsync(childId, Token)).ShouldNotBeNull();
+            child.ParentRunId.ShouldBe(parentId);
+            child.RootRunId.ShouldBe(rootId);
+            child.Depth.ShouldBe(3);
+        }
+
+        var scope = world.WriterScopes.ShouldHaveSingleItem();
+        scope.RootRunId.ShouldBe(rootId);
+        scope.Depth.ShouldBe(3);
+    }
+
     private static AgentRunScope ForeignScope(Guid runId)
         => new() { RunId = runId, RootRunId = runId, AgentName = "flow", TenantId = "default", SessionId = "tenant-a-session" };
 

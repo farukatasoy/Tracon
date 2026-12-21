@@ -146,7 +146,7 @@ public sealed class KnowledgeTenantPolicyTests
 
         var body = await refused.Content.ReadAsStringAsync();
         body.ShouldContain("Tracon:Knowledge:EmbeddingProvider");
-        body.ShouldContain("Tracon:TenantProviders:RequireEgressPolicy");
+        body.ShouldContain("requires one");
         embeddings.Calls.ShouldBe(0);
     }
 

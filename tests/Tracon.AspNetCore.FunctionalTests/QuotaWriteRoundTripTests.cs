@@ -32,9 +32,9 @@ public sealed class QuotaWriteRoundTripTests
 
         (three - one).ShouldBe(perStep * 2, "the calls do not grow evenly with the steps");
 
-        // One entry when the step ends; its threshold claims read the rules and the usage once each, and the start
-        // check before it read them once each.
-        perStep.ShouldBe(new StoreCalls(Adds: 1, Lists: 2, Usages: 2, Claims: 0));
+        // One entry when the step ends and the start check before it read rules and usage once each; with no
+        // subscriber and PublishThresholdToRunStream off, threshold claims do not add extra reads.
+        perStep.ShouldBe(new StoreCalls(Adds: 1, Lists: 1, Usages: 1, Claims: 0));
     }
 
     [Fact]

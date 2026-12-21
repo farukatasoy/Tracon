@@ -222,7 +222,7 @@ public sealed class RunRecordingAgentTests
         // fault from another. The provider's OWN message never appears - that
         // is what the mask exists for.
         run.Error!.Message.ShouldBe(
-            "The model provider request failed. Provider: 'fake', fault: 'InvalidOperationException'.");
+            "The model provider request failed. Provider: 'fake', fault: 'error'.");
         run.Error.Message.ShouldNotContain("model crashed");
 
         // Class and Fingerprint stay null here on purpose: this agent is built

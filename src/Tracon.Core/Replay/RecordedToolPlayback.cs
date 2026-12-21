@@ -257,6 +257,7 @@ internal sealed class RecordedToolPlayback
             Id = TraconId.NewId(),
             RunId = Guid.Empty,
             ToolName = toolName,
+            ToolCallId = FunctionInvokingChatClient.CurrentContext?.CallContent.CallId,
             Arguments = arguments,
             Result = error is null && ToolResultText.TryGetText(result, out var text) ? text : null,
             Error = error,
@@ -370,7 +371,18 @@ internal sealed class RecordedToolPlayback
 
             // The call is answered from the record, so a pass the approval rule
             // made for it is spent here and never reaches a later call.
-            RecordedCallApproval.Forget(FunctionInvokingChatClient.CurrentContext?.CallContent.CallId, Name);
+            var currentCallId = FunctionInvokingChatClient.CurrentContext?.CallContent.CallId;
+            RecordedCallApproval.Forget(currentCallId, Name);
+
+            // When a fallback link replays a call an earlier link of the same run already executed,
+            // alias the new call id to the original in the run's ledger so an early-persisted row
+            // (for example a paid tool call) is claimed instead of written a second time.
+            if (playback._recordLiveCalls
+                && currentCallId is { Length: > 0 }
+                && record.ToolCallId is { Length: > 0 } originalCallId)
+            {
+                TraconRunContext.Current?.ToolCalls?.Alias(currentCallId, originalCallId);
+            }
 
             // If the recorded call failed, the error is replayed too: a
             // faithful repeat must not show a failed tool as successful.

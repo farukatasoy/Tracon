@@ -256,7 +256,7 @@ public sealed partial class DefaultRunErrorClassifier : IRunErrorClassifier
     /// </para>
     /// </remarks>
     [GeneratedRegex(
-        @"fault: '(?:TimeoutException|TaskCanceledException|OperationCanceledException)'",
+        @"fault: '(?:timeout|TimeoutException|TaskCanceledException|OperationCanceledException)'",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex NormalizedTimeoutFaultPattern();

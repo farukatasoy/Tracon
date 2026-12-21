@@ -388,9 +388,9 @@ public sealed class FallbackToolSideEffectTests
             .GetRequiredService<IRunStore>()
             .ListToolInvocationsAsync(runId, TestContext.Current.CancellationToken);
 
-        rows.Count.ShouldBe(2);
-        rows.Single(static row => string.Equals(row.ToolCallId, "c1", StringComparison.Ordinal)).Usage.ShouldNotBeNull().Cost.ShouldBe(0.3m);
-        rows.Single(static row => string.Equals(row.ToolCallId, "c2", StringComparison.Ordinal)).Usage.ShouldBeNull("the fallback's call was answered, not run");
+        var row = rows.ShouldHaveSingleItem();
+        row.ToolCallId.ShouldBe("c1", "the fallback's replayed call claims the early-persisted paid row instead of writing a second row");
+        row.Usage.ShouldNotBeNull().Cost.ShouldBe(0.3m);
         quota.Entries.Where(entry => entry.RunId == runId).Sum(static entry => entry.Cost ?? 0m).ShouldBe(0.3m, "the amount counts once");
     }
 

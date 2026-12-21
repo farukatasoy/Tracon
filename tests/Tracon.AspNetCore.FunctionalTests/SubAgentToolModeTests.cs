@@ -335,7 +335,7 @@ public sealed class SubAgentToolModeTests
 
         // Both surfaces give the parent the same reason (the provider and the fault type, never the
         // provider's own message). The framework's own wording differs; the reason does not.
-        text.ShouldContain("The model provider request failed. Provider: 'broken', fault: 'FakeUpstreamOutageException'", Case.Sensitive);
+        text.ShouldContain("The model provider request failed. Provider: 'broken', fault: 'error'", Case.Sensitive);
         text.ShouldContain(mode == SubAgentCallMode.Tool ? $"Agent '{ChildName}' could not complete: " : "Task failed: ", Case.Sensitive);
 
         // The provider's own message can hold a connection string or a key; it reaches neither.

@@ -247,14 +247,16 @@ internal static partial class SessionEndpoints
             return authorizationProblem;
         }
 
-        if (await SessionOwnershipGate
-                .DeniesAsync(ownershipOptions, attributionContext, store, sessionId, httpContext, cancellationToken)
-                .ConfigureAwait(false))
+        var (denied, record) = await SessionOwnershipGate
+            .TryLoadAsync(ownershipOptions, attributionContext, store, sessionId, httpContext, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (denied)
         {
             return SessionNotFound(sessionId);
         }
 
-        if (await store.GetAsync(sessionId, cancellationToken).ConfigureAwait(false) is not null)
+        if (record is not null)
         {
             return null;
         }

@@ -56,6 +56,7 @@ public sealed class HttpTenantContext : ITenantContext
         _accessor = accessor;
         _coreOptions = coreOptions;
         _tenancyOptions = tenancyOptions;
+        _tenancyOptions.Value.ApplyIdentity(_coreOptions.Value.Identity);
     }
 
     /// <inheritdoc />

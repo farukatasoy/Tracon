@@ -49,7 +49,7 @@ internal static class DataSubjectEndpoints
                 "session's stored state instead. A state that does not have the shape the agent " +
                 "framework writes cannot be read: the session's row is still in the document, its " +
                 "conversation is not, and the response header " +
-                "'X-Tracon-Unresolved-Conversations' says how many sessions this applies to (an " +
+                $"'{WireIdentity.Of(builder.ServiceProvider).EffectiveUnresolvedConversationsHeaderName}' says how many sessions this applies to (an " +
                 "upper bound; '0' when every conversation was looked up; written on every 200 " +
                 "response, and a proxy may drop it). A session whose saved state cannot be restored " +
                 "is counted the same way. An agent that is registered but cannot be compiled " +

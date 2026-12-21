@@ -123,7 +123,7 @@ public sealed class FallbackToolLedgerTests
 
         // The raw exception message never reaches the replayed text unredacted
         // (ToolFailureText.Get) — only the generic, type-named form does.
-        exception.Message.ShouldContain("InvalidOperationException");
+        exception.Message.ShouldContain("Tool execution failed.");
         exception.Message.ShouldNotContain("boom");
         realCalls.ShouldBe(1);
     }

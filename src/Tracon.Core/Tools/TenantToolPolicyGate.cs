@@ -77,11 +77,9 @@ internal sealed class TenantToolPolicyGate
     {
         if (policy is null)
         {
-            // The text names the setting and nothing else, so the operator who reads a run learns why a tenant
-            // that was never restricted is refused, and what turns it back. It carries no tenant id and no value.
             return requirePolicy
                 ? ToolAuthorizationResult.Deny(
-                    $"This tool is not enabled for this tenant: the tenant has no tool policy and {RequirePolicySetting} is on.")
+                    "This tool is not enabled for this tenant: the tenant has no tool policy and this installation requires one.")
                 : ToolAuthorizationResult.Allow();
         }
 

@@ -639,6 +639,7 @@ def closing_commands(
     # sample store's result.
     if contract_sample:
         commands.extend(contract_sample_commands(contract_sample_version()))
+    commands.append(Command(("python3", "scripts/build_evidence_samples.py")))
     if site:
         commands.append(Command(("npm", "run", "check"), ROOT / "docs-site"))
     fmt = format_command(paths, full=full_format)

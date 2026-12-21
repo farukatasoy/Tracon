@@ -331,7 +331,7 @@ settings:
 ```csharp
 tracon.AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>(
     "call-shipping-api",
-    services => (messages, context, cancellationToken) => CallShippingApiAsync(messages, cancellationToken),
+    _ => static (messages, _, _) => ValueTask.FromResult(messages),
     "Looks up a shipment.",
     retryPolicy: new WorkflowNodeRetryPolicy
     {

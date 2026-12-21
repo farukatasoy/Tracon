@@ -61,7 +61,7 @@ public sealed class ToolResultTextTests
     [Fact]
     public void Foreign_exception_message_is_not_exposed()
     {
-        ToolFailureText.Get(new InvalidOperationException("Server=secret")).ShouldBe("Tool failed with InvalidOperationException.");
+        ToolFailureText.Get(new InvalidOperationException("Server=secret")).ShouldBe("Tool execution failed.");
     }
 
     [Fact]

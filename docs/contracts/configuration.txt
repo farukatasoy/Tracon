@@ -49,6 +49,7 @@ Tracon:Idempotency:MaxKeyLength
 Tracon:Idempotency:ReservationTimeout
 Tracon:Identity:ApiKeyPrefix
 Tracon:Identity:HeaderPrefix
+Tracon:Identity:LegacyApiKeyPrefixes:*
 Tracon:Identity:McpClientName
 Tracon:Identity:McpClientVersion
 Tracon:Identity:McpServerName

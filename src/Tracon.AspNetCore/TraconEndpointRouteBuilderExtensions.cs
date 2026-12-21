@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Tracon;
@@ -115,6 +116,8 @@ public static class TraconEndpointRouteBuilderExtensions
         services.GetService<LateProductionProfileChecks>()?.Add(new UnauthenticatedLocalOperatorProfileCheck(options));
 
         // Meta group: no authentication, no filter. What it tells an unknown caller is narrowed inside the endpoint.
+        services.GetService<IOptions<TraconTenancyOptions>>()?.Value.ApplyIdentity(WireIdentity.Of(services));
+
         if (options.MapMetaEndpoint)
         {
             var metaGroup = endpoints.MapGroup(normalizedPrefix).WithTags("Tracon");
@@ -433,6 +436,14 @@ public static class TraconEndpointRouteBuilderExtensions
         if (services.GetService<ITraconUiProvider>() is not { HasAssets: true } provider)
         {
             return;
+        }
+
+        if (!options.MapMetaEndpoint)
+        {
+            var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Tracon.Endpoints");
+            logger?.LogWarning(
+                "Tracon UI is mapped while TraconEndpointOptions.MapMetaEndpoint is false. " +
+                "The UI reads /api/meta at startup and cannot open unless that endpoint is served separately.");
         }
 
         var uiGroup = endpoints.MapGroup(prefix).WithTags("Tracon");

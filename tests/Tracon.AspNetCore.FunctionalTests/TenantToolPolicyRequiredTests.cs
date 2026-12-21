@@ -45,7 +45,7 @@ public sealed class TenantToolPolicyRequiredTests
         // The default tenant (no header) is a tenant too.
         counter.Count.ShouldBe(0);
         call.AuthorizationDenied.ShouldBeTrue();
-        call.Result.ShouldNotBeNull().ShouldContain(Setting, Case.Sensitive);
+        call.Result.ShouldNotBeNull().ShouldContain("requires one", Case.Sensitive);
         call.Result.ShouldNotContain("acme", Case.Insensitive, "the text carries no tenant id");
     }
 

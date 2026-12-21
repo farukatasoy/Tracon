@@ -105,7 +105,7 @@ public sealed class WorkflowParameterResumeTests
         var message = JsonDocument.Parse(error.Data).RootElement.GetProperty("message").GetString();
 
         message.ShouldNotBeNull().ShouldContain("did not record the values", Case.Sensitive);
-        message.ShouldContain("RecordRunInput", Case.Sensitive);
+        message.ShouldContain("input recording is off", Case.Sensitive);
 
         // No second workflow row was opened by the refusal.
         (await host.Services.GetRequiredService<IRunStore>().QueryRunsAsync(new RunQuery { Take = 50, OnlyRootRuns = true }))

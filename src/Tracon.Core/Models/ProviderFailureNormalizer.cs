@@ -46,9 +46,20 @@ internal static partial class ProviderFailureNormalizer
     internal static string DescribeUpstreamFailure(string provider, string faultType, int? status)
     {
         var suffix = status is { } code ? $" (HTTP {code})" : string.Empty;
+        var kind = NormalizeFaultKind(faultType, status);
 
-        return $"{UpstreamMessage} Provider: '{provider}', fault: '{faultType}'{suffix}.";
+        return $"{UpstreamMessage} Provider: '{provider}', fault: '{kind}'{suffix}.";
     }
+
+    private static string NormalizeFaultKind(string faultType, int? status)
+        => faultType switch
+        {
+            nameof(TimeoutException) or nameof(TaskCanceledException) or nameof(OperationCanceledException) => "timeout",
+            nameof(HttpRequestException) or nameof(System.Net.Sockets.SocketException) or nameof(IOException) => "network",
+            nameof(System.Text.Json.JsonException) or "JsonReaderException" => "protocol",
+            _ when status is not null => "http",
+            _ => "error",
+        };
 
     /// <summary>
     /// Reads the HTTP status a provider failure reports, from anywhere in the

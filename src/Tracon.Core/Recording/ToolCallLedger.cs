@@ -47,6 +47,7 @@ internal sealed class ToolCallLedger
     // Locks on the list itself: a separate object field would trigger MA0158 (the
     // ToolInputLedger pattern).
     private readonly List<Entry> _entries = [];
+    private readonly Dictionary<string, string> _aliases = new(StringComparer.Ordinal);
 
     /// <summary>Creates the ledger of one run.</summary>
     /// <param name="timeProvider">The run's time source, the one its events and its tool rows are stamped with.</param>
@@ -128,6 +129,28 @@ internal sealed class ToolCallLedger
         }
     }
 
+    /// <summary>
+    /// Links a fallback link's replayed call identity to the original call identity that ran the tool body,
+    /// so claiming the replayed call resolves the original entry (including any early-persisted paid row)
+    /// instead of writing a second invocation row.
+    /// </summary>
+    /// <param name="replayedCallId">The call identity assigned by the fallback link.</param>
+    /// <param name="originalCallId">The call identity of the call that actually ran.</param>
+    public void Alias(string replayedCallId, string originalCallId)
+    {
+        if (string.IsNullOrEmpty(replayedCallId)
+            || string.IsNullOrEmpty(originalCallId)
+            || string.Equals(replayedCallId, originalCallId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        lock (_entries)
+        {
+            _aliases[replayedCallId] = originalCallId;
+        }
+    }
+
     /// <summary>Claims the oldest call with this identity that nobody has written yet.</summary>
     /// <param name="callId">The call identity.</param>
     /// <returns>
@@ -138,7 +161,7 @@ internal sealed class ToolCallLedger
     {
         lock (_entries)
         {
-            var found = _entries.Find(entry => !entry.Claimed && string.Equals(entry.Call.CallId, callId, StringComparison.Ordinal));
+            var found = FindUnclaimed(callId);
 
             if (found is null)
             {
@@ -151,6 +174,18 @@ internal sealed class ToolCallLedger
         }
     }
 
+    private Entry? FindUnclaimed(string callId)
+    {
+        var found = _entries.Find(entry => !entry.Claimed && string.Equals(entry.Call.CallId, callId, StringComparison.Ordinal));
+
+        if (found is not null || !_aliases.TryGetValue(callId, out var originalId))
+        {
+            return found;
+        }
+
+        return _entries.Find(entry => !entry.Claimed && string.Equals(entry.Call.CallId, originalId, StringComparison.Ordinal));
+    }
+
     /// <summary>Reads the wall-clock time the oldest call with this identity started, if nobody has written it yet.</summary>
     /// <param name="callId">The call identity.</param>
     /// <returns>
@@ -161,8 +196,7 @@ internal sealed class ToolCallLedger
     {
         lock (_entries)
         {
-            return _entries.Find(entry => !entry.Claimed && string.Equals(entry.Call.CallId, callId, StringComparison.Ordinal))
-                ?.StartedAtUtc;
+            return FindUnclaimed(callId)?.StartedAtUtc;
         }
     }
 

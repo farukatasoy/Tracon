@@ -343,9 +343,34 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
     /// mistyped key is refused instead of silently running with the caller's wider rights.
     /// </remarks>
     internal static bool IsHostCredential(HttpContext httpContext, string? candidate)
-        => httpContext.User.Identity?.IsAuthenticated == true
-           && (candidate is null
-               || !ApiKeyGenerator.HasKeyShape(candidate, WireIdentity.Of(httpContext.RequestServices).EffectiveApiKeyPrefix));
+    {
+        if (httpContext.User.Identity?.IsAuthenticated != true)
+        {
+            return false;
+        }
+
+        if (candidate is null)
+        {
+            return true;
+        }
+
+        var identity = WireIdentity.Of(httpContext.RequestServices);
+
+        if (ApiKeyGenerator.HasKeyShape(candidate, identity.EffectiveApiKeyPrefix))
+        {
+            return false;
+        }
+
+        foreach (var legacyPrefix in identity.LegacyApiKeyPrefixes)
+        {
+            if (ApiKeyGenerator.HasKeyShape(candidate, legacyPrefix))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private async ValueTask<object?> Proceed(
         HttpContext httpContext,
@@ -543,11 +568,8 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
                 "This installation admits only GET and HEAD requests on another tenant."));
         }
 
-        // Who the caller is for the session listing is decided here as well, in the caller's own tenant: inside the target,
-        // a policy whose requirement reads the ambient tenant would not find the caller's grant.
-        var managesSessions = await SessionOwnershipGate.SatisfiesManagementPolicyInOwnTenantAsync(httpContext).ConfigureAwait(false);
-
-        TargetTenantRequestContext.Set(httpContext, ownTenantId, single, managesSessions);
+        // The session management policy is evaluated lazily in the caller's own tenant only when a session endpoint asks.
+        TargetTenantRequestContext.Set(httpContext, ownTenantId, single);
 
         return new TargetTenantDecision(single, null);
     }

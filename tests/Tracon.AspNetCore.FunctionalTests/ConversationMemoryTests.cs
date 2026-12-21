@@ -631,7 +631,7 @@ public sealed class ConversationMemoryTests
             call.ToolName.ShouldBe("search_conversation_memory");
             call.Succeeded.ShouldBeFalse();
             call.TimedOut.ShouldBeFalse();
-            call.Error.ShouldNotBeNull().ShouldContain("Tool failed", Case.Sensitive);
+            call.Error.ShouldNotBeNull().ShouldContain("Tool execution failed.", Case.Sensitive);
             call.Error.ShouldNotContain("store is down", Case.Sensitive);
         }
 

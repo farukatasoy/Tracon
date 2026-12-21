@@ -288,6 +288,31 @@ public sealed class ToolApprovalPreCheckTests
         return (new Rule(context, "call-1", scope), ledger, tool!);
     }
 
+    [Fact]
+    public void A_later_approval_request_reusing_a_fixed_call_id_stays_pending()
+    {
+        var firstCall = new FunctionCallContent("fixed-call", Tool, new Dictionary<string, object?>(StringComparer.Ordinal));
+        var firstRequest = new ToolApprovalRequestContent("ficc_fixed-call", firstCall);
+        var firstResponse = firstRequest.CreateResponse(approved: true);
+        var firstResult = new FunctionResultContent("fixed-call", "done");
+
+        var secondCall = new FunctionCallContent("fixed-call", Tool, new Dictionary<string, object?>(StringComparer.Ordinal));
+        var secondRequest = new ToolApprovalRequestContent("ficc_fixed-call", secondCall);
+
+        IReadOnlyList<ChatMessage> history =
+        [
+            new ChatMessage(ChatRole.Assistant, [firstRequest]),
+            new ChatMessage(ChatRole.User, [firstResponse]),
+            new ChatMessage(ChatRole.Tool, [firstResult]),
+            new ChatMessage(ChatRole.Assistant, [secondRequest]),
+        ];
+
+        var pending = PendingToolApprovals.Collect(history, session: null);
+
+        pending.ShouldContainKey("ficc_fixed-call");
+        pending["ficc_fixed-call"].ShouldBeSameAs(secondRequest);
+    }
+
     /// <summary>The rule, the context it is asked about, the call it is asked for and the run it is asked in.</summary>
     private sealed record Rule(ToolAutoApprovalRuleContext Context, string CallId, AgentRunScope? Scope)
     {

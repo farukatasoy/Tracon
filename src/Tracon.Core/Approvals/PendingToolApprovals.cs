@@ -29,23 +29,7 @@ internal static class PendingToolApprovals
     {
         ArgumentNullException.ThrowIfNull(history);
 
-        var (requests, answered, completedCalls) = Read(history);
-
-        foreach (var requestId in answered)
-        {
-            requests.Remove(requestId);
-        }
-
-        if (completedCalls.Count > 0)
-        {
-            foreach (var completed in requests.Values
-                         .Where(request => HasResult(request, completedCalls))
-                         .Select(static request => request.RequestId)
-                         .ToList())
-            {
-                requests.Remove(completed);
-            }
-        }
+        var (requests, _) = Read(history);
 
         if (session is null)
         {
@@ -75,11 +59,13 @@ internal static class PendingToolApprovals
         ArgumentNullException.ThrowIfNull(session);
 
         var answered = new HashSet<string>(AnsweredInterrupts.Read(session), StringComparer.Ordinal);
-        var (requests, inHistory, completedCalls) = Read(history);
+        var (requests, completedWithoutResponse) = Read(history);
+
+        answered.UnionWith(completedWithoutResponse);
 
         foreach (var request in requests.Values)
         {
-            if (!inHistory.Contains(request.RequestId) && (HasResult(request, completedCalls) || IsRefused(session, request)))
+            if (IsRefused(session, request))
             {
                 answered.Add(request.RequestId);
             }
@@ -95,19 +81,16 @@ internal static class PendingToolApprovals
     public static bool IsRefused(AgentSession session, ToolApprovalRequestContent request)
         => request.ToolCall is FunctionCallContent call && ToolGateRefusals.IsHeld(session, call.CallId, call.Name);
 
-    /// <summary>Whether the call <paramref name="request"/> asks about already produced a <see cref="FunctionResultContent"/> in history.</summary>
-    internal static bool HasResult(ToolApprovalRequestContent request, IReadOnlySet<string> completedCalls)
-        => request.ToolCall is FunctionCallContent { CallId.Length: > 0 } call && completedCalls.Contains(call.CallId);
-
     private static (
-        Dictionary<string, ToolApprovalRequestContent> Requests,
-        HashSet<string> Answered,
-        HashSet<string> CompletedCalls) Read(IReadOnlyList<ChatMessage> history)
+        Dictionary<string, ToolApprovalRequestContent> Pending,
+        HashSet<string> CompletedWithoutResponse) Read(IReadOnlyList<ChatMessage> history)
     {
-        var requests = new Dictionary<string, ToolApprovalRequestContent>(StringComparer.Ordinal);
-        var answered = new HashSet<string>(StringComparer.Ordinal);
-        var completedCalls = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Dictionary<string, ToolApprovalRequestContent>(StringComparer.Ordinal);
+        var completedWithoutResponse = new HashSet<string>(StringComparer.Ordinal);
 
+        // Read in chronological order so a later approval request that reuses the same call or request
+        // identity (a provider that emits fixed call ids) is not marked answered by an earlier turn's
+        // response or tool result.
         foreach (var message in history)
         {
             foreach (var content in message.Contents)
@@ -115,15 +98,40 @@ internal static class PendingToolApprovals
                 switch (content)
                 {
                     case ToolApprovalRequestContent request:
-                        requests[request.RequestId] = request;
+                        pending[request.RequestId] = request;
+                        completedWithoutResponse.Remove(request.RequestId);
                         break;
 
                     case ToolApprovalResponseContent response:
-                        answered.Add(response.RequestId);
+                        pending.Remove(response.RequestId);
+                        completedWithoutResponse.Remove(response.RequestId);
                         break;
 
                     case FunctionResultContent { CallId.Length: > 0 } result:
-                        completedCalls.Add(result.CallId);
+                        if (pending.Count > 0)
+                        {
+                            List<string>? matched = null;
+
+                            foreach (var (requestId, request) in pending)
+                            {
+                                if (request.ToolCall is FunctionCallContent { CallId.Length: > 0 } call
+                                    && string.Equals(call.CallId, result.CallId, StringComparison.Ordinal))
+                                {
+                                    matched ??= [];
+                                    matched.Add(requestId);
+                                }
+                            }
+
+                            if (matched is not null)
+                            {
+                                foreach (var requestId in matched)
+                                {
+                                    pending.Remove(requestId);
+                                    completedWithoutResponse.Add(requestId);
+                                }
+                            }
+                        }
+
                         break;
 
                     default:
@@ -132,6 +140,6 @@ internal static class PendingToolApprovals
             }
         }
 
-        return (requests, answered, completedCalls);
+        return (pending, completedWithoutResponse);
     }
 }

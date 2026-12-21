@@ -183,6 +183,21 @@ public static partial class TraconServiceCollectionExtensions
             options.ApiKeyPrefix = apiKeyPrefix;
         }
 
+        var legacyPrefixes = section.GetSection(nameof(TraconIdentityOptions.LegacyApiKeyPrefixes));
+
+        if (legacyPrefixes.Exists())
+        {
+            options.LegacyApiKeyPrefixes.Clear();
+
+            foreach (var child in legacyPrefixes.GetChildren())
+            {
+                if (child.Value is { Length: > 0 } prefix)
+                {
+                    options.LegacyApiKeyPrefixes.Add(prefix);
+                }
+            }
+        }
+
         if (section[nameof(TraconIdentityOptions.UserAgent)] is { Length: > 0 } userAgent)
         {
             options.UserAgent = userAgent;

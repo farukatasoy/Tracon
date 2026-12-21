@@ -74,7 +74,7 @@ internal static class WebhookEndpoints
                 "rejected with 400. Plain header values are stored and sent as given, but the " +
                 "saved subscription comes back with every one replaced by '***', and a header " +
                 "whose value is '***' is rejected with 400. A header name may appear only once " +
-                "across both maps (case-insensitive), may not be one of Tracon's own X-Tracon-* " +
+                $"across both maps (case-insensitive), may not be one of Tracon's own {WireIdentity.Of(builder.ServiceProvider).EffectiveHeaderPrefix}-* " +
                 "headers in 'headerConfigurationKeys', and both maps together may carry at most " +
                 "MaxExtraHeaders entries (400 otherwise). 'headers' or 'headerConfigurationKeys' " +
                 "left out or null keeps the stored map; '{}' removes it. Every other field is " +

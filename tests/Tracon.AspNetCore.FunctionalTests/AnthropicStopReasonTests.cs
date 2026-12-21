@@ -299,7 +299,7 @@ public sealed class AnthropicStopReasonTests
         var run = await SingleRunAsync(host);
 
         run.Status.ShouldBe(RunStatus.Failed, "a turn that never ends must not complete the run");
-        run.Error.ShouldNotBeNull().Message.ShouldContain("AnthropicTurnPausedException");
+        run.Error.ShouldNotBeNull().Message.ShouldContain("Provider: 'anthropic', fault: 'error'");
         anthropic.Bodies.Count.ShouldBe(6, "the first call and five continuations");
     }
 

@@ -88,6 +88,17 @@ public sealed class TraconIdentityOptions
     public string? ApiKeyPrefix { get; set; }
 
     /// <summary>
+    /// Gets earlier API key prefixes that the installation still judges as API keys even when the host's own
+    /// authentication identified the caller. Empty by default.
+    /// </summary>
+    /// <remarks>
+    /// After an installation changes <see cref="Name"/> or <see cref="ApiKeyPrefix"/>, adding the previous prefix here
+    /// (for example <c>"ap_"</c>) ensures that a revoked or mistyped key carrying the old prefix is refused instead of
+    /// being treated as the host's credential. Each entry follows the same format rule as <see cref="ApiKeyPrefix"/>.
+    /// </remarks>
+    public IList<string> LegacyApiKeyPrefixes { get; } = [];
+
+    /// <summary>
     /// Gets or sets the <c>User-Agent</c> header of outgoing webhook deliveries. Default <see cref="Name"/> with each
     /// part capitalized and <c>/1.0</c>: <c>Acme/1.0</c>. Must be a valid <c>User-Agent</c> value.
     /// </summary>

@@ -657,6 +657,46 @@ public sealed class CrossTenantSwitchingTests
         listed.Body.ShouldNotContain("s-owned", Case.Sensitive);
     }
 
+    [Fact]
+    public async Task A_cross_tenant_request_to_a_route_naming_a_different_tenant_is_evaluated_consistently()
+    {
+        await using var host = await StartWithTenantBoundGrantsAsync();
+
+        // Route names tenant-c while target header names tenant-b; platform authority is granted in own tenant.
+        var result = await SendAsync(
+            host,
+            As(HttpMethod.Get, "/tracon/api/tenants/tenant-c/quotas", "tenant-a", platform: true, target: "tenant-b"));
+
+        result.Status.ShouldBe(HttpStatusCode.OK, result.Body);
+    }
+
+    [Fact]
+    public async Task A_throwing_session_management_policy_does_not_log_an_error_on_a_non_session_cross_tenant_request()
+    {
+        using var logs = new RecordingLoggerProvider();
+
+        await using var host = await StartAsync(
+            CrossTenantAccessMode.ReadOnly,
+            services: collection =>
+            {
+                collection.Configure<TraconSessionOwnershipOptions>(static options =>
+                {
+                    options.Enabled = true;
+                    options.ManagementPolicy = "ThrowingSessionPolicy";
+                });
+                collection.AddAuthorizationBuilder()
+                    .AddPolicy("ThrowingSessionPolicy", static policy => policy.RequireAssertion(
+                        (Func<Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext, bool>)(static _ =>
+                            throw new InvalidOperationException("policy boom"))));
+                collection.AddLogging(logging => logging.AddProvider(logs));
+            });
+
+        var result = await SendAsync(host, As(HttpMethod.Get, "/tracon/api/runs", "tenant-a", platform: true, target: "tenant-b"));
+        result.Status.ShouldBe(HttpStatusCode.OK, result.Body);
+
+        logs.Entries.ShouldNotContain(static entry => entry.Contains(SessionOwnershipGate.LoggerCategory, StringComparison.Ordinal));
+    }
+
     // ---- /api/tenants/current -----------------------------------------------------
 
     [Fact]

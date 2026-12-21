@@ -62,6 +62,7 @@ public sealed class TraconOptionsBindingCoverageTests
         "Skills.Scripts.AllowStoredScripts",
         "Skills.Scripts.EnvironmentAllowList",
         "Attachments.AllowedMediaTypes",
+        "Identity.LegacyApiKeyPrefixes",
 
         // The generic int sentinel is "(current ?? 0) + 7"; this field's own
         // TraconOptionsValidator floor is TruncatingAIFunction.MinimumEnvelopeBytes

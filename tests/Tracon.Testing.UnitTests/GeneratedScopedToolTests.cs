@@ -172,7 +172,7 @@ public sealed class GeneratedScopedToolTests
 
         var invocation = run.ToolInvocations.ShouldHaveSingleItem();
         invocation.Succeeded.ShouldBeFalse();
-        invocation.Error.ShouldNotBeNull().ShouldContain(nameof(InvalidOperationException));
+        invocation.Error.ShouldNotBeNull().ShouldBe("Tool execution failed.");
     }
 
     [Fact]
