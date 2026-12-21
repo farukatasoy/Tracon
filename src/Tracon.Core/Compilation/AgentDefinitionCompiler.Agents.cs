@@ -76,13 +76,21 @@ public sealed partial class AgentDefinitionCompiler
         var extensions = _agentExtensions.Configure(
             definition, ResolveTenantId(definition), _services ?? NoServices.Instance, chatOptions: options, harnessOptions: null);
         var toolRules = ToolRules(definition, extensions, backgroundAgents is not null);
+
+        if (toolRules is not null)
+        {
+            options.AIContextProviders = [.. options.AIContextProviders ?? [], new ToolGovernanceContextProvider(toolRules)];
+        }
+
         var client = BuildChatClient(definition, pendingClient, RingsWithToolRules(definition, extensions, toolRules));
 
         return AgentExtensionRegistry.Wrap(
             AgentExtensionRegistry.Build(
                 () =>
                 {
-                    AIAgent compiled = Governed(client.AsAIAgent(options, _loggerFactory, _services), toolRules);
+                    AIAgent compiled = Governed(
+                        client.AsAIAgent(options, _loggerFactory, _services), toolRules,
+                        frameworkBuildsLoop: client.GetService(typeof(FunctionInvokingChatClient)) is null);
                     return definition.AllowMessageInjection ? new InjectedMessageBoundaryAgent(compiled) : compiled;
                 },
                 definition),
@@ -107,7 +115,8 @@ public sealed partial class AgentDefinitionCompiler
             frameworkTools = frameworkTools.Concat(SubAgentToolNames.BackgroundAgentToolNames);
         }
 
-        return new ExtensionToolGovernance(definition.Name, _context.BuiltInToolGovernance, extensions.Tools, frameworkTools);
+        return new ExtensionToolGovernance(
+            definition.Name, _context.BuiltInToolGovernance, extensions.Tools, frameworkTools, harness: definition.Harness is not null);
     }
 
     // The same rules inside the model pipeline govern what a ring of the pipeline adds.
@@ -117,9 +126,23 @@ public sealed partial class AgentDefinitionCompiler
         ExtensionToolGovernance? toolRules)
         => toolRules is null ? extensions.Rings : extensions.Rings.WithToolGovernance(definition.Name, toolRules);
 
-    // The rules above the framework's chat client middleware govern what the agent itself adds.
-    private static AIAgent Governed(AIAgent agent, ExtensionToolGovernance? toolRules)
-        => toolRules is null ? agent : new ToolGovernanceAgent(agent, toolRules);
+    // The rules above the framework's chat client middleware govern what the agent itself adds. A loop the framework
+    // built for this agent gets the guard the loop of Tracon's pipeline has, against a tool added while it runs.
+    private static AIAgent Governed(AIAgent agent, ExtensionToolGovernance? toolRules, bool frameworkBuildsLoop)
+    {
+        if (toolRules is null)
+        {
+            return agent;
+        }
+
+        // The first loop found from the outside is the framework's own, above any loop of the client.
+        if (frameworkBuildsLoop && agent.GetService<IChatClient>()?.GetService<FunctionInvokingChatClient>() is { } loop)
+        {
+            loop.FunctionInvoker = toolRules.InvokeAsync;
+        }
+
+        return new ToolGovernanceAgent(agent, toolRules);
+    }
 
     /// <summary>The tenant an agent is compiled for: the current tenant, then the definition's own, then the default.</summary>
     private string ResolveTenantId(AgentDefinition definition)
@@ -590,14 +613,22 @@ public sealed partial class AgentDefinitionCompiler
         var extensions = _agentExtensions.Configure(
             definition, ResolveTenantId(definition), _services ?? NoServices.Instance, chatOptions: null, harnessOptions: options);
         var toolRules = ToolRules(definition, extensions, backgroundAgents is not null);
+
+        if (toolRules is not null)
+        {
+            options.AIContextProviders = [.. options.AIContextProviders ?? [], new ToolGovernanceContextProvider(toolRules)];
+        }
+
         var client = BuildChatClient(definition, pendingClient, RingsWithToolRules(definition, extensions, toolRules));
 
         return AgentExtensionRegistry.Wrap(
             AgentExtensionRegistry.Build(
                 () =>
                 {
+                    // A harness agent always builds a tool-call loop of its own above the client.
                     AIAgent compiled = Governed(
-                        new HarnessLoopBoundaryChatClient(client).AsHarnessAgent(options, _loggerFactory, _services), toolRules);
+                        new HarnessLoopBoundaryChatClient(client).AsHarnessAgent(options, _loggerFactory, _services), toolRules,
+                        frameworkBuildsLoop: true);
                     return definition.AllowMessageInjection ? new InjectedMessageBoundaryAgent(compiled) : compiled;
                 },
                 definition),

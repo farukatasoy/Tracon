@@ -12,9 +12,15 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// A tool of a request is left as it is when it has no server-side body (a hosted tool, a client-side declaration),
-/// when it already carries Tracon's tool chain, when it is the tool of a sub-agent (its own wrapper holds the depth,
-/// budget, tenant and wait limits) and when it is a tool of a framework feature the definition turns on. Every other
-/// function is wrapped in the chain, with what the extension declared for its name or with the defaults.
+/// when it carries Tracon's tool chain, when it is the tool of a sub-agent (its own wrapper holds the depth, budget,
+/// tenant and wait limits) and when it is a tool of a framework feature the definition turns on. Every other function
+/// is wrapped in the chain, with what the extension declared for its name or with the defaults.
+/// </para>
+/// <para>
+/// The answer is about the outermost object, because that is the body the loop calls. A function around a governed
+/// tool is somebody's own code and is governed itself, even when it keeps the tool's name. Only a wrapper that the
+/// framework or Tracon puts around a tool on its own is looked through: the framework's function middleware and its
+/// other wrappers, the approval marker, and the ledger a fallback chain keeps.
 /// </para>
 /// <para>
 /// A framework tool is recognised by two facts together: the definition turns the feature on, so its name is in the
@@ -22,9 +28,13 @@ namespace Tracon;
 /// with such a name is therefore governed, and then collides with the framework's.
 /// </para>
 /// <para>
-/// One instance serves every run of the compiled agent, so it holds no run state: the chain reads the tenant, the user
-/// and the run at the call. A function instance is wrapped once; a provider that makes a new instance on every call
-/// has each one wrapped again, and the wrapper is collected with it.
+/// The rules are applied in three places that share one instance: above the framework's chat client middleware
+/// (<see cref="ToolGovernanceAgent"/>), inside the model pipeline for what a chat client ring adds
+/// (<see cref="ToolGovernanceChatClient"/>), and as the agent's last context provider for a run that skipped the first
+/// of the three (<see cref="ToolGovernanceContextProvider"/>). One instance serves every run of the compiled agent, so
+/// it holds no run state: the chain reads the tenant, the user and the run at the call. A function instance is wrapped
+/// once; a provider that makes a new instance on every call has each one wrapped again, and the wrapper is collected
+/// with it.
 /// </para>
 /// </remarks>
 internal sealed class ExtensionToolGovernance
@@ -34,6 +44,7 @@ internal sealed class ExtensionToolGovernance
 #pragma warning disable MAAI001 // The framework's provider types are "evaluation purposes only"; only their assembly is read.
     private static readonly Assembly[] FrameworkAssemblies =
     [
+        typeof(AIAgent).Assembly,
         typeof(TodoProvider).Assembly,
         typeof(AgentModeProvider).Assembly,
         typeof(FileMemoryProvider).Assembly,
@@ -46,6 +57,7 @@ internal sealed class ExtensionToolGovernance
     private readonly BuiltInToolGovernance? _governance;
     private readonly IReadOnlyDictionary<string, ExtensionToolOptions> _declarations;
     private readonly HashSet<string> _frameworkToolNames;
+    private readonly bool _harness;
     private readonly ConditionalWeakTable<AIFunction, AIFunction> _wrapped = [];
 
     /// <summary>Creates the rules of one compiled agent.</summary>
@@ -56,63 +68,125 @@ internal sealed class ExtensionToolGovernance
     /// </param>
     /// <param name="declarations">What the extensions declared about their tools, by name.</param>
     /// <param name="frameworkToolNames">The names of the tools of the framework features the definition turns on.</param>
+    /// <param name="harness">Whether the agent is a harness agent, which builds a tool-call loop of its own.</param>
     public ExtensionToolGovernance(
         string agentName,
         BuiltInToolGovernance? governance,
         IReadOnlyDictionary<string, ExtensionToolOptions> declarations,
-        IEnumerable<string> frameworkToolNames)
+        IEnumerable<string> frameworkToolNames,
+        bool harness = false)
     {
         _agentName = agentName;
         _governance = governance;
         _declarations = declarations;
         _frameworkToolNames = new HashSet<string>(frameworkToolNames, StringComparer.Ordinal);
+        _harness = harness;
     }
 
     /// <summary>Puts every tool of a request that needs it into the tool chain.</summary>
     /// <param name="options">The options of the model request.</param>
     /// <returns><paramref name="options"/> itself when no tool changes; otherwise a copy with the governed list.</returns>
     /// <exception cref="TraconException">A tool to govern has the name of another tool of the request.</exception>
-    public ChatOptions? Apply(ChatOptions? options)
+    public ChatOptions? Apply(ChatOptions? options) => Apply(options, refuseApprovals: false);
+
+    /// <summary>
+    /// Applies the rules above the framework's chat client middleware, and notes the tools the framework's own loop will
+    /// see for the ring inside the pipeline.
+    /// </summary>
+    /// <param name="options">The options of the request, before the framework's middleware.</param>
+    /// <returns>The governed options.</returns>
+    public ChatOptions? ApplyAboveFramework(ChatOptions? options)
     {
-        if (options?.Tools is not { Count: > 0 } tools)
+        var governed = Apply(options);
+
+        if (ToolRulesRun.Of(governed?.AdditionalProperties, this) is { } run)
         {
-            return options;
+            run.ToolsAboveThePipeline = governed!.Tools?.OfType<AIFunction>().Select(static tool => tool.Name).ToHashSet(StringComparer.Ordinal)
+                ?? new HashSet<string>(StringComparer.Ordinal);
         }
 
-        List<AITool>? governed = null;
+        return governed;
+    }
 
-        for (var index = 0; index < tools.Count; index++)
+    /// <summary>
+    /// Applies the rules inside the model pipeline, above the tool-call loop, and removes the run's mark from the request.
+    /// </summary>
+    /// <param name="options">The options of the request.</param>
+    /// <returns>The governed options.</returns>
+    /// <remarks>
+    /// A tool this ring governs was not there above the framework's middleware. When no ring above it ran (an inner agent
+    /// taken out of the configured one and run on its own), the framework could answer an approval request for it by
+    /// itself, so a tool that needs approval is refused instead.
+    /// </remarks>
+    /// <exception cref="TraconException">
+    /// A tool to govern has the name of another tool of the request, or a harness agent is offered a tool that needs
+    /// approval and that its own loop does not know.
+    /// </exception>
+    public ChatOptions? ApplyInPipeline(ChatOptions? options)
+    {
+        var run = ToolRulesRun.Of(options?.AdditionalProperties, this);
+
+        if (options?.AdditionalProperties?.ContainsKey(ToolRulesRun.PropertyName) == true)
         {
-            if (tools[index] is AIFunction function && !IsGoverned(function))
+            options = options.Clone();
+            options.AdditionalProperties!.Remove(ToolRulesRun.PropertyName);
+
+            if (options.AdditionalProperties.Count == 0)
             {
-                governed ??= [.. tools];
-                governed[index] = Wrap(function);
+                options.AdditionalProperties = null;
             }
         }
 
-        if (governed is null)
+        var above = run?.ToolsAboveThePipeline;
+        var governed = Apply(options, refuseApprovals: above is null);
+
+        if (_harness && above is not null)
         {
-            return options;
+            ThrowOnApprovalTheHarnessCannotAnswer(governed?.Tools, above);
         }
 
-        ThrowOnSharedName(tools, governed);
+        return governed;
+    }
 
-        var copy = options.Clone();
-        copy.Tools = governed;
-        return copy;
+    /// <summary>Puts the tools an agent's context providers gave into the tool chain.</summary>
+    /// <param name="tools">The tools.</param>
+    /// <returns>The governed list; <paramref name="tools"/> itself when no tool changes.</returns>
+    public IEnumerable<AITool> GovernProvided(IEnumerable<AITool> tools)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+
+        var list = tools as IList<AITool> ?? [.. tools];
+
+        return Govern(list, refuseApprovals: false) ?? list;
     }
 
     /// <summary>Tells whether a function already runs under Tracon's tool rules, or is one Tracon leaves as it is.</summary>
     /// <param name="function">A function of the request.</param>
     /// <returns><see langword="true"/> when the function needs no wrapping.</returns>
     public bool IsGoverned(AIFunction function)
-        => HasLayer<CallRecordingAIFunction>(function)
-            || HasLayer<SubAgentToolFunction>(function)
-            || IsFrameworkTool(function);
+    {
+        var current = function;
+
+        while (true)
+        {
+            switch (current)
+            {
+                case CallRecordingAIFunction or SubAgentToolFunction or RefusedToolFunction:
+                    return true;
+                case DelegatingAIFunction wrapper when IsTransparent(wrapper):
+                    current = InnerFunctionOf(wrapper);
+                    continue;
+                case DelegatingAIFunction:
+                    return false;
+                default:
+                    return IsFrameworkTool(current);
+            }
+        }
+    }
 
     /// <summary>
-    /// Runs a call of the tool-call loop, and refuses a function that never went through <see cref="Apply"/>: a tool that
-    /// a tool added to the request while the loop was running.
+    /// Runs a call of a tool-call loop, and refuses a function that never went through the rules: a tool that a tool
+    /// added to the request while the loop was running.
     /// </summary>
     /// <param name="context">The loop's description of the call.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -136,16 +210,62 @@ internal sealed class ExtensionToolGovernance
             "so the rules of this agent's tools were not applied to it.");
     }
 
-    // The layer found through GetService must carry the function's own name: a wrapper that gives a chained tool
-    // another name is a different tool, and the tenant's policy for that name must decide it.
+    // The wrappers that call what they wrap and are put around a tool by the framework or by Tracon, not by an extension.
+    // The framework's function middleware is one of them although its code can answer itself: that is what a middleware
+    // is for, and the documentation says what it takes out of the chain.
+    private static bool IsTransparent(DelegatingAIFunction wrapper)
+        => wrapper is ApprovalRequiredAIFunction or RecordedToolPlayback.PlaybackFunction
+            || Array.IndexOf(FrameworkAssemblies, wrapper.GetType().Assembly) >= 0;
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_InnerFunction")]
+    private static extern AIFunction InnerFunctionOf(DelegatingAIFunction function);
+
     private static bool HasLayer<TLayer>(AIFunction function)
         where TLayer : AIFunction
-        => function.GetService<TLayer>() is { } layer && string.Equals(layer.Name, function.Name, StringComparison.Ordinal);
+        => function.GetService<TLayer>() is not null;
 
     private bool IsFrameworkTool(AIFunction function)
         => _frameworkToolNames.Contains(function.Name)
             && function.UnderlyingMethod?.DeclaringType?.Assembly is { } assembly
             && Array.IndexOf(FrameworkAssemblies, assembly) >= 0;
+
+    private ChatOptions? Apply(ChatOptions? options, bool refuseApprovals)
+    {
+        if (options?.Tools is not { Count: > 0 } tools || Govern(tools, refuseApprovals) is not { } governed)
+        {
+            return options;
+        }
+
+        var copy = options.Clone();
+        copy.Tools = governed;
+        return copy;
+    }
+
+    // Null when every tool stays as it is.
+    private List<AITool>? Govern(IList<AITool> tools, bool refuseApprovals)
+    {
+        List<AITool>? governed = null;
+
+        for (var index = 0; index < tools.Count; index++)
+        {
+            if (tools[index] is AIFunction function && !IsGoverned(function))
+            {
+                governed ??= [.. tools];
+
+                var wrapped = Wrap(function);
+                governed[index] = refuseApprovals && wrapped.GetService<ApprovalRequiredAIFunction>() is not null
+                    ? new RefusedToolFunction(function)
+                    : wrapped;
+            }
+        }
+
+        if (governed is not null)
+        {
+            ThrowOnSharedName(tools, governed);
+        }
+
+        return governed;
+    }
 
     private AIFunction Wrap(AIFunction function) => _wrapped.GetValue(function, CreateGoverned);
 
@@ -161,6 +281,24 @@ internal sealed class ExtensionToolGovernance
         var addApproval = declared.RequiresApproval && function.GetService<ApprovalRequiredAIFunction>() is null;
 
         return (AIFunction)governance.Govern(function, declared.Effect, addApproval, declared.Timeout, declared.MaxOutputBytes);
+    }
+
+    // The framework's loop above a harness agent's pipeline answers an approval with its own tool list. A tool that only
+    // the pipeline knows would come back as "not found" after a person approved it, so nobody is asked.
+    private void ThrowOnApprovalTheHarnessCannotAnswer(IList<AITool>? tools, HashSet<string> above)
+    {
+        foreach (var tool in tools ?? [])
+        {
+            if (tool is AIFunction function
+                && function.GetService<ApprovalRequiredAIFunction>() is not null
+                && !above.Contains(function.Name))
+            {
+                throw new TraconException(
+                    $"Agent '{_agentName}' is a harness agent and the tool '{function.Name}' needs approval, but a chat " +
+                    "client ring added it inside the model pipeline. The harness loop answers approvals and does not know " +
+                    "that tool, so an approved call could not run. Add the tool with a context provider instead.");
+            }
+        }
     }
 
     // The name carries the approval rules and the tenant's tool policy, and the loop picks one of the two bodies by it.

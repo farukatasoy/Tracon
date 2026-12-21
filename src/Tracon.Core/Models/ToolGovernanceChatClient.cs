@@ -3,24 +3,26 @@ using Microsoft.Extensions.AI;
 namespace Tracon;
 
 /// <summary>
-/// Sits right above the tool-call loop and runs every tool that an agent extension brought into the request through
-/// the tool chain (<see cref="ExtensionToolGovernance"/>).
+/// A ring that runs every tool an agent extension brought into the request through the tool chain
+/// (<see cref="ExtensionToolGovernance"/>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is the one place that sees the final tool list of a turn: a context provider of the agent, a wrapper's run
-/// options, the framework's function middleware and a <see cref="ChatClientSlot.Turn"/> ring have all added or wrapped
-/// their tools by now. Below this ring the list goes to <see cref="ToolOfferChatClient"/> and the loop, so the approval
-/// pre-check and the loop both see the governed tools.
+/// It sits in two places. Above the framework's chat client middleware (<see cref="ToolGovernanceAgent"/>), where a
+/// context provider of the agent, a wrapper's run options and a function middleware have added or wrapped their tools,
+/// and the framework decides about approvals on what it sees. And inside the model pipeline, right above the tool-call
+/// loop and below every <see cref="ChatClientSlot.Turn"/> ring, for what such a ring adds; below it the list goes to
+/// <see cref="ToolOfferChatClient"/> and the loop.
 /// </para>
 /// <para>
 /// The pipeline of an agent without extensions has no such ring. The caller's <see cref="ChatOptions"/> are never
-/// changed: a changed tool list is set on a copy.
+/// changed: a change is made on a copy.
 /// </para>
 /// </remarks>
-/// <param name="innerClient">The client below, the one that carries the tool-call loop.</param>
+/// <param name="innerClient">The client below.</param>
 /// <param name="governance">The tool rules of the agent.</param>
-internal sealed class ToolGovernanceChatClient(IChatClient innerClient, ExtensionToolGovernance governance)
+/// <param name="aboveFramework">Whether the ring sits above the framework's chat client middleware.</param>
+internal sealed class ToolGovernanceChatClient(IChatClient innerClient, ExtensionToolGovernance governance, bool aboveFramework = false)
     : DelegatingChatClient(innerClient)
 {
     /// <inheritdoc />
@@ -28,12 +30,15 @@ internal sealed class ToolGovernanceChatClient(IChatClient innerClient, Extensio
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
-        => base.GetResponseAsync(messages, governance.Apply(options), cancellationToken);
+        => base.GetResponseAsync(messages, Governed(options), cancellationToken);
 
     /// <inheritdoc />
     public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
-        => base.GetStreamingResponseAsync(messages, governance.Apply(options), cancellationToken);
+        => base.GetStreamingResponseAsync(messages, Governed(options), cancellationToken);
+
+    private ChatOptions? Governed(ChatOptions? options)
+        => aboveFramework ? governance.ApplyAboveFramework(options) : governance.ApplyInPipeline(options);
 }

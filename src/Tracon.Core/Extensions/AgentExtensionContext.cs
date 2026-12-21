@@ -78,7 +78,9 @@ public sealed class AgentExtensionContext
     /// A wrapper is not checked. It sees what the model call sees and can change it;
     /// that is what a middleware is for. A tool that it passes to the agent in its run
     /// options runs through the tool chain, as every tool of an extension does (see
-    /// <see cref="DescribeTool"/>).
+    /// <see cref="DescribeTool"/>). Run the agent the wrapper receives: a run of an inner agent
+    /// taken out of it with <c>GetService</c> keeps the chain of the tools from context providers
+    /// and run options, and refuses a tool that it cannot ask approval for.
     /// </para>
     /// <para>
     /// A function middleware is code inside a tool call. Around a tool of an extension it
@@ -115,7 +117,9 @@ public sealed class AgentExtensionContext
     /// With several rings in one slot the first one added is the innermost, as with
     /// <see cref="Use"/>. A ring is not checked. It sees what the model call sees and can
     /// change it. A tool that a <see cref="ChatClientSlot.Turn"/> ring adds to the request runs
-    /// through the tool chain (see <see cref="DescribeTool"/>). The content guard still inspects
+    /// through the tool chain (see <see cref="DescribeTool"/>). In a harness agent such a tool
+    /// must not need approval: the harness loop does not know it, so the run fails before anyone
+    /// is asked. The content guard still inspects
     /// the user, assistant and tool messages that it sends. The guard does not inspect a system
     /// message or <c>ChatOptions.Instructions</c>, and the ring receives the response after the
     /// guard has inspected it.
@@ -177,6 +181,11 @@ public sealed class AgentExtensionContext
     /// <see cref="ChatClientSlot.Turn"/> ring adds and for a tool a wrapper passes in its run options. A tool that the
     /// extension does not describe gets the <see cref="ToolEffect.External"/> effect class, no approval requirement
     /// and the installation's limits. An approval policy registered for the name applies, as for any tool.
+    /// </para>
+    /// <para>
+    /// A function of the extension around a registered tool or a framework tool is a tool of the extension, also when it
+    /// keeps the name: it runs through the chain itself. The framework's function middleware is the exception (see
+    /// <see cref="Use"/>).
     /// </para>
     /// <para>
     /// A declaration does not apply to a tool that is registered in code, to a hosted tool, or to a tool of a

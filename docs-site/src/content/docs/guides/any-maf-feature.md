@@ -325,6 +325,19 @@ The name carries the approval rules and the tenant's tool policy, so it names on
 request with a tool of your extension and another tool of the same name fails with an error
 that names both. Two extensions that describe one name fail the compilation.
 
+A function of your own around a registered tool or a framework tool is a tool of yours, also
+when it keeps the name. It goes through the chain itself. Around a registered tool that calls
+the tool it wraps, the handler is then asked twice, and a person once.
+
+In a harness agent, the harness loop answers approvals, and it does not know a tool that a
+`Turn` ring adds. A run with such a tool that needs approval fails before anyone is asked.
+Add the tool with a context provider instead.
+
+Run the agent that your wrapper receives. A wrapper that takes the chat agent or the harness
+agent out of it with `GetService` and runs that one itself keeps the chain and the approvals
+of the tools from context providers and run options. A tool that such a run cannot ask
+approval for, one added by a `Turn` ring or by a chat client factory of the run, is refused.
+
 Two cases are not covered:
 
 - **A tool that a tool adds while the loop runs** is refused when the model calls it. Give the
@@ -632,9 +645,6 @@ These losses have no door that removes them:
   history provider, the approval settings, the file access and skill-scan options, and the model
   settings stay with Tracon as options. A feature that needs one of them needs an agent that your code builds. That agent is code, so the
   console cannot edit it.
-- **The tool chain for a tool that your own provider adds.** An extension's provider can
-  add a tool, and that tool skips authorization, approval, and the timeout. Register the
-  tool in the tool registry instead, and name it in the definition.
 - **Tracon's managed skills, compaction, MCP resources, and loop recording on a
   code-built agent.** The definition compiler wires skills with their script gates,
   context compaction with its record, MCP tools and resources, loop recording, and the

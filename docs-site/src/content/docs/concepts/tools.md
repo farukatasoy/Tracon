@@ -276,7 +276,7 @@ result and the run goes on, and the call is recorded with `authorizationDenied`.
 policy covers exactly the tools your handler is
 [asked about](/guides/embedding/#which-tools-reach-the-tool-authorization-handler): tools
 registered in code, MCP tools, the `file_access_*` tools of a session workspace,
-`search_knowledge` and `search_conversation_memory`. Hosted tools, agents called as tools,
+`search_knowledge`, `search_conversation_memory`, and the tools an agent extension brings. Hosted tools, agents called as tools,
 skill tools, the file memory, todo and harness tools are not covered. An MCP tool declares no
 permission, so only its name can allow it: list it as `{server}_{tool}`, the name `GET /api/tools`
 does not show. A name the server renames drops out of the list and the tool is refused, never

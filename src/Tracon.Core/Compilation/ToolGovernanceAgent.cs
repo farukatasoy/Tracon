@@ -21,6 +21,11 @@ namespace Tracon;
 /// A tool that a ring of the model pipeline adds is below this point; the same ring inside the pipeline governs it,
 /// and the framework never answers for a tool it did not see.
 /// </para>
+/// <para>
+/// The run options carry a mark (<see cref="ToolRulesRun"/>) that says the run came through here. A wrapper that takes
+/// the inner agent out and runs it has no mark; the agent's last context provider then applies the rules itself
+/// (<see cref="ToolGovernanceContextProvider"/>).
+/// </para>
 /// </remarks>
 /// <param name="innerAgent">The compiled agent.</param>
 /// <param name="governance">The tool rules of the agent.</param>
@@ -65,11 +70,14 @@ internal sealed class ToolGovernanceAgent(AIAgent innerAgent, ExtensionToolGover
 #pragma warning restore MEAI001
         }
 
+        run.AdditionalProperties = run.AdditionalProperties?.Clone() ?? new AdditionalPropertiesDictionary();
+        run.AdditionalProperties[ToolRulesRun.PropertyName] = new ToolRulesRun(governance);
+
         var factory = run.ChatClientFactory;
 
         run.ChatClientFactory = client =>
         {
-            var governed = new ToolGovernanceChatClient(client, governance);
+            var governed = new ToolGovernanceChatClient(client, governance, aboveFramework: true);
             return factory is null ? governed : factory(governed);
         };
 

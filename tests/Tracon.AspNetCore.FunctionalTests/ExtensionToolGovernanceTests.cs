@@ -27,7 +27,7 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// run), the tenant boundary or the stream, so a unit test of the ring answers none of them.
 /// </para>
 /// </remarks>
-public sealed class ExtensionToolGovernanceTests
+public sealed partial class ExtensionToolGovernanceTests
 {
     private const string ProviderName = "extension-tool-model";
     private const string ModelName = "extension-tool-1";
@@ -361,6 +361,10 @@ public sealed class ExtensionToolGovernanceTests
     [InlineData(ToolOrigin.ContextProvider, ApprovalSource.CodePolicy, false)]
     [InlineData(ToolOrigin.TurnRing, ApprovalSource.Declared, false)]
     [InlineData(ToolOrigin.RunOptions, ApprovalSource.Declared, false)]
+    [InlineData(ToolOrigin.RunOptions, ApprovalSource.Declared, true)]
+    [InlineData(ToolOrigin.TurnRing, ApprovalSource.Declared, true)]
+    [InlineData(ToolOrigin.TurnRing, ApprovalSource.CodePolicy, true)]
+    [InlineData(ToolOrigin.TurnRing, ApprovalSource.WrappedByTheProvider, true)]
     public async Task A_tool_that_needs_approval_waits_for_it_and_then_runs_once(ToolOrigin origin, ApprovalSource source, bool harness)
     {
         var calls = 0;
@@ -415,6 +419,18 @@ public sealed class ExtensionToolGovernanceTests
             });
 
         var originalRunId = await QueueAsync(host, "s-approval");
+
+        // A harness agent's own loop answers approvals and does not know a tool a Turn ring adds below it: an approved
+        // call would come back as "not found". The run fails before anyone is asked to approve it.
+        if (harness && origin == ToolOrigin.TurnRing)
+        {
+            (await host.WaitForRunStatusAsync(originalRunId, "Failed")).ShouldBe("Failed");
+            (await PendingApprovalsAsync(host)).ShouldBeEmpty();
+            (await SingleRunAsync(host)).Error.ShouldNotBeNull().Message.ShouldContain("'cancel_order'", Case.Sensitive);
+            model.Requests.ShouldBeEmpty();
+            calls.ShouldBe(0);
+            return;
+        }
 
         (await host.WaitForRunStatusAsync(originalRunId, "AwaitingApproval")).ShouldBe("AwaitingApproval");
         calls.ShouldBe(0, "the tool ran before anyone approved it");
@@ -568,7 +584,6 @@ public sealed class ExtensionToolGovernanceTests
     [InlineData(true)]
     public async Task The_tools_of_the_frameworks_features_are_left_as_they_are(bool harness)
     {
-        var turn = new List<AITool>();
         var modelCall = new List<AITool>();
         var model = new FakeModelProvider(ProviderName).EchoesUserMessage();
         var probe = new Probe("probe_tool");
@@ -578,7 +593,6 @@ public sealed class ExtensionToolGovernanceTests
             context =>
             {
                 AddContextProvider(context, new ToolProvider(probe.Tool));
-                context.UseChatClient(ChatClientSlot.Turn, inner => new RecordingToolsChatClient(inner, turn));
                 context.UseChatClient(ChatClientSlot.ModelCall, inner => new RecordingToolsChatClient(inner, modelCall));
             },
             definition: Definition() with
@@ -601,12 +615,9 @@ public sealed class ExtensionToolGovernanceTests
 
         await RunAsync(host);
 
-        // The Turn ring is above the governance ring and the ModelCall ring below it: a tool that is the same object in
-        // both lists was left alone.
         var framework = modelCall.Where(tool => !string.Equals(tool.Name, probe.Name, StringComparison.Ordinal)).ToList();
         var names = framework.Select(static tool => tool.Name).ToList();
 
-        framework.ShouldAllBe(tool => turn.Contains(tool), "a tool of a framework feature was wrapped");
         names.ShouldContain("load_skill", StringComparer.Ordinal);
         names.ShouldContain("todos_add", StringComparer.Ordinal);
         names.ShouldContain("file_memory_write", StringComparer.Ordinal);
@@ -617,7 +628,12 @@ public sealed class ExtensionToolGovernanceTests
             names.ShouldContain("mode_set", StringComparer.Ordinal);
         }
 
-        modelCall.Single(tool => string.Equals(tool.Name, probe.Name, StringComparison.Ordinal)).ShouldNotBeSameAs(probe.Tool);
+        // None carries the tool chain; the extension's own tool does.
+        framework.Where(static tool => tool.GetService<CallRecordingAIFunction>() is not null)
+            .Select(static tool => tool.Name)
+            .ShouldBeEmpty("a tool of a framework feature was put into the tool chain");
+        modelCall.Single(tool => string.Equals(tool.Name, probe.Name, StringComparison.Ordinal))
+            .GetService<CallRecordingAIFunction>().ShouldNotBeNull();
     }
 
     /// <summary>The way a tool reaches the loop.</summary>

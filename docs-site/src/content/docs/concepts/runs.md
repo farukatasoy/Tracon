@@ -350,9 +350,9 @@ the times the calls really ran.
 
 Some tools are outside the chain, among them a hosted tool, an agent called as a tool and
 the background agents, the framework's own `load_skill`, `read_skill_resource` and
-`run_skill_script`, the file memory and to-do tools, the harness's `mode_*` tools and the
-providers an agent extension adds. The messages of the answer are the only record of such a
-call. A run that does not stream has a row for it when the run succeeds, with no duration,
+`run_skill_script`, the file memory and to-do tools, and the harness's `mode_*` tools. A tool
+that an [agent extension brings](/guides/any-maf-feature/#tools-that-an-extension-brings) goes
+through the chain. The messages of the answer are the only record of a call outside it. A run that does not stream has a row for it when the run succeeds, with no duration,
 and has none when the run fails.
 
 ### Writing your own event

@@ -313,7 +313,7 @@ internal sealed class RecordedToolPlayback
     /// <see cref="DelegatingAIFunction"/> carries the name, description, and
     /// JSON schema through unchanged; the model does not see the tool as changed.
     /// </remarks>
-    private sealed class PlaybackFunction(AIFunction inner, RecordedToolPlayback playback)
+    internal sealed class PlaybackFunction(AIFunction inner, RecordedToolPlayback playback)
         : DelegatingAIFunction(inner)
     {
         /// <summary>Returns the ledger to a caller that asks for it, and every other service from the wrapped tool.</summary>

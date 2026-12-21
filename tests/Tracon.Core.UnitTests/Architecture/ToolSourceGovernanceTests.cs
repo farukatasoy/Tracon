@@ -70,8 +70,10 @@ public sealed partial class ToolSourceGovernanceTests
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: framework provider:FileAccessProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: Tracon context provider:SessionWorkspaceProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
 
-        // A provider an agent extension adds brings its own tools; they are composed when the model request is made.
+        // A provider an agent extension adds brings its own tools; they are composed when the model request is made, or by
+        // the agent's last context provider when a wrapper runs the inner agent itself.
         ["src/Tracon.Core/Extensions/AgentOptionsGuard.cs :: extension provider ×2"] = "src/Tracon.Core/Tools/ExtensionToolGovernance.cs",
+        ["src/Tracon.Core/Compilation/ToolGovernanceContextProvider.cs :: Tracon context provider:ToolGovernanceContextProvider"] = "src/Tracon.Core/Tools/ExtensionToolGovernance.cs",
     };
 
     /// <summary>Sources whose tools stay outside the chain, each with the reason.</summary>

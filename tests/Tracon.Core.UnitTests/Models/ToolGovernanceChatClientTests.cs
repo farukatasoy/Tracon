@@ -44,12 +44,88 @@ public sealed class ToolGovernanceChatClientTests
     }
 
     [Fact]
-    public async Task A_tool_that_already_runs_through_the_chain_is_not_wrapped_again_also_when_something_wraps_it()
+    public async Task A_tool_that_already_runs_through_the_chain_is_not_wrapped_again_also_under_the_approval_marker()
     {
         var chained = (AIFunction)BuiltInToolGovernanceTestSupport.Create().Govern(Tool("lookup"), ToolEffect.Read, requiresApproval: false);
-        var options = new ChatOptions { Tools = [chained, new Passthrough(chained)] };
+        var options = new ChatOptions { Tools = [chained, new ApprovalRequiredAIFunction(chained)] };
 
         (await SentAsync(Rules(), options)).ShouldBeSameAs(options);
+    }
+
+    [Fact]
+    public void A_function_of_somebody_else_around_a_chained_tool_is_governed_itself()
+    {
+        var chained = (AIFunction)BuiltInToolGovernanceTestSupport.Create().Govern(Tool("lookup"), ToolEffect.Read, requiresApproval: false);
+        var around = new Passthrough(chained);
+
+        var sent = Rules().Apply(new ChatOptions { Tools = [around] })!.Tools!.ShouldHaveSingleItem();
+
+        sent.ShouldNotBeSameAs(around);
+        Rules().IsGoverned((AIFunction)sent).ShouldBeTrue();
+        Rules().IsGoverned(around).ShouldBeFalse();
+        Rules().IsGoverned(new ApprovalRequiredAIFunction(Tool("bare"))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_run_that_skipped_the_agents_rules_refuses_a_tool_that_needs_approval_in_the_pipeline()
+    {
+        var calls = 0;
+        var tool = AIFunctionFactory.Create(
+            () =>
+            {
+                Interlocked.Increment(ref calls);
+                return "ran";
+            },
+            "cancel");
+        var rules = Rules(declarations: new(StringComparer.Ordinal) { ["cancel"] = new ExtensionToolOptions { RequiresApproval = true } });
+
+        var sent = (await SentAsync(rules, new ChatOptions { Tools = [tool] }))!.Tools!.ShouldHaveSingleItem();
+
+        sent.GetService<ApprovalRequiredAIFunction>().ShouldBeNull("the loop would ask for an approval that nobody sees");
+        var result = await ((AIFunction)sent).InvokeAsync(new AIFunctionArguments(StringComparer.Ordinal), TestContext.Current.CancellationToken);
+        result!.ToString()!.ShouldContain("cannot ask for approval");
+        calls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task The_runs_mark_does_not_leave_the_pipeline_ring()
+    {
+        var rules = Rules();
+        var run = new ToolRulesRun(rules) { ToolsAboveThePipeline = new HashSet<string>(StringComparer.Ordinal) };
+        var options = new ChatOptions { AdditionalProperties = new() { [ToolRulesRun.PropertyName] = run } };
+
+        var sent = await SentAsync(rules, options);
+
+        sent!.AdditionalProperties.ShouldBeNull();
+        options.AdditionalProperties.ShouldContainKey(ToolRulesRun.PropertyName);
+    }
+
+    [Fact]
+    public void A_mark_of_another_agents_rules_is_not_this_agents()
+    {
+        var mine = Rules();
+        var properties = new AdditionalPropertiesDictionary { [ToolRulesRun.PropertyName] = new ToolRulesRun(Rules()) };
+
+        ToolRulesRun.Of(properties, mine).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_harness_agents_pipeline_does_not_ask_to_approve_a_tool_its_loop_cannot_see()
+    {
+        var rules = new ExtensionToolGovernance(
+            "test-agent",
+            BuiltInToolGovernanceTestSupport.Create(),
+            new Dictionary<string, ExtensionToolOptions>(StringComparer.Ordinal) { ["cancel"] = new() { RequiresApproval = true } },
+            [],
+            harness: true);
+        var run = new ToolRulesRun(rules) { ToolsAboveThePipeline = new HashSet<string>(StringComparer.Ordinal) };
+
+        var error = await Should.ThrowAsync<TraconException>(() => SentAsync(
+            rules,
+            new ChatOptions { Tools = [Tool("cancel")], AdditionalProperties = new() { [ToolRulesRun.PropertyName] = run } }));
+
+        error.Message.ShouldContain("'cancel'", Case.Sensitive);
+        error.Message.ShouldContain("harness", Case.Sensitive);
     }
 
     [Fact]
