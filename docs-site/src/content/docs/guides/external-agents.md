@@ -172,6 +172,11 @@ The check reads the catalog once, when the host starts, with no request in scope
 save through the API after that is not checked, and neither is an agent that a callable agent
 reaches. The run-time refusal is the boundary for those agents.
 
+The check does not see a tool that an
+[agent extension brings](/guides/any-maf-feature/#tools-that-an-extension-brings), because that tool is not in the
+registry. Do not give an exposed agent an extension tool that asks for approval: nobody on an external surface can
+answer it.
+
 ### Long-running calls as MCP tasks
 
 By default, a `tools/call` for a published agent holds the connection open until the

@@ -116,7 +116,9 @@ internal sealed class ExtensionToolGovernance
     /// <remarks>
     /// A tool this ring governs was not there above the framework's middleware. When no ring above it ran (an inner agent
     /// taken out of the configured one and run on its own), the framework could answer an approval request for it by
-    /// itself, so a tool that needs approval is refused instead.
+    /// itself, so a tool that needs approval is refused instead. The loop of a harness agent answers approvals with its
+    /// own list, so in such a run every tool that needs approval and that the loop was not given is refused, also one
+    /// that already runs under the chain.
     /// </remarks>
     /// <exception cref="TraconException">
     /// A tool to govern has the name of another tool of the request, or a harness agent is offered a tool that needs
@@ -124,7 +126,9 @@ internal sealed class ExtensionToolGovernance
     /// </exception>
     public ChatOptions? ApplyInPipeline(ChatOptions? options)
     {
-        var run = ToolRulesRun.Of(options?.AdditionalProperties, this);
+        // A chat client ring can give the request new additional properties; the run's own options still hold the mark.
+        var run = ToolRulesRun.Of(options?.AdditionalProperties, this)
+            ?? ToolRulesRun.Of(AIAgent.CurrentRunContext?.RunOptions?.AdditionalProperties, this);
 
         if (options?.AdditionalProperties?.ContainsKey(ToolRulesRun.PropertyName) == true)
         {
@@ -140,24 +144,34 @@ internal sealed class ExtensionToolGovernance
         var above = run?.ToolsAboveThePipeline;
         var governed = Apply(options, refuseApprovals: above is null);
 
-        if (_harness && above is not null)
+        if (!_harness)
         {
-            ThrowOnApprovalTheHarnessCannotAnswer(governed?.Tools, above);
+            return governed;
         }
 
+        if (above is null)
+        {
+            return RefuseApprovalsOutsideTheHarnessLoop(governed);
+        }
+
+        ThrowOnApprovalTheHarnessCannotAnswer(governed?.Tools, above);
         return governed;
     }
 
-    /// <summary>Puts the tools an agent's context providers gave into the tool chain.</summary>
-    /// <param name="tools">The tools.</param>
+    /// <summary>
+    /// Puts the tools an agent's context providers gave into the tool chain, in a run that skipped
+    /// <see cref="ToolGovernanceAgent"/>.
+    /// </summary>
+    /// <param name="tools">The tools: the whole list the framework's loop is given.</param>
     /// <returns>The governed list; <paramref name="tools"/> itself when no tool changes.</returns>
     public IEnumerable<AITool> GovernProvided(IEnumerable<AITool> tools)
     {
         ArgumentNullException.ThrowIfNull(tools);
 
         var list = tools as IList<AITool> ?? [.. tools];
+        var governed = Govern(list, refuseApprovals: false) ?? list;
 
-        return Govern(list, refuseApprovals: false) ?? list;
+        return _harness ? MarkApprovalsOfTheHarnessLoop(governed) : governed;
     }
 
     /// <summary>Tells whether a function already runs under Tracon's tool rules, or is one Tracon leaves as it is.</summary>
@@ -214,7 +228,7 @@ internal sealed class ExtensionToolGovernance
     // The framework's function middleware is one of them although its code can answer itself: that is what a middleware
     // is for, and the documentation says what it takes out of the chain.
     private static bool IsTransparent(DelegatingAIFunction wrapper)
-        => wrapper is ApprovalRequiredAIFunction or RecordedToolPlayback.PlaybackFunction
+        => wrapper is ApprovalRequiredAIFunction or RecordedToolPlayback.PlaybackFunction or HarnessLoopFunction
             || Array.IndexOf(FrameworkAssemblies, wrapper.GetType().Assembly) >= 0;
 
     [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_InnerFunction")]
@@ -299,6 +313,54 @@ internal sealed class ExtensionToolGovernance
                     "that tool, so an approved call could not run. Add the tool with a context provider instead.");
             }
         }
+    }
+
+    private static IList<AITool> MarkApprovalsOfTheHarnessLoop(IList<AITool> tools)
+    {
+        List<AITool>? marked = null;
+
+        for (var index = 0; index < tools.Count; index++)
+        {
+            if (tools[index] is AIFunction function && function.GetService<ApprovalRequiredAIFunction>() is not null)
+            {
+                marked ??= [.. tools];
+                marked[index] = new HarnessLoopFunction(function);
+            }
+        }
+
+        return marked ?? tools;
+    }
+
+    // A run that skipped the ring above the framework's middleware: nobody knows what the harness loop was given but
+    // the mark its tools carry.
+    private static ChatOptions? RefuseApprovalsOutsideTheHarnessLoop(ChatOptions? options)
+    {
+        if (options?.Tools is not { Count: > 0 } tools)
+        {
+            return options;
+        }
+
+        List<AITool>? refused = null;
+
+        for (var index = 0; index < tools.Count; index++)
+        {
+            if (tools[index] is AIFunction function
+                && function.GetService<ApprovalRequiredAIFunction>() is not null
+                && function.GetService<HarnessLoopFunction>() is null)
+            {
+                refused ??= [.. tools];
+                refused[index] = new RefusedToolFunction(function);
+            }
+        }
+
+        if (refused is null)
+        {
+            return options;
+        }
+
+        var copy = options.Clone();
+        copy.Tools = refused;
+        return copy;
     }
 
     // The name carries the approval rules and the tenant's tool policy, and the loop picks one of the two bodies by it.

@@ -178,6 +178,70 @@ public sealed partial class ExtensionToolGovernanceTests
         calls.ShouldBe(0);
     }
 
+    /// <summary>
+    /// The same ring under an inner harness agent that a wrapper runs itself: the harness loop would answer the approval
+    /// and does not know the tool, so nobody is asked.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_direct_run_of_a_harness_agent_does_not_ask_to_approve_a_registered_tool_a_turn_ring_adds(bool streaming)
+    {
+        var calls = 0;
+        var model = Calling("cancel_order");
+
+        await using var host = await StartAsync(
+            model,
+            context =>
+            {
+                context.Services.GetRequiredService<IToolRegistry>().TryGet("cancel_order", out var registered).ShouldBeTrue();
+                context.UseChatClient(ChatClientSlot.Turn, inner => new AddingToolChatClient(inner, registered!));
+                context.Use(agent => new DirectRunAgent(agent, DirectTarget.HarnessAgent));
+            },
+            definition: Definition() with { Harness = new HarnessSettings() },
+            configureTracon: builder => builder.AddTool(
+                (Func<string>)(() =>
+                {
+                    Interlocked.Increment(ref calls);
+                    return "cancelled";
+                }),
+                name: "cancel_order",
+                configure: static options => options.RequiresApproval = true));
+
+        var agent = (await host.Services.GetRequiredService<IAgentCatalog>().ResolveAsync(AgentName, cancellationToken: CancellationToken.None)).ShouldNotBeNull();
+        var session = await agent.CreateSessionAsync();
+        var response = streaming
+            ? await agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "cancel")], session).ToAgentResponseAsync()
+            : await agent.RunAsync([new ChatMessage(ChatRole.User, "cancel")], session);
+
+        response.Messages.SelectMany(static message => message.Contents).OfType<ToolApprovalRequestContent>().ShouldBeEmpty();
+        response.Messages.SelectMany(static message => message.Contents).OfType<FunctionResultContent>()
+            .ShouldHaveSingleItem().Result!.ToString()!.ShouldContain("cannot ask for approval");
+        calls.ShouldBe(0);
+    }
+
+    /// <summary>A Turn ring that gives the request new properties does not make the run look like a direct one.</summary>
+    [Fact]
+    public async Task A_turn_ring_that_replaces_the_request_properties_still_asks_for_approval()
+    {
+        var probe = new Probe("cancel_order");
+        var model = Calling(probe.Name);
+
+        await using var host = await StartAsync(
+            model,
+            context =>
+            {
+                context.UseChatClient(ChatClientSlot.Turn, inner => new AddingToolChatClient(inner, probe.Tool, newProperties: true));
+                context.DescribeTool(probe.Name, new ExtensionToolOptions { RequiresApproval = true });
+            });
+
+        var agent = (await host.Services.GetRequiredService<IAgentCatalog>().ResolveAsync(AgentName, cancellationToken: CancellationToken.None)).ShouldNotBeNull();
+        var response = await agent.RunAsync([new ChatMessage(ChatRole.User, "cancel")], await agent.CreateSessionAsync());
+
+        response.Messages.SelectMany(static message => message.Contents).OfType<ToolApprovalRequestContent>().ShouldHaveSingleItem();
+        probe.Calls.ShouldBe(0);
+    }
+
     // --- A function around a tool the chain or the framework gives ---
 
     [Fact]

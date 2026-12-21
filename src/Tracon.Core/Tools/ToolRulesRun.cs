@@ -16,7 +16,8 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// The value is this internal type and names the rules it belongs to, so another agent's run options never pass for it.
-/// The ring inside the pipeline removes it before the request goes on.
+/// The ring inside the pipeline removes it before the request goes on. A chat client ring above that one can give the
+/// request new additional properties; the ring then reads the mark from the run's own options.
 /// </para>
 /// </remarks>
 /// <param name="rules">The tool rules of the agent the run is of.</param>

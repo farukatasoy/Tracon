@@ -906,7 +906,8 @@ public sealed partial class ExtensionToolGovernanceTests
             => new(new AIContext { Tools = [create()] });
     }
 
-    private sealed class AddingToolChatClient(IChatClient innerClient, AITool tool) : DelegatingChatClient(innerClient)
+    private sealed class AddingToolChatClient(IChatClient innerClient, AITool tool, bool newProperties = false)
+        : DelegatingChatClient(innerClient)
     {
         public override Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
@@ -920,6 +921,12 @@ public sealed partial class ExtensionToolGovernanceTests
         {
             var copy = options?.Clone() ?? new ChatOptions();
             copy.Tools = [.. copy.Tools ?? [], tool];
+
+            if (newProperties)
+            {
+                copy.AdditionalProperties = new AdditionalPropertiesDictionary();
+            }
+
             return copy;
         }
     }

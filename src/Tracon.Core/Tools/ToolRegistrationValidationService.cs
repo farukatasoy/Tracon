@@ -64,7 +64,8 @@ internal sealed class ToolRegistrationValidationService(
     /// </summary>
     /// <remarks>
     /// A name that no registered tool carries is not an error. A tool of an MCP server is added per tenant after the host has
-    /// started, and the tools a run brings with it are not in the registry; a policy for either applies when the tool does.
+    /// started, and the tools an agent extension or a run brings are not in the registry; a policy for any of these applies
+    /// when the tool does.
     /// The log names those policies so a misspelled name does not pass unseen, and says what a policy cannot hold: only a tool
     /// that runs through the tool chain has a call to hold back, so a client-side tool, the skill tools and an agent called as
     /// a tool are not held by one.
@@ -90,7 +91,7 @@ internal sealed class ToolRegistrationValidationService(
             if (!registry.TryGet(name, out _) && logger.IsEnabled(LogLevel.Information))
             {
                 logger.LogInformation(
-                    "An approval policy is registered for '{ToolName}', and no tool registered in code carries that name. It holds a tool of that name that an MCP server or a run brings with it. It holds nothing for a tool that does not run through Tracon's tool chain: a client-side tool, a skill tool or an agent called as a tool.",
+                    "An approval policy is registered for '{ToolName}', and no tool registered in code carries that name. It holds a tool of that name that an MCP server, an agent extension or a run brings. It holds nothing for a tool that does not run through Tracon's tool chain: a client-side tool, a skill tool or an agent called as a tool.",
                     name);
             }
         }

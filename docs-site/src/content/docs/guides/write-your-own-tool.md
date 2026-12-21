@@ -180,11 +180,11 @@ well, so a tool you forgot to flag is still held. Two things follow:
   be exposed over [MCP or A2A](/guides/external-agents/), and a live replay of its runs is refused, as for a flagged tool.
 
 The host stops at start-up for a policy named for a hosted tool, which runs on the provider's side, where Tracon holds
-no call back. A name that no tool in code carries is allowed: a tool of an MCP server, or one a run brings with it, can
-arrive after the host has started. For a tool a run brings with it, a policy with no opinion falls to the data rules and
-asks when none matches. A policy holds only the tools that run through Tracon's tool chain: tools registered in code, tools of
-MCP servers and the tools Tracon adds to a run. It holds nothing for a client-side tool, the skill tools or an agent called as
-a tool.
+no call back. A name that no tool in code carries is allowed: a tool of an MCP server, one an agent extension brings, or
+one a run brings with it, can arrive after the host has started. For a tool an agent extension or a run brings, a policy
+with no opinion falls to the data rules and asks when none matches. A policy holds only the tools that run through
+Tracon's tool chain: tools registered in code, tools of MCP servers, the tools an agent extension brings and the tools
+Tracon adds to a run. It holds nothing for a client-side tool, the skill tools or an agent called as a tool.
 
 To read what a run was started for, a tool uses `TraconRunContext.Current?.Parameters` together with `ParameterSource`:
 a `Client` value is text the user chose and decides nothing about who may see or change what, while `Caller` and `Host`

@@ -38,13 +38,14 @@ public static class TraconToolApprovalPolicyExtensions
     /// <para>
     /// A tool with a policy is reported as asking for approval (<see cref="ToolDescriptor.RequiresApproval"/>), so an agent
     /// that carries it cannot be exposed over MCP or A2A and a live replay of its runs is refused. The host does not start
-    /// when the name is a hosted tool's; a name no tool in code carries is allowed, because a tool of an MCP server or one
-    /// a run brings with it can arrive after the host has started.
+    /// when the name is a hosted tool's; a name no tool in code carries is allowed, because a tool of an MCP server, one an
+    /// agent extension brings or one a run brings with it can arrive after the host has started.
     /// </para>
     /// <para>
-    /// A policy holds the tools that run through Tracon's tool chain: tools registered in code, tools of MCP servers and the
-    /// tools Tracon adds to a run (the workspace, the knowledge search, the conversation memory search). It holds nothing
-    /// for a client-side tool, which Tracon never runs, for the skill tools, or for an agent called as a tool.
+    /// A policy holds the tools that run through Tracon's tool chain: tools registered in code, tools of MCP servers, the
+    /// tools an agent extension brings and the tools Tracon adds to a run (the workspace, the knowledge search, the
+    /// conversation memory search). It holds nothing for a client-side tool, which Tracon never runs, for the skill tools,
+    /// or for an agent called as a tool.
     /// </para>
     /// <para>
     /// The policy's dependencies must be captured at REGISTRATION time (the

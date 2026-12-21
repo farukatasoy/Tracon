@@ -417,7 +417,7 @@ event, and the run at the root of its tree is the one that is continued or resum
 The new run's record links back to the interrupted one, so an operator reading the
 run tree can see that a run continued another rather than starting fresh.
 
-An agent whose tools do not all pass through the tool-calling pipeline is not continued
+An agent whose tool calls cannot all be played back from the record is not continued
 either, because a continuation could repeat a call that already completed: an agent with
 skills, callable sub-agents or agent extensions, and one that has no stored definition (a
 code-defined or deleted agent). The interrupted run stays `Failed` and a
@@ -684,8 +684,8 @@ refused one included
 The run itself ends as it always did: the next model call is refused, and the run is
 `Failed` with error type `run_budget_exceeded`. The refusal needs no setting, and a host whose run
 never passes a ceiling sees no change. The check happens before the authorization handler, so a spent
-run does not ask it. Code tools, workspace tools, MCP tools, the knowledge search and the conversation memory search pass the check in the
-tool chain. A skill
+run does not ask it. Code tools, workspace tools, MCP tools, the knowledge search, the conversation memory search
+and the tools an agent extension brings pass the check in the tool chain. A skill
 script is checked by the script runner when its run would start, with the same condition and the same
 sentence in the refusal. The runner also writes the refusal to the audit trail as `script.denied`, the
 entry it writes for every other gate: the entry names the skill and the script, and its reason is the
@@ -702,8 +702,8 @@ still does not start and the run ends as above.
   that needs the ceiling to hold turns concurrent calls off.
 
 A hosted tool (a provider's web search or code interpreter) is not checked: it runs inside the model call, so
-Tracon cannot see it start. The file memory, todo and harness tools, an agent called as a tool and a tool that an
-agent extension adds are not checked either. The next model call is still refused.
+Tracon cannot see it start. The file memory, todo and harness tools and an agent called as a tool are not checked
+either. The next model call is still refused.
 
 ## Wait for in-flight runs and running jobs before the process stops
 
