@@ -11244,7 +11244,7 @@ Pull the model once, while the AppHost runs:
 docker exec tracon-ollama ollama pull qwen3:1.7b
 ```
 
-With the setting on, the AppHost does four things more (read `samples/Tracon.AppHost/Program.cs`
+With the setting on, the AppHost adds four things (read `samples/Tracon.AppHost/Program.cs`
 for the code):
 
 | The AppHost adds | Why |
@@ -15968,7 +15968,7 @@ flowchart TD
 | `IFunctionInvocationFilter` | MAF function middleware in an agent decorator; `IToolAuthorizationHandler` to allow or refuse | See [filters](#filters). |
 | `IPromptRenderFilter` | [`IContentGuard`](/concepts/governance/#content-guards), or a chat client ring in an [agent extension](/guides/any-maf-feature/) | Not one to one. Tracon has no step that renders a prompt, so a guard or a ring sees the messages that go to the model. |
 | `AgentGroupChat` and the SK Process framework | `WorkflowKind.GroupChat`, or a workflow that you build in code with `AddWorkflow` | See [orchestration](#group-chat-and-processes). |
-| The OpenAI, Azure OpenAI, Google, and Mistral connectors | `UseOpenAI`, `UseAzureOpenAI`, `UseGoogle`, or `UseOpenAICompatible` | A provider is host configuration; an agent picks it by name. Mistral is served through `UseOpenAICompatible`. See [Model providers](/guides/model-providers/). |
+| The OpenAI, Azure OpenAI, Google, and Mistral connectors | `UseOpenAI`, `UseAzureOpenAI`, `UseGoogle`, or `UseOpenAICompatible` | A provider is host configuration; an agent picks it by name. Tracon has no Mistral package: a Mistral endpoint that speaks the OpenAI API goes through `UseOpenAICompatible`. See [Model providers](/guides/model-providers/). |
 | Text search (`ITextSearch`) and Kernel Memory | [Knowledge](/guides/knowledge/) | Tracon keeps the collections and gives an agent a search tool over them. |
 | The OpenAPI and gRPC plugins | No counterpart | Tracon imports no API description. Write a tool for each call you need, or serve them from an [MCP server](/concepts/tools/#mcp-servers). |
 
