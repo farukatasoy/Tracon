@@ -22,14 +22,17 @@ public sealed class McpToolProgressPumpTests
         pump.Report(Value(1));
         await rig.WaitForAsync(1);
 
+        // The pause between two events is armed on the clock: only advancing it ends it.
+        await WaitUntil.TrueAsync(() => rig.Clock.Pending.Contains(Interval), "the pause between two events to be armed");
+
         pump.Report(Value(2));
         pump.Report(Value(3));
         pump.Report(Value(4));
-        (await rig.ProgressAsync()).Count.ShouldBe(1, "the pause holds them back");
 
-        await rig.Clock.AdvanceUntilAsync(rig.WaitForAsync(2));
+        rig.Clock.Advance(Interval);
+        await rig.WaitForAsync(2);
 
-        (await rig.ValuesAsync()).ShouldBe([1d, 4d]);
+        (await rig.ValuesAsync()).ShouldBe([1d, 4d], "of the values within the pause, the last one");
     }
 
     [Fact]

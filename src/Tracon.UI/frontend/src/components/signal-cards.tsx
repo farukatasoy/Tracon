@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { count, prettyJson } from '../lib/format';
-import { useT, type MessageKey } from '../lib/i18n';
+import { usePlural, useT, type MessageKey } from '../lib/i18n';
 import { safeUrl } from '../lib/safe-url';
 import type { ContextSource, HostedTool, ToolProgress } from '../lib/signals';
 import { finite, text } from '../lib/signals';
@@ -105,6 +105,7 @@ const CONTEXT_SOURCE: Record<string, MessageKey> = {
 
 export function ContextNote({ item }: { item: Extract<TranscriptItem, { kind: 'context' }> }): ReactNode {
   const t = useT();
+  const plural = usePlural();
   const total = item.sources.reduce((sum, source) => sum + source.count, 0);
   const label = (source: ContextSource): string => {
     const key = CONTEXT_SOURCE[source.type];
@@ -117,7 +118,7 @@ export function ContextNote({ item }: { item: Extract<TranscriptItem, { kind: 'c
     <div data-testid="context-note" className="rounded-md border border-line bg-accent-soft px-3 py-2 text-sm text-accent">
       {item.sources.length === 0
         ? item.summary
-        : [t('transcript.context', { n: count(total) }), ...item.sources.map(label)].join(' · ')}
+        : [plural('transcript.context', total), ...item.sources.map(label)].join(' · ')}
     </div>
   );
 }

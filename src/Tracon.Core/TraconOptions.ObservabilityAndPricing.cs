@@ -406,8 +406,9 @@ public sealed class TraconRunRecordingOptions
     /// than the run and should queue the events itself.
     /// </para>
     /// <para>
-    /// The same time bounds each live signal a run stream sends while the run goes on (a citation, hosted content,
-    /// context or tool progress frame): a client that stops reading gets no more of them for that run.
+    /// The same time bounds each live signal the native run stream sends while the run goes on (a citation, hosted
+    /// content, context or tool progress frame): a client that stops reading gets no more of them for that run. The
+    /// AG-UI stream holds a bounded number of them instead and drops the oldest.
     /// </para>
     /// </remarks>
     public TimeSpan SinkTimeout { get; set; } = TimeSpan.FromSeconds(30);

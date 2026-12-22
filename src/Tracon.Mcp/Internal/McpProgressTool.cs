@@ -10,8 +10,8 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It sits directly around the discovered <see cref="McpClientTool"/> (or its task form, <see cref="McpTaskTool"/>),
-/// inside <see cref="McpElicitingTool"/>. The tool object is shared by every run of the tenant, so the listener is made
+/// It sits directly around the discovered <see cref="McpClientTool"/>, inside <see cref="McpElicitingTool"/>. A tool
+/// that is called as a task (<see cref="McpTaskTool"/>) is not wrapped: a task reports no progress. The tool object is shared by every run of the tenant, so the listener is made
 /// per call and carries the run and the call itself: the SDK reports progress from the connection's receive loop, which
 /// has none of the call's ambient state.
 /// </para>
@@ -24,7 +24,7 @@ internal sealed class McpProgressTool : DelegatingAIFunction
     private readonly McpToolProgressSettings _settings;
 
     /// <summary>Wraps a discovered tool.</summary>
-    /// <param name="remote">The tool as the MCP client discovered it, or its task form.</param>
+    /// <param name="remote">The tool as the MCP client discovered it.</param>
     /// <param name="settings">The connection's progress settings.</param>
     public McpProgressTool(AIFunction remote, McpToolProgressSettings settings)
         : base(remote)
@@ -51,12 +51,7 @@ internal sealed class McpProgressTool : DelegatingAIFunction
         // sends after the call is written.
         await using (pump.ConfigureAwait(false))
         {
-            AIFunction reporting = InnerFunction switch
-            {
-                McpClientTool client => client.WithProgress(pump),
-                McpTaskTool task => task.WithProgress(pump),
-                _ => InnerFunction,
-            };
+            AIFunction reporting = InnerFunction is McpClientTool client ? client.WithProgress(pump) : InnerFunction;
 
             return await reporting.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
         }

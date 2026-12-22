@@ -17,8 +17,9 @@ namespace Tracon;
 /// run's record or a client's stream.
 /// </para>
 /// <para>
-/// A tool that runs as a task reports no progress: the MCP Tasks extension does not support progress
-/// notifications for tasks. A server that answers a call directly, without a task, is heard as usual.
+/// With <see cref="TraconMcpOptions.EnableTasks"/> on, no token is sent to a server that offers the MCP
+/// Tasks extension, and its calls report no progress: the calls may run as tasks, the extension has no
+/// progress notifications for a task, and a server that sends one from inside a task can fail the call.
 /// </para>
 /// </remarks>
 public sealed class McpToolProgressOptions

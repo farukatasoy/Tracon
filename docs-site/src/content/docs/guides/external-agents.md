@@ -111,8 +111,10 @@ and the [run stream](/concepts/runs/#what-a-live-stream-shows-while-the-run-goes
 It is on by default and bounded, because the server is not trusted: at most
 `Tracon:Mcp:ToolProgress:MaxEventsPerCall` events (100) for one call, no two closer than
 `Tracon:Mcp:ToolProgress:MinInterval` (1 second). Set `Tracon:Mcp:ToolProgress:Enabled` to
-`false` to send no token at all. A tool that runs as a task reports nothing: the MCP Tasks
-extension does not support progress notifications for tasks.
+`false` to send no token at all. With `Tracon:Mcp:EnableTasks` on, a server that offers the MCP
+Tasks extension gets no token either, and its calls report nothing: the extension has no
+progress notifications for a task, and a server that sends one from inside a task can fail the
+call.
 
 ### Call long tools as tasks
 
@@ -202,8 +204,8 @@ Tracon cancels that task, and the answered turn calls the tool again, which open
 
 Three limits:
 
-- A tool that runs as a task reports no [progress](#show-the-progress-of-a-long-tool). A server
-  that answers a call directly, without a task, is heard as usual.
+- A server that offers the extension is not asked for
+  [progress](#show-the-progress-of-a-long-tool), not even for a call it answers directly.
 - The process that runs the agent follows the task and stores nothing about it. If it stops,
   the remote task keeps running until its own time-to-live ends, and the run is closed only
   where [orphaned run recovery](/guides/background-work/#singleton-services-and-orphaned-run-recovery)

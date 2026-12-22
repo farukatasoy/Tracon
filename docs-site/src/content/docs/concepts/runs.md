@@ -500,18 +500,20 @@ builder.AddTracon()
 
 <!-- claim:option McpToolProgressOptions.Enabled=true -->
 Progress is on by default; set `Tracon:Mcp:ToolProgress:Enabled` to `false` to send no
-`progressToken` at all. A tool that runs [as a task](/guides/external-agents/) reports none:
-the MCP Tasks extension does not support progress notifications for tasks.
+`progressToken` at all. With `Tracon:Mcp:EnableTasks` on, a server that offers the MCP Tasks
+extension gets no token either: its calls may run
+[as tasks](/guides/external-agents/#call-long-tools-as-tasks), and a task reports no progress.
 
 ## What a live stream shows while the run goes on
 
 `POST /api/agents/{name}/run` sends four reserved events as `custom` frames the moment the run
-records them, and the [AG-UI endpoint](/guides/ag-ui/#run-signals) sends them as `CUSTOM`
-events: `tracon.citation`, `tracon.content`, `tracon.context` and `tracon.tool.progress`.
+records them: `tracon.citation`, `tracon.content`, `tracon.context` and `tracon.tool.progress`.
 The frame is the recorded event, so what a client sees live is redacted exactly as the record
 is. Only the run the request started sends them; a sub-agent's events stay in its own run. A
-client that reads the stream slower than the recording's `SinkTimeout` allows gets no more of
-them for that run, and the record keeps every one.
+client that reads this stream slower than the recording's `SinkTimeout` allows gets no more of
+them for that run. The [AG-UI endpoint](/guides/ag-ui/#run-signals) sends a narrower set to the
+browser, and holds at most 256 of them for a front end that has stopped reading. The record
+keeps every one.
 
 ## Place a run in a tree
 

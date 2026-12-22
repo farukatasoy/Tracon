@@ -35,11 +35,6 @@ namespace Tracon;
 /// reaches the server before the client closes.
 /// </para>
 /// <para>Every request goes through the connection's client, with its egress guard and response limit.</para>
-/// <para>
-/// With a progress listener (<see cref="McpProgressTool"/>), the request that opens the call carries a progress token,
-/// so a server that answers directly is heard while it works. A server that opens a task reports nothing further: the
-/// Tasks extension does not support progress notifications for tasks.
-/// </para>
 /// </remarks>
 internal sealed class McpTaskTool : DelegatingAIFunction
 {
@@ -62,31 +57,18 @@ internal sealed class McpTaskTool : DelegatingAIFunction
 
     private readonly McpClient _client;
     private readonly McpTaskContext _context;
-    private readonly IProgress<ProgressNotificationValue>? _progress;
 
     /// <summary>Wraps a discovered tool.</summary>
     /// <param name="remote">The tool as the MCP client discovered it, under its qualified name.</param>
     /// <param name="client">The connection's client.</param>
     /// <param name="context">The bounds and the services of the connection.</param>
     public McpTaskTool(McpClientTool remote, McpClient client, McpTaskContext context)
-        : this(remote, client, context, progress: null)
-    {
-    }
-
-    private McpTaskTool(McpClientTool remote, McpClient client, McpTaskContext context, IProgress<ProgressNotificationValue>? progress)
         : base(remote)
     {
         Remote = remote;
         _client = client;
         _context = context;
-        _progress = progress;
     }
-
-    /// <summary>Returns the tool as it is called by one call that listens for progress.</summary>
-    /// <param name="progress">The call's listener.</param>
-    /// <returns>A tool of its own for that call.</returns>
-    public McpTaskTool WithProgress(IProgress<ProgressNotificationValue> progress)
-        => new(Remote, _client, _context, progress);
 
     /// <summary>Gets the tool as the MCP client discovered it.</summary>
     public McpClientTool Remote { get; }
@@ -281,9 +263,6 @@ internal sealed class McpTaskTool : DelegatingAIFunction
         CancellationToken stopping)
     {
         var parameters = new CallToolRequestParams { Name = Remote.ProtocolTool.Name, Arguments = ToArguments(arguments) };
-
-        // Listened to only while the request that opens the call is out: a task reports no progress.
-        var listening = ListenForProgress(parameters);
         var limit = new CancellationTokenSource(_context.CreationTimeout, _context.TimeProvider);
         var request = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
         var handedOver = false;
@@ -316,44 +295,12 @@ internal sealed class McpTaskTool : DelegatingAIFunction
         }
         finally
         {
-            if (listening is not null)
-            {
-                await listening.DisposeAsync().ConfigureAwait(false);
-            }
-
             if (!handedOver)
             {
                 request.Dispose();
                 limit.Dispose();
             }
         }
-    }
-
-    // As McpClientTool does for a direct call: a token of this request's own, and a handler that passes its
-    // notifications on until the registration is disposed.
-    private IAsyncDisposable? ListenForProgress(CallToolRequestParams parameters)
-    {
-        if (_progress is not { } progress)
-        {
-            return null;
-        }
-
-        var token = new ProgressToken(Guid.NewGuid().ToString("N"));
-        parameters.Meta = new JsonObject { ["progressToken"] = token.ToString() };
-
-        var typeInfo = (JsonTypeInfo<ProgressNotificationParams>)McpJsonUtilities.DefaultOptions.GetTypeInfo(typeof(ProgressNotificationParams));
-
-        return _client.RegisterNotificationHandler(
-            NotificationMethods.ProgressNotification,
-            (notification, _) =>
-            {
-                if (notification.Params.Deserialize(typeInfo) is { } report && report.ProgressToken == token)
-                {
-                    progress.Report(report.Progress);
-                }
-
-                return ValueTask.CompletedTask;
-            });
     }
 
     // The call gave up before the server answered: the answer is waited for a little longer so that a task it names

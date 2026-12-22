@@ -717,6 +717,10 @@ for the key configuration and its limits.
 An `IContentGuard` inspects content going to and coming from the model. Decisions are
 `Allow`, `Mask`, or `Block`, and **the strictest decision wins**.
 
+It reads the message contents, not what rides beside them: a citation's title and snippet, and an MCP server's
+[progress](/guides/external-agents/#show-the-progress-of-a-long-tool) message, are recorded as given and reach a live
+stream. `RunRecording:RecordToolPayloads` set to `false` keeps both out of the record and the streams.
+
 Off by default: with no guard registered the wrapper is never added and the measured
 cost is zero.
 

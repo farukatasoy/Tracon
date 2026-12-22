@@ -166,6 +166,55 @@ public sealed class McpToolProgressTests
     }
 
     [Fact]
+    public async Task Two_calls_at_once_in_one_run_each_get_their_own_progress()
+    {
+        var release = Gate();
+        await using var server = await ProgressMcpServer.StartAsync();
+        server.Work = async call =>
+        {
+            await call.ReportAsync(1, message: call.Who);
+            await release.Task;
+
+            return "done";
+        };
+        await using var host = await StartAsync(server, concurrentCalls: ["a", "b"]);
+        await using var stream = await RunStream.OpenAsync(host, Agent);
+
+        // Both calls are held, so both reports arrive only when the two run at once.
+        await stream.ReadUntilAsync(() => stream.Progress.Count == 2);
+        release.SetResult();
+        await stream.ReadToEndAsync();
+
+        var asked = stream.Frames
+            .Where(static frame => string.Equals(frame.Event, "update", StringComparison.Ordinal))
+            .SelectMany(static frame => CallsOf(frame.Data))
+            .ToDictionary(static call => call.CallId, static call => call.Who, StringComparer.Ordinal);
+        var reported = stream.Progress.Select(static frame => Read(frame)).ToDictionary(
+            static progress => progress.CallId!,
+            static progress => progress.Payload!.Value.GetProperty("message").GetString()!,
+            StringComparer.Ordinal);
+        reported.ShouldBe(asked, ignoreOrder: true, "each call's report names its own call");
+        reported.Values.ShouldBe(["a", "b"], ignoreOrder: true);
+
+        stream.Frames.Select(static frame => int.Parse(frame.Id!, System.Globalization.CultureInfo.InvariantCulture))
+            .ShouldBe(Enumerable.Range(0, stream.Frames.Count));
+    }
+
+    private static IEnumerable<(string CallId, string Who)> CallsOf(string update)
+    {
+        using var document = JsonDocument.Parse(update);
+
+        if (!document.RootElement.TryGetProperty("contents", out var contents))
+        {
+            return [];
+        }
+
+        return [.. contents.EnumerateArray()
+            .Where(static content => content.TryGetProperty("$type", out var type) && string.Equals(type.GetString(), "functionCall", StringComparison.Ordinal))
+            .Select(static content => (content.GetProperty("callId").GetString()!, content.GetProperty("arguments").GetProperty("who").GetString()!))];
+    }
+
+    [Fact]
     public async Task A_progress_event_the_store_refuses_does_not_fail_the_tool()
     {
         var attempted = Gate();
@@ -306,12 +355,25 @@ public sealed class McpToolProgressTests
     public async Task A_tool_that_runs_as_a_task_completes_and_records_no_progress()
     {
         var tasks = new InMemoryMcpTaskStore { DefaultPollIntervalMs = 100 };
-        await using var server = await ProgressMcpServer.StartAsync(builder => builder.WithTasks(
-            tasks,
-            static options => options.ExecutionModeSelector = static _ => McpTaskExecutionMode.Optional));
-        server.Work = static async call =>
+        var polled = Gate();
+        await using var server = await ProgressMcpServer.StartAsync(
+            builder => builder.WithTasks(
+                tasks,
+                static options => options.ExecutionModeSelector = static _ => McpTaskExecutionMode.Optional),
+            body =>
+            {
+                if (body.Contains("\"tasks/get\"", StringComparison.Ordinal))
+                {
+                    polled.TrySetResult();
+                }
+            });
+        Exception? reportFailure = null;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        server.Work = async call =>
         {
-            await call.ReportAsync(1);
+            // The client polls only once it has the task, so the request the token came with is answered.
+            await polled.Task.WaitAsync(WaitUntil.DefaultTimeout, cancellationToken);
+            reportFailure = await Record.ExceptionAsync(() => call.ReportAsync(1));
 
             return "task-done";
         };
@@ -320,22 +382,45 @@ public sealed class McpToolProgressTests
 
         await stream.ReadToEndAsync();
 
-        stream.Text.ShouldContain("task-done", Case.Sensitive);
+        stream.Text.ShouldContain("task-done", Case.Sensitive, stream.Text);
 
-        // The Tasks extension does not support progress notifications for tasks: the documented limit.
+        // No token on the wire, so the server's own report sends nothing and cannot fail its task.
+        server.Tokens.ShouldHaveSingleItem().ShouldBeNull();
+        reportFailure.ShouldBeNull();
         stream.Progress.ShouldBeEmpty();
         (await OutputTruncationTests.EventsAsync(host, stream.RunId))
             .ShouldNotContain(static e => string.Equals(e.CustomType, RunEventCustomTypes.ToolProgress, StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task A_server_with_tasks_that_answers_directly_is_heard()
+    public async Task A_server_with_tasks_is_not_asked_for_progress_even_when_it_answers_directly()
     {
-        var release = Gate();
+        // Whether a call becomes a task is the server's choice, made after the token would have been sent.
         var tasks = new InMemoryMcpTaskStore { DefaultPollIntervalMs = 100 };
         await using var server = await ProgressMcpServer.StartAsync(builder => builder.WithTasks(
             tasks,
             static options => options.ExecutionModeSelector = static _ => McpTaskExecutionMode.Synchronous));
+        server.Work = static async call =>
+        {
+            await call.ReportAsync(1, message: "direct");
+
+            return "direct-done";
+        };
+        await using var host = await StartAsync(server, static options => options.EnableTasks = true);
+        await using var stream = await RunStream.OpenAsync(host, Agent);
+
+        await stream.ReadToEndAsync();
+
+        stream.Text.ShouldContain("direct-done", Case.Sensitive, stream.Text);
+        server.Tokens.ShouldHaveSingleItem().ShouldBeNull();
+        stream.Progress.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_server_without_the_tasks_extension_is_heard_with_tasks_on()
+    {
+        var release = Gate();
+        await using var server = await ProgressMcpServer.StartAsync();
         server.Work = async call =>
         {
             await call.ReportAsync(1, message: "direct");
@@ -397,7 +482,8 @@ public sealed class McpToolProgressTests
         Action<TraconMcpOptions>? options = null,
         Action<IServiceCollection>? services = null,
         Action<ITraconBuilder>? configureTracon = null,
-        IReadOnlyList<(string Name, string? Who)>? agents = null)
+        IReadOnlyList<(string Name, string? Who)>? agents = null,
+        IReadOnlyList<string>? concurrentCalls = null)
     {
         agents ??= [(Agent, null)];
 
@@ -409,9 +495,10 @@ public sealed class McpToolProgressTests
 
                 foreach (var (name, who) in agents)
                 {
-                    builder.AddModelProvider(new FakeModelProvider(name + "-model")
-                        .CallsTool(Tool, who is null ? null : new { who })
-                        .EchoesLastToolResult());
+                    var model = new FakeModelProvider(name + "-model");
+                    builder.AddModelProvider(concurrentCalls is null
+                        ? model.CallsTool(Tool, who is null ? null : new { who }).EchoesLastToolResult()
+                        : model.CallsTools([.. concurrentCalls.Select(static call => (Tool, (object?)new { who = call }))]).EchoesLastToolResult());
                 }
             },
             configureServices: collection =>
@@ -447,7 +534,12 @@ public sealed class McpToolProgressTests
                     {
                         Name = name,
                         Instructions = "Work.",
-                        Model = new ModelBinding { Provider = name + "-model", Model = "progress" },
+                        Model = new ModelBinding
+                        {
+                            Provider = name + "-model",
+                            Model = "progress",
+                            ToolLoop = concurrentCalls is null ? null : new ToolLoopSettings { AllowConcurrentToolCalls = true },
+                        },
                         ToolNames = [Tool],
                     });
                 agent.StatusCode.ShouldBe(HttpStatusCode.Created, await agent.Content.ReadAsStringAsync());
@@ -468,7 +560,6 @@ public sealed class McpToolProgressTests
         private readonly HttpResponseMessage _response;
         private readonly IAsyncEnumerator<SseFrame> _reader;
         private readonly CancellationTokenSource _leave;
-        private readonly List<SseFrame> _frames = [];
 
         private RunStream(HttpResponseMessage response, IAsyncEnumerator<SseFrame> reader, CancellationTokenSource leave)
         {
@@ -477,9 +568,9 @@ public sealed class McpToolProgressTests
             _leave = leave;
         }
 
-        public IReadOnlyList<SseFrame> Frames => _frames;
+        public List<SseFrame> Frames { get; } = [];
 
-        public List<SseFrame> Progress => ProgressFrames(_frames);
+        public List<SseFrame> Progress => ProgressFrames(Frames);
 
         public double LastProgressValue => Values(Progress) is { Count: > 0 } values ? values[^1] : 0;
 
@@ -487,13 +578,13 @@ public sealed class McpToolProgressTests
         {
             get
             {
-                using var run = JsonDocument.Parse(_frames.First(static frame => string.Equals(frame.Event, "run", StringComparison.Ordinal)).Data);
+                using var run = JsonDocument.Parse(Frames.First(static frame => string.Equals(frame.Event, "run", StringComparison.Ordinal)).Data);
 
                 return run.RootElement.GetProperty("runId").GetGuid();
             }
         }
 
-        public string Text => string.Concat(_frames
+        public string Text => string.Concat(Frames
             .Where(static frame => string.Equals(frame.Event, "update", StringComparison.Ordinal))
             .Select(static frame => frame.Data));
 
@@ -514,12 +605,12 @@ public sealed class McpToolProgressTests
         /// <summary>Reads until a frame satisfies <paramref name="stop"/>.</summary>
         public async Task<List<SseFrame>> ReadUntilAsync(Func<SseFrame, bool> stop)
         {
-            while (!_frames.Exists(frame => stop(frame)))
+            while (!Frames.Exists(frame => stop(frame)))
             {
-                (await NextAsync()).ShouldBeTrue($"the stream ended first: {string.Join(' ', _frames.Select(static f => f.Event))}");
+                (await NextAsync()).ShouldBeTrue($"the stream ended first: {string.Join(' ', Frames.Select(static f => f.Event))}");
             }
 
-            return _frames;
+            return Frames;
         }
 
         /// <summary>Reads until <paramref name="condition"/> holds.</summary>
@@ -527,10 +618,10 @@ public sealed class McpToolProgressTests
         {
             while (!condition())
             {
-                (await NextAsync()).ShouldBeTrue($"the stream ended first: {string.Join(' ', _frames.Select(static f => f.Event))}");
+                (await NextAsync()).ShouldBeTrue($"the stream ended first: {string.Join(' ', Frames.Select(static f => f.Event))}");
             }
 
-            return _frames;
+            return Frames;
         }
 
         public async Task ReadToEndAsync()
@@ -565,7 +656,7 @@ public sealed class McpToolProgressTests
 
             if (more)
             {
-                _frames.Add(_reader.Current);
+                Frames.Add(_reader.Current);
             }
 
             return more;

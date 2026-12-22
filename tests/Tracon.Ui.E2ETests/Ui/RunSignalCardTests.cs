@@ -45,7 +45,7 @@ public sealed class RunSignalCardTests(BrowserFixture browsers)
         await session.Page.GetByRole(AriaRole.Link, new() { NameRegex = RunLinkPattern }).First.ClickAsync();
 
         await ExpectSignalCardsAsync(session.Page);
-        await Expect(session.Page.GetByText("release date")).ToHaveCountAsync(0);
+        await Expect(session.Page.GetByText("release date", new() { Exact = true })).ToHaveCountAsync(0);
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class RunSignalCardTests(BrowserFixture browsers)
         await session.Page.GetByTestId("playground-send").ClickAsync();
 
         // The tool is held until this has been seen.
-        var bar = session.Page.GetByRole(AriaRole.Progressbar);
+        var bar = session.Page.GetByRole(AriaRole.Progressbar, new() { Name = "Tool progress", Exact = true });
         await Expect(bar).ToHaveAttributeAsync("aria-valuenow", "2");
         await Expect(bar).ToHaveAttributeAsync("aria-valuemax", "8");
         await Expect(session.Page.GetByTestId("tool-progress")).ToContainTextAsync("indexing 2 of 8");
@@ -111,7 +111,7 @@ public sealed class RunSignalCardTests(BrowserFixture browsers)
 
     private static async Task ExpectSignalCardsAsync(IPage page)
     {
-        var link = page.GetByRole(AriaRole.Link, new() { Name = "Release notes" });
+        var link = page.GetByRole(AriaRole.Link, new() { Name = "Release notes", Exact = true });
         await Expect(link).ToHaveAttributeAsync("href", "https://docs.example.com/");
         await Expect(link).ToHaveAttributeAsync("target", "_blank");
         await Expect(link).ToHaveAttributeAsync("rel", "noopener noreferrer");
@@ -121,12 +121,12 @@ public sealed class RunSignalCardTests(BrowserFixture browsers)
         var cards = page.GetByTestId("citation-card");
         await Expect(cards).ToHaveCountAsync(2);
         await Expect(cards.Nth(1)).ToContainTextAsync("Not a link");
-        await Expect(cards.Nth(1).GetByRole(AriaRole.Link)).ToHaveCountAsync(0);
+        await Expect(cards.Nth(1).Locator("a")).ToHaveCountAsync(0);
         await Expect(page.Locator("a[href^='javascript:']")).ToHaveCountAsync(0);
 
         await Expect(page.GetByTestId("hosted-card")).ToHaveCountAsync(1);
         await Expect(page.GetByTestId("hosted-card")).ToContainTextAsync("Web search");
-        await Expect(page.GetByTestId("context-note")).ToContainTextAsync(new Regex("The model saw \\d+ messages", RegexOptions.None, TimeSpan.FromSeconds(1)));
+        await Expect(page.GetByTestId("context-note")).ToContainTextAsync(new Regex("The model saw 1 message\\b", RegexOptions.None, TimeSpan.FromSeconds(1)));
     }
 
     /// <summary>A model that runs a web search and cites two sources, one of them with an address that is a script.</summary>

@@ -4,10 +4,12 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using AGUI.Abstractions;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Tracon.AGUI.FunctionalTests.Infrastructure;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 using Tracon.Testing;
+using Tracon.Tests.Common;
 using Tracon.Tests.Shared;
 
 namespace Tracon.AGUI.FunctionalTests;
@@ -75,6 +77,75 @@ public sealed class AGUISignalEventTests
         response.Types.ShouldNotContain("TOOL_CALL_START", StringComparer.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Content_that_is_not_a_hosted_call_never_reaches_the_front_end(bool recordPayloads)
+    {
+        // A provider's error text names its address and internal state; an error code, data and address types are no
+        // more for a browser. Only a hosted tool call and its result are sent: everything else stays in the record.
+        await using var host = await StartScriptedAsync(
+            [
+                new ErrorContent("SECRET-PROVIDER-ERROR at https://internal.example:8443") { ErrorCode = "upstream_503" },
+                new DataContent(new byte[] { 1, 2, 3 }, "application/x-secret-type"),
+                new UriContent("https://storage.example/SECRET-SIGNED-URL", "application/pdf"),
+                new WebSearchToolCallContent("ws-1") { Queries = ["release date"] },
+                new TextContent("found it"),
+            ],
+            services => services.Configure<TraconOptions>(options => options.RunRecording.RecordToolPayloads = recordPayloads));
+
+        var response = await host.RunAsync(Agent, AGUIInputs.User("t-disclose", "go"));
+
+        response.Types.ShouldContain("RUN_FINISHED", StringComparer.Ordinal);
+        response.Body.ShouldNotContain("SECRET", Case.Sensitive, "not in any event of the stream");
+        var content = Custom(response, "tracon.content").ShouldHaveSingleItem().Value!.Value;
+        content.GetProperty("text").GetString().ShouldBe("web_search call");
+        content.GetProperty("toolCallId").GetString().ShouldBe("ws-1");
+
+        foreach (var hidden in new[] { "SECRET-PROVIDER-ERROR", "internal.example", "upstream_503", "x-secret-type", "SECRET-SIGNED-URL", "error", "clrType", "uri:", "data:image" })
+        {
+            string.Join('\n', response.Events.OfType<CustomEvent>().Select(static e => e.Value!.Value.GetRawText()))
+                .ShouldNotContain(hidden, Case.Sensitive, hidden);
+        }
+    }
+
+    [Fact]
+    public async Task The_context_breakdown_names_no_source()
+    {
+        // The record's breakdown names each context provider; reading it takes the operator's run access, which a
+        // browser front end does not have. It gets the counts alone.
+        await using var host = await AGUITestHost.StartAsync(builder =>
+        {
+            builder.AddModelProvider(new FakeModelProvider("context-model").EchoesUserMessage());
+            builder.AddAgentExtension("memory", static context =>
+            {
+#pragma warning disable MAAI001 // HarnessAgentOptions members are marked "evaluation purposes only"
+                if (context.ChatAgentOptions is { } chat)
+                {
+                    chat.AIContextProviders = [.. chat.AIContextProviders ?? [], new SecretMemoryProvider(), new OtherMemoryProvider()];
+                }
+#pragma warning restore MAAI001
+            });
+            builder.AddAgent(new AgentDefinition
+            {
+                Name = Agent,
+                Instructions = "Answer.",
+                Model = new ModelBinding { Provider = "context-model", Model = "context" },
+                ExtensionNames = ["memory"],
+                Origin = AgentDefinitionOrigin.Code,
+            });
+        });
+
+        var response = await host.RunAsync(Agent, AGUIInputs.User("t-context", "go"));
+
+        var value = Custom(response, "tracon.context").ShouldHaveSingleItem().Value!.Value;
+        var sources = value.GetProperty("payload").GetProperty("sources").EnumerateArray().ToList();
+        sources.Select(static source => source.GetProperty("type").GetString()).ShouldBe(["AIContextProvider", "External"]);
+        sources.Select(static source => source.GetProperty("count").GetInt32()).ShouldBe([3, 1]);
+        sources.ShouldAllBe(static source => source.EnumerateObject().Count() == 2, "type and count only, no id");
+        response.Body.ShouldNotContain("MemoryProvider", Case.Sensitive);
+    }
+
     [Fact]
     public async Task The_names_follow_the_installation_prefix()
     {
@@ -103,14 +174,7 @@ public sealed class AGUISignalEventTests
         };
         await using var host = await StartMcpAsync(server);
 
-        var input = AGUIInputs.User("t-progress", "go");
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"{AGUITestHost.Pattern}/{Agent}", UriKind.Relative))
-        {
-            Content = new StringContent(
-                JsonSerializer.Serialize(input, AGUIJsonSerializerContext.Default.RunAgentInput),
-                Encoding.UTF8,
-                new MediaTypeHeaderValue("application/json")),
-        };
+        using var request = RunRequest(AGUIInputs.User("t-progress", "go"));
         using var response = await host.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken));
 
@@ -147,6 +211,116 @@ public sealed class AGUISignalEventTests
         order[^1].ShouldBe("RUN_FINISHED");
     }
 
+    /// <summary>A context provider whose identity names an internal source.</summary>
+    private sealed class SecretMemoryProvider : AIContextProvider
+    {
+        protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default)
+            => new(new AIContext { Messages = [new ChatMessage(ChatRole.User, "one"), new ChatMessage(ChatRole.User, "two")] });
+    }
+
+    /// <summary>A second provider, so the counts of one source type are summed.</summary>
+    private sealed class OtherMemoryProvider : AIContextProvider
+    {
+        protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default)
+            => new(new AIContext { Messages = [new ChatMessage(ChatRole.User, "three")] });
+    }
+
+    [Fact]
+    public async Task A_front_end_that_stops_reading_keeps_only_the_newest_waiting_signals()
+    {
+        // The progress comes from a server nobody trusts. A front end that does not read must not make the endpoint
+        // hold every report of every call: past a bound the oldest waiting signals are dropped, the record keeps all.
+        const int Reports = 600;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var message = new string('m', 2000);
+        using var recordedSignal = new SemaphoreSlim(0);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var server = await ProgressMcpServer.StartAsync();
+        server.Work = async call =>
+        {
+            // One report at a time, each after the record holds the one before it: nothing is coalesced, so the
+            // record holds exactly this many and what the front end misses can only have been dropped for it.
+            for (var step = 1; step <= Reports; step++)
+            {
+                await call.ReportAsync(step, Reports, message);
+
+                if (!await recordedSignal.WaitAsync(WaitUntil.DefaultTimeout, cancellationToken))
+                {
+                    throw new InvalidOperationException($"Report {step} was never recorded.");
+                }
+            }
+
+            await release.Task;
+
+            return "done";
+        };
+        await using var host = await StartMcpAsync(
+            server,
+            static options =>
+            {
+                options.ToolProgress.MaxEventsPerCall = Reports;
+                options.ToolProgress.MinInterval = TimeSpan.Zero;
+            },
+            services => services.AddSingleton<IRunEventSink>(new ProgressSink(recordedSignal)));
+
+        using var request = RunRequest(AGUIInputs.User("t-slow", "go"));
+        using var response = await host.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
+
+        // Nothing is read while the call reports.
+        var store = host.Services.GetRequiredService<IRunStore>();
+        Guid runId = default;
+        await WaitUntil.TrueAsync(
+            async () =>
+            {
+                var runs = await store.QueryRunsAsync(new RunQuery(), TestContext.Current.CancellationToken);
+                runId = runs.SingleOrDefault()?.Id ?? default;
+
+                return runId != default && await ProgressValuesAsync(store, runId) is [.., Reports];
+            },
+            "the last report to be recorded");
+        var recorded = await ProgressValuesAsync(store, runId);
+        release.SetResult();
+
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var sent = body.Split('\n')
+            .Where(static line => line.StartsWith("data: ", StringComparison.Ordinal))
+            .Select(static line => JsonDocument.Parse(line["data: ".Length..]).RootElement)
+            .Where(static e => Named(e, "tracon.tool.progress"))
+            .Select(static e => e.GetProperty("value").GetProperty("payload").GetProperty("progress").GetDouble())
+            .ToList();
+
+        recorded.Count.ShouldBe(Reports);
+        sent.Count.ShouldBeLessThan(Reports, "the waiting signals are bounded");
+        sent.Count.ShouldBeGreaterThan(0);
+        sent[^1].ShouldBe(Reports, "the newest report is kept");
+        body.ShouldContain("RUN_FINISHED", Case.Sensitive);
+    }
+
+    private static async Task<List<double>> ProgressValuesAsync(IRunStore store, Guid runId)
+    {
+        var values = new List<double>();
+
+        await foreach (var runEvent in store.ReadEventsAsync(runId, cancellationToken: TestContext.Current.CancellationToken))
+        {
+            if (string.Equals(runEvent.CustomType, RunEventCustomTypes.ToolProgress, StringComparison.Ordinal))
+            {
+                using var payload = JsonDocument.Parse(runEvent.Payload!);
+                values.Add(payload.RootElement.GetProperty("progress").GetDouble());
+            }
+        }
+
+        return values;
+    }
+
+    private static HttpRequestMessage RunRequest(RunAgentInput input)
+        => new(HttpMethod.Post, new Uri($"{AGUITestHost.Pattern}/{Agent}", UriKind.Relative))
+        {
+            Content = new StringContent(
+                JsonSerializer.Serialize(input, AGUIJsonSerializerContext.Default.RunAgentInput),
+                Encoding.UTF8,
+                new MediaTypeHeaderValue("application/json")),
+        };
+
     private static bool Named(JsonElement e, string name)
         => string.Equals(e.GetProperty("type").GetString(), "CUSTOM", StringComparison.Ordinal)
             && string.Equals(e.GetProperty("name").GetString(), name, StringComparison.Ordinal);
@@ -179,15 +353,22 @@ public sealed class AGUISignalEventTests
                 }),
             configureServices: services);
 
-    private static async Task<AGUITestHost> StartMcpAsync(ProgressMcpServer server)
+    private static async Task<AGUITestHost> StartMcpAsync(
+        ProgressMcpServer server,
+        Action<TraconMcpOptions>? options = null,
+        Action<IServiceCollection>? services = null)
     {
         var host = await AGUITestHost.StartAsync(
             builder =>
             {
-                builder.UseMcp();
+                builder.UseMcp(mcp => options?.Invoke(mcp));
                 builder.AddModelProvider(new FakeModelProvider("progress-model").CallsTool("progress_work").EchoesLastToolResult());
             },
-            configureServices: static services => services.Configure<TraconEgressOptions>(static options => options.AllowPrivateNetworkTargets = true));
+            configureServices: collection =>
+            {
+                collection.Configure<TraconEgressOptions>(static egress => egress.AllowPrivateNetworkTargets = true);
+                services?.Invoke(collection);
+            });
 
         try
         {
@@ -226,6 +407,18 @@ public sealed class AGUISignalEventTests
             await host.DisposeAsync();
 
             throw;
+        }
+    }
+    private sealed class ProgressSink(SemaphoreSlim recorded) : IRunEventSink
+    {
+        public ValueTask OnEventAsync(RunEvent runEvent, CancellationToken cancellationToken = default)
+        {
+            if (string.Equals(runEvent.CustomType, RunEventCustomTypes.ToolProgress, StringComparison.Ordinal))
+            {
+                recorded.Release();
+            }
+
+            return ValueTask.CompletedTask;
         }
     }
 }

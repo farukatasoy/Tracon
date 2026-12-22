@@ -233,7 +233,7 @@ describe('PlaygroundScreen', () => {
 
     expect(screen.getAllByTestId('hosted-card')).toHaveLength(1);
     expect(screen.getByTestId('hosted-card').textContent).toContain('release date');
-    expect(screen.getByTestId('context-note').textContent).toBe('The model saw 1 messages · from this request: 1');
+    expect(screen.getByTestId('context-note').textContent).toBe('The model saw 1 message · from this request: 1');
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('4');
     expect(screen.getByTestId('tool-progress').textContent).toContain('indexing');
     expect(screen.getByTestId('transcript-notice').textContent).toContain('Cut off at the output limit');

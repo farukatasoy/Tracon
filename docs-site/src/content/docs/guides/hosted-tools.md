@@ -126,6 +126,9 @@ search is one such call. Both kinds of call are priced.
 
 A provider can show one call in several pieces while it streams. Tracon writes the call once.
 
+A `tracon.content` event of a hosted call also reaches the live run stream, and the AG-UI stream, as soon as it is
+recorded ([what a live stream shows](/concepts/runs/#what-a-live-stream-shows-while-the-run-goes-on)).
+
 ## Citations
 
 A web search or a file search ties the model's answer to the sources it used. The provider sends each tie as a

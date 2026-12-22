@@ -112,8 +112,8 @@ with the call and records each report as a `tracon.tool.progress` event; the con
 tool's card and the run stream and the AG-UI stream send it while the call runs. The server is not
 trusted: a call writes at most `ToolProgress:MaxEventsPerCall` events, no two closer than
 `ToolProgress:MinInterval`, and only finite values of zero or more that increase. With
-`RunRecording:RecordToolPayloads` off the numbers are recorded and the server's message is not. A tool
-that runs as a task reports nothing: the Tasks extension does not support it.
+`RunRecording:RecordToolPayloads` off the numbers are recorded and the server's message is not. With
+`EnableTasks` on, a server that offers the Tasks extension is not asked for progress: a task reports none.
 
 ## Long tool calls as tasks
 

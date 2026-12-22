@@ -754,7 +754,10 @@ internal sealed class McpConnection : IAsyncDisposable
             var discovered = new McpClientTool(_client, tool, serializerOptions: null).WithName(qualified);
             AIFunction remote = tasks is null ? discovered : new McpTaskTool(discovered, _client, tasks);
 
-            if (progress is not null)
+            // Progress is not asked for a call that may run as a task: the Tasks extension sends none for a task, and
+            // a server that reports from inside one anyway may fail the task, because the request its token came with
+            // is already answered.
+            if (progress is not null && tasks is null)
             {
                 remote = new McpProgressTool(remote, progress);
             }

@@ -542,8 +542,8 @@ While the run goes on, the stream also carries what the run records about its an
 | `name` | Sent for |
 |---|---|
 | `tracon.citation` | A source the model cited. `payload.url` holds the scheme and host unless the host records full addresses |
-| `tracon.content` | A hosted tool call or result (web search, code interpreter, hosted MCP), an error, attached data or a file reference |
-| `tracon.context` | How many messages of the first model request came from each source |
+| `tracon.content` | A hosted tool call or its result (web search, code interpreter, image generation, hosted MCP, file search), and nothing else |
+| `tracon.context` | How many messages of the first model request came from each source type; a source's identifier is not sent |
 | `tracon.tool.progress` | An MCP server's report about a tool call that is still running, sent before the call ends |
 
 ```json
@@ -556,6 +556,13 @@ While the run goes on, the stream also carries what the run records about its an
 payloads (`RunRecording:RecordToolPayloads` off), in which case a progress event still carries its numbers but no
 message. They never come before `RUN_STARTED`. Only the run the request started sends them; a sub-agent's signals stay
 in its own run. See [the event types](/concepts/runs/#citations-and-message-sources) for each payload.
+
+A browser gets only what an application shows its users. The run record also keeps the content of an answer that no
+event type covers, such as a provider's error message or an attached file's type, and none of it is sent here: read it
+from `GET /api/runs/{id}/events`, which needs the operator's run access. A content guard inspects the model's text, not
+what rides beside it: a citation's title and snippet, and an MCP server's progress message, reach the front end as the
+source or the server gave them. At most 256 signals wait for a front end that has stopped reading; past that the
+oldest are dropped, and the record keeps every one.
 
 A failure after the stream began is a `RUN_ERROR` event: its `code` is an error code and its message says
 what failed. The code is the stable error type of a failure Tracon knows (`content_blocked`, `upstream_error`

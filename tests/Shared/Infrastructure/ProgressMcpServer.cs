@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
@@ -45,8 +46,11 @@ internal sealed class ProgressMcpServer : IAsyncDisposable
 
     /// <summary>Starts a server.</summary>
     /// <param name="configure">More of the server's setup, such as the Tasks extension.</param>
+    /// <param name="received">Sees the body of every request the server gets, before it is handled.</param>
     /// <returns>The running server.</returns>
-    public static async Task<ProgressMcpServer> StartAsync(Action<IMcpServerBuilder>? configure = null)
+    public static async Task<ProgressMcpServer> StartAsync(
+        Action<IMcpServerBuilder>? configure = null,
+        Action<string>? received = null)
     {
         ProgressMcpServer? server = null;
 
@@ -72,6 +76,23 @@ internal sealed class ProgressMcpServer : IAsyncDisposable
 
         var app = builder.Build();
         app.Urls.Add("http://127.0.0.1:0");
+
+        if (received is not null)
+        {
+            app.Use(async (context, next) =>
+            {
+                context.Request.EnableBuffering();
+
+                using (var reader = new StreamReader(context.Request.Body, leaveOpen: true))
+                {
+                    received(await reader.ReadToEndAsync(context.RequestAborted));
+                }
+
+                context.Request.Body.Position = 0;
+                await next();
+            });
+        }
+
         app.MapMcp("/mcp");
 
         server = new ProgressMcpServer(app, new Uri("http://127.0.0.1/"));
