@@ -1,7 +1,7 @@
 # Tracon.Testing.Contracts.Xunit
 
 Behavior contract suites for Tracon's extension points — the store
-interfaces (`IRunStore` and 32 others), `IModelProvider`, `IRunJudge`,
+interfaces (`IRunStore` and 34 others), `IModelProvider`, `IRunJudge`,
 `IAgentSource`, `IJobHandler`, `ISkillScriptExecutor`, and code-defined custom tools — packaged as
 xunit.v3 test base classes.
 

@@ -42,7 +42,8 @@ public static class TraconBuilderVectorDataKnowledgeExtensions
     /// </para>
     /// <example>
     /// <code>
-    /// builder.Services.AddSingleton&lt;VectorStore&gt;(new PostgresVectorStore(connectionString));
+    /// builder.Services.AddSingleton&lt;Microsoft.Extensions.VectorData.VectorStore&gt;(
+    ///     new CommunityToolkit.VectorData.PgVector.PostgresVectorStore(connectionString));
     /// builder.AddTracon()
     ///        .UseVectorDataKnowledgeStore(options =&gt; options.CollectionName = "tracon_knowledge");
     /// </code>

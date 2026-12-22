@@ -1,5 +1,6 @@
 using System.Globalization;
 using Tracon.Testing.Contracts.Internal;
+using Tracon.Testing.Contracts.Storage;
 
 namespace Tracon.Testing.Contracts.Knowledge;
 
@@ -11,7 +12,7 @@ namespace Tracon.Testing.Contracts.Knowledge;
 /// <remarks>
 /// <para>
 /// Tracon's PostgreSQL store and its <c>VectorData</c> store run these scenarios; a store of your own derives this
-/// class and returns it from <see cref="CreateStoreAsync"/>. The embeddings are written by hand, so "near" and "far"
+/// class and returns it from <see cref="CreateStoreAsync(int)"/>. The embeddings are written by hand, so "near" and "far"
 /// are facts of the test and not of a model.
 /// </para>
 /// <para>
@@ -19,8 +20,12 @@ namespace Tracon.Testing.Contracts.Knowledge;
 /// nothing in that collection when it is handed over, which a fresh name guarantees. The keyword scenarios are skipped
 /// for a store without keyword search.
 /// </para>
+/// <para>
+/// A vector search store is told the tenant on every call, so there is no ambient tenant to switch: this contract
+/// derives from <see cref="StoreCancellationContract{TStore}"/> and states the tenant boundary itself.
+/// </para>
 /// </remarks>
-public abstract class VectorSearchStoreContract : IAsyncLifetime
+public abstract class VectorSearchStoreContract : StoreCancellationContract<IVectorSearchStore>
 {
     private const int VectorSize = 3;
     private const string TenantA = "tenant-a";
@@ -31,9 +36,6 @@ public abstract class VectorSearchStoreContract : IAsyncLifetime
     private static readonly float[] QueryVector = [1f, 0f, 0f];
 
     private readonly string _collection = "contract-" + Guid.NewGuid().ToString("N");
-
-    /// <summary>The store under test.</summary>
-    protected IVectorSearchStore Store { get; private set; } = null!;
 
     /// <summary>
     /// Whether the store applies <see cref="VectorSearchRequest.MaxDistance"/> to the vector ranking of a hybrid
@@ -49,18 +51,18 @@ public abstract class VectorSearchStoreContract : IAsyncLifetime
     protected abstract ValueTask<IVectorSearchStore> CreateStoreAsync(int dimensions);
 
     /// <inheritdoc />
-    public async ValueTask InitializeAsync() => Store = await CreateStoreAsync(VectorSize);
+    protected sealed override ValueTask<IVectorSearchStore> CreateStoreAsync() => CreateStoreAsync(VectorSize);
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        await OnDisposeAsync();
-        GC.SuppressFinalize(this);
-    }
+    protected override async ValueTask CancellableReadAsync(CancellationToken cancellationToken)
+        => await Store.SearchAsync(Request(), cancellationToken);
 
-    /// <summary>Hook for a derived class to release its own resources.</summary>
-    /// <returns>A completed task.</returns>
-    protected virtual ValueTask OnDisposeAsync() => default;
+    /// <inheritdoc />
+    protected override async ValueTask CancellableWriteAsync(CancellationToken cancellationToken)
+        => await Store.UpsertAsync(TenantA, _collection, "cancelled", [Chunk(0, "a", [1f, 0f, 0f])], cancellationToken);
+
+    /// <inheritdoc />
+    protected override async ValueTask<bool> WroteAnythingAsync() => (await ListAsync(TenantA)).Count > 0;
 
     [Fact]
     public void The_store_expects_the_dimensions_it_was_created_with()
