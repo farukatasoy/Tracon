@@ -520,6 +520,7 @@ internal sealed class CompositeAgentCatalog : IAgentCatalog
                 },
             ToolNames = [.. descriptor.ToolNames],
             SkillNames = [.. descriptor.SkillNames],
+            McpSkills = [.. descriptor.McpSkills],
             ExtensionNames = [.. descriptor.ExtensionNames],
             CallableAgentNames = [.. descriptor.CallableAgentNames],
             Parameters = [.. descriptor.Parameters],

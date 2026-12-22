@@ -444,7 +444,7 @@ internal sealed class RunReplayService
 
         if (request.ToolMode != ReplayToolMode.LiveTools)
         {
-            effective = effective with { SkillNames = [], CallableAgents = [], ExtensionNames = [] };
+            effective = effective with { SkillNames = [], McpSkills = [], CallableAgents = [], ExtensionNames = [] };
 
             var hostedTools = _compiler.GetHostedTools();
 

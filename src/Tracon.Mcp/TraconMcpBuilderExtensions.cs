@@ -183,11 +183,16 @@ public static class TraconMcpBuilderExtensions
         // definition using McpResourceUris fails to compile.
         services.TryAddSingleton<IMcpResourceContextProviderFactory, McpResourceContextProviderFactory>();
 
+        // Remote skills: the compiler adds this source to its one skill chain; without
+        // it a definition that names McpSkills fails to compile.
+        services.TryAddSingleton<IMcpSkillsSourceFactory, McpSkillsSourceFactory>();
+
         // Prompts/Resources and OAuth Mode 1: GovernanceEndpoints
         // (Tracon.AspNetCore) resolves these abstractions as optional
         // services; if not registered, the corresponding endpoints return 501.
         services.TryAddSingleton<IMcpPromptClient, McpPromptClient>();
         services.TryAddSingleton<IMcpResourceClient, McpResourceClient>();
+        services.TryAddSingleton<IMcpSkillClient, McpSkillClient>();
         services.TryAddSingleton<IMcpOAuthCoordinator, McpOAuthAuthorizationCoordinator>();
 
         services.TryAddGatedLoop<McpDiscoveryService>();
@@ -287,6 +292,11 @@ public static class TraconMcpBuilderExtensions
             nameof(TraconMcpOptions.MaxPromptsPerServer),
             static o => o.MaxPromptsPerServer,
             static (o, v) => o.MaxPromptsPerServer = v);
+
+        read.Int32(
+            nameof(TraconMcpOptions.MaxSkillsPerServer),
+            static o => o.MaxSkillsPerServer,
+            static (o, v) => o.MaxSkillsPerServer = v);
 
         read.Int32(
             nameof(TraconMcpOptions.MaxResourceBytesPerResource),

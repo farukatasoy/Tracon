@@ -110,6 +110,13 @@ public sealed class AuditContentPolicyTests
         // blocked text) and a skill script run record.
         "src/Tracon.Core/Guards/ContentGuardPipeline.cs",
         "src/Tracon.Core/Skills/Scripts/SandboxedSkillScriptRunner.cs",
+
+        // Reviewed: mcp.skill.rejected names the server and the skill, with Tracon's
+        // own reason - nothing the remote server sent.
+        "src/Tracon.Mcp/Internal/McpSkillAudit.cs",
+        // Reviewed: provider_file.abandoned writes the provider's name, its file identifier, the attempt count and the
+        // exception type with its HTTP status - never the attachment, its name or the provider's text.
+        "src/Tracon.Core/Attachments/ProviderFileReaper.cs",
     ];
 
     /// <remarks>

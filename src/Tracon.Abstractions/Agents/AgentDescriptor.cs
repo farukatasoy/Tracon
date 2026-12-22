@@ -44,6 +44,13 @@ public sealed record AgentDescriptor
     public SkillSettings? Skills { get; init; }
 
     /// <summary>
+    /// Gets the skills of remote MCP servers this agent may load at run time. The external-surface check reads
+    /// it: an agent that names one cannot be exposed over A2A or MCP, because their read tools always ask for
+    /// approval.
+    /// </summary>
+    public IReadOnlyList<McpSkillReference> McpSkills { get => field ?? []; init; }
+
+    /// <summary>
     /// Gets the session workspace settings. The external-surface check reads them: an agent whose
     /// workspace can change a file, or asks for approval to read one, cannot be exposed over A2A or MCP.
     /// </summary>

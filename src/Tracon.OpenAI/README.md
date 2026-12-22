@@ -160,6 +160,14 @@ capability):
   `HTTP 402` with a low balance key; set a reasonable upper bound with
   `ModelBinding.MaxOutputTokens`.
 
+## Large attachments in the Files API
+
+With `Tracon:Attachments:ProviderFiles:Enabled`, a large attachment is uploaded
+once and later calls name it: PDF files on `openai`, PDF files and images on
+`openai-responses`. Off by default. An OpenAI-compatible server registered with
+`UseOpenAICompatible` always receives the bytes. See
+[Keep large attachments at the provider](https://tracon.dev/guides/multimodal/#keep-large-attachments-at-the-provider).
+
 ## Health check and circuit breaker
 
 Every registered provider automatically implements `IModelProviderHealthCheck` and

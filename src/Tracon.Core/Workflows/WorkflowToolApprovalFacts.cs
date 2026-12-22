@@ -13,9 +13,12 @@ namespace Tracon;
 /// The hash of the call's arguments (<see cref="ToolApprovalRuleEvaluator.ComputeArgumentsHash"/>), never the
 /// arguments; <see langword="null"/> when the call is not a function call.
 /// </param>
+/// <param name="ReadsRemoteSkill">
+/// Whether the call reads a remote skill (<see cref="RemoteSkillReads"/>): an answer to it writes no rule.
+/// </param>
 /// <remarks>
 /// <para>
-/// The engine writes these three members into the <see cref="RunEventType.WorkflowRequest"/> event's payload
+/// The engine writes these members into the <see cref="RunEventType.WorkflowRequest"/> event's payload
 /// when the request is published, and the respond endpoint reads them back to write the audit row and the
 /// "do not ask again" rule. The two sides share this type so the member names cannot drift apart. The
 /// arguments themselves are not written: the audit trail and the event stream are not protected at rest.
@@ -25,7 +28,7 @@ namespace Tracon;
 /// call for the record.
 /// </para>
 /// </remarks>
-internal sealed record WorkflowToolApprovalFacts(string ToolName, string? AgentName, string? ArgumentsHash)
+internal sealed record WorkflowToolApprovalFacts(string ToolName, string? AgentName, string? ArgumentsHash, bool ReadsRemoteSkill = false)
 {
     /// <summary>The payload member that holds <see cref="ToolName"/>.</summary>
     public const string ToolNameMember = "toolName";
@@ -35,6 +38,9 @@ internal sealed record WorkflowToolApprovalFacts(string ToolName, string? AgentN
 
     /// <summary>The payload member that holds <see cref="ArgumentsHash"/>.</summary>
     public const string ArgumentsHashMember = "toolArgumentsHash";
+
+    /// <summary>The payload member that holds <see cref="ReadsRemoteSkill"/>; absent when it is <see langword="false"/>.</summary>
+    public const string ReadsRemoteSkillMember = "readsRemoteSkill";
 
     /// <summary>
     /// The name recorded for a call that is not a function call, so its tool has no name. The approval inbox
@@ -54,7 +60,8 @@ internal sealed record WorkflowToolApprovalFacts(string ToolName, string? AgentN
             ? new WorkflowToolApprovalFacts(
                 call.Name,
                 agentName,
-                ToolApprovalRuleEvaluator.ComputeArgumentsHash(call.Arguments))
+                ToolApprovalRuleEvaluator.ComputeArgumentsHash(call.Arguments),
+                RemoteSkillReads.IsMarked(call))
             : new WorkflowToolApprovalFacts(UnknownTool, agentName, ArgumentsHash: null);
     }
 
@@ -99,6 +106,7 @@ internal sealed record WorkflowToolApprovalFacts(string ToolName, string? AgentN
         string? tool = null;
         string? agent = null;
         string? hash = null;
+        var remoteSkill = false;
 
         var reader = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(payload), isFinalBlock: false, state: default);
         string? member = null;
@@ -112,6 +120,11 @@ internal sealed record WorkflowToolApprovalFacts(string ToolName, string? AgentN
                     member = reader.GetString();
 
                     continue;
+                }
+
+                if (reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.True && string.Equals(member, ReadsRemoteSkillMember, StringComparison.Ordinal))
+                {
+                    remoteSkill = true;
                 }
 
                 if (reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.String)
@@ -151,7 +164,7 @@ internal sealed record WorkflowToolApprovalFacts(string ToolName, string? AgentN
                              tool is { Length: > 0 } ||
                              requestType?.Contains(nameof(ToolApprovalRequestContent), StringComparison.Ordinal) == true;
 
-        return (isToolApproval, tool is { Length: > 0 } ? new WorkflowToolApprovalFacts(tool, agent, hash) : null);
+        return (isToolApproval, tool is { Length: > 0 } ? new WorkflowToolApprovalFacts(tool, agent, hash, remoteSkill) : null);
     }
 
 }

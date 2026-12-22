@@ -340,3 +340,27 @@ public sealed class InMemoryWorkflowRequestStoreContractTests : WorkflowRequestS
     protected override ValueTask<IWorkflowRequestStore> CreateStoreAsync()
         => ValueTask.FromResult<IWorkflowRequestStore>(new InMemoryWorkflowRequestStore(AmbientTenant));
 }
+
+/// <inheritdoc cref="InMemoryAgentDefinitionStoreContractTests" />
+public sealed class InMemoryProviderFileStoreContractTests : ProviderFileStoreContract
+{
+    private readonly InMemoryAttachmentStore _attachments = new();
+
+    /// <inheritdoc />
+    protected override ValueTask<IProviderFileStore> CreateStoreAsync()
+        => ValueTask.FromResult<IProviderFileStore>(new InMemoryProviderFileStore(_attachments));
+
+    /// <inheritdoc />
+    protected override async ValueTask<Guid> AddAttachmentAsync(string tenantId)
+        => (await _attachments.SaveAsync(new AttachmentContent
+        {
+            TenantId = tenantId,
+            FileName = "report.pdf",
+            MediaType = "application/pdf",
+            Data = new byte[] { 0x25, 0x50, 0x44, 0x46 },
+        })).Id;
+
+    /// <inheritdoc />
+    protected override async ValueTask RemoveAttachmentAsync(string tenantId, Guid attachmentId)
+        => await _attachments.DeleteAsync(tenantId, attachmentId);
+}

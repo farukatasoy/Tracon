@@ -38,6 +38,11 @@ namespace Tracon;
 /// card needs. In a workflow it is the workflow's run (its name, no agent parameters); the agent that asked is
 /// <c>ToolApprovalContext.AgentName</c>.
 /// </para>
+/// <para>
+/// <strong>One request is not asked about.</strong> A read of a remote MCP skill
+/// (<see cref="AgentDefinition.McpSkills"/>) is presented by Tracon itself, with the server and whether the skill is
+/// pinned.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>

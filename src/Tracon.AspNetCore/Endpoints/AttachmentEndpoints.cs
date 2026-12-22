@@ -279,6 +279,7 @@ internal static class AttachmentEndpoints
         ITenantContext tenantContext,
         [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
         [FromServices] IRunAttributionContext? attributionContext,
+        [FromServices] ProviderFileReapSignal? providerFiles,
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
@@ -309,9 +310,14 @@ internal static class AttachmentEndpoints
             return authorizationProblem;
         }
 
-        return await store.DeleteAsync(tenantContext.TenantId, id, cancellationToken).ConfigureAwait(false)
-            ? TypedResults.NoContent()
-            : NotFound(id);
+        if (!await store.DeleteAsync(tenantContext.TenantId, id, cancellationToken).ConfigureAwait(false))
+        {
+            return NotFound(id);
+        }
+
+        // The provider's copy, if one was made, is deleted at once rather than at the collector's next pass.
+        providerFiles?.Notify();
+        return TypedResults.NoContent();
     }
 
     private static ProblemHttpResult Invalid(string title, string detail)

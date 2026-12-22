@@ -32,7 +32,7 @@ public sealed partial class AgentDefinitionCompiler
 
         var providers = new List<AIContextProvider>(2);
 
-        if (definition.SkillNames.Count > 0)
+        if (UsesSkills(definition))
         {
             providers.Add(CreateSkillsProvider(definition));
         }
@@ -477,7 +477,7 @@ public sealed partial class AgentDefinitionCompiler
 
         AgentSkillsProvider? skillsProvider = null;
 
-        if (definition.SkillNames.Count > 0)
+        if (UsesSkills(definition))
         {
             // The setting turns the skills off, so the named skills would be
             // dropped without a word (zero surprise).

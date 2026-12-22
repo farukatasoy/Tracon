@@ -123,6 +123,7 @@ internal sealed partial class CodeAgentSource : IAgentSource, IDefinitionBackedS
                 ToolNames = registration.Definition?.ToolNames ?? [],
                 SkillNames = registration.Definition?.SkillNames ?? [],
                 Skills = registration.Definition?.Skills,
+                McpSkills = registration.Definition?.McpSkills ?? [],
                 Workspace = registration.Definition?.Workspace,
                 ExtensionNames = registration.Definition?.ExtensionNames ?? [],
                 CallableAgentNames = registration.Definition is { } coded ? [.. coded.CallableAgents.Select(static agent => agent.Name)] : [],

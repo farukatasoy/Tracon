@@ -28,6 +28,7 @@ public sealed class TraconMcpOptionsBindingTests
             ["Tracon:Mcp:MaxResponseBytes"] = "2097152",
             ["Tracon:Mcp:MaxResourcesPerServer"] = "11",
             ["Tracon:Mcp:MaxPromptsPerServer"] = "13",
+            ["Tracon:Mcp:MaxSkillsPerServer"] = "17",
             ["Tracon:Mcp:MaxResourceBytesPerResource"] = "1024",
             ["Tracon:Mcp:MaxResourceBytesTotal"] = "4096",
             ["Tracon:Mcp:OAuthCallbackBaseUri"] = "https://myapp.example.com/",
@@ -50,6 +51,7 @@ public sealed class TraconMcpOptionsBindingTests
         options.MaxResponseBytes.ShouldBe(2097152);
         options.MaxResourcesPerServer.ShouldBe(11);
         options.MaxPromptsPerServer.ShouldBe(13);
+        options.MaxSkillsPerServer.ShouldBe(17);
         options.MaxResourceBytesPerResource.ShouldBe(1024);
         options.MaxResourceBytesTotal.ShouldBe(4096);
         options.OAuthCallbackBaseUri.ShouldBe(new Uri("https://myapp.example.com/"));

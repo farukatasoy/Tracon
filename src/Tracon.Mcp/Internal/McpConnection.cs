@@ -87,6 +87,7 @@ internal sealed class McpConnection : IAsyncDisposable
         SourceFingerprint = sourceFingerprint;
         Generation = Interlocked.Increment(ref _lastGeneration);
         Tools = [];
+        Skills = new McpSkillServer(serverName, new McpSkillProtocol(client), () => _options, timeProvider, logger);
     }
 
     /// <summary>The fingerprint of the definition the connection was established from.</summary>
@@ -116,6 +117,9 @@ internal sealed class McpConnection : IAsyncDisposable
 
     /// <summary>The tool registrations discovered from this server (remote tools + <c>read_resource</c> if present).</summary>
     public IReadOnlyList<TraconToolRegistration> Tools { get; private set; }
+
+    /// <summary>The server's skills over this connection; the list cache lives and ends with the connection.</summary>
+    public McpSkillServer Skills { get; }
 
     /// <summary>The capabilities reported by the server.</summary>
     public ServerCapabilities ServerCapabilities => _client.ServerCapabilities;
@@ -353,6 +357,9 @@ internal sealed class McpConnection : IAsyncDisposable
     {
         _options = options;
         _logger = logger;
+
+        // A refresh asks the server again, its skill list included.
+        Skills.Invalidate();
 
         using var limit = new CancellationTokenSource(options.ConnectionTimeout, timeProvider);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);

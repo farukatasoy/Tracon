@@ -47,6 +47,7 @@ public sealed class DocumentedPolicyTests
         [nameof(AzureContentSafetyOptions)] = typeof(AzureContentSafetyOptions),
         [nameof(TraconMcpOptions)] = typeof(TraconMcpOptions),
         [nameof(McpToolProgressOptions)] = typeof(McpToolProgressOptions),
+        [nameof(TraconProviderFileOptions)] = typeof(TraconProviderFileOptions),
     };
 
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);

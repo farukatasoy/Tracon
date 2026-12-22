@@ -568,6 +568,24 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
         // exception it sees.
         chatClient = new ProviderFailureTaggingChatClient(chatClient, secretMask);
 
+        // A large attachment of this pipeline can be named by the provider's copy (the resolution ring far above). If
+        // the provider refuses such a call for good, this ring, right above the wire and under the tool-call loop, sends
+        // that one call again with the bytes, so no tool runs twice.
+        // Resolved late, like the pricing resolver: the host registers it, a hand-built registry has none.
+        // Not with a content guard: the guard inspects the request right above the wire, below the ring that uploads, so
+        // an upload would send the bytes out before the guard decided and hand it an identifier instead of them.
+        var providerFiles = _attachmentStore is not null && _tenantContext is not null && _contentGuards is not { HasGuards: true }
+            ? _services?.GetService<ProviderFileReferences>()?.For(provider, credential)
+            : null;
+
+        if (providerFiles is not null)
+        {
+            chatClient = new ProviderFileRetryChatClient(
+                chatClient,
+                _retryClassifier,
+                _loggerFactory?.CreateLogger<ProviderFileRetryChatClient>());
+        }
+
         // A token count below zero is not a measurement. Dropped here, right above the wire, so the limiter, the guard,
         // the cache and every usage tracker above see the same counts and none of them prices a negative one.
         chatClient = new UsageSanitizingChatClient(chatClient);
@@ -783,7 +801,7 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
         // every tool turn would mean reading the same bytes from the store over and over.
         if (_attachmentStore is not null && _tenantContext is not null)
         {
-            chatClient = new AttachmentResolvingChatClient(chatClient, _attachmentStore, _tenantContext);
+            chatClient = new AttachmentResolvingChatClient(chatClient, _attachmentStore, _tenantContext, providerFiles);
         }
 
         if (_circuitBreaker is not null)

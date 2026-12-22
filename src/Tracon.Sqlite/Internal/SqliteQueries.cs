@@ -198,5 +198,6 @@ internal sealed partial class SqliteQueries : SqlQueriesBase
         InitExperimentsAndWorkflowsQueries();
         InitSchedulingAndEvalsQueries();
         InitGovernanceAndScoresQueries();
+        InitProviderFilesQueries();
     }
 }

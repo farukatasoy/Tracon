@@ -487,7 +487,8 @@ there is no expose-all switch for it.
 They opt enabled skills from the tenant's catalog into the MCP Skills extension
 (`skills/list`, `skills/get`, and `resources/read`); skill scripts are never
 published over MCP. If `ExposedSkills` is empty and `ExposeAllSkills` is off,
-no skill is exposed.
+no skill is exposed. A Tracon agent reads such a skill through
+[`McpSkills`](/concepts/tools/#skills-from-an-mcp-server).
 
 Left unset, `ToolNamePrefix` follows the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire): `tracon`, or `acme`

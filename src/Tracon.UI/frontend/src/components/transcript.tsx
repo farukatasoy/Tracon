@@ -211,6 +211,9 @@ function ApprovalCard({
 
   const [argsOpen, setArgsOpen] = useState(false);
 
+  // A read of a remote skill always asks: the server writes no rule for it, so no box offers one.
+  const rememberable = item.entityType !== 'mcp-skill';
+
   return (
     <Surface
       testId="approval-card"
@@ -269,7 +272,7 @@ function ApprovalCard({
             <button
               type="button"
               data-testid="approval-approve"
-              onClick={() => onDecide(item.requestId, true, remember)}
+              onClick={() => onDecide(item.requestId, true, rememberable && remember)}
               className="inline-flex h-7 items-center gap-1.5 rounded-md border border-transparent bg-accent px-3 text-sm font-medium text-accent-fg hover:bg-accent-hover"
             >
               <CheckIcon className="size-3" />
@@ -286,14 +289,18 @@ function ApprovalCard({
               {t('transcript.reject')}
             </button>
 
-            <label className="flex items-center gap-1.5 text-xs text-muted">
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={(event) => setRemember(event.target.checked)}
-              />
-              {t('transcript.rememberDecision')}
-            </label>
+            {rememberable ? (
+              <label className="flex items-center gap-1.5 text-xs text-muted">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(event) => setRemember(event.target.checked)}
+                />
+                {t('transcript.rememberDecision')}
+              </label>
+            ) : (
+              <span className="text-xs text-muted">{t('transcript.remoteSkillAlwaysAsks')}</span>
+            )}
           </div>
         )}
       </div>

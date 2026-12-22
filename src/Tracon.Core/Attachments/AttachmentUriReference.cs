@@ -53,10 +53,27 @@ internal static class AttachmentUriReference
         ArgumentNullException.ThrowIfNull(reference);
 
         var resolved = new Microsoft.Extensions.AI.DataContent(bytes, reference.MediaType);
+        var (properties, name) = Carried(reference);
+
+        resolved.Name = name;
+        resolved.AdditionalProperties = properties;
+        return resolved;
+    }
+
+    /// <summary>
+    /// Reads what a reference carried of the content it replaced (<see cref="CarryProperties"/>): the content's own
+    /// properties and its name.
+    /// </summary>
+    /// <param name="reference">The reference.</param>
+    /// <returns>A copy of the properties, or <see langword="null"/>, and the name, or <see langword="null"/>.</returns>
+    public static (Microsoft.Extensions.AI.AdditionalPropertiesDictionary? Properties, string? Name) Carried(
+        Microsoft.Extensions.AI.UriContent reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
 
         if (reference.AdditionalProperties is not { Count: > 0 } carried)
         {
-            return resolved;
+            return (null, null);
         }
 
         var properties = carried.Clone();
@@ -72,14 +89,15 @@ internal static class AttachmentUriReference
             }
         }
 
-        if (properties.TryGetValue(NameProperty, out var name) && name is string fileName)
+        string? fileName = null;
+
+        if (properties.TryGetValue(NameProperty, out var name) && name is string text)
         {
-            resolved.Name = fileName;
+            fileName = text;
             properties.Remove(NameProperty);
         }
 
-        resolved.AdditionalProperties = properties.Count > 0 ? properties : null;
-        return resolved;
+        return (properties.Count > 0 ? properties : null, fileName);
     }
 
     /// <summary>Converts an attachment identifier to its reference URI.</summary>

@@ -172,7 +172,7 @@ internal static class SubAgentToolNames
     {
         ArgumentNullException.ThrowIfNull(definition);
 
-        if (definition.SkillNames.Count > 0)
+        if (definition.SkillNames.Count > 0 || definition.McpSkills.Count > 0)
         {
             foreach (var name in SkillToolNames)
             {

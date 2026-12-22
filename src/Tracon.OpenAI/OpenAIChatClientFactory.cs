@@ -228,6 +228,12 @@ internal sealed class OpenAIChatClientFactory
         return new OpenAIAudioTransport(() => target);
     }
 
+    /// <summary>Returns the Files API of this factory's client, as a chat call on the given surface reads it.</summary>
+    /// <param name="surface">The API surface.</param>
+    /// <returns>The file service.</returns>
+    internal IProviderFileTarget FileTarget(OpenAIApiSurface surface)
+        => new OpenAIProviderFileTarget(OpenAIPipelineTarget.Of(_client, _endpoint), surface);
+
     /// <summary>Gets the pipeline and the address image generation posts to.</summary>
     /// <returns>The pair of this factory's client.</returns>
     internal OpenAIPipelineTarget ImageTarget() => OpenAIPipelineTarget.Of(_client, _endpoint);

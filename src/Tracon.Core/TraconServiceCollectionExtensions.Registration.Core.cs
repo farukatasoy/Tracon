@@ -409,6 +409,10 @@ public static partial class TraconServiceCollectionExtensions
                 // compilation error. Tracon.Mcp's UseMcp() call registers this.
                 McpResources = provider.GetService<IMcpResourceContextProviderFactory>(),
 
+                // When not registered, a definition naming McpSkills gets a
+                // compilation error. Tracon.Mcp's UseMcp() call registers this.
+                McpSkills = provider.GetService<IMcpSkillsSourceFactory>(),
+
                 // When the slot holds no store, a definition requesting
                 // EnableVectorSearch gets a compilation error.
                 // Tracon.PostgreSql's UsePostgreSql() call fills the slot.
@@ -619,7 +623,8 @@ public static partial class TraconServiceCollectionExtensions
         services.TryAddSingleton(static provider => new SessionDeletion(
             provider.GetRequiredService<AgentSessionManager>(),
             provider.GetRequiredService<IAttachmentStore>(),
-            provider.GetRequiredService<ITenantContext>()));
+            provider.GetRequiredService<ITenantContext>(),
+            provider.GetService<ProviderFileReapSignal>()));
 
         // Conversation branching. IConversationBranchStore is
         // registered only while a SQL provider is on; without it, the service

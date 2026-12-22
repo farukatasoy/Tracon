@@ -140,8 +140,11 @@ public sealed class McpHostTenantScopeTests
         result.Content.ShouldHaveSingleItem().ShouldBeOfType<TextContentBlock>().Text.ShouldBe("read: from acme");
         // The task reads Completed once the result is stored; the scope closes after it, as the handler returns.
         await WaitUntil.TrueAsync(() => probe.Disposes == 1, "the call to close the scope it opened");
-        host.Logs.Entries.ShouldContain(entry => entry.StartsWith("Error", StringComparison.Ordinal)
-            && entry.Contains("could not be closed", StringComparison.Ordinal));
+        // The probe counts the call before it throws, and the line is written after the throw.
+        await WaitUntil.TrueAsync(
+            () => host.Logs.Entries.Any(static entry => entry.StartsWith("Error", StringComparison.Ordinal)
+                && entry.Contains("could not be closed", StringComparison.Ordinal)),
+            "the error line of the scope that could not close");
     }
 
     [Fact]

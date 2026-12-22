@@ -342,6 +342,40 @@ describe('PlaygroundScreen', () => {
     expect(screen.getByText('delete_skill')).toBeTruthy();
   });
 
+  it('offers no rule for a read of a remote skill', async () => {
+    restoreFetch = installApiMock([
+      ...baseOverrides(),
+      sseFixture(
+        'POST',
+        'api/agents/:name/run',
+        sseFrame('run', { runId: 'run-1' }) +
+          sseFrame('update', { contents: [{ requestId: 'req-1', toolCall: { name: 'load_skill', arguments: { skillName: 'refunds' } } }] }) +
+          sseFrame('approvals', [
+            {
+              requestId: 'req-1',
+              toolName: 'load_skill',
+              entityType: 'mcp-skill',
+              entityId: 'company-skills/refunds',
+              entityName: 'refunds',
+              message: "A skill of the remote MCP server 'company-skills', not pinned.",
+            },
+          ]) +
+          sseFrame('done', {}),
+      ),
+    ]);
+
+    const user = userEvent.setup();
+
+    renderScreen(<PlaygroundScreen />);
+
+    await user.type(await screen.findByTestId('playground-input'), 'What is the refund window?');
+    await user.click(screen.getByTestId('playground-send'));
+
+    expect(await screen.findByText('A remote skill always asks.')).toBeTruthy();
+    const card = screen.getByTestId('approval-card');
+    expect(card.querySelector('input[type="checkbox"]')).toBeNull();
+  });
+
   describe('a tool asks for input', () => {
     const inputs = sseFrame('inputs', [
       {

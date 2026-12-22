@@ -62,6 +62,9 @@ public sealed class TraconOptionsBindingCoverageTests
         "Skills.Scripts.AllowStoredScripts",
         "Skills.Scripts.EnvironmentAllowList",
         "Attachments.AllowedMediaTypes",
+
+        // A set, like AllowedMediaTypes; its binding is covered by Provider_file_providers_bind_from_configuration.
+        "Attachments.ProviderFiles.Providers",
         "Identity.LegacyApiKeyPrefixes",
 
         // The generic int sentinel is "(current ?? 0) + 7"; this field's own
@@ -100,6 +103,26 @@ public sealed class TraconOptionsBindingCoverageTests
         }
 
         failures.ShouldBeEmpty(customMessage: string.Join('\n', failures));
+    }
+
+    /// <summary>Excluded from the generic scan above: a set is not a scalar.</summary>
+    [Fact]
+    public void Provider_file_providers_bind_from_configuration()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["Tracon:Attachments:ProviderFiles:Providers:0"] = "openai-responses",
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddTracon(configuration.GetSection(TraconOptions.SectionName));
+
+        using var provider = services.BuildServiceProvider();
+        var providers = provider.GetRequiredService<IOptions<TraconOptions>>().Value.Attachments.ProviderFiles.Providers;
+
+        providers.ShouldBe(["openai-responses"]);
+        providers.Contains("OpenAI-Responses").ShouldBeTrue("Provider names are matched without case.");
     }
 
     /// <summary>

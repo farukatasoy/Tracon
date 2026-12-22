@@ -132,6 +132,19 @@ public static partial class TraconServiceCollectionExtensions
         services.TryAddTraconDefault<IAttachmentStore>(
             static provider => new InMemoryAttachmentStore(provider.GetService<IAttachmentStorage>()));
 
+        // Provider file copies of attachments (Tracon:Attachments:ProviderFiles). The map is always registered; the
+        // collector that deletes copies runs while the feature is on, and always over a durable map.
+        services.TryAddTraconDefault<IProviderFileStore>(static provider => new InMemoryProviderFileStore(
+            provider.GetRequiredService<IAttachmentStore>(),
+            provider.GetService<TimeProvider>()));
+        services.TryAddSingleton<ProviderFileReapSignal>();
+        services.TryAddSingleton(static provider => new ProviderFileReferences(
+            provider.GetRequiredService<IProviderFileStore>(),
+            provider.GetRequiredService<IAttachmentStore>(),
+            provider.GetRequiredService<IOptions<TraconOptions>>(),
+            provider.GetService<TraconMetrics>(),
+            provider.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
+
         // Image generation uses the same attachment store as uploads and voice.
         // The writer is registered unconditionally, but it is reached only when
         // the conditional generate_image tool or its optional HTTP endpoint exists.
@@ -594,6 +607,25 @@ public static partial class TraconServiceCollectionExtensions
         // In memory that is a scan of this process's own pending list; on SQL it
         // is one statement per interval, on the instance that holds the lease.
         services.TryAddGatedLoop<ApprovalExpirationService>();
+
+        // The one deleter of provider file copies.
+        services.TryAddGatedLoop(static provider => new ProviderFileReaper(
+            provider.GetRequiredService<IProviderFileStore>(),
+            provider.GetRequiredService<IAttachmentStore>(),
+            new ProviderFileDeleteTargets(
+                provider.GetServices<IModelProvider>(),
+                provider.GetService<ITenantProviderBindingStore>(),
+                provider.GetService<TenantProviderCredentialResolver>()),
+            new ProviderFileDeleteJournal(
+                provider.GetService<IAuditLog>(),
+                provider.GetService<IAuditActorResolver>(),
+                provider.GetService<TraconMetrics>(),
+                provider.GetService<Microsoft.Extensions.Logging.ILogger<ProviderFileReaper>>()),
+            provider.GetRequiredService<IOptionsMonitor<TraconOptions>>(),
+            provider.GetRequiredService<SchemaReadyGate>(),
+            provider.GetRequiredService<ProviderFileReapSignal>(),
+            provider.GetService<TimeProvider>(),
+            provider.GetService<ContentGuardPipeline>()));
 
         // Canary evaluation and automatic rollback.
         // CanaryOptions.AutoRollbackEnabled defaults to DISABLED; the service is

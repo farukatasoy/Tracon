@@ -495,5 +495,39 @@ public static partial class TraconServiceCollectionExtensions
             static (o, v) => o.MaxBytes = v);
 
         read.StringList(nameof(TraconAttachmentOptions.AllowedMediaTypes), options.AllowedMediaTypes);
+
+        BindProviderFiles(section.GetSection(nameof(TraconAttachmentOptions.ProviderFiles)), options.ProviderFiles, root);
+    }
+
+    private static void BindProviderFiles(IConfigurationSection section, TraconProviderFileOptions options, TraconOptions root)
+    {
+        if (!section.Exists())
+        {
+            return;
+        }
+
+        var read = ConfigurationValueReader.For(section, options, root);
+
+        read.Boolean(
+            nameof(TraconProviderFileOptions.Enabled),
+            static o => o.Enabled,
+            static (o, v) => o.Enabled = v);
+
+        read.Int64(
+            nameof(TraconProviderFileOptions.MinimumBytes),
+            static o => o.MinimumBytes,
+            static (o, v) => o.MinimumBytes = v);
+
+        read.StringList(nameof(TraconProviderFileOptions.Providers), options.Providers);
+
+        read.Int32(
+            nameof(TraconProviderFileOptions.MaxDeleteAttempts),
+            static o => o.MaxDeleteAttempts,
+            static (o, v) => o.MaxDeleteAttempts = v);
+
+        read.TimeSpan(
+            nameof(TraconProviderFileOptions.ReapInterval),
+            static o => o.ReapInterval,
+            static (o, v) => o.ReapInterval = v);
     }
 }

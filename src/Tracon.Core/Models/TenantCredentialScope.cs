@@ -80,6 +80,27 @@ internal static class TenantCredentialScope
         return credential.BindingScope is { } scope && scope.StartsWith(SetupPrefix, StringComparison.Ordinal);
     }
 
+    /// <summary>Tells whether a credential was resolved for this tenant's binding of this provider.</summary>
+    /// <param name="credential">The credential.</param>
+    /// <param name="tenantId">The tenant; both sides are compared in the canonical tenant form.</param>
+    /// <param name="providerName">The provider name, compared without case, as provider names are matched everywhere.</param>
+    /// <returns><see langword="true"/> when the credential's binding is that tenant's binding of that provider.</returns>
+    public static bool IsBindingOf(ModelProviderCredential credential, string tenantId, string providerName)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
+
+        // A tenant name cannot hold the separator (the alphabet above), so the first one ends it.
+        return credential.BindingScope is { } scope
+            && scope.IndexOf(Separator, StringComparison.Ordinal) is > 0 and var end
+            && string.Equals(
+                AmbientTenantScope.Normalize(scope[..end]),
+                AmbientTenantScope.Normalize(tenantId),
+                StringComparison.Ordinal)
+            && string.Equals(scope[(end + Separator.Length)..], providerName, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Returns the name of the binding a credential was resolved for.</summary>
     /// <param name="credential">The credential.</param>
     /// <returns>The name, or <see langword="null"/> when the credential did not come from a tenant binding.</returns>

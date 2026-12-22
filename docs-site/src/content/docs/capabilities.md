@@ -110,7 +110,7 @@ decisions can be overridden or composed with your own rules — see
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
 | Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), progress reports of running calls (`Tracon:Mcp:ToolProgress`, on by default, bounded), OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
-| MCP resources | `AgentDefinition.McpResourceUris` | A bounded snapshot of selected server resources enters agent context |
+| MCP resources, skills | `McpResourceUris`, `McpSkills` | A bounded snapshot of selected server resources enters agent context. A server's [skills](/concepts/tools/#skills-from-an-mcp-server), named by server and skill, load with approval, digest checks, an optional content pin and no scripts |
 | Knowledge search | `IEmbeddingGenerator`, memory settings, and PostgreSQL or `UseVectorDataKnowledgeStore()` over a registered `VectorStore` | Character or token chunking with optional Markdown heading cuts, embedding, cosine search (HNSW in PostgreSQL), optional hybrid keyword and vector search (reciprocal rank fusion), tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota |
 
 Only application code defines executable tool logic. The console can edit which
@@ -133,7 +133,7 @@ claim to provide an operating-system sandbox.
 | Sessions | `AgentSessionManager` and session endpoints | Durable conversation identity and readable history when the store supports it |
 | Session ownership | `Tracon:SessionOwnership` | Off by default (`false`)<!-- claim:option TraconSessionOwnershipOptions.Enabled=false -->; records which user opened a session, narrows the session list to that user **before** paging, and answers `404` for another user's session — sessions written before it was turned on stay unowned and appear only in the management listing, and `RefuseUnownedSessions` refuses those too once they no longer matter |
 | Branching | Session branch API | Fork a durable conversation from an addressable item; SQL storage is required |
-| Attachments | `IAttachmentStore`, attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation |
+| Attachments | `IAttachmentStore`, attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation; with `Tracon:Attachments:ProviderFiles` (off by default) a large one is uploaded once to OpenAI or Anthropic and named in later calls, and deleted there with the attachment |
 | Document channel | A run's `documents` field | Reference text kept apart from instructions in the message list and the run record; a convention and an audit trail, not a security guarantee |
 | Multimodal messages | MAF content types plus stored attachments | Providers receive supported image, audio, document, and text content without a new Tracon message abstraction |
 | Image generation | `Use{OpenAI,AzureOpenAI,Google}Images()` and the Tracon:Images options | `UseOpenAIImages()`, `UseAzureOpenAIImages()` and `UseGoogleImages()` each keep their own model and settings, `ConfigureImages()` sets what they share, and a request can choose the provider. A tenant with its own key for one of them draws on that key. Optional `generate_image` tool stores a verified attachment and records image or token usage |
@@ -271,7 +271,7 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-191-operation HTTP reference.
+192-operation HTTP reference.
 
 ## Embedding points
 
@@ -282,7 +282,7 @@ conditional or separately mapped, so they are not all represented by the generat
 | Tool authorization | Decides whether a caller may invoke a specific tool | `IToolAuthorizationHandler`; per tenant, a [tool policy](/concepts/tools/#per-tenant-tool-policy) in front of it | Allows every call by default; a thrown exception denies the call. A tenant with no policy passes the policy unless `Tracon:Tools:RequireTenantPolicy` is on |
 | Run and session authorization | Decides whether a caller may start a run, reach an existing run's resources, or read/list/delete/branch/speak into a session | `IRunAuthorizationHandler` | Allows every call by default; a thrown exception denies the call and is logged as an error. Called explicitly at every run-starting endpoint, at every message an A2A agent receives and every MCP tool call, and at every run-resource endpoint, not one shared filter |
 | Run event bridge | Bridges run events to your own channel or message bus | `IRunEventSink` | Queue the event and return; a slow sink degrades on its own, never the model stream |
-| Attachment storage | Stores attachment content in your own object store | `IAttachmentStorage` | Content stays in the database until you register one |
+| Attachment storage | Stores attachment content in your own object store | `IAttachmentStorage` | Content stays in the database until you register one; the map of copies held by model providers is `IProviderFileStore` |
 | Tool-approval presentation | Turns a pending approval's raw arguments into a resolved entity name | `IToolApprovalPresenter` | Best-effort: not registered, throws, or times out all publish the approval request unchanged |
 
 A registration before `AddTracon()` wins over the built-in default. Each

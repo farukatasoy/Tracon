@@ -139,6 +139,10 @@ internal static class ClientTextColumns
         External("pending_approvals.request_id", ProviderToolRule),
         Elsewhere("pending_approvals.session_id", SessionRule),
         External("pending_approvals.tool_name", ForeignNameRule),
+        Elsewhere("provider_files.endpoint", "The scheme, host, port and path of the provider's address, from the configuration or the tenant's binding; an address over the width of the column is never recorded, and the call carries the bytes (ProviderFileResolver.MaxEndpointLength)."),
+        Generated("provider_files.last_error", "The type and HTTP status of a failed delete, or a fixed sentence, never a provider's text; the store cuts it at the width of the column."),
+        Generated("provider_files.provider", "The name of one of Tracon's own model providers that keep files."),
+        External("provider_files.provider_file_id", "Chosen by the model provider that holds the copy, not by a client of the API; an identifier over the width of the column is not recorded, and the call carries the bytes."),
         Follows("quota_usage.agent_name", "quotas.agent_name"),
         Client(
             "quotas.agent_name",

@@ -283,6 +283,14 @@ var tracon = builder.AddTracon()
             o.ExposedAgents.Add(name);
         }
 
+        // Skills published through the MCP Skills extension: none unless named, e.g.
+        // Tracon__Demo__ExposedSkills=refund-policy. Publishing a skill is its own decision.
+        foreach (var name in (builder.Configuration["Tracon:Demo:ExposedSkills"] ?? string.Empty)
+                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            o.ExposedSkills.Add(name);
+        }
+
         o.EnableTasks = true;
     })
     .UseA2A(o =>

@@ -75,6 +75,86 @@ exact provider, model, and API surface. A text-only model can ignore the content
 reject the request.
 :::
 
+## Keep large attachments at the provider
+
+Without this feature, every turn of a conversation, and every model call of a
+tool loop, sends an attachment's bytes again. With it on, Tracon uploads a large
+attachment of a user message to the provider's Files API once, and later calls
+name the provider's file instead. It is off by default:
+
+```json
+{
+  "Tracon": {
+    "Attachments": {
+      "ProviderFiles": { "Enabled": true }
+    }
+  }
+}
+```
+
+Only attachments of at least `MinimumBytes` (1 MiB by default) are uploaded.
+`Providers` limits the feature to the provider names you list; empty means every
+provider that can keep files:
+
+| Provider | Named by file |
+|---|---|
+| `openai` (Chat Completions) | PDF |
+| `openai-responses` | PDF, PNG, JPEG, WebP, GIF |
+| `anthropic` | PDF, PNG, JPEG, WebP, GIF, plain text |
+| Google, Azure OpenAI, an `UseOpenAICompatible` server, your own `IModelProvider` | Nothing: the bytes are sent |
+
+The run works the same whether the upload happens or not:
+
+- When an upload fails, the call carries the bytes and the run goes on. The next
+  call tries again, so if `UseOpenAI()` points at a gateway without a Files API,
+  leave that provider out of `Providers`.
+- When the provider refuses a call that names a file, and the failure is one a
+  retry would not fix, that model call is sent once more with the bytes. Tool
+  calls that already ran do not run again. The next call uploads a new file.
+- The conversation history and the recorded run input keep the attachment
+  reference. A provider's file identifier is never written there.
+
+A file belongs to one tenant, one provider, one credential and one provider
+address. Another tenant never names it. A tenant that binds
+[its own key](/guides/model-providers/#per-tenant-credentials-byok) uploads
+again with that key, and so does a tenant whose binding you write again.
+
+With a [content guard](/concepts/governance/) registered, nothing is uploaded:
+attachments are sent with each call, where the guard inspects them before they
+leave. Tracon says so once in the log at start. An upload is also skipped once the
+run's budget is spent.
+
+Model-call and turn rings that you add see the file reference, not the bytes. A
+ring that inspects the content of attachments does not see it for an uploaded one,
+and a ring that refuses a call runs after the upload. To check content before it
+leaves, register a content guard.
+
+### Deleting the provider's copy
+
+Tracon deletes the copy when the attachment is deleted, whatever deleted it. The
+delete endpoint, a session delete and a data subject erasure ask for it at once.
+Retention removes rows in the database, so its copies are deleted at the next
+pass (`ReapInterval`, five minutes by default). Each copy is also uploaded with an
+expiry of 30 days, so the provider removes it even when Tracon cannot.
+
+A delete that fails is tried again, a minute later and then with a longer pause,
+up to `MaxDeleteAttempts` (10, about four hours). Then Tracon gives up, writes
+`provider_file.abandoned` with the file identifier to the audit trail and logs
+an error. Delete the file at the provider yourself. Turning the feature off stops
+new uploads; a map kept in a database still has its copies deleted.
+
+Three limits:
+
+- A process that stops after an upload and before recording it leaves a file that
+  nothing knows about. Its expiry removes it.
+- With the in-memory store, a restart loses the map. The files expire.
+- When the key behind the same configuration name moves to another provider
+  account, a delete there finds nothing and is counted as done. The file in the
+  old account expires.
+
+The provider stores the file until it is deleted or expires. Check that your data
+processing terms with the provider allow that before you turn the feature on.
+
 ## Default types and limits
 
 One attachment is limited to 20 MiB by default. The default allow list is:

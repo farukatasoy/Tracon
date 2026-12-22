@@ -236,6 +236,8 @@ Tracon.McpServerDefinition.Id
 Tracon.McpServerDefinition.Name
 Tracon.McpServerDefinition.TenantId
 Tracon.McpServerRequest.Endpoint
+Tracon.McpSkillReference.Name
+Tracon.McpSkillReference.Server
 Tracon.MediaGuardContext.Data
 Tracon.MediaGuardContext.Direction
 Tracon.MediaGuardContext.MediaType
@@ -269,6 +271,18 @@ Tracon.PricingDiagnostic.UnpricedModels
 Tracon.ProviderDiagnostic.CircuitOpen
 Tracon.ProviderDiagnostic.Name
 Tracon.ProviderDiagnostic.Status
+Tracon.ProviderFileClaim.Outcome
+Tracon.ProviderFileClaim.Record
+Tracon.ProviderFileKey.AttachmentId
+Tracon.ProviderFileKey.CredentialScope
+Tracon.ProviderFileKey.Endpoint
+Tracon.ProviderFileKey.Provider
+Tracon.ProviderFileKey.TenantId
+Tracon.ProviderFileRecord.CreatedAt
+Tracon.ProviderFileRecord.Id
+Tracon.ProviderFileRecord.IsRetired
+Tracon.ProviderFileRecord.Key
+Tracon.ProviderFileRecord.State
 Tracon.QuotaConsumption.AgentName
 Tracon.QuotaConsumption.OccurredAt
 Tracon.QuotaConsumption.TenantId

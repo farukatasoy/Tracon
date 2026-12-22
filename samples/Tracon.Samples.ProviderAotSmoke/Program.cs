@@ -33,6 +33,14 @@ builder.AddTracon()
         o.DefaultVoiceId = "voice-1";
     });
 
+// Provider files: the upload and the delete go over the OpenAI client's own pipeline, so they are published too.
+builder.Services.Configure<TraconOptions>(o =>
+{
+    o.Attachments.ProviderFiles.Enabled = true;
+    o.Attachments.ProviderFiles.MinimumBytes = 1;
+    o.Attachments.ProviderFiles.ReapInterval = TimeSpan.FromMilliseconds(200);
+});
+
 using var host = builder.Build();
 await host.StartAsync();
 
@@ -102,6 +110,40 @@ foreach (var providerName in new[] { OpenAIProviderNames.ChatCompletions, AzureO
 }
 #pragma warning restore MEAI001
 
+// A PDF is uploaded once and named by the chat call through the whole pipeline; deleting the attachment deletes the copy.
+var attachments = host.Services.GetRequiredService<IAttachmentStore>();
+var saved = await attachments.SaveAsync(new AttachmentContent
+{
+    TenantId = "default",
+    FileName = "smoke.pdf",
+    MediaType = "application/pdf",
+    Data = "%PDF-1.4 smoke"u8.ToArray(),
+});
+var registry = host.Services.GetRequiredService<IModelProviderRegistry>();
+
+using (var fileChat = await registry.CreateChatClientAsync(
+    new ModelBinding { Provider = OpenAIProviderNames.ChatCompletions, Model = "smoke-model" }))
+{
+    var named = await fileChat.GetResponseAsync(new ChatMessage(ChatRole.User,
+    [
+        new TextContent("read"),
+        new UriContent(new Uri($"/tracon/api/attachments/{saved.Id}", UriKind.Relative), "application/pdf"),
+    ]));
+    Check(failures, "provider file reply", named.Text, FakeProviderServer.Answer);
+}
+
+await attachments.DeleteAsync("default", saved.Id);
+
+using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+{
+    while (!Seen(server, $"DELETE /v1/files/{FakeProviderServer.FileId}") && !deadline.IsCancellationRequested)
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(100)); // delay: the collector runs on its own clock
+    }
+}
+
+Check(failures, "provider file named", server.NamedFile.ToString(), bool.TrueString);
+
 await host.StopAsync();
 
 // Each provider must have reached its own path, not another's.
@@ -114,6 +156,8 @@ RequireSeen(failures, server, "/v1/audio/speech");
 RequireSeen(failures, server, "/v1/audio/transcriptions");
 RequireSeen(failures, server, "/v1/images/generations");
 RequireSeen(failures, server, "/openai/v1/images/generations");
+RequireSeen(failures, server, "/v1/files");
+RequireSeen(failures, server, $"DELETE /v1/files/{FakeProviderServer.FileId}");
 
 if (failures.Count > 0)
 {
@@ -125,7 +169,7 @@ if (failures.Count > 0)
     return 1;
 }
 
-Console.WriteLine("provider AOT smoke passed: openai azure-openai voice openai-speech images");
+Console.WriteLine("provider AOT smoke passed: openai azure-openai voice openai-speech images provider-files");
 return 0;
 
 static void Check(List<string> failures, string what, string actual, string expected)
@@ -138,11 +182,16 @@ static void Check(List<string> failures, string what, string actual, string expe
 
 static void RequireSeen(List<string> failures, FakeProviderServer server, string pathPrefix)
 {
+    if (!Seen(server, pathPrefix))
+    {
+        failures.Add($"no request reached '{pathPrefix}'");
+    }
+}
+
+static bool Seen(FakeProviderServer server, string pathPrefix)
+{
     lock (server.Requests)
     {
-        if (!server.Requests.Any(r => r.StartsWith(pathPrefix, StringComparison.Ordinal)))
-        {
-            failures.Add($"no request reached '{pathPrefix}'");
-        }
+        return server.Requests.Any(r => r.StartsWith(pathPrefix, StringComparison.Ordinal));
     }
 }

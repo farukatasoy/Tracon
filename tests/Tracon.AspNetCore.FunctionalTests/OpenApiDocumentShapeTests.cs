@@ -35,6 +35,7 @@ public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture 
         "TraconGetMcpPrompt",
         "TraconListMcpResources",
         "TraconReadMcpResource",
+        "TraconListMcpSkills",
         "TraconStartMcpOAuth",
         "TraconGetWorkflowGraph",
         "TraconListWorkflowRequests",

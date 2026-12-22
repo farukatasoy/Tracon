@@ -4683,6 +4683,8 @@ Tracon.WorkflowPendingRequest.Form.init -> void
 Tracon.WorkflowPendingRequest.PortId.get -> string!
 Tracon.WorkflowPendingRequest.PortId.init -> void
 Tracon.WorkflowPendingRequest.Prompt.get -> string?
+Tracon.WorkflowPendingRequest.ReadsRemoteSkill.get -> bool
+Tracon.WorkflowPendingRequest.ReadsRemoteSkill.init -> void
 Tracon.WorkflowPendingRequest.Prompt.init -> void
 Tracon.WorkflowPendingRequest.RequestId.get -> string!
 Tracon.WorkflowPendingRequest.RequestId.init -> void
@@ -6669,3 +6671,100 @@ Tracon.TraconInputRequestException.TraconInputRequestException(string! message, 
 const Tracon.TraconErrorTypes.InputRequestUnsupported = "input_request_unsupported" -> string!
 const Tracon.TraconInputRequestException.InputRequestUnsupportedErrorType = "input_request_unsupported" -> string!
 override Tracon.TraconInputRequestException.ErrorType.get -> string!
+Tracon.AgentDefinition.McpSkills.get -> System.Collections.Generic.IReadOnlyList<Tracon.McpSkillReference!>!
+Tracon.AgentDefinition.McpSkills.init -> void
+Tracon.AgentDescriptor.McpSkills.get -> System.Collections.Generic.IReadOnlyList<Tracon.McpSkillReference!>!
+Tracon.AgentDescriptor.McpSkills.init -> void
+Tracon.McpSkillReference
+Tracon.McpSkillReference.<Clone>$() -> Tracon.McpSkillReference!
+Tracon.McpSkillReference.McpSkillReference() -> void
+Tracon.McpSkillReference.Equals(Tracon.McpSkillReference? other) -> bool
+Tracon.McpSkillReference.Name.get -> string!
+Tracon.McpSkillReference.Name.init -> void
+Tracon.McpSkillReference.Server.get -> string!
+Tracon.McpSkillReference.Server.init -> void
+Tracon.McpSkillReference.ContentSha256.get -> string?
+Tracon.McpSkillReference.ContentSha256.init -> void
+override Tracon.McpSkillReference.Equals(object? obj) -> bool
+override Tracon.McpSkillReference.GetHashCode() -> int
+override Tracon.McpSkillReference.ToString() -> string!
+static Tracon.McpSkillReference.operator !=(Tracon.McpSkillReference? left, Tracon.McpSkillReference? right) -> bool
+static Tracon.McpSkillReference.operator ==(Tracon.McpSkillReference? left, Tracon.McpSkillReference? right) -> bool
+Tracon.IProviderFileStore
+Tracon.IProviderFileStore.ClaimAsync(Tracon.ProviderFileKey! key, System.TimeSpan uploadLease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.ProviderFileClaim!>
+Tracon.IProviderFileStore.ClaimOrphansAsync(int limit, System.TimeSpan lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.ProviderFileRecord!>!>
+Tracon.IProviderFileStore.CompleteAsync(string! tenantId, System.Guid id, string! providerFileId, System.DateTimeOffset? expiresAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+Tracon.IProviderFileStore.RecordDeleteFailureAsync(string! tenantId, System.Guid id, string! reason, System.TimeSpan retryDelay, int maxAttempts, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.ProviderFileState?>
+Tracon.IProviderFileStore.ReleaseAsync(string! tenantId, System.Guid id, bool stale, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Tracon.IProviderFileStore.RemoveAsync(string! tenantId, System.Guid id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Tracon.ProviderFileKey
+Tracon.ProviderFileKey.<Clone>$() -> Tracon.ProviderFileKey!
+Tracon.ProviderFileKey.Equals(Tracon.ProviderFileKey? other) -> bool
+Tracon.ProviderFileKey.ProviderFileKey() -> void
+Tracon.ProviderFileKey.TenantId.get -> string!
+Tracon.ProviderFileKey.TenantId.init -> void
+Tracon.ProviderFileKey.AttachmentId.get -> System.Guid
+Tracon.ProviderFileKey.AttachmentId.init -> void
+Tracon.ProviderFileKey.Provider.get -> string!
+Tracon.ProviderFileKey.Provider.init -> void
+Tracon.ProviderFileKey.CredentialScope.get -> Tracon.ProviderCredentialScope
+Tracon.ProviderFileKey.CredentialScope.init -> void
+Tracon.ProviderFileKey.CredentialRevision.get -> System.DateTimeOffset?
+Tracon.ProviderFileKey.CredentialRevision.init -> void
+Tracon.ProviderFileKey.Endpoint.get -> string!
+Tracon.ProviderFileKey.Endpoint.init -> void
+override Tracon.ProviderFileKey.Equals(object? obj) -> bool
+override Tracon.ProviderFileKey.GetHashCode() -> int
+override Tracon.ProviderFileKey.ToString() -> string!
+static Tracon.ProviderFileKey.operator !=(Tracon.ProviderFileKey? left, Tracon.ProviderFileKey? right) -> bool
+static Tracon.ProviderFileKey.operator ==(Tracon.ProviderFileKey? left, Tracon.ProviderFileKey? right) -> bool
+Tracon.ProviderFileRecord
+Tracon.ProviderFileRecord.<Clone>$() -> Tracon.ProviderFileRecord!
+Tracon.ProviderFileRecord.Equals(Tracon.ProviderFileRecord? other) -> bool
+Tracon.ProviderFileRecord.ProviderFileRecord() -> void
+Tracon.ProviderFileRecord.Id.get -> System.Guid
+Tracon.ProviderFileRecord.Id.init -> void
+Tracon.ProviderFileRecord.Key.get -> Tracon.ProviderFileKey!
+Tracon.ProviderFileRecord.Key.init -> void
+Tracon.ProviderFileRecord.ProviderFileId.get -> string?
+Tracon.ProviderFileRecord.ProviderFileId.init -> void
+Tracon.ProviderFileRecord.State.get -> Tracon.ProviderFileState
+Tracon.ProviderFileRecord.State.init -> void
+Tracon.ProviderFileRecord.IsRetired.get -> bool
+Tracon.ProviderFileRecord.IsRetired.init -> void
+Tracon.ProviderFileRecord.CreatedAt.get -> System.DateTimeOffset
+Tracon.ProviderFileRecord.CreatedAt.init -> void
+Tracon.ProviderFileRecord.ExpiresAt.get -> System.DateTimeOffset?
+Tracon.ProviderFileRecord.ExpiresAt.init -> void
+Tracon.ProviderFileRecord.DeleteAttempts.get -> int
+Tracon.ProviderFileRecord.DeleteAttempts.init -> void
+override Tracon.ProviderFileRecord.Equals(object? obj) -> bool
+override Tracon.ProviderFileRecord.GetHashCode() -> int
+override Tracon.ProviderFileRecord.ToString() -> string!
+static Tracon.ProviderFileRecord.operator !=(Tracon.ProviderFileRecord? left, Tracon.ProviderFileRecord? right) -> bool
+static Tracon.ProviderFileRecord.operator ==(Tracon.ProviderFileRecord? left, Tracon.ProviderFileRecord? right) -> bool
+Tracon.ProviderFileClaim
+Tracon.ProviderFileClaim.<Clone>$() -> Tracon.ProviderFileClaim!
+Tracon.ProviderFileClaim.Equals(Tracon.ProviderFileClaim? other) -> bool
+Tracon.ProviderFileClaim.ProviderFileClaim() -> void
+Tracon.ProviderFileClaim.Outcome.get -> Tracon.ProviderFileClaimOutcome
+Tracon.ProviderFileClaim.Outcome.init -> void
+Tracon.ProviderFileClaim.Record.get -> Tracon.ProviderFileRecord!
+Tracon.ProviderFileClaim.Record.init -> void
+override Tracon.ProviderFileClaim.Equals(object? obj) -> bool
+override Tracon.ProviderFileClaim.GetHashCode() -> int
+override Tracon.ProviderFileClaim.ToString() -> string!
+static Tracon.ProviderFileClaim.operator !=(Tracon.ProviderFileClaim? left, Tracon.ProviderFileClaim? right) -> bool
+static Tracon.ProviderFileClaim.operator ==(Tracon.ProviderFileClaim? left, Tracon.ProviderFileClaim? right) -> bool
+Tracon.ProviderFileClaimOutcome
+Tracon.ProviderFileClaimOutcome.Ready = 0 -> Tracon.ProviderFileClaimOutcome
+Tracon.ProviderFileClaimOutcome.Claimed = 1 -> Tracon.ProviderFileClaimOutcome
+Tracon.ProviderFileClaimOutcome.Busy = 2 -> Tracon.ProviderFileClaimOutcome
+Tracon.ProviderFileState
+Tracon.ProviderFileState.Uploading = 0 -> Tracon.ProviderFileState
+Tracon.ProviderFileState.Ready = 1 -> Tracon.ProviderFileState
+Tracon.ProviderFileState.Abandoned = 2 -> Tracon.ProviderFileState
+Tracon.ProviderFileState.Refused = 3 -> Tracon.ProviderFileState
+Tracon.ProviderCredentialScope
+Tracon.ProviderCredentialScope.Setup = 0 -> Tracon.ProviderCredentialScope
+Tracon.ProviderCredentialScope.Tenant = 1 -> Tracon.ProviderCredentialScope

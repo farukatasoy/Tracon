@@ -734,9 +734,9 @@ resources at the start of each run. The defaults are 64 KiB per resource and 256
 in total. Configure them with `TraconMcpOptions.MaxResourceBytesPerResource` and
 `MaxResourceBytesTotal`.
 
-The current `AgentDefinitionRequest` management contract does not expose
-`McpResourceUris`. Define this field in code. Remote tools and server registrations
-remain available through the MCP management surface.
+The management API takes the same list as `mcpResourceUris`. A server can also
+publish [skills](/concepts/tools/#skills-from-an-mcp-server) that an agent loads when it needs
+them, instead of adding them to every run.
 
 Only resources declared by the server are read. An invalid reference, unreachable
 server, or undeclared resource is skipped and logged. Content above the per-resource

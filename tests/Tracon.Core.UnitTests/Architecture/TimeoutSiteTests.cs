@@ -58,6 +58,7 @@ public sealed partial class TimeoutSiteTests
         ["src/Tracon.Mcp/Internal/McpOAuthPoll.cs"] = "constant intervals and limits (McpOAuthDistributedTiming) that no operator sets",
         ["src/Tracon.Mcp/Internal/McpToolProgressPump.cs"] = "McpToolProgressOptions.MinInterval, the pause between two progress events — TraconMcpOptionsValidator (zero or TimerPeriod.IsValid, McpToolProgressOptionsValidationTests)",
         ["src/Tracon.Mcp/Internal/McpShortLivedConnection.cs"] = "TraconMcpOptions.ConnectionTimeout — TraconMcpOptionsValidator",
+        ["src/Tracon.Mcp/Internal/McpSkillServer.cs"] = "TraconMcpOptions.ConnectionTimeout — TraconMcpOptionsValidator",
         ["src/Tracon.Mcp/Internal/McpTaskTool.cs"] = "TraconToolOptions.DefaultTimeout (the request that opens a task) — TraconOptionsValidator; TraconMcpOptions.ConnectionTimeout (each request about a task) and the wait between two polls, held between TaskMinPollInterval and TaskMaxPollInterval — TraconMcpOptionsValidator (McpTaskOptionsValidationTests); the constant 5 s AbandonedCreationGrace",
         ["src/Tracon.Mcp/McpOAuthAuthorizationCoordinator.cs"] = "TraconMcpOptions.ConnectionTimeout — TraconMcpOptionsValidator",
         ["src/Tracon.OpenAI/Live/OpenAILiveSideband.cs"] = "constant 10 s",

@@ -308,3 +308,5 @@ static Tracon.ToolInputResponse.operator ==(Tracon.ToolInputResponse? left, Trac
 const Tracon.TraconEndpointOptions.TargetTenantHeaderName = "X-Tracon-Target-Tenant" -> string!
 Tracon.TraconEndpointOptions.CrossTenantAccess.get -> Tracon.CrossTenantAccessMode
 Tracon.TraconEndpointOptions.CrossTenantAccess.set -> void
+Tracon.AgentDefinitionRequest.McpSkills.get -> System.Collections.Generic.IReadOnlyList<Tracon.McpSkillReference!>!
+Tracon.AgentDefinitionRequest.McpSkills.init -> void

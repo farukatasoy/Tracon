@@ -175,9 +175,21 @@ public sealed class TraconMcpOptions
     public int MaxPromptsPerServer { get; set; } = 100;
 
     /// <summary>
-    /// In Mode A (<see cref="AgentDefinition.McpResourceUris"/>), the maximum
-    /// number of bytes added to the context from a single resource. Content
-    /// beyond this limit is trimmed. Must be at least 1; any other value fails at startup.
+    /// The maximum number of skills accepted from a single server (the MCP Skills extension). Skills beyond
+    /// this limit are dropped and a warning is logged.
+    /// </summary>
+    /// <remarks>
+    /// The list is read page by page and the read stops at the first skill past the limit. It must be at least
+    /// one; an agent that should read no remote skill names none. A skill's files are limited by
+    /// <see cref="MaxResourceBytesPerResource"/>: a larger <c>SKILL.md</c> or resource is refused, not cut,
+    /// because a cut file no longer matches its digest. A skill that declares more than 256 files is refused.
+    /// </remarks>
+    public int MaxSkillsPerServer { get; set; } = 100;
+
+    /// <summary>
+    /// The maximum number of bytes read from a single resource. In Mode A (<see cref="AgentDefinition.McpResourceUris"/>)
+    /// content beyond this limit is trimmed; a file of a remote skill (<see cref="AgentDefinition.McpSkills"/>) over it is
+    /// refused. Must be at least 1; any other value fails at startup.
     /// </summary>
     public int MaxResourceBytesPerResource { get; set; } = 64 * 1024;
 

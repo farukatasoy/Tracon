@@ -78,6 +78,7 @@ internal static class DefinitionProjection
             CallableAgents = definition.CallableAgents,
             SubAgents = definition.SubAgents,
             McpResourceUris = definition.McpResourceUris,
+            McpSkills = definition.McpSkills,
             Harness = definition.Harness,
             Compaction = definition.Compaction,
             Memory = definition.Memory,

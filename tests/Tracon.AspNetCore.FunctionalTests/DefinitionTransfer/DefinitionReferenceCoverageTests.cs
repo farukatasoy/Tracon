@@ -28,6 +28,7 @@ public sealed class DefinitionReferenceCoverageTests
         ["AgentDefinition.Version"] = "The definition's own version; the file carries it as sourceVersion.",
         ["AgentDefinition.ExtensionNames"] = "Extensions are defined in code: the target carries them and the validation of an import looks them up there.",
         ["AgentDefinition.Skills"] = "How the agent uses its skills (approval switches), not a name.",
+        ["McpSkillReference.Name"] = "The skill's name on the remote server, which the file's server entry carries; no definition of the source.",
         ["AgentDefinition.SubAgents"] = "How long the agent waits for the agents it calls, not a name.",
         ["AgentParameter.Name"] = "The name of a run parameter the definition declares for itself.",
         ["AgentModeSettings.Name"] = "The name of a mode the definition declares for itself.",

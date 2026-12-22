@@ -180,6 +180,31 @@ public sealed class SkillExposureTests
             .CallsTool(toolName, arguments)
             .EchoesLastToolResult();
 
+    [Fact]
+    public async Task An_agent_with_a_remote_skill_is_refused_on_an_external_surface()
+    {
+        await using var host = await StartAsync(
+            ProviderFor("load_skill", new { skillName = "refunds" }),
+            builder => builder
+                .UseMcp()
+                .AddAgent(new AgentDefinition
+                {
+                    Name = CodeAgent,
+                    Instructions = "Use the skill.",
+                    Model = new ModelBinding { Provider = ProviderName, Model = ModelName },
+                    McpSkills = [new McpSkillReference { Server = "remote", Name = "refunds" }],
+                    Origin = AgentDefinitionOrigin.Code,
+                })
+                .UseA2A(static options => options.ExposedAgents.Add(CodeAgent)),
+            static app => app.MapTraconA2A());
+
+        var exception = await Should.ThrowAsync<InvalidOperationException>(() => host.Client.GetAsync(
+            new Uri($"/tracon/a2a/{CodeAgent}/.well-known/agent-card.json", UriKind.Relative)));
+
+        exception.Message.ShouldContain(CodeAgent, Case.Sensitive);
+        exception.Message.ShouldContain("MCP", Case.Sensitive);
+    }
+
     private static AgentDefinition CodeDefinition(SkillSettings? skills, bool harness)
         => new()
         {

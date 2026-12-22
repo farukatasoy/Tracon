@@ -65,6 +65,7 @@ internal sealed class TraconMcpOptionsValidator : IValidateOptions<TraconMcpOpti
         // every resource to nothing, with no word at start. The two limits that count resources and prompts document that
         // a value below one keeps none, so a host can say "no resources" with them; these three have no such meaning.
         AddWhenBelowOne(options.MaxToolsPerServer, nameof(TraconMcpOptions.MaxToolsPerServer), ref failures);
+        AddWhenBelowOne(options.MaxSkillsPerServer, nameof(TraconMcpOptions.MaxSkillsPerServer), ref failures);
         AddWhenBelowOne(options.MaxResourceBytesPerResource, nameof(TraconMcpOptions.MaxResourceBytesPerResource), ref failures);
         AddWhenBelowOne(options.MaxResourceBytesTotal, nameof(TraconMcpOptions.MaxResourceBytesTotal), ref failures);
 

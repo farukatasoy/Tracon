@@ -123,7 +123,9 @@ internal static class ToolApprovalResolver
 
             contents.Add(request.CreateResponse(decision.Approved, decision.Reason ?? string.Empty));
 
-            if (decision is { Approved: true, Remember: true })
+            // A read of a remote skill is decided each time and writes no rule: a rule holds for the tool name, and so
+            // for every skill of the agent (RemoteSkillReads). The request's card says so.
+            if (decision is { Approved: true, Remember: true } && !ReadsRemoteSkill(agent, request))
             {
                 await RememberAsync(decision, request, agentName, rules, tenantContext, tools, logger, timeProvider, cancellationToken)
                     .ConfigureAwait(false);
@@ -132,6 +134,9 @@ internal static class ToolApprovalResolver
 
         return contents.Count == 0 ? null : new ChatMessage(ChatRole.User, contents);
     }
+
+    private static bool ReadsRemoteSkill(AIAgent agent, ToolApprovalRequestContent request)
+        => request.ToolCall is FunctionCallContent call && agent.GetService<RemoteSkillReads>()?.Matches(call, out _) == true;
 
     private static async ValueTask RememberAsync(
         ToolApprovalDecision decision,

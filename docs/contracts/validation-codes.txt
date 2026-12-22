@@ -18,6 +18,7 @@ hosted_tool_unsupported
 invalid_agent_mode
 invalid_compaction_threshold
 invalid_conversation_memory_limit
+invalid_mcp_skill
 invalid_setting
 invalid_skill_instruction_prompt
 loop_criteria_empty
@@ -34,6 +35,8 @@ loop_reviewer_not_found
 loop_reviewer_self
 loop_reviewer_verdict_unknown
 loop_reviewer_version_invalid
+mcp_skill_name_conflict
+mcp_skill_read_approval
 mcp_unreachable
 missing_parameter
 output_truncation_risk

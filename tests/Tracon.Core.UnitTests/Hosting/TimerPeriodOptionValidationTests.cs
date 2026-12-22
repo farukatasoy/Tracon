@@ -115,6 +115,11 @@ public sealed class TimerPeriodOptionValidationTests
         => ShouldStart(("Tracon:Retention:BatchDelay", "00:00:00"));
 
     [Theory]
+    [MemberData(nameof(RejectedPeriods))]
+    public void Provider_file_reap_interval_is_checked_at_startup(string value)
+        => ShouldFailAtStartup("ReapInterval", ("Tracon:Attachments:ProviderFiles:ReapInterval", value));
+
+    [Theory]
     [MemberData(nameof(AcceptedPeriods))]
     public void Every_period_the_timer_takes_starts(string value)
         => ShouldStart(
@@ -126,7 +131,8 @@ public sealed class TimerPeriodOptionValidationTests
             ("Tracon:RunReconciliation:HeartbeatInterval", value),
             ("Tracon:RunReconciliation:OrphanThreshold", "60.00:00:00"),
             ("Tracon:Scheduling:PollInterval", value),
-            ("Tracon:Health:BackgroundInterval", value));
+            ("Tracon:Health:BackgroundInterval", value),
+            ("Tracon:Attachments:ProviderFiles:ReapInterval", value));
 
     [Theory]
     [MemberData(nameof(RejectedPeriods))]

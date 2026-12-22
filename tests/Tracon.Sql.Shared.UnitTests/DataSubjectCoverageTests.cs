@@ -37,6 +37,9 @@ public sealed class DataSubjectCoverageTests
     {
         ["eval_case_results"] =
             "run_id names the run an evaluation made for its own test case, not a data subject's run.",
+        ["provider_files"] =
+            "Holds no personal data: an attachment identifier, a provider's file identifier and address. The erasure " +
+            "removes the attachment, and the provider file collector then deletes the copy and this row.",
     };
 
     /// <summary>A column that ties a row to a session, a run, or a conversation.</summary>
