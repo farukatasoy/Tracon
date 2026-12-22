@@ -56,6 +56,11 @@
     <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Quality" />
     <!-- Test-only: the AzureOpenAIProviderOptions.CredentialFactory <example> names DefaultAzureCredential. -->
     <PackageReference Include="Azure.Identity" />
+    <!--
+      Test-only: the UseVectorDataKnowledgeStore <example> and the knowledge guide register a published vector store
+      connector, so the gate compiles the call a consumer copies.
+    -->
+    <PackageReference Include="CommunityToolkit.VectorData.PgVector" />
   </ItemGroup>
 
 </Project>

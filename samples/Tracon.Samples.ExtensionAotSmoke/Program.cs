@@ -39,10 +39,12 @@ var builder = Host.CreateApplicationBuilder(args);
 var tracon = builder.AddTracon()
     .AddModelProvider(new ContosoModelProvider("aot-setup-key"))
     .AddOrderPreviewTools()
-    .UseConversationMemory(static options => options.VectorDimensions = 8);
+    .UseConversationMemory(static options => options.VectorDimensions = 8)
+    .UseVectorDataKnowledgeStore();
 
-// Conversation memory: the host's own vector store and the user a run belongs to.
-builder.Services.AddSingleton<VectorStore>(new InMemoryVectorStore());
+// Conversation memory and the knowledge base: the host's own vector store, and the user a run belongs to.
+builder.Services.AddSingleton<VectorStore>(new InMemoryVectorStore { HybridSearch = true });
+builder.Services.Configure<TraconKnowledgeOptions>(static options => options.Dimensions = 3);
 builder.Services.AddSingleton<IRunAttributionContext>(new FixedUser("aot-user"));
 builder.Services.AddSingleton(new JsonFileAgentDefinitionSourceOptions { Directory = directory.FullName });
 tracon.AddAgentDefinitionSource<JsonFileAgentDefinitionSource>();
@@ -75,6 +77,22 @@ await sessions.SaveSessionAsync(memoryAgent, first);
 var second = await sessions.GetOrCreateSessionAsync(memoryAgent, "aot-session-2");
 var recalled = await memoryAgent.RunAsync("What is my favourite colour?", second);
 
+// The knowledge base in the host's vector store under Native AOT: a tenant finds its chunk by vector and by
+// keyword, lists and deletes it, and another tenant finds nothing.
+var knowledge = host.Services.GetRequiredService<IVectorSearchStore>();
+float[] embedding = [1f, 0f, 0f];
+await knowledge.UpsertAsync(
+    "aot-tenant",
+    "kb",
+    "handbook",
+    [new VectorChunk { Index = 0, Content = "Refunds take fourteen days.", Embedding = embedding }]);
+var query = new VectorSearchRequest { TenantId = "aot-tenant", Collection = "kb", QueryEmbedding = embedding };
+var byVector = await knowledge.SearchAsync(query);
+var byKeyword = await knowledge.SearchAsync(query with { QueryText = "fourteen" });
+var foreign = await knowledge.SearchAsync(query with { TenantId = "other-tenant" });
+var sources = await knowledge.ListSourcesAsync("aot-tenant", "kb");
+var deleted = await knowledge.DeleteSourceAsync("aot-tenant", "kb", "handbook");
+
 await host.StopAsync();
 
 if (descriptors.Count != 2 || !string.Equals(descriptors[0].Name, "aot-agent", StringComparison.Ordinal)
@@ -90,5 +108,18 @@ if (!recalled.Text.Contains("teal", StringComparison.OrdinalIgnoreCase))
     return 1;
 }
 
-Console.WriteLine("provider/source/generated-tool/conversation-memory AOT host smoke passed");
+if (byVector is not [{ SourceId: "handbook", Content: "Refunds take fourteen days.", Score: null }]
+    || byKeyword is not [{ SourceId: "handbook", Score: not null }]
+    || foreign.Count != 0
+    || sources is not ["handbook"]
+    || deleted != 1)
+{
+    Console.Error.WriteLine(
+        $"the knowledge base over the vector store failed under Native AOT: {byVector.Count} {byKeyword.Count} " +
+        $"{foreign.Count} {sources.Count} {deleted}");
+
+    return 1;
+}
+
+Console.WriteLine("provider/source/generated-tool/conversation-memory/vector-knowledge AOT host smoke passed");
 return 0;

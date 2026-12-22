@@ -1147,3 +1147,14 @@ override Tracon.ExtensionToolOptions.GetHashCode() -> int
 override Tracon.ExtensionToolOptions.ToString() -> string!
 static Tracon.ExtensionToolOptions.operator !=(Tracon.ExtensionToolOptions? left, Tracon.ExtensionToolOptions? right) -> bool
 static Tracon.ExtensionToolOptions.operator ==(Tracon.ExtensionToolOptions? left, Tracon.ExtensionToolOptions? right) -> bool
+Tracon.TraconBuilderVectorDataKnowledgeExtensions
+static Tracon.TraconBuilderVectorDataKnowledgeExtensions.UseVectorDataKnowledgeStore(this Tracon.ITraconBuilder! builder, System.Action<Tracon.TraconVectorDataKnowledgeOptions!>? configure = null) -> Tracon.ITraconBuilder!
+Tracon.TraconVectorDataKnowledgeOptions
+Tracon.TraconVectorDataKnowledgeOptions.CollectionName.get -> string!
+Tracon.TraconVectorDataKnowledgeOptions.CollectionName.set -> void
+Tracon.TraconVectorDataKnowledgeOptions.Distance.get -> Tracon.VectorDataKnowledgeDistance
+Tracon.TraconVectorDataKnowledgeOptions.Distance.set -> void
+Tracon.TraconVectorDataKnowledgeOptions.TraconVectorDataKnowledgeOptions() -> void
+Tracon.VectorDataKnowledgeDistance
+Tracon.VectorDataKnowledgeDistance.CosineDistance = 1 -> Tracon.VectorDataKnowledgeDistance
+Tracon.VectorDataKnowledgeDistance.CosineSimilarity = 0 -> Tracon.VectorDataKnowledgeDistance

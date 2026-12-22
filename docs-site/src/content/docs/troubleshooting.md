@@ -465,15 +465,17 @@ migrations before the first request.
 
 ### Knowledge endpoints return `501`
 
-All three dependencies must exist:
+Both dependencies must exist:
 
-- `UsePostgreSql()` (the `Tracon.PostgreSql` package) with `EnableKnowledge = true` supplies the
-  vector search store and pgvector storage. It is off by default; with it off, there is no store. A
-  store you register yourself as `IVectorSearchStore` takes the place of the PostgreSQL one.
+- A vector search store: `UsePostgreSql()` (the `Tracon.PostgreSql` package) with
+  `EnableKnowledge = true`, off by default;
+  [`UseVectorDataKnowledgeStore()`](/guides/knowledge/#keep-the-knowledge-base-in-a-vectordata-store)
+  over a registered `VectorStore`; or your own `IVectorSearchStore`, which takes the place of
+  either.
 - The application registers `IEmbeddingGenerator<string, Embedding<float>>`.
 
-SQL Server and SQLite implement the other durable stores but do not implement vector
-knowledge search.
+SQL Server and SQLite implement the other durable stores but have no built-in vector knowledge
+search: use a `VectorData` store or your own with them.
 
 ### PostgreSQL migration cannot create the vector extension
 

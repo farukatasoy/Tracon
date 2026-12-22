@@ -2233,13 +2233,13 @@ export interface paths {
         };
         /**
          * Lists the sources in a collection.
-         * @description The response is a flat list of source identifiers, not the chunks or their text: a source is the unit a document was uploaded and is deleted as. An unknown collection is not an error — it simply has no sources and returns an empty list. Knowledge storage requires PostgreSQL; without it the response is 501.
+         * @description The response is a flat list of source identifiers, not the chunks or their text: a source is the unit a document was uploaded and is deleted as. An unknown collection is not an error — it simply has no sources and returns an empty list. Without a vector search store and an embedding generator the response is 501.
          */
         get: operations["TraconListKnowledgeDocuments"];
         put?: never;
         /**
          * Uploads a document to the knowledge base.
-         * @description The body carries either 'text' (the server chunks and embeds it) or 'chunks' (pre-chunked). PostgreSQL only: the Tracon.PostgreSql package, UsePostgreSql(), and an IEmbeddingGenerator must be registered. Text that is embedded passes the tenant's provider checks first: a tenant whose egress policy does not name the embedding provider (Tracon:Knowledge:EmbeddingProvider), or that has its own credential for it, gets 403 and nothing is embedded.
+         * @description The body carries either 'text' (the server chunks and embeds it) or 'chunks' (pre-chunked). A vector search store (UsePostgreSql() with EnableKnowledge, UseVectorDataKnowledgeStore(), or your own IVectorSearchStore) and an IEmbeddingGenerator must be registered. Text that is embedded passes the tenant's provider checks first: a tenant whose egress policy does not name the embedding provider (Tracon:Knowledge:EmbeddingProvider), or that has its own credential for it, gets 403 and nothing is embedded.
          */
         post: operations["TraconUploadKnowledgeDocument"];
         delete?: never;
@@ -2260,7 +2260,7 @@ export interface paths {
         post?: never;
         /**
          * Deletes all chunks of a source.
-         * @description Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state — no such source — already holds. Knowledge storage requires PostgreSQL; without it the response is 501.
+         * @description Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state — no such source — already holds. Without a vector search store and an embedding generator the response is 501.
          */
         delete: operations["TraconDeleteKnowledgeDocument"];
         options?: never;
@@ -2279,7 +2279,7 @@ export interface paths {
         put?: never;
         /**
          * Searches a collection (for diagnostics and calibration).
-         * @description This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance — smaller is closer — along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. 'mode' picks vector or hybrid ranking for this request (the host's Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant's provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.
+         * @description This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance — smaller is closer — along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. 'mode' picks vector or hybrid ranking for this request (the host's Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant's provider checks before it is embedded, as an upload does (403). Without a vector search store and an embedding generator the response is 501.
          */
         post: operations["TraconSearchKnowledge"];
         delete?: never;
@@ -6096,10 +6096,10 @@ export interface components {
              */
             textSearchCitationsPrompt?: null | string;
             /**
-             * @description Gets a value that turns on the `search_knowledge` tool.
-             *     PostgreSQL only: the single concrete implementation of
-             *     IVectorSearchStore lives in `Tracon.PostgreSql`. When this
-             *     flag is turned on while another provider is registered, the build stops with
+             * @description Gets a value that turns on the `search_knowledge` tool. It needs an
+             *     IVectorSearchStore (`UsePostgreSql()` with `EnableKnowledge`,
+             *     `UseVectorDataKnowledgeStore()` over a `VectorStore`, or your own) and an
+             *     embedding generator. Without them the build stops with
              *     TraconCompilationException; it does not silently return an
              *     empty result.
              */

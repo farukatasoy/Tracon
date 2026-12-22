@@ -228,7 +228,8 @@ public sealed partial class AgentDefinitionCompiler
         {
             throw new TraconCompilationException(
                 $"Agent '{definition.Name}' wants semantic search, but this host has no vector search store. " +
-                "Turn on EnableKnowledge in UsePostgreSql() (the Tracon.PostgreSql package), or register your own IVectorSearchStore.")
+                "Turn on EnableKnowledge in UsePostgreSql() (the Tracon.PostgreSql package), call UseVectorDataKnowledgeStore() " +
+                "with a registered VectorStore, or register your own IVectorSearchStore.")
             {
                 AgentName = definition.Name,
             };
