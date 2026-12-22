@@ -144,7 +144,7 @@ claim to provide an operating-system sandbox.
 | Sessions | `AgentSessionManager` and session endpoints | Durable conversation identity and readable history when the store supports it |
 | Session ownership | `Tracon:SessionOwnership` | Off by default (`false`)<!-- claim:option TraconSessionOwnershipOptions.Enabled=false -->; records which user opened a session, narrows the session list to that user **before** paging, and answers `404` for another user's session — sessions written before it was turned on stay unowned and appear only in the management listing, and `RefuseUnownedSessions` refuses those too once they no longer matter |
 | Branching | Session branch API | Fork a durable conversation from an addressable item; SQL storage is required |
-| Attachments | Attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation |
+| Attachments | Attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation; with `Tracon:Attachments:ProviderFiles` (off by default) a large one is uploaded once to OpenAI or Anthropic and named in later calls, and deleted there with the attachment |
 | Document channel | A run's `documents` field | Reference text kept apart from instructions in the message list and the run record; a convention and an audit trail, not a security guarantee |
 | Multimodal messages | MAF content types plus stored attachments | Providers receive supported image, audio, document, and text content without a new Tracon message abstraction |
 | Image generation | `Use{OpenAI,AzureOpenAI,Google}Images()` and the Tracon:Images options | `UseOpenAIImages()`, `UseAzureOpenAIImages()` and `UseGoogleImages()` each keep their own model and settings, `ConfigureImages()` sets what they share, and a request can choose the provider. A tenant with its own key for one of them draws on that key. Optional `generate_image` tool stores a verified attachment and records image or token usage |
@@ -293,7 +293,7 @@ conditional or separately mapped, so they are not all represented by the generat
 | Tool authorization | Decides whether a caller may invoke a specific tool | `IToolAuthorizationHandler`; per tenant, a [tool policy](/concepts/tools/#per-tenant-tool-policy) in front of it | Allows every call by default; a thrown exception denies the call. A tenant with no policy passes the policy unless `Tracon:Tools:RequireTenantPolicy` is on |
 | Run and session authorization | Decides whether a caller may start a run, reach an existing run's resources, or read/list/delete/branch/speak into a session | `IRunAuthorizationHandler` | Allows every call by default; a thrown exception denies the call and is logged as an error. Called explicitly at every run-starting endpoint, at every message an A2A agent receives and every MCP tool call, and at every run-resource endpoint, not one shared filter |
 | Run event bridge | Bridges run events to your own channel or message bus | `IRunEventSink` | Queue the event and return; a slow sink degrades on its own, never the model stream |
-| Attachment storage | Stores attachment content in your own object store | `IAttachmentStorage` | Content stays in the database until you register one |
+| Attachment storage | Stores attachment content in your own object store | `IAttachmentStorage` | Content stays in the database until you register one; the map of copies held by model providers is `IProviderFileStore` |
 | Tool-approval presentation | Turns a pending approval's raw arguments into a resolved entity name | `IToolApprovalPresenter` | Best-effort: not registered, throws, or times out all publish the approval request unchanged |
 
 A registration made before `AddTracon()` wins over the built-in default. Each
@@ -3323,6 +3323,10 @@ that names them, so the row stays. Rows with their content in the database are d
 as usual, and the preview does not count the kept rows. The last batch of a run logs one
 warning with the number of rows kept — never a tenant or a location. Register the
 `IAttachmentStorage` that wrote the bytes, and the next run deletes the bytes and the rows.
+
+A copy of a deleted attachment
+[kept at a model provider](/guides/multimodal/#deleting-the-providers-copy) is not deleted
+by retention itself. The provider file collector deletes it at its next pass.
 
 No endpoint deletes synchronously. Preview first — it is the only way to see the size
 of a deletion before it happens — then run, which queues a job. Rows are deleted only
@@ -18382,6 +18386,10 @@ Image generation takes them too: a tenant bound to `openai`, `azure-openai` or
 `google` draws on its own key, through the same client its chat calls use. See
 [generate an image as an attachment](/guides/multimodal/#generate-an-image-as-an-attachment).
 
+So do [attachments kept at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider):
+a bound tenant's attachment is uploaded with its own key, to its own address, and
+deleted with that key.
+
 ## Change the provider key without a restart
 
 A `Use...()` call receives a key and an address, and the provider reads them once, when
@@ -19118,6 +19126,79 @@ not mean the selected model understands that image, PDF, or audio format. Verify
 exact provider, model, and API surface. A text-only model can ignore the content or
 reject the request.
 :::
+
+## Keep large attachments at the provider
+
+Without this feature, every turn of a conversation, and every model call of a
+tool loop, sends an attachment's bytes again. With it on, Tracon uploads a large
+attachment of a user message to the provider's Files API once, and later calls
+name the provider's file instead. It is off by default:
+
+```json
+{
+  "Tracon": {
+    "Attachments": {
+      "ProviderFiles": { "Enabled": true }
+    }
+  }
+}
+```
+
+Only attachments of at least `MinimumBytes` (1 MiB by default) are uploaded.
+`Providers` limits the feature to the provider names you list; empty means every
+provider that can keep files:
+
+| Provider | Named by file |
+|---|---|
+| `openai` (Chat Completions) | PDF |
+| `openai-responses` | PDF, PNG, JPEG, WebP, GIF |
+| `anthropic` | PDF, PNG, JPEG, WebP, GIF, plain text |
+| Google, Azure OpenAI, an `UseOpenAICompatible` server, your own `IModelProvider` | Nothing: the bytes are sent |
+
+The run works the same whether the upload happens or not:
+
+- When an upload fails, the call carries the bytes and the run goes on. The next
+  call tries again, so if `UseOpenAI()` points at a gateway without a Files API,
+  leave that provider out of `Providers`.
+- When the provider refuses a call that names a file, and the failure is one a
+  retry would not fix, that model call is sent once more with the bytes. Tool
+  calls that already ran do not run again. The next call uploads a new file.
+- The conversation history and the recorded run input keep the attachment
+  reference. A provider's file identifier is never written there.
+
+A file belongs to one tenant, one provider, one credential and one provider
+address. Another tenant never names it. A tenant that binds
+[its own key](/guides/model-providers/#per-tenant-credentials-byok) uploads
+again with that key, and so does a tenant whose binding you write again.
+
+Model-call and turn rings that you add see the file reference, not the bytes. A
+ring that inspects the content of attachments does not see it for an uploaded one.
+
+### Deleting the provider's copy
+
+Tracon deletes the copy when the attachment is deleted, whatever deleted it. The
+delete endpoint, a session delete and a data subject erasure ask for it at once.
+Retention removes rows in the database, so its copies are deleted at the next
+pass (`ReapInterval`, five minutes by default). Each copy is also uploaded with an
+expiry of 30 days, so the provider removes it even when Tracon cannot.
+
+A delete that fails is tried again, a minute later and then with a longer pause,
+up to `MaxDeleteAttempts` (10, about four hours). Then Tracon gives up, writes
+`provider_file.abandoned` with the file identifier to the audit trail and logs
+an error. Delete the file at the provider yourself. Turning the feature off stops
+new uploads; a map kept in a database still has its copies deleted.
+
+Three limits:
+
+- A process that stops after an upload and before recording it leaves a file that
+  nothing knows about. Its expiry removes it.
+- With the in-memory store, a restart loses the map. The files expire.
+- When the key behind the same configuration name moves to another provider
+  account, a delete there finds nothing and is counted as done. The file in the
+  old account expires.
+
+The provider stores the file until it is deleted or expires. Check that your data
+processing terms with the provider allow that before you turn the feature on.
 
 ## Default types and limits
 
@@ -28477,7 +28558,7 @@ The same three things every store contract leaves to you, regardless of interfac
 ## Other store interfaces
 
 `IRunStore` is the largest and most heavily documented seam, but the same package
-ships a contract class for 33 of the other store interfaces in `Tracon.Abstractions` —
+ships a contract class for 34 of the other store interfaces in `Tracon.Abstractions` —
 sessions, agent definitions, jobs, evals, experiments, webhooks, and more. Each follows
 the same shape: derive the matching `*Contract` class, supply a store instance, run
 `dotnet test`.
@@ -28485,6 +28566,15 @@ the same shape: derive the matching `*Contract` class, supply a store instance, 
 Four have no contract yet: `IConversationBranchStore`, `IDataSubjectStore`,
 `ITenantStore` and `IVectorSearchStore`. Implementing one of those is supported;
 you write your own tests for it.
+
+`IProviderFileStore` keeps the only record of the copies of
+[attachments at model providers](/guides/multimodal/#keep-large-attachments-at-the-provider),
+and `ProviderFileStoreContract` checks its rules: a claim of one key is atomic
+and two collectors never take one row; a lease and an expiry are read from one
+clock that every instance shares; a row is removed only when its copy is gone;
+and no key, nor anything derived from one, is stored. The contract adds and
+removes attachments through your attachment store, so your test class implements
+`AddAttachmentAsync` and `RemoveAttachmentAsync`.
 
 One contract asks for a diagnostic suppression. `AgentFileStoreContract` hands you
 `AgentFileStore`, a Microsoft Agent Framework type that Microsoft marks experimental, so a test
@@ -30085,7 +30175,7 @@ dependency graph. `AOT` states the promise made by the package itself.
 | `Tracon.Voice` | No | net10 | Yes | ElevenLabs speech tools and reusable speech contracts. The Native AOT check runs synthesis, transcription and the voice list; dialogue is not part of it |
 | `Tracon.AGUI` | No | net10 | No | The AG-UI endpoint; it sits on `Tracon.AspNetCore`, whose minimal API routing uses reflection |
 | `Tracon.Testing` | No | net10 | No promise | Assertions use reflection and the test host uses runtime JSON serialization |
-| `Tracon.Testing.Contracts.Xunit` | No | net10 | No promise | Behavior contract suite for nine extension families — storage (`IRunStore` and 33 other store interfaces), model providers, run judges, agent sources, agent definition sources, job handlers, skill script executors, custom tools, and the host tenant scope — as xunit.v3 fixtures; uses reflection for a build-time coverage check |
+| `Tracon.Testing.Contracts.Xunit` | No | net10 | No promise | Behavior contract suite for nine extension families — storage (`IRunStore` and 34 other store interfaces), model providers, run judges, agent sources, agent definition sources, job handlers, skill script executors, custom tools, and the host tenant scope — as xunit.v3 fixtures; uses reflection for a build-time coverage check |
 | `Tracon.Templates` | No | net10 output | N/A | `dotnet new tracon-api` content package |
 | `Tracon.Client` | No | net10 | No | Typed management client generated from the OpenAPI document; every request/response call is hand-wired to a generic `JsonSerializer` overload the trim/AOT analyzer cannot prove type coverage for |
 | `Tracon.Cli` | No | net10 (`DotnetTool`) | No | The `tracon` global tool; wraps `Tracon.Client` and ships as IL, not native code |
@@ -31032,6 +31122,11 @@ still runs as the same operating-system user and reads what that user can read.
 |---|---|
 | `Attachments:MaxBytes` | `20971520` bytes, or 20 MiB |
 | `Attachments:AllowedMediaTypes` | `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `application/pdf`, `text/plain`, `audio/*` |
+| `Attachments:ProviderFiles:Enabled` | `false`<!-- claim:option TraconProviderFileOptions.Enabled=false -->; with it on, a large attachment is uploaded to the provider's Files API once and named in later calls. See [Keep large attachments at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider) |
+| `Attachments:ProviderFiles:MinimumBytes` | `1048576`<!-- claim:option TraconProviderFileOptions.MinimumBytes=1048576 -->, or 1 MiB. A smaller attachment is sent with the call |
+| `Attachments:ProviderFiles:Providers` | empty: every provider that keeps files |
+| `Attachments:ProviderFiles:MaxDeleteAttempts` | `10`, about four hours. Then the copy is left for an operator and written to the audit trail |
+| `Attachments:ProviderFiles:ReapInterval` | 5 minutes. How often copies of deleted attachments are looked for; a delete through the API looks at once |
 | `Audit:ActorClaimType` | `null`; resolution tries name identifier, name, then `sub`. A name over 200 characters is shortened to its start and a digest of the whole, the same on every store |
 | `Audit:ChainKeyId` | `null`; entries are written without a signing key. The id of the key that signs the audit hash chain |
 | `Deployment:Instances` | `1`. How many instances run against the same store; at least `1`. It changes nothing at run time: above `1`, `RequireProductionProfile()` asks five more decisions. See [Run more than one instance](/guides/multiple-instances/) |

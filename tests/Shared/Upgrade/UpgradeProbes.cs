@@ -315,6 +315,39 @@ internal static class UpgradeProbes
             row.DeliveredAt.ShouldNotBeNull();
         }),
 
+        // Claiming a row writes its lease, so this is a write probe although it only reads the values back.
+        Write("provider files", ["provider_files"], async scope =>
+        {
+            var files = new SqlProviderFileStore(scope.Context);
+
+            // The seeded copy has expired and the other one is retired: both are due.
+            var due = await files.ClaimOrphansAsync(10, TimeSpan.FromMinutes(1));
+
+            due.Count.ShouldBe(2);
+
+            if (!scope.Strict)
+            {
+                return;
+            }
+
+            var current = due.Single(record => record.Id == ProbeScope.Id("provider-file-1"));
+            current.Key.TenantId.ShouldBe(scope.TenantId);
+            current.Key.AttachmentId.ShouldBe(ProbeScope.Id("attachment-1"));
+            current.Key.Provider.ShouldBe("openai-responses");
+            current.Key.CredentialScope.ShouldBe(ProviderCredentialScope.Setup);
+            current.Key.Endpoint.ShouldBe("https://api.openai.com/v1/");
+            current.ProviderFileId.ShouldBe("file-upgrade-seed");
+            current.State.ShouldBe(ProviderFileState.Ready);
+            current.IsRetired.ShouldBeFalse();
+            current.ExpiresAt.ShouldNotBeNull();
+
+            var retired = due.Single(record => record.Id == ProbeScope.Id("provider-file-2"));
+            retired.Key.CredentialScope.ShouldBe(ProviderCredentialScope.Tenant);
+            retired.Key.CredentialRevision.ShouldNotBeNull();
+            retired.IsRetired.ShouldBeTrue();
+            retired.DeleteAttempts.ShouldBe(3);
+        }),
+
         Read("tool invocations", ["tool_invocations"], async scope =>
         {
             var runs = new SqlRunStore(scope.Context, scope.Tenant);

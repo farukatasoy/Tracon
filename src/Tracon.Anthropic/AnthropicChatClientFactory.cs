@@ -167,6 +167,10 @@ internal sealed class AnthropicChatClientFactory
             settings);
     }
 
+    /// <summary>Returns the Files API of this factory's client.</summary>
+    /// <returns>The file service.</returns>
+    internal IProviderFileTarget FileTarget() => new AnthropicProviderFileTarget(_client);
+
     /// <summary>Gets the key the setup-time client sends, as it is sent; <see langword="null"/> for a factory built from a client.</summary>
     /// <remarks>
     /// The trimmed value, read once: a service that refuses a key quotes what it received, so a second read of the

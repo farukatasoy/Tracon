@@ -87,7 +87,8 @@ public sealed class MigrationRunnerTests(PostgresFixture fixture)
         // The `tenant_tool_policies` table: 54 -> 55.
         // The `rate_limit_counters` table: 55 -> 56.
         // The `run_injections` table: 56 -> 57.
-        tableCount.ShouldBe(57);
+        // The `provider_files` table: 57 -> 58.
+        tableCount.ShouldBe(58);
     }
 
     [Fact]

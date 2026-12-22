@@ -290,11 +290,49 @@ internal sealed class TraconOptionsValidator : IValidateOptions<TraconOptions>
         }
 
         ValidateAgentCache(options.AgentCache, ref failures);
+        ValidateProviderFiles(options.Attachments?.ProviderFiles, ref failures);
         TraconIdentityOptionsValidation.Validate(options.Identity, ref failures);
 
         return failures is null
             ? ValidateOptionsResult.Success
             : ValidateOptionsResult.Fail(failures);
+    }
+
+    /// <summary>Validates the provider file settings.</summary>
+    /// <remarks>
+    /// The interval is checked even while the feature is off: the copies of an earlier run are still collected on a
+    /// <see cref="PeriodicTimer"/>.
+    /// </remarks>
+    private static void ValidateProviderFiles(TraconProviderFileOptions? files, ref List<string>? failures)
+    {
+        const string Section = $"{nameof(TraconOptions.Attachments)}:{nameof(TraconAttachmentOptions.ProviderFiles)}";
+
+        if (files is null)
+        {
+            (failures ??= []).Add($"{nameof(TraconOptions)}.{Section} cannot be empty.");
+            return;
+        }
+
+        if (files.MinimumBytes < 1)
+        {
+            (failures ??= []).Add(
+                $"{nameof(TraconProviderFileOptions)}.{nameof(TraconProviderFileOptions.MinimumBytes)} " +
+                $"must be at least 1. Actual value: {files.MinimumBytes}.");
+        }
+
+        if (files.MaxDeleteAttempts < 1)
+        {
+            (failures ??= []).Add(
+                $"{nameof(TraconProviderFileOptions)}.{nameof(TraconProviderFileOptions.MaxDeleteAttempts)} " +
+                $"must be at least 1. Actual value: {files.MaxDeleteAttempts}.");
+        }
+
+        if (!TimerPeriod.IsValid(files.ReapInterval))
+        {
+            (failures ??= []).Add(TimerPeriod.Failure(
+                $"{nameof(TraconProviderFileOptions)}.{nameof(TraconProviderFileOptions.ReapInterval)}",
+                files.ReapInterval));
+        }
     }
 
     /// <summary>Validates both bounds of the compiled agent cache.</summary>

@@ -254,6 +254,9 @@ internal static class SqlPersistenceRegistration
         // default so an injection accepted on any instance reaches the runner.
         services.ReplaceTraconDefault(ServiceDescriptor.Singleton<IRunInjectionStore, SqlRunInjectionStore>());
 
+        // Provider file copies of attachments: durable, so that a copy stays known, and deletable, across restarts.
+        services.ReplaceTraconDefault(ServiceDescriptor.Singleton<IProviderFileStore, SqlProviderFileStore>());
+
         // Asynchronous approval inbox.
         services.ReplaceTraconDefault(ServiceDescriptor.Singleton<IPendingApprovalStore, SqlPendingApprovalStore>());
         services.ReplaceTraconDefault(ServiceDescriptor.Singleton<IWorkflowResponseStore, SqlWorkflowResponseStore>());

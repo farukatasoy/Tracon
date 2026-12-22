@@ -19,6 +19,11 @@ Tracon:AsyncRun:Enabled
 Tracon:AsyncRun:MaxAttempts
 Tracon:Attachments:AllowedMediaTypes:*
 Tracon:Attachments:MaxBytes
+Tracon:Attachments:ProviderFiles:Enabled
+Tracon:Attachments:ProviderFiles:MaxDeleteAttempts
+Tracon:Attachments:ProviderFiles:MinimumBytes
+Tracon:Attachments:ProviderFiles:Providers:*
+Tracon:Attachments:ProviderFiles:ReapInterval
 Tracon:Audit:ActorClaimType
 Tracon:Audit:ChainKeyId
 Tracon:AuditChainKeys:*

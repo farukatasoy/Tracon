@@ -35,13 +35,19 @@ internal sealed class SessionDeletion
     private readonly AgentSessionManager _sessions;
     private readonly IAttachmentStore _attachments;
     private readonly ITenantContext _tenantContext;
+    private readonly ProviderFileReapSignal? _providerFiles;
 
     /// <summary>Creates the deletion path.</summary>
     /// <param name="sessions">Deletes the record and the copy of its content.</param>
     /// <param name="attachments">Deletes the attachments of the session.</param>
     /// <param name="tenantContext">The tenant the attachments are deleted in.</param>
-    /// <exception cref="ArgumentNullException">A dependency is <see langword="null"/>.</exception>
-    public SessionDeletion(AgentSessionManager sessions, IAttachmentStore attachments, ITenantContext tenantContext)
+    /// <param name="providerFiles">Asks for the provider copies of the deleted attachments to be deleted now.</param>
+    /// <exception cref="ArgumentNullException">A required dependency is <see langword="null"/>.</exception>
+    public SessionDeletion(
+        AgentSessionManager sessions,
+        IAttachmentStore attachments,
+        ITenantContext tenantContext,
+        ProviderFileReapSignal? providerFiles = null)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(attachments);
@@ -50,6 +56,7 @@ internal sealed class SessionDeletion
         _sessions = sessions;
         _attachments = attachments;
         _tenantContext = tenantContext;
+        _providerFiles = providerFiles;
     }
 
     /// <summary>Deletes a session of the current tenant, with everything that belongs to it.</summary>
@@ -66,7 +73,11 @@ internal sealed class SessionDeletion
 
         return _sessions.DeleteSessionAsync(
             sessionId,
-            async token => await _attachments.DeleteBySessionAsync(tenantId, sessionId, token).ConfigureAwait(false),
+            async token =>
+            {
+                await _attachments.DeleteBySessionAsync(tenantId, sessionId, token).ConfigureAwait(false);
+                _providerFiles?.Notify();
+            },
             cancellationToken);
     }
 
@@ -98,5 +109,6 @@ internal sealed class SessionDeletion
 
         await _sessions.EraseSessionContentAsync(sessionId, cancellationToken).ConfigureAwait(false);
         await _attachments.DeleteBySessionAsync(tenantId, sessionId, cancellationToken).ConfigureAwait(false);
+        _providerFiles?.Notify();
     }
 }

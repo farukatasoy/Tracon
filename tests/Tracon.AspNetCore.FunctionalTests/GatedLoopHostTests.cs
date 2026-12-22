@@ -32,6 +32,9 @@ public sealed class GatedLoopHostTests
                      typeof(GatedLoop<RunHeartbeatWriter>),
                      typeof(GatedLoop<RunReconciliationService>),
                      typeof(GatedLoop<CanaryEvaluationService>),
+
+                     // Off while provider files are off and the map is in memory.
+                     typeof(GatedLoop<ProviderFileReaper>),
                  })
         {
             var gate = (BackgroundService)gates.Single(service => service.GetType() == off);

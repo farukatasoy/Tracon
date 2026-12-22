@@ -18,7 +18,7 @@ namespace Tracon;
 /// at the <c>ModelProviderRegistry</c> level; this package gets both for free.
 /// </para>
 /// </remarks>
-internal sealed class AnthropicModelProvider : ITenantCredentialModelProvider, ILiveSetupModelProvider, IModelProviderHealthCheck, IModelProviderConfigurationDiagnostics, ISamplingSupport, IHostedToolSupport
+internal sealed class AnthropicModelProvider : ITenantCredentialModelProvider, ILiveSetupModelProvider, IModelProviderHealthCheck, IModelProviderConfigurationDiagnostics, ISamplingSupport, IHostedToolSupport, IProviderFileGateway
 {
     private readonly AnthropicChatClientFactory _chatClientFactory;
     private readonly ILogger<AnthropicModelProvider>? _logger;
@@ -215,6 +215,16 @@ internal sealed class AnthropicModelProvider : ITenantCredentialModelProvider, I
             key,
             Uri.TryCreate(snapshot.Endpoint, UriKind.Absolute, out var endpoint) ? endpoint : null,
             options.Timeout);
+    }
+
+    /// <inheritdoc />
+    public IProviderFileTarget? OpenFiles(ModelProviderCredential? credential)
+    {
+        var factory = credential is null
+            ? _live?.Current() ?? _chatClientFactory
+            : _core.GetTenantFactory(credential, BuildCredentialFactory, TenantEnvironment(credential));
+
+        return factory.FileTarget();
     }
 
     /// <summary>Builds a per-tenant client factory from a resolved credential (BYOK).</summary>

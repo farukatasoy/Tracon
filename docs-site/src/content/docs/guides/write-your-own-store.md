@@ -244,7 +244,7 @@ The same three things every store contract leaves to you, regardless of interfac
 ## Other store interfaces
 
 `IRunStore` is the largest and most heavily documented seam, but the same package
-ships a contract class for 33 of the other store interfaces in `Tracon.Abstractions` —
+ships a contract class for 34 of the other store interfaces in `Tracon.Abstractions` —
 sessions, agent definitions, jobs, evals, experiments, webhooks, and more. Each follows
 the same shape: derive the matching `*Contract` class, supply a store instance, run
 `dotnet test`.
@@ -252,6 +252,15 @@ the same shape: derive the matching `*Contract` class, supply a store instance, 
 Four have no contract yet: `IConversationBranchStore`, `IDataSubjectStore`,
 `ITenantStore` and `IVectorSearchStore`. Implementing one of those is supported;
 you write your own tests for it.
+
+`IProviderFileStore` keeps the only record of the copies of
+[attachments at model providers](/guides/multimodal/#keep-large-attachments-at-the-provider),
+and `ProviderFileStoreContract` checks its rules: a claim of one key is atomic
+and two collectors never take one row; a lease and an expiry are read from one
+clock that every instance shares; a row is removed only when its copy is gone;
+and no key, nor anything derived from one, is stored. The contract adds and
+removes attachments through your attachment store, so your test class implements
+`AddAttachmentAsync` and `RemoveAttachmentAsync`.
 
 One contract asks for a diagnostic suppression. `AgentFileStoreContract` hands you
 `AgentFileStore`, a Microsoft Agent Framework type that Microsoft marks experimental, so a test

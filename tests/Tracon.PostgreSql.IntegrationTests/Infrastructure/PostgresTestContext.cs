@@ -114,6 +114,7 @@ internal sealed class PostgresTestContext : IAsyncDisposable
         IdempotencyKeys = new SqlIdempotencyStore(wrapped);
         RunInputs = new SqlRunInputStore(wrapped);
         RunInjections = new SqlRunInjectionStore(wrapped);
+        ProviderFiles = new SqlProviderFileStore(wrapped);
         ConversationBranches = new SqlConversationBranchStore(wrapped);
         PendingApprovals = new SqlPendingApprovalStore(wrapped, TenantContext);
         WorkflowResponses = new SqlWorkflowResponseStore(wrapped, TenantContext);
@@ -255,6 +256,9 @@ internal sealed class PostgresTestContext : IAsyncDisposable
     public SqlRunInputStore RunInputs { get; }
 
     public SqlRunInjectionStore RunInjections { get; }
+
+    /// <summary>Provider file copy store.</summary>
+    public SqlProviderFileStore ProviderFiles { get; }
 
     /// <summary>Conversation branching store.</summary>
     public SqlConversationBranchStore ConversationBranches { get; }

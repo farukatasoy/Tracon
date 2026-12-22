@@ -556,6 +556,10 @@ Image generation takes them too: a tenant bound to `openai`, `azure-openai` or
 `google` draws on its own key, through the same client its chat calls use. See
 [generate an image as an attachment](/guides/multimodal/#generate-an-image-as-an-attachment).
 
+So do [attachments kept at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider):
+a bound tenant's attachment is uploaded with its own key, to its own address, and
+deleted with that key.
+
 ## Change the provider key without a restart
 
 A `Use...()` call receives a key and an address, and the provider reads them once, when

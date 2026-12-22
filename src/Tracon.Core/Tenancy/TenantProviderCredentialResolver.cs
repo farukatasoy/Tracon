@@ -104,7 +104,7 @@ internal sealed class TenantProviderCredentialResolver
         return string.IsNullOrWhiteSpace(apiKey)
             ? null
             : TenantCredentialScope.Attach(
-                new ModelProviderCredential { ApiKey = apiKey, Endpoint = binding.Endpoint },
+                new ModelProviderCredential { ApiKey = apiKey, Endpoint = binding.Endpoint, BindingRevision = binding.UpdatedAt },
                 binding.TenantId,
                 binding.ProviderName);
     }

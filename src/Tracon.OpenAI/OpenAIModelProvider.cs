@@ -23,7 +23,7 @@ namespace Tracon;
 /// normal; in that case nothing is logged.
 /// </para>
 /// </remarks>
-internal sealed class OpenAIModelProvider : ITenantCredentialModelProvider, ILiveSetupModelProvider, IModelProviderHealthCheck, IModelProviderConfigurationDiagnostics, ISamplingSupport, IHostedToolSupport, IResponseSchemaSupport
+internal sealed class OpenAIModelProvider : ITenantCredentialModelProvider, ILiveSetupModelProvider, IModelProviderHealthCheck, IModelProviderConfigurationDiagnostics, ISamplingSupport, IHostedToolSupport, IResponseSchemaSupport, IProviderFileGateway
 {
     // Chat Completions: "up to 4 sequences" (documented for the stop parameter).
     private static readonly SamplingLimits ChatCompletionsLimits = new() { MaxStopSequences = 4 };
@@ -299,6 +299,23 @@ internal sealed class OpenAIModelProvider : ITenantCredentialModelProvider, ILiv
 
     private IChatClient SetupChatClient(LiveSetup<OpenAIChatClientFactory> live, ModelBinding binding)
         => live.ChatClient(live.Snapshot(), binding, (factory, liveBinding) => factory.CreateChatClient(liveBinding, ApiSurface));
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Only <c>UseOpenAI()</c> keeps files: an OpenAI-compatible server named with <c>UseOpenAICompatible()</c>, which
+    /// binds no configuration section, need not have a Files API.
+    /// </remarks>
+    public IProviderFileTarget? OpenFiles(ModelProviderCredential? credential)
+    {
+        if (_configurationSectionKey is null)
+        {
+            return null;
+        }
+
+        var factory = credential is null ? _live?.Current() ?? _chatClientFactory : GetTenantFactory(credential);
+
+        return factory.FileTarget(ApiSurface);
+    }
 
     /// <summary>Returns the client factory for a tenant credential (BYOK), the one the tenant's chat clients are built from.</summary>
     /// <param name="credential">The tenant's resolved credential.</param>
