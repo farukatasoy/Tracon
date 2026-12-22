@@ -345,7 +345,8 @@ the rows its messages hold; when it does not stream, each row takes its duration
 time from what the chain noted. A call that the chain noted and the answer does not hold
 gets no row of its own: a model link
 ran it, the provider failed over, and the next link was answered from its result, so the
-call is not listed twice. When a run fails or is cancelled, the events of its calls carry
+call is not listed twice. A tool that a `Turn` ring of an agent extension adds is the
+exception: the next link can run it again, and the run still lists one call. When a run fails or is cancelled, the events of its calls carry
 the times the calls really ran.
 
 Some tools are outside the chain, among them a hosted tool, an agent called as a tool and

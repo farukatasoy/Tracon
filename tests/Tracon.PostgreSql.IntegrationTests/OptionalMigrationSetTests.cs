@@ -35,6 +35,7 @@ public sealed class OptionalMigrationSetTests(PostgresFixture fixture)
         var snapshotEnabled = await enabled.Migrations.GetSnapshotAsync();
 
         snapshotEnabled.PendingMigrations.ShouldContain(static name => string.Equals(name, "knowledge:0001_vector", StringComparison.Ordinal));
+        snapshotEnabled.PendingMigrations.ShouldContain(static name => string.Equals(name, "knowledge:0002_keyword_search", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -112,6 +113,9 @@ public sealed class OptionalMigrationSetTests(PostgresFixture fixture)
 
         hasDocumentEmbeddings.ShouldBeFalse();
 
+        (await context.ScalarAsync<bool>($"SELECT to_regclass('{context.SchemaName}.document_embedding_terms') IS NOT NULL;"))
+            .ShouldBeFalse();
+
         var ledgerHasKnowledgeRows = await context.ScalarAsync<long>(
             $"SELECT count(*) FROM {context.SchemaName}.__migrations WHERE set_name = 'knowledge';");
 
@@ -133,6 +137,9 @@ public sealed class OptionalMigrationSetTests(PostgresFixture fixture)
             $"WHERE table_schema = '{context.SchemaName}' AND table_name = 'document_embeddings');");
 
         hasDocumentEmbeddings.ShouldBeTrue();
+
+        (await context.ScalarAsync<bool>($"SELECT to_regclass('{context.SchemaName}.document_embedding_terms') IS NOT NULL;"))
+            .ShouldBeTrue();
 
         var ledgerRow = await context.ScalarAsync<string>(
             $"SELECT name FROM {context.SchemaName}.__migrations WHERE set_name = 'knowledge' AND id = 1;");
@@ -194,9 +201,9 @@ public sealed class OptionalMigrationSetTests(PostgresFixture fixture)
 
         var appliedOnSecondRun = await second.Migrations.ApplyAsync();
 
-        // Only the knowledge set's single migration is new; the core set is
+        // Only the knowledge set's two migrations are new; the core set is
         // already fully applied and does not run again.
-        appliedOnSecondRun.ShouldBe(1);
+        appliedOnSecondRun.ShouldBe(2);
 
         var hasDocumentEmbeddings = await second.ScalarAsync<bool>(
             $"SELECT EXISTS (SELECT 1 FROM information_schema.tables " +

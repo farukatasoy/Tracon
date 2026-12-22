@@ -1539,6 +1539,7 @@ Tracon.IVectorSearchStore.DeleteSourceAsync(string! tenantId, string! collection
 Tracon.IVectorSearchStore.Dimensions.get -> int
 Tracon.IVectorSearchStore.ListSourcesAsync(string! tenantId, string! collection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
 Tracon.IVectorSearchStore.SearchAsync(Tracon.VectorSearchRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.VectorSearchHit!>!>
+Tracon.IVectorSearchStore.SupportsKeywordSearch.get -> bool
 Tracon.IVectorSearchStore.UpsertAsync(string! tenantId, string! collection, string! sourceId, System.Collections.Generic.IReadOnlyList<Tracon.VectorChunk!>! chunks, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Tracon.IVersionedAgentSource
 Tracon.IVersionedAgentSource.ResolveVersionAsync(string! agentName, int version, string? culture = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Microsoft.Agents.AI.AIAgent?>
@@ -4259,6 +4260,8 @@ Tracon.VectorSearchHit.Distance.init -> void
 Tracon.VectorSearchHit.Equals(Tracon.VectorSearchHit? other) -> bool
 Tracon.VectorSearchHit.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
 Tracon.VectorSearchHit.Metadata.init -> void
+Tracon.VectorSearchHit.Score.get -> double?
+Tracon.VectorSearchHit.Score.init -> void
 Tracon.VectorSearchHit.SourceId.get -> string!
 Tracon.VectorSearchHit.SourceId.init -> void
 Tracon.VectorSearchHit.VectorSearchHit() -> void
@@ -4271,6 +4274,8 @@ Tracon.VectorSearchRequest.MaxDistance.get -> double?
 Tracon.VectorSearchRequest.MaxDistance.init -> void
 Tracon.VectorSearchRequest.QueryEmbedding.get -> System.ReadOnlyMemory<float>
 Tracon.VectorSearchRequest.QueryEmbedding.init -> void
+Tracon.VectorSearchRequest.QueryText.get -> string?
+Tracon.VectorSearchRequest.QueryText.init -> void
 Tracon.VectorSearchRequest.TenantId.get -> string!
 Tracon.VectorSearchRequest.TenantId.init -> void
 Tracon.VectorSearchRequest.Top.get -> int

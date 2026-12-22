@@ -20,4 +20,23 @@ public sealed record VectorSearchRequest
     /// No distance filter is applied when <see langword="null"/>.
     /// </summary>
     public double? MaxDistance { get; init; }
+
+    /// <summary>
+    /// The text of the query, for a keyword search that runs next to the vector search.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When <see langword="null"/>, the store ranks by embedding distance only. When it is
+    /// set and the store declares <see cref="IVectorSearchStore.SupportsKeywordSearch"/>,
+    /// the search is hybrid: the store combines the vector ranking with a keyword ranking
+    /// of this text and fills <see cref="VectorSearchHit.Score"/>. <see cref="MaxDistance"/>
+    /// then limits the vector ranking only, so a chunk that holds the exact word is not
+    /// dropped because its embedding is far.
+    /// </para>
+    /// <para>
+    /// Tracon sets this only when the host asks for hybrid search and the store declares
+    /// support for it.
+    /// </para>
+    /// </remarks>
+    public string? QueryText { get; init; }
 }

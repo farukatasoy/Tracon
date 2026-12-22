@@ -70,16 +70,19 @@ internal static class KnowledgeEndpoints
             .RequireApiKeyScope(ApiKeyScope.KnowledgeRead)
             .WithName("TraconSearchKnowledge")
             .WithTags("Tracon", "Knowledge")
-            .WithSummary("Performs a semantic search in a collection (for diagnostics and calibration).")
+            .WithSummary("Searches a collection (for diagnostics and calibration).")
             .WithDescription(
                 "This runs the same retrieval an agent performs, so it is how a retrieval " +
                 "problem is separated from a prompt problem: if the right chunk does not come " +
                 "back here, the agent was never going to see it. The query is embedded, which " +
                 "costs one embedding call per request. Each hit carries its distance — smaller " +
                 "is closer — along with the chunk text and its metadata, so a relevance " +
-                "threshold can be calibrated from real values. The query passes the tenant's provider " +
-                "checks before it is embedded, as an upload does (403). Knowledge storage requires " +
-                "PostgreSQL; without it the response is 501.")
+                "threshold can be calibrated from real values. 'mode' picks vector or hybrid " +
+                "ranking for this request (the host's Tracon:Knowledge:SearchMode when absent); " +
+                "a hybrid hit also carries a score, and hits are then ordered by it. A store " +
+                "without keyword search answers a hybrid request with 501. The query passes the " +
+                "tenant's provider checks before it is embedded, as an upload does (403). Knowledge " +
+                "storage requires PostgreSQL; without it the response is 501.")
             .Accepts<SearchKnowledgeRequest>("application/json")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status501NotImplemented);
@@ -186,10 +189,18 @@ internal static class KnowledgeEndpoints
 
         var request = bound!;
 
+        if (service.RefusesMode(request.Mode))
+        {
+            return TypedResults.Problem(
+                title: "Keyword search not supported",
+                detail: KnowledgeSearchRefusal.Message,
+                statusCode: StatusCodes.Status501NotImplemented);
+        }
+
         try
         {
             var hits = await service
-                .SearchAsync(collection, request.Query, request.Top, cancellationToken)
+                .SearchAsync(collection, request.Query, request.Top, request.Mode, cancellationToken)
                 .ConfigureAwait(false);
 
             IReadOnlyList<SearchKnowledgeHit> results = hits
@@ -199,6 +210,7 @@ internal static class KnowledgeEndpoints
                     ChunkIndex = hit.ChunkIndex,
                     Content = hit.Content,
                     Distance = hit.Distance,
+                    Score = hit.Score,
                     Metadata = hit.Metadata,
                 })
                 .ToArray();
