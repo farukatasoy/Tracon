@@ -35,6 +35,10 @@ namespace Tracon;
 /// and the next attempt sends the same values to the same schema.
 /// </description></item>
 /// <item><description>
+/// <c>input_request_unsupported</c>: the chat client or the extension asks for the same
+/// input again, and nothing can answer it.
+/// </description></item>
+/// <item><description>
 /// <c>upstream_error</c> whose status is a permanent 4xx
 /// (<see cref="ProviderHttpStatus.IsPermanent"/>): every 4xx except 408 and 429.
 /// </description></item>
@@ -59,6 +63,9 @@ internal static class FinalFailure
 
         // The same values against the same schema get the same refusal.
         TraconParameterException.InvalidParametersErrorType,
+
+        // The same client or extension puts the same request in the next answer.
+        TraconInputRequestException.InputRequestUnsupportedErrorType,
     };
 
     /// <summary>Determines whether repeating the work that failed gets the same answer.</summary>

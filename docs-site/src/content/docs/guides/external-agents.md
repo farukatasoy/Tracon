@@ -172,6 +172,9 @@ and whenever it stops following a task before the task ended. The request does n
 the run. It also goes out when the connection the task was opened on closes: a changed,
 disabled or deleted server, or a stopping host. Closing waits for it, no longer than
 `ConnectionTimeout`, and the call then fails with a message that names the closed connection.
+A refresh does not wait for that close: it publishes the new tool list first, and closes
+connections side by side, so a server that does not answer delays no other server, tenant
+or refresh. A stopping host waits for all of them together, not one after another.
 
 A run cancelled while the server is still opening the task keeps the request for 5 more
 seconds, so the task the answer names can be cancelled. Only then is the request cancelled,

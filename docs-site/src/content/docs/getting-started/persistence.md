@@ -452,6 +452,10 @@ all become usable, since they depend on state outliving a request. A resolved
 [approval presentation](/concepts/governance/#approvals) is persisted next to the
 raw call arguments, so it survives a restart the same way the arguments do.
 
+The history holds only turns that can be answered. A model answer that asks for
+[input Tracon cannot answer](/concepts/run-errors/#input-requests-tracon-cannot-answer) fails its run, and
+neither that answer nor the message that led to it is written.
+
 A run's row belongs to the tenant that opened it and never changes hands: starting a run with an id
 that a run of another tenant holds writes nothing and throws, in all four stores, and the stores of
 your own (`IRunStore`) are held to it by the contract suite.

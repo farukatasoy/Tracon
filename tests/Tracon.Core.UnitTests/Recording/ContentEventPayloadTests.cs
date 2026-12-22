@@ -44,6 +44,40 @@ public sealed class ContentEventPayloadTests
     };
 
     [Fact]
+    public void An_input_request_Tracon_does_not_carry_names_its_type_and_request_and_nothing_it_asks()
+    {
+        var draft = ContentEventPayload.Describe(new SurveyRequestContent("survey-1") { Question = "the private question" });
+
+        draft.Text.ShouldBe("unsupported input request: SurveyRequestContent");
+
+        using var payload = JsonDocument.Parse(draft.Payload!);
+        payload.RootElement.EnumerateObject().Select(static property => property.Name).ShouldBe(["type", "clrType", "requestId"]);
+        payload.RootElement.GetProperty("type").GetString().ShouldBe("input_request");
+        payload.RootElement.GetProperty("clrType").GetString().ShouldBe(typeof(SurveyRequestContent).FullName);
+        payload.RootElement.GetProperty("requestId").GetString().ShouldBe("survey-1");
+        draft.Payload!.ShouldNotContain("private", Case.Sensitive);
+    }
+
+    [Fact]
+    public void A_long_request_identifier_is_cut_at_256_characters_between_surrogate_pairs()
+    {
+        // The 256th character is the high half of a pair: the cut stops before it.
+        var requestId = new string('r', 255) + "\uD83D\uDE00" + "tail";
+
+        var draft = ContentEventPayload.Describe(new SurveyRequestContent(requestId));
+
+        using var payload = JsonDocument.Parse(draft.Payload!);
+        payload.RootElement.GetProperty("requestId").GetString().ShouldBe(new string('r', 255));
+
+        new TraconInputRequestException("refused", requestId, "Survey").RequestId.ShouldBe(new string('r', 255));
+    }
+
+    private sealed class SurveyRequestContent(string requestId) : InputRequestContent(requestId)
+    {
+        public string? Question { get; init; }
+    }
+
+    [Fact]
     public void A_hosted_tool_result_carries_no_output_of_the_tool()
     {
         var content = new WebSearchToolResultContent("call-1")
