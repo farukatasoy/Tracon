@@ -73,10 +73,10 @@ internal sealed class AgentCompilationServices
 #pragma warning restore MAAI001
 
     /// <summary>
-    /// Gets the factory of the context provider for <see cref="AgentDefinition.McpResourceUris"/>. When
+    /// Gets the factory of the reader of <see cref="AgentDefinition.McpResourceUris"/>. When
     /// <see langword="null"/>, a definition that asks for an MCP resource gets a compilation error.
     /// </summary>
-    public IMcpResourceContextProviderFactory? McpResources { get; init; }
+    public IMcpResourceMessageFactory? McpResources { get; init; }
 
     /// <summary>
     /// Gets the factory of the skill source for <see cref="AgentDefinition.McpSkills"/>. When

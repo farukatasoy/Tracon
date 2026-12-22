@@ -60,11 +60,6 @@ public sealed partial class AgentDefinitionCompiler
             providers.Add(workspace);
         }
 
-        if (CreateMcpResourceProvider(definition) is { } mcpResources)
-        {
-            providers.Add(mcpResources);
-        }
-
         if (providers.Count > 0)
         {
             options.AIContextProviders = providers;
@@ -82,7 +77,8 @@ public sealed partial class AgentDefinitionCompiler
             options.AIContextProviders = [.. options.AIContextProviders ?? [], new ToolGovernanceContextProvider(toolRules)];
         }
 
-        var client = BuildChatClient(definition, pendingClient, RingsWithToolRules(definition, extensions, toolRules));
+        var rings = RingsWithToolRules(definition, extensions, toolRules).WithRequestContext(CreateMcpResourceRing(definition));
+        var client = BuildChatClient(definition, pendingClient, rings);
 
         return AgentExtensionRegistry.Wrap(
             AgentExtensionRegistry.Build(
@@ -149,12 +145,14 @@ public sealed partial class AgentDefinitionCompiler
         => _tenantContext?.TenantId ?? definition.TenantId ?? FixedTenantContext.Default.TenantId;
 
     /// <summary>
-    /// Builds the context provider for <see cref="AgentDefinition.McpResourceUris"/> (Mode A).
+    /// Builds the ring that adds <see cref="AgentDefinition.McpResourceUris"/> (Mode A) to every model call of the agent.
     /// </summary>
     /// <exception cref="TraconCompilationException">
     /// The definition wants an MCP resource, but the <c>Tracon.Mcp</c> package is not registered.
     /// </exception>
-    private RetrievedContextProvider? CreateMcpResourceProvider(AgentDefinition definition)
+    // A ring of the model pipeline and not a context provider: what a provider adds is stored with the history and
+    // counted, summarized and saved by the compaction above the pipeline.
+    private Func<IChatClient, IChatClient>? CreateMcpResourceRing(AgentDefinition definition)
     {
         if (definition.McpResourceUris.Count == 0)
         {
@@ -178,10 +176,13 @@ public sealed partial class AgentDefinitionCompiler
                 AgentName = definition.Name,
             };
 
-        // What a server says is reference material to the content guards, and the next turn reads it again: the
-        // conversation does not keep a copy of it.
-        return new RetrievedContextProvider(_mcpResources.Create(definition.McpResourceUris, tenantId), turnOnly: true);
+        var read = _mcpResources.Create(definition.McpResourceUris, tenantId);
+
+        return inner => new ReferenceContextChatClient(read, McpResourcesSourceId, inner);
     }
+
+    // The source the run's context record counts the resources under.
+    private const string McpResourcesSourceId = "Tracon.McpResources";
 
     /// <summary>
     /// Builds the context provider that enables sub-agent calls.
@@ -591,11 +592,6 @@ public sealed partial class AgentDefinitionCompiler
             harnessProviders.Add(workspace);
         }
 
-        if (CreateMcpResourceProvider(definition) is { } mcpResources)
-        {
-            harnessProviders.Add(mcpResources);
-        }
-
         if (harnessProviders.Count > 0)
         {
             options.AIContextProviders = harnessProviders;
@@ -632,7 +628,8 @@ public sealed partial class AgentDefinitionCompiler
             options.AIContextProviders = [.. options.AIContextProviders ?? [], new ToolGovernanceContextProvider(toolRules)];
         }
 
-        var client = BuildChatClient(definition, pendingClient, RingsWithToolRules(definition, extensions, toolRules));
+        var rings = RingsWithToolRules(definition, extensions, toolRules).WithRequestContext(CreateMcpResourceRing(definition));
+        var client = BuildChatClient(definition, pendingClient, rings);
 
         return AgentExtensionRegistry.Wrap(
             AgentExtensionRegistry.Build(

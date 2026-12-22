@@ -70,7 +70,7 @@ internal sealed class McpToolCatalog : IAsyncDisposable
     private int _disposed;
 
     // ConcurrentDictionary: writes are always single-writer under
-    // _refreshGate, but the Mode A context provider (McpResourceContextProvider)
+    // _refreshGate, but the Mode A resource reader (McpResourceReader)
     // reads lock-free on every agent run. A plain Dictionary would corrupt if
     // this read raced a refresh.
     private readonly ConcurrentDictionary<McpTenantServerKey, McpConnection> _connections = new();

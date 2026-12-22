@@ -781,6 +781,11 @@ others write go into them, and a guard reads each one before it gets there:
   get. A blocked value ends the run with `content_blocked` before the model is called, and the
   record holds `[content_blocked]`. When a guard throws, the run fails and no value is recorded.
   A value equal to the parameter's `DefaultValue` is the author's text and is not read.
+- A [workflow run](/concepts/workflow-parameters/) reads its own values on the workflow run
+  before any step, as `UserMessage`. A masked value is what the run record, the function nodes
+  and the steps get. A blocked value ends the workflow run with `content_blocked` before any
+  step, and its stream ends with the same `error` frame a blocked agent run sends. Each step
+  then reads the value again for its own agent.
 - The name and the description of a
   [remote skill](/concepts/tools/#skills-from-an-mcp-server) are read as `Document`. When a
   guard masks or blocks either one, the skill is not offered and the audit trail records

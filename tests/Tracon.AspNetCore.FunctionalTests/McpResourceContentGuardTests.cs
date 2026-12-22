@@ -27,6 +27,10 @@ public sealed class McpResourceContentGuardTests
     private const string Instructions = "Answer from the documents.";
     private const string Fact = "The warehouse closes at nine.";
     private const string ProviderName = "resource-model";
+    private const string ClientTool = "read_page";
+
+    private static readonly JsonElement EmptyObjectSchema =
+        JsonSerializer.Deserialize<JsonElement>("""{"type":"object","properties":{}}""");
 
     [Fact]
     public async Task A_blocked_resource_ends_the_run_before_the_model_is_called()
@@ -172,9 +176,13 @@ public sealed class McpResourceContentGuardTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Every_call_of_the_tool_loop_carries_the_resource_once_and_the_run_counts_it_as_retrieved_context(bool harness)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Every_call_of_the_tool_loop_carries_the_resource_once_and_the_run_counts_it_as_retrieved_context(
+        bool harness,
+        bool streaming)
     {
         await using var server = await LookupMcpServer.StartAsync(Fact, withResource: true);
         var model = NewModel().CallsTool("clock").EchoesUserMessage();
@@ -186,7 +194,7 @@ public sealed class McpResourceContentGuardTests
             harness: harness ? new HarnessSettings { DisableTodoProvider = true, DisableAgentModeProvider = true } : null,
             toolNames: ["clock"]);
 
-        using var response = await PostAsync(host, "What time is it?");
+        using var response = await PostAsync(host, "What time is it?", streaming: streaming);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         model.Requests.Count.ShouldBe(2);
@@ -215,6 +223,187 @@ public sealed class McpResourceContentGuardTests
         sources.ShouldAllBe(static type => type == "AIContextProvider");
     }
 
+    /// <summary>
+    /// Two turns in a row that bring only a client tool's result: each request still ends in what is new, so the
+    /// compaction index takes it in. A resource that ended both requests alike made the harness send the older result.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Each_client_tool_result_reaches_the_model_when_the_agent_compacts(bool harness)
+    {
+        await using var server = await LookupMcpServer.StartAsync(Fact, withResource: true);
+        var model = new FakeModelProvider(ProviderName)
+            .CallsTool(ClientTool)
+            .CallsTool(ClientTool)
+            .EchoesLastToolResult("Title: ");
+        await using var host = await StartAsync(
+            model,
+            server,
+            new ScriptedContentGuard(),
+            harness: harness ? new HarnessSettings { DisableTodoProvider = true, DisableAgentModeProvider = true } : null,
+            compaction: new CompactionSettings { Strategy = CompactionStrategyKind.SlidingWindow, TriggerMessages = 100 },
+            toolNames: [ClientTool]);
+
+        var first = await RunBodyAsync(host, new AgentRunRequest { SessionId = "client-tool", Message = "What is the title?" });
+        var second = await RunBodyAsync(host, ToolResult(CallIdOf(first), "first title"));
+        var third = await RunBodyAsync(host, ToolResult(CallIdOf(second), "second title"));
+
+        model.Requests.Count.ShouldBe(3);
+        ResultsOf(model.Requests[1]).ShouldBe(["first title"]);
+        ResultsOf(model.Requests[2]).ShouldBe(["first title", "second title"]);
+        model.Requests.ShouldAllBe(request => ResourceMessages(request).Count() == 1);
+        third.ToString().ShouldContain("Title: second title", Case.Sensitive);
+    }
+
+    /// <summary>The compaction summarizer reads the conversation, and the resource is not part of it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_summarizer_reads_the_same_conversation_with_and_without_a_resource(bool harness)
+    {
+        var with = await SummarizedAsync(harness, resource: true);
+        var without = await SummarizedAsync(harness, resource: false);
+
+        without.ShouldNotBeEmpty();
+        with.ShouldBe(without);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_saved_session_does_not_hold_the_resource(bool harness)
+    {
+        await using var server = await LookupMcpServer.StartAsync(Fact, withResource: true);
+        var model = NewModel();
+        await using var host = await StartAsync(
+            model,
+            server,
+            new ScriptedContentGuard(),
+            harness: harness ? new HarnessSettings { DisableTodoProvider = true, DisableAgentModeProvider = true } : null,
+            compaction: new CompactionSettings { Strategy = CompactionStrategyKind.SlidingWindow, TriggerMessages = 100 });
+
+        for (var turn = 1; turn <= 3; turn++)
+        {
+            using var response = await PostAsync(host, $"question {turn}", sessionId: "saved");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+
+        var saved = (await host.Services.GetRequiredService<ISessionStore>().GetAsync("saved", TestContext.Current.CancellationToken))
+            .ShouldNotBeNull().State.GetRawText();
+
+        saved.ShouldContain("question 3", Case.Sensitive);
+        saved.ShouldNotContain(Fact, Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task A_fallback_model_gets_the_resource_once()
+    {
+        await using var server = await LookupMcpServer.StartAsync(Fact, withResource: true);
+        var model = NewModel();
+        var guard = new ScriptedContentGuard();
+        await using var host = await StartAsync(
+            model,
+            server,
+            guard,
+            binding: new ModelBinding
+            {
+                Provider = "down",
+                Model = "down-1",
+                Fallbacks = [new ModelFallback { Provider = ProviderName, Model = "reader" }],
+            });
+
+        using var response = await PostAsync(host, "When does it close?");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        ResourceMessages(model.Requests.ShouldHaveSingleItem()).Count().ShouldBe(1);
+        AssertReadAsDocument(guard);
+    }
+
+    /// <summary>A provider that is unavailable, the failure a fallback model takes over from.</summary>
+    private sealed class DownModelProvider : IModelProvider
+    {
+        public string Name => "down";
+
+        public IReadOnlyList<ModelDescriptor> Models { get; } = [new ModelDescriptor { Name = "down-1" }];
+
+        public IChatClient CreateChatClient(ModelBinding binding) => new DownChatClient();
+
+        private sealed class DownChatClient : IChatClient
+        {
+            public Task<ChatResponse> GetResponseAsync(
+                IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+                => throw new HttpRequestException("unavailable", inner: null, HttpStatusCode.ServiceUnavailable);
+
+            public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+                IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+                => throw new HttpRequestException("unavailable", inner: null, HttpStatusCode.ServiceUnavailable);
+
+            public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+            public void Dispose()
+            {
+            }
+        }
+    }
+
+    private static async Task<List<string>> SummarizedAsync(bool harness, bool resource)
+    {
+        await using var server = await LookupMcpServer.StartAsync(Fact, withResource: true);
+        var model = NewModel();
+        var summarizer = new FakeModelProvider("summarizer").RespondsWith("a summary");
+        await using var host = await StartAsync(
+            model,
+            server,
+            new ScriptedContentGuard(),
+            harness: harness ? new HarnessSettings { DisableTodoProvider = true, DisableAgentModeProvider = true } : null,
+            compaction: new CompactionSettings
+            {
+                Strategy = CompactionStrategyKind.Summarization,
+                TriggerMessages = 4,
+                MinimumPreservedGroups = 2,
+                SummarizationModel = new ModelBinding { Provider = "summarizer", Model = "summary-1" },
+            },
+            summarizer: summarizer,
+            resource: resource);
+
+        for (var turn = 1; turn <= 5; turn++)
+        {
+            using var response = await PostAsync(host, $"question {turn}", sessionId: "summarized");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+
+        return [.. summarizer.Requests.Select(static request => string.Join('\n', request.Messages.Select(static message => $"{message.Role}: {message.Text}")))];
+    }
+
+    private static AgentRunRequest ToolResult(string callId, string result)
+        => new() { SessionId = "client-tool", ToolResults = [new ClientToolResult { CallId = callId, Result = result }] };
+
+    private static async Task<JsonElement> RunBodyAsync(TraconTestHost host, AgentRunRequest body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/tracon/api/agents/{AgentName}/run", UriKind.Relative))
+        {
+            Content = JsonContent.Create(body),
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+
+        using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        return await TraconTestHost.ReadJsonAsync(response);
+    }
+
+    private static string CallIdOf(JsonElement run)
+        => run.GetProperty("response").GetProperty("messages").EnumerateArray()
+            .SelectMany(static message => message.GetProperty("contents").EnumerateArray())
+            .Single(static content => string.Equals(content.GetProperty("$type").GetString(), "functionCall", StringComparison.Ordinal))
+            .GetProperty("callId").GetString()!;
+
+    private static IEnumerable<string> ResultsOf(FakeModelRequest request)
+        => request.Messages.SelectMany(static message => message.Contents)
+            .OfType<FunctionResultContent>()
+            .Select(static content => content.Result?.ToString() ?? string.Empty);
+
     private static void AssertReadAsDocument(ScriptedContentGuard guard)
     {
         var readings = guard.Readings.Where(static reading => reading.Text.Contains(Fact, StringComparison.Ordinal)).ToList();
@@ -239,7 +428,10 @@ public sealed class McpResourceContentGuardTests
         HarnessSettings? harness = null,
         CompactionSettings? compaction = null,
         IReadOnlyList<string>? toolNames = null,
-        ChatHistoryProvider? ownHistory = null)
+        ChatHistoryProvider? ownHistory = null,
+        ModelBinding? binding = null,
+        FakeModelProvider? summarizer = null,
+        bool resource = true)
     {
         var host = await TraconTestHost.StartAsync(
             builder =>
@@ -248,6 +440,13 @@ public sealed class McpResourceContentGuardTests
                 builder.AddModelProvider(model);
                 builder.AddContentGuard(guard);
                 builder.AddTool((Func<string>)(() => "noon"), name: "clock", description: "Tells the time.");
+                builder.AddClientTool(ClientTool, "Reads the page title.", EmptyObjectSchema);
+                builder.AddModelProvider(new DownModelProvider());
+
+                if (summarizer is not null)
+                {
+                    builder.AddModelProvider(summarizer);
+                }
 
                 if (database is not null)
                 {
@@ -282,8 +481,8 @@ public sealed class McpResourceContentGuardTests
             {
                 Name = AgentName,
                 Instructions = Instructions,
-                Model = new ModelBinding { Provider = ProviderName, Model = "reader" },
-                McpResourceUris = [$"{ServerName}:{LookupMcpServer.ResourceUri}"],
+                Model = binding ?? new ModelBinding { Provider = ProviderName, Model = "reader" },
+                McpResourceUris = resource ? [$"{ServerName}:{LookupMcpServer.ResourceUri}"] : [],
                 Harness = harness,
                 Compaction = compaction,
                 ToolNames = toolNames ?? [],
@@ -294,16 +493,28 @@ public sealed class McpResourceContentGuardTests
         return host;
     }
 
-    private static async Task<HttpResponseMessage> PostAsync(TraconTestHost host, string message, string? sessionId = null)
+    private static async Task<HttpResponseMessage> PostAsync(
+        TraconTestHost host,
+        string message,
+        string? sessionId = null,
+        bool streaming = false)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/tracon/api/agents/{AgentName}/run", UriKind.Relative))
         {
             Content = JsonContent.Create(new AgentRunRequest { Message = message, SessionId = sessionId }),
         };
 
-        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        if (!streaming)
+        {
+            request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        }
 
-        return await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        // A streamed answer is read to its end, so the run is over when the caller looks.
+        await response.Content.LoadIntoBufferAsync(TestContext.Current.CancellationToken);
+
+        return response;
     }
 
     private static async Task<IReadOnlyList<ChatMessage>> HistoryAsync(TraconTestHost host, string sessionId)

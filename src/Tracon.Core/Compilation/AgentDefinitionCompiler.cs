@@ -56,7 +56,7 @@ public sealed partial class AgentDefinitionCompiler
     private readonly CallableAgentResolver? _callableAgents;
     private readonly ITenantContext? _tenantContext;
     private readonly ModelBinding? _utilityModel;
-    private readonly IMcpResourceContextProviderFactory? _mcpResources;
+    private readonly IMcpResourceMessageFactory? _mcpResources;
     private readonly IMcpSkillsSourceFactory? _mcpSkills;
     private readonly IVectorSearchStore? _vectorSearchStore;
     private readonly IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
@@ -467,7 +467,11 @@ public sealed partial class AgentDefinitionCompiler
         // A value becomes part of the instructions, which no guard reads afterwards: the guards read it here, and the
         // agent returned below carries their verdict into its run.
         var guards = _context.ContentGuards;
-        var verdict = await ParameterValueGuard.InspectAsync(guards, definition, values, cancellationToken).ConfigureAwait(false);
+        var verdict = await ParameterValueGuard
+            .InspectAsync(
+                guards, definition.Parameters, values, definition.Name, definition.Model.Model, runId: null, tenantId: null,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         var boundInstructions = InstructionParameterBinder.Bind(
             InstructionCultureResolver.Resolve(definition, culture),

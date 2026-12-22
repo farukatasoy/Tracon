@@ -186,7 +186,7 @@ internal sealed class McpSkillsSource : AgentSkillsSource
         }
 
         // Outside the try: a guard that throws fails the run, as it does on every other path.
-        if (await GuardRefusalAsync(offered.Frontmatter, cancellationToken).ConfigureAwait(false) is { } refusal)
+        if (await GuardRefusalAsync(offered.Frontmatter, tenantId, cancellationToken).ConfigureAwait(false) is { } refusal)
         {
             await Reject(refusal, cancellationToken).ConfigureAwait(false);
 
@@ -197,7 +197,7 @@ internal sealed class McpSkillsSource : AgentSkillsSource
     }
 
     // The reason names the guard and the rule, never the text it read.
-    private async ValueTask<string?> GuardRefusalAsync(AgentSkillFrontmatter frontmatter, CancellationToken cancellationToken)
+    private async ValueTask<string?> GuardRefusalAsync(AgentSkillFrontmatter frontmatter, string tenantId, CancellationToken cancellationToken)
     {
         if (_guards is not { HasTextGuards: true } || !_guards.Options.InspectInput)
         {
@@ -211,7 +211,7 @@ internal sealed class McpSkillsSource : AgentSkillsSource
             var evaluation = await _guards
                 .EvaluateAsync(
                     ContentGuardDirection.Input, text, ContentGuardSource.Document, toolName: null, modelId: null,
-                    scope?.RunId, scope?.AgentName, cancellationToken)
+                    scope?.RunId, tenantId, scope?.AgentName, cancellationToken)
                 .ConfigureAwait(false);
 
             if (evaluation.Decisions is [.., var decision])

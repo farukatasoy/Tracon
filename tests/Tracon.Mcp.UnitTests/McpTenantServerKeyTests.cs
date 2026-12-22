@@ -12,7 +12,7 @@ namespace Tracon.Mcp.UnitTests;
 /// invisible control character cannot be checked by reading the source, so the
 /// divergence survived every review: the write path stored
 /// <c>"acme␟prod"</c> while the read path looked up <c>"acmeprod"</c>, and the
-/// lookup could never hit. <c>McpResourceContextProvider</c> then logged
+/// lookup could never hit. <c>McpResourceReader</c> then logged
 /// "server is currently unreachable" and dropped the resource - a silent failure
 /// blamed on the wrong cause.
 /// <para>

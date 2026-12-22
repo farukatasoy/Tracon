@@ -7,29 +7,36 @@ namespace Tracon;
 
 /// <summary>
 /// Reads the parameter values a caller supplies with the content guards before they are written into an agent's
-/// instructions, which no guard reads afterwards.
+/// instructions or handed to a workflow, which no guard reads afterwards.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The values are read while the agent is compiled, which is before the run has a record, so nothing is recorded here:
-/// a run event written before its run row exists disables the run's writer. A value a guard masks is bound masked. The
-/// verdict travels on the compiled agent (<see cref="GuardedParameterAgent"/>), which records the decisions when it runs
-/// and refuses to run on a value a guard blocked or did not finish reading.
+/// Nothing is recorded here: an agent is compiled before its run has a record, and a run event written before its run
+/// row exists disables the run's writer. A value a guard masks is bound masked. For an agent the verdict travels on the
+/// compiled agent (<see cref="GuardedParameterAgent"/>); a workflow run records it on its own row.
 /// </para>
 /// <para>Only what a caller wrote is read: a value equal to the parameter's default is the author's own text.</para>
 /// </remarks>
 internal static class ParameterValueGuard
 {
-    /// <summary>Reads the values of one compilation.</summary>
+    /// <summary>Reads the values one schema binds.</summary>
     /// <param name="pipeline">The guard pipeline; <see langword="null"/> when the host has none.</param>
-    /// <param name="definition">The definition whose schema the values are bound with.</param>
+    /// <param name="schema">The parameter schema the values are bound with.</param>
     /// <param name="values">The values to bind.</param>
+    /// <param name="agentName">The agent, or the workflow, the values are read for.</param>
+    /// <param name="modelId">The model the values reach; <see langword="null"/> when no single one does.</param>
+    /// <param name="runId">The run the values belong to; <see langword="null"/> before there is one.</param>
+    /// <param name="tenantId">The run's tenant; <see langword="null"/> reads the ambient one.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns><see langword="null"/> when no guard asked for anything: the values are bound as given.</returns>
     public static async ValueTask<ParameterVerdict?> InspectAsync(
         ContentGuardPipeline? pipeline,
-        AgentDefinition definition,
+        IReadOnlyList<AgentParameter> schema,
         IReadOnlyDictionary<string, string>? values,
+        string agentName,
+        string? modelId,
+        Guid? runId,
+        string? tenantId,
         CancellationToken cancellationToken)
     {
         if (pipeline is not { HasTextGuards: true } || !pipeline.Options.InspectInput || values is not { Count: > 0 })
@@ -37,7 +44,7 @@ internal static class ParameterValueGuard
             return null;
         }
 
-        var written = definition.Parameters
+        var written = schema
             .Where(parameter => values.TryGetValue(parameter.Name, out var value)
                 && !string.Equals(value, parameter.DefaultValue, StringComparison.Ordinal))
             .Select(static parameter => parameter.Name)
@@ -54,7 +61,7 @@ internal static class ParameterValueGuard
                 evaluation = await pipeline
                     .EvaluateAsync(
                         ContentGuardDirection.Input, values[name], ContentGuardSource.UserMessage, toolName: null,
-                        definition.Model.Model, runId: null, definition.Name, cancellationToken)
+                        modelId, runId, tenantId, agentName, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
@@ -96,6 +103,25 @@ internal sealed class ParameterVerdict(
 
     /// <summary>Gets the exception of a guard that threw.</summary>
     public ExceptionDispatchInfo? Failure => failure;
+
+    /// <summary>
+    /// The exception the run ends with: that of a guard that threw, or the block of the first blocking decision;
+    /// <see langword="null"/> when the run goes on.
+    /// </summary>
+    /// <returns>The exception to throw, or <see langword="null"/>.</returns>
+    public ExceptionDispatchInfo? Refusal()
+    {
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        var block = decisions.FirstOrDefault(static decision => decision.Result.Action == ContentGuardAction.Block);
+
+        return block is null
+            ? null
+            : ExceptionDispatchInfo.Capture(ContentGuardPipeline.Refusal(block, ContentGuardDirection.Input));
+    }
 
     /// <summary>Gets the values to write into the instructions.</summary>
     public IReadOnlyDictionary<string, string> Bound => Replace(values);
@@ -166,17 +192,11 @@ internal sealed class GuardedParameterAgent(AIAgent innerAgent, ContentGuardPipe
     {
         foreach (var decision in verdict.Decisions)
         {
-            await pipeline.RecordDecisionAsync(decision, ContentGuardDirection.Input, cancellationToken).ConfigureAwait(false);
+            await pipeline
+                .RecordDecisionAsync(decision, ContentGuardDirection.Input, TraconRunContext.Current, cancellationToken)
+                .ConfigureAwait(false);
         }
 
-        verdict.Failure?.Throw();
-
-        foreach (var decision in verdict.Decisions)
-        {
-            if (decision.Result.Action == ContentGuardAction.Block)
-            {
-                throw ContentGuardPipeline.Refusal(decision, ContentGuardDirection.Input);
-            }
-        }
+        verdict.Refusal()?.Throw();
     }
 }

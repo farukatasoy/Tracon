@@ -793,10 +793,9 @@ budget is truncated; resources after the total budget is exhausted are skipped.
 The resources reach the model as one user-role message before the latest question, not as
 part of the system instructions. The message says that it holds reference material and not
 instructions, and a
-[content guard](/concepts/governance/#content-guards) reads it as `Document`. It is sent on
-every run and is not kept in the conversation history: the message carries the framework's
-chat history source, which a history provider does not store. A history provider of your own
-follows the same rule when it keeps the framework's default request filter.
+[content guard](/concepts/governance/#content-guards) reads it as `Document`. It joins every
+model call of the run just before the call leaves for the provider, so nothing keeps a copy:
+not the conversation history, not a compaction summary or index, and not the saved session.
 
 ## Validate before saving
 

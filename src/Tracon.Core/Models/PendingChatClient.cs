@@ -65,13 +65,16 @@ internal sealed class PendingChatClient
             };
         }
 
-        // A host's own registry built the client. The agent governs the tools above it; this ring keeps the run's mark out
-        // of the host's request and governs what reaches it from below those rules.
+        // A host's own registry built the client. The agent's reference material joins above it, as it joins Tracon's own.
+        var built = rings.WrapRequestContext(_built!);
+
+        // The agent governs the tools above it; this ring keeps the run's mark out of the host's request and governs what
+        // reaches it from below those rules.
         if (rings.ToolGovernance is { } governance)
         {
-            return new ToolGovernanceChatClient(_built!, governance);
+            return new ToolGovernanceChatClient(built, governance);
         }
 
-        return _built!;
+        return built;
     }
 }

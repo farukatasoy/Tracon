@@ -54,6 +54,12 @@ internal sealed class ChatClientRings
     /// <summary>Gets the tool rules of the agent, or <see langword="null"/> when it names no extension.</summary>
     public ExtensionToolGovernance? ToolGovernance { get; }
 
+    /// <summary>
+    /// Gets the ring that adds reference material the agent reads on every call (its MCP resources), or
+    /// <see langword="null"/> when it reads none. It is Tracon's own and not an extension's.
+    /// </summary>
+    public Func<IChatClient, IChatClient>? RequestContext { get; private init; }
+
     /// <summary>Gets a value indicating whether no extension added a ring.</summary>
     public bool IsEmpty => _modelCall.Count == 0 && _turn.Count == 0;
 
@@ -66,7 +72,18 @@ internal sealed class ChatClientRings
     /// <param name="toolGovernance">The tool rules.</param>
     /// <returns>The rings with the rules.</returns>
     public ChatClientRings WithToolGovernance(string agentName, ExtensionToolGovernance toolGovernance)
-        => new(agentName, _modelCall, _turn, toolGovernance);
+        => new(agentName, _modelCall, _turn, toolGovernance) { RequestContext = RequestContext };
+
+    /// <summary>Makes a copy of these rings that also carries the agent's reference material ring.</summary>
+    /// <param name="ring">The ring; <see langword="null"/> for none.</param>
+    /// <returns>The rings with the ring.</returns>
+    public ChatClientRings WithRequestContext(Func<IChatClient, IChatClient>? ring)
+        => ring is null ? this : new(AgentName, _modelCall, _turn, ToolGovernance) { RequestContext = ring };
+
+    /// <summary>Puts the reference material ring around a client.</summary>
+    /// <param name="client">The client below the ring.</param>
+    /// <returns>The ring; <paramref name="client"/> itself when the agent reads nothing.</returns>
+    public IChatClient WrapRequestContext(IChatClient client) => RequestContext?.Invoke(client) ?? client;
 
     /// <summary>Puts the rings of one slot around a client, the first one innermost.</summary>
     /// <param name="slot">The slot whose rings are applied.</param>

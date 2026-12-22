@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -5,7 +6,7 @@ namespace Tracon;
 
 /// <summary>
 /// Binds the parameter values of a workflow run: checks them against the schema of the workflow, proves that every
-/// participant can be bound, and records the final values beside the run row.
+/// participant can be bound, has the content guards read them, and records what they left beside the run row.
 /// </summary>
 /// <remarks>
 /// The values a run was started with are the only input a later resume or answer needs, because a workflow continues
@@ -53,14 +54,14 @@ internal sealed class WorkflowParameterBinder
     /// <param name="scope">The run's scope so far.</param>
     /// <param name="cancellationToken">The run's token.</param>
     /// <returns>
-    /// <paramref name="scope"/>, carrying the final values when the workflow
-    /// declares parameters.
+    /// <paramref name="scope"/>, carrying the values the guards left when the workflow declares parameters, the guard
+    /// events written for them, and the refusal the run ends with when a guard blocked a value or threw.
     /// </returns>
     /// <exception cref="TraconException">
     /// A required value is missing, a name is not declared, a value is too long,
     /// or a participant needs a required parameter nobody supplies.
     /// </exception>
-    internal async ValueTask<AgentRunScope> BindAsync(
+    internal async ValueTask<WorkflowParameterBinding> BindAsync(
         WorkflowExecution execution,
         WorkflowCatalog.FoundWorkflow found,
         AgentRunScope scope,
@@ -89,7 +90,7 @@ internal sealed class WorkflowParameterBinder
 
         if (schema.Count == 0)
         {
-            return scope;
+            return new WorkflowParameterBinding(scope, [], Refusal: null);
         }
 
         var final = ParameterValueSet.Resolve(schema, execution.Parameters);
@@ -103,13 +104,51 @@ internal sealed class WorkflowParameterBinder
                 .ConfigureAwait(false);
         }
 
-        await SaveRunInputAsync(execution, scope, final, cancellationToken).ConfigureAwait(false);
+        // A value reaches the instructions of the steps and the function nodes, and it is recorded for a resume: the
+        // content guards read it on the workflow run itself, before any of the three.
+        var verdict = await ParameterValueGuard
+            .InspectAsync(
+                _services.ContentGuardPipeline, schema, final, execution.WorkflowName, modelId: null, scope.RunId,
+                scope.TenantId, cancellationToken)
+            .ConfigureAwait(false);
+        var events = new List<RunEvent>();
 
-        return scope with
+        if (verdict is not null)
         {
-            ParameterValues = final,
-            ParameterNames = schema.Select(static parameter => parameter.Name).ToHashSet(StringComparer.Ordinal),
-        };
+            foreach (var decision in verdict.Decisions)
+            {
+                var written = await _services.ContentGuardPipeline!
+                    .RecordDecisionAsync(decision, ContentGuardDirection.Input, scope, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (written is not null)
+                {
+                    events.Add(written);
+                }
+            }
+        }
+
+        // A value no guard finished reading is not recorded; a later resume then refuses for want of it.
+        var left = verdict is null ? final : verdict.Recorded(final);
+
+        if (left is not null)
+        {
+            await SaveRunInputAsync(execution, scope, left, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (verdict?.Refusal() is { } refusal)
+        {
+            return new WorkflowParameterBinding(scope, events, refusal);
+        }
+
+        return new WorkflowParameterBinding(
+            scope with
+            {
+                ParameterValues = left,
+                ParameterNames = schema.Select(static parameter => parameter.Name).ToHashSet(StringComparer.Ordinal),
+            },
+            events,
+            Refusal: null);
     }
 
     /// <summary>
@@ -248,3 +287,12 @@ internal sealed class WorkflowParameterBinder
         }
     }
 }
+
+/// <summary>What binding the parameter values of a workflow run produced.</summary>
+/// <param name="Scope">The run's scope with the values the content guards left.</param>
+/// <param name="Events">The guard events written on the run.</param>
+/// <param name="Refusal">The exception the run ends with before any step; <see langword="null"/> when it goes on.</param>
+internal sealed record WorkflowParameterBinding(
+    AgentRunScope Scope,
+    IReadOnlyList<RunEvent> Events,
+    ExceptionDispatchInfo? Refusal);

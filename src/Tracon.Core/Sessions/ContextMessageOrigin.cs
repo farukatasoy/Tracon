@@ -12,8 +12,7 @@ namespace Tracon;
 /// <para>
 /// The history keeps what the model was asked, a memory or a search result a context provider added among it. A read gives
 /// every message the <c>ChatHistory</c> source, so the origin would be lost. The mark is a property of the message itself and
-/// travels with it into any history provider that keeps the message's properties. A message its source provides again on
-/// every turn is the exception: it is not kept at all (<see cref="TurnOnly"/>).
+/// travels with it into any history provider that keeps the message's properties.
 /// </para>
 /// </remarks>
 internal static class ContextMessageOrigin
@@ -23,87 +22,6 @@ internal static class ContextMessageOrigin
     /// agent retrieved, whatever role carries it. It is the content guards' mark: a message carries it once.
     /// </summary>
     public const string Property = GuardInputMarks.RetrievedContextProperty;
-
-    /// <summary>
-    /// The key of a message its source provides again on every turn, so the conversation does not keep it
-    /// (<see cref="TurnOnly"/>).
-    /// </summary>
-    public const string TurnOnlyProperty = "tracon.turnOnlyContext";
-
-    /// <summary>
-    /// Keeps the messages a context provider added out of the history, and before the latest question of the request.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// They carry the framework's history source, which a history provider with the framework's default filter does not
-    /// store, whether it is Tracon's, the framework's own or the application's.
-    /// </para>
-    /// <para>
-    /// The framework appends what a context provider adds after the turn's input. There a message that is the same on
-    /// every turn would end every request alike: the harness's in-loop compaction reads that as "nothing new" and sends
-    /// the previous turn again, and the framework's approval handling places an answer after the last history message.
-    /// Before the latest question the request still ends with what is new, and a tool call is not separated from its
-    /// result.
-    /// </para>
-    /// </remarks>
-    /// <param name="given">The messages the context provider was handed.</param>
-    /// <param name="result">What it returned; its added messages are replaced with stamped copies and moved.</param>
-    /// <returns><paramref name="result"/>.</returns>
-    public static AIContext TurnOnly(IReadOnlyCollection<ChatMessage> given, AIContext result)
-    {
-        ArgumentNullException.ThrowIfNull(given);
-        ArgumentNullException.ThrowIfNull(result);
-
-        if (result.Messages is null)
-        {
-            return result;
-        }
-
-        var known = new HashSet<ChatMessage>(given, ReferenceEqualityComparer.Instance);
-        var messages = new List<ChatMessage>();
-        var added = new List<ChatMessage>();
-
-        foreach (var message in result.Messages)
-        {
-            if (known.Contains(message))
-            {
-                messages.Add(message);
-                continue;
-            }
-
-            var stamped = message.WithAgentRequestMessageSource(
-                AgentRequestMessageSourceType.ChatHistory, message.GetAgentRequestMessageSourceId());
-            (stamped.AdditionalProperties ??= [])[TurnOnlyProperty] = true;
-            added.Add(stamped);
-        }
-
-        var question = messages.FindLastIndex(IsQuestion);
-        messages.InsertRange(question < 0 ? messages.Count : question, added);
-        result.Messages = messages;
-
-        return result;
-    }
-
-    // A message someone asked something with: not reference material, and not the answer to a tool call.
-    private static bool IsQuestion(ChatMessage message)
-        => message.Role == ChatRole.User
-            && !GuardInputMarks.IsRetrievedContext(message)
-            && !message.Contents.Any(static content => content is FunctionResultContent or ToolApprovalResponseContent);
-
-    /// <summary>
-    /// The source a message of a model request is counted under: a turn-only message is retrieved context, whatever stamp
-    /// keeps it out of the history.
-    /// </summary>
-    /// <param name="message">The message.</param>
-    /// <returns>The source type.</returns>
-    public static AgentRequestMessageSourceType SourceOf(ChatMessage message)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-
-        return message.AdditionalProperties?.ContainsKey(TurnOnlyProperty) == true
-            ? AgentRequestMessageSourceType.AIContextProvider
-            : message.GetAgentRequestMessageSourceType();
-    }
 
     /// <summary>Marks a message when a context provider added it.</summary>
     /// <param name="message">The message.</param>

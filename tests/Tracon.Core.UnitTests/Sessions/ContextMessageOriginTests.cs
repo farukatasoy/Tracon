@@ -63,54 +63,6 @@ public sealed class ContextMessageOriginTests
         ContextMessageOrigin.IsContextMessage(stored[1]).ShouldBeFalse();
     }
 
-    [Fact]
-    public void A_turn_only_message_is_not_stored_and_stands_before_the_latest_question()
-    {
-        var earlier = new ChatMessage(ChatRole.User, "earlier")
-            .WithAgentRequestMessageSource(AgentRequestMessageSourceType.ChatHistory, "history");
-        ChatMessage[] given = [earlier, new(ChatRole.Assistant, "answer"), new(ChatRole.User, "now")];
-
-        var messages = ContextMessageOrigin
-            .TurnOnly(given, new AIContext { Messages = [.. given, FromProvider("resource")] })
-            .Messages!.ToList();
-
-        messages.Select(static message => message.Text).ShouldBe(["earlier", "answer", "resource", "now"]);
-        messages[2].GetAgentRequestMessageSourceType().ShouldBe(AgentRequestMessageSourceType.ChatHistory);
-        ContextMessageOrigin.SourceOf(messages[2]).ShouldBe(AgentRequestMessageSourceType.AIContextProvider);
-        ContextMessageOrigin.Stored(messages).Select(static message => message.Text).ShouldBe(["answer", "now"]);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_turn_only_message_does_not_separate_a_tool_call_from_its_answer(bool approval)
-    {
-        var call = new FunctionCallContent("call-1", "lookup");
-        ChatMessage answer = approval
-            ? new(ChatRole.User, [new ToolApprovalRequestContent("request-1", call).CreateResponse(true)])
-            : new(ChatRole.Tool, [new FunctionResultContent("call-1", "found")]);
-        ChatMessage[] given = [new(ChatRole.User, "question"), new(ChatRole.Assistant, [call]), answer];
-
-        var messages = ContextMessageOrigin
-            .TurnOnly(given, new AIContext { Messages = [.. given, FromProvider("resource")] })
-            .Messages!.ToList();
-
-        messages[0].Text.ShouldBe("resource");
-        messages.Skip(1).ShouldBe(given);
-    }
-
-    [Fact]
-    public void Without_a_question_a_turn_only_message_goes_last()
-    {
-        ChatMessage[] given = [new(ChatRole.Assistant, "answer"), FromProvider("retrieved")];
-
-        var messages = ContextMessageOrigin
-            .TurnOnly(given, new AIContext { Messages = [.. given, FromProvider("resource")] })
-            .Messages!.ToList();
-
-        messages.Select(static message => message.Text).ShouldBe(["answer", "retrieved", "resource"]);
-    }
-
     private static ChatMessage FromProvider(string text)
         => new ChatMessage(ChatRole.User, text)
             .WithAgentRequestMessageSource(AgentRequestMessageSourceType.AIContextProvider, "provider");

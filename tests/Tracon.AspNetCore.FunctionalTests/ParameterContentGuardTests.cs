@@ -12,7 +12,8 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// <summary>
 /// A parameter value a caller supplies is written into the agent's instructions, so the content guards read it before
 /// it gets there, on every path that binds values: run, queue, batch, evaluation, replay, approval resume, workflow
-/// step and resolving an agent in code. (The crash continuation is in <see cref="RunContinuationTests"/>.)
+/// step, the workflow run itself and resolving an agent in code. (The crash continuation is in
+/// <see cref="RunContinuationTests"/>, a code workflow's nodes and answers in <see cref="CodeWorkflowParameterTests"/>.)
 /// </summary>
 public sealed class ParameterContentGuardTests
 {
@@ -203,6 +204,8 @@ public sealed class ParameterContentGuardTests
 
         model.Requests.Select(static request => request.Options!.Instructions)
             .ShouldBe([$"Greet card {ScriptedContentGuard.Mask}."]);
+        (await RecordedAsync(host, masked)).ShouldNotBeNull().Parameters.ShouldNotBeNull()
+            .ShouldContainKeyAndValue("customer", $"card {ScriptedContentGuard.Mask}");
     }
 
     [Fact]
@@ -245,6 +248,8 @@ public sealed class ParameterContentGuardTests
         items[0].Error.ShouldNotBeNull().ShouldNotContain(Private, Case.Sensitive);
         model.Requests.Select(static request => request.Options!.Instructions)
             .ShouldBe([$"Greet card {ScriptedContentGuard.Mask}."]);
+        (await RecordedAsync(host, items[1].RunId!.Value)).ShouldNotBeNull().Parameters.ShouldNotBeNull()
+            .ShouldContainKeyAndValue("customer", $"card {ScriptedContentGuard.Mask}");
     }
 
     [Fact]
@@ -266,7 +271,11 @@ public sealed class ParameterContentGuardTests
 
         using (var cases = await host.Client.PutAsJsonAsync(
                    "/tracon/api/evals/guarded-suite/cases",
-                   new object[] { new { query = "hi", parameters = new { customer = BlockedValue } } }))
+                   new object[]
+                   {
+                       new { query = "blocked", parameters = new { customer = BlockedValue } },
+                       new { query = "masked", parameters = new { customer = $"card {ScriptedContentGuard.MaskedTerm}" } },
+                   }))
         {
             cases.EnsureSuccessStatusCode();
         }
@@ -284,11 +293,15 @@ public sealed class ParameterContentGuardTests
             static body => body.GetProperty("run").GetProperty("status").GetString() is "Completed" or "Failed",
             "the eval run to finish");
 
-        var result = detail.GetProperty("results").EnumerateArray().ShouldHaveSingleItem();
-
-        result.GetProperty("passed").GetBoolean().ShouldBeFalse(result.ToString());
-        result.ToString().ShouldNotContain(Private, Case.Sensitive);
-        model.Requests.ShouldBeEmpty();
+        var results = detail.GetProperty("results").EnumerateArray().ToList();
+        results.Count.ShouldBe(2);
+        var passed = results.Where(static result => result.GetProperty("passed").GetBoolean()).ToList();
+        var maskedRun = passed.ShouldHaveSingleItem().GetProperty("runId").GetGuid();
+        results.ShouldAllBe(static result => !result.ToString().Contains(Private, StringComparison.Ordinal));
+        model.Requests.Select(static request => request.Options!.Instructions)
+            .ShouldBe([$"Greet card {ScriptedContentGuard.Mask}."]);
+        (await RecordedAsync(host, maskedRun)).ShouldNotBeNull().Parameters.ShouldNotBeNull()
+            .ShouldContainKeyAndValue("customer", $"card {ScriptedContentGuard.Mask}");
     }
 
     [Theory]
@@ -371,17 +384,124 @@ public sealed class ParameterContentGuardTests
     }
 
     [Fact]
-    public async Task A_workflow_step_is_guarded()
+    public async Task A_blocked_workflow_value_fails_the_root_run_before_any_step_and_is_kept_nowhere()
     {
+        using var database = new TempSqliteDatabase("workflow-guard-block");
         var provider = WorkflowParameterBindingTests.Provider();
         var guard = new ScriptedContentGuard();
+        await using var host = await WorkflowParameterBindingTests.StartAsync(
+            provider,
+            builder => builder.AddContentGuard(guard).UseSqlite(database.ConnectionString));
+        await WorkflowParameterBindingTests.SaveWorkflowAsync(host);
+
+        using var response = await host.Client.PostAsJsonAsync(
+            "/tracon/api/workflows/podcast/run",
+            new WorkflowRunHttpRequest { Message = "Episode 12", Parameters = WorkflowParameterBindingTests.Values(("tone", BlockedValue)) },
+            TestContext.Current.CancellationToken);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var frames = (await SseReader.ReadAllAsync(await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken))).ToList();
+
+        // The same last frame a blocked agent run streams, and no 'done' after it.
+        var last = frames[^1];
+        last.Event.ShouldBe("error");
+        var error = JsonDocument.Parse(last.Data).RootElement;
+        error.GetProperty("type").GetString().ShouldBe(TraconErrorTypes.ContentBlocked);
+        error.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("blocked-term", Case.Sensitive);
+        frames.ShouldNotContain(static frame => string.Equals(frame.Event, "done", StringComparison.Ordinal));
+        frames.ShouldAllBe(static frame => !frame.Data.Contains(Private, StringComparison.Ordinal));
+
+        var runs = await host.Services.GetRequiredService<IRunStore>().QueryRunsAsync(new RunQuery { Take = 50, OnlyRootRuns = false });
+        var root = runs.ShouldHaveSingleItem();
+        root.Status.ShouldBe(RunStatus.Failed);
+        root.Error.ShouldNotBeNull().Class.ShouldBe(RunErrorClass.ContentBlocked);
+        root.Error.Message.ShouldNotContain(Private, Case.Sensitive);
+        provider.Requests.ShouldBeEmpty();
+
+        var events = await EventsAsync(host, root.Id);
+        events.Select(static runEvent => runEvent.Type).ShouldContain(RunEventType.ContentBlocked);
+        events.ShouldAllBe(static runEvent => !$"{runEvent.Text}{runEvent.Payload}".Contains(Private, StringComparison.Ordinal));
+
+        var input = await host.Client.GetStringAsync(new Uri($"/tracon/api/runs/{root.Id}/input", UriKind.Relative), TestContext.Current.CancellationToken);
+        input.ShouldNotContain(Private, Case.Sensitive);
+        (await RecordedAsync(host, root.Id)).ShouldNotBeNull().Parameters.ShouldNotBeNull()
+            .ShouldContainKeyAndValue("tone", "[content_blocked]");
+
+        var audit = await host.Client.GetStringAsync(new Uri("/tracon/api/audit?action=content.blocked", UriKind.Relative), TestContext.Current.CancellationToken);
+        audit.ShouldContain($"run:{root.Id}", Case.Sensitive);
+        audit.ShouldNotContain(Private, Case.Sensitive);
+        host.Logs.AllText.ShouldNotContain(Private, Case.Sensitive);
+        Encoding.UTF8.GetString(database.ReadAllBytes()).ShouldNotContain(Private, Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task A_masked_workflow_value_is_recorded_and_reaches_the_steps_masked()
+    {
+        using var database = new TempSqliteDatabase("workflow-guard-mask");
+        var provider = WorkflowParameterBindingTests.Provider();
+        await using var host = await WorkflowParameterBindingTests.StartAsync(
+            provider,
+            builder => builder.AddContentGuard(new ScriptedContentGuard()).UseSqlite(database.ConnectionString));
+        await WorkflowParameterBindingTests.SaveWorkflowAsync(host);
+
+        var run = await WorkflowParameterBindingTests.RunAsync(host, "podcast", new WorkflowRunHttpRequest
+        {
+            Message = "Episode 12",
+            Parameters = WorkflowParameterBindingTests.Values(("tone", $"card {ScriptedContentGuard.MaskedTerm}")),
+        });
+
+        run.Status.ShouldBe(RunStatus.Completed, run.Error?.Message);
+        provider.Requests.ShouldNotBeEmpty();
+        provider.Requests.ShouldAllBe(static request => !request.Options!.Instructions!.Contains(ScriptedContentGuard.MaskedTerm, StringComparison.Ordinal));
+        (await EventsAsync(host, run.Id)).Select(static runEvent => runEvent.Type).ShouldContain(RunEventType.ContentMasked);
+
+        var runs = await host.Services.GetRequiredService<IRunStore>().QueryRunsAsync(new RunQuery { Take = 50, OnlyRootRuns = false });
+        runs.Count.ShouldBe(3);
+
+        foreach (var candidate in runs)
+        {
+            (await RecordedAsync(host, candidate.Id)).ShouldNotBeNull().Parameters.ShouldNotBeNull()
+                .ShouldContainKeyAndValue("tone", $"card {ScriptedContentGuard.Mask}");
+        }
+
+        Encoding.UTF8.GetString(database.ReadAllBytes()).ShouldNotContain(ScriptedContentGuard.MaskedTerm, Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task A_queued_workflow_run_is_guarded()
+    {
+        var provider = WorkflowParameterBindingTests.Provider();
+        await using var host = await WorkflowParameterBindingTests.StartAsync(
+            provider,
+            builder => builder.AddContentGuard(new ScriptedContentGuard()));
+        await WorkflowParameterBindingTests.SaveWorkflowAsync(host);
+
+        var blocked = await QueueWorkflowAsync(host, BlockedValue);
+        var refused = await host.WaitForTerminalRunAsync(blocked);
+        refused.Status.ShouldBe(RunStatus.Failed);
+        refused.Error.ShouldNotBeNull().Class.ShouldBe(RunErrorClass.ContentBlocked);
+        provider.Requests.ShouldBeEmpty();
+        (await RecordedAsync(host, blocked)).ShouldNotBeNull().Parameters.ShouldNotBeNull()
+            .ShouldContainKeyAndValue("tone", "[content_blocked]");
+
+        var masked = await QueueWorkflowAsync(host, $"card {ScriptedContentGuard.MaskedTerm}");
+        (await host.WaitForTerminalRunAsync(masked)).Status.ShouldBe(RunStatus.Completed);
+        (await RecordedAsync(host, masked)).ShouldNotBeNull().Parameters.ShouldNotBeNull()
+            .ShouldContainKeyAndValue("tone", $"card {ScriptedContentGuard.Mask}");
+    }
+
+    /// <summary>A step reads the value again for its own agent, so a rule about that agent still applies to it.</summary>
+    [Fact]
+    public async Task A_workflow_step_is_guarded_for_its_own_agent()
+    {
+        var provider = WorkflowParameterBindingTests.Provider();
+        var guard = new ScriptedContentGuard { AlsoBlocked = "quiet", OnlyAgent = "writer" };
         await using var host = await WorkflowParameterBindingTests.StartAsync(provider, builder => builder.AddContentGuard(guard));
         await WorkflowParameterBindingTests.SaveWorkflowAsync(host);
 
         var run = await WorkflowParameterBindingTests.RunAsync(host, "podcast", new WorkflowRunHttpRequest
         {
             Message = "Episode 12",
-            Parameters = WorkflowParameterBindingTests.Values(("tone", BlockedValue)),
+            Parameters = WorkflowParameterBindingTests.Values(("tone", "quiet")),
         });
 
         run.Status.ShouldBe(RunStatus.Failed);
@@ -582,6 +702,21 @@ public sealed class ParameterContentGuardTests
     }
 
     // A definition registered in code cannot be recompiled, so it replays with its live tools (it has none here).
+    private static async Task<Guid> QueueWorkflowAsync(TraconTestHost host, string tone)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/tracon/api/workflows/podcast/run", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new WorkflowRunHttpRequest { Message = "Episode 12", Parameters = WorkflowParameterBindingTests.Values(("tone", tone)) }),
+        };
+
+        request.Headers.Add("Prefer", "respond-async");
+
+        using var accepted = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        accepted.StatusCode.ShouldBe(HttpStatusCode.Accepted, await accepted.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        return (await TraconTestHost.ReadJsonAsync(accepted)).GetProperty("runId").GetGuid();
+    }
+
     private static Task<HttpResponseMessage> ReplayAsync(
         TraconTestHost host,
         Guid runId,

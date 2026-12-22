@@ -181,7 +181,7 @@ public static class TraconMcpBuilderExtensions
         // Mode A: AgentDefinitionCompiler (Tracon.Core) resolves this
         // factory as an optional dependency; if it is not registered, a
         // definition using McpResourceUris fails to compile.
-        services.TryAddSingleton<IMcpResourceContextProviderFactory, McpResourceContextProviderFactory>();
+        services.TryAddSingleton<IMcpResourceMessageFactory, McpResourceMessageFactory>();
 
         // Remote skills: the compiler adds this source to its one skill chain; without
         // it a definition that names McpSkills fails to compile.

@@ -28,6 +28,15 @@ internal sealed class ScriptedContentGuard : IContentGuard
         set => _alsoBlocked = value;
     }
 
+    private volatile string? _onlyAgent;
+
+    /// <summary>When set, <see cref="AlsoBlocked"/> applies to this agent only.</summary>
+    public string? OnlyAgent
+    {
+        get => _onlyAgent;
+        set => _onlyAgent = value;
+    }
+
     /// <summary>When set, <see cref="AlsoBlocked"/> applies to this tenant only.</summary>
     public string? OnlyTenant
     {
@@ -61,7 +70,8 @@ internal sealed class ScriptedContentGuard : IContentGuard
         if (context.Text.Contains(BlockedTerm, StringComparison.Ordinal)
             || (AlsoBlocked is { } also
                 && context.Text.Contains(also, StringComparison.Ordinal)
-                && (OnlyTenant is null || string.Equals(OnlyTenant, context.TenantId, StringComparison.Ordinal))))
+                && (OnlyTenant is null || string.Equals(OnlyTenant, context.TenantId, StringComparison.Ordinal))
+                && (OnlyAgent is null || string.Equals(OnlyAgent, context.AgentName, StringComparison.Ordinal))))
         {
             return ValueTask.FromResult(ContentGuardResult.Block("blocked-term", "Matched the blocked term."));
         }

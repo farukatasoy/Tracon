@@ -108,10 +108,8 @@ public sealed partial class ToolSourceGovernanceTests
     {
         ["src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs :: framework provider:TextSearchProvider"] =
             "Searches before each turn (the default) and adds messages; its on-demand mode, which has a tool, is GovernedTextSearchProvider.",
-        ["src/Tracon.Mcp/Internal/McpResourceContextProvider.cs :: Tracon context provider:McpResourceContextProvider"] =
-            "Adds the text of the declared resources as a reference message; no tool.",
         ["src/Tracon.Core/Memory/RetrievedContextProvider.cs :: Tracon context provider:RetrievedContextProvider"] =
-            "Wraps the text search above and the MCP resources and marks the messages they added; it adds no tool of its own.",
+            "Wraps the text search above and marks the messages it added; it adds no tool of its own.",
     };
 
     // A pattern with an "id" group names the type it found, so a second provider type in a file that already has one is new.

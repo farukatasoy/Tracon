@@ -204,6 +204,8 @@ internal static partial class WorkflowEndpoints
             await using var writerScope = writer.ConfigureAwait(false);
             long sequence = 0;
             var startedSeen = false;
+            var parameterBlocked = false;
+            string? failureText = null;
 
             try
             {
@@ -224,11 +226,34 @@ internal static partial class WorkflowEndpoints
                         started();
                     }
 
+                    // Only the workflow run's own parameter values are read on its own row: a step's content block is
+                    // written on the step's run.
+                    parameterBlocked |= runEvent.Type == RunEventType.ContentBlocked && runEvent.RunId == runId;
+
+                    if (runEvent.Type == RunEventType.RunFailed && runEvent.RunId == runId)
+                    {
+                        failureText = runEvent.Text;
+                    }
+
                     await writer.WriteEventAsync(
                         sequence++,
                         "event",
                         JsonSerializer.Serialize(runEvent, JsonOptions),
                         cancellationToken).ConfigureAwait(false);
+                }
+
+                // A run a content guard refused before its first step ends the stream as a blocked agent run does.
+                if (parameterBlocked && failureText is not null)
+                {
+                    await writer.WriteEventAsync(
+                        sequence,
+                        "error",
+                        JsonSerializer.Serialize(
+                            new WorkflowRunFailed(TraconContentBlockedException.ContentBlockedErrorType, failureText),
+                            JsonOptions),
+                        cancellationToken).ConfigureAwait(false);
+
+                    return;
                 }
 
                 await writer.WriteEventAsync(

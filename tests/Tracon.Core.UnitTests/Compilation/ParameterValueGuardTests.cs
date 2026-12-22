@@ -83,22 +83,29 @@ public sealed class ParameterValueGuardTests
             return ContentGuardResult.Allow;
         });
 
-        await Should.ThrowAsync<OperationCanceledException>(async () => await ParameterValueGuard.InspectAsync(
-            TestData.ContentGuards(guards: guard), Definition, Values(("topic", "anything")), cancellation.Token));
+        await Should.ThrowAsync<OperationCanceledException>(async () => await InspectAsync(
+            TestData.ContentGuards(guards: guard), Values(("topic", "anything")), cancellation.Token));
     }
 
     [Fact]
     public async Task Without_a_guard_nothing_is_done()
     {
-        var verdict = await ParameterValueGuard.InspectAsync(
-            TestData.ContentGuards(), Definition, Values(("topic", "anything")), TestContext.Current.CancellationToken);
+        var verdict = await InspectAsync(
+            TestData.ContentGuards(), Values(("topic", "anything")), TestContext.Current.CancellationToken);
 
         verdict.ShouldBeNull();
     }
 
     private static ValueTask<ParameterVerdict?> InspectAsync(StubContentGuard guard, Dictionary<string, string> values)
+        => InspectAsync(TestData.ContentGuards(guards: guard), values, TestContext.Current.CancellationToken);
+
+    private static ValueTask<ParameterVerdict?> InspectAsync(
+        ContentGuardPipeline pipeline,
+        Dictionary<string, string> values,
+        CancellationToken cancellationToken)
         => ParameterValueGuard.InspectAsync(
-            TestData.ContentGuards(guards: guard), Definition, values, TestContext.Current.CancellationToken);
+            pipeline, Definition.Parameters, values, Definition.Name, Definition.Model.Model, runId: null, tenantId: null,
+            cancellationToken);
 
     private static Dictionary<string, string> Values(params (string Name, string Value)[] pairs)
         => pairs.ToDictionary(static pair => pair.Name, static pair => pair.Value, StringComparer.Ordinal);

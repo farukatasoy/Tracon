@@ -339,6 +339,7 @@ internal sealed partial class WorkflowRunner
             // queue on the installation's ten minutes. Setup spends no model call,
             // so it needs no slot.
             Workflow? workflow = null;
+            IReadOnlyList<RunEvent> guardEvents = [];
 
             try
             {
@@ -357,8 +358,13 @@ internal sealed partial class WorkflowRunner
                 // definition the graph was built from, before any model
                 // call. A failure here closes the run like a graph-setup
                 // failure: the caller can fix it and nothing was spent.
-                scope = await _binder.BindAsync(execution, resolved, scope, linked.Token)
+                var binding = await _binder.BindAsync(execution, resolved, scope, linked.Token)
                     .ConfigureAwait(false);
+
+                // A value a content guard blocked ends the run here, before any step; what the guards decided stays.
+                guardEvents = binding.Events;
+                binding.Refusal?.Throw();
+                scope = binding.Scope;
 
                 workflow = graph;
             }
@@ -371,6 +377,13 @@ internal sealed partial class WorkflowRunner
             {
                 status = RunStatus.Failed;
                 error = _errors.ToRunError(exception, execution.RunId);
+            }
+
+            // What the content guards decided about the run's parameter values is part of the run's history; a
+            // client that follows the stream reads it there.
+            foreach (var guardEvent in guardEvents)
+            {
+                yield return guardEvent;
             }
 
             // The wait for a concurrency slot belongs to the run: the deadline

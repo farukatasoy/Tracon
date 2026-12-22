@@ -6,11 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-- **Breaking: the content of an agent's MCP resources is no longer part of its instructions.** It reaches the model as one user message before the latest question, which says it is reference material; the content guards read it as `Document`, and the conversation history does not keep it. Before, the resource text joined the system instructions and no guard read it.
+- **Breaking: the content of an agent's MCP resources is no longer part of its instructions.** It reaches the model as one user message before the latest question, which says it is reference material; the content guards read it as `Document`, and it joins each model call, so neither the conversation history, a compaction nor the saved session keeps it. Before, the resource text joined the system instructions and no guard read it.
   What to do:
   - **Breaking: if your agent relied on a resource to give it orders, move that text into `Instructions`. A registered guard can now block or mask a resource, and the run ends with `content_blocked` on a block.**
 
-- **A content guard reads the parameter values a caller supplies and the name and description of a remote MCP skill.** Both are written into the instructions, which no guard reads. A masked value is what the model, the run record and the tools of the run get; a blocked value ends the run with `content_blocked` before the model is called; a skill a guard masks or blocks is not offered. A value equal to the parameter's default is not read.
+- **A content guard reads the parameter values a caller supplies and the name and description of a remote MCP skill.** Both are written into the instructions, which no guard reads. A masked value is what the model, the run record and the tools of the run get; a blocked value ends the run with `content_blocked` before the model is called; a skill a guard masks or blocks is not offered. A value equal to the parameter's default is not read. A workflow run reads its own values too, before any step: a masked value is what its record, its function nodes and its steps get, and a blocked one ends the run and its stream with `content_blocked`.
   What to do:
   - **If your guard must not judge these texts, check `ContentGuardContext.Source`: a parameter value is `UserMessage`, a skill's name and description are `Document`.**
 
