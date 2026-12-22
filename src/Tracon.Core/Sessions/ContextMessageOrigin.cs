@@ -17,11 +17,11 @@ namespace Tracon;
 /// </remarks>
 internal static class ContextMessageOrigin
 {
-    /// <summary>The <see cref="ChatMessage.AdditionalProperties"/> key of a message a context provider added.</summary>
-    public const string Property = "tracon.contextMessage";
-
-    // A string: the history's source-generated serialization writes it under Native AOT without further metadata.
-    private const string Value = "provider";
+    /// <summary>
+    /// The <see cref="ChatMessage.AdditionalProperties"/> key of a message a context provider added: reference material the
+    /// agent retrieved, whatever role carries it. It is the content guards' mark: a message carries it once.
+    /// </summary>
+    public const string Property = GuardInputMarks.RetrievedContextProperty;
 
     /// <summary>Marks a message when a context provider added it.</summary>
     /// <param name="message">The message.</param>
@@ -33,7 +33,7 @@ internal static class ContextMessageOrigin
         // Written once: the model pipeline passes the same message on every call of the tool-call loop.
         if (message.AdditionalProperties?.ContainsKey(Property) != true && HasContextProviderSource(message))
         {
-            (message.AdditionalProperties ??= [])[Property] = Value;
+            (message.AdditionalProperties ??= [])[Property] = true;
         }
 
         return message;

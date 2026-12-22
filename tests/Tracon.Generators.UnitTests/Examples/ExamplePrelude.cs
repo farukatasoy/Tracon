@@ -230,6 +230,15 @@ internal static class ExamplePrelude
                 => ValueTask.FromResult(ContentGuardResult.Allow);
         }
 
+        // Stands in for "your own media content guard", named in one <example> only.
+        internal sealed class ImageSizeGuard : IMediaContentGuard
+        {
+            public string Name => "image-size";
+
+            public ValueTask<ContentGuardResult> InspectAsync(MediaGuardContext context, CancellationToken cancellationToken = default)
+                => ValueTask.FromResult(ContentGuardResult.Allow);
+        }
+
         // Stands in for "your own agent source", named in one <example> only.
         internal sealed class GitAgentSource : IAgentSource
         {

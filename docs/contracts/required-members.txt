@@ -21,6 +21,8 @@ Tracon.AgentFactoryContext.AgentName
 Tracon.AgentFactoryContext.ChatClient
 Tracon.AgentFactoryContext.Model
 Tracon.AgentFactoryContext.Services
+Tracon.AgentModeSettings.Instructions
+Tracon.AgentModeSettings.Name
 Tracon.AgentParameter.Kind
 Tracon.AgentParameter.Name
 Tracon.AgentParameterValidationError.Code
@@ -101,6 +103,7 @@ Tracon.EvalCaseDraft.Query
 Tracon.EvalCaseResult.CaseId
 Tracon.EvalCaseResult.EvalRunId
 Tracon.EvalCaseResult.Passed
+Tracon.EvalCaseTurn.Query
 Tracon.EvalExpectedToolCall.Name
 Tracon.EvalRun.Id
 Tracon.EvalRun.StartedAt
@@ -130,6 +133,8 @@ Tracon.EvalRunQuery.TenantId
 Tracon.EvalSuite.AgentName
 Tracon.EvalSuite.Name
 Tracon.EvalSuite.TenantId
+Tracon.EvalTurnResult.Passed
+Tracon.EvalTurnResult.Turn
 Tracon.Experiment.AgentName
 Tracon.Experiment.Id
 Tracon.Experiment.Name
@@ -231,6 +236,9 @@ Tracon.McpServerDefinition.Id
 Tracon.McpServerDefinition.Name
 Tracon.McpServerDefinition.TenantId
 Tracon.McpServerRequest.Endpoint
+Tracon.MediaGuardContext.Data
+Tracon.MediaGuardContext.Direction
+Tracon.MediaGuardContext.MediaType
 Tracon.ModelBinding.Model
 Tracon.ModelBinding.Provider
 Tracon.ModelDescriptor.Name

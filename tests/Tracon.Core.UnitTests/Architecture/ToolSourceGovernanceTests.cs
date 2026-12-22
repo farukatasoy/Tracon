@@ -34,12 +34,14 @@ public sealed partial class ToolSourceGovernanceTests
 
     /// <summary>
     /// The files that build the chain for a tool: <c>ToolWrapperChain.Compose</c> directly, or
-    /// <c>BuiltInToolGovernance.Govern</c>. A tool reaches the chain only through one of them.
+    /// <c>BuiltInToolGovernance.Govern</c> (and <c>GovernAddedTools</c>, for the tool a framework provider adds).
+    /// A tool reaches the chain only through one of them.
     /// </summary>
     private static readonly string[] ChainEntries =
     [
         "src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs",
         "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
+        "src/Tracon.Core/Memory/GovernedTextSearchProvider.cs",
         "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
         "src/Tracon.Core/Tools/ExtensionToolGovernance.cs",
         "src/Tracon.Core/Tools/ToolRegistry.cs",
@@ -67,6 +69,10 @@ public sealed partial class ToolSourceGovernanceTests
         ["src/Tracon.Core/Knowledge/VectorSearchToolFactory.cs :: AIFunctionFactory.Create"] = "src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs",
         ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: framework provider:ChatHistoryMemoryProvider"] = "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
         ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: Tracon context provider:ConversationMemoryScopeProvider"] = "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
+
+        // The on-demand text search: the framework's tool goes through the chain before the model sees it.
+        ["src/Tracon.Core/Memory/GovernedTextSearchProvider.cs :: framework provider:TextSearchProvider"] = "src/Tracon.Core/Memory/GovernedTextSearchProvider.cs",
+        ["src/Tracon.Core/Memory/GovernedTextSearchProvider.cs :: Tracon context provider:GovernedTextSearchProvider"] = "src/Tracon.Core/Memory/GovernedTextSearchProvider.cs",
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: framework provider:FileAccessProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: Tracon context provider:SessionWorkspaceProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
 
@@ -101,9 +107,11 @@ public sealed partial class ToolSourceGovernanceTests
     private static readonly Dictionary<string, string> NoTools = new(StringComparer.Ordinal)
     {
         ["src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs :: framework provider:TextSearchProvider"] =
-            "Searches before each turn (the default) and adds messages; its on-demand mode, which has a tool, is not used.",
+            "Searches before each turn (the default) and adds messages; its on-demand mode, which has a tool, is GovernedTextSearchProvider.",
         ["src/Tracon.Mcp/Internal/McpResourceContextProvider.cs :: Tracon context provider:McpResourceContextProvider"] =
             "Adds the text of the declared resources to the instructions; no tool.",
+        ["src/Tracon.Core/Memory/RetrievedContextProvider.cs :: Tracon context provider:RetrievedContextProvider"] =
+            "Wraps the text search above and marks the messages it added; it adds no tool of its own.",
     };
 
     // A pattern with an "id" group names the type it found, so a second provider type in a file that already has one is new.
@@ -302,7 +310,7 @@ public sealed partial class ToolSourceGovernanceTests
     [GeneratedRegex(@"\bAppendOnly\(\s*nameof\(\s*[\w.]+\.AIContextProviders\s*\)", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 5000)]
     private static partial Regex ExtensionProvider();
 
-    [GeneratedRegex(@"\bToolWrapperChain\.Compose\(|\.Govern\(", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 5000)]
+    [GeneratedRegex(@"\bToolWrapperChain\.Compose\(|\.Govern(?:AddedTools)?\(", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 5000)]
     private static partial Regex ChainCall();
 
     private static string FindRepositoryRoot()

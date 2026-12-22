@@ -206,11 +206,13 @@ The handler is asked for every tool call that runs through Tracon's tool chain:
   `search_conversation_memory`, the on-demand search of
   [conversation memory](/guides/context-and-memory/#remember-a-user-across-sessions), both with the effect `External`:
   the text of the query leaves the process for the embedding provider and the vector store;
+- `search_files`, the on-demand [file text search](/guides/context-and-memory/#search-files-before-each-turn-or-on-demand),
+  with the effect `Read`;
 - the tools that an [agent extension brings](/guides/any-maf-feature/#tools-that-an-extension-brings), with the effect
   the extension declares, or `External`.
 
 It is not asked for a tool that Tracon does not run or does not own: a hosted tool (it runs at the model provider), an
-agent called as a tool, the skill tools, and the file memory, todo and harness tools. The two search tools are not in the tool registry, so `GET /api/tools` does
+agent called as a tool, the skill tools, and the file memory, todo and harness tools. The search tools are not in the tool registry, so `GET /api/tools` does
 not list them: write their names in your policy as fixed text.
 
 The same list is what a tenant's [tool policy](/concepts/tools/#per-tenant-tool-policy) covers: the policy is

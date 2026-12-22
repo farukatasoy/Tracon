@@ -1,6 +1,6 @@
 ---
-title: Hosted tools - web search, code interpreter, file search
-description: Register a web search, code interpreter or file search that the model provider runs, select it by name, and see its calls, cost and limits.
+title: Hosted tools - web, file, tool search, code interpreter
+description: Register a web, file or tool search, or a code interpreter, that the model provider runs, and see its calls, cost and limits.
 ---
 
 How does an agent use a tool that the model provider runs, not your code? You register the tool in code
@@ -20,7 +20,8 @@ call. The provider decides when to run it. The response carries the call and its
 | Billed | By your own cost | By the provider, per call |
 | Where its calls are recorded | Tool events | Tool events, under the registered name |
 
-Three kinds exist: `WebSearch`, `CodeInterpreter` and `FileSearch`. Image generation and hosted MCP
+Four kinds exist: `WebSearch`, `CodeInterpreter`, `FileSearch` and `ToolSearch`
+([load tool definitions on demand](#load-tool-definitions-on-demand)). Image generation and hosted MCP
 servers are not kinds. For images, see [Multimodal input and output](/guides/multimodal/).
 
 ## Register a hosted tool
@@ -43,7 +44,8 @@ can select a registered tool and cannot create one.
 The factory has to follow these rules:
 
 - **Return the type that matches the kind.** `HostedWebSearchTool` for `WebSearch`, `HostedCodeInterpreterTool`
-  for `CodeInterpreter`, `HostedFileSearchTool` for `FileSearch`. Another type stops the compilation.
+  for `CodeInterpreter`, `HostedFileSearchTool` for `FileSearch`, `HostedToolSearchTool` for `ToolSearch`.
+  Another type stops the compilation.
 - **Return a new instance on every call.** Tracon remembers the name a tool was built under. An instance that
   another hosted tool returned too stops the compilation.
 - **Keep it cheap.** The factory runs on every run of an agent that selects the tool. Tracon compares what it builds
@@ -87,6 +89,7 @@ each adapter writes (2026-10-20).
 | `WebSearch` | No | Yes | Yes | Yes |
 | `CodeInterpreter` | No | Yes | Yes | Yes |
 | `FileSearch` | No | Yes | No | No |
+| `ToolSearch` | No | Yes | No | No |
 
 `azure-openai` uses the Chat Completions surface and runs none. On Chat Completions the adapter drops a code
 interpreter and a file search without an error, and the model answers as if it had none. For that reason an
@@ -99,6 +102,38 @@ A surface that runs a kind is not a promise. A model can still refuse the tool, 
 own error. Check your model and plan with a real call.
 
 A provider you write opts in with `IHostedToolSupport`. A provider that does not state its support runs no kind.
+
+## Load tool definitions on demand
+
+An agent with many function tools sends every definition with every model call. A tool search
+keeps the definitions you defer out of the request. The model searches for the tools it needs,
+and the provider loads their definitions.
+
+```csharp
+// The type is marked "for evaluation purposes only" by Microsoft.Extensions.AI.
+#pragma warning disable MEAI001
+builder.AddTracon()
+    .AddHostedTool("tool_search", HostedToolKind.ToolSearch, _ => new HostedToolSearchTool());
+#pragma warning restore MEAI001
+```
+
+Add `tool_search` to the agent's `toolNames`, next to its function tools. Only the
+`openai-responses` surface runs it, and only models that support tool search (`gpt-5.4` and
+later).
+
+- **What is deferred.** `DeferredTools = null`, the default, defers every function tool of a
+  request, the framework's own included (the task list, the agent mode, the file memory, the
+  searches). A list of names defers only those. A name the agent has no function tool for
+  stops the compilation. A tool that an agent extension adds while a run is built cannot be
+  named.
+- **Something must be deferred.** The provider refuses a tool search with nothing to load, so
+  an agent with no function tool to defer does not compile.
+- **A call of a loaded tool is a function call.** It runs through the same tool chain as any
+  other: authorization, the tenant tool policy, approval, the budget, the timeout, and the tool
+  events of the run.
+- **The search itself has no call record.** The response carries no typed content for it, so
+  the run keeps it as a `tracon.content` event, with no tool call and no price of its own.
+- **A later turn searches again.** The session history does not keep the loaded definitions.
 
 ## What the run record shows
 

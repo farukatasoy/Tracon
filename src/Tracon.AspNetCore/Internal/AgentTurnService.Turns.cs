@@ -95,6 +95,9 @@ internal sealed class PreparedTurn(
     /// <summary>Gets whether a document can reach this agent's model for one turn without becoming an input message.</summary>
     public bool CarriesTurnDocuments => agent.GetService<RunRecordingAgent>() is { CarriesTurnDocuments: true };
 
+    /// <summary>Gets whether every message a context provider adds to this agent's conversation is marked when stored.</summary>
+    public bool MarksContextMessages => agent.GetService<RunRecordingAgent>() is { MarksContextMessages: true };
+
     /// <summary>Gets the model the agent's runs are recorded with; <see langword="null"/> when unknown.</summary>
     public string? RecordedModelId => agent.GetService<RunRecordingAgent>()?.ModelId;
 

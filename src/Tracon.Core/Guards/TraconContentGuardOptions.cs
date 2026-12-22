@@ -7,8 +7,9 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// None of the settings in this class <strong>have any effect while no guard
-/// is registered</strong>: the inspection wrapper is not added to the pipeline and
-/// this object is never read. The gate is not a flag, it
+/// is registered</strong>, for text (<see cref="IContentGuard"/>) or for media
+/// (<see cref="IMediaContentGuard"/>): the inspection wrapper is not added to the
+/// pipeline and this object is never read. The gate is not a flag, it
 /// <em>is</em> the registration itself — the built-in guard is added by an
 /// explicit choice, either via <c>AddPatternContentGuard()</c> or by populating
 /// the <c>Tracon:ContentGuard:Pattern</c> section.
@@ -39,6 +40,10 @@ public sealed class TraconContentGuardOptions
     /// <strong>buffered</strong>. Default <see langword="true"/>.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Buffering is for text. With only <see cref="IMediaContentGuard"/> guards registered, the stream is not held back:
+    /// binary content arrives whole in its frame and is inspected before the frame goes on.
+    /// </para>
     /// <para>
     /// A frame cannot be recalled once it has been sent to the client. A pattern
     /// does not match on a partial piece of text: <c>4539-</c> is seen and passes

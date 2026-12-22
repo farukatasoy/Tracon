@@ -184,6 +184,7 @@ internal sealed class InMemoryEvalStore : IEvalStore
                 SourceKind = draft.SourceKind,
                 PromotedAt = now,
                 Parameters = draft.Parameters,
+                FollowUpTurns = draft.FollowUpTurns,
             };
 
             cases.Add(created);

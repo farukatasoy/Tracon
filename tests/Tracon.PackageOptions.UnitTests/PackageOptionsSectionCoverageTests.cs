@@ -27,7 +27,7 @@ public sealed class PackageOptionsSectionCoverageTests
         var sections = SectionTypes().ToList();
 
         // A scan that found nothing, or lost a package, would pass for the wrong reason.
-        sections.Count.ShouldBeGreaterThanOrEqualTo(11);
+        sections.Count.ShouldBeGreaterThanOrEqualTo(12);
 
         var failures = OptionsSectionCoverage.BaselineDifferences(
             sections,
@@ -49,6 +49,7 @@ public sealed class PackageOptionsSectionCoverageTests
     [
         typeof(AnthropicProviderOptions),
         typeof(AzureOpenAIProviderOptions),
+        typeof(AzureContentSafetyOptions),
         typeof(GoogleProviderOptions),
         typeof(OpenAIProviderOptions),
         typeof(TraconMcpOptions),

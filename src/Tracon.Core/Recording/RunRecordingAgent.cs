@@ -82,12 +82,38 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
     internal string? ModelId => _identity.ModelId;
 
     /// <summary>
+    /// The session state key a run of an agent whose history cannot vouch for the origin of its messages sets
+    /// (<see cref="MarksContextMessages"/>). It stays with the session, and with a branch of it.
+    /// </summary>
+    internal const string UnmarkedHistoryKey = "tracon.unmarkedHistory";
+
+    /// <summary>
     /// Gets whether a turn document (<see cref="TurnDocuments"/>) can join the agent's model calls without being one of its
     /// input messages: the run is recorded, so it has a scope that carries it, and the calls go through Tracon's pipeline.
     /// </summary>
-    internal bool CarriesTurnDocuments
-        => _services.Recording.Enabled
-            && InnerAgent.GetService<IChatClient>()?.GetService(typeof(TurnDocumentChatClient)) is not null;
+    internal bool CarriesTurnDocuments => _services.Recording.Enabled && ModelPipeline() is not null;
+
+    /// <summary>
+    /// Gets whether every message a context provider adds to this agent's conversation is marked before the history stores
+    /// it (<see cref="ContextMessageOrigin"/>): the model calls go through Tracon's pipeline, which marks it, or the agent
+    /// stores its history with a Tracon provider, which does.
+    /// </summary>
+    internal bool MarksContextMessages
+        => ModelPipeline() is not null
+            || (InnerAgent.GetService<ChatHistoryProvider>() is { } history && TraconHistoryProviders.IsOwn(history));
+
+    /// <summary>The turn ring of the agent's model client, when Tracon's pipeline built it.</summary>
+    private IChatClient? ModelPipeline()
+        => InnerAgent.GetService<IChatClient>()?.GetService(typeof(TurnDocumentChatClient)) as IChatClient;
+
+    /// <summary>Marks the session of a run whose messages may be stored without their origin.</summary>
+    private void NoteHistoryOrigin(AgentSession? session)
+    {
+        if (session is not null && !MarksContextMessages)
+        {
+            session.StateBag.SetValue(UnmarkedHistoryKey, "true", TraconCoreJsonContext.Default.Options);
+        }
+    }
 
     /// <summary>Splits the input into what the agent takes and the turn documents only its model sees.</summary>
     private (IReadOnlyList<ChatMessage> Input, IReadOnlyList<ChatMessage> Agent, TurnDocumentFrame? Frame) WithoutTurnDocuments(
@@ -96,7 +122,9 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
         var input = messages as IReadOnlyList<ChatMessage> ?? [.. messages];
         var (kept, frame) = TurnDocuments.Split(input);
 
-        return frame is not null && CarriesTurnDocuments ? (input, kept, frame) : (input, input, null);
+        return frame is not null && _services.Recording.Enabled && ModelPipeline() is { } ring
+            ? (input, kept, frame with { Ring = ring })
+            : (input, input, null);
     }
 
     /// <inheritdoc />
@@ -109,6 +137,7 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
         // Before the run starts: options that change what the definition owns are a
         // caller's mistake, not a failed run.
         RunChatOptionsRule.Check(options);
+        NoteHistoryOrigin(session);
 
         if (!_services.Recording.Enabled)
         {
@@ -318,6 +347,7 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
     {
         // The same check as RunCoreAsync; it throws on the first MoveNextAsync.
         RunChatOptionsRule.Check(options);
+        NoteHistoryOrigin(session);
 
         if (!_services.Recording.Enabled)
         {

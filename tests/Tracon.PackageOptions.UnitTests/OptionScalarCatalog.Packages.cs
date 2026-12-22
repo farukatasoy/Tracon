@@ -22,6 +22,10 @@ internal static partial class OptionScalarCatalog
             "Providers:AzureOpenAI",
             static (builder, section) => builder.UseAzureOpenAI(section),
             ["Endpoint", "ApiKey"]),
+        [typeof(AzureContentSafetyOptions)] = (
+            "ContentGuard:AzureContentSafety",
+            static (builder, _) => builder.AddAzureContentSafetyGuard(),
+            ["Endpoint", "ApiKey"]),
         [typeof(GoogleProviderOptions)] = (
             "Providers:Google",
             static (builder, section) => builder.UseGoogle(section),

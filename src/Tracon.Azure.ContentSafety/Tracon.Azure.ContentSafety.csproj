@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Content Safety for Tracon. An Azure AI Content Safety guard: Prompt Shields, text moderation and image moderation over the model calls of every provider.</Description>
+    <PackageTags>$(CommonPackageTags);azure;content-safety;prompt-shields;moderation;guardrails</PackageTags>
+    <!-- Not on nuget.org yet, so there is no baseline to compare against. Remove after the first release. -->
+    <TraconPackageFirstRelease>true</TraconPackageFirstRelease>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Tracon.Core/Tracon.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    REST, not the Azure.AI.ContentSafety SDK: its stable 1.0.0 has no Prompt Shields operation and builds only for
+    netstandard2.0. The three operations used here are plain JSON posts, read with source-generated serialization.
+    Azure.Core is taken for TokenCredential, which is in the public options type.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Azure.Core" />
+  </ItemGroup>
+
+  <!--
+    Shared source. Tracon.Providers.Shared is NOT a package; this one file is compiled into the assembly: the longest
+    Retry-After a repeated request obeys, written once for every package that repeats a request. The rules:
+    src/Tracon.Providers.Shared/README.md.
+  -->
+  <ItemGroup>
+    <Compile Include="../Tracon.Providers.Shared/ProviderRetryAfter.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+</Project>

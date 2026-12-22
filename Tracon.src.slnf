@@ -13,6 +13,7 @@
       "src/Tracon.Anthropic/Tracon.Anthropic.csproj",
       "src/Tracon.Google/Tracon.Google.csproj",
       "src/Tracon.Azure/Tracon.Azure.csproj",
+      "src/Tracon.Azure.ContentSafety/Tracon.Azure.ContentSafety.csproj",
       "src/Tracon.Voice/Tracon.Voice.csproj",
       "src/Tracon.Mcp/Tracon.Mcp.csproj",
       "src/Tracon.Workflows/Tracon.Workflows.csproj",

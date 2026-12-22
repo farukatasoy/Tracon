@@ -1182,7 +1182,7 @@ export interface paths {
         get: operations["TraconListEvalCases"];
         /**
          * Replaces all of a suite's cases with the given list.
-         * @description This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the 'id' it was listed with — a case holds that id for its whole life and the run-to-run diff behind '--baseline' is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. 'parameters' travels the same way: it is part of the case, and a parameterized agent's case sent without it then fails the missing-parameter check at run time. 'expectedToolCalls' lists the tool calls the 'toolCallArgsMatch' check looks for, each a 'name' with optional 'arguments'; the old 'expectedTools' key is refused with 400. Promotion data is the server's own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body's order, which means reordering the list re-numbers the cases. Every case needs a non-empty 'query'; one that does not fails the whole request with 400 and nothing is written. An unknown suite name returns 404.
+         * @description This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the 'id' it was listed with — a case holds that id for its whole life and the run-to-run diff behind '--baseline' is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. 'parameters' travels the same way: it is part of the case, and a parameterized agent's case sent without it then fails the missing-parameter check at run time. 'expectedToolCalls' lists the tool calls the 'toolCallArgsMatch' check looks for, each a 'name' with optional 'arguments'; the old 'expectedTools' key is refused with 400. Promotion data is the server's own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body's order, which means reordering the list re-numbers the cases. 'followUpTurns' makes a case multi-turn: the run sends each turn after the real answers of the earlier ones and judges every turn on its own. It travels with the case too: a case sent without it becomes single-turn. Every case needs a non-empty 'query', every follow-up turn too, and a case has at most 20 turns in all; a body that breaks one of these rules fails the whole request with 400 and nothing is written. An unknown suite name returns 404.
          */
         put: operations["TraconSaveEvalCases"];
         post?: never;
@@ -1994,7 +1994,7 @@ export interface paths {
         get: operations["TraconGetTenantToolPolicy"];
         /**
          * Creates or replaces a tenant's tool policy.
-         * @description Saving a policy is a RESTRICTION: a tenant with no policy is unrestricted (or, with Tracon:Tools:RequireTenantPolicy on, may run no tool), and this call is the way that changes. A missing or empty list is an empty list: two empty lists allow NO tool. That is not the same as having no policy; use DELETE to remove the policy. Each entry is trimmed, must not be empty, must not hold a control character and must be at most 64 characters; a list holds at most 200 entries and a repeated entry is saved once. Names and permissions are compared exactly, with letter case. The policy covers the tools IToolAuthorizationHandler is asked about: a tool registered in code, an MCP tool, the file_access_* tools of a session workspace, search_knowledge, search_conversation_memory and a tool an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, todo and harness tools are not covered. The 'tenantId' route value is folded to lower case before the policy is saved. A tenant other than the caller's own requires platform authority (403 otherwise).
+         * @description Saving a policy is a RESTRICTION: a tenant with no policy is unrestricted (or, with Tracon:Tools:RequireTenantPolicy on, may run no tool), and this call is the way that changes. A missing or empty list is an empty list: two empty lists allow NO tool. That is not the same as having no policy; use DELETE to remove the policy. Each entry is trimmed, must not be empty, must not hold a control character and must be at most 64 characters; a list holds at most 200 entries and a repeated entry is saved once. Names and permissions are compared exactly, with letter case. The policy covers the tools IToolAuthorizationHandler is asked about: a tool registered in code, an MCP tool, the file_access_* tools of a session workspace, search_knowledge, search_conversation_memory, search_files and a tool an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, todo and harness tools are not covered. The 'tenantId' route value is folded to lower case before the policy is saved. A tenant other than the caller's own requires platform authority (403 otherwise).
          */
         put: operations["TraconSaveTenantToolPolicy"];
         post?: never;
@@ -2233,13 +2233,13 @@ export interface paths {
         };
         /**
          * Lists the sources in a collection.
-         * @description The response is a flat list of source identifiers, not the chunks or their text: a source is the unit a document was uploaded and is deleted as. An unknown collection is not an error — it simply has no sources and returns an empty list. Knowledge storage requires PostgreSQL; without it the response is 501.
+         * @description The response is a flat list of source identifiers, not the chunks or their text: a source is the unit a document was uploaded and is deleted as. An unknown collection is not an error — it simply has no sources and returns an empty list. Without a vector search store and an embedding generator the response is 501.
          */
         get: operations["TraconListKnowledgeDocuments"];
         put?: never;
         /**
          * Uploads a document to the knowledge base.
-         * @description The body carries either 'text' (the server chunks and embeds it) or 'chunks' (pre-chunked). PostgreSQL only: the Tracon.PostgreSql package, UsePostgreSql(), and an IEmbeddingGenerator must be registered. Text that is embedded passes the tenant's provider checks first: a tenant whose egress policy does not name the embedding provider (Tracon:Knowledge:EmbeddingProvider), or that has its own credential for it, gets 403 and nothing is embedded.
+         * @description The body carries either 'text' (the server chunks and embeds it) or 'chunks' (pre-chunked). A vector search store (UsePostgreSql() with EnableKnowledge, UseVectorDataKnowledgeStore(), or your own IVectorSearchStore) and an IEmbeddingGenerator must be registered. Text that is embedded passes the tenant's provider checks first: a tenant whose egress policy does not name the embedding provider (Tracon:Knowledge:EmbeddingProvider), or that has its own credential for it, gets 403 and nothing is embedded.
          */
         post: operations["TraconUploadKnowledgeDocument"];
         delete?: never;
@@ -2260,7 +2260,7 @@ export interface paths {
         post?: never;
         /**
          * Deletes all chunks of a source.
-         * @description Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state — no such source — already holds. Knowledge storage requires PostgreSQL; without it the response is 501.
+         * @description Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state — no such source — already holds. Without a vector search store and an embedding generator the response is 501.
          */
         delete: operations["TraconDeleteKnowledgeDocument"];
         options?: never;
@@ -2279,7 +2279,7 @@ export interface paths {
         put?: never;
         /**
          * Searches a collection (for diagnostics and calibration).
-         * @description This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance — smaller is closer — along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. 'mode' picks vector or hybrid ranking for this request (the host's Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant's provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.
+         * @description This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance — smaller is closer — along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. 'mode' picks vector or hybrid ranking for this request (the host's Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant's provider checks before it is embedded, as an upload does (403). Without a vector search store and an embedding generator the response is 501.
          */
         post: operations["TraconSearchKnowledge"];
         delete?: never;
@@ -2521,7 +2521,7 @@ export interface paths {
         };
         /**
          * Lists a run's tool calls in chronological order.
-         * @description A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the knowledge search, the conversation memory search, a tool an agent extension brings) is noted in memory where it happens and written when the run closes, so its row exists whether the run streams or not and whether it ends, fails or is cancelled, and its duration is measured. A call that reported a usage is written the moment it ends, so a process that stops while the run is open keeps its row; a process that stops while the run is open leaves no row for any other such call. Some tools are outside the chain, among them a hosted tool, a tool of the framework (such as run_skill_script), an agent called as a tool, the background agents and the harness mode tools: their rows come from the messages of the answer, so a run that does not stream has a duration for none of them, and has no row for them when it fails. A run that does not exist, belongs to another tenant, or is denied by a registered IRunAuthorizationHandler returns the same 404.
+         * @description A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the knowledge search, the conversation memory search, the file text search, a tool an agent extension brings) is noted in memory where it happens and written when the run closes, so its row exists whether the run streams or not and whether it ends, fails or is cancelled, and its duration is measured. A call that reported a usage is written the moment it ends, so a process that stops while the run is open keeps its row; a process that stops while the run is open leaves no row for any other such call. Some tools are outside the chain, among them a hosted tool, a tool of the framework (such as run_skill_script), an agent called as a tool, the background agents and the harness mode tools: their rows come from the messages of the answer, so a run that does not stream has a duration for none of them, and has no row for them when it fails. A run that does not exist, belongs to another tenant, or is denied by a registered IRunAuthorizationHandler returns the same 404.
          */
         get: operations["TraconListRunToolInvocations"];
         put?: never;
@@ -3425,6 +3425,16 @@ export interface components {
              */
             description?: null | string;
         };
+        /** @description One operating mode of a harness agent (`HarnessSettings.Modes`). */
+        AgentModeSettings: {
+            /**
+             * @description Gets the name of the mode, the value `mode_set` takes. It matches `[A-Za-z0-9_-]{1,64}`
+             *     and is unique within the definition without regard to letter case.
+             */
+            name: string;
+            /** @description Gets what the agent does in this mode. It is not empty. */
+            instructions: string;
+        };
         /**
          * @description A single named placeholder an AgentDefinition's instructions can
          *     reference as `{{name}}`.
@@ -4317,6 +4327,20 @@ export interface components {
              */
             maxOutputTokens?: null | number | string;
             /**
+             * Format: double
+             * @description Gets the share of the context window above which CompactionStrategyKind.ContextWindow
+             *     drops old tool results. 0.5 is used when it is not given. It is greater than 0, at most 1, and not
+             *     above `TruncationThreshold`; a definition that sets it for another strategy is refused.
+             */
+            toolEvictionThreshold?: null | number | string;
+            /**
+             * Format: double
+             * @description Gets the share of the context window above which CompactionStrategyKind.ContextWindow
+             *     removes the oldest messages. 0.7 is used when it is not given. It is greater than 0, at most 1, and not
+             *     below `ToolEvictionThreshold`; a definition that sets it for another strategy is refused.
+             */
+            truncationThreshold?: null | number | string;
+            /**
              * @description Gets the extra instruction added to the summarization prompt for
              *     CompactionStrategyKind.Summarization and
              *     CompactionStrategyKind.Pipeline. When `null` the
@@ -4558,11 +4582,11 @@ export interface components {
              * @description The sequence number within the suite (starts at 0).
              */
             seq: number | string;
-            /** @description The query text sent to the agent. */
+            /** @description The query text sent to the agent: the first turn of the case. */
             query: string;
-            /** @description The expected output. Referenced by the `containsExpected` check. */
+            /** @description The expected output of the first turn. Referenced by the `containsExpected` check. */
             expectedOutput?: null | string;
-            /** @description The tool calls this case expects, by name and optionally by arguments. */
+            /** @description The tool calls the first turn expects, by name and optionally by arguments. */
             expectedToolCalls?: components["schemas"]["EvalExpectedToolCall"][];
             /** @description Text given to the model as extra context. */
             context?: null | string;
@@ -4584,6 +4608,8 @@ export interface components {
             parameters?: null | {
                 [key: string]: string;
             };
+            /** @description The turns after the case's own query, in order. An empty list is a single-turn case. */
+            followUpTurns?: components["schemas"]["EvalCaseTurn"][];
         };
         /** @description One case's outcome on both sides of an EvalRunDiff. */
         EvalCaseDiff: {
@@ -4654,6 +4680,13 @@ export interface components {
             parameters?: null | {
                 [key: string]: string;
             };
+            /**
+             * @description The turns after `query`, in order; left out or `null`, the case has one turn.
+             *     The run sends each turn after the real answers of the earlier ones and judges it
+             *     on its own, with the turn's own `expectedOutput` and `expectedToolCalls`. A case
+             *     has at most 20 turns in all, and a turn's `query` cannot be empty.
+             */
+            followUpTurns?: null | components["schemas"]["EvalCaseTurn"][];
         };
         /** @description Request to promote a run to a case. */
         EvalCasePromotionRequest: {
@@ -4690,12 +4723,26 @@ export interface components {
             scores?: components["schemas"]["JsonElement"];
             /** @description The failure reason. Populated only when `Passed` is `false`. */
             failureReason?: null | string;
+            /** @description The turns of a multi-turn case that ran, in order; empty for a single-turn case. */
+            turnResults?: components["schemas"]["EvalTurnResult"][];
         };
         /**
          * @description Why an evaluation case was promoted from a production run: a failed run, a negative score or a reference run.
          * @enum {unknown}
          */
         EvalCaseSource: "FailedRun" | "NegativeScore" | "ReferenceRun";
+        /** @description A follow-up turn of an EvalCase: a user message that continues the conversation. */
+        EvalCaseTurn: {
+            /** @description The user message of this turn. It cannot be empty. */
+            query: string;
+            /** @description The expected output of this turn's answer. Referenced by the `containsExpected` check. */
+            expectedOutput?: null | string;
+            /**
+             * @description The tool calls this turn's answer is expected to make. Read by the
+             *     `toolCallArgsMatch` check, which matches them the way it matches a case's own.
+             */
+            expectedToolCalls?: components["schemas"]["EvalExpectedToolCall"][];
+        };
         /** @description A tool call an EvalCase expects the agent to make. */
         EvalExpectedToolCall: {
             /** @description The tool name. Compared without regard to letter case. */
@@ -4900,6 +4947,27 @@ export interface components {
             /** @description Name of the agent this suite measures. */
             agentName: string;
             checks?: null | components["schemas"]["JsonElement"];
+        };
+        /** @description The result of one turn of a multi-turn EvalCase. */
+        EvalTurnResult: {
+            /**
+             * Format: int32
+             * @description The position of the turn in the case, starting at 0: the case's own query.
+             */
+            turn: number | string;
+            /**
+             * Format: uuid
+             * @description The identifier of the run record of this turn.
+             */
+            runId?: null | string;
+            /** @description Reports whether the turn passed all of the suite's checks. */
+            passed: boolean;
+            /** @description The text output the agent produced for this turn. */
+            output?: null | string;
+            /** @description Per-check score list of this turn (free-form JSON), shaped like a case result's score list. */
+            scores?: components["schemas"]["JsonElement"];
+            /** @description The failure reason. Populated only when the turn did not pass. */
+            failureReason?: null | string;
         };
         /** @description Represents an A/B experiment that splits traffic between two or more definition versions of the same agent. */
         Experiment: {
@@ -5172,13 +5240,23 @@ export interface components {
             disableAgentSkillsProvider?: boolean;
             /** @description Gets a value that turns off the agent mode provider. */
             disableAgentModeProvider?: boolean;
+            /**
+             * @description Gets the operating modes of the agent, 1 to 16 of them. `null`, the default, keeps the
+             *     framework's modes (`plan` and `execute`).
+             */
+            modes?: null | components["schemas"]["AgentModeSettings"][];
+            /**
+             * @description Gets the mode a new session starts in. It names one of IReadOnlyList&lt;AgentModeSettings&gt;? HarnessSettings.Modes; the first one is used when
+             *     it is not given. A definition that sets it without IReadOnlyList&lt;AgentModeSettings&gt;? HarnessSettings.Modes is refused.
+             */
+            defaultMode?: null | string;
             loop?: null | components["schemas"]["LoopSettings"];
         };
         /**
-         * @description The kind of a tool the model provider runs on its own side: a web search, a code interpreter or a file search.
+         * @description The kind of a tool the model provider runs on its own side: a web search, a code interpreter, a file search or a tool search.
          * @enum {unknown}
          */
-        HostedToolKind: "WebSearch" | "CodeInterpreter" | "FileSearch";
+        HostedToolKind: "WebSearch" | "CodeInterpreter" | "FileSearch" | "ToolSearch";
         /** Format: binary */
         IFormFile: string;
         /** @description The request body for an operator image-generation action. */
@@ -6007,10 +6085,21 @@ export interface components {
              */
             enableTextSearch?: boolean;
             /**
-             * @description Gets a value that turns on the `search_knowledge` tool.
-             *     PostgreSQL only: the single concrete implementation of
-             *     IVectorSearchStore lives in `Tracon.PostgreSql`. When this
-             *     flag is turned on while another provider is registered, the build stops with
+             * @description Gets when the agent runs the text search. Read only while `EnableTextSearch` is on; a definition
+             *     that sets it without the search is refused.
+             */
+            textSearchTime?: components["schemas"]["TextSearchTime"];
+            /**
+             * @description Gets the instruction that follows the search results and asks the model to cite them.
+             *     `null`, the default, keeps the framework's own instruction. Read only while
+             *     `EnableTextSearch` is on; a definition that sets it without the search is refused.
+             */
+            textSearchCitationsPrompt?: null | string;
+            /**
+             * @description Gets a value that turns on the `search_knowledge` tool. It needs an
+             *     IVectorSearchStore (`UsePostgreSql()` with `EnableKnowledge`,
+             *     `UseVectorDataKnowledgeStore()` over a `VectorStore`, or your own) and an
+             *     embedding generator. Without them the build stops with
              *     TraconCompilationException; it does not silently return an
              *     empty result.
              */
@@ -8069,6 +8158,11 @@ export interface components {
              *     asking for approval. `run_skill_script` keeps its approval.
              */
             disableReadApproval?: boolean;
+            /**
+             * @description Gets the instruction that lists the skills to the model. `null`, the default, keeps the
+             *     framework's own instruction.
+             */
+            instructionPrompt?: null | string;
         };
         /** @description A speech synthesis request as an operator action. */
         SpeakRequest: {
@@ -8292,6 +8386,11 @@ export interface components {
              */
             requirePolicy: boolean;
         };
+        /**
+         * @description When an agent runs its file text search (`MemorySettings.EnableTextSearch`).
+         * @enum {unknown}
+         */
+        TextSearchTime: "BeforeEachTurn" | "OnDemand";
         /**
          * @description The bucket width of a time-series query: an hour or a day.
          * @enum {unknown}
@@ -9874,6 +9973,7 @@ export type AgentDefinitionRequest = components['schemas']['AgentDefinitionReque
 export type AgentDescriptor = components['schemas']['AgentDescriptor'];
 export type AgentDetailResponse = components['schemas']['AgentDetailResponse'];
 export type AgentExtensionResponse = components['schemas']['AgentExtensionResponse'];
+export type AgentModeSettings = components['schemas']['AgentModeSettings'];
 export type AgentParameter = components['schemas']['AgentParameter'];
 export type AgentParameterKind = components['schemas']['AgentParameterKind'];
 export type AgentResponseFormat = components['schemas']['AgentResponseFormat'];
@@ -9961,6 +10061,7 @@ export type EvalCaseInput = components['schemas']['EvalCaseInput'];
 export type EvalCasePromotionRequest = components['schemas']['EvalCasePromotionRequest'];
 export type EvalCaseResult = components['schemas']['EvalCaseResult'];
 export type EvalCaseSource = components['schemas']['EvalCaseSource'];
+export type EvalCaseTurn = components['schemas']['EvalCaseTurn'];
 export type EvalExpectedToolCall = components['schemas']['EvalExpectedToolCall'];
 export type EvalRun = components['schemas']['EvalRun'];
 export type EvalRunDetailResponse = components['schemas']['EvalRunDetailResponse'];
@@ -9969,6 +10070,7 @@ export type EvalRunStatus = components['schemas']['EvalRunStatus'];
 export type EvalRunTriggerRequest = components['schemas']['EvalRunTriggerRequest'];
 export type EvalSuite = components['schemas']['EvalSuite'];
 export type EvalSuiteSaveRequest = components['schemas']['EvalSuiteSaveRequest'];
+export type EvalTurnResult = components['schemas']['EvalTurnResult'];
 export type Experiment = components['schemas']['Experiment'];
 export type ExperimentCanaryResponse = components['schemas']['ExperimentCanaryResponse'];
 export type ExperimentResultsResponse = components['schemas']['ExperimentResultsResponse'];
@@ -10122,6 +10224,7 @@ export type TenantProviderBindingResponse = components['schemas']['TenantProvide
 export type TenantRequest = components['schemas']['TenantRequest'];
 export type TenantToolPolicyRequest = components['schemas']['TenantToolPolicyRequest'];
 export type TenantToolPolicyResponse = components['schemas']['TenantToolPolicyResponse'];
+export type TextSearchTime = components['schemas']['TextSearchTime'];
 export type TimeSeriesBucket = components['schemas']['TimeSeriesBucket'];
 export type TimeSeriesPoint = components['schemas']['TimeSeriesPoint'];
 export type ToolApprovalDecision = components['schemas']['ToolApprovalDecision'];

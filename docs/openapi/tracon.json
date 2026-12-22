@@ -3790,7 +3790,7 @@
           "Evals"
         ],
         "summary": "Replaces all of a suite\u0027s cases with the given list.",
-        "description": "This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the \u0027id\u0027 it was listed with \u2014 a case holds that id for its whole life and the run-to-run diff behind \u0027--baseline\u0027 is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. \u0027parameters\u0027 travels the same way: it is part of the case, and a parameterized agent\u0027s case sent without it then fails the missing-parameter check at run time. \u0027expectedToolCalls\u0027 lists the tool calls the \u0027toolCallArgsMatch\u0027 check looks for, each a \u0027name\u0027 with optional \u0027arguments\u0027; the old \u0027expectedTools\u0027 key is refused with 400. Promotion data is the server\u0027s own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body\u0027s order, which means reordering the list re-numbers the cases. Every case needs a non-empty \u0027query\u0027; one that does not fails the whole request with 400 and nothing is written. An unknown suite name returns 404.",
+        "description": "This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the \u0027id\u0027 it was listed with \u2014 a case holds that id for its whole life and the run-to-run diff behind \u0027--baseline\u0027 is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. \u0027parameters\u0027 travels the same way: it is part of the case, and a parameterized agent\u0027s case sent without it then fails the missing-parameter check at run time. \u0027expectedToolCalls\u0027 lists the tool calls the \u0027toolCallArgsMatch\u0027 check looks for, each a \u0027name\u0027 with optional \u0027arguments\u0027; the old \u0027expectedTools\u0027 key is refused with 400. Promotion data is the server\u0027s own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body\u0027s order, which means reordering the list re-numbers the cases. \u0027followUpTurns\u0027 makes a case multi-turn: the run sends each turn after the real answers of the earlier ones and judges every turn on its own. It travels with the case too: a case sent without it becomes single-turn. Every case needs a non-empty \u0027query\u0027, every follow-up turn too, and a case has at most 20 turns in all; a body that breaks one of these rules fails the whole request with 400 and nothing is written. An unknown suite name returns 404.",
         "operationId": "TraconSaveEvalCases",
         "parameters": [
           {
@@ -6092,7 +6092,7 @@
           "TenantProviders"
         ],
         "summary": "Creates or replaces a tenant\u0027s tool policy.",
-        "description": "Saving a policy is a RESTRICTION: a tenant with no policy is unrestricted (or, with Tracon:Tools:RequireTenantPolicy on, may run no tool), and this call is the way that changes. A missing or empty list is an empty list: two empty lists allow NO tool. That is not the same as having no policy; use DELETE to remove the policy. Each entry is trimmed, must not be empty, must not hold a control character and must be at most 64 characters; a list holds at most 200 entries and a repeated entry is saved once. Names and permissions are compared exactly, with letter case. The policy covers the tools IToolAuthorizationHandler is asked about: a tool registered in code, an MCP tool, the file_access_* tools of a session workspace, search_knowledge, search_conversation_memory and a tool an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, todo and harness tools are not covered. The \u0027tenantId\u0027 route value is folded to lower case before the policy is saved. A tenant other than the caller\u0027s own requires platform authority (403 otherwise).",
+        "description": "Saving a policy is a RESTRICTION: a tenant with no policy is unrestricted (or, with Tracon:Tools:RequireTenantPolicy on, may run no tool), and this call is the way that changes. A missing or empty list is an empty list: two empty lists allow NO tool. That is not the same as having no policy; use DELETE to remove the policy. Each entry is trimmed, must not be empty, must not hold a control character and must be at most 64 characters; a list holds at most 200 entries and a repeated entry is saved once. Names and permissions are compared exactly, with letter case. The policy covers the tools IToolAuthorizationHandler is asked about: a tool registered in code, an MCP tool, the file_access_* tools of a session workspace, search_knowledge, search_conversation_memory, search_files and a tool an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, todo and harness tools are not covered. The \u0027tenantId\u0027 route value is folded to lower case before the policy is saved. A tenant other than the caller\u0027s own requires platform authority (403 otherwise).",
         "operationId": "TraconSaveTenantToolPolicy",
         "parameters": [
           {
@@ -6727,7 +6727,7 @@
           "Knowledge"
         ],
         "summary": "Uploads a document to the knowledge base.",
-        "description": "The body carries either \u0027text\u0027 (the server chunks and embeds it) or \u0027chunks\u0027 (pre-chunked). PostgreSQL only: the Tracon.PostgreSql package, UsePostgreSql(), and an IEmbeddingGenerator must be registered. Text that is embedded passes the tenant\u0027s provider checks first: a tenant whose egress policy does not name the embedding provider (Tracon:Knowledge:EmbeddingProvider), or that has its own credential for it, gets 403 and nothing is embedded.",
+        "description": "The body carries either \u0027text\u0027 (the server chunks and embeds it) or \u0027chunks\u0027 (pre-chunked). A vector search store (UsePostgreSql() with EnableKnowledge, UseVectorDataKnowledgeStore(), or your own IVectorSearchStore) and an IEmbeddingGenerator must be registered. Text that is embedded passes the tenant\u0027s provider checks first: a tenant whose egress policy does not name the embedding provider (Tracon:Knowledge:EmbeddingProvider), or that has its own credential for it, gets 403 and nothing is embedded.",
         "operationId": "TraconUploadKnowledgeDocument",
         "parameters": [
           {
@@ -6808,7 +6808,7 @@
           "Knowledge"
         ],
         "summary": "Lists the sources in a collection.",
-        "description": "The response is a flat list of source identifiers, not the chunks or their text: a source is the unit a document was uploaded and is deleted as. An unknown collection is not an error \u2014 it simply has no sources and returns an empty list. Knowledge storage requires PostgreSQL; without it the response is 501.",
+        "description": "The response is a flat list of source identifiers, not the chunks or their text: a source is the unit a document was uploaded and is deleted as. An unknown collection is not an error \u2014 it simply has no sources and returns an empty list. Without a vector search store and an embedding generator the response is 501.",
         "operationId": "TraconListKnowledgeDocuments",
         "parameters": [
           {
@@ -6854,7 +6854,7 @@
           "Knowledge"
         ],
         "summary": "Deletes all chunks of a source.",
-        "description": "Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state \u2014 no such source \u2014 already holds. Knowledge storage requires PostgreSQL; without it the response is 501.",
+        "description": "Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state \u2014 no such source \u2014 already holds. Without a vector search store and an embedding generator the response is 501.",
         "operationId": "TraconDeleteKnowledgeDocument",
         "parameters": [
           {
@@ -6898,7 +6898,7 @@
           "Knowledge"
         ],
         "summary": "Searches a collection (for diagnostics and calibration).",
-        "description": "This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance \u2014 smaller is closer \u2014 along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. \u0027mode\u0027 picks vector or hybrid ranking for this request (the host\u0027s Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant\u0027s provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.",
+        "description": "This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance \u2014 smaller is closer \u2014 along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. \u0027mode\u0027 picks vector or hybrid ranking for this request (the host\u0027s Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant\u0027s provider checks before it is embedded, as an upload does (403). Without a vector search store and an embedding generator the response is 501.",
         "operationId": "TraconSearchKnowledge",
         "parameters": [
           {
@@ -7631,7 +7631,7 @@
           "Runs"
         ],
         "summary": "Lists a run\u0027s tool calls in chronological order.",
-        "description": "A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the knowledge search, the conversation memory search, a tool an agent extension brings) is noted in memory where it happens and written when the run closes, so its row exists whether the run streams or not and whether it ends, fails or is cancelled, and its duration is measured. A call that reported a usage is written the moment it ends, so a process that stops while the run is open keeps its row; a process that stops while the run is open leaves no row for any other such call. Some tools are outside the chain, among them a hosted tool, a tool of the framework (such as run_skill_script), an agent called as a tool, the background agents and the harness mode tools: their rows come from the messages of the answer, so a run that does not stream has a duration for none of them, and has no row for them when it fails. A run that does not exist, belongs to another tenant, or is denied by a registered IRunAuthorizationHandler returns the same 404.",
+        "description": "A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the knowledge search, the conversation memory search, the file text search, a tool an agent extension brings) is noted in memory where it happens and written when the run closes, so its row exists whether the run streams or not and whether it ends, fails or is cancelled, and its duration is measured. A call that reported a usage is written the moment it ends, so a process that stops while the run is open keeps its row; a process that stops while the run is open leaves no row for any other such call. Some tools are outside the chain, among them a hosted tool, a tool of the framework (such as run_skill_script), an agent called as a tool, the background agents and the harness mode tools: their rows come from the messages of the answer, so a run that does not stream has a duration for none of them, and has no row for them when it fails. A run that does not exist, belongs to another tenant, or is denied by a registered IRunAuthorizationHandler returns the same 404.",
         "operationId": "TraconListRunToolInvocations",
         "parameters": [
           {
@@ -10171,6 +10171,24 @@
         },
         "description": "One agent extension registered in code. A definition selects it by \u0060name\u0060 in\n\u0060extensionNames\u0060. Listing the extensions runs none of them."
       },
+      "AgentModeSettings": {
+        "required": [
+          "name",
+          "instructions"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Gets the name of the mode, the value \u0060mode_set\u0060 takes. It matches \u0060[A-Za-z0-9_-]{1,64}\u0060\nand is unique within the definition without regard to letter case."
+          },
+          "instructions": {
+            "type": "string",
+            "description": "Gets what the agent does in this mode. It is not empty."
+          }
+        },
+        "description": "One operating mode of a harness agent (\u0060HarnessSettings.Modes\u0060)."
+      },
       "AgentParameter": {
         "required": [
           "name",
@@ -12586,6 +12604,26 @@
             "description": "Gets the upper output token limit for CompactionStrategyKind.ContextWindow.\nWhen it is not given, \u0060ModelBinding.MaxOutputTokens\u0060 from the agent\u0027s own\nmodel binding is used, and 4096 when that is missing too.",
             "format": "int32"
           },
+          "toolEvictionThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Gets the share of the context window above which CompactionStrategyKind.ContextWindow\ndrops old tool results. 0.5 is used when it is not given. It is greater than 0, at most 1, and not\nabove \u0060TruncationThreshold\u0060; a definition that sets it for another strategy is refused.",
+            "format": "double"
+          },
+          "truncationThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Gets the share of the context window above which CompactionStrategyKind.ContextWindow\nremoves the oldest messages. 0.7 is used when it is not given. It is greater than 0, at most 1, and not\nbelow \u0060ToolEvictionThreshold\u0060; a definition that sets it for another strategy is refused.",
+            "format": "double"
+          },
           "summarizationPrompt": {
             "type": [
               "null",
@@ -13081,21 +13119,21 @@
           },
           "query": {
             "type": "string",
-            "description": "The query text sent to the agent."
+            "description": "The query text sent to the agent: the first turn of the case."
           },
           "expectedOutput": {
             "type": [
               "null",
               "string"
             ],
-            "description": "The expected output. Referenced by the \u0060containsExpected\u0060 check."
+            "description": "The expected output of the first turn. Referenced by the \u0060containsExpected\u0060 check."
           },
           "expectedToolCalls": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EvalExpectedToolCall"
             },
-            "description": "The tool calls this case expects, by name and optionally by arguments."
+            "description": "The tool calls the first turn expects, by name and optionally by arguments."
           },
           "context": {
             "type": [
@@ -13140,6 +13178,13 @@
               "type": "string"
             },
             "description": "Values for the target agent\u0027s IReadOnlyList\u0026lt;AgentParameter\u0026gt; AgentDefinition.Parameters\nschema. \u0060null\u0060 for an agent that declares no parameters."
+          },
+          "followUpTurns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalCaseTurn"
+            },
+            "description": "The turns after the case\u0027s own query, in order. An empty list is a single-turn case."
           }
         },
         "description": "A single test case inside an EvalSuite."
@@ -13266,6 +13311,16 @@
               "type": "string"
             },
             "description": "Values for the target agent\u0027s parameter schema, or \u0060null\u0060\nfor an agent that declares none."
+          },
+          "followUpTurns": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EvalCaseTurn"
+            },
+            "description": "The turns after \u0060query\u0060, in order; left out or \u0060null\u0060, the case has one turn.\nThe run sends each turn after the real answers of the earlier ones and judges it\non its own, with the turn\u0027s own \u0060expectedOutput\u0060 and \u0060expectedToolCalls\u0060. A case\nhas at most 20 turns in all, and a turn\u0027s \u0060query\u0060 cannot be empty."
           }
         },
         "description": "Input shape of an eval case (in a request)."
@@ -13339,6 +13394,13 @@
               "string"
             ],
             "description": "The failure reason. Populated only when \u0060Passed\u0060 is \u0060false\u0060."
+          },
+          "turnResults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalTurnResult"
+            },
+            "description": "The turns of a multi-turn case that ran, in order; empty for a single-turn case."
           }
         },
         "description": "The result of a single EvalCase within an EvalRun."
@@ -13350,6 +13412,33 @@
           "ReferenceRun"
         ],
         "description": "Why an evaluation case was promoted from a production run: a failed run, a negative score or a reference run."
+      },
+      "EvalCaseTurn": {
+        "required": [
+          "query"
+        ],
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The user message of this turn. It cannot be empty."
+          },
+          "expectedOutput": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The expected output of this turn\u0027s answer. Referenced by the \u0060containsExpected\u0060 check."
+          },
+          "expectedToolCalls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalExpectedToolCall"
+            },
+            "description": "The tool calls this turn\u0027s answer is expected to make. Read by the\n\u0060toolCallArgsMatch\u0060 check, which matches them the way it matches a case\u0027s own."
+          }
+        },
+        "description": "A follow-up turn of an EvalCase: a user message that continues the conversation."
       },
       "EvalExpectedToolCall": {
         "required": [
@@ -13727,6 +13816,55 @@
           }
         },
         "description": "Request to create/update an eval suite."
+      },
+      "EvalTurnResult": {
+        "required": [
+          "turn",
+          "passed"
+        ],
+        "type": "object",
+        "properties": {
+          "turn": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The position of the turn in the case, starting at 0: the case\u0027s own query.",
+            "format": "int32"
+          },
+          "runId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The identifier of the run record of this turn.",
+            "format": "uuid"
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Reports whether the turn passed all of the suite\u0027s checks."
+          },
+          "output": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The text output the agent produced for this turn."
+          },
+          "scores": {
+            "description": "Per-check score list of this turn (free-form JSON), shaped like a case result\u0027s score list.",
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "failureReason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The failure reason. Populated only when the turn did not pass."
+          }
+        },
+        "description": "The result of one turn of a multi-turn EvalCase."
       },
       "Experiment": {
         "required": [
@@ -14269,6 +14407,23 @@
             "type": "boolean",
             "description": "Gets a value that turns off the agent mode provider."
           },
+          "modes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AgentModeSettings"
+            },
+            "description": "Gets the operating modes of the agent, 1 to 16 of them. \u0060null\u0060, the default, keeps the\nframework\u0027s modes (\u0060plan\u0060 and \u0060execute\u0060)."
+          },
+          "defaultMode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the mode a new session starts in. It names one of IReadOnlyList\u0026lt;AgentModeSettings\u0026gt;? HarnessSettings.Modes; the first one is used when\nit is not given. A definition that sets it without IReadOnlyList\u0026lt;AgentModeSettings\u0026gt;? HarnessSettings.Modes is refused."
+          },
           "loop": {
             "oneOf": [
               {
@@ -14287,9 +14442,10 @@
         "enum": [
           "WebSearch",
           "CodeInterpreter",
-          "FileSearch"
+          "FileSearch",
+          "ToolSearch"
         ],
-        "description": "The kind of a tool the model provider runs on its own side: a web search, a code interpreter or a file search."
+        "description": "The kind of a tool the model provider runs on its own side: a web search, a code interpreter, a file search or a tool search."
       },
       "IFormFile": {
         "type": "string",
@@ -15855,9 +16011,20 @@
             "type": "boolean",
             "description": "Gets a value that turns on text search over the file store. The search runs over\nthe registered \u0060AgentFileStore\u0060, which is the in-memory store unless you\nregister another one."
           },
+          "textSearchTime": {
+            "description": "Gets when the agent runs the text search. Read only while \u0060EnableTextSearch\u0060 is on; a definition\nthat sets it without the search is refused.",
+            "$ref": "#/components/schemas/TextSearchTime"
+          },
+          "textSearchCitationsPrompt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the instruction that follows the search results and asks the model to cite them.\n\u0060null\u0060, the default, keeps the framework\u0027s own instruction. Read only while\n\u0060EnableTextSearch\u0060 is on; a definition that sets it without the search is refused."
+          },
           "enableVectorSearch": {
             "type": "boolean",
-            "description": "Gets a value that turns on the \u0060search_knowledge\u0060 tool.\nPostgreSQL only: the single concrete implementation of\nIVectorSearchStore lives in \u0060Tracon.PostgreSql\u0060. When this\nflag is turned on while another provider is registered, the build stops with\nTraconCompilationException; it does not silently return an\nempty result."
+            "description": "Gets a value that turns on the \u0060search_knowledge\u0060 tool. It needs an\nIVectorSearchStore (\u0060UsePostgreSql()\u0060 with \u0060EnableKnowledge\u0060,\n\u0060UseVectorDataKnowledgeStore()\u0060 over a \u0060VectorStore\u0060, or your own) and an\nembedding generator. Without them the build stops with\nTraconCompilationException; it does not silently return an\nempty result."
           },
           "vectorCollection": {
             "type": [
@@ -19755,6 +19922,13 @@
           "disableReadApproval": {
             "type": "boolean",
             "description": "Gets a value that makes \u0060load_skill\u0060 and \u0060read_skill_resource\u0060 run without\nasking for approval. \u0060run_skill_script\u0060 keeps its approval."
+          },
+          "instructionPrompt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the instruction that lists the skills to the model. \u0060null\u0060, the default, keeps the\nframework\u0027s own instruction."
           }
         },
         "description": "Settings for how an agent uses the skills it names in \u0060AgentDefinition.SkillNames\u0060."
@@ -20230,6 +20404,13 @@
           }
         },
         "description": "The response describing a tenant\u0027s tool policy."
+      },
+      "TextSearchTime": {
+        "enum": [
+          "BeforeEachTurn",
+          "OnDemand"
+        ],
+        "description": "When an agent runs its file text search (\u0060MemorySettings.EnableTextSearch\u0060)."
       },
       "TimeSeriesBucket": {
         "enum": [

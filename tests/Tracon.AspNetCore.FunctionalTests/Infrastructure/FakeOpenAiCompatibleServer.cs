@@ -52,6 +52,12 @@ internal sealed class FakeOpenAiCompatibleServer : IAsyncDisposable
     public JsonArray? ResponsesOutputBeforeMessage { get; set; }
 
     /// <summary>
+    /// Like <see cref="ResponsesOutputBeforeMessage"/>, chosen by the number of the request (1 for the first), so a
+    /// function call can be answered once and the turn then end. Unset, every answer carries the same items.
+    /// </summary>
+    public Func<int, JsonArray?>? ResponsesOutputFor { get; set; }
+
+    /// <summary>
     /// The annotations (<c>url_citation</c>, <c>file_citation</c>) of the answer's text, or <see langword="null"/>
     /// for none.
     /// </summary>
@@ -176,7 +182,9 @@ internal sealed class FakeOpenAiCompatibleServer : IAsyncDisposable
             var annotations = server.ResponsesAnnotations ?? [];
             var output = new JsonArray();
 
-            foreach (var item in server.ResponsesOutputBeforeMessage ?? [])
+            var before = server.ResponsesOutputFor is { } choose ? choose(server.ResponsesBodies.Count) : server.ResponsesOutputBeforeMessage;
+
+            foreach (var item in before ?? [])
             {
                 output.Add(item!.DeepClone());
             }

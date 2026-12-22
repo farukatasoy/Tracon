@@ -5,9 +5,12 @@ import { Field, Panel, Select, TextArea, TextInput } from '../../../components/u
 import {
   COMPACTION_STRATEGIES,
   CONVERSATION_MEMORY_SEARCHES,
+  TEXT_SEARCH_TIMES,
+  isValidThreshold,
   toNumber,
   type ConversationMemorySearchOption,
   type FormState,
+  type TextSearchTimeOption,
 } from '../model';
 
 const MEMORY_TOGGLES = [
@@ -18,12 +21,16 @@ const MEMORY_TOGGLES = [
 ] as const;
 
 /**
- * Turns one memory flag on or off. Turning conversation memory off also drops its search settings, so a
- * definition that no longer remembers does not keep options that change nothing.
+ * Turns one memory flag on or off. Turning conversation memory or the text search off also drops its search
+ * settings, so a definition does not keep options that change nothing (the server refuses the text search's).
  */
 function withToggle(memory: FormState['memory'], key: (typeof MEMORY_TOGGLES)[number][0], on: boolean): FormState['memory'] {
   if (key === 'enableConversationMemory' && !on) {
     return { ...memory, enableConversationMemory: false, conversationMemorySearch: undefined, conversationMemoryMaxResults: undefined };
+  }
+
+  if (key === 'enableTextSearch' && !on) {
+    return { ...memory, enableTextSearch: false, textSearchTime: undefined, textSearchCitationsPrompt: undefined };
   }
 
   return { ...memory, [key]: on };
@@ -52,7 +59,14 @@ export function ContextSection({
         <Field label={t('agentEditor.compactionStrategy')}>
           <Select
             value={form.compaction.strategy}
-            onChange={(value) => setForm({ ...form, compaction: { strategy: value as CompactionStrategyKind } })}
+            onChange={(value) =>
+              setForm({
+                ...form,
+                compaction: { strategy: value as CompactionStrategyKind },
+                toolEvictionThreshold: '',
+                truncationThreshold: '',
+              })
+            }
           >
             {COMPACTION_STRATEGIES.map((strategy) => (
               <option key={strategy} value={strategy}>
@@ -176,6 +190,32 @@ export function ContextSection({
                     }
                   />
                 </Field>
+                <Field
+                  label={t('fields.toolEvictionThreshold')}
+                  hint={t('agentEditor.thresholdHint')}
+                  error={isValidThreshold(form.toolEvictionThreshold) ? undefined : t('agentEditor.thresholdError')}
+                >
+                  <TextInput
+                    data-testid="agent-tool-eviction-threshold"
+                    inputMode="decimal"
+                    placeholder="0.5"
+                    value={form.toolEvictionThreshold}
+                    onChange={(event) => setForm({ ...form, toolEvictionThreshold: event.target.value })}
+                  />
+                </Field>
+                <Field
+                  label={t('fields.truncationThreshold')}
+                  hint={t('agentEditor.thresholdHint')}
+                  error={isValidThreshold(form.truncationThreshold) ? undefined : t('agentEditor.thresholdError')}
+                >
+                  <TextInput
+                    data-testid="agent-truncation-threshold"
+                    inputMode="decimal"
+                    placeholder="0.7"
+                    value={form.truncationThreshold}
+                    onChange={(event) => setForm({ ...form, truncationThreshold: event.target.value })}
+                  />
+                </Field>
               </>
             )}
 
@@ -252,6 +292,42 @@ export function ContextSection({
               </label>
             ))}
           </div>
+
+          {form.memory.enableTextSearch === true && (
+            <div className="mt-3 flex flex-col gap-3">
+              <Field label={t('fields.textSearchTime')}>
+                <Select
+                  testId="agent-text-search-time"
+                  value={form.memory.textSearchTime ?? 'BeforeEachTurn'}
+                  onChange={(value) =>
+                    setForm({ ...form, memory: { ...form.memory, textSearchTime: value as TextSearchTimeOption } })
+                  }
+                >
+                  {TEXT_SEARCH_TIMES.map((time) => (
+                    <option key={time} value={time}>
+                      {t(`agentEditor.textSearchTime.${time}`)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={t('fields.textSearchCitationsPrompt')} hint={t('agentEditor.textSearchCitationsHint')}>
+                <TextArea
+                  data-testid="agent-text-search-citations"
+                  rows={2}
+                  value={form.memory.textSearchCitationsPrompt ?? ''}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      memory: {
+                        ...form.memory,
+                        textSearchCitationsPrompt: event.target.value.length > 0 ? event.target.value : null,
+                      },
+                    })
+                  }
+                />
+              </Field>
+            </div>
+          )}
 
           {form.memory.enableConversationMemory === true && (
             <div className="mt-3">

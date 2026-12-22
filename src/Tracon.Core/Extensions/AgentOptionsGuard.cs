@@ -49,6 +49,12 @@ internal static class AgentOptionsGuard
 
         /// <summary>The providers that were there stay in place, in order; the extension may add after them.</summary>
         AppendOnly,
+
+        /// <summary>
+        /// The member must come back unchanged when the definition gave it a value, and the extension may set
+        /// it when the definition did not.
+        /// </summary>
+        ProtectedWhenSet,
     }
 
     /// <summary>The rows of <see cref="ChatOptions"/>.</summary>
@@ -97,6 +103,14 @@ internal static class AgentOptionsGuard
         .Protect(nameof(BackgroundAgentsProviderOptions.AgentListBuilder), static options => Reference(options.AgentListBuilder))
         .Protect(nameof(BackgroundAgentsProviderOptions.Instructions), static options => options.Instructions)
         .Protect(nameof(BackgroundAgentsProviderOptions.WaitTimeout), static options => options.WaitTimeout);
+
+    /// <summary>The rows of <see cref="AgentModeProviderOptions"/>, checked when the definition names modes.</summary>
+    internal static OptionRules<AgentModeProviderOptions> AgentModeOptions { get; } = new OptionRules<AgentModeProviderOptions>()
+        .Protect(nameof(AgentModeProviderOptions.Modes), static options => Sequence(options.Modes))
+        .Protect(nameof(AgentModeProviderOptions.DefaultMode), static options => options.DefaultMode)
+        .Protect(nameof(AgentModeProviderOptions.Instructions), static options => options.Instructions)
+        .Protect(nameof(AgentModeProviderOptions.DisableModeGetTool), static options => options.DisableModeGetTool)
+        .Protect(nameof(AgentModeProviderOptions.DisableModeSetTool), static options => options.DisableModeSetTool);
 
     /// <summary>The rows of <see cref="LoopAgentOptions"/>; the definition's loop owns all of it.</summary>
     internal static OptionRules<LoopAgentOptions> LoopOptions { get; } = new OptionRules<LoopAgentOptions>()
@@ -194,9 +208,10 @@ internal static class AgentOptionsGuard
         .ProtectNested(nameof(HarnessAgentOptions.LoopAgentOptions), static options => options.LoopAgentOptions, LoopOptions)
         .Protect(nameof(HarnessAgentOptions.DisableOpenTelemetry), static options => options.DisableOpenTelemetry)
         .Protect(nameof(HarnessAgentOptions.OpenTelemetrySourceName), static options => options.OpenTelemetrySourceName)
-        .Free(
-            nameof(HarnessAgentOptions.AgentModeProviderOptions),
-            nameof(HarnessAgentOptions.DisableApprovalNotRequiredFunctionBypassing));
+        // HarnessSettings.Modes: set only when the definition names modes, and then the whole object is the
+        // definition's. Without modes the framework's own stand and an extension may configure them.
+        .ProtectNestedWhenSet(nameof(HarnessAgentOptions.AgentModeProviderOptions), static options => options.AgentModeProviderOptions, AgentModeOptions)
+        .Free(nameof(HarnessAgentOptions.DisableApprovalNotRequiredFunctionBypassing));
 
     /// <summary>Reads the protected members of a chat agent's options.</summary>
     /// <param name="options">The options an extension is about to change.</param>
@@ -305,8 +320,26 @@ internal static class AgentOptionsGuard
         /// <returns>This table.</returns>
         public OptionRules<T> ProtectNested<TNested>(string name, Func<T, TNested?> get, OptionRules<TNested> nested)
             where TNested : class
+            => AddNested(name, Rule.Protected, get, nested);
+
+        /// <summary>
+        /// Like <see cref="ProtectNested{TNested}"/>, but only for an options object the definition gave: when the
+        /// reading taken before the extension has none, the extension may set it.
+        /// </summary>
+        /// <typeparam name="TNested">The nested options type.</typeparam>
+        /// <param name="name">The member name.</param>
+        /// <param name="get">Reads the nested object.</param>
+        /// <param name="nested">The rows of the nested type; each of them must be protected.</param>
+        /// <returns>This table.</returns>
+        public OptionRules<T> ProtectNestedWhenSet<TNested>(string name, Func<T, TNested?> get, OptionRules<TNested> nested)
+            where TNested : class
+            => AddNested(name, Rule.ProtectedWhenSet, get, nested);
+
+        private OptionRules<T> AddNested<TNested>(string name, Rule rule, Func<T, TNested?> get, OptionRules<TNested> nested)
+            where TNested : class
         {
-            _rows.Add(new Row(name, Rule.Protected, options => Reference(get(options)), null));
+            Func<T, bool>? gate = rule == Rule.ProtectedWhenSet ? options => get(options) is not null : null;
+            _rows.Add(new Row(name, rule, options => Reference(get(options)), null, gate));
 
             foreach (var row in nested._rows)
             {
@@ -316,7 +349,7 @@ internal static class AgentOptionsGuard
                 }
 
                 var inner = read;
-                _rows.Add(new Row($"{name}.{row.Name}", Rule.Protected, options => get(options) is { } value ? inner(value) : null, name));
+                _rows.Add(new Row($"{name}.{row.Name}", rule, options => get(options) is { } value ? inner(value) : null, name, gate));
             }
 
             return this;
@@ -340,7 +373,8 @@ internal static class AgentOptionsGuard
         /// <param name="options">The options.</param>
         /// <returns>The readings, in row order.</returns>
         public object?[] Capture(T options)
-            => [.. _rows.Where(static row => row.Read is not null).Select(row => row.Read!(options))];
+            => [.. _rows.Where(static row => row.Read is not null).Select(row =>
+                row.Gate is { } gate && !gate(options) ? Unguarded : row.Read!(options))];
 
         /// <summary>Compares the options with an earlier reading.</summary>
         /// <param name="before">The reading from <see cref="Capture"/>.</param>
@@ -360,9 +394,11 @@ internal static class AgentOptionsGuard
                     continue;
                 }
 
-                var same = row.Rule == Rule.AppendOnly
-                    ? IsPrefix(before[index], after[index])
-                    : Same(before[index], after[index]);
+                // A member the definition gave no value is the extension's to set; the reading after it does not matter.
+                var same = ReferenceEquals(before[index], Unguarded)
+                    || (row.Rule == Rule.AppendOnly
+                        ? IsPrefix(before[index], after[index])
+                        : Same(before[index], after[index]));
                 index++;
 
                 if (same)
@@ -387,8 +423,11 @@ internal static class AgentOptionsGuard
             return changed;
         }
 
-        private sealed record Row(string Name, Rule Rule, Func<T, object?>? Read, string? Parent);
+        private sealed record Row(string Name, Rule Rule, Func<T, object?>? Read, string? Parent, Func<T, bool>? Gate = null);
     }
+
+    // The reading of a row whose definition value is absent: there is nothing to protect.
+    private static readonly object Unguarded = new();
 
     private static bool Same(object? left, object? right)
     {

@@ -16,6 +16,8 @@ public sealed partial class ConfigurationPermutationTests
     /// <summary>Limits that accept <c>0</c> because it has a meaning, each with that meaning.</summary>
     private static readonly Dictionary<string, string> ZeroIsDocumented = new(StringComparer.Ordinal)
     {
+        ["Tracon:ContentGuard:AzureContentSafety:MaxRetries"] = "no retry: one attempt (documented: the range is 0 to 10)",
+        ["Tracon:ContentGuard:AzureContentSafety:VerdictCacheSize"] = "documented: zero turns the verdict cache off",
         ["Tracon:Providers:Anthropic:MaxRetries"] = "no retry: the SDK makes one attempt (documented in the remarks)",
         ["Tracon:Providers:OpenAI:MaxRetries"] = "no retry: the client makes one attempt (documented in the remarks)",
         ["Tracon:Mcp:StaleToolRetention"] = "keeps no stale tool list; only a negative value is refused (compared with an age, it arms no timer)",

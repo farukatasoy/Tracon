@@ -7,10 +7,12 @@ namespace Tracon.AspNetCore.FunctionalTests.Infrastructure;
 /// <param name="inner">The store every call goes to.</param>
 /// <param name="beforeCreateRun">Runs before <see cref="CreateRunAsync"/> writes the row.</param>
 /// <param name="beforeCompleteRun">Runs before <see cref="CompleteRunAsync"/> closes the row; <see langword="null"/> runs nothing.</param>
+/// <param name="beforeRecordResult">Runs before <see cref="RecordCaseResultAsync"/> writes a result; <see langword="null"/> runs nothing.</param>
 internal sealed class HookedEvalStore(
     IEvalStore inner,
     Func<EvalRun, CancellationToken, Task> beforeCreateRun,
-    Func<EvalRunCompletion, Task>? beforeCompleteRun = null) : IEvalStore
+    Func<EvalRunCompletion, Task>? beforeCompleteRun = null,
+    Action<EvalCaseResult>? beforeRecordResult = null) : IEvalStore
 {
     public async ValueTask<EvalRun> CreateRunAsync(EvalRun run, CancellationToken cancellationToken = default)
     {
@@ -63,7 +65,11 @@ internal sealed class HookedEvalStore(
         => inner.QueryRunsAsync(query, cancellationToken);
 
     public ValueTask RecordCaseResultAsync(EvalCaseResult result, CancellationToken cancellationToken = default)
-        => inner.RecordCaseResultAsync(result, cancellationToken);
+    {
+        beforeRecordResult?.Invoke(result);
+
+        return inner.RecordCaseResultAsync(result, cancellationToken);
+    }
 
     public ValueTask<IReadOnlyList<EvalCaseResult>> ListCaseResultsAsync(string tenantId, Guid evalRunId, CancellationToken cancellationToken = default)
         => inner.ListCaseResultsAsync(tenantId, evalRunId, cancellationToken);

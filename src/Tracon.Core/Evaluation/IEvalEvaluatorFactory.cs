@@ -36,6 +36,15 @@ namespace Tracon;
 /// in a check of your own.
 /// </para>
 /// <para>
+/// The <c>toolCalled</c>, <c>toolCallsPresent</c>, <c>toolCallArgsMatch</c> and
+/// <c>hasImageContent</c> checks read only the response of the turn an item judges.
+/// On a single-turn case a copy that keeps the item's messages is read whole. On a
+/// later turn of a multi-turn case, a copy is split with <see cref="EvalItem.Split"/>:
+/// keep the item's <see cref="EvalItem.Splitter"/> on it, or the split falls at the
+/// last user message of the conversation, which in a looping agent's response is its
+/// own injected feedback.
+/// </para>
+/// <para>
 /// <strong>Tenant mode:</strong> tenant-independent. The factory sees only the
 /// suite's checks, never a tenant identifier or tenant data; the run it grades
 /// carries the tenant, and the eval store applies it.

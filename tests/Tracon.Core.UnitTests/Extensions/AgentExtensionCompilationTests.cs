@@ -121,6 +121,24 @@ public sealed class AgentExtensionCompilationTests
     }
 
     [Fact]
+    public void An_extension_may_set_the_mode_options_only_while_the_definition_names_no_modes()
+    {
+        var compiler = Compiler(new DelegateAgentExtension(
+            "modes",
+            static context => context.HarnessAgentOptions!.AgentModeProviderOptions = new AgentModeProviderOptions { DefaultMode = "execute" },
+            null));
+
+        _ = compiler.Compile(Named("modes") with { Harness = new HarnessSettings() });
+
+        var failure = Should.Throw<TraconCompilationException>(() => compiler.Compile(Named("modes") with
+        {
+            Harness = new HarnessSettings { Modes = [new AgentModeSettings { Name = "review", Instructions = "x" }] },
+        }));
+
+        failure.Message.ShouldContain("HarnessAgentOptions.AgentModeProviderOptions");
+    }
+
+    [Fact]
     public void The_tenant_comes_from_the_tenant_context()
     {
         string? tenant = null;

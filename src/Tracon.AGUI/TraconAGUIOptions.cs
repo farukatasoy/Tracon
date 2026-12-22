@@ -167,6 +167,8 @@ public sealed class TraconAGUIOptions
     /// It needs run recording on (<c>Tracon:RunRecording:Enabled</c>) and an agent whose model calls go through Tracon's model
     /// pipeline (compiled from a definition, or a code agent whose chat client <c>IModelProviderRegistry</c> built). Otherwise a
     /// request with a <c>state</c> is a <c>400</c>.
+    /// The document joins the agent's own turns only, not a model call that a context provider, a content guard, a response
+    /// validator, a loop evaluator or a tool makes.
     /// A <c>state</c> larger than <see cref="MaxStateBytes"/>, or with a name or a value that is not text, is a <c>400</c>.
     /// </para>
     /// <example>
@@ -190,7 +192,7 @@ public sealed class TraconAGUIOptions
 
     /// <summary>
     /// The largest <c>context</c> a request may carry, in UTF-8 bytes: the descriptions and the values of all items together.
-    /// Default 262144. A larger one is a <c>400</c>.
+    /// Default 262144. A larger one, or more than 256 items, is a <c>400</c>.
     /// </summary>
     /// <remarks>This limit holds whether or not any other setting is on. Must be at least 1.</remarks>
     public int MaxContextBytes { get; set; } = 262_144;
@@ -241,8 +243,15 @@ public sealed class TraconAGUIOptions
     /// developer message, no <c>context</c> or <c>state</c> document, no context provider's message, no approval, reasoning,
     /// error or usage content, and no attachment. The registered content guards mask it as they mask the run record, and with
     /// <c>Tracon:RunRecording:RecordToolPayloads</c> off the arguments and results of tools are empty. It holds at most the
-    /// last <see cref="MaxSnapshotMessages"/> messages, starting at a user message. A message without a stored identity is
-    /// given <c>{prefix}-history-{position}</c>, the same on every read.
+    /// last <see cref="MaxSnapshotMessages"/> messages, starting at a user message, and ends with an assistant message (an
+    /// empty one when the last turn has no answer to show), so that only what follows is new input of the next request. A
+    /// message without a stored identity is given <c>{prefix}-history-{position}</c>, the same on every read.
+    /// </para>
+    /// <para>
+    /// A context provider's message is recognized by a mark Tracon puts on it. A conversation whose history does not keep it
+    /// is not returned: a <c>ChatHistoryProvider</c> of your own, or an agent with its own model client that does not use
+    /// Tracon's history provider. The request then answers with a <c>CUSTOM</c> event named
+    /// <c>{prefix}.snapshot_unavailable</c>, and the server logs a warning.
     /// </para>
     /// <para>
     /// The thread identity is what names the conversation. With session ownership off, a caller who knows a thread's identity

@@ -150,8 +150,29 @@ Defaults are explicit:
 | `MinimumPreservedTurns` | 2 |
 | `MinimumPreservedGroups` | 4 |
 | `ContextWindow.MaxOutputTokens` | Agent model limit, then 4096 |
+| `ContextWindow.ToolEvictionThreshold` | 0.5 |
+| `ContextWindow.TruncationThreshold` | 0.7 |
 | Summarization prompt | MAF default |
 | Summarization model | Agent setting, then application `UtilityModel`, then the agent model |
+
+### Move the context-window thresholds
+
+`ContextWindow` acts at two shares of the window. At `ToolEvictionThreshold` it drops old
+tool results. At `TruncationThreshold` it removes the oldest messages.
+
+```json
+"compaction": {
+  "strategy": "ContextWindow",
+  "toolEvictionThreshold": 0.4,
+  "truncationThreshold": 0.8
+}
+```
+
+Each value is greater than 0 and at most 1. The truncation threshold is not below the
+eviction threshold, and an unset value counts as the default in that comparison: setting
+only `toolEvictionThreshold` to 0.8 is refused, because truncation would start at 0.7. A
+threshold on another strategy is refused too. The save and the validation endpoint answer
+`invalid_compaction_threshold` or `compaction_threshold_without_context_window`.
 
 :::caution[No compaction can become a run failure]
 When `Compaction` is absent or uses `None`, Tracon sends no compaction strategy.
@@ -175,6 +196,45 @@ tracking. A harness already keeps todo tracking on unless
 `UseSqlServer()`, or `UseSqlite()` replaces it with the corresponding persistent SQL
 file store.
 
+### Search files before each turn or on demand
+
+`TextSearchTime` decides when the text search runs:
+
+| Value | What the model gets |
+|---|---|
+| `BeforeEachTurn` (default) | The search runs before every turn, with the turn's messages as the query. The results arrive as context |
+| `OnDemand` | A tool named `search_files`. The model decides when to search and writes the query |
+
+```csharp
+tracon.AddAgent(new AgentDefinition
+{
+    Name = "librarian",
+    Instructions = "Answer from the files. Say so when they do not hold the answer.",
+    Model = new ModelBinding
+    {
+        Provider = OpenAIProviderNames.ChatCompletions,
+        Model = "your-current-model-name",
+    },
+    Memory = new MemorySettings
+    {
+        EnableTextSearch = true,
+        TextSearchTime = TextSearchTime.OnDemand,
+        TextSearchCitationsPrompt = "Name the file each fact comes from.",
+    },
+});
+```
+
+The on-demand tool runs through the same tool chain as a tool you register in code: the
+tenant [tool policy](/concepts/tools/#per-tenant-tool-policy), your authorization handler,
+the argument validator, the run's budget, the tool timeout and the output limit apply, and
+each call is a `ToolInvoking` and a `ToolInvoked` event. Its effect is `Read`: the search
+reads the agent's own files. An agent with another tool named `search_files` does not compile.
+
+`TextSearchCitationsPrompt` follows the results, in both timings, and asks the model to cite
+them. Unset, the framework's own instruction applies. The text reaches the model as written.
+Both settings need `EnableTextSearch`; without it the definition is refused with
+`text_search_settings_without_text_search`.
+
 `EnableVectorSearch` is different. It adds the code-defined `search_knowledge` tool
 over a persistent semantic knowledge base that you loaded. It does not remember
 conversations. The tool runs through the same tool chain as a tool you register in code.
@@ -184,9 +244,10 @@ See [Knowledge and RAG](/guides/knowledge/).
 sessions. It needs setup in code. See
 [Remember a user across sessions](#remember-a-user-across-sessions).
 
-The console agent editor exposes harness settings, all compaction strategies, file
-memory, todo tracking, text search, conversation memory (one box and the search
-choice), and the session workspace (three boxes). It does not currently expose vector search, the search limit of conversation
+The console agent editor exposes harness settings and modes, all compaction strategies and
+the context-window thresholds, file memory, todo tracking, text search with its timing and
+citation instruction, conversation memory (one box and the search choice), and the session
+workspace (three boxes). It does not currently expose vector search, the search limit of conversation
 memory, or MCP resource URIs. Set those through code or the management HTTP API. Set
 MCP resource URIs in code.
 
@@ -606,9 +667,46 @@ invocation. Those instructions apply to every substantive request, including sho
 factual questions — a harness agent in `plan` mode can answer a simple question with
 questions of its own.
 
-You cannot define your own modes today. Tracon passes no mode options to MAF, so
-you get these two. Set `Harness.DisableAgentModeProvider = true` to turn the provider
-off, together with both of its tools.
+Set `Harness.DisableAgentModeProvider = true` to turn the provider off, together with
+both of its tools.
+
+### Name your own modes
+
+`HarnessSettings.Modes` replaces `plan` and `execute` with your list, and
+`DefaultMode` names the mode a new session starts in:
+
+```csharp
+tracon.AddAgent(new AgentDefinition
+{
+    Name = "editor",
+    Instructions = "Work on the text the user gives you.",
+    Model = new ModelBinding
+    {
+        Provider = OpenAIProviderNames.ChatCompletions,
+        Model = "your-current-model-name",
+    },
+    Harness = new HarnessSettings
+    {
+        Modes =
+        [
+            new AgentModeSettings { Name = "review", Instructions = "Only point out problems." },
+            new AgentModeSettings { Name = "write", Instructions = "Rewrite the text." },
+        ],
+        DefaultMode = "review",
+    },
+});
+```
+
+The list holds 1 to 16 modes. Each name matches `[A-Za-z0-9_-]{1,64}` and is unique
+without regard to letter case; each has instructions. `DefaultMode` is one of the names,
+and the first mode is used when you leave it unset. `Modes` together with
+`DisableAgentModeProvider` is refused. The codes are `invalid_agent_mode` and
+`agent_modes_without_mode_provider`.
+
+A session keeps its mode. When a later version of the definition no longer names that
+mode, the session continues in the default mode. While the definition names modes, an
+[agent extension](/guides/any-maf-feature/) cannot change the framework's mode options.
+A plain chat agent has no modes.
 
 ## Add predictable MCP resources
 
@@ -699,16 +797,17 @@ Register PostgreSQL, SQL Server, or SQLite for a built-in persistent implementat
 `Compaction` or `Memory` while the matching `Harness.Disable...` flag is true.
 
 **A harness agent asks questions instead of answering.** A new session starts in
-`plan` mode, which is interactive by design. Tell the agent to switch, or set
-`Harness.DisableAgentModeProvider = true`.
+`plan` mode, which is interactive by design. Tell the agent to switch, name your own
+modes, or set `Harness.DisableAgentModeProvider = true`.
 
 **An MCP resource fails to compile or is truncated.** Confirm `UseMcp()` ran, the
 reference uses `{server}:{uri}`, and the resource stays within the configured byte
 budgets.
 
 **Vector search fails to compile.** It needs both a vector search store and an
-`IEmbeddingGenerator<string, Embedding<float>>`. The built-in store comes from
-`UsePostgreSql()` with `EnableKnowledge` on; your own `IVectorSearchStore` takes its place.
+`IEmbeddingGenerator<string, Embedding<float>>`. The store comes from
+`UsePostgreSql()` with `EnableKnowledge` on or `UseVectorDataKnowledgeStore()`; your own
+`IVectorSearchStore` takes its place.
 
 **The agent does not remember the user.** Check four things. The request names a
 `sessionId`. Your attribution resolves a user for the run. The earlier session was

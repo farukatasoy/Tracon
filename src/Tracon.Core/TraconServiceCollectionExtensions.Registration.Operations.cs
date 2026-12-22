@@ -87,8 +87,8 @@ public static partial class TraconServiceCollectionExtensions
 
         // Knowledge base / semantic search. Same rationale: carries
         // its own SectionName, requires no separate Use...() call. Becomes
-        // functional only when an IVectorSearchStore (today only PostgreSQL)
-        // AND an IEmbeddingGenerator are both registered together
+        // functional only when an IVectorSearchStore AND an IEmbeddingGenerator
+        // are both registered together
         // (KnowledgeIngestionService.IsSupported).
         UnreadableConfigurationValidator.Add<TraconKnowledgeOptions>(services);
 

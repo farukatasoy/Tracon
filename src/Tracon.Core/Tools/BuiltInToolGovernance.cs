@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -12,7 +13,7 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// A tool added while a run is built (the file tools of the session workspace, the knowledge search, the search of
-/// the conversation memory) is not in the tool registry, so it would run with none of the layers of
+/// the conversation memory, the on-demand file text search) is not in the tool registry, so it would run with none of the layers of
 /// <see cref="ToolWrapperChain"/>: no authorization handler, no argument validation, no budget gate, no timeout, no
 /// explained failure. This type applies the chain to such a tool with the same dependencies the registry uses, so a
 /// layer added to the chain reaches these tools as well.
@@ -104,13 +105,13 @@ internal sealed class BuiltInToolGovernance
             provider.GetService<TimeProvider>());
     }
 
-    /// <summary>Tells whether a name is one of the two searches Tracon adds to a run, which only read.</summary>
+    /// <summary>Tells whether a name is one of the searches Tracon adds to a run, which only read.</summary>
     /// <param name="toolName">The name a tool call was recorded under.</param>
     /// <returns>
-    /// <see langword="true"/> for the knowledge search and the search of the conversation memory. Both send a query to the
-    /// embedding provider and return what a store holds, so a call that ran once can run again without an effect to
-    /// repeat. Their effect class is <see cref="ToolEffect.External"/> because the query leaves the process, not because
-    /// anything changes.
+    /// <see langword="true"/> for the knowledge search, the search of the conversation memory and the file text search.
+    /// Each returns what a store holds, so a call that ran once can run again without an effect to repeat. The first two
+    /// send a query to the embedding provider and are <see cref="ToolEffect.External"/> because the query leaves the
+    /// process, not because anything changes.
     /// </returns>
     /// <remarks>
     /// The workspace tools are not here: a write or a delete among them is an effect. The reconciler judges them by the
@@ -119,7 +120,72 @@ internal sealed class BuiltInToolGovernance
     /// </remarks>
     internal static bool IsRepeatableRead(string toolName)
         => string.Equals(toolName, VectorSearchToolFactory.ToolName, StringComparison.Ordinal)
-        || string.Equals(toolName, ConversationMemoryScopeProvider.SearchToolName, StringComparison.Ordinal);
+        || string.Equals(toolName, ConversationMemoryScopeProvider.SearchToolName, StringComparison.Ordinal)
+        || string.Equals(toolName, GovernedTextSearchProvider.SearchToolName, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Runs the one tool a framework provider added to a run's context through the tool chain, and refuses any other.
+    /// </summary>
+    /// <param name="before">The context the provider was given.</param>
+    /// <param name="after">The context the provider returned; its tools are replaced.</param>
+    /// <param name="expectedName">The name of the only tool the provider may add.</param>
+    /// <param name="feature">The feature, named in the error.</param>
+    /// <param name="effect">The effect class of the tool.</param>
+    /// <param name="toolTransform">
+    /// Applied to the governed tool, outside the chain; <see langword="null"/> for none. A provider may make a new tool
+    /// on every call, so the chain and the transform are applied on every call.
+    /// </param>
+    /// <returns><paramref name="after"/>, with the added tool wrapped.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The provider added another tool. It would reach the model outside the tool chain (no authorization handler, no
+    /// budget gate, no timeout), so the run stops instead of offering it.
+    /// </exception>
+    internal AIContext GovernAddedTools(
+        AIContext before,
+        AIContext after,
+        string expectedName,
+        string feature,
+        ToolEffect effect,
+        Func<AIFunction, AIFunction>? toolTransform)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+
+        if (after.Tools is null)
+        {
+            return after;
+        }
+
+        // The tools the caller already had are the framework's and the host's; they keep their identity. A tool
+        // that is not among them was added by the provider.
+        var known = new HashSet<AITool>(before.Tools ?? [], ReferenceEqualityComparer.Instance);
+        var tools = new List<AITool>();
+
+        foreach (var tool in after.Tools)
+        {
+            if (known.Contains(tool))
+            {
+                tools.Add(tool);
+
+                continue;
+            }
+
+            if (tool is not AIFunction added || !string.Equals(added.Name, expectedName, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"{feature} added the tool '{tool.Name}', which Tracon does not know. It would run outside the tool " +
+                    $"chain, so it is not offered. Tracon runs only '{expectedName}' through the chain; update Tracon with the framework.");
+            }
+
+            var governed = Govern(added, effect, requiresApproval: false);
+
+            tools.Add(toolTransform is not null && governed is AIFunction invocable ? toolTransform(invocable) : governed);
+        }
+
+        after.Tools = tools;
+
+        return after;
+    }
 
     /// <summary>Wraps a tool in the tool chain.</summary>
     /// <param name="function">

@@ -44,6 +44,7 @@ public sealed class DocumentedPolicyTests
         [nameof(TraconEndpointOptions)] = typeof(TraconEndpointOptions),
         [nameof(TraconImageOptions)] = typeof(TraconImageOptions),
         [nameof(TraconEgressOptions)] = typeof(TraconEgressOptions),
+        [nameof(AzureContentSafetyOptions)] = typeof(AzureContentSafetyOptions),
         [nameof(TraconMcpOptions)] = typeof(TraconMcpOptions),
         [nameof(McpToolProgressOptions)] = typeof(McpToolProgressOptions),
     };

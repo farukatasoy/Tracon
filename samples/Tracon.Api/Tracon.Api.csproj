@@ -47,6 +47,7 @@
     <ProjectReference Include="../../src/Tracon.Anthropic/Tracon.Anthropic.csproj" />
     <ProjectReference Include="../../src/Tracon.Google/Tracon.Google.csproj" />
     <ProjectReference Include="../../src/Tracon.Azure/Tracon.Azure.csproj" />
+    <ProjectReference Include="../../src/Tracon.Azure.ContentSafety/Tracon.Azure.ContentSafety.csproj" />
     <!-- Voice tools. NOT included in the meta package; referenced explicitly. -->
     <ProjectReference Include="../../src/Tracon.Voice/Tracon.Voice.csproj" />
     <!--

@@ -8,6 +8,21 @@ namespace Tracon;
 /// things. The first opens a semantic search tool over a knowledge base a host loaded; the
 /// second remembers what one user said to this agent in earlier sessions.
 /// </remarks>
+/// <example>
+/// <code language="csharp">
+/// var definition = new AgentDefinition
+/// {
+///     Name = "handbook",
+///     Model = new ModelBinding { Provider = "openai", Model = "gpt-5.4-mini" },
+///     Memory = new MemorySettings
+///     {
+///         EnableTextSearch = true,
+///         TextSearchTime = TextSearchTime.OnDemand,
+///         TextSearchCitationsPrompt = "Name the file each fact comes from.",
+///     },
+/// };
+/// </code>
+/// </example>
 public sealed record MemorySettings
 {
     /// <summary>
@@ -28,10 +43,27 @@ public sealed record MemorySettings
     public bool EnableTextSearch { get; init; }
 
     /// <summary>
-    /// Gets a value that turns on the <c>search_knowledge</c> tool.
-    /// PostgreSQL only: the single concrete implementation of
-    /// <see cref="IVectorSearchStore"/> lives in <c>Tracon.PostgreSql</c>. When this
-    /// flag is turned on while another provider is registered, the build stops with
+    /// Gets when the agent runs the text search. Read only while <c>EnableTextSearch</c> is on; a definition
+    /// that sets it without the search is refused.
+    /// </summary>
+    public TextSearchTime TextSearchTime { get; init; }
+
+    /// <summary>
+    /// Gets the instruction that follows the search results and asks the model to cite them.
+    /// <see langword="null"/>, the default, keeps the framework's own instruction. Read only while
+    /// <c>EnableTextSearch</c> is on; a definition that sets it without the search is refused.
+    /// </summary>
+    /// <remarks>
+    /// The text reaches the model as written, the same trust level as <c>AgentDefinition.Instructions</c>.
+    /// It does not vary by culture.
+    /// </remarks>
+    public string? TextSearchCitationsPrompt { get; init; }
+
+    /// <summary>
+    /// Gets a value that turns on the <c>search_knowledge</c> tool. It needs an
+    /// <see cref="IVectorSearchStore"/> (<c>UsePostgreSql()</c> with <c>EnableKnowledge</c>,
+    /// <c>UseVectorDataKnowledgeStore()</c> over a <c>VectorStore</c>, or your own) and an
+    /// embedding generator. Without them the build stops with
     /// <see cref="TraconCompilationException"/>; it does not silently return an
     /// empty result.
     /// </summary>

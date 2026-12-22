@@ -169,8 +169,9 @@ public sealed class SessionWorkspaceCompileTests
     [InlineData(true)]
     public void The_tool_transform_reaches_the_workspace_and_memory_tools_of_chat_and_harness_agents(bool harness)
     {
-        // Four places build the two providers (chat and harness, workspace and memory). A place that does not pass the
-        // transform on lets a continuation run a recorded file call or memory search again.
+        // Six places build the providers that carry their own tools (chat and harness: workspace, conversation memory and
+        // the on-demand text search). A place that does not pass the transform on lets a continuation run a recorded
+        // file call or search again.
         IEnumerable<AIContextProvider>? providers = null;
         var compiler = new AgentDefinitionCompiler(
             TestData.Providers(new FakeModelProvider()),
@@ -198,7 +199,13 @@ public sealed class SessionWorkspaceCompileTests
             Definition() with
             {
                 Workspace = On,
-                Memory = new MemorySettings { EnableConversationMemory = true, ConversationMemorySearch = ConversationMemorySearch.OnDemand },
+                Memory = new MemorySettings
+                {
+                    EnableConversationMemory = true,
+                    ConversationMemorySearch = ConversationMemorySearch.OnDemand,
+                    EnableTextSearch = true,
+                    TextSearchTime = TextSearchTime.OnDemand,
+                },
                 Harness = harness ? new HarnessSettings() : null,
                 ExtensionNames = ["probe"],
             },
@@ -208,6 +215,7 @@ public sealed class SessionWorkspaceCompileTests
         providers.ShouldNotBeNull();
         providers.OfType<SessionWorkspaceProvider>().ShouldHaveSingleItem().ToolTransform.ShouldBeSameAs(transform);
         providers.OfType<ConversationMemoryScopeProvider>().ShouldHaveSingleItem().ToolTransform.ShouldBeSameAs(transform);
+        providers.OfType<GovernedTextSearchProvider>().ShouldHaveSingleItem().ToolTransform.ShouldBeSameAs(transform);
     }
 
     private static AgentDefinition Definition() => TestData.Definition();
