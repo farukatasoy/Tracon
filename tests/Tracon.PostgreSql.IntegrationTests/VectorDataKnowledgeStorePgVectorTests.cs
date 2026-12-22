@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.VectorData;
 using Tracon.PostgreSql.IntegrationTests.Infrastructure;
 using Tracon.Testing.Contracts.Knowledge;
+using Tracon.Tests.Common;
 
 namespace Tracon.PostgreSql.IntegrationTests;
 
@@ -85,6 +86,29 @@ public sealed class VectorDataKnowledgeStorePgVectorTests(PostgresSchemaFixture 
 
     private VectorDataKnowledgeStore Create(int dimensions, VectorDataKnowledgeDistance distance, string table)
         => new(_vectors!, dimensions, new TraconVectorDataKnowledgeOptions { CollectionName = table, Distance = distance });
+
+    [Fact]
+    public async Task The_write_time_can_be_filtered_by_range()
+    {
+        var clock = new ManualClock();
+        using var store = new VectorDataKnowledgeStore(
+            _vectors!, 3, new TraconVectorDataKnowledgeOptions { CollectionName = _table + "_t" }, clock);
+        await store.UpsertAsync("tenant-a", "kb", "old", [new VectorChunk { Index = 0, Content = "a", Embedding = new float[] { 1f, 0f, 0f } }], Token);
+        clock.Advance(TimeSpan.FromDays(2));
+        var cutoff = clock.GetUtcNow().AddDays(-1).ToUnixTimeMilliseconds();
+        await store.UpsertAsync("tenant-a", "kb", "new", [new VectorChunk { Index = 0, Content = "b", Embedding = new float[] { 1f, 0f, 0f } }], Token);
+
+        using var collection = _vectors!.GetDynamicCollection(
+            _table + "_t", VectorDataKnowledgeSchema.CreateDefinition(3, DistanceFunction.CosineSimilarity));
+        var sources = new List<object?>();
+
+        await foreach (var record in collection.GetAsync(record => (long)record["CreatedAt"]! < cutoff, 10, cancellationToken: Token))
+        {
+            sources.Add(record["SourceId"]);
+        }
+
+        sources.ShouldBe(["old"]);
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

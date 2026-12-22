@@ -439,11 +439,12 @@ internal sealed class VectorDataKnowledgeStore : IVectorSearchStore, IDisposable
         }
 
         var head = chunks.Min(static chunk => chunk.Index);
-        var createdAt = _time.GetUtcNow().ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+        var createdAt = _time.GetUtcNow().ToUnixTimeMilliseconds();
 
+        // In index order, so the chunk that lists the source is in the first batch written.
         return
         [
-            .. chunks.Select(chunk => new Dictionary<string, object?>(StringComparer.Ordinal)
+            .. chunks.OrderBy(static chunk => chunk.Index).Select(chunk => new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 [VectorDataKnowledgeSchema.KeyField] = VectorDataKnowledgeSchema.Key(tenant, collection, sourceId, chunk.Index),
                 [VectorDataKnowledgeSchema.TenantField] = tenant,
@@ -547,7 +548,13 @@ internal sealed class VectorDataKnowledgeStore : IVectorSearchStore, IDisposable
         }
     }
 
-    /// <summary>Deletes the records of a source that are not among <paramref name="kept"/>.</summary>
+    /// <summary>
+    /// Deletes the records of a source that are not among <paramref name="kept"/>, then reads the source again: the
+    /// upload does not succeed while a chunk it replaced is still there.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The store returned a record outside the filter, or a replaced chunk after it was told to delete it.
+    /// </exception>
     private async ValueTask DeleteOtherRecordsAsync(
         string tenant,
         string collection,
@@ -555,7 +562,34 @@ internal sealed class VectorDataKnowledgeStore : IVectorSearchStore, IDisposable
         HashSet<Guid> kept,
         CancellationToken cancellationToken)
     {
-        var stale = new List<object>();
+        var stale = await ReadOtherKeysAsync(tenant, collection, sourceId, kept, cancellationToken).ConfigureAwait(false);
+
+        if (stale.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var batch in stale.Chunk(PageSize))
+        {
+            await Collection.DeleteAsync(batch, cancellationToken).ConfigureAwait(false);
+        }
+
+        if ((await ReadOtherKeysAsync(tenant, collection, sourceId, kept, cancellationToken).ConfigureAwait(false)).Count > 0)
+        {
+            throw new InvalidOperationException(
+                "The vector store still returns chunks an upload replaced, after Tracon deleted them. The new chunks " +
+                "are written; check that the store applies deletes, and upload the document again.");
+        }
+    }
+
+    private async ValueTask<List<object>> ReadOtherKeysAsync(
+        string tenant,
+        string collection,
+        string sourceId,
+        HashSet<Guid> kept,
+        CancellationToken cancellationToken)
+    {
+        var others = new List<object>();
 
         await foreach (var record in ReadAsync(VectorDataKnowledgeSchema.OfSource(tenant, collection, sourceId), cancellationToken)
             .ConfigureAwait(false))
@@ -566,22 +600,23 @@ internal sealed class VectorDataKnowledgeStore : IVectorSearchStore, IDisposable
 
             if (!kept.Contains(key))
             {
-                stale.Add(key);
+                others.Add(key);
             }
         }
 
-        foreach (var batch in stale.Chunk(PageSize))
-        {
-            await Collection.DeleteAsync(batch, cancellationToken).ConfigureAwait(false);
-        }
+        return others;
     }
 
     /// <summary>Reads every record the filter finds, a page at a time, without the embeddings.</summary>
+    /// <remarks>A connector may return fewer records than a page asks for, so only an empty page ends the read.</remarks>
+    /// <exception cref="InvalidOperationException">The store returned a page it had just returned.</exception>
     private async IAsyncEnumerable<Dictionary<string, object?>> ReadAsync(
         Expression<Func<Dictionary<string, object?>, bool>> filter,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        for (var skip = 0; ; skip += PageSize)
+        object? previousFirst = null;
+
+        for (var skip = 0; ;)
         {
             var read = 0;
 
@@ -595,15 +630,31 @@ internal sealed class VectorDataKnowledgeStore : IVectorSearchStore, IDisposable
                 }, cancellationToken)
                 .ConfigureAwait(false))
             {
+                if (read == 0)
+                {
+                    var first = record.GetValueOrDefault(VectorDataKnowledgeSchema.KeyField);
+
+                    // A store that does not apply Skip returns its first page for ever.
+                    if (first is not null && first.Equals(previousFirst))
+                    {
+                        throw new InvalidOperationException(
+                            "The vector store returned the same page of knowledge records twice: it does not apply Skip.");
+                    }
+
+                    previousFirst = first;
+                }
+
                 read++;
 
                 yield return record;
             }
 
-            if (read < PageSize)
+            if (read == 0)
             {
                 yield break;
             }
+
+            skip += read;
         }
     }
 }

@@ -156,15 +156,19 @@ What `UseVectorDataKnowledgeStore()` does:
 - **One collection for every tenant.** The physical collection is `tracon_knowledge`
   (`TraconVectorDataKnowledgeOptions.CollectionName`). Each record carries `TenantId`,
   `Collection`, `SourceId`, `ChunkIndex`, `Head` (1 on the first chunk of a source), `Content`,
-  `Metadata` (JSON), `CreatedAt` and `Embedding`, under a `Guid` key derived from the
-  tenant, collection, source and chunk index.
+  `Metadata` (JSON), `CreatedAt` (Unix milliseconds) and `Embedding`, under a `Guid` key derived
+  from the tenant, collection, source and chunk index. The first upload creates the collection,
+  so the identity the connector uses needs the right to create it.
 - **The connector's filter is not trusted on its own.** Every call filters by tenant and
   collection, and every record read back is checked again. A record outside them fails the
   call; nothing of it is returned, logged or deleted. No search runs without a filter.
-- **No transaction.** An upload writes the new chunks first and then removes the ones the
-  source no longer has, so a search never sees an empty source in between. Uploads of one
-  source wait for each other inside one process; two processes that upload one source at the
-  same moment can leave a mix of both.
+- **No transaction.** An upload writes the new chunks first, then removes the ones the source
+  no longer has and reads the source again to see they are gone, so a search never sees an empty
+  source in between. An upload that fails or is cancelled can leave old and new chunks side by
+  side: upload the document again. Uploads of one source wait for each other inside one process;
+  two processes that upload one source at the same moment can fail or leave a mix of both. A store
+  that applies a delete with a delay can stop a deletion or an upload with an error although the
+  delete succeeded.
 - **The distance function** is `CosineSimilarity` by default
   (`TraconVectorDataKnowledgeOptions.Distance`); the `distance` of a hit is the cosine
   distance either way. A collection keeps the function it was created with.
@@ -180,12 +184,50 @@ What `UseVectorDataKnowledgeStore()` does:
 | `CommunityToolkit.VectorData.InMemory` 1.0.2 | Both | Yes | Ignored | No |
 | Qdrant, SQL Server, Azure AI Search, Redis and others | Not measured | Not measured | Not measured | Not measured |
 
+Moving from the PostgreSQL knowledge base does not move its chunks: a search then finds nothing,
+and a `DELETE` answers `204` while the chunks stay in `document_embeddings`. Upload the
+documents to the new store, and delete the old ones before you switch. Two more limits: the
+retention of knowledge documents applies to the PostgreSQL tables, not to this collection, and a
+database that compares text without case sensitivity fails the searches of two collections whose
+names differ only by case.
+
 A connector outside the first two rows has not been run with this store. Run
 `VectorSearchStoreContract` of `Tracon.Testing.Contracts.Xunit` against your connector before
-you rely on it: its scenarios include the tenant boundary. Two more limits: the retention of
-knowledge documents applies to the PostgreSQL tables, not to this collection, and a database
-that compares text without case sensitivity fails the searches of two collections whose
-names differ only by case.
+you rely on it: its scenarios include the tenant boundary. The store is internal, so the test
+takes it from a service provider; a connector with hybrid search also says that it applies no
+maximum distance to a keyword search:
+
+```csharp
+using CommunityToolkit.VectorData.PgVector;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.VectorData;
+using Tracon;
+using Tracon.Testing.Contracts.Knowledge;
+
+public sealed class MyKnowledgeConnectorTests : VectorSearchStoreContract
+{
+    private ServiceProvider _services = null!;
+
+    protected override bool SupportsMaxDistanceWithKeywordSearch => false;
+
+    protected override ValueTask<IVectorSearchStore> CreateStoreAsync(int dimensions)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<VectorStore>(_ => new PostgresVectorStore(
+            Environment.GetEnvironmentVariable("KNOWLEDGE_TEST_CONNECTION")!));
+        services.Configure<TraconKnowledgeOptions>(options => options.Dimensions = dimensions);
+        services.AddTracon()
+            .UseVectorDataKnowledgeStore(options => options.CollectionName = "knowledge_contract");
+        _services = services.BuildServiceProvider();
+
+        return new(_services.GetRequiredService<IVectorSearchStore>());
+    }
+
+    protected override ValueTask OnDisposeAsync() => _services.DisposeAsync();
+}
+```
+
+The contract writes three-dimensional vectors, so give the test a collection of its own.
 
 ## Give an agent access to one collection
 

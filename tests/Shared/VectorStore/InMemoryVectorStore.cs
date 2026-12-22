@@ -48,6 +48,15 @@ internal sealed class InMemoryVectorStore : VectorStore
     public bool IgnoreFilters { get; set; }
 
     /// <summary>
+    /// Gets or sets the most records one filtered read returns, whatever it asks for, as a connector with a page limit
+    /// would. <see langword="null"/> when the read gets what it asks for.
+    /// </summary>
+    public int? MaxPageSize { get; set; }
+
+    /// <summary>Gets or sets whether a filtered read ignores the records it was told to skip.</summary>
+    public bool IgnoreSkip { get; set; }
+
+    /// <summary>
     /// Gets or sets whether a collection offers keyword hybrid search (<see cref="IKeywordHybridSearchable{TRecord}"/>).
     /// </summary>
     public bool HybridSearch { get; set; }
@@ -200,7 +209,7 @@ internal sealed class InMemoryVectorStore : VectorStore
 
             lock (_gate)
             {
-                page = [.. _records.Where(matches).Skip(options?.Skip ?? 0).Take(top)];
+                page = [.. _records.Where(matches).Skip(owner.IgnoreSkip ? 0 : options?.Skip ?? 0).Take(Math.Min(top, owner.MaxPageSize ?? top))];
             }
 
             foreach (var record in page)
