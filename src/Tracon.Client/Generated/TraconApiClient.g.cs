@@ -20007,7 +20007,7 @@ namespace Tracon.Client.Generated
 
         /// <summary>
         /// Gets how this agent uses its skills. When `null`, all three skill
-        /// <br/>tools ask for approval. Ignored when `SkillNames` is empty.
+        /// <br/>tools ask for approval. Ignored when the agent has neither `SkillNames` nor `McpSkills`.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("skills")]
         public SkillSettings? Skills { get; set; } = default!;
@@ -32938,6 +32938,13 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("form")]
         public WorkflowRequestForm Form { get; set; } = default!;
+
+        /// <summary>
+        /// Gets a value indicating whether the request is a tool approval that reads a remote MCP skill
+        /// <br/>(IReadOnlyList&amp;lt;McpSkillReference&amp;gt; AgentDefinition.McpSkills). An answer with `remember` writes no rule for it.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("readsRemoteSkill")]
+        public bool ReadsRemoteSkill { get; set; } = default!;
 
         /// <summary>
         /// Gets the UTC time when the request was published.

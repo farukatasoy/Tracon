@@ -63,11 +63,12 @@ public sealed record AgentDefinition
 
     /// <summary>
     /// Gets how this agent uses its skills. When <see langword="null"/>, all three skill
-    /// tools ask for approval. Ignored when <c>SkillNames</c> is empty.
+    /// tools ask for approval. Ignored when the agent has neither <c>SkillNames</c> nor <c>McpSkills</c>.
     /// </summary>
     /// <remarks>
     /// An agent exposed over A2A or MCP must turn the read approval off, or the host
-    /// refuses to expose it. See <see cref="SkillSettings.DisableReadApproval"/>.
+    /// refuses to expose it. See <see cref="SkillSettings.DisableReadApproval"/>. An agent with
+    /// <see cref="McpSkills"/> cannot turn it off, so it cannot be exposed there.
     /// </remarks>
     public SkillSettings? Skills { get; init; }
 

@@ -24,6 +24,10 @@ internal sealed class McpRemoteSkill : McpSkill
 {
     private const string SkillFileName = "SKILL.md";
 
+    // One skill's instructions and references: no published skill comes near it, and each declared file is matched by
+    // name on every resource read.
+    private const int MaxFiles = 256;
+
     private readonly McpSkillServer _server;
     private readonly McpSkillReference _reference;
     private readonly string _skillUri;
@@ -127,6 +131,13 @@ internal sealed class McpRemoteSkill : McpSkill
         if (manifest.Files is null)
         {
             throw new McpSkillRejectedException("the skill is dynamic: it declares no digest to verify it against");
+        }
+
+        if (manifest.Files.Count > MaxFiles)
+        {
+            throw new McpSkillRejectedException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"the skill's manifest declares more than {MaxFiles} files"));
         }
 
         if (!manifest.Uri.EndsWith("/" + SkillFileName, StringComparison.Ordinal) || manifest.SkillFile is not { } file)

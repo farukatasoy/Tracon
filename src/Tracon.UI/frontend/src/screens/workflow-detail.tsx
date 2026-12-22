@@ -644,7 +644,7 @@ function PendingRequestCard({
                 onRespond({
                   approved: true,
                   ...(reason.trim().length > 0 ? { text: reason.trim() } : {}),
-                  ...(remember ? { remember: true } : {}),
+                  ...(remember && request.readsRemoteSkill !== true ? { remember: true } : {}),
                 })
               }
             >
@@ -662,16 +662,20 @@ function PendingRequestCard({
             >
               {t('workflowDetail.rejectTool')}
             </Button>
-            <label className="flex items-center gap-1.5 text-xs text-muted">
-              <input
-                type="checkbox"
-                data-testid="workflow-remember"
-                checked={remember}
-                disabled={disabled}
-                onChange={(event) => setRemember(event.target.checked)}
-              />
-              {t('workflowDetail.rememberTool')}
-            </label>
+            {request.readsRemoteSkill === true ? (
+              <span className="text-xs text-muted">{t('transcript.remoteSkillAlwaysAsks')}</span>
+            ) : (
+              <label className="flex items-center gap-1.5 text-xs text-muted">
+                <input
+                  type="checkbox"
+                  data-testid="workflow-remember"
+                  checked={remember}
+                  disabled={disabled}
+                  onChange={(event) => setRemember(event.target.checked)}
+                />
+                {t('workflowDetail.rememberTool')}
+              </label>
+            )}
           </>
         )}
 

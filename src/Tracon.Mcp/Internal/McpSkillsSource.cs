@@ -54,50 +54,65 @@ internal sealed class McpSkillsSource : AgentSkillsSource
         CancellationToken cancellationToken = default)
     {
         var tenantId = _tenantId();
-        var skills = new List<AgentSkill>(_references.Count);
 
-        foreach (var group in _references.GroupBy(static reference => reference.Server, StringComparer.Ordinal))
+        // Side by side: a server that does not answer costs the run its one time limit, not one for each server.
+        var offered = await Task.WhenAll(_references
+                .GroupBy(static reference => reference.Server, StringComparer.Ordinal)
+                .Select(group => OfferFromAsync(tenantId, group.Key, [.. group], cancellationToken)))
+            .ConfigureAwait(false);
+
+        return [.. offered.SelectMany(static skills => skills)];
+    }
+
+    private async Task<IReadOnlyList<AgentSkill>> OfferFromAsync(
+        string tenantId,
+        string serverName,
+        IReadOnlyList<McpSkillReference> references,
+        CancellationToken cancellationToken)
+    {
+        var skills = new List<AgentSkill>(references.Count);
+        var server = _servers(tenantId, serverName);
+
+        if (server is null)
         {
-            var server = _servers(tenantId, group.Key);
+            _logger.LogWarning(
+                "MCP server '{ServerName}' is not connected (not registered, disabled or unreachable); its " +
+                "skills are not offered to this run.",
+                serverName);
 
-            if (server is null)
-            {
-                _logger.LogWarning(
-                    "MCP server '{ServerName}' is not connected (not registered, disabled or unreachable); its " +
-                    "skills are not offered to this run.",
-                    group.Key);
-                continue;
-            }
+            return skills;
+        }
 
-            if (!server.SupportsSkills)
-            {
-                _logger.LogWarning(
-                    "MCP server '{ServerName}' does not declare the Skills extension; no skill of it is offered.",
-                    group.Key);
-                continue;
-            }
+        if (!server.SupportsSkills)
+        {
+            _logger.LogWarning(
+                "MCP server '{ServerName}' does not declare the Skills extension; no skill of it is offered.",
+                serverName);
 
-            IReadOnlyList<McpSkillManifest> listed;
+            return skills;
+        }
 
-            try
-            {
-                listed = await server.ListAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
-            {
-                _logger.LogWarning(
-                    exception,
-                    "Could not list the skills of MCP server '{ServerName}'; they are not offered to this run.",
-                    group.Key);
-                continue;
-            }
+        IReadOnlyList<McpSkillManifest> listed;
 
-            foreach (var reference in group)
+        try
+        {
+            listed = await server.ListAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            _logger.LogWarning(
+                exception,
+                "Could not list the skills of MCP server '{ServerName}'; they are not offered to this run.",
+                serverName);
+
+            return skills;
+        }
+
+        foreach (var reference in references)
+        {
+            if (await OfferAsync(server, listed, reference, tenantId, cancellationToken).ConfigureAwait(false) is { } skill)
             {
-                if (await OfferAsync(server, listed, reference, tenantId, cancellationToken).ConfigureAwait(false) is { } skill)
-                {
-                    skills.Add(skill);
-                }
+                skills.Add(skill);
             }
         }
 

@@ -2561,6 +2561,11 @@ agent needs on those surfaces; the definition has no setting for `run_skill_scri
 MCP or A2A while its skill read approval is on. [Approval of the skill
 tools](/concepts/tools/#approval-of-the-skill-tools) has the details.
 
+A read of a [remote skill](/concepts/tools/#skills-from-an-mcp-server) is the exception to
+every rule below: it always asks, and no decision on it becomes a rule. Tracon presents such a
+request itself (`entityType` `mcp-skill`, naming the server and whether the skill is pinned),
+so your approval presenter is not asked about it.
+
 **The mailbox.** A queued run stops at `AwaitingApproval` and the request waits in
 `GET /api/approvals/pending`, with the tool's recorded arguments for the approver to
 read and an absolute expiry.
@@ -5889,11 +5894,15 @@ lists count toward the same limit per agent.
 **Treat the skill text as third-party input.**
 
 - The name and the description reach the model's instructions on every run, without an
-  approval, as the descriptions of an MCP server's tools do. Register only servers you trust
-  that far.
-- `load_skill` and `read_skill_resource` always ask. `DisableReadApproval` cannot be combined
-  with `McpSkills` (`400`), so such an agent cannot be exposed over A2A or MCP, and a run
-  without a session ends at the first read.
+  approval, as the descriptions of an MCP server's tools do. A content guard does not see
+  them there, because it reads messages, not instructions; it does see the text `load_skill`
+  returns. Register only servers you trust that far.
+- `load_skill` and `read_skill_resource` of a remote skill always ask a person.
+  `DisableReadApproval` cannot be combined with `McpSkills` (`400`), so such an agent cannot
+  be exposed over A2A or MCP, and a run without a session ends at the first read. No
+  [standing rule](/concepts/governance/#approvals) and no approval policy in code approves such
+  a read, and "do not ask again" writes no rule for it. A rule holds for a tool name, and the
+  text behind a remote skill's name is the other server's to change.
 - No script runs. A `scripts/` file is a text resource; `run_skill_script` finds nothing in a
   remote skill, and the frontmatter's `allowed-tools` is ignored.
 - Each file is read only when the server's manifest declares it, and reaches the model only
@@ -5904,13 +5913,18 @@ lists count toward the same limit per agent.
 A digest proves the server sent what it declared, not that the content is what you reviewed.
 For that, pin it: `ContentSha256` is the SHA-256 of the `SKILL.md` you reviewed. When the server
 changes the file, the skill is no longer offered or loaded. A pinned skill's advertised
-description must also be the one in that file. `GET /api/mcp-servers/{name}/skills` lists a
+description must also be the one in that file. The pin covers `SKILL.md` only: a resource file
+is checked against the digest the server declares when it is read, so the server can change it
+and the agent reads the new text. Each read still asks. `GET /api/mcp-servers/{name}/skills` lists a
 server's skills with their current digest. Every refusal of a named skill is in the audit trail
 as `mcp.skill.rejected`, with the reason.
 
-The list of a server's skills is kept for `Tracon:Mcp:RefreshInterval`, at most
-`Tracon:Mcp:MaxSkillsPerServer` (100) of them; the files are read when the model asks. A server
-that is unreachable, or does not declare the extension, offers nothing and the run goes on.
+The list of a server's skills, at most `Tracon:Mcp:MaxSkillsPerServer` (100) of them, is kept
+until the next tool refresh of the connection (`Tracon:Mcp:RefreshInterval`, or
+`POST /api/mcp-servers/refresh`); the files are read when the model asks. A skill that declares
+more than 256 files is refused. A server that is unreachable, or does not declare the extension,
+offers nothing and the run goes on. The servers of a run are listed side by side, and a list that
+fails is not asked for again for `Tracon:Mcp:ConnectionTimeout` (30 seconds).
 
 Tracon publishes its own skills the same way; see
 [external agents](/guides/external-agents/) for `ExposedSkills`.
@@ -18259,9 +18273,9 @@ With two instances, each opens one connection to each server and lists its tools
 `Tracon:Mcp:RefreshInterval` (5 minutes by default). A change you make in the console reaches the instance that
 took the request at once and the other instance at its next refresh.
 
-[Skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server) use the same connection: each instance lists a
-server's skills at most once for each `Tracon:Mcp:RefreshInterval` and reads a skill's files when a run asks for
-them.
+[Skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server) use the same connection. Each instance lists a
+server's skills when one of its runs needs them, keeps the list until its own next tool refresh, and reads a skill's
+files when a run asks for them.
 
 **A token must be where every instance can read it.** `Tracon:Mcp:OAuthTokenStore` says where:
 
@@ -38921,8 +38935,10 @@ defects; they are named so a deployment can make an informed call.
 :::caution[Prompt injection is only stopped where a guard is configured]
 Content that arrives through a tool result or an MCP server's own response is not
 inspected by default. [Content guards](/concepts/governance/#content-guards) close
-this, but they are opt-in — an unconfigured deployment has no boundary here. This is
-listed as out of scope in the [security policy](/reference/security-policy/) for the
+this, but they are opt-in — an unconfigured deployment has no boundary here. A guard reads
+messages, so it does not see the name and description of a [remote
+skill](/concepts/tools/#skills-from-an-mcp-server), which reach the model's instructions; it
+does see the text the model loads from it. This is listed as out of scope in the [security policy](/reference/security-policy/) for the
 same reason: Tracon cannot promise a guard it was not asked to run.
 :::
 
@@ -40513,8 +40529,9 @@ The Context panel sets the two thresholds of the `ContextWindow`
 With harness features on, it also takes your own
 [operating modes](/guides/context-and-memory/#name-your-own-modes).
 The MCP skills panel names [skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server):
-one row per skill, with the server, the skill name and an optional content pin. Saving refuses
-such a row together with *Read skills without approval*.
+one row per skill, with the server, the skill name and an optional content pin of its `SKILL.md`.
+Saving refuses such a row together with *Read skills without approval*. The approval card of
+such a skill names the server and has no *do not ask again* box.
 The Extensions panel lists the extensions the host registered. It keeps a name the host
 no longer registers, with a mark, so you can remove it. The Callable agents panel picks the
 agents this one may call and the [call mode](/concepts/agents/#one-tool-for-each-agent):

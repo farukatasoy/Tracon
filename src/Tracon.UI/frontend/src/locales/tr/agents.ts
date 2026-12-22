@@ -158,7 +158,7 @@ export const trAgents: Pick<Messages, keyof typeof enAgents> = {
   "agentEditor.noSkills": 'Bu kiracının kullanabileceği bir skill yok.',
   "agentEditor.skillLimit": 'Bir agent en fazla 10 skill alabilir.',
   "agentEditor.mcpSkills": 'MCP skill\'leri',
-  "agentEditor.mcpSkillsNotice": 'Kayıtlı bir MCP sunucusunun yayınladığı skill\'ler. Metinleri üçüncü taraf girdisidir: yükleme ve okuma her zaman bir kişiye sorar. İçerik pini (SKILL.md SHA-256), sunucu skill\'i değiştirirse onu reddeder.',
+  "agentEditor.mcpSkillsNotice": 'Kayıtlı bir MCP sunucusunun yayınladığı skill\'ler. Metinleri üçüncü taraf girdisidir: yükleme ve okuma her zaman bir kişiye sorar ve hiçbir yanıt hatırlanmaz. İçerik pini (SKILL.md SHA-256), sunucu bu dosyayı değiştirirse skill\'i reddeder; diğer dosyaları pinlenmez.',
   "agentEditor.mcpSkillsReadApproval": 'Onaysız skill okuması MCP skill\'leri ile birlikte kullanılamaz. Kayıt reddedilir.',
   "agentEditor.mcpSkillServer": 'MCP sunucu adı',
   "agentEditor.mcpSkillName": 'Skill adı',

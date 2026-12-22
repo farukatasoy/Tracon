@@ -9708,7 +9708,7 @@
                 "type": "null"
               },
               {
-                "description": "Gets how this agent uses its skills. When \u0060null\u0060, all three skill\ntools ask for approval. Ignored when \u0060SkillNames\u0060 is empty.",
+                "description": "Gets how this agent uses its skills. When \u0060null\u0060, all three skill\ntools ask for approval. Ignored when the agent has neither \u0060SkillNames\u0060 nor \u0060McpSkills\u0060.",
                 "$ref": "#/components/schemas/SkillSettings"
               }
             ]
@@ -23134,6 +23134,10 @@
           "form": {
             "description": "Gets the input field the UI should display.",
             "$ref": "#/components/schemas/WorkflowRequestForm"
+          },
+          "readsRemoteSkill": {
+            "type": "boolean",
+            "description": "Gets a value indicating whether the request is a tool approval that reads a remote MCP skill\n(IReadOnlyList\u0026lt;McpSkillReference\u0026gt; AgentDefinition.McpSkills). An answer with \u0060remember\u0060 writes no rule for it."
           },
           "requestedAt": {
             "type": "string",

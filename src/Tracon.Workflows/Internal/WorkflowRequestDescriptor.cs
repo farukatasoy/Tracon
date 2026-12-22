@@ -62,6 +62,7 @@ internal static class WorkflowRequestDescriptor
             ToolName = facts?.ToolName,
             AgentName = facts?.AgentName,
             ToolArgumentsHash = facts?.ArgumentsHash,
+            ReadsRemoteSkill = facts?.ReadsRemoteSkill == true ? true : null,
         };
 
         return JsonSerializer.Serialize(snapshot, Options);
@@ -142,6 +143,7 @@ internal static class WorkflowRequestDescriptor
             ResponseType = snapshot?.ResponseType,
             Prompt = snapshot?.Prompt,
             Form = snapshot?.Form ?? FormFor(snapshot?.RequestType, snapshot?.ResponseType),
+            ReadsRemoteSkill = snapshot?.ReadsRemoteSkill == true,
             RequestedAt = runEvent.Timestamp,
         };
     }
@@ -219,6 +221,7 @@ internal static class WorkflowRequestDescriptor
             "requestType" when reader.TokenType == JsonTokenType.String => snapshot with { RequestType = reader.GetString() },
             "responseType" when reader.TokenType == JsonTokenType.String => snapshot with { ResponseType = reader.GetString() },
             "responseAssembly" when reader.TokenType == JsonTokenType.String => snapshot with { ResponseAssembly = reader.GetString() },
+            WorkflowToolApprovalFacts.ReadsRemoteSkillMember when reader.TokenType == JsonTokenType.True => snapshot with { ReadsRemoteSkill = true },
             "prompt" when reader.TokenType == JsonTokenType.String => snapshot with { Prompt = reader.GetString() },
             "form" when reader.TokenType == JsonTokenType.String
                 && Enum.TryParse<WorkflowRequestForm>(reader.GetString(), ignoreCase: false, out var form)
@@ -546,6 +549,10 @@ internal static class WorkflowRequestDescriptor
         public string? ToolArgumentsHash { get; init; }
 
         [JsonPropertyOrder(9)]
+        [JsonPropertyName(WorkflowToolApprovalFacts.ReadsRemoteSkillMember)]
+        public bool? ReadsRemoteSkill { get; init; }
+
+        [JsonPropertyOrder(10)]
         public string? Prompt { get; init; }
     }
 }

@@ -92,8 +92,10 @@ defects; they are named so a deployment can make an informed call.
 :::caution[Prompt injection is only stopped where a guard is configured]
 Content that arrives through a tool result or an MCP server's own response is not
 inspected by default. [Content guards](/concepts/governance/#content-guards) close
-this, but they are opt-in — an unconfigured deployment has no boundary here. This is
-listed as out of scope in the [security policy](/reference/security-policy/) for the
+this, but they are opt-in — an unconfigured deployment has no boundary here. A guard reads
+messages, so it does not see the name and description of a [remote
+skill](/concepts/tools/#skills-from-an-mcp-server), which reach the model's instructions; it
+does see the text the model loads from it. This is listed as out of scope in the [security policy](/reference/security-policy/) for the
 same reason: Tracon cannot promise a guard it was not asked to run.
 :::
 

@@ -33,7 +33,8 @@ namespace Tracon;
 /// <para>
 /// <strong>The system instruction is not inspected.</strong> It is written in
 /// code or through the management API, already enters the audit log, and
-/// re-inspecting it on every call is a fixed cost that catches nothing.
+/// re-inspecting it on every call is a fixed cost that catches nothing. The names and descriptions of remote MCP
+/// skills are in it and another server writes them; the text a skill loads is a tool result and is inspected.
 /// </para>
 /// </remarks>
 internal sealed class ContentGuardingChatClient(

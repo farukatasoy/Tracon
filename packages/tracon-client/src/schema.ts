@@ -9754,6 +9754,11 @@ export interface components {
             /** @description Gets the input field the UI should display. */
             form: components["schemas"]["WorkflowRequestForm"];
             /**
+             * @description Gets a value indicating whether the request is a tool approval that reads a remote MCP skill
+             *     (IReadOnlyList&lt;McpSkillReference&gt; AgentDefinition.McpSkills). An answer with `remember` writes no rule for it.
+             */
+            readsRemoteSkill?: boolean;
+            /**
              * Format: date-time
              * @description Gets the UTC time when the request was published.
              */

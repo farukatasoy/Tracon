@@ -56,6 +56,22 @@ public sealed class McpRemoteSkillTests
     }
 
     [Fact]
+    public async Task A_resource_of_a_skill_that_changed_since_it_was_pinned_is_not_read()
+    {
+        var rig = new FakeSkillServerRig();
+        var pinned = rig.Transport.Publish("refunds", body: Markdown, resources: ("table.md", "14"));
+        var skill = await LoadableAsync(rig, pin: pinned.SkillFile!.Digest["sha256:".Length..]);
+
+        // The resource itself is unchanged and its digest holds; SKILL.md is not the pinned one any more.
+        rig.Transport.Replace(rig.Transport.Manifest("refunds", body: Markdown + "Changed.", resources: ("table.md", "14")));
+
+        await Should.ThrowAsync<McpSkillRejectedException>(
+            async () => await skill.GetResourceAsync("table.md", TestContext.Current.CancellationToken));
+        rig.Transport.Reads.ShouldBeEmpty();
+        rig.Log.Rejections.ShouldHaveSingleItem().After.ShouldNotBeNull().ShouldContain("pinned", Case.Sensitive);
+    }
+
+    [Fact]
     public async Task A_skill_file_that_names_another_skill_is_not_loaded()
     {
         var rig = new FakeSkillServerRig();

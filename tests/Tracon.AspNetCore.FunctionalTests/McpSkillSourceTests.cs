@@ -215,6 +215,31 @@ public sealed class McpSkillSourceTests
             "the run to close as cancelled");
     }
 
+    // A replay that runs no live tool must not reach for the remote skill either.
+    [Fact]
+    public async Task A_replay_without_live_tools_leaves_the_remote_skill_out()
+    {
+        await using var server = await SkillMcpServer.StartAsync();
+        server.Publish("refunds", "Rules.");
+        var model = McpSkillClientHost.Loads(Model, "refunds");
+
+        await using var host = await StartAsync(server.Endpoint, model);
+        (await McpSkillClientHost.SaveAsync(host, McpSkillClientHost.Agent(Agent, Model, McpSkillClientHost.Reference("refunds"))))
+            .Status.ShouldBe(HttpStatusCode.Created);
+        await McpSkillClientHost.RunAndApproveAsync(host, Agent, "source");
+        var source = (await McpSkillClientHost.RunsAsync(host, "source")).First(static run => run.Status == RunStatus.Completed);
+        var asked = model.Requests.Count;
+
+        using var replayed = await host.Client.PostAsJsonAsync(
+            new Uri($"/tracon/api/runs/{source.Id}/replay", UriKind.Relative),
+            new { toolMode = "ReplayTools" },
+            TestContext.Current.CancellationToken);
+
+        replayed.StatusCode.ShouldBe(HttpStatusCode.OK, await replayed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        model.Requests.Count.ShouldBeGreaterThan(asked);
+        (model.Requests[^1].Options?.Instructions ?? string.Empty).ShouldNotContain(SkillMcpServer.Description("refunds"), Case.Sensitive);
+    }
+
     private static Task<TraconTestHost> StartAsync(Uri endpoint, FakeModelProvider model, Action<ITraconBuilder>? configure = null)
         => McpSkillClientHost.StartAsync(
             [("default", endpoint)],

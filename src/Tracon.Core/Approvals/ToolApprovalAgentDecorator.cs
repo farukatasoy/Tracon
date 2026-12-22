@@ -1,4 +1,5 @@
 using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 
 namespace Tracon;
 
@@ -21,7 +22,8 @@ namespace Tracon;
 /// applies <em>automatic approval</em> rules: first the pre-check
 /// (<see cref="ToolApprovalPreCheck"/>), which lets a call the tool chain would refuse through the approval step so that
 /// no one is asked to approve it, then the rule that lets a recorded call of a continuation through
-/// (<see cref="RecordedCallApproval"/>), then the persistent rules and policies.
+/// (<see cref="RecordedCallApproval"/>), then the persistent rules and policies. A read of one of the agent's remote
+/// skills stops before the rules and policies (<see cref="RemoteSkillReads"/>): a person decides it each time.
 /// </para>
 /// </remarks>
 internal sealed class ToolApprovalAgentDecorator : IAgentDecorator
@@ -47,6 +49,7 @@ internal sealed class ToolApprovalAgentDecorator : IAgentDecorator
         ArgumentNullException.ThrowIfNull(descriptor);
 
         var agentName = descriptor.Name;
+        var remoteReads = descriptor.McpSkills.Count > 0 ? new RemoteSkillReads(descriptor.McpSkills) : null;
 
         var options = new ToolApprovalAgentOptions
         {
@@ -59,10 +62,26 @@ internal sealed class ToolApprovalAgentDecorator : IAgentDecorator
                 // Second: a call of a continuation that the interrupted run recorded is answered from the record and runs
                 // nothing, so no one is asked to approve it again. After the pre-check, so a refusal still comes first.
                 RecordedCallApproval.PassesAsync,
-                context => _evaluator.IsAutoApprovedAsync(agentName, context.FunctionCallContent),
+                context => IsAutoApprovedAsync(agentName, remoteReads, context.FunctionCallContent),
             ],
         };
 
-        return new ToolApprovalAgent(agent, options);
+        var approval = new ToolApprovalAgent(agent, options);
+
+        return remoteReads is null ? approval : new RemoteSkillReadAgent(approval, remoteReads);
+    }
+
+    // A read of a remote skill asks, whatever a rule or a policy says, and the call is marked for the text shown with
+    // the request.
+    private ValueTask<bool> IsAutoApprovedAsync(string agentName, RemoteSkillReads? remoteReads, FunctionCallContent call)
+    {
+        if (remoteReads is null || !remoteReads.Matches(call, out var skill))
+        {
+            return _evaluator.IsAutoApprovedAsync(agentName, call);
+        }
+
+        RemoteSkillReads.Mark(call, skill);
+
+        return ValueTask.FromResult(false);
     }
 }

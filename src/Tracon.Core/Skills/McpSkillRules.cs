@@ -82,6 +82,12 @@ internal static class McpSkillRules
             return "the server name is missing.";
         }
 
+        // The alphabet a server's name needs to be connected at all: it is the prefix of its tool names.
+        if (!reference.Server.All(static character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-'))
+        {
+            return $"'{reference.Server}' is not an MCP server name. A name holds letters, digits, '_' and '-'.";
+        }
+
         if (reference.Name is null || !AgentSkillFrontmatter.ValidateName(reference.Name, out var reason))
         {
             return $"'{reference.Name}' is not a skill name. Use lowercase letters, digits and single hyphens, at most 64 characters.";

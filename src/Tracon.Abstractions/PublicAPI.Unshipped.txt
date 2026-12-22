@@ -4653,6 +4653,8 @@ Tracon.WorkflowPendingRequest.Form.init -> void
 Tracon.WorkflowPendingRequest.PortId.get -> string!
 Tracon.WorkflowPendingRequest.PortId.init -> void
 Tracon.WorkflowPendingRequest.Prompt.get -> string?
+Tracon.WorkflowPendingRequest.ReadsRemoteSkill.get -> bool
+Tracon.WorkflowPendingRequest.ReadsRemoteSkill.init -> void
 Tracon.WorkflowPendingRequest.Prompt.init -> void
 Tracon.WorkflowPendingRequest.RequestId.get -> string!
 Tracon.WorkflowPendingRequest.RequestId.init -> void

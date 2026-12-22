@@ -120,8 +120,9 @@ The Context panel sets the two thresholds of the `ContextWindow`
 With harness features on, it also takes your own
 [operating modes](/guides/context-and-memory/#name-your-own-modes).
 The MCP skills panel names [skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server):
-one row per skill, with the server, the skill name and an optional content pin. Saving refuses
-such a row together with *Read skills without approval*.
+one row per skill, with the server, the skill name and an optional content pin of its `SKILL.md`.
+Saving refuses such a row together with *Read skills without approval*. The approval card of
+such a skill names the server and has no *do not ask again* box.
 The Extensions panel lists the extensions the host registered. It keeps a name the host
 no longer registers, with a mark, so you can remove it. The Callable agents panel picks the
 agents this one may call and the [call mode](/concepts/agents/#one-tool-for-each-agent):

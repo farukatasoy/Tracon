@@ -1,5 +1,7 @@
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging.Abstractions;
+using Tracon.Tests.Common;
 
 namespace Tracon.Mcp.UnitTests;
 
@@ -153,6 +155,19 @@ public sealed class McpSkillsSourceTests
         rig.Transport.Publish(name, description);
 
         (await OfferedAsync(rig.Source(Reference(name)))).ShouldBeEmpty();
+        rig.Log.Rejections.ShouldHaveSingleItem().After.ShouldNotBeNull().ShouldContain("is not a valid skill", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task A_manifest_that_declares_too_many_files_is_refused()
+    {
+        var rig = new FakeSkillServerRig();
+        var manifest = rig.Transport.Manifest("refunds");
+        var files = Enumerable.Range(0, 256).Select(static index => new McpSkillFile($"skill://remote/refunds/{index}.md", "sha256:" + new string('0', 64), 1));
+        rig.Transport.Publish(manifest with { Files = [.. manifest.Files!, .. files] });
+
+        (await OfferedAsync(rig.Source(Reference("refunds")))).ShouldBeEmpty();
+        rig.Log.Rejections.ShouldHaveSingleItem().After.ShouldNotBeNull().ShouldContain("256", Case.Sensitive);
     }
 
     [Fact]
@@ -190,9 +205,54 @@ public sealed class McpSkillsSourceTests
 
         (await OfferedAsync(rig.Source(Reference("refunds")))).ShouldBeEmpty();
 
-        // A failed read is not kept: the next run asks again.
+        // The failure is kept for one request limit: a run in that time does not wait for the server again.
         rig.Transport.BeforeList = null;
+        (await OfferedAsync(rig.Source(Reference("refunds")))).ShouldBeEmpty();
+        rig.Transport.ListCalls.ShouldBe(1);
+
+        rig.Clock.Advance(rig.Options.ConnectionTimeout);
         (await OfferedAsync(rig.Source(Reference("refunds")))).ShouldHaveSingleItem();
+        rig.Transport.ListCalls.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_refresh_drops_the_kept_list_and_the_kept_failure()
+    {
+        var rig = new FakeSkillServerRig();
+        rig.Transport.BeforeList = static _ => throw new IOException("the server went away");
+        (await OfferedAsync(rig.Source(Reference("refunds")))).ShouldBeEmpty();
+        rig.Transport.BeforeList = null;
+        rig.Transport.Publish("refunds");
+
+        rig.Server.Invalidate();
+        (await OfferedAsync(rig.Source(Reference("refunds")))).ShouldHaveSingleItem();
+
+        rig.Server.Invalidate();
+        (await OfferedAsync(rig.Source(Reference("refunds")))).ShouldHaveSingleItem();
+        rig.Transport.ListCalls.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task The_servers_of_one_run_are_listed_side_by_side()
+    {
+        var slow = new FakeSkillServerRig();
+        var other = new FakeSkillServerRig();
+        slow.Transport.Publish("refunds");
+        other.Transport.Publish("shipping");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        slow.Transport.BeforeList = cancellationToken => release.Task.WaitAsync(cancellationToken);
+        var source = new McpSkillsSource(
+            [Reference("refunds"), new McpSkillReference { Server = "elsewhere", Name = "shipping" }],
+            static () => "default",
+            (_, server) => string.Equals(server, "remote", StringComparison.Ordinal) ? slow.Server : other.Server,
+            slow.Audit,
+            NullLogger.Instance);
+
+        var offered = OfferedAsync(source);
+        await WaitUntil.TrueAsync(() => other.Transport.ListCalls == 1, "the second server to be asked while the first one has not answered");
+        release.SetResult();
+
+        (await offered).Select(static skill => skill.Frontmatter.Name).ShouldBe(["refunds", "shipping"]);
     }
 
     [Fact]

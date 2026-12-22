@@ -47,6 +47,7 @@ public sealed class McpSkillDefinitionValidationTests
 
     [Theory]
     [InlineData("", "refunds", null, "server name is missing")]
+    [InlineData("my server", "refunds", null, "is not an MCP server name")]
     [InlineData("remote", "Refund Policy", null, "is not a skill name")]
     [InlineData("remote", "refunds", "sha256:abc", "64 hex characters")]
     public async Task A_malformed_reference_is_refused(string server, string name, string? pin, string expected)

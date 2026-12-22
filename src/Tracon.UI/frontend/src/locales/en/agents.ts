@@ -153,7 +153,7 @@ export const enAgents = {
   "agentEditor.noSkills": 'No skill is available to this tenant.',
   "agentEditor.skillLimit": 'An agent can have at most 10 skills.',
   "agentEditor.mcpSkills": 'MCP skills',
-  "agentEditor.mcpSkillsNotice": 'Skills that a registered MCP server publishes. Their text is third-party input: loading and reading one always asks a person. A content pin (the SHA-256 of SKILL.md) refuses the skill when the server changes it.',
+  "agentEditor.mcpSkillsNotice": 'Skills that a registered MCP server publishes. Their text is third-party input: loading and reading one always asks a person, and no answer is remembered. A content pin (the SHA-256 of SKILL.md) refuses the skill when the server changes that file; its other files are not pinned.',
   "agentEditor.mcpSkillsReadApproval": 'Skill reads without approval cannot be combined with MCP skills. Saving is refused.',
   "agentEditor.mcpSkillServer": 'MCP server name',
   "agentEditor.mcpSkillName": 'Skill name',

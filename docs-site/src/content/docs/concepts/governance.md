@@ -404,6 +404,11 @@ agent needs on those surfaces; the definition has no setting for `run_skill_scri
 MCP or A2A while its skill read approval is on. [Approval of the skill
 tools](/concepts/tools/#approval-of-the-skill-tools) has the details.
 
+A read of a [remote skill](/concepts/tools/#skills-from-an-mcp-server) is the exception to
+every rule below: it always asks, and no decision on it becomes a rule. Tracon presents such a
+request itself (`entityType` `mcp-skill`, naming the server and whether the skill is pinned),
+so your approval presenter is not asked about it.
+
 **The mailbox.** A queued run stops at `AwaitingApproval` and the request waits in
 `GET /api/approvals/pending`, with the tool's recorded arguments for the approver to
 read and an absolute expiry.

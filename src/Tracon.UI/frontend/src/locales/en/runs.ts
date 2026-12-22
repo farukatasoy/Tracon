@@ -265,6 +265,7 @@ export const enRuns = {
   "transcript.approve": 'Approve',
   "transcript.reject": 'Reject',
   "transcript.rememberDecision": 'Do not ask again for this tool',
+  "transcript.remoteSkillAlwaysAsks": 'A remote skill always asks.',
   "transcript.arguments": 'Arguments',
   "transcript.noArguments": 'No argument.',
   "transcript.waitingResult": 'Waiting for the result…',

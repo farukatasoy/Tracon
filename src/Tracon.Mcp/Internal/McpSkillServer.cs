@@ -25,6 +25,11 @@ internal sealed class McpSkillServer
     private DateTimeOffset _listedAt;
     private Task<IReadOnlyList<McpSkillManifest>>? _listing;
 
+    // The last failed read, kept for one request limit so that the runs after it do not each wait for a server that
+    // does not answer.
+    private Task<IReadOnlyList<McpSkillManifest>>? _failed;
+    private DateTimeOffset _failedAt;
+
     // The description of each pinned SKILL.md already read and verified, by digest: the digest names the content,
     // so an entry never goes stale. Its size is bounded by the pins the definitions name.
     private readonly ConcurrentDictionary<string, string> _pinnedDescriptions = new(StringComparer.Ordinal);
@@ -61,7 +66,8 @@ internal sealed class McpSkillServer
     /// </summary>
     /// <remarks>
     /// Concurrent callers share one read, limited by <see cref="TraconMcpOptions.ConnectionTimeout"/>; a caller
-    /// that is cancelled stops waiting for it. A failed read is not kept.
+    /// that is cancelled stops waiting for it. A failed read is kept for one such limit, or for the refresh
+    /// interval when that is shorter, and fails each caller in that time at once.
     /// </remarks>
     public async ValueTask<IReadOnlyList<McpSkillManifest>> ListAsync(CancellationToken cancellationToken)
     {
@@ -71,12 +77,19 @@ internal sealed class McpSkillServer
         {
             var options = _options();
 
-            if (_listed is { } cached && _timeProvider.GetUtcNow() - _listedAt < options.RefreshInterval)
+            var now = _timeProvider.GetUtcNow();
+
+            if (_listed is { } cached && now - _listedAt < options.RefreshInterval)
             {
                 return cached;
             }
 
-            if (_listing is null)
+            if (_failed is not null && now - _failedAt >= Min(options.ConnectionTimeout, options.RefreshInterval))
+            {
+                _failed = null;
+            }
+
+            if (_failed is null && _listing is null)
             {
                 _listing = ReadAndKeepAsync(options);
 
@@ -88,7 +101,7 @@ internal sealed class McpSkillServer
                     TaskScheduler.Default);
             }
 
-            listing = _listing;
+            listing = _failed ?? _listing!;
         }
 
         return await listing.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -99,6 +112,8 @@ internal sealed class McpSkillServer
         // Leaves the caller's lock before anything else runs, so the finally below cannot clear the field before
         // it is assigned.
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+
+        var succeeded = false;
 
         try
         {
@@ -112,16 +127,37 @@ internal sealed class McpSkillServer
                 _listedAt = _timeProvider.GetUtcNow();
             }
 
+            succeeded = true;
+
             return listed;
         }
         finally
         {
             lock (_listSync)
             {
+                if (!succeeded)
+                {
+                    _failed = _listing;
+                    _failedAt = _timeProvider.GetUtcNow();
+                }
+
                 _listing = null;
             }
         }
     }
+
+    /// <summary>Drops the kept list and the kept failure, so the next caller reads the server again.</summary>
+    /// <remarks>Each tool refresh of the connection calls it.</remarks>
+    public void Invalidate()
+    {
+        lock (_listSync)
+        {
+            _listed = null;
+            _failed = null;
+        }
+    }
+
+    private static TimeSpan Min(TimeSpan first, TimeSpan second) => first < second ? first : second;
 
     /// <summary>Reads one skill's current manifest with <c>skills/get</c>.</summary>
     /// <exception cref="McpSkillRejectedException">The server answered with another skill's manifest.</exception>

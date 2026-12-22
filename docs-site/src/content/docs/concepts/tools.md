@@ -599,11 +599,15 @@ lists count toward the same limit per agent.
 **Treat the skill text as third-party input.**
 
 - The name and the description reach the model's instructions on every run, without an
-  approval, as the descriptions of an MCP server's tools do. Register only servers you trust
-  that far.
-- `load_skill` and `read_skill_resource` always ask. `DisableReadApproval` cannot be combined
-  with `McpSkills` (`400`), so such an agent cannot be exposed over A2A or MCP, and a run
-  without a session ends at the first read.
+  approval, as the descriptions of an MCP server's tools do. A content guard does not see
+  them there, because it reads messages, not instructions; it does see the text `load_skill`
+  returns. Register only servers you trust that far.
+- `load_skill` and `read_skill_resource` of a remote skill always ask a person.
+  `DisableReadApproval` cannot be combined with `McpSkills` (`400`), so such an agent cannot
+  be exposed over A2A or MCP, and a run without a session ends at the first read. No
+  [standing rule](/concepts/governance/#approvals) and no approval policy in code approves such
+  a read, and "do not ask again" writes no rule for it. A rule holds for a tool name, and the
+  text behind a remote skill's name is the other server's to change.
 - No script runs. A `scripts/` file is a text resource; `run_skill_script` finds nothing in a
   remote skill, and the frontmatter's `allowed-tools` is ignored.
 - Each file is read only when the server's manifest declares it, and reaches the model only
@@ -614,13 +618,18 @@ lists count toward the same limit per agent.
 A digest proves the server sent what it declared, not that the content is what you reviewed.
 For that, pin it: `ContentSha256` is the SHA-256 of the `SKILL.md` you reviewed. When the server
 changes the file, the skill is no longer offered or loaded. A pinned skill's advertised
-description must also be the one in that file. `GET /api/mcp-servers/{name}/skills` lists a
+description must also be the one in that file. The pin covers `SKILL.md` only: a resource file
+is checked against the digest the server declares when it is read, so the server can change it
+and the agent reads the new text. Each read still asks. `GET /api/mcp-servers/{name}/skills` lists a
 server's skills with their current digest. Every refusal of a named skill is in the audit trail
 as `mcp.skill.rejected`, with the reason.
 
-The list of a server's skills is kept for `Tracon:Mcp:RefreshInterval`, at most
-`Tracon:Mcp:MaxSkillsPerServer` (100) of them; the files are read when the model asks. A server
-that is unreachable, or does not declare the extension, offers nothing and the run goes on.
+The list of a server's skills, at most `Tracon:Mcp:MaxSkillsPerServer` (100) of them, is kept
+until the next tool refresh of the connection (`Tracon:Mcp:RefreshInterval`, or
+`POST /api/mcp-servers/refresh`); the files are read when the model asks. A skill that declares
+more than 256 files is refused. A server that is unreachable, or does not declare the extension,
+offers nothing and the run goes on. The servers of a run are listed side by side, and a list that
+fails is not asked for again for `Tracon:Mcp:ConnectionTimeout` (30 seconds).
 
 Tracon publishes its own skills the same way; see
 [external agents](/guides/external-agents/) for `ExposedSkills`.

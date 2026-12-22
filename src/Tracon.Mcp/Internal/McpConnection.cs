@@ -358,6 +358,9 @@ internal sealed class McpConnection : IAsyncDisposable
         _options = options;
         _logger = logger;
 
+        // A refresh asks the server again, its skill list included.
+        Skills.Invalidate();
+
         using var limit = new CancellationTokenSource(options.ConnectionTimeout, timeProvider);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
 

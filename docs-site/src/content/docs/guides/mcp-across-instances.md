@@ -12,9 +12,9 @@ With two instances, each opens one connection to each server and lists its tools
 `Tracon:Mcp:RefreshInterval` (5 minutes by default). A change you make in the console reaches the instance that
 took the request at once and the other instance at its next refresh.
 
-[Skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server) use the same connection: each instance lists a
-server's skills at most once for each `Tracon:Mcp:RefreshInterval` and reads a skill's files when a run asks for
-them.
+[Skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server) use the same connection. Each instance lists a
+server's skills when one of its runs needs them, keeps the list until its own next tool refresh, and reads a skill's
+files when a run asks for them.
 
 **A token must be where every instance can read it.** `Tracon:Mcp:OAuthTokenStore` says where:
 

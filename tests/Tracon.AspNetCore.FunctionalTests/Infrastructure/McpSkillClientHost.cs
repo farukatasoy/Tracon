@@ -151,7 +151,7 @@ internal static class McpSkillClientHost
             entry.GetProperty("after").ToString()))];
     }
 
-    private static async Task<string[]> PendingRequestIdsAsync(TraconTestHost host, string session, string? tenant)
+    public static async Task<string[]> PendingRequestIdsAsync(TraconTestHost host, string session, string? tenant = null)
     {
         using var message = new HttpRequestMessage(HttpMethod.Get, new Uri($"/tracon/api/sessions/{session}", UriKind.Relative));
         var (status, body) = await SendAsync(host, message, tenant);

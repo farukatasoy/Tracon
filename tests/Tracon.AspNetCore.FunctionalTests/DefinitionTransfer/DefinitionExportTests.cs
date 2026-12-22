@@ -113,6 +113,26 @@ public sealed class DefinitionExportTests
     }
 
     [Fact]
+    public async Task A_named_agent_brings_the_MCP_server_of_its_remote_skill()
+    {
+        await using var host = await TraconTestHost.StartAsync();
+
+        await host.CreateMcpServerAsync("skills-srv");
+        await host.CreateMcpServerAsync("unrelated");
+        await host.Services.GetRequiredService<IAgentDefinitionStore>().SaveAsync(new AgentDefinition
+        {
+            Name = "support",
+            Instructions = "Follow the skills.",
+            Model = TestData.Model(),
+            McpSkills = [new McpSkillReference { Server = "skills-srv", Name = "refunds" }],
+        });
+
+        var bundle = await host.ExportAsync("?agent=support");
+
+        Names(bundle, "mcpServers", server => server["name"]!.GetValue<string>()).ShouldBe(["skills-srv"]);
+    }
+
+    [Fact]
     public async Task Naming_definitions_and_kinds_in_one_call_is_refused()
     {
         await using var host = await TraconTestHost.StartAsync();
