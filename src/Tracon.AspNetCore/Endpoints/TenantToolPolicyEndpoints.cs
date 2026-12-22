@@ -71,8 +71,8 @@ internal static class TenantToolPolicyEndpoints
                 "control character and must be at most 64 characters; a list holds at most 200 entries and a repeated " +
                 "entry is saved once. Names and permissions are compared exactly, with letter case. The policy covers " +
                 "the tools IToolAuthorizationHandler is asked about: a tool registered in code, an MCP tool, the " +
-                "file_access_* tools of a session workspace, search_knowledge, search_conversation_memory and a tool " +
-                "an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, " +
+                "file_access_* tools of a session workspace, search_knowledge, search_conversation_memory, search_files and a " +
+                "tool an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, " +
                 "todo and harness tools are not covered. " +
                 "The 'tenantId' route value is folded to lower case before the policy is saved. A tenant other than the " +
                 "caller's own requires platform authority (403 otherwise).");

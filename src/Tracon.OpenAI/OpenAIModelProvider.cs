@@ -192,16 +192,17 @@ internal sealed class OpenAIModelProvider : ITenantCredentialModelProvider, ILiv
     /// <inheritdoc />
     /// <remarks>
     /// Measured from the Microsoft.Extensions.AI.OpenAI 11.1.0 adapters (decompiled 2026-12-21): the Responses
-    /// API runs a web search, a code interpreter and a file search. Chat Completions maps only the web
-    /// search, and Tracon does not report it (the surface answers <c>400</c> for a model that cannot
-    /// search); it drops the code interpreter without an error, so the model answers as if it
-    /// had none.
+    /// API runs a web search, a code interpreter, a file search and a tool search (the last needs a model that
+    /// supports it, gpt-5.4 or later). Chat Completions maps only the web search, and Tracon does not report it
+    /// (the surface answers <c>400</c> for a model that cannot search); it drops the code interpreter without an
+    /// error, so the model answers as if it had none.
     /// </remarks>
     public HostedToolKinds SupportedHostedTools => ApiSurface switch
     {
         OpenAIApiSurface.Responses => HostedToolKinds.WebSearch
             | HostedToolKinds.CodeInterpreter
-            | HostedToolKinds.FileSearch,
+            | HostedToolKinds.FileSearch
+            | HostedToolKinds.ToolSearch,
         _ => HostedToolKinds.None,
     };
 

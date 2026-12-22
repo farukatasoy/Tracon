@@ -64,6 +64,36 @@ public sealed class DefinitionFingerprintTests
     }
 
     [Fact]
+    public void Every_framework_provider_setting_changes_the_fingerprint()
+    {
+        // A nested setting is part of the record's content: an entry compiled for one value must not serve another.
+        var baseline = TestData.Definition("a") with
+        {
+            Memory = new MemorySettings { EnableTextSearch = true },
+            Compaction = new CompactionSettings { Strategy = CompactionStrategyKind.ContextWindow },
+            Harness = new HarnessSettings(),
+            Skills = new SkillSettings(),
+        };
+        AgentDefinition[] changed =
+        [
+            baseline with { Memory = baseline.Memory! with { TextSearchTime = TextSearchTime.OnDemand } },
+            baseline with { Memory = baseline.Memory! with { TextSearchCitationsPrompt = "cite" } },
+            baseline with { Compaction = baseline.Compaction! with { ToolEvictionThreshold = 0.5 } },
+            baseline with { Compaction = baseline.Compaction! with { TruncationThreshold = 0.7 } },
+            baseline with { Harness = baseline.Harness! with { Modes = [new AgentModeSettings { Name = "a", Instructions = "b" }] } },
+            baseline with { Harness = baseline.Harness! with { Modes = [new AgentModeSettings { Name = "a", Instructions = "c" }] } },
+            baseline with { Harness = baseline.Harness! with { DefaultMode = "a" } },
+            baseline with { Skills = baseline.Skills! with { InstructionPrompt = "{skills}" } },
+        ];
+
+        var fingerprints = changed.Select(AgentDefinitionCompiler.CreateDefinitionFingerprint)
+            .Append(AgentDefinitionCompiler.CreateDefinitionFingerprint(baseline))
+            .ToList();
+
+        fingerprints.Distinct(StringComparer.Ordinal).Count().ShouldBe(fingerprints.Count);
+    }
+
+    [Fact]
     public void A_pin_on_a_callable_agent_and_its_version_change_the_fingerprint()
     {
         // The compiled agent holds the version of each callee it runs. An entry compiled for the callee's

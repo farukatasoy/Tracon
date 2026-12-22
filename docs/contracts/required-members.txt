@@ -21,6 +21,8 @@ Tracon.AgentFactoryContext.AgentName
 Tracon.AgentFactoryContext.ChatClient
 Tracon.AgentFactoryContext.Model
 Tracon.AgentFactoryContext.Services
+Tracon.AgentModeSettings.Instructions
+Tracon.AgentModeSettings.Name
 Tracon.AgentParameter.Kind
 Tracon.AgentParameter.Name
 Tracon.AgentParameterValidationError.Code

@@ -192,7 +192,7 @@ public sealed partial class AgentDefinitionCompiler
     /// </param>
     /// <param name="toolTransform">
     /// Transform applied to every server-side tool Tracon gives the agent: registry tools, the
-    /// knowledge search, the session workspace's file tools and the conversation memory search.
+    /// knowledge search, the session workspace's file tools, the conversation memory search and the file text search.
     /// Tools that skills, callable sub-agents or agent extensions add are not transformed.
     /// When <see langword="null"/>, tools are bound as-is.
     /// </param>
@@ -444,7 +444,7 @@ public sealed partial class AgentDefinitionCompiler
     /// <param name="values">The parameter values for this one compilation.</param>
     /// <param name="toolTransform">
     /// The transform applied to every server-side tool Tracon gives the agent (registry tools, the knowledge search, the
-    /// session workspace's file tools and the conversation memory search); <see langword="null"/> for none.
+    /// session workspace's file tools, the conversation memory search and the file text search); <see langword="null"/> for none.
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The compiled agent.</returns>
@@ -606,6 +606,10 @@ public sealed partial class AgentDefinitionCompiler
             };
         }
 
+        // The validator reports these with a path; a definition written in code meets them here, before any
+        // framework provider could drop a setting or throw its own argument error.
+        ThrowOnOptionProblems(definition);
+
         var tools = ResolveTools(definition);
         AddVectorSearchTool(definition, tools);
 
@@ -642,7 +646,9 @@ public sealed partial class AgentDefinitionCompiler
 
         ThrowOnTooManyTools(definition, tools.Count);
         ThrowOnConversationMemoryToolConflict(definition, tools);
+        ThrowOnTextSearchToolConflict(definition, tools);
         ThrowOnWorkspaceToolConflict(definition, tools);
+        ThrowOnUnusableToolSearch(definition, tools, backgroundAgents is not null);
 
         var chatOptions = BuildChatOptions(definition, tools, culture, sharedInstructions);
 
