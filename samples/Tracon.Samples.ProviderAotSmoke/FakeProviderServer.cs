@@ -105,7 +105,7 @@ internal sealed class FakeProviderServer : IDisposable
 
                 lock (Requests)
                 {
-                    Requests.Add(method == "DELETE" ? $"DELETE {target}" : target);
+                    Requests.Add(string.Equals(method, "DELETE", StringComparison.Ordinal) ? $"DELETE {target}" : target);
                     NamedFile |= body.Contains($"\"file_id\":\"{FileId}\"", StringComparison.Ordinal);
                 }
 
@@ -180,7 +180,7 @@ internal sealed class FakeProviderServer : IDisposable
         // OpenAI Files: an upload answers with the identifier, a delete confirms it.
         if (target.StartsWith("/v1/files", StringComparison.Ordinal))
         {
-            return ("application/json", Encoding.UTF8.GetBytes(method == "DELETE"
+            return ("application/json", Encoding.UTF8.GetBytes(string.Equals(method, "DELETE", StringComparison.Ordinal)
                 ? $"{{\"id\":\"{FileId}\",\"object\":\"file\",\"deleted\":true}}"
                 : $"{{\"id\":\"{FileId}\",\"object\":\"file\",\"expires_at\":1900000000}}"));
         }
