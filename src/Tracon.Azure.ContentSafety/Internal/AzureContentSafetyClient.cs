@@ -130,11 +130,9 @@ internal sealed class AzureContentSafetyClient : IDisposable
             $"The '{AzureContentSafetyTextGuard.GuardName}' content guard could not inspect the content: " +
             $"{operation} returned {what}. The content is not let through.");
 
-    public void Dispose()
-    {
-        _http.Dispose();
-        _tokenGate.Dispose();
-    }
+    // The token gate is not disposed: it is a binary gate that holds nothing to release, and an inspection still in flight
+    // when the host stops must be able to leave it.
+    public void Dispose() => _http.Dispose();
 
     private async Task<TResponse?> SendAsync<TRequest, TResponse>(
         string operation,

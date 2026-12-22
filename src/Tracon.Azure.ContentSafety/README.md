@@ -64,3 +64,5 @@ costs a request, and harmful text split over two frames can pass. Keep it on.
 - An image referenced by an external address or a provider file id: Tracon does not download it.
 - Binary content that does not declare an image type, such as a PDF or audio: the image check allows it.
 - The system instruction's text. Binary content in a system message is still inspected.
+
+Licence: MIT. The text ships in the package as LICENSE.md.
