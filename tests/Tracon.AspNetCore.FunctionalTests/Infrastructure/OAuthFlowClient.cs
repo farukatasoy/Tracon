@@ -20,8 +20,13 @@ internal static class OAuthFlowClient
     /// <param name="host">The host that receives the call.</param>
     /// <param name="endpoint">The server's MCP endpoint.</param>
     /// <param name="tenant">The tenant header to send; <see langword="null"/> for the default tenant.</param>
+    /// <param name="registration">How the server is to be identified to its authorization server.</param>
     /// <returns>A task that completes when the server is saved.</returns>
-    public static async Task SaveServerAsync(TraconTestHost host, Uri endpoint, string? tenant = null)
+    public static async Task SaveServerAsync(
+        TraconTestHost host,
+        Uri endpoint,
+        string? tenant = null,
+        McpOAuthClientRegistration registration = McpOAuthClientRegistration.PreRegistered)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, new Uri($"/tracon/api/mcp-servers/{ServerName}", UriKind.Relative))
         {
@@ -30,7 +35,8 @@ internal static class OAuthFlowClient
                 endpoint = endpoint.ToString(),
                 enabled = true,
                 oauthEnabled = true,
-                oauthClientId = ClientId,
+                oauthClientId = registration == McpOAuthClientRegistration.PreRegistered ? ClientId : null,
+                oauthClientRegistration = registration.ToString(),
                 requiresApproval = false,
             }),
         };

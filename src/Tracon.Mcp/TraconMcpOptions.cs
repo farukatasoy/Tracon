@@ -190,7 +190,9 @@ public sealed class TraconMcpOptions
     /// </summary>
     /// <remarks>
     /// The callback address of a server is this address followed by
-    /// <c>api/mcp-servers/{name}/oauth/callback</c>. Include the path prefix Tracon is mapped under
+    /// <c>api/mcp-servers/{name}/oauth/callback</c>, and the client ID metadata document of a server with
+    /// <see cref="McpOAuthClientRegistration.ClientMetadataDocument"/> is this address followed by
+    /// <c>api/mcp-servers/{name}/oauth/client-metadata</c>; a document needs an HTTPS address. Include the path prefix Tracon is mapped under
     /// and end the address with a slash: <c>https://myapp.example.com/tracon/</c> for the default prefix.
     /// Without the slash the last path segment is replaced, and the provider redirects to an address
     /// that has no <c>/tracon</c>; the application does not start with such a value, and the message shows

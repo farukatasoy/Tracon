@@ -657,6 +657,10 @@ internal static class UpgradeProbes
 
             oauth.HeaderConfigurationKeys.ShouldBeEmpty();
 
+            // A row written before the column existed keeps presenting the client id it was registered with.
+            docs.OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.PreRegistered);
+            oauth.OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.PreRegistered);
+
             if (!scope.Strict)
             {
                 return;

@@ -19545,6 +19545,98 @@ namespace Tracon.Client.Generated
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
+        /// Returns the OAuth client ID metadata document of an MCP server.
+        /// </summary>
+        /// <remarks>
+        /// Anonymous: the authorization server of an MCP server saved with 'oauthClientRegistration: ClientMetadataDocument' reads it from the client id address. The answer depends only on the name in the path and on 'Tracon:Mcp:OAuthCallbackBaseUri', which has to be HTTPS; it carries no secret and says nothing about which servers exist. Mapped only while 'TraconEndpointOptions.MapMcpOAuthClientMetadata' is on.
+        /// </remarks>
+        /// <returns>OK</returns>
+        /// <exception cref="TraconApiException">A server side error occurred.</exception>
+        public virtual async System.Threading.Tasks.Task<McpOAuthClientMetadataResponse> TraconMcpOAuthClientMetadataAsync(string name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        {
+            if (name == null)
+                throw new System.ArgumentNullException("name");
+
+            var client_ = _httpClient;
+            var disposeClient_ = false;
+            try
+            {
+                using (var request_ = new System.Net.Http.HttpRequestMessage())
+                {
+                    request_.Method = new System.Net.Http.HttpMethod("GET");
+                    request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
+
+                    var urlBuilder_ = new System.Text.StringBuilder();
+                
+                    // Operation Path: "api/mcp-servers/{name}/oauth/client-metadata"
+                    urlBuilder_.Append("api/mcp-servers/");
+                    urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(name, System.Globalization.CultureInfo.InvariantCulture)));
+                    urlBuilder_.Append("/oauth/client-metadata");
+
+                    PrepareRequest(client_, request_, urlBuilder_);
+
+                    var url_ = urlBuilder_.ToString();
+                    request_.RequestUri = new System.Uri(url_, System.UriKind.RelativeOrAbsolute);
+
+                    PrepareRequest(client_, request_, url_);
+
+                    var response_ = await client_.SendAsync(request_, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    var disposeResponse_ = true;
+                    try
+                    {
+                        var headers_ = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IEnumerable<string>>();
+                        foreach (var item_ in response_.Headers)
+                            headers_[item_.Key] = item_.Value;
+                        if (response_.Content != null && response_.Content.Headers != null)
+                        {
+                            foreach (var item_ in response_.Content.Headers)
+                                headers_[item_.Key] = item_.Value;
+                        }
+
+                        ProcessResponse(client_, response_);
+
+                        var status_ = (int)response_.StatusCode;
+                        if (status_ == 200)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<McpOAuthClientMetadataResponse>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            return objectResponse_.Object;
+                        }
+                        else
+                        if (status_ == 404)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Not Found", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        {
+                            var responseData_ = response_.Content == null ? null : await ReadAsStringAsync(response_.Content, cancellationToken).ConfigureAwait(false);
+                            throw new TraconApiException("The HTTP status code of the response was not expected (" + status_ + ").", status_, responseData_, headers_, null);
+                        }
+                    }
+                    finally
+                    {
+                        if (disposeResponse_)
+                            response_.Dispose();
+                    }
+                }
+            }
+            finally
+            {
+                if (disposeClient_)
+                    client_.Dispose();
+            }
+        }
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
         /// Accepts a signed external event and queues a run.
         /// </summary>
         /// <remarks>
@@ -25367,6 +25459,73 @@ namespace Tracon.Client.Generated
     }
 
     /// <summary>
+    /// Client ID metadata document: what the authorization server reads about Tracon as a client.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class McpOAuthClientMetadataResponse
+    {
+
+        /// <summary>
+        /// The client id: the address of this document.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("client_id")]
+        public string Client_id { get; set; } = default!;
+
+        /// <summary>
+        /// Name the authorization server can show on its consent screen.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("client_name")]
+        public string Client_name { get; set; } = default!;
+
+        /// <summary>
+        /// The only address the authorization server may redirect back to.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("redirect_uris")]
+        public System.Collections.Generic.ICollection<string> Redirect_uris { get; set; } = new System.Collections.Generic.List<string>();
+
+        /// <summary>
+        /// Grant types the client uses.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("grant_types")]
+        public System.Collections.Generic.ICollection<string> Grant_types { get; set; } = new System.Collections.Generic.List<string>();
+
+        /// <summary>
+        /// Response types the client uses.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("response_types")]
+        public System.Collections.Generic.ICollection<string> Response_types { get; set; } = new System.Collections.Generic.List<string>();
+
+        /// <summary>
+        /// Token endpoint authentication of the client: none, it is a public client.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("token_endpoint_auth_method")]
+        public string Token_endpoint_auth_method { get; set; } = default!;
+
+        /// <summary>
+        /// Token endpoint authentication methods the client supports.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("token_endpoint_auth_methods_supported")]
+        public System.Collections.Generic.ICollection<string> Token_endpoint_auth_methods_supported { get; set; } = new System.Collections.Generic.List<string>();
+
+    }
+
+    /// <summary>
+    /// How Tracon identifies itself to the authorization server of an OAuth-protected MCP server.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<McpOAuthClientRegistration>))]
+    public enum McpOAuthClientRegistration
+    {
+
+        [System.Runtime.Serialization.EnumMember(Value = @"PreRegistered")]
+        PreRegistered = 0,
+
+        [System.Runtime.Serialization.EnumMember(Value = @"ClientMetadataDocument")]
+        ClientMetadataDocument = 1,
+
+    }
+
+    /// <summary>
     /// Response for starting OAuth Mode 1.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
@@ -25654,10 +25813,19 @@ namespace Tracon.Client.Generated
         public bool OauthEnabled { get; set; } = default!;
 
         /// <summary>
-        /// The OAuth client identifier. Not a secret, stored as-is.
+        /// The OAuth client identifier. Not a secret, stored as-is. Required with
+        /// <br/>McpOAuthClientRegistration.PreRegistered; empty with
+        /// <br/>McpOAuthClientRegistration.ClientMetadataDocument, where the client id is the address of
+        /// <br/>the published document.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("oauthClientId")]
         public string? OauthClientId { get; set; } = default!;
+
+        /// <summary>
+        /// How Tracon identifies itself to the authorization server. Kept, and ignored, while OAuth is off.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("oauthClientRegistration")]
+        public McpOAuthClientRegistration OauthClientRegistration { get; set; } = default!;
 
         /// <summary>
         /// The configuration key the OAuth client secret's value is read from.
@@ -25770,10 +25938,17 @@ namespace Tracon.Client.Generated
         public bool OauthEnabled { get; set; } = default!;
 
         /// <summary>
-        /// OAuth client identifier.
+        /// OAuth client identifier. Required when `oauthEnabled` is on with a pre-registered client, empty
+        /// <br/>with a client ID metadata document.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("oauthClientId")]
         public string? OauthClientId { get; set; } = default!;
+
+        /// <summary>
+        /// How Tracon identifies itself to the authorization server. Absent means a pre-registered client.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("oauthClientRegistration")]
+        public McpOAuthClientRegistration OauthClientRegistration { get; set; } = default!;
 
         /// <summary>
         /// Configuration key the OAuth client secret's value is read from. The

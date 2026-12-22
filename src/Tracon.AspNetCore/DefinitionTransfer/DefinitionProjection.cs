@@ -164,6 +164,7 @@ internal static class DefinitionProjection
             OAuthClientSecretConfigurationKey = server.OAuthClientSecretConfigurationKey,
             OAuthScopes = server.OAuthScopes,
             OAuthAuthorizationMode = server.OAuthAuthorizationMode,
+            OAuthClientRegistration = server.OAuthClientRegistration,
         };
     }
 

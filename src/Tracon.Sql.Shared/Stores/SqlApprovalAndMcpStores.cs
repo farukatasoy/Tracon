@@ -222,6 +222,7 @@ internal sealed class SqlMcpServerStore : IMcpServerStore
                 AddNullableText(command, "oauth_client_secret_configuration_key", server.OAuthClientSecretConfigurationKey);
                 AddNullableText(command, "oauth_scopes", server.OAuthScopes);
                 DbHelpers.Add(command, "oauth_authorization_mode", (short)server.OAuthAuthorizationMode);
+                DbHelpers.Add(command, "oauth_client_registration", (short)server.OAuthClientRegistration);
             },
             (command, token) => DbHelpers.ReadSingleAsync(command, ReadServer, token),
             cancellationToken).ConfigureAwait(false);
@@ -317,11 +318,14 @@ internal sealed class SqlMcpServerStore : IMcpServerStore
             OAuthScopes = DbHelpers.GetNullableString(reader, 14),
             OAuthAuthorizationMode = (McpOAuthAuthorizationMode)reader.GetInt16(15),
 
-            // Last in the column list (McpServerColumns): the reader addresses
-            // columns by position. The indexer keeps the last spelling if a
+            // The indexer keeps the last spelling if a
             // hand-written row repeats a name in another case; the save path
             // rejects that for new records.
             HeaderConfigurationKeys = ReadHeaders(DbHelpers.GetNullableString(reader, 16), StringComparer.OrdinalIgnoreCase),
+
+            // Last in the column list (McpServerColumns): the reader addresses
+            // columns by position.
+            OAuthClientRegistration = (McpOAuthClientRegistration)reader.GetInt16(17),
         };
 
     private void AddNullableText(DbCommand command, string name, string? value)

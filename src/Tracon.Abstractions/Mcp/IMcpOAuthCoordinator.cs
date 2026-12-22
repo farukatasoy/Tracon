@@ -60,6 +60,19 @@ internal sealed record McpOAuthCompleteResult
     public string? Error { get; init; }
 }
 
+/// <summary>What Tracon's client ID metadata document for one MCP server says about the client.</summary>
+internal sealed record McpOAuthClientDescription
+{
+    /// <summary>The client id: the address of the document itself.</summary>
+    public required string ClientId { get; init; }
+
+    /// <summary>The name the authorization server can show on its consent screen.</summary>
+    public required string ClientName { get; init; }
+
+    /// <summary>The one address the authorization server may redirect back to.</summary>
+    public required string RedirectUri { get; init; }
+}
+
 /// <summary>
 /// The coordinator that manages the OAuth Mode 1 (authorization code) flow for MCP servers.
 /// </summary>
@@ -110,6 +123,21 @@ internal interface IMcpOAuthCoordinator
         string tenantId,
         string serverName,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Describes the client Tracon presents for a server name when it identifies itself with a client ID
+    /// metadata document.
+    /// </summary>
+    /// <param name="serverName">The server name of the document's address.</param>
+    /// <returns>
+    /// The description; <see langword="null"/> when no document can be published (the name is not a server
+    /// name, or no HTTPS callback base address is configured).
+    /// </returns>
+    /// <remarks>
+    /// A function of the name and the configuration only. It reads no store and knows no tenant, so the
+    /// anonymous endpoint that publishes it says nothing about which servers exist.
+    /// </remarks>
+    McpOAuthClientDescription? DescribeClient(string serverName);
 
     /// <summary>
     /// Handles the provider's callback request: forwards the code to the

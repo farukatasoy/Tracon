@@ -144,9 +144,20 @@ public sealed record McpServerDefinition
     [JsonPropertyName("oauthEnabled")]
     public bool OAuthEnabled { get; init; }
 
-    /// <summary>The OAuth client identifier. Not a secret, stored as-is.</summary>
+    /// <summary>
+    /// The OAuth client identifier. Not a secret, stored as-is. Required with
+    /// <see cref="McpOAuthClientRegistration.PreRegistered"/>; empty with
+    /// <see cref="McpOAuthClientRegistration.ClientMetadataDocument"/>, where the client id is the address of
+    /// the published document.
+    /// </summary>
     [JsonPropertyName("oauthClientId")]
     public string? OAuthClientId { get; init; }
+
+    /// <summary>
+    /// How Tracon identifies itself to the authorization server. Kept, and ignored, while OAuth is off.
+    /// </summary>
+    [JsonPropertyName("oauthClientRegistration")]
+    public McpOAuthClientRegistration OAuthClientRegistration { get; init; }
 
     /// <summary>
     /// The configuration key the OAuth client secret's value is read from.

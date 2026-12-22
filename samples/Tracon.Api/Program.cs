@@ -1203,6 +1203,13 @@ app.MapTracon("/tracon", options =>
         options.CrossTenantAccess = crossTenantAccess;
     }
 
+    // The client ID metadata document of MCP servers: off unless the key says so. An authorization server reads
+    // it without a credential, and only an HTTPS Tracon:Mcp:OAuthCallbackBaseUri produces one.
+    if (builder.Configuration.GetValue<bool?>("Tracon:Demo:MapMcpOAuthClientMetadata") is { } mapClientMetadata)
+    {
+        options.MapMcpOAuthClientMetadata = mapClientMetadata;
+    }
+
     // CORS: empty by default. Enables the embeddable chat
     // widget to be hosted on a different origin than this API.
     foreach (string origin in builder.Configuration.GetSection("Tracon:Ui:AllowedOrigins").Get<string[]>() ?? [])

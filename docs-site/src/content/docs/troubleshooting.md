@@ -545,13 +545,32 @@ on it and read its log: a server that cannot be reached, or an OAuth server whos
 
 ### MCP OAuth returns to the wrong address
 
-Set `Tracon:Mcp:OAuthCallbackBaseUri` when proxy or public routing makes the
-inferred address wrong. The callback must still use the prefix and access layers of
-the mapped application. The address of a server's callback is this value followed by
+Set `Tracon:Mcp:OAuthCallbackBaseUri` to the public address of the mapped application; Tracon
+never derives it from a request. The callback must use the prefix and access layers of
+that application. The address of a server's callback is this value followed by
 `api/mcp-servers/{name}/oauth/callback`, so write the path prefix into it and end it with a
 slash: `https://myapp.example.com/tracon/`. Without the final slash the last path segment is
 replaced and the provider is sent to an address that lacks the prefix, so the application does not start
 with such a value: the message shows the address it would have become and the one to write.
+
+### MCP OAuth with a client ID metadata document does not finish
+
+A server saved with `oauthClientRegistration: "ClientMetadataDocument"` presents the address of a document as its
+client id. Check in this order:
+
+- **Authorize answers `409`.** `Tracon:Mcp:OAuthCallbackBaseUri` is missing or is not HTTPS. The catalog skips the
+  server for the same reason and logs it.
+- **The provider cannot read the document.** `MapMcpOAuthClientMetadata` is off (the address answers `404`), or the
+  provider cannot reach your address: a host inside a private network is invisible to a provider on the internet.
+  Open `…/api/mcp-servers/{name}/oauth/client-metadata` from outside your network.
+- **The provider's page says the client is unknown.** The provider does not read client ID metadata documents.
+  Register a client there and use `PreRegistered`.
+- **Consent succeeds and the token exchange fails.** The MCP SDK picks the client authentication method of the
+  token request from the first entry of the provider's `token_endpoint_auth_methods_supported`. A provider that lists
+  `client_secret_basic` or `client_secret_post` first can refuse the public client, because it sends no secret it
+  has. Register a client at that provider and use `PreRegistered`.
+
+Tracon never falls back to dynamic client registration.
 
 ### `MapTraconMcpServer()` says services are missing
 

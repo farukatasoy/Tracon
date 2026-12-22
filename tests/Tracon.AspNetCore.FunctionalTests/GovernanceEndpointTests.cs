@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 
@@ -415,6 +416,47 @@ public sealed class GovernanceEndpointTests
             new { endpoint = "https://mcp.example.com/mcp", enabled = true, oauthEnabled = true });
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("""{"oauthClientRegistration":"ClientMetadataDocument","oauthClientId":"tracon-client"}""")]
+    [InlineData("""{"oauthClientRegistration":"ClientMetadataDocument","oauthClientSecretConfigurationKey":"Tracon:McpSecrets:Secret"}""")]
+    [InlineData("""{"oauthClientRegistration":7,"oauthClientId":"tracon-client"}""")]
+    [InlineData("""{"oauthClientRegistration":"Dynamic","oauthClientId":"tracon-client"}""")]
+    [InlineData("""{"oauthClientRegistration":"PreRegistered"}""")]
+    public async Task Rejected_when_the_client_registration_does_not_fit_the_client(string oauth)
+    {
+        await using var host = await TraconTestHost.StartAsync();
+
+        var body = JsonNode.Parse(oauth)!.AsObject();
+        body["endpoint"] = "https://mcp.example.com/mcp";
+        body["oauthEnabled"] = true;
+
+        using var response = await host.Client.PutAsJsonAsync(new Uri("/tracon/api/mcp-servers/github", UriKind.Relative), body);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("""{"oauthEnabled":true,"oauthClientRegistration":"ClientMetadataDocument"}""", McpOAuthClientRegistration.ClientMetadataDocument, null)]
+    [InlineData("""{"oauthEnabled":true,"oauthClientId":"tracon-client"}""", McpOAuthClientRegistration.PreRegistered, "tracon-client")]
+    [InlineData("""{"oauthEnabled":false,"oauthClientRegistration":"ClientMetadataDocument","oauthClientId":"kept"}""", McpOAuthClientRegistration.ClientMetadataDocument, "kept")]
+    public async Task The_client_registration_is_saved_and_listed(string oauth, McpOAuthClientRegistration kind, string? clientId)
+    {
+        await using var host = await TraconTestHost.StartAsync();
+
+        var body = JsonNode.Parse(oauth)!.AsObject();
+        body["endpoint"] = "https://mcp.example.com/mcp";
+
+        using var saved = await host.Client.PutAsJsonAsync(new Uri("/tracon/api/mcp-servers/github", UriKind.Relative), body);
+
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+
+        var server = (await host.Client.GetFromJsonAsync<List<McpServerDefinition>>(new Uri("/tracon/api/mcp-servers", UriKind.Relative)))
+            .ShouldHaveSingleItem();
+
+        server.OAuthClientRegistration.ShouldBe(kind);
+        server.OAuthClientId.ShouldBe(clientId);
     }
 
     [Fact]

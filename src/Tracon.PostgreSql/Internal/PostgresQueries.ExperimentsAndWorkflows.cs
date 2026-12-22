@@ -323,12 +323,12 @@ internal sealed partial class PostgresQueries
                 (id, tenant_id, name, description, endpoint, transport,
                  headers, enabled, requires_approval, created_at, updated_at,
                  oauth_enabled, oauth_client_id, oauth_client_secret_configuration_key, oauth_scopes, oauth_authorization_mode,
-                 header_configuration_keys)
+                 header_configuration_keys, oauth_client_registration)
             VALUES
                 (@id, @tenant_id, @name, @description, @endpoint, @transport,
                  @headers, @enabled, @requires_approval, @now, @now,
                  @oauth_enabled, @oauth_client_id, @oauth_client_secret_configuration_key, @oauth_scopes, @oauth_authorization_mode,
-                 @header_configuration_keys)
+                 @header_configuration_keys, @oauth_client_registration)
             ON CONFLICT (tenant_id, name) DO UPDATE
                 SET description                          = EXCLUDED.description,
                     endpoint                             = EXCLUDED.endpoint,
@@ -342,7 +342,8 @@ internal sealed partial class PostgresQueries
                     oauth_client_secret_configuration_key   = EXCLUDED.oauth_client_secret_configuration_key,
                     oauth_scopes                            = EXCLUDED.oauth_scopes,
                     oauth_authorization_mode                = EXCLUDED.oauth_authorization_mode,
-                    header_configuration_keys               = EXCLUDED.header_configuration_keys
+                    header_configuration_keys               = EXCLUDED.header_configuration_keys,
+                    oauth_client_registration               = EXCLUDED.oauth_client_registration
             RETURNING {McpServerColumns};
             """;
 

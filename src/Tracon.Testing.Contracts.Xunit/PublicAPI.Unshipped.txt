@@ -388,6 +388,7 @@ Tracon.Testing.Contracts.Storage.McpServerStoreContract.Header_configuration_key
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.McpServerStoreContract() -> void
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.Nonexistent_server_returns_null() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.Saved_server_is_read_back() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.McpServerStoreContract.Saving_a_server_again_changes_its_client_registration() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.Saving_the_same_name_a_second_time_overwrites_it() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.MutableTenantContext
 Tracon.Testing.Contracts.Storage.MutableTenantContext.MutableTenantContext(string! tenantId) -> void

@@ -65,7 +65,7 @@ public sealed class McpOAuthTokenLifecycleTests
         await registry.GetOrCreate("acme", server).StoreTokensAsync(McpOAuthTestKit.Token(), CancellationToken.None);
         cache.Peek(McpOAuthCacheKeys.Token(new McpTenantServerKey("acme", server.Name))).ShouldNotBeNull();
 
-        await registry.RemoveAsync(new McpTenantServerKey("acme", server.Name), McpTokenBinding.Of(server), CancellationToken.None);
+        await registry.RemoveAsync(new McpTenantServerKey("acme", server.Name), McpTokenBinding.Of(server, callbackBaseUri: null), CancellationToken.None);
 
         cache.Peek(McpOAuthCacheKeys.Token(new McpTenantServerKey("acme", server.Name))).ShouldBeNull();
     }
@@ -83,7 +83,7 @@ public sealed class McpOAuthTokenLifecycleTests
         cache.Failing = true;
 
         // The entry ends by itself (sliding lifetime); the refresh that asked must not fail over it.
-        await Should.NotThrowAsync(async () => await registry.RemoveAsync(new McpTenantServerKey("acme", "prod"), McpTokenBinding.Of(server), CancellationToken.None));
+        await Should.NotThrowAsync(async () => await registry.RemoveAsync(new McpTenantServerKey("acme", "prod"), McpTokenBinding.Of(server, callbackBaseUri: null), CancellationToken.None));
 
         logs.Count(Microsoft.Extensions.Logging.LogLevel.Warning, "could not be removed").ShouldBe(1);
     }
@@ -227,8 +227,55 @@ public sealed class McpOAuthTokenLifecycleTests
         (await registry.GetOrCreate("default", created).GetTokensAsync(CancellationToken.None)).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task A_changed_registration_kind_gets_no_token()
+    {
+        var registry = Registry(new RecordingDistributedCache(), "https://tracon.example.com/tracon/");
+        var server = McpOAuthTestKit.Server();
+
+        await registry.GetOrCreate("acme", server).StoreTokensAsync(McpOAuthTestKit.Token(), CancellationToken.None);
+
+        var changed = server with { OAuthClientRegistration = McpOAuthClientRegistration.ClientMetadataDocument, OAuthClientId = null };
+
+        (await registry.GetOrCreate("acme", changed).GetTokensAsync(CancellationToken.None)).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// The document's address is the client id, so a deployment that moves its callback base is another client
+    /// to the provider. Both registries read one shared cache, as two deployments of one application would.
+    /// </summary>
+    [Theory]
+    [InlineData(McpOAuthClientRegistration.ClientMetadataDocument, false)]
+    [InlineData(McpOAuthClientRegistration.PreRegistered, true)]
+    public async Task A_changed_callback_base_changes_the_client_of_a_document_client_only(
+        McpOAuthClientRegistration kind,
+        bool keepsTheToken)
+    {
+        var cache = new RecordingDistributedCache();
+        var protector = McpOAuthTestKit.Protector();
+        var server = McpOAuthTestKit.Server() with
+        {
+            OAuthClientRegistration = kind,
+            OAuthClientId = kind == McpOAuthClientRegistration.PreRegistered ? "client" : null,
+        };
+
+        await Registry(cache, "https://before.example.com/tracon/", protector).GetOrCreate("acme", server)
+            .StoreTokensAsync(McpOAuthTestKit.Token(), CancellationToken.None);
+
+        var token = await Registry(cache, "https://after.example.com/tracon/", protector).GetOrCreate("acme", server)
+            .GetTokensAsync(CancellationToken.None);
+
+        (token is not null).ShouldBe(keepsTheToken);
+    }
+
     private static McpOAuthTokenCacheRegistry Registry(RecordingDistributedCache cache)
         => new(McpOAuthTestKit.Backend(cache), NullLoggerFactory.Instance);
+
+    private static McpOAuthTokenCacheRegistry Registry(RecordingDistributedCache cache, string callbackBase, IContentProtector? protector = null)
+        => new(
+            McpOAuthTestKit.Backend(cache, protector: protector),
+            NullLoggerFactory.Instance,
+            Options.Create(new TraconMcpOptions { OAuthCallbackBaseUri = new Uri(callbackBase) }));
 
     private static (CatalogHandle Catalog, InMemoryMcpServerStore Servers, RecordingDistributedCache Cache) Catalog()
     {

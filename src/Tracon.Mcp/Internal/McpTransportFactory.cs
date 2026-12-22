@@ -79,6 +79,9 @@ internal static class McpTransportFactory
             && (string.Equals(endpoint.Scheme, "https", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(endpoint.Scheme, "http", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The longest server name a client ID metadata document is published for: the stored name's width.</summary>
+    private const int LongestDocumentServerName = 200;
+
     /// <summary>Builds a server's OAuth callback address.</summary>
     /// <remarks>
     /// Must already be registered with the provider; this is why it is
@@ -87,6 +90,42 @@ internal static class McpTransportFactory
     /// </remarks>
     public static Uri BuildCallbackUri(Uri baseUri, string serverName)
         => new(baseUri, $"api/mcp-servers/{Uri.EscapeDataString(serverName)}/oauth/callback");
+
+    /// <summary>Builds the address of a server's client ID metadata document, which is its client id.</summary>
+    public static Uri BuildClientMetadataUri(Uri baseUri, string serverName)
+        => new(baseUri, $"api/mcp-servers/{Uri.EscapeDataString(serverName)}/oauth/client-metadata");
+
+    /// <summary>
+    /// Whether a client ID metadata document can be published for a server name under a callback base: the
+    /// client id has to be an HTTPS address without user information (the MCP authorization specification and
+    /// the client ID metadata document draft), and the name a server name.
+    /// </summary>
+    public static bool CanPublishClientMetadata([NotNullWhen(true)] Uri? baseUri, string serverName)
+        => baseUri is { IsAbsoluteUri: true }
+            && baseUri.UserInfo.Length == 0
+            && string.Equals(baseUri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
+            && serverName.Length <= LongestDocumentServerName
+            && McpToolNaming.IsValidServerName(serverName);
+
+    /// <summary>
+    /// The client id Tracon presents for a server: the registered one, or the address of the document it
+    /// publishes. <see langword="null"/> when the server has none, and it is then not connected with OAuth at all.
+    /// </summary>
+    /// <remarks>
+    /// 🚨 Never an empty string: the SDK registers a client dynamically (RFC 7591) when the id is empty, and
+    /// keeps the client secret that registration returns with the token.
+    /// </remarks>
+    public static string? ResolveClientId(McpServerDefinition server, Uri? callbackBaseUri)
+        => server.OAuthClientRegistration switch
+        {
+            McpOAuthClientRegistration.PreRegistered
+                => string.IsNullOrWhiteSpace(server.OAuthClientId) ? null : server.OAuthClientId,
+            McpOAuthClientRegistration.ClientMetadataDocument
+                => CanPublishClientMetadata(callbackBaseUri, server.Name)
+                    ? BuildClientMetadataUri(callbackBaseUri, server.Name).AbsoluteUri
+                    : null,
+            _ => null,
+        };
 
     /// <summary>
     /// Builds transport options from a server definition for the (non-interactive)
@@ -127,12 +166,54 @@ internal static class McpTransportFactory
 
     /// <summary>
     /// When OAuth is enabled but <see cref="TraconMcpOptions.OAuthCallbackBaseUri"/>
-    /// is not set, the server must be skipped; this prevents an attempt to
-    /// connect with a callback address that is not registered with the provider.
+    /// is not set, or the server has no client id to present, the server must be skipped; this prevents an
+    /// attempt to connect with a callback address that is not registered with the provider, or with no client id.
     /// </summary>
     public static bool RequiresUnconfiguredCallback(McpServerDefinition server, TraconMcpOptions mcpOptions)
-        => server.OAuthEnabled && mcpOptions.OAuthCallbackBaseUri is null;
+        => server.OAuthEnabled
+            && (mcpOptions.OAuthCallbackBaseUri is null || ResolveClientId(server, mcpOptions.OAuthCallbackBaseUri) is null);
 
+    /// <summary>
+    /// Builds the OAuth settings of a connection, for the background and the interactive path alike; the two
+    /// differ in the authorization callback only.
+    /// </summary>
+    /// <returns>
+    /// The settings; <see langword="null"/> when OAuth is off, no callback base is configured, or the server has
+    /// no client id to present.
+    /// </returns>
+    public static ClientOAuthOptions? BuildOAuthOptions(
+        McpServerDefinition server,
+        IConfiguration configuration,
+        TraconMcpOptions mcpOptions,
+        McpKeySpace keySpace,
+        ITokenCache tokenCache,
+        ILogger logger,
+        Func<AuthorizationCallbackContext, CancellationToken, Task<AuthorizationResult?>> authorizationCallback)
+    {
+        if (!server.OAuthEnabled
+            || mcpOptions.OAuthCallbackBaseUri is not { } baseUri
+            || ResolveClientId(server, baseUri) is not { } clientId)
+        {
+            return null;
+        }
+
+        // ClientMetadataDocumentUri and DynamicClientRegistration stay unset: with the id above, the SDK takes
+        // neither path, and no setting of Tracon turns dynamic registration on.
+        return new ClientOAuthOptions
+        {
+            ClientId = clientId,
+            ClientSecret = ResolveClientSecret(server, configuration, keySpace, logger),
+            Scopes = ParseScopes(server.OAuthScopes),
+            RedirectUri = BuildCallbackUri(baseUri, server.Name),
+            TokenCache = tokenCache,
+            AuthorizationCallbackHandler = authorizationCallback,
+        };
+    }
+
+    // Non-interactive path: if there is no valid token, this fails immediately, falls into
+    // McpConnection.ConnectAsync's general "could not connect to server" catch, and that server's tools are not
+    // listed in this refresh. Real authorization only happens through McpOAuthAuthorizationCoordinator (the
+    // admin UI, /oauth/start).
     private static ClientOAuthOptions? BuildNonInteractiveOAuthOptions(
         McpServerDefinition server,
         IConfiguration configuration,
@@ -140,40 +221,28 @@ internal static class McpTransportFactory
         McpKeySpace keySpace,
         ITokenCache tokenCache,
         ILogger logger)
-    {
-        if (!server.OAuthEnabled || mcpOptions.OAuthCallbackBaseUri is not { } baseUri)
-        {
-            return null;
-        }
-
-        return new ClientOAuthOptions
-        {
-            ClientId = server.OAuthClientId,
-            ClientSecret = ResolveClientSecret(server, configuration, keySpace, logger),
-            Scopes = ParseScopes(server.OAuthScopes),
-            RedirectUri = BuildCallbackUri(baseUri, server.Name),
-            TokenCache = tokenCache,
-            // Non-interactive path: if there is no valid token, this fails
-            // immediately, falls into McpConnection.ConnectAsync's general
-            // "could not connect to server" catch, and that server's tools
-            // are not listed in this refresh. Real authorization only happens
-            // through McpOAuthAuthorizationCoordinator (the admin UI,
-            // /oauth/start).
-            AuthorizationCallbackHandler = (_, _) => Task.FromException<AuthorizationResult?>(
+        => BuildOAuthOptions(
+            server,
+            configuration,
+            mcpOptions,
+            keySpace,
+            tokenCache,
+            logger,
+            (_, _) => Task.FromException<AuthorizationResult?>(
                 new InvalidOperationException(
                     $"MCP server '{server.Name}' requires OAuth authorization. " +
-                    "Start the /oauth/start flow from the admin UI with 'Authorize'.")),
-        };
-    }
+                    "Start the /oauth/start flow from the admin UI with 'Authorize'.")));
 
     /// <summary>Resolves the OAuth client secret from configuration.</summary>
+    /// <remarks>A client identified by a metadata document is public: it has no secret, whatever a row names.</remarks>
     public static string? ResolveClientSecret(
         McpServerDefinition server,
         IConfiguration configuration,
         McpKeySpace keySpace,
         ILogger logger)
     {
-        if (server.OAuthClientSecretConfigurationKey is not { Length: > 0 } key)
+        if (server.OAuthClientRegistration != McpOAuthClientRegistration.PreRegistered
+            || server.OAuthClientSecretConfigurationKey is not { Length: > 0 } key)
         {
             return null;
         }

@@ -41,12 +41,14 @@ describe('McpScreen create form', () => {
   async function save(
     fill: (user: ReturnType<typeof userEvent.setup>) => Promise<void>,
     existing: unknown[] = [],
+    extra: Parameters<typeof installApiMock>[0] = [],
   ): Promise<Record<string, unknown>> {
     let sent: Record<string, unknown> | undefined;
 
     restoreFetch = installApiMock([
       fixture('GET', 'api/mcp-servers', existing),
       fixture('GET', 'api/approvals/rules', []),
+      ...(extra ?? []),
       {
         method: 'PUT',
         pattern: 'api/mcp-servers/:name',
@@ -189,5 +191,44 @@ describe('McpScreen create form', () => {
 
     expect(body.oauthEnabled).toBe(true);
     expect(body).not.toHaveProperty('headerConfigurationKeys');
+  });
+
+  const documentAddress = 'https://tracon.example.test/tracon/api/mcp-servers/github/oauth/client-metadata';
+
+  it('sends no client id or secret key for a client ID metadata document, and shows its address', async () => {
+    const body = await save(
+      async (user) => {
+        await user.click(screen.getByLabelText(/OAuth \(Authorization Code\)/));
+        await user.type(screen.getByLabelText(/OAuth client ID/), 'typed-before-the-switch');
+        await user.type(screen.getByLabelText(/client secret configuration key/), 'Tracon:McpSecrets:Secret');
+        await user.selectOptions(screen.getByLabelText(/Client registration/), 'ClientMetadataDocument');
+
+        expect(screen.queryByLabelText(/OAuth client ID/)).toBeNull();
+        expect(screen.queryByLabelText(/client secret configuration key/)).toBeNull();
+        await waitFor(() =>
+          expect(screen.getByLabelText(/Client metadata document/)).toHaveProperty('value', documentAddress),
+        );
+      },
+      [],
+      [fixture('GET', 'api/mcp-servers/:name/oauth/client-metadata', { client_id: documentAddress })],
+    );
+
+    expect(body.oauthClientRegistration).toBe('ClientMetadataDocument');
+    expect(body.oauthClientId).toBeNull();
+    expect(body.oauthClientSecretConfigurationKey).toBeNull();
+  });
+
+  it('says so when the application does not publish the document', async () => {
+    await save(
+      async (user) => {
+        await user.click(screen.getByLabelText(/OAuth \(Authorization Code\)/));
+        await user.selectOptions(screen.getByLabelText(/Client registration/), 'ClientMetadataDocument');
+
+        await screen.findByText(/MapMcpOAuthClientMetadata/);
+        expect(screen.getByLabelText(/Client metadata document/)).toHaveProperty('value', '');
+      },
+      [],
+      [fixture('GET', 'api/mcp-servers/:name/oauth/client-metadata', { title: 'Not published' }, 404)],
+    );
   });
 });

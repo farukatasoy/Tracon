@@ -75,6 +75,7 @@ namespace Tracon.Client.Generated;
 [JsonSerializable(typeof(LiveVoiceSessionCreateResponse))]
 [JsonSerializable(typeof(LiveVoiceSessionStatusResponse))]
 [JsonSerializable(typeof(LoopCriterionCatalogResponse))]
+[JsonSerializable(typeof(McpOAuthClientMetadataResponse))]
 [JsonSerializable(typeof(McpOAuthStartResponse))]
 [JsonSerializable(typeof(McpPromptArgumentsRequest))]
 [JsonSerializable(typeof(McpPromptContent))]

@@ -42,8 +42,9 @@ public sealed class ApiKeyScopeCoverageTests
     };
 
     /// <summary>
-    /// Exempt endpoints that APPEAR only when the UI provider is registered.
-    /// Because the default test host does not register it, these rows are not
+    /// Exempt endpoints that APPEAR only when the UI provider is registered, or an
+    /// option that is off by default maps them.
+    /// Because the default test host does not, these rows are not
     /// tried by <see cref="Every_row_in_the_exemption_list_actually_exists_in_the_map"/>
     /// — they exist only to keep the first test (exempt-if-present) out of scope.
     /// </summary>
@@ -58,6 +59,9 @@ public sealed class ApiKeyScopeCoverageTests
         // SPA shell: <script src> cannot send an Authorization header; the shell carries no data.
         "/tracon/",
         "/tracon/{**path}",
+        // Off by default (MapMcpOAuthClientMetadata). An MCP server's authorization server reads it with no
+        // credential; it depends on the path name and the configured base only, reads no store and holds no secret.
+        "/tracon/api/mcp-servers/{name}/oauth/client-metadata",
     };
 
     [Fact]

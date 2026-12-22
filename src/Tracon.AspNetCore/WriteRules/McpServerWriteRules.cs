@@ -75,6 +75,7 @@ internal static class McpServerWriteRules
             OAuthClientSecretConfigurationKey = request.OAuthClientSecretConfigurationKey,
             OAuthScopes = request.OAuthScopes,
             OAuthAuthorizationMode = request.OAuthAuthorizationMode,
+            OAuthClientRegistration = request.OAuthClientRegistration,
         };
     }
 
@@ -304,15 +305,49 @@ internal static class McpServerWriteRules
             return secretKeyProblem;
         }
 
-        if (request.OAuthEnabled)
+        return ValidateClientRegistration(request);
+    }
+
+    /// <summary>Checks that the OAuth client fields fit the client registration kind.</summary>
+    /// <remarks>
+    /// The kind is checked even while OAuth is off, because it is stored. The client fields are checked only while it
+    /// is on. Whether the callback base can publish a document is not checked here: the definition stays portable
+    /// between environments, and authorization answers that it is not configured.
+    /// </remarks>
+    private static WriteRuleFinding? ValidateClientRegistration(McpServerRequest request)
+    {
+        if (!Enum.IsDefined(request.OAuthClientRegistration))
         {
-            if (string.IsNullOrWhiteSpace(request.OAuthClientId))
-            {
-                return WriteRuleFinding.BadRequest(
-            "OAuth client id missing",
-            "'oauthClientId' is required when OAuth is enabled.",
+            return WriteRuleFinding.BadRequest(
+            "OAuth client registration unknown",
+            $"'oauthClientRegistration' is '{nameof(McpOAuthClientRegistration.PreRegistered)}' or " +
+                        $"'{nameof(McpOAuthClientRegistration.ClientMetadataDocument)}'.",
             WriteRuleCodes.McpServerInvalid);
-            }
+        }
+
+        if (!request.OAuthEnabled)
+        {
+            return null;
+        }
+
+        if (request.OAuthClientRegistration == McpOAuthClientRegistration.PreRegistered)
+        {
+            return string.IsNullOrWhiteSpace(request.OAuthClientId)
+                ? WriteRuleFinding.BadRequest(
+                    "OAuth client id missing",
+                    "'oauthClientId' is required when OAuth is enabled with a pre-registered client.",
+                    WriteRuleCodes.McpServerInvalid)
+                : null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.OAuthClientId)
+            || !string.IsNullOrWhiteSpace(request.OAuthClientSecretConfigurationKey))
+        {
+            return WriteRuleFinding.BadRequest(
+            "OAuth client fields not allowed",
+            "A client ID metadata document identifies the client: 'oauthClientId' and " +
+                        "'oauthClientSecretConfigurationKey' must be empty. The client is public and has no secret.",
+            WriteRuleCodes.McpServerInvalid);
         }
 
         return null;

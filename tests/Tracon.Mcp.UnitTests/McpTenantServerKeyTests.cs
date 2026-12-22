@@ -74,6 +74,17 @@ public sealed class McpTenantServerKeyTests
             "the new definition keeps sharing its own cache.");
     }
 
+    [Fact]
+    public void The_connection_fingerprint_changes_with_the_client_registration_kind()
+    {
+        var server = Server("prod");
+
+        var document = server with { OAuthClientRegistration = McpOAuthClientRegistration.ClientMetadataDocument };
+
+        string.Equals(McpConnection.ComputeFingerprint(document), McpConnection.ComputeFingerprint(server), StringComparison.Ordinal)
+            .ShouldBeFalse("a connection built for one client id must not serve the other.");
+    }
+
     [Theory]
     [InlineData("acme", "_prod", "acme_", "prod")]
     [InlineData("acme.x", "-prod", "acme.x-", "prod")]

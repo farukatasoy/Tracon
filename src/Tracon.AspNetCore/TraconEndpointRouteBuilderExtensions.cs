@@ -295,6 +295,11 @@ public static class TraconEndpointRouteBuilderExtensions
             MapMcpOAuthCallback(endpoints, options, normalizedPrefix);
         }
 
+        if (options.MapMcpOAuthClientMetadata)
+        {
+            MapMcpOAuthClientMetadata(endpoints, options, normalizedPrefix);
+        }
+
         if (options.MapInboundTriggers)
         {
             MapInboundTriggerAccept(endpoints, options, normalizedPrefix);
@@ -479,6 +484,22 @@ public static class TraconEndpointRouteBuilderExtensions
         }
 
         GovernanceEndpoints.MapMcpOAuthCallback(callbackGroup);
+    }
+
+    /// <summary>
+    /// Connects the client ID metadata document of MCP servers to its own group.
+    /// </summary>
+    /// <remarks>
+    /// The caller is an authorization server on the open internet: it has no bearer token, cannot pass the host's
+    /// <see cref="TraconEndpointOptions.AuthorizationPolicy"/> and is not on this machine, so none of the three
+    /// layers applies. The document holds no secret and reads no store.
+    /// </remarks>
+    private static void MapMcpOAuthClientMetadata(IEndpointRouteBuilder endpoints, TraconEndpointOptions options, string prefix)
+    {
+        var metadataGroup = endpoints.MapGroup(prefix).WithTags("Tracon");
+        metadataGroup.AddEndpointFilter(new TraconEndpointFilter(options, requireBearerToken: false, requireLoopback: false));
+
+        GovernanceEndpoints.MapMcpOAuthClientMetadata(metadataGroup);
     }
 
     /// <summary>

@@ -1992,6 +1992,9 @@ Tracon.LoopSettings.MaxIterations.get -> int?
 Tracon.LoopSettings.MaxIterations.init -> void
 Tracon.McpOAuthAuthorizationMode
 Tracon.McpOAuthAuthorizationMode.AuthorizationCode = 0 -> Tracon.McpOAuthAuthorizationMode
+Tracon.McpOAuthClientRegistration
+Tracon.McpOAuthClientRegistration.ClientMetadataDocument = 1 -> Tracon.McpOAuthClientRegistration
+Tracon.McpOAuthClientRegistration.PreRegistered = 0 -> Tracon.McpOAuthClientRegistration
 Tracon.McpServerDefinition
 Tracon.McpServerDefinition.<Clone>$() -> Tracon.McpServerDefinition!
 Tracon.McpServerDefinition.CreatedAt.get -> System.DateTimeOffset
@@ -2016,6 +2019,8 @@ Tracon.McpServerDefinition.OAuthAuthorizationMode.get -> Tracon.McpOAuthAuthoriz
 Tracon.McpServerDefinition.OAuthAuthorizationMode.init -> void
 Tracon.McpServerDefinition.OAuthClientId.get -> string?
 Tracon.McpServerDefinition.OAuthClientId.init -> void
+Tracon.McpServerDefinition.OAuthClientRegistration.get -> Tracon.McpOAuthClientRegistration
+Tracon.McpServerDefinition.OAuthClientRegistration.init -> void
 Tracon.McpServerDefinition.OAuthClientSecretConfigurationKey.get -> string?
 Tracon.McpServerDefinition.OAuthClientSecretConfigurationKey.init -> void
 Tracon.McpServerDefinition.OAuthEnabled.get -> bool

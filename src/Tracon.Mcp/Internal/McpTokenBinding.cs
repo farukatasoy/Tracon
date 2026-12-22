@@ -2,7 +2,7 @@ namespace Tracon;
 
 /// <summary>The server definition fields an OAuth token is bound to.</summary>
 /// <param name="Endpoint">The server's absolute endpoint address.</param>
-/// <param name="ClientId">The OAuth client id.</param>
+/// <param name="ClientId">The client id Tracon presents: the registered one, or the address of its metadata document.</param>
 /// <param name="ServerId">The identifier of the server definition: a server deleted and created again under the same name is another server.</param>
 /// <remarks>
 /// A token belongs to the resource it was issued for. The MCP SDK sends a valid cached token
@@ -16,11 +16,17 @@ internal readonly record struct McpTokenBinding(string Endpoint, string? ClientI
 {
     /// <summary>Reads the binding of a server definition.</summary>
     /// <param name="server">The server definition.</param>
+    /// <param name="callbackBaseUri">
+    /// The configured callback base: a document client's id is built from it, so a changed base is another client.
+    /// </param>
     /// <returns>The binding.</returns>
-    public static McpTokenBinding Of(McpServerDefinition server)
+    public static McpTokenBinding Of(McpServerDefinition server, Uri? callbackBaseUri)
     {
         ArgumentNullException.ThrowIfNull(server);
 
-        return new McpTokenBinding(server.Endpoint.AbsoluteUri, server.OAuthClientId, server.Id);
+        return new McpTokenBinding(
+            server.Endpoint.AbsoluteUri,
+            McpTransportFactory.ResolveClientId(server, callbackBaseUri),
+            server.Id);
     }
 }

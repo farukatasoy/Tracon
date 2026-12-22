@@ -20,6 +20,11 @@ namespace Tracon.AspNetCore.FunctionalTests.Infrastructure;
 /// request, so a test can prove which token went where and whether PKCE was used.
 /// </para>
 /// <para>
+/// As an authorization server it can announce client ID metadata document support and offer a dynamic
+/// client registration endpoint (<see cref="AuthorizationServerFeatures"/>). Every request that reaches the
+/// registration endpoint is counted in <see cref="RegistrationRequests"/>, whether it is offered or not.
+/// </para>
+/// <para>
 /// The refresh token ROTATES, as providers that harden against theft do: a refresh grant makes the
 /// refresh token it used worthless and issues a new one, and a refresh token that was already used is
 /// refused with <c>invalid_grant</c> (counted in <see cref="RejectedRefreshes"/>). Two instances that
@@ -37,6 +42,7 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
     private int _disposed;
     private int _refreshGrants;
     private int _rejectedRefreshes;
+    private int _registrations;
     private string _currentRefreshToken = string.Empty;
 
     private OAuthProtectedMcpServer(
@@ -74,6 +80,9 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
     /// </summary>
     public IReadOnlyCollection<string> ClientCredentials => [.. _clientCredentials];
 
+    /// <summary>Gets how many requests reached the dynamic client registration endpoint.</summary>
+    public int RegistrationRequests => Volatile.Read(ref _registrations);
+
     /// <summary>Gets how many refresh grants the server accepted.</summary>
     public int RefreshGrants => Volatile.Read(ref _refreshGrants);
 
@@ -95,9 +104,14 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
     /// <summary>Starts a server.</summary>
     /// <param name="refreshDelay">How long a refresh grant takes to answer; it widens the window two refreshes can meet in.</param>
     /// <param name="authorizationEndpoint">The <c>authorization_endpoint</c> the metadata publishes; the server's own <c>/authorize</c> when omitted.</param>
+    /// <param name="features">What the authorization server announces and how it answers the token endpoint.</param>
     /// <returns>The running server.</returns>
-    public static async Task<OAuthProtectedMcpServer> StartAsync(TimeSpan refreshDelay = default, string? authorizationEndpoint = null)
+    public static async Task<OAuthProtectedMcpServer> StartAsync(
+        TimeSpan refreshDelay = default,
+        string? authorizationEndpoint = null,
+        AuthorizationServerFeatures? features = null)
     {
+        var announced = features ?? new AuthorizationServerFeatures();
         var accessToken = $"access-{Guid.NewGuid():N}";
         var authorizationHeaders = new ConcurrentQueue<string>();
         var tokenRequests = new ConcurrentQueue<TokenRequest>();
@@ -142,9 +156,24 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
 
         app.MapGet("/.well-known/oauth-protected-resource/{**rest}", () => Results.Json(ResourceMetadata(Base())));
         app.MapGet("/.well-known/oauth-protected-resource", () => Results.Json(ResourceMetadata(Base())));
-        app.MapGet("/.well-known/oauth-authorization-server", () => Results.Json(ServerMetadata(Base(), authorizationEndpoint)));
-        app.MapGet("/.well-known/openid-configuration", () => Results.Json(ServerMetadata(Base(), authorizationEndpoint)));
+        app.MapGet("/.well-known/oauth-authorization-server", () => Results.Json(ServerMetadata(Base(), authorizationEndpoint, announced)));
+        app.MapGet("/.well-known/openid-configuration", () => Results.Json(ServerMetadata(Base(), authorizationEndpoint, announced)));
         OAuthProtectedMcpServer? self = null;
+
+        app.MapPost("/register", () =>
+        {
+            Interlocked.Increment(ref self!._registrations);
+
+            // What a registration can hand back: a client secret, which Tracon must never come to hold.
+            return Results.Json(
+                new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    ["client_id"] = "dynamically-registered",
+                    ["client_secret"] = "dynamically-issued-value",
+                    ["token_endpoint_auth_method"] = "client_secret_post",
+                },
+                statusCode: StatusCodes.Status201Created);
+        });
 
         app.MapPost("/token", async (HttpContext context) =>
         {
@@ -155,7 +184,20 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
             tokenRequests.Enqueue(new TokenRequest(
                 grantType,
                 form["code"].ToString(),
-                !string.IsNullOrEmpty(form["code_verifier"].ToString())));
+                !string.IsNullOrEmpty(form["code_verifier"].ToString()))
+            {
+                ClientId = form["client_id"].ToString(),
+                RedirectUri = form["redirect_uri"].ToString(),
+                SentClientSecret = form.ContainsKey("client_secret"),
+                SentAuthorizationHeader = context.Request.Headers.Authorization.Count > 0,
+            });
+
+            if (announced.RejectsTheClient)
+            {
+                return Results.Json(
+                    new Dictionary<string, object>(StringComparer.Ordinal) { ["error"] = "invalid_client" },
+                    statusCode: StatusCodes.Status401Unauthorized);
+            }
 
             if (string.Equals(grantType, "refresh_token", StringComparison.Ordinal))
             {
@@ -246,8 +288,9 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
             ["authorization_servers"] = new[] { address },
         };
 
-    private static Dictionary<string, object> ServerMetadata(string address, string? authorizationEndpoint)
-        => new(StringComparer.Ordinal)
+    private static Dictionary<string, object> ServerMetadata(string address, string? authorizationEndpoint, AuthorizationServerFeatures features)
+    {
+        var metadata = new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["issuer"] = address,
             ["authorization_endpoint"] = authorizationEndpoint ?? $"{address}/authorize",
@@ -256,9 +299,49 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
             ["code_challenge_methods_supported"] = new[] { "S256" },
         };
 
+        if (features.ClientIdMetadataDocumentSupported)
+        {
+            metadata["client_id_metadata_document_supported"] = true;
+            metadata["token_endpoint_auth_methods_supported"] = new[] { "none" };
+        }
+
+        if (features.OffersRegistration)
+        {
+            metadata["registration_endpoint"] = $"{address}/register";
+        }
+
+        return metadata;
+    }
+
+    /// <summary>What the authorization server announces and how it answers the token endpoint.</summary>
+    internal sealed record AuthorizationServerFeatures
+    {
+        /// <summary>Whether it announces client ID metadata documents (and public clients).</summary>
+        public bool ClientIdMetadataDocumentSupported { get; init; }
+
+        /// <summary>Whether it announces a dynamic client registration endpoint.</summary>
+        public bool OffersRegistration { get; init; }
+
+        /// <summary>Whether the token endpoint answers <c>invalid_client</c>.</summary>
+        public bool RejectsTheClient { get; init; }
+    }
+
     /// <summary>One request that reached the token endpoint.</summary>
     /// <param name="GrantType">The <c>grant_type</c> form value.</param>
     /// <param name="Code">The <c>code</c> form value.</param>
     /// <param name="HasCodeVerifier">Whether a PKCE <c>code_verifier</c> was sent.</param>
-    internal sealed record TokenRequest(string GrantType, string Code, bool HasCodeVerifier);
+    internal sealed record TokenRequest(string GrantType, string Code, bool HasCodeVerifier)
+    {
+        /// <summary>The <c>client_id</c> form value, empty when absent.</summary>
+        public string ClientId { get; init; } = string.Empty;
+
+        /// <summary>The <c>redirect_uri</c> form value, empty when absent.</summary>
+        public string RedirectUri { get; init; } = string.Empty;
+
+        /// <summary>Whether the form carried a <c>client_secret</c> field, empty or not.</summary>
+        public bool SentClientSecret { get; init; }
+
+        /// <summary>Whether the request carried an <c>Authorization</c> header.</summary>
+        public bool SentAuthorizationHeader { get; init; }
+    }
 }

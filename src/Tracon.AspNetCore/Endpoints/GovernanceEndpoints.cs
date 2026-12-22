@@ -82,6 +82,49 @@ internal static partial class GovernanceEndpoints
             .Produces<string>(StatusCodes.Status200OK, contentType: "text/html");
     }
 
+    /// <summary>Maps the client ID metadata document an authorization server reads about Tracon as a client.</summary>
+    /// <param name="builder">The anonymous endpoint group: no bearer token, loopback or authorization policy.</param>
+    public static void MapMcpOAuthClientMetadata(IEndpointRouteBuilder builder)
+    {
+        builder.MapGet("/api/mcp-servers/{name}/oauth/client-metadata", Results<Ok<McpOAuthClientMetadataResponse>, ProblemHttpResult> (
+                string name,
+                [FromServices] IMcpOAuthCoordinator? coordinator) =>
+            {
+                // A function of the name and the configuration: no store is read, so the answer says nothing about
+                // which servers or tenants exist.
+                if (coordinator?.DescribeClient(name) is not { } client)
+                {
+                    return TypedResults.Problem(
+                        title: "Client metadata not published",
+                        detail: "No client ID metadata document is published at this address.",
+                        statusCode: StatusCodes.Status404NotFound);
+                }
+
+                return TypedResults.Ok(new McpOAuthClientMetadataResponse
+                {
+                    ClientId = client.ClientId,
+                    ClientName = client.ClientName,
+                    RedirectUris = [client.RedirectUri],
+                    GrantTypes = ["authorization_code", "refresh_token"],
+                    ResponseTypes = ["code"],
+                    TokenEndpointAuthMethod = "none",
+                    TokenEndpointAuthMethodsSupported = ["none"],
+                });
+            })
+            // The authorization server fetches the document with no credential of Tracon's or of the host's.
+            .AllowAnonymous()
+            .WithName("TraconMcpOAuthClientMetadata")
+            .WithTags("Tracon", "Governance")
+            .WithSummary("Returns the OAuth client ID metadata document of an MCP server.")
+            .WithDescription(
+                "Anonymous: the authorization server of an MCP server saved with 'oauthClientRegistration: " +
+                "ClientMetadataDocument' reads it from the client id address. The answer depends only on the name in " +
+                "the path and on 'Tracon:Mcp:OAuthCallbackBaseUri', which has to be HTTPS; it carries no secret and " +
+                "says nothing about which servers exist. Mapped only while " +
+                "'TraconEndpointOptions.MapMcpOAuthClientMetadata' is on.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
     private static string DescribeOAuthFailure(McpOAuthCompleteResult result)
         => result.Status switch
         {
@@ -650,7 +693,8 @@ internal static partial class GovernanceEndpoints
                     McpOAuthOperationStatus.NotConfigured => TypedResults.Problem(
                         title: "OAuth not configured",
                         detail: "OAuth is not enabled for this MCP server, its flow is not the authorization code flow, " +
-                                "or the server has no OAuth callback address configured.",
+                                "no OAuth callback address is configured, or the server has no client id to present " +
+                                "(a client ID metadata document needs an HTTPS callback address).",
                         statusCode: StatusCodes.Status409Conflict),
                     _ => McpConnectionFailedProblem(name),
                 };

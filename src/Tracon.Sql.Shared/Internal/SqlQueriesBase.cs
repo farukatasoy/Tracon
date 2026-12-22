@@ -156,7 +156,7 @@ internal abstract partial class SqlQueriesBase
             id, tenant_id, name, description, endpoint, transport,
             headers, enabled, requires_approval, created_at, updated_at,
             oauth_enabled, oauth_client_id, oauth_client_secret_configuration_key, oauth_scopes, oauth_authorization_mode,
-            header_configuration_keys
+            header_configuration_keys, oauth_client_registration
             """;
 
     protected const string ScheduleColumns = """
