@@ -166,7 +166,7 @@ for production use."* Tracon does not replace DevUI — it continues where DevUI
 | Purpose | Visualising during development | A control plane for production |
 | Persistence | In memory | PostgreSQL (separate `tracon` schema) |
 | Access | Loopback + static token | Loopback + token + authorization policy |
-| Agent definitions | Read-only | Code + database, versioned, rollback-able |
+| Agent definitions | Read-only | Code or database; database definitions are versioned, rollback-able |
 | Multi-tenancy | None | `tenant_id` on every query |
 | Audit trail | None | `audit_log` |
 

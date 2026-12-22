@@ -22,8 +22,9 @@ new AgentDefinition
 }
 ```
 
-Because it is data, it can be edited without a deployment — and versioned, diffed,
-rolled back, and A/B tested. That is the whole reason for the shape.
+Because it is data, a definition stored through the console or API can be edited without a
+deployment — and versioned, diffed, rolled back, and A/B tested. That is the whole reason
+for the shape. A definition registered in code with `AddAgent` changes with your code.
 
 ## Culture-keyed instructions
 

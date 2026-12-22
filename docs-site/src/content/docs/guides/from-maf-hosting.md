@@ -35,7 +35,7 @@ flowchart TD
 
 | MAF hosting call | Tracon call | What changes |
 |---|---|---|
-| `AddAIAgent(name, instructions)` | `AddAgent(new AgentDefinition { … })` | The agent is data. Tracon compiles it and gives it versions, validation, and console editing. |
+| `AddAIAgent(name, instructions)` | `AddAgent(new AgentDefinition { … })` | The agent is data that Tracon compiles and validates. Registered in code it is read-only in the console and keeps no version history; a definition saved through the console or API has both. |
 | `AddAIAgent(name, instructions, chatClient)` | `AddAgent(new AgentDefinition { … })` with a `Model` binding | The chat client becomes a model binding that names a provider and a model. See [the model client](#the-model-client). |
 | `AddAIAgent(name, (sp, key) => agent)` | `AddAgent(name, model, context => agent)` | The factory is yours. Tracon builds the chat client and hands it over as `context.ChatClient`. |
 | `AddAIAgent(name, (sp, key) => agent)`, an agent that calls no model through Tracon | `AddAgent(name, sp => agent)` | The agent declares no model. Tracon records the run and nothing more. |

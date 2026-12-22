@@ -67,6 +67,9 @@ flowchart TD
 | Custom agent source | The agents live outside your code: a repository, or another runtime | The same as a factory agent that declares its model | Console editing and the features the compiler wires |
 | Code workflow | The feature is a graph | The graph, in full | Events that Tracon does not map |
 
+Console editing and versions belong to a definition stored through the console or API. A
+definition registered in code with `AddAgent` is read-only there.
+
 ## Register it in the container
 
 Some Microsoft.Extensions.AI types need no agent at all. You register the type, and

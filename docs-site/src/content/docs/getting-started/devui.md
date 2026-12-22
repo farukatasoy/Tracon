@@ -48,7 +48,8 @@ that the recommendation above leaves to you.
 
 - **Records that outlive the process.** Runs, events, tool calls, timings, and cost,
   written to PostgreSQL, SQL Server, or SQLite in a schema of their own.
-- **Definitions you can move backwards.** An agent is data, versioned, with rollback.
+- **Definitions you can move backwards.** A definition stored through the console or API is
+  versioned, with rollback.
 - **A tenant boundary.** Optional. When you enable it, a `tenant_id` scopes every query.
 - **An audit trail you can check.** `audit_log` is hash-chained, and
   `GET /api/audit/verify` reports whether the chain is intact. The Audit screen runs the same walk with

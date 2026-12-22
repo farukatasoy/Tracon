@@ -567,8 +567,9 @@ tracon.AddTool(provider => NarrateTool.Create(TonePricing.From(provider)));
 //
 // "foundry-local" reads the same two keys under its own name. When no OpenAI key is set,
 // the demo agents run on the first of the two that also names a DefaultModel, so the
-// first run needs no key at all. samples/Tracon.AppHost sets both keys for Ollama.
-// A closed port only marks that provider unhealthy; nothing else changes.
+// first run needs no model key. samples/Tracon.AppHost sets both keys for Ollama.
+// The host starts even when nothing listens on the address: the provider is then unhealthy, and
+// a run of an agent that uses it fails.
 ModelBinding? localModel = null;
 
 foreach (var name in (string[])["ollama", "foundry-local"])

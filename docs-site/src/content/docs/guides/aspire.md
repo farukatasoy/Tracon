@@ -111,7 +111,8 @@ for the code):
 
 Without the setting, the AppHost starts only PostgreSQL and the host, as before. If the host
 has an OpenAI key, the demo agents stay on OpenAI and `ollama` is one more provider.
-[Local models](/guides/local-models/) has what was measured with Ollama and its limits.
+The AppHost sets neither `OLLAMA_CONTEXT_LENGTH` nor a provider `Timeout`, so the two Ollama limits
+in [local models](/guides/local-models/) apply here too.
 
 ## Send Tracon telemetry to the dashboard
 

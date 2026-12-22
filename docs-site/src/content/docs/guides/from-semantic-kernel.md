@@ -8,9 +8,9 @@ same work? This page maps the concepts one by one. The SK type names were checke
 `Microsoft.SemanticKernel` 1.83.0 and its agent, process, and connector packages.
 
 Tracon runs agents on Microsoft Agent Framework (MAF), so MAF runs the model and tool loop.
-Tracon adds the agent definition, the run record, and the limits around each call. It does
-not read a `Kernel`: a plugin or a filter you added to the kernel does nothing in Tracon
-until you register its counterpart. To move agent code that stays outside Tracon, use
+Tracon adds the agent definition, the run record, and the limits around each call. An agent
+definition does not read a `Kernel`: a plugin or a filter you added to a kernel does nothing
+for a definition until you register its counterpart. To move agent code that stays outside Tracon, use
 Microsoft's [Semantic Kernel to Agent Framework migration guide](https://learn.microsoft.com/en-us/agent-framework/migration-guide/from-semantic-kernel/).
 
 ## Find the Tracon call
@@ -18,14 +18,15 @@ Microsoft's [Semantic Kernel to Agent Framework migration guide](https://learn.m
 ```mermaid
 flowchart TD
     accTitle: From a Semantic Kernel piece to the Tracon call
-    accDescr: A plugin method becomes a tool registered with AddTool. A kernel with an agent becomes an agent definition with a model binding. A template variable becomes a declared parameter. A filter around a tool call becomes tool middleware in an agent decorator or a tool authorization handler. A filter around the prompt becomes a content guard or a chat client ring. A group chat or a process becomes a workflow.
+    accDescr: A plugin method becomes a tool registered with AddTool. A kernel with an agent becomes an agent definition with a model binding. A template variable becomes a declared parameter. A filter around a tool call becomes tool middleware in an agent decorator or a tool authorization handler. A filter on the messages becomes a content guard. A filter on the rendered instructions becomes a chat client ring. A group chat or a process becomes a workflow.
     PIECE["A Semantic Kernel piece"] --> KIND{"What is it?"}
     KIND -->|"a plugin method"| TOOL["AddTool"]
     KIND -->|"a kernel and an agent"| DEF["AddAgent with an<br/>AgentDefinition"]
     KIND -->|"a template variable"| PARAM["AgentDefinition.Parameters"]
     KIND -->|"a filter"| FILTER{"Around what?"}
     FILTER -->|"a tool call"| DECO["Agent decorator, or<br/>IToolAuthorizationHandler"]
-    FILTER -->|"the text to the model"| GUARD["IContentGuard, or<br/>a chat client ring"]
+    FILTER -->|"the messages"| GUARD["IContentGuard"]
+    FILTER -->|"the rendered instructions"| RING["A chat client ring"]
     KIND -->|"a group chat or a process"| FLOW["A workflow"]
 ```
 
@@ -34,10 +35,11 @@ flowchart TD
 | Semantic Kernel | Tracon | What changes |
 |---|---|---|
 | A `[KernelFunction]` method in a plugin | `AIFunctionFactory.Create` and `AddTool`; the agent lists the name in `ToolNames` | A tool is registered once on the host, with its policy. See [a plugin method](#a-plugin-method-becomes-a-tool). |
-| `Kernel` and `ChatCompletionAgent` | `AgentDefinition` with a `Model` binding | The agent is data: versioned, validated, and editable in the console. See [the agent](#a-kernel-and-an-agent-become-a-definition). |
+| `Kernel` and `ChatCompletionAgent` | `AgentDefinition` with a `Model` binding | The agent is data that Tracon compiles. Saved through the console or the API, it is versioned; registered with `AddAgent`, it is read-only there. See [the agent](#a-kernel-and-an-agent-become-a-definition). |
 | Template variables such as `{{$customer}}` | `AgentDefinition.Parameters`, written `{{customer}}` | Value substitution only. See [variables](#template-variables-become-parameters). |
 | `IFunctionInvocationFilter` | MAF function middleware in an agent decorator; `IToolAuthorizationHandler` to allow or refuse | See [filters](#filters). |
-| `IPromptRenderFilter` | [`IContentGuard`](/concepts/governance/#content-guards), or a chat client ring in an [agent extension](/guides/any-maf-feature/) | Not one to one. Tracon has no step that renders a prompt, so a guard or a ring sees the messages that go to the model. |
+| `IAutoFunctionInvocationFilter` | The same function middleware; `context.Terminate = true` ends the tool loop | The run then ends without another model call, so it can end with no answer text. |
+| `IPromptRenderFilter` | A chat client ring for the instructions; [`IContentGuard`](/concepts/governance/#content-guards) for the messages | Not one to one. A content guard never sees the instructions, so it never sees a value from `Parameters`. See [the instructions](#a-filter-on-the-rendered-instructions). |
 | `AgentGroupChat` and the SK Process framework | `WorkflowKind.GroupChat`, or a workflow that you build in code with `AddWorkflow` | See [orchestration](#group-chat-and-processes). |
 | The OpenAI, Azure OpenAI, Google, and Mistral connectors | `UseOpenAI`, `UseAzureOpenAI`, `UseGoogle`, or `UseOpenAICompatible` | A provider is host configuration; an agent picks it by name. Tracon has no Mistral package: a Mistral endpoint that speaks the OpenAI API goes through `UseOpenAICompatible`. See [Model providers](/guides/model-providers/). |
 | Text search (`ITextSearch`) and Kernel Memory | [Knowledge](/guides/knowledge/) | Tracon keeps the collections and gives an agent a search tool over them. |
@@ -90,7 +92,10 @@ tracon
 ```
 
 The agent runs over the [HTTP API](/concepts/starting-runs/) or from
-[your own code](/guides/runs-from-host-code/), and Tracon records each run.
+[your own code](/guides/runs-from-host-code/), and Tracon records each run. An agent you
+register in code with `AddAgent` is read-only in the console and keeps no version history:
+your source history is its history. A definition you save through the console or the API has
+[versions and rollback](/concepts/agents/#versions).
 
 ## Template variables become parameters
 
@@ -155,18 +160,68 @@ builder.Services.AddSingleton<ToolCallLog>();
 tracon.AddAgentDecorator<ToolCallLogDecorator>();
 ```
 
-Give the decorator an `Order` above `0`; run recording sits at `0`.
+Give the decorator an `Order` above `0`; run recording sits at `0`. The middleware also
+serves for an `IAutoFunctionInvocationFilter` that stops the loop: set `context.Terminate`.
+A hosted tool runs at the model provider, so the middleware does not see it.
 
 A filter that only decides whether a call is allowed is simpler as an
 [`IToolAuthorizationHandler`](/concepts/tools/#authorization-validation-and-timeout). It
 runs before the tool body, and before an approval request opens. A refused call does not fail
-the run: the model receives the reason as the tool result.
+the run: the model receives the reason as the tool result. The handler is not asked for a
+hosted tool, an agent called as a tool, the skill tools, or the file memory, todo, and harness
+tools: see [which tools reach it](/guides/embedding/#which-tools-reach-the-tool-authorization-handler).
+
+### A filter on the rendered instructions
+
+An SK prompt render filter sees the final prompt, template values included. In Tracon the
+values of `Parameters` go into the agent's instructions, and a content guard does not inspect
+instructions: it sees user, assistant, and tool messages. So a guard that masks e-mail
+addresses lets one in a parameter value reach the model. For a rule on the instructions, put a
+chat client ring in an [agent extension](/guides/any-maf-feature/):
+
+```csharp
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.AI;
+
+public sealed class RedactInstructionsChatClient(IChatClient inner) : DelegatingChatClient(inner)
+{
+    public override Task<ChatResponse> GetResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        => base.GetResponseAsync(messages, Redact(options), cancellationToken);
+
+    public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        => base.GetStreamingResponseAsync(messages, Redact(options), cancellationToken);
+
+    private static ChatOptions? Redact(ChatOptions? options)
+    {
+        if (options?.Instructions is not { } instructions)
+        {
+            return options;
+        }
+
+        var copy = options.Clone();
+        copy.Instructions = Regex.Replace(
+            instructions, @"[\w.+-]+@[\w-]+\.[\w.]+", "[email]", RegexOptions.None, TimeSpan.FromSeconds(1));
+        return copy;
+    }
+}
+
+tracon.AddAgentExtension("redact-email", context =>
+    context.UseChatClient(ChatClientSlot.ModelCall, inner => new RedactInstructionsChatClient(inner)));
+```
+
+A definition selects the ring with `ExtensionNames = ["redact-email"]`. The ring changes what
+the model receives. It does not change what is stored: the run records the parameter values
+as you passed them (`Tracon:RunRecording:RecordRunInput`), so redact a value before the run
+when it must not be kept.
 
 ## Group chat and processes
 
-An `AgentGroupChat` maps to a workflow of kind `GroupChat`: a manager gives the turns to the
-participants, and `MaxIterations` bounds them. Workflows need the `Tracon.Workflows` package
-and `UseWorkflows()`:
+An `AgentGroupChat` maps to a workflow of kind `GroupChat`: the participants take turns in
+the order of `AgentNames` (round robin), and `MaxIterations` bounds the turns. A definition has
+no counterpart of an SK selection or termination strategy. Workflows need the
+`Tracon.Workflows` package and `UseWorkflows()`:
 
 ```csharp
 new WorkflowDefinition

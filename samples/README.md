@@ -29,4 +29,5 @@ runs all seven test projects, and publishes and runs the two Native AOT smoke sa
 - [`Tracon.Embedded`](Tracon.Embedded/) shows the embedded deployment shape.
 - [`Tracon.AppHost`](Tracon.AppHost/) is an Aspire AppHost that starts `Tracon.Api` on a pgvector PostgreSQL and opens the
   Aspire dashboard. Run it with `dotnet run --project samples/Tracon.AppHost`; Docker must be running.
-  Add `-- --Ollama:Model=qwen3:1.7b` to start a local Ollama model too, so a run needs no key.
+  Add `-- --Ollama:Model=qwen3:1.7b` to start a local Ollama model too, so a run needs no model key, and pull the
+  model once while it runs: `docker exec tracon-ollama ollama pull qwen3:1.7b`.

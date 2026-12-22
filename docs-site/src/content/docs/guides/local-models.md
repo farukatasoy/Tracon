@@ -29,10 +29,14 @@ docker run -d --name ollama -p 127.0.0.1:11434:11434 -v ollama:/root/.ollama oll
 docker exec ollama ollama pull qwen3:1.7b
 ```
 
-Register it and bind an agent. The API key stays empty:
+Register it, add the tool, and bind an agent. The API key stays empty:
 
 ```csharp
+using Microsoft.Extensions.AI;
+
 tracon
+    .AddTool(AIFunctionFactory.Create(
+        (string orderId) => $"Order {orderId} has shipped.", "get_order_status", "Returns the status of an order."))
     .UseOpenAICompatible("ollama", options =>
     {
         options.Endpoint = new Uri("http://localhost:11434/v1");
@@ -89,7 +93,7 @@ foundry model load qwen3-1.7b
 curl http://127.0.0.1:39839/v1/models
 ```
 
-Then register the address:
+Then register the address. The agent uses the `get_order_status` tool registered above:
 
 ```csharp
 tracon
@@ -118,7 +122,7 @@ Four things differ from Ollama:
 - **Load the model first.** A request for a model that is not loaded was refused.
   `/v1/models` also lists the whole catalog, not only what you downloaded, so the Tracon
   health check reports every catalog model.
-- **Turn thinking off for a tool.** With thinking on, `qwen3-1.7b` never finished a run with
+- **Turn thinking off for a tool.** With thinking on, `qwen3-1.7b` never answered a run with
   a tool; see [what was measured](#what-was-measured).
 - **The JSON schema is not applied.** With a `JsonSchema` response format, both models
   answered a bare value such as `false` or a string that ignores the schema. Do not rely on
@@ -150,6 +154,10 @@ Off means `ReasoningEffort = "None"` on the binding. The misses were different:
 Thinking helped on Ollama and got in the way on Foundry Local. Test both settings on your
 model.
 
+The sample's own `support` agent, which has six tools, answered all four runs tried on Ollama.
+On Foundry Local, with either model and thinking on, none of its twelve runs produced an
+answer.
+
 **Token usage on a streamed run** was recorded on every run above that finished generating. It
 was missing when Foundry Local failed in the middle of a stream.
 
@@ -161,8 +169,9 @@ guarantee, and they say nothing about your model. Measure your own with the same
 When Foundry Local could not read a tool call out of the model's output, a request without
 streaming answered `HTTP 500`, and the run failed after the client's retries. A streamed
 request got the error as an event inside the stream. The client library ignores that event,
-so the run ends `Completed` with an empty answer. Check for an empty answer before you trust a
-streamed run from a small model.
+so the run ends `Completed` with an empty or partial answer. Missing token usage on such a run
+is the sign: check it, not only the answer, before you trust a streamed run from a small
+model.
 
 ## When something fails
 
