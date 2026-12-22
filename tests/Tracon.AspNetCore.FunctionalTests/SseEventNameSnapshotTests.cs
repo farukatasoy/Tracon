@@ -38,6 +38,13 @@ public sealed class SseEventNameSnapshotTests
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
+    // The first argument of FrameSequence.WriteAsync(eventName, data, token), the agent run stream's writer that
+    // takes the frame ids itself.
+    private static readonly Regex FrameNameArgument = new(
+        """frames\.WriteAsync\(\s*"(?<name>[^"]+)"\s*,""",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(5));
+
     // `internal const string FrameName = "custom";` - the notice mirror passes the constant, not a literal.
     private static readonly Regex FrameNameConstant = new(
         """const\s+string\s+FrameName\s*=\s*"(?<name>[^"]+)"\s*;""",
@@ -81,6 +88,13 @@ public sealed class SseEventNameSnapshotTests
     public void The_scan_reads_the_event_name_argument(string call, string expected)
     {
         EventNameArgument.Match(call).Groups["name"].Value.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void The_scan_reads_the_event_name_of_a_frame_sequence_write()
+    {
+        FrameNameArgument.Match("await frames.WriteAsync(\n    \"approvals\",\n    Json(x),\n    token);")
+            .Groups["name"].Value.ShouldBe("approvals");
     }
 
     private static async Task<List<string>> ReadRunEventNamesAsync()
@@ -140,6 +154,11 @@ public sealed class SseEventNameSnapshotTests
             var text = File.ReadAllText(Path.Combine(RepoRoot.Path, source));
 
             foreach (Match match in EventNameArgument.Matches(text))
+            {
+                names.Add(match.Groups["name"].Value);
+            }
+
+            foreach (Match match in FrameNameArgument.Matches(text))
             {
                 names.Add(match.Groups["name"].Value);
             }

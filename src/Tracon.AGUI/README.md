@@ -139,9 +139,14 @@ holds the client call back and the stream carries a `CUSTOM` event named `tracon
 `toolCallId` and `toolName`, before `RUN_FINISHED`; a server tool that waits for approval ends the run at the approval and
 the held client call does not run in that turn.
 
-The two `CUSTOM` event names are wire names. They take the installation's identity: with `Tracon:Identity:Name` set to
-`acme` they are `acme.run` and `acme.client_call_withheld`. The run's own record keeps the custom type
-`tracon.client_call_withheld`.
+While the run goes on, the stream also carries what the run records, each as a `CUSTOM` event whose value is
+`{ toolName, toolCallId, text, payload }`: `tracon.citation`, `tracon.content` (a hosted tool call or result, among
+others), `tracon.context` and `tracon.tool.progress` (an MCP tool's progress, sent before the call ends). `payload` is
+the recorded JSON, or `null` when the run does not record payloads.
+
+The `CUSTOM` event names are wire names. They take the installation's identity: with `Tracon:Identity:Name` set to
+`acme` they are `acme.run`, `acme.client_call_withheld`, `acme.citation` and so on. The run's own record keeps the
+custom types `tracon.client_call_withheld`, `tracon.citation` and so on.
 
 ## Notes
 

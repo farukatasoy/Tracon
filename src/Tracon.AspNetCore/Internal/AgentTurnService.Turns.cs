@@ -147,6 +147,10 @@ internal sealed class PreparedTurn(
     /// Called with each <see cref="RunEventCustomTypes.ClientCallWithheld"/> event right after the run recorded it;
     /// <see langword="null"/> when the surface does not mirror them.
     /// </param>
+    /// <param name="onLiveSignal">
+    /// Called with each live signal (<see cref="RunLiveSignals"/>) right after the run recorded it, one at a time and in
+    /// record order; <see langword="null"/> when the surface does not send them.
+    /// </param>
     /// <returns>The run options.</returns>
     internal TraconRunOptions CreateRunOptions(
         Microsoft.Agents.AI.AgentSession? session,
@@ -154,7 +158,8 @@ internal sealed class PreparedTurn(
         Func<IReadOnlyList<PendingApprovalAnnouncement>, CancellationToken, ValueTask>? onPendingApprovals,
         Func<IReadOnlyList<PendingToolInputAnnouncement>, CancellationToken, ValueTask>? onPendingInputs,
         Func<RunEvent, CancellationToken, ValueTask>? onLoopIteration,
-        Func<RunEvent, CancellationToken, ValueTask>? onClientCallWithheld)
+        Func<RunEvent, CancellationToken, ValueTask>? onClientCallWithheld,
+        Func<RunEvent, CancellationToken, ValueTask>? onLiveSignal)
         => new()
         {
             RunId = runId,
@@ -223,6 +228,9 @@ internal sealed class PreparedTurn(
 
             // A client call the model's answer lost goes to the surface that streams the run, as the model call ends.
             AfterClientCallWithheldRecorded = onClientCallWithheld,
+
+            // Citations, hosted content, context and tool progress go to the stream while the run goes on.
+            AfterLiveSignalRecorded = onLiveSignal,
         };
     /// <summary>
     /// Writes the identities of the answers just built (<see cref="AnsweredInterrupts"/>) into the session and saves it, so that a
@@ -487,6 +495,7 @@ internal sealed class OpenedTurn
     /// <param name="onPendingInputs">Called right before the run publishes the tool inputs it waits for.</param>
     /// <param name="onLoopIteration">Called with each loop iteration event right after the run recorded it; <see langword="null"/> when the surface does not mirror them.</param>
     /// <param name="onClientCallWithheld">Called with each event that records a client call the model's answer lost; <see langword="null"/> when the surface does not mirror them.</param>
+    /// <param name="onLiveSignal">Called with each live signal right after the run recorded it; <see langword="null"/> when the surface does not send them.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The updates.</returns>
     public IAsyncEnumerable<Microsoft.Agents.AI.AgentResponseUpdate> RunStreamingAsync(
@@ -494,11 +503,12 @@ internal sealed class OpenedTurn
         Func<IReadOnlyList<PendingToolInputAnnouncement>, CancellationToken, ValueTask>? onPendingInputs,
         Func<RunEvent, CancellationToken, ValueTask>? onLoopIteration,
         Func<RunEvent, CancellationToken, ValueTask>? onClientCallWithheld,
+        Func<RunEvent, CancellationToken, ValueTask>? onLiveSignal,
         CancellationToken cancellationToken)
         => _turn.Agent.RunStreamingAsync(
             _messages,
             _session,
-            _turn.CreateRunOptions(_session, _inputAnswers, onPendingApprovals, onPendingInputs, onLoopIteration, onClientCallWithheld),
+            _turn.CreateRunOptions(_session, _inputAnswers, onPendingApprovals, onPendingInputs, onLoopIteration, onClientCallWithheld, onLiveSignal),
             cancellationToken);
 
     /// <summary>Runs the turn to its end.</summary>
@@ -511,7 +521,7 @@ internal sealed class OpenedTurn
         => _turn.Agent.RunAsync(
             _messages,
             _session,
-            _turn.CreateRunOptions(_session, _inputAnswers, onPendingApprovals: null, onPendingInputs, onLoopIteration: null, onClientCallWithheld: null),
+            _turn.CreateRunOptions(_session, _inputAnswers, onPendingApprovals: null, onPendingInputs, onLoopIteration: null, onClientCallWithheld: null, onLiveSignal: null),
             cancellationToken);
 
     /// <summary>

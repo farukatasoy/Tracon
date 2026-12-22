@@ -435,8 +435,8 @@ public sealed class OutputTruncationStreamingTests
             && !IsContextNotice(frame))];
 
     /// <summary>
-    /// Whether a frame is the <c>tracon.context</c> event every run records. It is not the notice these
-    /// tests look for, and it is on the recorded stream only: the live stream never carries it.
+    /// Whether a frame is the <c>tracon.context</c> event every run records, on the recorded stream and, as the
+    /// run records it, on the live one. It is not the notice these tests look for.
     /// </summary>
     internal static bool IsContextNotice(SseFrame frame)
         => frame.Data.Contains(RunEventCustomTypes.Context, StringComparison.Ordinal);

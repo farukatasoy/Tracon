@@ -27,7 +27,7 @@ public sealed class QuotaRunNoticeTests
         using var response = await PostRunAsync(host);
         var frames = await SseReader.ReadAllAsync(await response.Content.ReadAsStreamAsync());
 
-        frames.ShouldNotContain(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal));
+        OutputTruncationStreamingTests.CustomFrames(frames).ShouldBeEmpty();
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class QuotaRunNoticeTests
         using var response = await PostRunAsync(host);
         var frames = await SseReader.ReadAllAsync(await response.Content.ReadAsStreamAsync());
 
-        var customIndex = frames.FindIndex(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal));
+        var customIndex = frames.IndexOf(OutputTruncationStreamingTests.CustomFrames(frames).ShouldHaveSingleItem());
         var doneIndex = frames.FindIndex(static frame => string.Equals(frame.Event, "done", StringComparison.Ordinal));
 
         customIndex.ShouldBeGreaterThanOrEqualTo(0);
@@ -66,7 +66,7 @@ public sealed class QuotaRunNoticeTests
 
         using var run = await PostRunAsync(host);
         var runFrames = await SseReader.ReadAllAsync(await run.Content.ReadAsStreamAsync());
-        var direct = runFrames.Single(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal));
+        var direct = OutputTruncationStreamingTests.CustomFrames(runFrames).ShouldHaveSingleItem();
 
         var runId = await LatestRunIdAsync(host);
 
@@ -119,13 +119,13 @@ public sealed class QuotaRunNoticeTests
         using (var first = await PostRunAsync(host))
         {
             var firstFrames = await SseReader.ReadAllAsync(await first.Content.ReadAsStreamAsync());
-            firstFrames.ShouldContain(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal));
+            OutputTruncationStreamingTests.CustomFrames(firstFrames).ShouldHaveSingleItem();
         }
 
         using var second = await PostRunAsync(host);
         var secondFrames = await SseReader.ReadAllAsync(await second.Content.ReadAsStreamAsync());
 
-        secondFrames.ShouldNotContain(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal));
+        OutputTruncationStreamingTests.CustomFrames(secondFrames).ShouldBeEmpty();
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class QuotaRunNoticeTests
 
         var notices = new List<string?>();
 
-        foreach (var frame in frames.Where(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal)))
+        foreach (var frame in OutputTruncationStreamingTests.CustomFrames(frames))
         {
             using var data = JsonDocument.Parse(frame.Data);
             notices.Add(data.RootElement.GetProperty("customType").GetString());
@@ -181,7 +181,7 @@ public sealed class QuotaRunNoticeTests
         var frames = await SseReader.ReadAllAsync(await response.Content.ReadAsStreamAsync());
 
         frames.ShouldNotContain(static frame => string.Equals(frame.Event, "error", StringComparison.Ordinal));
-        frames.ShouldNotContain(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal));
+        OutputTruncationStreamingTests.CustomFrames(frames).ShouldBeEmpty();
         frames[^1].Event.ShouldBe("done");
 
         host.Logs.Entries.ShouldContain(static entry =>

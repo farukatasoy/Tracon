@@ -38,6 +38,34 @@ public sealed partial class RunEventWriter
     internal ValueTask<RunEvent> AppendReservedAsync(RunEventDraft draft, CancellationToken cancellationToken = default)
         => AppendCoreAsync(draft, allowReserved: true, toStore: true, cancellationToken);
 
+    /// <summary>Appends one progress report of a tool call (<see cref="RunEventCustomTypes.ToolProgress"/>).</summary>
+    /// <param name="toolName">The tool the call runs.</param>
+    /// <param name="toolCallId">The call's identity, when the loop called the tool.</param>
+    /// <param name="progress">The progress, a finite number of zero or more.</param>
+    /// <param name="total">The total the server gave.</param>
+    /// <param name="message">
+    /// The server's message. Written only while <c>RecordToolPayloads</c> is on: it is the server's free text, and the
+    /// numbers around it are written either way.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The event with its sequence number and timestamp assigned.</returns>
+    internal ValueTask<RunEvent> AppendToolProgressAsync(
+        string toolName,
+        string? toolCallId,
+        float progress,
+        float? total,
+        string? message,
+        CancellationToken cancellationToken)
+        => AppendReservedAsync(
+            ToolProgressEventPayload.Describe(
+                toolName,
+                toolCallId,
+                progress,
+                total,
+                _options.RecordToolPayloads ? message : null,
+                _options.MaxPayloadLength),
+            cancellationToken);
+
     private async ValueTask<RunEvent> AppendCoreAsync(RunEventDraft draft, bool allowReserved, bool toStore, CancellationToken cancellationToken)
     {
         ValidateCustomType(draft, allowReserved);
@@ -152,7 +180,47 @@ public sealed partial class RunEventWriter
         // observability targets do not share a single point of failure.
         await DispatchToSinksAsync(runEvent, cancellationToken).ConfigureAwait(false);
 
+        // Under the append gate like the sinks, so a stream gets the signals in record order and two parallel tool
+        // calls never write their frames at once.
+        await SendLiveSignalAsync(runEvent, cancellationToken).ConfigureAwait(false);
+
         return runEvent;
+    }
+
+    /// <summary>Hands a live signal to the stream of the run, when a stream asked for them.</summary>
+    /// <remarks>
+    /// Bounded like a sink (<see cref="TraconRunRecordingOptions.SinkTimeout"/>): a stream whose client does not read
+    /// must not hold every later event of the run. A failure switches the hook off for this run and the run goes on; a
+    /// cancellation of the caller is the caller's.
+    /// </remarks>
+    private async ValueTask SendLiveSignalAsync(RunEvent runEvent, CancellationToken cancellationToken)
+    {
+        if (LiveSignals is not { } send ||
+            runEvent.Type != RunEventType.Custom ||
+            !RunLiveSignals.IsLive(runEvent.CustomType) ||
+            Volatile.Read(ref _liveSignalsOff) != 0)
+        {
+            return;
+        }
+
+        // An append from inside the hook would wait for the gate this call holds; it fails instead, as from a sink.
+        DispatchingWriter.Value = this;
+
+        try
+        {
+            await AwaitBoundedAsync(send(runEvent, cancellationToken), "The live stream", cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (OperationCancellation.IsFailure(ex, cancellationToken))
+        {
+            if (Interlocked.Exchange(ref _liveSignalsOff, 1) == 0)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "The live signals of run {RunId} stopped after a failure to send one; the record keeps every event. " +
+                    "The run continues normally.",
+                    RunId);
+            }
+        }
     }
 
     /// <summary>Writes one event to the store, unless the writer is off; a store failure turns the writer off.</summary>
@@ -254,10 +322,12 @@ public sealed partial class RunEventWriter
     /// truncation notice (provider, cause and limit, never the answer), the
     /// output filter notice (the provider, never the answer), the
     /// tool input decline notice (server, tool and a reason code, never a field), the client call
-    /// withheld notice (the call and the tool, never the arguments) and the
-    /// context notice (counts of messages by source, never a message). A new
-    /// reserved type is NOT exempt until it is named here. The citation event is not: its
-    /// title and snippet come from a source and can carry personal data.
+    /// withheld notice (the call and the tool, never the arguments), the
+    /// context notice (counts of messages by source, never a message) and the
+    /// tool progress report (numbers only: <see cref="AppendToolProgressAsync"/> leaves
+    /// the server's message out with the option off). A new reserved type is NOT exempt
+    /// until it is named here. The citation event is not: its title and snippet come
+    /// from a source and can carry personal data.
     /// </summary>
     private static bool KeepsPayloadWithPayloadsOff(string? customType)
         => customType is RunEventCustomTypes.QuotaThreshold
@@ -266,7 +336,8 @@ public sealed partial class RunEventWriter
             or RunEventCustomTypes.ToolInputDeclined
             or RunEventCustomTypes.ClientCallWithheld
             or RunEventCustomTypes.Context
-            or RunEventCustomTypes.RunInjected;
+            or RunEventCustomTypes.RunInjected
+            or RunEventCustomTypes.ToolProgress;
 
     /// <summary>Fans the event out to every registered, not-yet-failed sink.</summary>
     private async ValueTask DispatchToSinksAsync(RunEvent runEvent, CancellationToken cancellationToken)
@@ -325,12 +396,20 @@ public sealed partial class RunEventWriter
     /// abandoned call still reads its token is the bug of every abandoned wait. What the abandoned call ends with is
     /// looked at, so that an exception nobody awaits does not surface later as an unobserved one.
     /// </remarks>
-    private async ValueTask CallSinkAsync(IRunEventSink sink, RunEvent runEvent, CancellationToken cancellationToken)
+    private ValueTask CallSinkAsync(IRunEventSink sink, RunEvent runEvent, CancellationToken cancellationToken)
     {
-        var timeout = _options.SinkTimeout;
         var call = sink.OnEventAsync(runEvent, cancellationToken);
 
         // No allocation on the common path: a sink that is done when it returns costs nothing but the call.
+        return call.IsCompleted ? call : AwaitBoundedAsync(call, $"The run event sink {sink.GetType().Name}", cancellationToken);
+    }
+
+    /// <summary>Waits for a call made under the append gate no longer than <see cref="TraconRunRecordingOptions.SinkTimeout"/>.</summary>
+    /// <remarks>The call is left to finish on its own when it is late; see <see cref="CallSinkAsync"/>.</remarks>
+    private async ValueTask AwaitBoundedAsync(ValueTask call, string callee, CancellationToken cancellationToken)
+    {
+        var timeout = _options.SinkTimeout;
+
         if (call.IsCompleted || timeout <= TimeSpan.Zero || timeout == Timeout.InfiniteTimeSpan)
         {
             await call.ConfigureAwait(false);
@@ -355,9 +434,7 @@ public sealed partial class RunEventWriter
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
 
-            throw new TimeoutException(
-                $"The run event sink {sink.GetType().Name} did not take an event within {timeout}.",
-                timedOut);
+            throw new TimeoutException($"{callee} did not take an event within {timeout}.", timedOut);
         }
         finally
         {

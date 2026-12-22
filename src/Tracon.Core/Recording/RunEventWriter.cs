@@ -72,6 +72,9 @@ public sealed partial class RunEventWriter
     // both fail, and both count. A plain bool[] write also carries no barrier, so a
     // second thread could keep calling a sink that is already known to be broken.
     private readonly int[] _sinkDisabled;
+
+    // Set once when the live hook fails; the hook is per run, so it stays off for the rest of the run.
+    private int _liveSignalsOff;
     private readonly TraconMetrics? _metrics;
     private readonly TimeProvider _timeProvider;
 
@@ -214,6 +217,12 @@ public sealed partial class RunEventWriter
 
     /// <summary>Gets the identity of the run this writer writes to.</summary>
     public Guid RunId { get; }
+
+    /// <summary>
+    /// The stream of the root run this writer records, for the events it shows while the run goes on
+    /// (<see cref="RunLiveSignals"/>); <see langword="null"/> when no stream asked.
+    /// </summary>
+    internal Func<RunEvent, CancellationToken, ValueTask>? LiveSignals { get; set; }
 
     /// <summary>
     /// Gets the tenant of the run this writer writes to. Stamped onto every sub-write

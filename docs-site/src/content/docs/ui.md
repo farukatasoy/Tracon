@@ -184,6 +184,24 @@ card instead of a result — the entity name and message from a registered
 [approval presenter](/concepts/governance/#approvals) when there is one, the raw
 call arguments otherwise. Approving or rejecting resumes the run as a new turn.
 
+The transcript, in the playground and on a recorded run, also shows what the run records about an answer:
+
+<a class="ui-shot" href="/screenshots/run-sources.png"><img src="/screenshots/run-sources.png" alt="A recorded run with cards for a web search, its two sources and the context the model saw" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+
+- **Sources.** Each citation is a card with its title, its host, the cited passage and the tool that found it. The
+  address is a link only when it is an absolute `http` or `https` address; it opens in a new tab and sends no
+  referrer. A run keeps the host alone unless `RunRecording:RecordCitationUrls` is on.
+- **Hosted tools.** A web search, code interpreter or hosted MCP call shows as its own card. A live turn also shows
+  the queries, the code and the arguments; the record keeps the kind of call and whether a result came.
+- **Context.** A note says how many messages the model saw and where they came from.
+- **Progress.** A running MCP tool shows its server's last report on the tool card, as a bar when the server gave a
+  total.
+- **Notices.** An answer cut off at the output limit or the context window, one a content filter stopped, and a
+  crossed quota threshold show as badges.
+
+With `RunRecording:RecordToolPayloads` off, a recorded citation or hosted call keeps its summary and says that the
+payload is not recorded.
+
 An MCP server can also ask the user for information in the middle of a tool call. The
 stream stops and the playground renders an input card: the server's question, one field
 for each value it asks for (text, number, yes or no, or a choice), and a note that says

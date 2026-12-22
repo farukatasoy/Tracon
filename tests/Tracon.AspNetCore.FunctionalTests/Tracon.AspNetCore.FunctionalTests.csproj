@@ -58,6 +58,8 @@
       the HTTP surface; the console's end-to-end tests drive the same server through the playground form.
     -->
     <Compile Include="../Shared/Infrastructure/ElicitingMcpServer.cs" LinkBase="Shared" />
+    <!-- A real MCP server whose tool reports progress: McpToolProgressTests, the AG-UI and the console tests. -->
+    <Compile Include="../Shared/Infrastructure/ProgressMcpServer.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <ItemGroup>

@@ -304,6 +304,15 @@ internal static partial class AgentEndpoints
                 "'tracon.output.filtered' (an answer with text that the provider's content filter stopped; " +
                 "an answer whose final turn has no content fails the run instead) always, and " +
                 "'tracon.quota.threshold' when the quota options publish it to the run stream. " +
+                "While the run goes on, the stream also sends a 'custom' event the moment the run records one of " +
+                "these, with the same data GET /api/runs/{id}/events serves: 'tracon.citation' (a source the model " +
+                "cited), 'tracon.content' (a hosted tool call or result, an error, attached data or a file " +
+                "reference), 'tracon.context' (how many messages of the first model request came from each source) " +
+                "and 'tracon.tool.progress' (an MCP server's report about a tool call that is still running). Such " +
+                "an event can come between two 'update' events. With 'RunRecording:RecordToolPayloads' off, the " +
+                "payload of 'tracon.citation' and 'tracon.content' is null and 'tracon.tool.progress' carries " +
+                "no message. A sub-agent's events stay in its own run. A run that does not record its events sends " +
+                "none of them. " +
                 "An agent with a harness loop streams every iteration, so the 'update' events carry the drafts and " +
                 "the feedback as well as the answer. After each iteration the loop evaluated, the stream sends a " +
                 "'loop.iteration-completed' event, between that iteration's last 'update' and the first 'update' of the " +

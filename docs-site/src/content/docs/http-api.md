@@ -84,6 +84,20 @@ before the stream ends — the pending request's id and tool name, plus whatever
 [Approvals](/concepts/governance/#approvals) for the queued-run mailbox shape, which
 answers the same request differently.
 
+While the run goes on, the stream sends a `custom` frame the moment the run records one of
+these, between two `update` frames:
+
+| `customType` | Recorded for |
+|---|---|
+| `tracon.citation` | A source the model cited |
+| `tracon.content` | A hosted tool call or result, an error, attached data or a file reference |
+| `tracon.context` | How many messages of the first model request came from each source |
+| `tracon.tool.progress` | An MCP server's report about a tool call that is still running |
+
+Each frame's data is the recorded event, byte for byte the same as
+`GET /api/runs/{runId}/events` serves it, so what is not recorded is not sent either. See
+[What a live stream shows while the run goes on](/concepts/runs/#what-a-live-stream-shows-while-the-run-goes-on).
+
 Right before `done`, the stream sends a `custom` frame for each notice the run
 recorded from a fixed list. The frame's data is the recorded event, byte for byte
 the same as `GET /api/runs/{runId}/events` serves it, in the order it was recorded:
@@ -95,7 +109,7 @@ the same as `GET /api/runs/{runId}/events` serves it, in the order it was record
 | `tracon.quota.threshold` | Only with `Quotas:PublishThresholdToRunStream` turned on (off by default): the run crossed a [quota threshold](/concepts/governance/#quotas-and-rate-limits) |
 
 No other custom event reaches this stream; a tool's own `Custom` event stays on
-`/events`, and so do `tracon.content` and `tracon.workflow.event`
+`/events`, and so does `tracon.workflow.event`
 (see [Content and events the run has no type for](/concepts/runs/#content-and-events-the-run-has-no-type-for)). A client that reads frames by name and ignores an unknown `customType`
 needs no change. If the run store cannot be read at that point, the stream still
 ends with `done`, without the notices, and the server logs a warning; the run's

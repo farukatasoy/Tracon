@@ -515,10 +515,33 @@ the rule covers every call of the tool:
 The first event after `RUN_STARTED` is a `CUSTOM` event named `tracon.run`. Its value carries the Tracon run
 id, which is how a front end finds the run in the console and in `GET /api/runs/{id}`.
 
-The names of the two `CUSTOM` events Tracon adds are wire names: they take the installation's
+The names of the `CUSTOM` events Tracon adds are wire names: they take the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire). With `Tracon:Identity:Name` set to
-`acme` the events are `acme.run` and `acme.client_call_withheld`, and a message id Tracon fills in for a provider that
-sends none reads `acme-message-1`. A front end that reads the run id matches the name its own installation uses.
+`acme` the events are `acme.run`, `acme.client_call_withheld` and the [run signals](#run-signals), and a message id
+Tracon fills in for a provider that sends none reads `acme-message-1`. A front end that reads the run id matches the
+name its own installation uses.
+
+### Run signals
+
+While the run goes on, the stream also carries what the run records about its answer and its tools:
+
+| `name` | Sent for |
+|---|---|
+| `tracon.citation` | A source the model cited. `payload.url` holds the scheme and host unless the host records full addresses |
+| `tracon.content` | A hosted tool call or result (web search, code interpreter, hosted MCP), an error, attached data or a file reference |
+| `tracon.context` | How many messages of the first model request came from each source |
+| `tracon.tool.progress` | An MCP server's report about a tool call that is still running, sent before the call ends |
+
+```json
+{ "type": "CUSTOM", "name": "tracon.tool.progress",
+  "value": { "toolName": "docs_index", "toolCallId": "call_1", "text": "progress: 4/8",
+             "payload": { "type": "tool_progress", "progress": 4, "total": 8, "message": "indexing" } } }
+```
+
+`value` is the recorded event's own fields. `payload` is the recorded payload, or `null` when the run does not record
+payloads (`RunRecording:RecordToolPayloads` off), in which case a progress event still carries its numbers but no
+message. They never come before `RUN_STARTED`. Only the run the request started sends them; a sub-agent's signals stay
+in its own run. See [the event types](/concepts/runs/#citations-and-message-sources) for each payload.
 
 A failure after the stream began is a `RUN_ERROR` event: its `code` is an error code and its message says
 what failed. The code is the stable error type of a failure Tracon knows (`content_blocked`, `upstream_error`

@@ -76,6 +76,15 @@ internal static class ContentEventPayload
             CustomType = RunEventCustomTypes.Content,
             Text = text,
             Payload = payload,
+
+            // A hosted call's identity, which the payload also names: a reader pairs the call with its result and with
+            // the live content of the same call, also when payloads are not recorded. An id, never content.
+            ToolCallId = content switch
+            {
+                ToolCallContent call => call.CallId,
+                ToolResultContent result => result.CallId,
+                _ => null,
+            },
         };
     }
 

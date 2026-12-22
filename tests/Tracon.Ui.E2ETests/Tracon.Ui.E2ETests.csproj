@@ -23,6 +23,9 @@
 
   <ItemGroup>
     <Compile Include="../Shared/Infrastructure/ElicitingMcpServer.cs" LinkBase="Shared" />
+    <!-- RunSignalCardTests: a tool's progress from a real MCP server, and citations a text model cannot script. -->
+    <Compile Include="../Shared/Infrastructure/ProgressMcpServer.cs" LinkBase="Shared" />
+    <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/ContentModelProvider.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <!--

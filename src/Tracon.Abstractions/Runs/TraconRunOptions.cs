@@ -105,6 +105,7 @@ public sealed class TraconRunOptions : AgentRunOptions
         BeforePendingToolInputIsPublished = other.BeforePendingToolInputIsPublished;
         AfterLoopIterationRecorded = other.AfterLoopIterationRecorded;
         AfterClientCallWithheldRecorded = other.AfterClientCallWithheldRecorded;
+        AfterLiveSignalRecorded = other.AfterLiveSignalRecorded;
         ParameterSource = other.ParameterSource;
     }
 
@@ -491,6 +492,23 @@ public sealed class TraconRunOptions : AgentRunOptions
     /// </para>
     /// </remarks>
     internal Func<RunEvent, CancellationToken, ValueTask>? AfterClientCallWithheldRecorded { get; init; }
+
+    /// <summary>
+    /// Gets the callback that receives each live signal of this run right after the run recorded it: the reserved
+    /// <c>Custom</c> events a stream shows while the run goes on (citation, content, context and tool progress).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The streaming surfaces (the native agent stream and AG-UI) set it. The run's event writer calls it, one
+    /// signal at a time and in record order, with the event exactly as recorded, so what a client sees live
+    /// carries the same redaction as the record. A callback that fails or takes longer than the sink timeout is
+    /// switched off for the run and logged; the run goes on. A cancellation of the caller is not swallowed.
+    /// </para>
+    /// <para>
+    /// Never inherited: it reaches the writer of the root run only.
+    /// </para>
+    /// </remarks>
+    internal Func<RunEvent, CancellationToken, ValueTask>? AfterLiveSignalRecorded { get; init; }
 
     /// <inheritdoc />
     /// <remarks>

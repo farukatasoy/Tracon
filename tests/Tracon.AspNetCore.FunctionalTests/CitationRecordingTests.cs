@@ -104,19 +104,6 @@ public sealed class CitationRecordingTests
     }
 
     [Fact]
-    public async Task The_live_stream_does_not_carry_the_citation_events()
-    {
-        // The live run stream mirrors a closed list of notices. A citation is read from the
-        // record, not pushed to every caller of the stream.
-        await using var host = await StartAsync(Scripted());
-
-        var frames = await OutputTruncationTests.PostStreamingAsync(host);
-
-        frames.ShouldNotContain(static frame => frame.Data.Contains(RunEventCustomTypes.Citation, StringComparison.Ordinal));
-        frames.ShouldContain(static frame => string.Equals(frame.Event, "done", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task A_store_that_refuses_the_citation_event_does_not_fail_the_response()
     {
         await using var host = await StartAsync(

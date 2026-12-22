@@ -4,6 +4,7 @@ import { useT } from '../lib/i18n';
 import type { InputField, TranscriptItem } from '../lib/transcript';
 import { Badge, Button, CodeBlock, cx, Field, Select, Surface, TextInput } from './ui';
 import { CheckIcon, ChevronIcon, CrossIcon, SpinnerIcon } from './icons';
+import { CitationCard, ContextNote, HostedCard, Notice, ToolProgressLine } from './signal-cards';
 
 /**
  * Renders folded transcript blocks.
@@ -100,6 +101,18 @@ export function TranscriptView({
 
           case 'feedback':
             return <FeedbackNote key={item.id} text={item.text} />;
+
+          case 'citation':
+            return <CitationCard key={item.id} item={item} />;
+
+          case 'hosted':
+            return <HostedCard key={item.id} item={item} />;
+
+          case 'context':
+            return <ContextNote key={item.id} item={item} />;
+
+          case 'notice':
+            return <Notice key={item.id} item={item} />;
 
           default:
             return null;
@@ -576,6 +589,7 @@ function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: 'tool' }> })
         <ChevronIcon className={cx('size-3 shrink-0 text-subtle transition-transform', open && 'rotate-90')} />
         <span className="font-mono text-sm font-medium">{item.name}</span>
         <ToolState state={item.state} />
+        {item.state === 'running' && item.progress !== undefined && <ToolProgressLine progress={item.progress} />}
       </button>
 
       {open && (

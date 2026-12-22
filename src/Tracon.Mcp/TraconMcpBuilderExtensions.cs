@@ -260,6 +260,24 @@ public static class TraconMcpBuilderExtensions
             static o => o.TaskMaxPollInterval,
             static (o, v) => o.TaskMaxPollInterval = v);
 
+        var progress = ConfigurationValueReader.For(
+            section.GetSection(nameof(TraconMcpOptions.ToolProgress)), options.ToolProgress, options);
+
+        progress.Boolean(
+            nameof(McpToolProgressOptions.Enabled),
+            static o => o.Enabled,
+            static (o, v) => o.Enabled = v);
+
+        progress.Int32(
+            nameof(McpToolProgressOptions.MaxEventsPerCall),
+            static o => o.MaxEventsPerCall,
+            static (o, v) => o.MaxEventsPerCall = v);
+
+        progress.TimeSpan(
+            nameof(McpToolProgressOptions.MinInterval),
+            static o => o.MinInterval,
+            static (o, v) => o.MinInterval = v);
+
         read.Int32(
             nameof(TraconMcpOptions.MaxResourcesPerServer),
             static o => o.MaxResourcesPerServer,

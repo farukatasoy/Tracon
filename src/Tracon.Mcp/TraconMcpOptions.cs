@@ -145,6 +145,12 @@ public sealed class TraconMcpOptions
     public TimeSpan TaskMaxPollInterval { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// How the progress a server reports about a running tool call is recorded. On by default.
+    /// </summary>
+    /// <remarks>See <see cref="McpToolProgressOptions"/>. The values are read when a server's tool list is read.</remarks>
+    public McpToolProgressOptions ToolProgress { get; } = new();
+
+    /// <summary>
     /// The maximum number of resources accepted from a single server. Resources
     /// beyond this limit are dropped and a warning is logged.
     /// </summary>

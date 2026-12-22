@@ -100,6 +100,20 @@ An agent can also receive static MCP resources at run start through
 64 KB per resource and 256 KB total. `UseMcp()` is required. This field is currently
 code/HTTP-only; the console editor does not preserve it.
 
+### Show the progress of a long tool
+
+When a tool of a remote server runs for a while, its server can report progress. Inside a
+run, Tracon sends a `progressToken` with the call and records each report as a
+`tracon.tool.progress` event: the console draws it on the tool's card while the call runs,
+and the [run stream](/concepts/runs/#what-a-live-stream-shows-while-the-run-goes-on) and the
+[AG-UI endpoint](/guides/ag-ui/#run-signals) send it live.
+
+It is on by default and bounded, because the server is not trusted: at most
+`Tracon:Mcp:ToolProgress:MaxEventsPerCall` events (100) for one call, no two closer than
+`Tracon:Mcp:ToolProgress:MinInterval` (1 second). Set `Tracon:Mcp:ToolProgress:Enabled` to
+`false` to send no token at all. A tool that runs as a task reports nothing: the MCP Tasks
+extension does not support progress notifications for tasks.
+
 ### Call long tools as tasks
 
 A `tools/call` holds its request open until the tool answers. A client that speaks the
@@ -186,8 +200,10 @@ A task that asks for input suspends the run as `AwaitingInput`, the same way a d
 does ([a server asks the user for input](/concepts/tools/#a-server-asks-the-user-for-input)).
 Tracon cancels that task, and the answered turn calls the tool again, which opens a new one.
 
-Two limits:
+Three limits:
 
+- A tool that runs as a task reports no [progress](#show-the-progress-of-a-long-tool). A server
+  that answers a call directly, without a task, is heard as usual.
 - The process that runs the agent follows the task and stores nothing about it. If it stops,
   the remote task keeps running until its own time-to-live ends, and the run is closed only
   where [orphaned run recovery](/guides/background-work/#singleton-services-and-orphaned-run-recovery)

@@ -17,8 +17,13 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// The agent's updates go through the AG-UI event converter (<c>AsAGUIEventStreamAsync</c>); this class only prepares what
-/// goes into it and corrects what comes out of it. It adds nothing of its own to the protocol except one <c>CUSTOM</c> event
-/// that carries the Tracon run id, named after the installation's identity (<see cref="TraconIdentityOptions.EffectiveAGUIRunEventName"/>).
+/// goes into it and corrects what comes out of it. What it adds of its own to the protocol are <c>CUSTOM</c> events, named
+/// after the installation's identity: the Tracon run id (<see cref="TraconIdentityOptions.EffectiveAGUIRunEventName"/>), a
+/// held-back client call, and the run's live signals (citations, hosted content, context and tool progress).
+/// </para>
+/// <para>
+/// A <c>CUSTOM</c> event goes out as soon as it is recorded, also while the converter waits for the run: a tool that
+/// reports progress for a minute sends nothing through the converter until it returns.
 /// </para>
 /// <para>
 /// The session is saved before the stream ends, so a save that loses a race becomes the run's error and
@@ -52,7 +57,7 @@ internal static class AGUIEventStream
         // The two CUSTOM event names are wire names: they derive from the installation's identity, as the headers and the
         // voice sub-protocols do, so a host that renamed itself does not show the product name in every browser.
         var identity = httpContext.RequestServices.GetRequiredService<IOptions<TraconOptions>>().Value.Identity;
-        var collector = new AGUIInterruptCollector(identity.EffectiveAGUIClientCallWithheldEventName);
+        var collector = new AGUIInterruptCollector(identity.EffectiveAGUIClientCallWithheldEventName, identity.EffectiveProtocolPrefix);
         var failure = new StreamFailure();
         var streamOptions = new AGUIStreamOptions();
 
@@ -77,8 +82,20 @@ internal static class AGUIEventStream
         var updates = AdaptAsync(opened, collector, failure, runId, errors, httpContext, cancellationToken);
         var runEventSent = false;
 
-        await foreach (var aguiEvent in updates.AsAGUIEventStreamAsync(context, cancellationToken).ConfigureAwait(false))
+        await foreach (var (aguiEvent, notice) in WithNoticesAsync(
+                           updates.AsAGUIEventStreamAsync(context, cancellationToken),
+                           collector,
+                           () => runEventSent,
+                           cancellationToken).ConfigureAwait(false))
         {
+            // A notice of the run that arrived while the converter was still waiting for it.
+            if (notice is not null)
+            {
+                yield return notice;
+
+                continue;
+            }
+
             // The converter hides the cause of a failure from the front end; the text written here is the host's resolver's,
             // or Tracon's own, which carries the correlation id the log line has for a failure Tracon does not recognize.
             if (aguiEvent is RunErrorEvent error && failure.Value is { } known)
@@ -91,16 +108,16 @@ internal static class AGUIEventStream
             // the additional properties and the whole contents). The front end has no use for it that the event itself does
             // not give, and a browser is no place for it. It is cleared on the AG-UI event, which the converter made for this
             // stream; the update it was read from is the agent's and the session's history is built from it.
-            aguiEvent.RawEvent = null;
+            aguiEvent!.RawEvent = null;
 
             // The run's own notices go out ahead of the event that follows them, so RUN_FINISHED, the interrupt of an
             // approval included, comes after them. Never ahead of RUN_STARTED: the first model call can end before the
             // converter has sent it, and a front end refuses an event that comes before the run has started.
             if (runEventSent)
             {
-                foreach (var notice in collector.TakeCustomEvents())
+                foreach (var waiting in collector.TakeCustomEvents())
                 {
-                    yield return notice;
+                    yield return waiting;
                 }
             }
 
@@ -119,6 +136,81 @@ internal static class AGUIEventStream
         }
     }
 
+    /// <summary>
+    /// The converter's events, and between them the run's notices as they arrive.
+    /// </summary>
+    /// <param name="events">The converter's events.</param>
+    /// <param name="collector">Holds the notices.</param>
+    /// <param name="started">Whether the run event has been sent; no notice goes out before it.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>One of the two per item: a converter event, or a notice.</returns>
+    /// <remarks>
+    /// The converter's next event and the next notice are waited for together. A notice is handed over while the converter
+    /// still works, so the converter is never called again before its pending call has ended, and a caller that stops early
+    /// waits for that call before the converter is disposed.
+    /// </remarks>
+    private static async IAsyncEnumerable<(BaseEvent? Event, CustomEvent? Notice)> WithNoticesAsync(
+        IAsyncEnumerable<BaseEvent> events,
+        AGUIInterruptCollector collector,
+        Func<bool> started,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var enumerator = events.GetAsyncEnumerator(cancellationToken);
+        Task<bool>? pending = null;
+
+        try
+        {
+            while (true)
+            {
+                pending ??= enumerator.MoveNextAsync().AsTask();
+
+                if (started() && !pending.IsCompleted)
+                {
+                    using var stopWaiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    var waiting = collector.WaitForCustomEventAsync(stopWaiting.Token).AsTask();
+
+                    if (await Task.WhenAny(pending, waiting).ConfigureAwait(false) == waiting && !pending.IsCompleted)
+                    {
+                        // A cancelled wait surfaces the request's cancellation here.
+                        await waiting.ConfigureAwait(false);
+
+                        foreach (var notice in collector.TakeCustomEvents())
+                        {
+                            yield return (null, notice);
+                        }
+
+                        continue;
+                    }
+
+                    // The converter came first; the wait is let go before the next one starts.
+                    await stopWaiting.CancelAsync().ConfigureAwait(false);
+                    await ((Task)waiting).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+
+                var more = await pending.ConfigureAwait(false);
+                pending = null;
+
+                if (!more)
+                {
+                    break;
+                }
+
+                yield return (enumerator.Current, null);
+            }
+        }
+        finally
+        {
+            // An async iterator cannot be disposed while it runs: the pending call ends first (the request's
+            // cancellation ends the run when the client went away).
+            if (pending is not null)
+            {
+                await ((Task)pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+
+            await enumerator.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
     private static async IAsyncEnumerable<ChatResponseUpdate> AdaptAsync(
         OpenedTurn opened,
         AGUIInterruptCollector collector,
@@ -133,6 +225,7 @@ internal static class AGUIEventStream
             collector.OnInputsAsync,
             onLoopIteration: null,
             collector.OnClientCallWithheldAsync,
+            collector.OnLiveSignalAsync,
             cancellationToken);
         var enumerator = source.GetAsyncEnumerator(cancellationToken);
         var messageIds = new AGUIMessageIdStabilizer(

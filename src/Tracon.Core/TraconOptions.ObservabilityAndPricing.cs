@@ -405,6 +405,10 @@ public sealed class TraconRunRecordingOptions
     /// The time is for one event, not for the run. A sink that needs longer than this for each event is slower
     /// than the run and should queue the events itself.
     /// </para>
+    /// <para>
+    /// The same time bounds each live signal a run stream sends while the run goes on (a citation, hosted content,
+    /// context or tool progress frame): a client that stops reading gets no more of them for that run.
+    /// </para>
     /// </remarks>
     public TimeSpan SinkTimeout { get; set; } = TimeSpan.FromSeconds(30);
 }

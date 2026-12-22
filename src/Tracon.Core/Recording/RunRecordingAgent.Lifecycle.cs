@@ -235,6 +235,9 @@ public sealed partial class RunRecordingAgent
         // the root stream.
         var writer = _services.CreateWriter(runId, _logger, runIdIsNew: runOptions?.RunId is null);
 
+        // Root only: a sub-run's signals stay in its own record, as its loop iterations do.
+        writer.LiveSignals = depth == 0 ? runOptions?.AfterLiveSignalRecorded : null;
+
         // A run below a parent of this execution context shares the parent's budget. A run placed outside its parent's scope
         // cannot reach that budget, so it opens one of its own: its ceiling still holds, and what it spends still reaches the
         // quota counter (as a child: its tokens and cost, never a second run).

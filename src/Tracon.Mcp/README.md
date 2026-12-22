@@ -105,6 +105,16 @@ something else the second time, it gets `decline`.
 
 Details: <https://tracon.dev/concepts/tools/#a-server-asks-the-user-for-input>
 
+## Tool progress
+
+A server can report how far a long tool call has come. Inside a run Tracon sends a `progressToken`
+with the call and records each report as a `tracon.tool.progress` event; the console shows it on the
+tool's card and the run stream and the AG-UI stream send it while the call runs. The server is not
+trusted: a call writes at most `ToolProgress:MaxEventsPerCall` events, no two closer than
+`ToolProgress:MinInterval`, and only finite values of zero or more that increase. With
+`RunRecording:RecordToolPayloads` off the numbers are recorded and the server's message is not. A tool
+that runs as a task reports nothing: the Tasks extension does not support it.
+
 ## Long tool calls as tasks
 
 A proxy that limits the time to the first response byte cuts a long `tools/call`. Turn
@@ -136,6 +146,9 @@ tasks off for such a server.
 | `TaskTimeout` | 10 min | The longest one tool call run as a task may take |
 | `TaskMinPollInterval` | 1 sec | The shortest wait between two `tasks/get` requests |
 | `TaskMaxPollInterval` | 30 sec | The longest wait, whatever the server suggests |
+| `ToolProgress:Enabled` | `true` | Ask a server for the progress of a tool call and record it |
+| `ToolProgress:MaxEventsPerCall` | 100 | The most progress events one call writes |
+| `ToolProgress:MinInterval` | 1 sec | The shortest time between two of them |
 
 Refresh normally happens in the background. To see a newly added server's
 tools right away, call `POST {prefix}/api/mcp-servers/refresh`.

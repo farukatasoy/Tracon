@@ -179,6 +179,66 @@ describe('PlaygroundScreen', () => {
     expect(note.querySelector('p')?.className).toContain('text-muted');
   });
 
+  it('draws the run signals from the custom frames as cards, and links only a safe address', async () => {
+    const custom = (customType: string, sequence: number, extra: Record<string, unknown>) =>
+      sseFrame('custom', { runId: 'run-1', sequence, type: 'Custom', customType, timestamp: '2026-12-22T10:00:00Z', ...extra });
+    const citation = (sequence: number, url: string, title: string) =>
+      custom('tracon.citation', sequence, { text: 'citation', payload: JSON.stringify({ type: 'citation', title, url }) });
+
+    restoreFetch = installApiMock([
+      ...baseOverrides(),
+      sseFixture(
+        'POST',
+        'api/agents/:name/run',
+        sseFrame('run', { runId: 'run-1' }) +
+          custom('tracon.context', 1, {
+            text: 'context: 1 messages',
+            payload: JSON.stringify({ type: 'context', sources: [{ type: 'External', count: 1 }] }),
+          }) +
+          citation(2, 'https://docs.example.com/notes', 'Release notes') +
+          citation(3, 'javascript:alert(1)', 'Not a link') +
+          custom('tracon.content', 4, {
+            text: 'web_search call',
+            toolCallId: 'ws-1',
+            payload: JSON.stringify({ type: 'hosted_tool_call', tool: 'web_search', callId: 'ws-1' }),
+          }) +
+          sseFrame('update', { contents: [{ $type: 'webSearchToolCall', callId: 'ws-1', queries: ['release date'] }] }) +
+          sseFrame('update', { contents: [{ $type: 'functionCall', callId: 'c1', name: 'docs_index' }] }) +
+          custom('tracon.tool.progress', 5, {
+            toolName: 'docs_index',
+            toolCallId: 'c1',
+            payload: JSON.stringify({ type: 'tool_progress', progress: 4, total: 8, message: 'indexing' }),
+          }) +
+          custom('tracon.output.truncated', 6, { payload: JSON.stringify({ cause: 'output_limit' }) }) +
+          sseFrame('done', {}),
+      ),
+    ]);
+
+    const user = userEvent.setup();
+
+    renderScreen(<PlaygroundScreen />);
+
+    await user.type(await screen.findByTestId('playground-input'), 'Hi');
+    await user.click(screen.getByTestId('playground-send'));
+
+    const link = await screen.findByRole('link', { name: 'Release notes' });
+    expect(link.getAttribute('href')).toBe('https://docs.example.com/notes');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(screen.getByTestId('citation-host').textContent).toBe('docs.example.com');
+
+    expect(screen.getByText('Not a link').closest('a')).toBeNull();
+    expect(document.querySelectorAll('a[href^="javascript:"]')).toHaveLength(0);
+
+    expect(screen.getAllByTestId('hosted-card')).toHaveLength(1);
+    expect(screen.getByTestId('hosted-card').textContent).toContain('release date');
+    expect(screen.getByTestId('context-note').textContent).toBe('The model saw 1 messages · from this request: 1');
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('4');
+    expect(screen.getByTestId('tool-progress').textContent).toContain('indexing');
+    expect(screen.getByTestId('transcript-notice').textContent).toContain('Cut off at the output limit');
+  });
+
   it('shows the failure a stream error frame carries', async () => {
     restoreFetch = installApiMock([
       ...baseOverrides(),

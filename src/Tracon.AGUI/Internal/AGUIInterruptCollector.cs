@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Threading.Channels;
 using AGUI.Abstractions;
 using Microsoft.Extensions.AI;
 
@@ -24,11 +24,19 @@ namespace Tracon;
 /// of an MCP server's request has the <c>input_required</c> reason and the server's own flat schema.
 /// </para>
 /// </remarks>
+/// <remarks>
+/// It also keeps the <c>CUSTOM</c> events the run's own records become, until the stream takes them: a client call that
+/// was held back, and the live signals (<c>RunLiveSignals</c>): citations, hosted content, context and tool progress.
+/// </remarks>
 /// <param name="clientCallWithheldEventName">
 /// The name of the <c>CUSTOM</c> event a held-back client call is announced with
 /// (<see cref="TraconIdentityOptions.EffectiveAGUIClientCallWithheldEventName"/>).
 /// </param>
-internal sealed class AGUIInterruptCollector(string clientCallWithheldEventName)
+/// <param name="eventNamePrefix">
+/// The installation's protocol prefix (<see cref="TraconIdentityOptions.EffectiveProtocolPrefix"/>), which names a live
+/// signal's <c>CUSTOM</c> event: <c>&lt;prefix&gt;.citation</c> for <c>tracon.citation</c>.
+/// </param>
+internal sealed class AGUIInterruptCollector(string clientCallWithheldEventName, string eventNamePrefix)
 {
     private static readonly JsonElement ApprovalSchema = JsonDocument.Parse(
         """
@@ -44,7 +52,9 @@ internal sealed class AGUIInterruptCollector(string clientCallWithheldEventName)
         }
         """).RootElement.Clone();
 
-    private readonly ConcurrentQueue<CustomEvent> _customEvents = new();
+    // Written from the run's own flows (a model call, a tool call, a tool's progress task), read by the stream. Bounded by
+    // what a run records: the signals are written one at a time, and a tool's progress is capped per call.
+    private readonly Channel<CustomEvent> _customEvents = Channel.CreateUnbounded<CustomEvent>();
     private readonly List<ToolApprovalRequestContent> _requests = [];
     private IReadOnlyList<PendingApprovalAnnouncement> _approvals = [];
     private IReadOnlyList<PendingToolInputAnnouncement> _inputs = [];
@@ -85,10 +95,42 @@ internal sealed class AGUIInterruptCollector(string clientCallWithheldEventName)
     /// </remarks>
     public ValueTask OnClientCallWithheldAsync(RunEvent runEvent, CancellationToken cancellationToken)
     {
-        _customEvents.Enqueue(new CustomEvent
+        _customEvents.Writer.TryWrite(new CustomEvent
         {
             Name = clientCallWithheldEventName,
             Value = JsonSerializer.SerializeToElement(new { toolCallId = runEvent.ToolCallId, toolName = runEvent.ToolName }),
+        });
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Receives a live signal of the run (<c>RunLiveSignals</c>) and keeps it for the stream as a <c>CUSTOM</c> event.
+    /// </summary>
+    /// <param name="runEvent">The recorded event; its custom type is a reserved one.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A completed task.</returns>
+    /// <remarks>
+    /// The value carries the recorded event's own fields, so the front end sees what the record holds and nothing more:
+    /// <c>payload</c> is the recorded JSON, or <see langword="null"/> when the record has none (payload recording off).
+    /// </remarks>
+    public ValueTask OnLiveSignalAsync(RunEvent runEvent, CancellationToken cancellationToken)
+    {
+        var type = runEvent.CustomType!;
+        var suffix = type.StartsWith(RunEventCustomTypes.ReservedPrefix, StringComparison.Ordinal)
+            ? type[RunEventCustomTypes.ReservedPrefix.Length..]
+            : type;
+
+        _customEvents.Writer.TryWrite(new CustomEvent
+        {
+            Name = $"{eventNamePrefix}.{suffix}",
+            Value = JsonSerializer.SerializeToElement(new
+            {
+                toolName = runEvent.ToolName,
+                toolCallId = runEvent.ToolCallId,
+                text = runEvent.Text,
+                payload = ReadPayload(runEvent.Payload),
+            }),
         });
 
         return ValueTask.CompletedTask;
@@ -98,9 +140,35 @@ internal sealed class AGUIInterruptCollector(string clientCallWithheldEventName)
     /// <returns>The events; empty when none is.</returns>
     public IEnumerable<CustomEvent> TakeCustomEvents()
     {
-        while (_customEvents.TryDequeue(out var customEvent))
+        while (_customEvents.Reader.TryRead(out var customEvent))
         {
             yield return customEvent;
+        }
+    }
+
+    /// <summary>Waits until a <c>CUSTOM</c> event is waiting.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that ends with <see langword="true"/> when one is.</returns>
+    public ValueTask<bool> WaitForCustomEventAsync(CancellationToken cancellationToken)
+        => _customEvents.Reader.WaitToReadAsync(cancellationToken);
+
+    // The recorded payload is JSON; a MaxPayloadLength smaller than its fixed keys leaves it cut and unreadable.
+    private static JsonElement? ReadPayload(string? payload)
+    {
+        if (payload is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

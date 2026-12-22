@@ -100,6 +100,12 @@ internal sealed class TraconMcpOptionsValidator : IValidateOptions<TraconMcpOpti
                 $"Actual value: {options.StaleToolRetention}.");
         }
 
+        // Only while progress is on, for the same reason as the task values below.
+        if (options.ToolProgress.Enabled)
+        {
+            ValidateToolProgress(options.ToolProgress, ref failures);
+        }
+
         // Only while tasks are on: none of the four values is read otherwise, and a host whose DefaultTimeout is longer
         // than the default TaskTimeout must not stop for a feature it did not turn on.
         if (options.EnableTasks)
@@ -145,6 +151,26 @@ internal sealed class TraconMcpOptionsValidator : IValidateOptions<TraconMcpOpti
                 $"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.TaskMinPollInterval)} must not be longer than " +
                 $"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.TaskMaxPollInterval)} ({options.TaskMaxPollInterval}). " +
                 $"Actual value: {options.TaskMinPollInterval}.");
+        }
+    }
+
+    private static void ValidateToolProgress(McpToolProgressOptions progress, ref List<string>? failures)
+    {
+        const string Prefix = $"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.ToolProgress)}.";
+
+        if (progress.MaxEventsPerCall < 1)
+        {
+            (failures ??= []).Add(
+                $"{Prefix}{nameof(McpToolProgressOptions.MaxEventsPerCall)} must be at least 1. " +
+                $"Actual value: {progress.MaxEventsPerCall}.");
+        }
+
+        // Zero writes each value as it arrives; anything else is the pause of a timer.
+        if (progress.MinInterval != TimeSpan.Zero && !TimerPeriod.IsValid(progress.MinInterval))
+        {
+            (failures ??= []).Add(TimerPeriod.Failure(
+                $"{Prefix}{nameof(McpToolProgressOptions.MinInterval)}",
+                progress.MinInterval));
         }
     }
 

@@ -18,6 +18,8 @@
   <ItemGroup>
     <!-- A real MCP server whose tools ask the user for input (the same server McpElicitationTests drives). -->
     <Compile Include="../Shared/Infrastructure/ElicitingMcpServer.cs" LinkBase="Shared" />
+    <!-- A real MCP server whose tool reports progress (AGUISignalEventTests). -->
+    <Compile Include="../Shared/Infrastructure/ProgressMcpServer.cs" LinkBase="Shared" />
     <!-- Makes one member of a registered store throw while every other member keeps the real behavior (the management API's tests use it too). -->
     <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/FaultInjection.cs" LinkBase="Shared" />
     <!-- The secret canary: the same wire server and searches that run through the management API's host, here through the AG-UI endpoint. -->
@@ -26,6 +28,8 @@
     <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/StructuredLogProbe.cs" LinkBase="Shared" />
     <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/LeakProbe.cs" LinkBase="Shared" />
     <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/TempSqliteDatabase.cs" LinkBase="Shared" />
+    <!-- AGUISignalEventTests: scripts the content a text model cannot, such as citations and hosted tool calls. -->
+    <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/ContentModelProvider.cs" LinkBase="Shared" />
     <!-- The standard fake clock: the rate limit tests freeze the wall clock and leave the host's timers real. -->
     <Compile Include="../Shared/Time/ManualClock.cs" Link="Shared/Time/ManualClock.cs" />
   </ItemGroup>

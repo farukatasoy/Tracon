@@ -77,7 +77,7 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
     /// Screens whose subject starts at the foot of the first viewport, where "scroll if needed" does nothing: the
     /// landmark is put in the middle of the page instead, so the subject is on the picture and not under its edge.
     /// </summary>
-    private static readonly HashSet<string> CenteredOnLandmark = new(StringComparer.Ordinal) { "workflow-handoff-editor" };
+    private static readonly HashSet<string> CenteredOnLandmark = new(StringComparer.Ordinal) { "workflow-handoff-editor", "run-sources" };
 
     /// <summary>
     /// The failure text the run-detail capture is recognised by.
@@ -186,6 +186,46 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
         foreach (var (theme, suffix) in new[] { ("dark", string.Empty), ("light", "-light") })
         {
             await CaptureAsync(host, theme, suffix, directory, write, screens);
+        }
+    }
+
+    /// <summary>
+    /// The screen the UI guide shows the cards of an answer on: a recorded run that cites a source, ran a hosted web
+    /// search and counted its context. It has a test of its own because only a provider that scripts citations can
+    /// make such a run.
+    /// </summary>
+    [Fact]
+    public async Task A_cited_run_is_captured_with_its_cards()
+    {
+        await using var host = await UiHost.StartAsync(configureTracon: static tracon => tracon
+            .AddModelProvider(Ui.RunSignalCardTests.CitingProvider())
+            .AddAgent(new AgentDefinition
+            {
+                Name = "researcher",
+                DisplayName = "Researcher",
+                Instructions = "Answer with sources.",
+                Model = new ModelBinding { Provider = "citing", Model = "citing-1" },
+            }));
+
+        using var client = new HttpClient { BaseAddress = new Uri(host.BaseAddress) };
+        using var response = await client.PostAsJsonAsync($"{host.Prefix}/api/agents/researcher/run", new { message = "When is the release?" });
+        response.EnsureSuccessStatusCode();
+        await response.Content.ReadAsStringAsync();
+
+        using var runs = JsonDocument.Parse(await client.GetStringAsync($"{host.Prefix}/api/runs"));
+        var runId = runs.RootElement.EnumerateArray().First().GetProperty("id").GetString();
+
+        var directory = ResolveOutputDirectory();
+        var write = string.Equals(Environment.GetEnvironmentVariable(RefreshEnvVar), "1", StringComparison.Ordinal);
+
+        if (write)
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        foreach (var (theme, suffix) in new[] { ("dark", string.Empty), ("light", "-light") })
+        {
+            await CaptureAsync(host, theme, suffix, directory, write, [("run-sources", $"/runs/{runId}", "Release notes")]);
         }
     }
 

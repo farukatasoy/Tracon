@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyApprovalPresentations,
   applyLoopIteration,
+  applySignal,
   applyToolInputs,
   emptyTranscript,
   foldMessages,
@@ -696,5 +697,141 @@ describe('the feedback a loop gives the model', () => {
         { kind: 'text', id: 'text-1', text: 'Looks good.', speaker: 'reviewer' },
       ]);
     });
+  });
+});
+
+describe('run signals', () => {
+  const signal = (customType: string, sequence: number, extra: Partial<RunEvent> = {}): RunEvent =>
+    event({ type: 'Custom', customType, sequence, ...extra });
+
+  it('draws a citation from the record and keeps the text growing above it', () => {
+    const state = foldRunEvents([
+      event({ type: 'MessageDelta', sequence: 1, text: 'The release ' }),
+      signal('tracon.citation', 2, {
+        text: 'citation: web_search',
+        payload: JSON.stringify({ type: 'citation', title: 'Notes', url: 'https://docs.example.com', toolName: 'web_search' }),
+      }),
+      event({ type: 'MessageDelta', sequence: 3, text: 'is out.' }),
+    ]);
+
+    expect(state.items.map((item) => item.kind)).toEqual(['text', 'citation']);
+    expect(state.items[0]).toMatchObject({ text: 'The release is out.' });
+    expect(state.items[1]).toMatchObject({ title: 'Notes', url: 'https://docs.example.com', toolName: 'web_search', payloadOff: false });
+  });
+
+  it('draws a skeleton when the run recorded no payload', () => {
+    const state = foldRunEvents([
+      signal('tracon.citation', 1, { text: 'citation', payload: null }),
+      signal('tracon.content', 2, { text: 'web_search call', toolCallId: 'ws-1', payload: null }),
+      signal('tracon.content', 3, { text: 'web_search result', toolCallId: 'ws-1', payload: null }),
+    ]);
+
+    expect(state.items).toMatchObject([
+      { kind: 'citation', title: null, url: null, payloadOff: true, summary: 'citation' },
+      { kind: 'hosted', tool: 'web_search', callId: 'ws-1', done: true, payloadOff: true },
+    ]);
+    expect(state.items).toHaveLength(2);
+  });
+
+  it('makes one hosted card of the recorded event and the live content of one call', () => {
+    // Live, the recorded event of a call arrives before the update that carries the call.
+    let state = applySignal(
+      emptyTranscript,
+      signal('tracon.content', 1, {
+        text: 'web_search call',
+        toolCallId: 'ws-1',
+        payload: JSON.stringify({ type: 'hosted_tool_call', tool: 'web_search', callId: 'ws-1' }),
+      }),
+    );
+    state = foldUpdate(state, { contents: [{ $type: 'webSearchToolCall', callId: 'ws-1' }] });
+    state = foldUpdate(state, { contents: [{ $type: 'webSearchToolCall', callId: 'ws-1', queries: ['release date'] }] });
+    state = foldUpdate(state, { contents: [{ $type: 'webSearchToolResult', callId: 'ws-1' }] });
+
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({ kind: 'hosted', tool: 'web_search', queries: ['release date'], done: true });
+  });
+
+  it('joins the code deltas of a hosted code interpreter call', () => {
+    const delta = (code: string) => ({
+      $type: 'codeInterpreterToolCall',
+      callId: 'ci-1',
+      inputs: [{ $type: 'data', uri: `data:text/x-python;base64,${btoa(code)}`, mediaType: 'text/x-python' }],
+    });
+
+    let state = foldUpdate(emptyTranscript, { contents: [delta('print(')] });
+    state = foldUpdate(state, { contents: [delta('1)')] });
+
+    expect(state.items).toMatchObject([{ kind: 'hosted', tool: 'code_interpreter', code: 'print(1)' }]);
+  });
+
+  it('shows a hosted MCP call as a hosted card, not as a tool Tracon runs', () => {
+    const state = foldUpdate(emptyTranscript, {
+      contents: [{ $type: 'mcpServerToolCall', callId: 'm-1', name: 'lookup', arguments: { id: 7 } }],
+    });
+
+    expect(state.items).toMatchObject([{ kind: 'hosted', tool: 'mcp_server', name: 'lookup' }]);
+    expect(state.items[0]).toHaveProperty('args', JSON.stringify({ id: 7 }, null, 2));
+  });
+
+  it('puts the progress of a call on its tool card, also when it arrives first', () => {
+    const progress = (sequence: number, value: number, callId: string) =>
+      signal('tracon.tool.progress', sequence, {
+        toolCallId: callId,
+        payload: JSON.stringify({ type: 'tool_progress', progress: value, total: 10, message: `step ${value}` }),
+      });
+
+    // A run that does not stream records the call after it ends, so its progress comes first.
+    const state = foldRunEvents([
+      progress(1, 1, 'a'),
+      progress(2, 3, 'a'),
+      event({ type: 'ToolInvoking', sequence: 3, toolCallId: 'a', toolName: 'work' }),
+      event({ type: 'ToolInvoking', sequence: 4, toolCallId: 'b', toolName: 'work' }),
+      progress(5, 2, 'b'),
+    ]);
+
+    expect(state.items).toMatchObject([
+      { kind: 'tool', callId: 'a', progress: { progress: 3, total: 10, message: 'step 3' } },
+      { kind: 'tool', callId: 'b', progress: { progress: 2 } },
+    ]);
+  });
+
+  it('breaks the context down by source', () => {
+    const state = foldRunEvents([
+      signal('tracon.context', 1, {
+        text: 'context: 3 messages',
+        payload: JSON.stringify({ type: 'context', sources: [{ type: 'ChatHistory', count: 2 }, { type: 'External', count: 1 }] }),
+      }),
+    ]);
+
+    expect(state.items).toEqual([
+      {
+        kind: 'context',
+        id: 'signal-1',
+        sources: [
+          { type: 'ChatHistory', id: null, count: 2 },
+          { type: 'External', id: null, count: 1 },
+        ],
+        summary: 'context: 3 messages',
+      },
+    ]);
+  });
+
+  it('turns the answer notices and uncovered content into notices', () => {
+    const state = foldRunEvents([
+      signal('tracon.output.truncated', 1, { payload: JSON.stringify({ cause: 'output_limit' }) }),
+      signal('tracon.output.truncated', 2, { payload: JSON.stringify({ cause: 'context_window' }) }),
+      signal('tracon.output.filtered', 3, { payload: JSON.stringify({ provider: 'openai' }) }),
+      signal('tracon.quota.threshold', 4, { payload: JSON.stringify({ metric: 'Runs', thresholdPercent: 80 }) }),
+      signal('tracon.content', 5, { text: 'error: rate_limited', payload: JSON.stringify({ type: 'error', message: 'slow down' }) }),
+      signal('contoso.preview', 6, { payload: '{}' }),
+    ]);
+
+    expect(state.items.map((item) => (item.kind === 'notice' ? item.notice : item.kind))).toEqual([
+      'truncated',
+      'contextWindow',
+      'filtered',
+      'quota',
+      'content',
+    ]);
   });
 });

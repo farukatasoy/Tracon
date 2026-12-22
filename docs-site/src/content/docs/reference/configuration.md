@@ -677,6 +677,19 @@ list replaces the default; an empty one keeps every column.
 The last three are checked at startup only while `EnableTasks` is on. See
 [Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
 
+### MCP tool progress
+
+<p class="reads-this">Read by <code>Tracon.Mcp</code> through the configuration overload of <code>UseMcp()</code>. Needs the <code>Tracon.Mcp</code> package.</p>
+
+| Key | Default | What it does |
+|---|---:|---|
+| `Mcp:ToolProgress:Enabled` | `true`<!-- claim:option McpToolProgressOptions.Enabled=true --> | Ask an MCP server for the progress of a tool call made inside a run, and record it |
+| `Mcp:ToolProgress:MaxEventsPerCall` | `100`<!-- claim:option McpToolProgressOptions.MaxEventsPerCall=100 --> | The most `tracon.tool.progress` events one call writes; at least 1 |
+| `Mcp:ToolProgress:MinInterval` | `00:00:01`<!-- claim:option McpToolProgressOptions.MinInterval=00:00:01 --> | The shortest time between two of them; zero writes each report as it arrives |
+
+The last two are checked at startup only while progress is on. See
+[Show the progress of a long tool](/guides/external-agents/#show-the-progress-of-a-long-tool).
+
 ## Retention defaults
 
 <p class="reads-this">Read by <code>Tracon.Core</code>. Deletion needs a persistence package; the in-memory stores have nothing to retain across a restart.</p>

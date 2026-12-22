@@ -704,6 +704,14 @@ internal sealed class McpConnection : IAsyncDisposable
                 logger)
             : null;
 
+        var progress = options.ToolProgress.Enabled
+            ? new McpToolProgressSettings(
+                options.ToolProgress.MaxEventsPerCall,
+                options.ToolProgress.MinInterval,
+                _timeProvider,
+                logger)
+            : null;
+
         await foreach (var tool in McpPaging.ToolsAsync(_client, cancellationToken).ConfigureAwait(false))
         {
             if (registrations.Count >= options.MaxToolsPerServer)
@@ -745,6 +753,11 @@ internal sealed class McpConnection : IAsyncDisposable
 
             var discovered = new McpClientTool(_client, tool, serializerOptions: null).WithName(qualified);
             AIFunction remote = tasks is null ? discovered : new McpTaskTool(discovered, _client, tasks);
+
+            if (progress is not null)
+            {
+                remote = new McpProgressTool(remote, progress);
+            }
 
             // The remote tool definition lives on the server, not in code,
             // and the server can change it at any time. This is why

@@ -122,6 +122,10 @@ public sealed class TraconIdentityOptions
         => HeaderPrefix is { Length: > 0 } prefix ? prefix.TrimEnd('-') : "X-" + Capitalize(Name);
 
     /// <summary>Gets the sub-protocol prefix in effect.</summary>
+    /// <remarks>
+    /// It also names the AG-UI <c>CUSTOM</c> events of a run's live signals: <c>&lt;prefix&gt;.citation</c>,
+    /// <c>.content</c>, <c>.context</c> and <c>.tool.progress</c>, after the reserved custom types they carry.
+    /// </remarks>
     public string EffectiveProtocolPrefix
         => ProtocolPrefix is { Length: > 0 } prefix ? prefix : Name.ToLowerInvariant();
 

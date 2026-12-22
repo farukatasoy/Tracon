@@ -1,5 +1,17 @@
 import type { ChatMessage } from '@tracon/client';
 import type { RunEvent } from './run-event';
+import {
+  codeOf,
+  contextSources,
+  isHostedTool,
+  progressOf,
+  readPayload,
+  SIGNAL,
+  text,
+  type ContextSource,
+  type HostedTool,
+  type ToolProgress,
+} from './signals';
 
 /**
  * A loosely-typed view of one Microsoft.Extensions.AI content block.
@@ -98,6 +110,55 @@ export type TranscriptItem =
       result: string | null;
       error: string | null;
       state: 'running' | 'ok' | 'failed';
+      /** The last progress the tool's server reported; absent when it reported none. */
+      progress?: ToolProgress;
+    }
+  | {
+      /** A source the model or a retrieval tool cited. */
+      kind: 'citation';
+      id: string;
+      title: string | null;
+      /** As recorded. Linked only when `safeUrl` accepts it. */
+      url: string | null;
+      snippet: string | null;
+      toolName: string | null;
+      /** The record's own summary, shown when the run recorded no payload. */
+      summary: string;
+      payloadOff: boolean;
+    }
+  | {
+      /**
+       * A tool the provider ran itself (web search, code interpreter): one card per call, whether it was read from the
+       * record's `tracon.content` event, from the live `update` content, or both.
+       */
+      kind: 'hosted';
+      id: string;
+      callId: string | null;
+      tool: HostedTool | null;
+      /** The server tool's name, for a hosted MCP call. */
+      name: string | null;
+      /** Only on a live turn: the record holds no query, code or argument. */
+      queries: string[];
+      code: string;
+      args: string | null;
+      done: boolean;
+      summary: string;
+      payloadOff: boolean;
+    }
+  | {
+      /** How many messages of the first model request came from each source. */
+      kind: 'context';
+      id: string;
+      sources: ContextSource[];
+      summary: string;
+    }
+  | {
+      /** Something the run noticed about its own answer, or content no other card covers. */
+      kind: 'notice';
+      id: string;
+      notice: 'truncated' | 'contextWindow' | 'filtered' | 'quota' | 'content';
+      summary: string;
+      payload: Record<string, unknown> | null;
     }
   | {
       /**
@@ -168,9 +229,20 @@ export interface TranscriptUsage {
 export interface TranscriptState {
   items: TranscriptItem[];
   usage: TranscriptUsage | null;
+  /** Progress that arrived before its tool card: a run that does not stream records the call after it ends. */
+  pendingProgress?: Record<string, ToolProgress>;
 }
 
 export const emptyTranscript: TranscriptState = { items: [], usage: null };
+
+const HOSTED_CONTENT = /^(websearch|codeinterpreter|imagegeneration|mcpserver)tool(call|result)$/;
+
+const HOSTED_BY_PREFIX: readonly (readonly [string, HostedTool])[] = [
+  ['websearch', 'web_search'],
+  ['codeinterpreter', 'code_interpreter'],
+  ['imagegeneration', 'image_generation'],
+  ['mcpserver', 'mcp_server'],
+];
 
 /**
  * Classifies a Microsoft.Extensions.AI content block.
@@ -181,7 +253,7 @@ export const emptyTranscript: TranscriptState = { items: [], usage: null };
  */
 function classify(
   content: ChatContent,
-): 'text' | 'reasoning' | 'call' | 'result' | 'usage' | 'approval' | 'approvalAnswer' | 'other' {
+): 'text' | 'reasoning' | 'call' | 'result' | 'usage' | 'approval' | 'approvalAnswer' | 'hosted' | 'other' {
   const type = typeof content.$type === 'string' ? content.$type.toLowerCase() : '';
 
   if (type === 'text') {
@@ -203,6 +275,12 @@ function classify(
 
   if (type === 'reasoning' || type === 'textreasoning') {
     return 'reasoning';
+  }
+
+  // A hosted tool's call and result, before the shape checks below: a web search call has a `callId` and no name,
+  // which reads as a result, and a hosted MCP call has a name, which reads as a tool Tracon runs.
+  if (HOSTED_CONTENT.test(type)) {
+    return 'hosted';
   }
 
   if (type === 'functioncall') {
@@ -259,12 +337,20 @@ function appendText(
   boundary = 0,
   speaker?: string,
 ): void {
-  const last = items[items.length - 1];
+  // A citation is recorded as the model attaches it, often in the middle of the text it supports: the cards stay
+  // below the text, and the text keeps growing above them.
+  let end = items.length;
+
+  while (end > boundary && items[end - 1]?.kind === 'citation') {
+    end--;
+  }
+
+  const last = items[end - 1];
 
   if (
     last !== undefined &&
     last.kind === kind &&
-    items.length - 1 >= boundary &&
+    end - 1 >= boundary &&
     (last.kind !== 'text' || last.speaker === speaker)
   ) {
     last.text += text;
@@ -272,11 +358,13 @@ function appendText(
     return;
   }
 
-  if (kind === 'text') {
-    items.push(speaker !== undefined ? { kind, id: `${kind}-${items.length}`, text, speaker } : { kind, id: `${kind}-${items.length}`, text });
-  } else {
-    items.push({ kind, id: `${kind}-${items.length}`, text });
-  }
+  const id = `${kind}-${items.length}`;
+
+  items.splice(
+    end,
+    0,
+    kind === 'text' && speaker !== undefined ? { kind, id, text, speaker } : { kind, id, text },
+  );
 }
 
 function applyContent(state: TranscriptState, content: ChatContent, boundary = 0): void {
@@ -300,7 +388,7 @@ function applyContent(state: TranscriptState, content: ChatContent, boundary = 0
     case 'call': {
       const callId = typeof content.callId === 'string' ? content.callId : `call-${state.items.length}`;
 
-      state.items.push({
+      addTool(state, {
         kind: 'tool',
         id: `tool-${callId}`,
         callId,
@@ -310,6 +398,12 @@ function applyContent(state: TranscriptState, content: ChatContent, boundary = 0
         error: null,
         state: 'running',
       });
+
+      break;
+    }
+
+    case 'hosted': {
+      applyHostedContent(state, content);
 
       break;
     }
@@ -648,7 +742,194 @@ function clone(state: TranscriptState): TranscriptState {
   return {
     items: state.items.map((item) => ({ ...item })),
     usage: state.usage === null ? null : { ...state.usage },
+    ...(state.pendingProgress === undefined ? {} : { pendingProgress: { ...state.pendingProgress } }),
   };
+}
+
+/** Adds a tool card, with the progress that arrived before it. */
+function addTool(state: TranscriptState, card: Extract<TranscriptItem, { kind: 'tool' }>): void {
+  const waiting = state.pendingProgress?.[card.callId];
+
+  if (waiting !== undefined) {
+    card.progress = waiting;
+    delete state.pendingProgress?.[card.callId];
+  }
+
+  state.items.push(card);
+}
+
+type HostedItem = Extract<TranscriptItem, { kind: 'hosted' }>;
+
+/** The card of a hosted call, by its identity; a new one when there is none yet. */
+function hostedCard(state: TranscriptState, callId: string | null, tool: HostedTool | null): HostedItem {
+  const known = state.items.find(
+    (item): item is HostedItem =>
+      item.kind === 'hosted' &&
+      (callId === null ? item.callId === null && item.tool === tool && !item.done : item.callId === callId),
+  );
+
+  if (known !== undefined) {
+    known.tool ??= tool;
+
+    return known;
+  }
+
+  const card: HostedItem = {
+    kind: 'hosted',
+    id: `hosted-${callId ?? state.items.length}`,
+    callId,
+    tool,
+    name: null,
+    queries: [],
+    code: '',
+    args: null,
+    done: false,
+    summary: '',
+    payloadOff: false,
+  };
+
+  state.items.push(card);
+
+  return card;
+}
+
+/** A live hosted call or result: the query, the code and the arguments the record does not keep. */
+function applyHostedContent(state: TranscriptState, content: ChatContent): void {
+  const type = typeof content.$type === 'string' ? content.$type.toLowerCase() : '';
+  const tool = HOSTED_BY_PREFIX.find(([prefix]) => type.startsWith(prefix))?.[1] ?? null;
+  const card = hostedCard(state, text(content.callId), tool);
+
+  if (type.endsWith('result')) {
+    card.done = true;
+
+    return;
+  }
+
+  const queries = content['queries'];
+
+  if (Array.isArray(queries)) {
+    const read = queries.filter((query): query is string => typeof query === 'string' && query.length > 0);
+
+    // A search is announced once without its queries and again with them.
+    if (read.length > 0) {
+      card.queries = read;
+    }
+  }
+
+  // Each streamed delta carries the next piece of the code.
+  card.code += codeOf(content['inputs']);
+  card.name = text(content.name) ?? card.name;
+  card.args = stringify(content.arguments ?? null) ?? card.args;
+}
+
+/** What one reserved `Custom` event of the run adds to the transcript. */
+export type Signal = Pick<RunEvent, 'sequence' | 'customType' | 'text' | 'payload' | 'toolName' | 'toolCallId'>;
+
+/**
+ * Adds one signal of a run to the transcript: the playground reads it from a `custom` frame of the live stream,
+ * `foldRunEvents` from the record. A signal of another type adds nothing.
+ */
+export function applySignal(state: TranscriptState, event: Signal): TranscriptState {
+  const next = clone(state);
+
+  addSignal(next, event);
+
+  return next;
+}
+
+const HOSTED_SUMMARY = /^(web_search|code_interpreter|image_generation|mcp_server|file_search) (call|result)$/;
+
+function addSignal(state: TranscriptState, event: Signal): void {
+  const payload = readPayload(event.payload);
+  const summary = event.text ?? '';
+  const id = `signal-${event.sequence}`;
+
+  switch (event.customType) {
+    case SIGNAL.citation: {
+      state.items.push({
+        kind: 'citation',
+        id,
+        title: text(payload?.['title']),
+        url: text(payload?.['url']),
+        snippet: text(payload?.['snippet']),
+        toolName: text(payload?.['toolName']),
+        summary,
+        payloadOff: payload === null,
+      });
+
+      break;
+    }
+
+    case SIGNAL.content: {
+      const type = text(payload?.['type']);
+      const recorded = HOSTED_SUMMARY.exec(summary);
+
+      if (type === 'hosted_tool_call' || type === 'hosted_tool_result' || (payload === null && recorded !== null)) {
+        const named = payload?.['tool'] ?? recorded?.[1];
+        const card = hostedCard(state, event.toolCallId ?? text(payload?.['callId']), isHostedTool(named) ? named : null);
+
+        card.summary = summary;
+        card.payloadOff ||= payload === null;
+        card.done ||= type === 'hosted_tool_result' || recorded?.[2] === 'result';
+
+        break;
+      }
+
+      state.items.push({ kind: 'notice', id, notice: 'content', summary, payload });
+
+      break;
+    }
+
+    case SIGNAL.context: {
+      state.items.push({ kind: 'context', id, sources: contextSources(payload), summary });
+
+      break;
+    }
+
+    case SIGNAL.progress: {
+      const progress = progressOf(payload);
+      const callId = event.toolCallId ?? null;
+
+      if (progress === null || callId === null) {
+        break;
+      }
+
+      const card = state.items.find(
+        (item): item is Extract<TranscriptItem, { kind: 'tool' }> => item.kind === 'tool' && item.callId === callId,
+      );
+
+      if (card === undefined) {
+        state.pendingProgress = { ...state.pendingProgress, [callId]: progress };
+      } else {
+        card.progress = progress;
+      }
+
+      break;
+    }
+
+    case SIGNAL.truncated: {
+      const notice = payload?.['cause'] === 'context_window' ? 'contextWindow' : 'truncated';
+
+      state.items.push({ kind: 'notice', id, notice, summary, payload });
+
+      break;
+    }
+
+    case SIGNAL.filtered: {
+      state.items.push({ kind: 'notice', id, notice: 'filtered', summary, payload });
+
+      break;
+    }
+
+    case SIGNAL.quota: {
+      state.items.push({ kind: 'notice', id, notice: 'quota', summary, payload });
+
+      break;
+    }
+
+    default:
+      break;
+  }
 }
 
 /**
@@ -786,7 +1067,7 @@ export function foldRunEvents(events: readonly RunEvent[]): TranscriptState {
       case 'ToolInvoking': {
         const callId = event.toolCallId ?? `seq-${event.sequence}`;
 
-        state.items.push({
+        addTool(state, {
           kind: 'tool',
           id: `tool-${callId}-${event.sequence}`,
           callId,
@@ -796,6 +1077,12 @@ export function foldRunEvents(events: readonly RunEvent[]): TranscriptState {
           error: null,
           state: 'running',
         });
+
+        break;
+      }
+
+      case 'Custom': {
+        addSignal(state, event);
 
         break;
       }

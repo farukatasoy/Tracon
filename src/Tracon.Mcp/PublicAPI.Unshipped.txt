@@ -2,6 +2,14 @@
 Tracon.McpOAuthTokenStore
 Tracon.McpOAuthTokenStore.DistributedCache = 1 -> Tracon.McpOAuthTokenStore
 Tracon.McpOAuthTokenStore.Memory = 0 -> Tracon.McpOAuthTokenStore
+Tracon.McpToolProgressOptions
+Tracon.McpToolProgressOptions.Enabled.get -> bool
+Tracon.McpToolProgressOptions.Enabled.set -> void
+Tracon.McpToolProgressOptions.MaxEventsPerCall.get -> int
+Tracon.McpToolProgressOptions.MaxEventsPerCall.set -> void
+Tracon.McpToolProgressOptions.McpToolProgressOptions() -> void
+Tracon.McpToolProgressOptions.MinInterval.get -> System.TimeSpan
+Tracon.McpToolProgressOptions.MinInterval.set -> void
 Tracon.TraconMcpBuilderExtensions
 Tracon.TraconMcpOptions
 Tracon.TraconMcpOptions.TraconMcpOptions() -> void
@@ -17,6 +25,7 @@ Tracon.TraconMcpOptions.TaskMinPollInterval.get -> System.TimeSpan
 Tracon.TraconMcpOptions.TaskMinPollInterval.set -> void
 Tracon.TraconMcpOptions.TaskTimeout.get -> System.TimeSpan
 Tracon.TraconMcpOptions.TaskTimeout.set -> void
+Tracon.TraconMcpOptions.ToolProgress.get -> Tracon.McpToolProgressOptions!
 Tracon.TraconMcpOptions.MaxResourceBytesPerResource.get -> int
 Tracon.TraconMcpOptions.MaxResourceBytesPerResource.set -> void
 Tracon.TraconMcpOptions.MaxResourceBytesTotal.get -> int

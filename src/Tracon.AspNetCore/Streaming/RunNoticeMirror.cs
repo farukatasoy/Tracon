@@ -25,10 +25,12 @@ namespace Tracon;
 /// <see cref="RunEventCustomTypes.OutputTruncated"/> and
 /// <see cref="RunEventCustomTypes.OutputFiltered"/> always, and
 /// <see cref="RunEventCustomTypes.QuotaThreshold"/> only while
-/// <see cref="TraconQuotaOptions.PublishThresholdToRunStream"/> is on. A consumer's
-/// own <see cref="RunEventType.Custom"/> event, and every other reserved type, stays
-/// on <c>/events</c> only. Adding a type here changes the wire contract of the run
-/// endpoint; it is a contract decision, not a local change.
+/// <see cref="TraconQuotaOptions.PublishThresholdToRunStream"/> is on. The signals a run
+/// shows while it goes on (<see cref="RunLiveSignals"/>) do not pass here: the run writer
+/// hands them to the stream as it records them. A consumer's own
+/// <see cref="RunEventType.Custom"/> event, and every other reserved type, stays on
+/// <c>/events</c> only. Adding a type here changes the wire contract of the run endpoint;
+/// it is a contract decision, not a local change.
 /// </para>
 /// <para>
 /// <strong>The store is read only when a notice can exist.</strong> The quota notice
@@ -81,19 +83,17 @@ internal static class RunNoticeMirror
     /// </summary>
     /// <param name="httpContext">The request, for the run store, the options and the logger.</param>
     /// <param name="runId">The run the stream belongs to.</param>
-    /// <param name="writer">The stream's writer.</param>
-    /// <param name="sequence">The id of the next frame.</param>
+    /// <param name="frames">The stream's frames.</param>
     /// <param name="sawIncomplete">
     /// Whether an update the endpoint forwarded reported a cut-off or content-filter finish reason
     /// (<see cref="FinishReasonDetectingChatClient.IsIncomplete"/>).
     /// </param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
-    /// <returns>The id of the frame after the last one written.</returns>
-    internal static async ValueTask<long> WriteAsync(
+    /// <returns>The completion task.</returns>
+    internal static async ValueTask WriteAsync(
         HttpContext httpContext,
         Guid runId,
-        SseWriter writer,
-        long sequence,
+        FrameSequence frames,
         bool sawIncomplete,
         CancellationToken cancellationToken)
     {
@@ -102,21 +102,15 @@ internal static class RunNoticeMirror
 
         if (!quotaNotices && !sawIncomplete)
         {
-            return sequence;
+            return;
         }
 
         var notices = await ReadAsync(httpContext, runId, quotaNotices, cancellationToken).ConfigureAwait(false);
 
         foreach (var notice in notices)
         {
-            await writer.WriteEventAsync(
-                sequence++,
-                FrameName,
-                Serialize(notice),
-                cancellationToken).ConfigureAwait(false);
+            await frames.WriteAsync(FrameName, Serialize(notice), cancellationToken).ConfigureAwait(false);
         }
-
-        return sequence;
     }
 
     /// <summary>Tells whether a recorded event is on the closed list.</summary>

@@ -29,6 +29,9 @@ public sealed class McpOptionsConfigurationBindingTests
             ["Tracon:Mcp:TaskTimeout"] = "00:30:00",
             ["Tracon:Mcp:TaskMinPollInterval"] = "00:00:02",
             ["Tracon:Mcp:TaskMaxPollInterval"] = "00:00:40",
+            ["Tracon:Mcp:ToolProgress:Enabled"] = "false",
+            ["Tracon:Mcp:ToolProgress:MaxEventsPerCall"] = "12",
+            ["Tracon:Mcp:ToolProgress:MinInterval"] = "00:00:05",
             ["Tracon:Mcp:MaxResponseBytes"] = "2097152",
             ["Tracon:Mcp:MaxResourcesPerServer"] = "11",
             ["Tracon:Mcp:MaxPromptsPerServer"] = "13",
@@ -47,6 +50,9 @@ public sealed class McpOptionsConfigurationBindingTests
         options.TaskTimeout.ShouldBe(TimeSpan.FromMinutes(30));
         options.TaskMinPollInterval.ShouldBe(TimeSpan.FromSeconds(2));
         options.TaskMaxPollInterval.ShouldBe(TimeSpan.FromSeconds(40));
+        options.ToolProgress.Enabled.ShouldBeFalse();
+        options.ToolProgress.MaxEventsPerCall.ShouldBe(12);
+        options.ToolProgress.MinInterval.ShouldBe(TimeSpan.FromSeconds(5));
         options.MaxResponseBytes.ShouldBe(2097152);
         options.MaxResourcesPerServer.ShouldBe(11);
         options.MaxPromptsPerServer.ShouldBe(13);

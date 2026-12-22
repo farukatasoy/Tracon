@@ -32,11 +32,13 @@ namespace Tracon;
 /// follows, and
 /// <see cref="Custom"/> of the reserved notice types <c>RunEventCustomTypes.QuotaThreshold</c>,
 /// <c>RunEventCustomTypes.OutputTruncated</c>, <c>RunEventCustomTypes.OutputFiltered</c>,
-/// <c>RunEventCustomTypes.ToolInputDeclined</c> and <c>RunEventCustomTypes.Context</c>, whose payload names
-/// what happened (the dedup key a client acts on, the provider, a reason code, a count of
-/// messages by source) and never carries a tool's input or output or the answer text. A
-/// consumer's OWN <see cref="Custom"/> event is not exempt, and neither are the other
-/// reserved types (<c>RunEventCustomTypes.Content</c>, <c>RunEventCustomTypes.Citation</c>,
+/// <c>RunEventCustomTypes.ToolInputDeclined</c>, <c>RunEventCustomTypes.ClientCallWithheld</c>,
+/// <c>RunEventCustomTypes.Context</c>, <c>RunEventCustomTypes.RunInjected</c> and
+/// <c>RunEventCustomTypes.ToolProgress</c>, whose payload names what happened (the dedup key a client acts
+/// on, the provider, a reason code, a count of messages by source, the numbers of a progress report) and
+/// never carries a tool's input or output, the answer text, or a server's free text. A consumer's OWN
+/// <see cref="Custom"/> event is not exempt, and neither are the other reserved types
+/// (<c>RunEventCustomTypes.Content</c>, <c>RunEventCustomTypes.Citation</c>,
 /// <c>RunEventCustomTypes.WorkflowEvent</c>).
 /// </para>
 /// </remarks>
@@ -311,8 +313,10 @@ public enum RunEventType
     /// <see cref="RunEventCustomTypes.QuotaThreshold"/>,
     /// <see cref="RunEventCustomTypes.OutputTruncated"/>,
     /// <see cref="RunEventCustomTypes.OutputFiltered"/>,
-    /// <see cref="RunEventCustomTypes.ToolInputDeclined"/> and
-    /// <see cref="RunEventCustomTypes.ClientCallWithheld"/> are exempt.
+    /// <see cref="RunEventCustomTypes.ToolInputDeclined"/>,
+    /// <see cref="RunEventCustomTypes.ClientCallWithheld"/>, <see cref="RunEventCustomTypes.Context"/>,
+    /// <see cref="RunEventCustomTypes.RunInjected"/> and <see cref="RunEventCustomTypes.ToolProgress"/> are
+    /// exempt.
     /// </summary>
     /// <remarks>
     /// The escape hatch for the otherwise closed set of event types above.

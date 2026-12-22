@@ -110,7 +110,8 @@ public static partial class RunEventCustomTypes
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <c>Text</c> is a short summary such as <c>web_search call</c> or <c>error: rate_limited</c>.
+    /// <c>Text</c> is a short summary such as <c>web_search call</c> or <c>error: rate_limited</c>. For a tool
+    /// call or result, <c>ToolCallId</c> is the call's identity, also with payloads not recorded.
     /// The payload is a JSON object with a <c>type</c> key and metadata, plus one bounded text:
     /// <c>hosted_tool_call</c> and <c>hosted_tool_result</c> carry <c>tool</c>
     /// (<c>web_search</c>, <c>code_interpreter</c>, <c>image_generation</c> or
@@ -128,8 +129,15 @@ public static partial class RunEventCustomTypes
     /// follows <c>TraconRunRecordingOptions.RecordToolPayloads</c>: with it off the event
     /// stays and <c>Text</c> stays, but <c>Payload</c> is <see langword="null"/>. Plain
     /// model text and reasoning, tool calls and results, and usage and approval content
-    /// keep their own events or accounting and never produce this event. The live stream
-    /// of an agent run does not carry it; read it from <c>GET /api/runs/{id}/events</c>.
+    /// keep their own events or accounting and never produce this event.
+    /// </para>
+    /// <para>
+    /// The live stream of an agent run (<c>POST /api/agents/{name}/run</c> without
+    /// <c>Idempotency-Key</c>) also carries this event, as a <c>custom</c> frame written the moment the
+    /// run records it, with the same data <c>GET /api/runs/{id}/events</c> serves, so with
+    /// <c>RecordToolPayloads</c> off the frame's <c>payload</c> is <see langword="null"/> too. An AG-UI
+    /// stream carries it as a <c>CUSTOM</c> event named <c>&lt;prefix&gt;.content</c>. Only the run the
+    /// request started sends it: a sub-agent's content stays in that sub-agent's own run record.
     /// </para>
     /// </remarks>
     public const string Content = ReservedPrefix + "content";
@@ -161,8 +169,14 @@ public static partial class RunEventCustomTypes
     /// <c>RecordMessageDeltas</c>: a citation is not message text. Like <see cref="Content"/>, the
     /// payload follows <c>TraconRunRecordingOptions.RecordToolPayloads</c>: with it off the event stays
     /// and <c>Text</c> stays, but <c>Payload</c> is <see langword="null"/> (a title or a snippet can
-    /// carry personal data). The live stream of an agent run does not carry it; read it from
-    /// <c>GET /api/runs/{id}/events</c>.
+    /// carry personal data).
+    /// </para>
+    /// <para>
+    /// The live stream of an agent run (<c>POST /api/agents/{name}/run</c> without
+    /// <c>Idempotency-Key</c>) also carries this event, as a <c>custom</c> frame written the moment the
+    /// run records it, with the same data <c>GET /api/runs/{id}/events</c> serves. An AG-UI stream
+    /// carries it as a <c>CUSTOM</c> event named <c>&lt;prefix&gt;.citation</c>. Only the run the request
+    /// started sends it: a sub-agent's citation stays in that sub-agent's own run record.
     /// </para>
     /// </remarks>
     public const string Citation = ReservedPrefix + "citation";
@@ -190,11 +204,50 @@ public static partial class RunEventCustomTypes
     /// </para>
     /// <para>
     /// The payload carries no user data, so like <see cref="OutputTruncated"/> it is written with
-    /// <c>RecordToolPayloads</c> off. The live stream of an agent run does not carry it; read it from
-    /// <c>GET /api/runs/{id}/events</c>.
+    /// <c>RecordToolPayloads</c> off.
+    /// </para>
+    /// <para>
+    /// The live stream of an agent run (<c>POST /api/agents/{name}/run</c> without
+    /// <c>Idempotency-Key</c>) also carries this event, as a <c>custom</c> frame written the moment the
+    /// run records it, with the same data <c>GET /api/runs/{id}/events</c> serves. An AG-UI stream
+    /// carries it as a <c>CUSTOM</c> event named <c>&lt;prefix&gt;.context</c>. Only the run the request
+    /// started sends it: a sub-agent's event stays in that sub-agent's own run record.
     /// </para>
     /// </remarks>
     public const string Context = ReservedPrefix + "context";
+
+    /// <summary>
+    /// The <see cref="RunEventType.Custom"/> type of the event a run writes when an MCP server reports the
+    /// progress of a tool call that is still running.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>ToolName</c> and <c>ToolCallId</c> name the call. <c>Text</c> is
+    /// <c>progress: &lt;progress&gt;/&lt;total&gt;</c>, or <c>progress: &lt;progress&gt;</c> when the server gave
+    /// no total. The payload is a JSON object with <c>type</c> (<c>tool_progress</c>), <c>progress</c>,
+    /// <c>total</c> (only when the server gave one) and <c>message</c> (only when the server gave one, cut at
+    /// 2&#160;048 characters, and shorter when <c>MaxPayloadLength</c> needs it, so the JSON stays whole).
+    /// </para>
+    /// <para>
+    /// The server is not trusted. A call writes at most <c>MaxEventsPerCall</c> events, no two closer than
+    /// <c>MinInterval</c> (both on <c>McpToolProgressOptions</c>); of the values that arrive in between, the last
+    /// one is written. A value that is not a finite number of zero or more, or that does not move past the one
+    /// before it, is dropped, and a total that is not a finite number above zero is left out.
+    /// </para>
+    /// <para>
+    /// With <c>RecordToolPayloads</c> off the payload is still written, because <c>progress</c> and
+    /// <c>total</c> are numbers, but without <c>message</c>, which is the server's free text.
+    /// </para>
+    /// <para>
+    /// The live stream of an agent run (<c>POST /api/agents/{name}/run</c> without
+    /// <c>Idempotency-Key</c>) carries it as a <c>custom</c> frame while the call runs, with the same data
+    /// <c>GET /api/runs/{id}/events</c> serves. An AG-UI stream carries it as a <c>CUSTOM</c> event named
+    /// <c>&lt;prefix&gt;.tool.progress</c>. Only the run the request started sends it live. No event is
+    /// written when run recording is off, when <c>McpToolProgressOptions.Enabled</c> is off, or for a tool
+    /// called outside a run.
+    /// </para>
+    /// </remarks>
+    public const string ToolProgress = ReservedPrefix + "tool.progress";
 
     /// <summary>
     /// The <see cref="RunEventType.Custom"/> type of the event a workflow run writes for a

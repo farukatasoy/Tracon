@@ -6,6 +6,7 @@ import { readSse } from '@tracon/client';
 import {
   applyApprovalPresentations,
   applyLoopIteration,
+  applySignal,
   applyToolInputs,
   emptyTranscript,
   foldMessages,
@@ -280,6 +281,16 @@ export function usePlaygroundRun(
             const payload = JSON.parse(frame.data) as RunEvent;
 
             update((turn) => ({ ...turn, transcript: applyLoopIteration(turn.transcript, payload) }));
+
+            continue;
+          }
+
+          // A citation, hosted content, context or tool progress as the run records it, and the answer notices
+          // right before 'done'. The data is the recorded event.
+          if (frame.event === 'custom') {
+            const payload = JSON.parse(frame.data) as RunEvent;
+
+            update((turn) => ({ ...turn, transcript: applySignal(turn.transcript, payload) }));
 
             continue;
           }

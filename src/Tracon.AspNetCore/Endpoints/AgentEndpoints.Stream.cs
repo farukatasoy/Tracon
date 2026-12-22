@@ -63,7 +63,10 @@ internal static partial class AgentEndpoints
             // Stops the writer's keep-alive loop before the response ends.
             await using var writerScope = writer.ConfigureAwait(false);
 
-            long sequence = 0;
+            // A live signal is written from inside the run, and a tool's progress from a task of its own, while this
+            // method writes the updates: the frame id is taken under the same gate as the frame, so the ids follow
+            // the order on the wire.
+            using var frames = new FrameSequence(writer);
 
             // What a canceled turn keeps (Tracon:Sessions:KeepCanceledTurns): the model must have started to answer, and the text
             // that streamed so far is the partial answer.
@@ -76,8 +79,7 @@ internal static partial class AgentEndpoints
             {
                 opened = await turn.OpenAsync(httpContext, cancellationToken).ConfigureAwait(false);
 
-                await writer.WriteEventAsync(
-                    sequence++,
+                await frames.WriteAsync(
                     "run",
                     JsonSerializer.Serialize(new AgentRunAccepted(turn.RunId, turn.Request.SessionId), JsonOptions),
                     cancellationToken).ConfigureAwait(false);
@@ -86,16 +88,14 @@ internal static partial class AgentEndpoints
                     // A separate 'approvals' frame, sent right before the stream's own 'done' frame, is how the
                     // console's approval card learns an entity's name (see PreparedTurn.CreateRunOptions).
                     onPendingApprovals: async (announcements, hookCancellation) =>
-                        await writer.WriteEventAsync(
-                            sequence++,
+                        await frames.WriteAsync(
                             "approvals",
                             JsonSerializer.Serialize(announcements, JsonOptions),
                             hookCancellation).ConfigureAwait(false),
 
                     // The same slot as the 'approvals' frame: right before 'done'.
                     onPendingInputs: async (announcements, hookCancellation) =>
-                        await writer.WriteEventAsync(
-                            sequence++,
+                        await frames.WriteAsync(
                             "inputs",
                             JsonSerializer.Serialize(announcements, JsonOptions),
                             hookCancellation).ConfigureAwait(false),
@@ -104,12 +104,20 @@ internal static partial class AgentEndpoints
                     // lands after the last update of the iteration and before the first of the next. The data is the
                     // event GET /api/runs/{id}/events serves, byte for byte.
                     onLoopIteration: async (iteration, hookCancellation) =>
-                        await writer.WriteEventAsync(
-                            sequence++,
+                        await frames.WriteAsync(
                             "loop.iteration-completed",
                             RunNoticeMirror.Serialize(iteration),
                             hookCancellation).ConfigureAwait(false),
                     onClientCallWithheld: null,
+
+                    // Citations, hosted content, context and tool progress, as the run records them: the event GET
+                    // /api/runs/{id}/events serves, byte for byte. Written with the request's token, not the run's
+                    // call: a tool that gives up must not cut a frame in the middle.
+                    onLiveSignal: async (signal, _) =>
+                        await frames.WriteAsync(
+                            RunNoticeMirror.FrameName,
+                            RunNoticeMirror.Serialize(signal),
+                            cancellationToken).ConfigureAwait(false),
                     cancellationToken);
 
                 List<string>? pending = null;
@@ -133,7 +141,7 @@ internal static partial class AgentEndpoints
                     partialAnswer.Append(update.Text);
 
                     var payload = JsonSerializer.Serialize(update, AIJsonUtilities.DefaultOptions);
-                    await writer.WriteEventAsync(sequence++, "update", payload, cancellationToken).ConfigureAwait(false);
+                    await frames.WriteAsync("update", payload, cancellationToken).ConfigureAwait(false);
                 }
 
                 // The model finished: a disconnect from here on is not a canceled turn, and the history already holds it.
@@ -143,8 +151,7 @@ internal static partial class AgentEndpoints
                 {
                     await CloseUnanswerableRunAsync(httpContext).ConfigureAwait(false);
 
-                    await writer.WriteEventAsync(
-                        sequence,
+                    await frames.WriteAsync(
                         "error",
                         JsonSerializer.Serialize(
                             new AgentRunFailed(
@@ -158,12 +165,11 @@ internal static partial class AgentEndpoints
 
                 await opened.SaveSessionAsync(httpContext, cancellationToken).ConfigureAwait(false);
 
-                sequence = await RunNoticeMirror
-                    .WriteAsync(httpContext, turn.RunId, writer, sequence, sawIncomplete, cancellationToken)
+                await RunNoticeMirror
+                    .WriteAsync(httpContext, turn.RunId, frames, sawIncomplete, cancellationToken)
                     .ConfigureAwait(false);
 
-                await writer.WriteEventAsync(
-                    sequence,
+                await frames.WriteAsync(
                     "done",
                     JsonSerializer.Serialize(new AgentRunCompleted(turn.Request.SessionId), JsonOptions),
                     cancellationToken).ConfigureAwait(false);
@@ -194,8 +200,7 @@ internal static partial class AgentEndpoints
                 // receives an 'error' frame.
                 var (failureType, failureMessage) = AgentTurnService.DescribeStreamFailure(ex, turn.RunId, httpContext);
 
-                await writer.WriteEventAsync(
-                    sequence,
+                await frames.WriteAsync(
                     "error",
                     JsonSerializer.Serialize(new AgentRunFailed(failureType, failureMessage), JsonOptions),
                     CancellationToken.None).ConfigureAwait(false);

@@ -251,11 +251,13 @@ text/event-stream`, so the `event:` name is the only way to tell them apart:
 The workflow run stream has a third set (`run` · `event` · `done` · `error`), and the
 OpenAI-compatible endpoints use the OpenAI wire format.
 
-The live stream's `custom` frames are the one place the two contracts meet. Right
-before `done`, the stream sends the run's own recorded notices from a fixed list —
+The live stream's `custom` frames are the one place the two contracts meet, and each
+frame's data is the same recorded event `/events` serves, byte for byte. A
+`tracon.citation`, `tracon.content`, `tracon.context` or `tracon.tool.progress` event is
+sent the moment the run records it, between `update` frames. Right before `done`, the
+stream sends the run's own recorded notices from a fixed list —
 `tracon.output.truncated` and `tracon.output.filtered` always, `tracon.quota.threshold`
-when it is published to the run stream — and each frame's data is the same recorded
-event `/events` serves, byte for byte. The [HTTP API](/http-api/#streaming) page lists the rules. The
+when it is published to the run stream. The [HTTP API](/http-api/#streaming) page lists the rules. The
 `loop.iteration-completed` frame of an agent with a loop is the other: it has the name
 and the data of the recorded `LoopIterationCompleted` event, and it arrives between two
 iterations, not before `done`.
@@ -264,7 +266,7 @@ A client written against one contract will not decode the other; pick the endpoi
 that matches what you are building — a live turn, or a run's full recorded history.
 
 The `id:` of a live frame counts the frames of that one response (`0` is `run`, then
-`update`, then `done`). It is not a sequence number of the recorded log, so do not send
+the `update` and `custom` frames, then `done`). It is not a sequence number of the recorded log, so do not send
 it as `Last-Event-ID` to `GET /api/runs/{runId}/events`: that header takes a sequence
 number from the `/events` stream itself. To pick up a run after a dropped live
 connection, read `/events` from the beginning (or from the last sequence you read there).
@@ -394,6 +396,7 @@ custom type can never collide with your own. Tracon writes these:
 `tracon.content` and `tracon.workflow.event` (see
 [Content and events the run has no type for](#content-and-events-the-run-has-no-type-for)),
 `tracon.citation` and `tracon.context` (see [Citations and message sources](#citations-and-message-sources)),
+`tracon.tool.progress` (see [Tool progress](#tool-progress)),
 `tracon.tool.input.declined` (a [server's request for input](/concepts/tools/#a-server-asks-the-user-for-input)
 that Tracon answered with `decline`), `tracon.agui.tools.ignored` (tools an
 [AG-UI front end](/guides/ag-ui/#front-end-tools) declared that the agent does not carry) and
@@ -436,9 +439,10 @@ event's `data` is the text of a string or chat message, and only the type name o
 else — never the object's `ToString()`.
 
 Both types follow `RecordToolPayloads`: with it off the event and its `Text` stay and the
-payload is `null`. Unlike the [quota and truncation notices](/http-api/#streaming),
-`tracon.content` does not reach the live `POST /api/agents/{name}/run` stream; read it from
-`GET /api/runs/{runId}/events`. A workflow run only ever writes `tracon.workflow.event`, and
+payload is `null`. A `tracon.content` event of a hosted call also names the call in
+`toolCallId`, also with payloads off, and the live stream of an agent run sends it as it is
+recorded (see [What a live stream shows while the run goes on](#what-a-live-stream-shows-while-the-run-goes-on)).
+A workflow run only ever writes `tracon.workflow.event`, and
 its stream (`POST /api/workflows/{name}/run`) sends it as an `event` frame like every
 other recorded event.
 
@@ -464,7 +468,43 @@ call; the later calls of the tool loop, the context summarizer and a loop judge 
 own. A message with no source counts as `External`. Because it holds counts only it is written with `RecordToolPayloads`
 off.
 
-Neither event reaches the live `POST /api/agents/{name}/run` stream; read them from `GET /api/runs/{runId}/events`.
+### Tool progress
+
+An MCP server can report how far a long tool call has come. Tracon asks for it with a
+`progressToken` and records each report it keeps as a `tracon.tool.progress` event, with the
+tool's name in `toolName`, the call's identity in `toolCallId` and `progress: <n>/<total>` in
+`text`. The payload holds `type` (`tool_progress`), `progress`, `total` when the server gave
+one and `message` when it sent one (cut at 2 048 characters).
+
+The server is not trusted. One call writes at most `MaxEventsPerCall` events (default 100),
+no two closer than `MinInterval` (default 1 second); of the values that arrive in between,
+the last one is written. A value that is not a finite number of zero or more, or that does not
+increase, is dropped. With `RecordToolPayloads` off the numbers are still recorded and the
+message is not.
+
+```csharp
+builder.AddTracon()
+       .UseMcp(o =>
+       {
+           o.ToolProgress.MaxEventsPerCall = 40;
+           o.ToolProgress.MinInterval = TimeSpan.FromSeconds(2);
+       });
+```
+
+<!-- claim:option McpToolProgressOptions.Enabled=true -->
+Progress is on by default; set `Tracon:Mcp:ToolProgress:Enabled` to `false` to send no
+`progressToken` at all. A tool that runs [as a task](/guides/external-agents/) reports none:
+the MCP Tasks extension does not support progress notifications for tasks.
+
+## What a live stream shows while the run goes on
+
+`POST /api/agents/{name}/run` sends four reserved events as `custom` frames the moment the run
+records them, and the [AG-UI endpoint](/guides/ag-ui/#run-signals) sends them as `CUSTOM`
+events: `tracon.citation`, `tracon.content`, `tracon.context` and `tracon.tool.progress`.
+The frame is the recorded event, so what a client sees live is redacted exactly as the record
+is. Only the run the request started sends them; a sub-agent's events stay in its own run. A
+client that reads the stream slower than the recording's `SinkTimeout` allows gets no more of
+them for that run, and the record keeps every one.
 
 ## Place a run in a tree
 

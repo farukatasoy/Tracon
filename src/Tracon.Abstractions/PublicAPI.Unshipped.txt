@@ -5921,6 +5921,7 @@ const Tracon.RunEventCustomTypes.OutputFiltered = "tracon.output.filtered" -> st
 const Tracon.RunEventCustomTypes.Content = "tracon.content" -> string!
 const Tracon.RunEventCustomTypes.Citation = "tracon.citation" -> string!
 const Tracon.RunEventCustomTypes.Context = "tracon.context" -> string!
+const Tracon.RunEventCustomTypes.ToolProgress = "tracon.tool.progress" -> string!
 const Tracon.RunEventCustomTypes.WorkflowEvent = "tracon.workflow.event" -> string!
 Tracon.ModelOutputLimit
 Tracon.ModelOutputLimit.<Clone>$() -> Tracon.ModelOutputLimit!
