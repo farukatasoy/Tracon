@@ -84,6 +84,17 @@ internal sealed record EvalCaseInput
         "Values for the target agent's parameter schema, or `null`\n" +
         "for an agent that declares none.")]
     public IReadOnlyDictionary<string, string>? Parameters { get; init; }
+
+    /// <remarks>
+    /// Part of the case, like <see cref="Parameters"/>: a replace that leaves it out makes the
+    /// case single-turn. See <c>EvalCase.FollowUpTurns</c>.
+    /// </remarks>
+    [Description(
+        "The turns after `query`, in order; left out or `null`, the case has one turn.\n" +
+        "The run sends each turn after the real answers of the earlier ones and judges it\n" +
+        "on its own, with the turn's own `expectedOutput` and `expectedToolCalls`. A case\n" +
+        "has at most 20 turns in all, and a turn's `query` cannot be empty.")]
+    public IReadOnlyList<EvalCaseTurn>? FollowUpTurns { get; init; }
 }
 
 [Description("Request to trigger an eval run immediately.")]

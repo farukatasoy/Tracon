@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -18,7 +19,13 @@ namespace Tracon;
 /// here: each case is run in a <strong>new session</strong> (session: null) on
 /// the agent resolved via <see cref="IAgentCatalog.ResolveAsync(string, AgentResolveOptions?, CancellationToken)"/>.
 /// Since the agent is already wrapped by the run-recording decorator, each
-/// case naturally produces its own <c>runs</c> row.
+/// call naturally produces its own <c>runs</c> row.
+/// </para>
+/// <para>
+/// A multi-turn case calls the agent once per turn, without a session: the
+/// messages of each call are the case's opening messages followed by every
+/// earlier turn's query and real response, so a turn's recorded input is the
+/// conversation it saw. Each turn is judged on its own.
 /// </para>
 /// <para>
 /// The general job queue (<see cref="IJobStore"/>) carries only progress
@@ -402,7 +409,8 @@ internal sealed class EvalJobHandler(
                 continue;
             }
 
-            var (casePassed, caseInputTokens, caseOutputTokens) = await RunCaseAsync(
+            var (casePassed, caseInputTokens, caseOutputTokens, caseCancelled) = await RunCaseAsync(
+                context,
                 evalRun,
                 evalCase,
                 agent,
@@ -415,6 +423,14 @@ internal sealed class EvalJobHandler(
 
             inputTokens += caseInputTokens;
             outputTokens += caseOutputTokens;
+
+            // A job cancelled between the turns of a case: the case is not
+            // reported, but the tokens its turns spent are counted.
+            if (caseCancelled)
+            {
+                cancelled = true;
+                break;
+            }
 
             if (casePassed)
             {
@@ -467,8 +483,9 @@ internal sealed class EvalJobHandler(
     /// <param name="caseId">The case.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// The input and output tokens of the case's runs. A run with no record (a store that does not keep runs, or a run its retention
-    /// removed) and a result with no run (a case refused before it ran) add nothing, as they did when the attempt was the first.
+    /// The input and output tokens of the case's runs - every turn's run for a multi-turn case. A run with no record (a store that
+    /// does not keep runs, or a run its retention removed) and a result with no run (a case refused before it ran) add nothing, as
+    /// they did when the attempt was the first.
     /// </returns>
     private async ValueTask<(long Input, long Output)> TokensOfEarlierCaseAsync(
         IReadOnlyList<EvalCaseResult> results,
@@ -483,14 +500,21 @@ internal sealed class EvalJobHandler(
             return (input, output);
         }
 
-        foreach (var result in results)
+        // A multi-turn result's own RunId is its last turn's: the turns name every run.
+        var runIds = results
+            .Where(result => result.CaseId == caseId)
+            .SelectMany(static result => result.TurnResults.Count > 0
+                ? result.TurnResults.Select(static turn => turn.RunId)
+                : [result.RunId]);
+
+        foreach (var runId in runIds)
         {
-            if (result.CaseId != caseId || result.RunId is not { } runId)
+            if (runId is not { } recorded)
             {
                 continue;
             }
 
-            var usage = (await _runStore.GetRunAsync(runId, cancellationToken).ConfigureAwait(false))?.Usage;
+            var usage = (await _runStore.GetRunAsync(recorded, cancellationToken).ConfigureAwait(false))?.Usage;
 
             input += usage?.InputTokens ?? 0;
             output += usage?.OutputTokens ?? 0;
@@ -552,7 +576,8 @@ internal sealed class EvalJobHandler(
         }
     }
 
-    private async ValueTask<(bool Passed, long InputTokens, long OutputTokens)> RunCaseAsync(
+    private async ValueTask<(bool Passed, long InputTokens, long OutputTokens, bool Cancelled)> RunCaseAsync(
+        JobContext context,
         EvalRun evalRun,
         EvalCase evalCase,
         AIAgent agent,
@@ -563,6 +588,18 @@ internal sealed class EvalJobHandler(
         int numRepetitions,
         CancellationToken cancellationToken)
     {
+        var turns = evalCase.GetTurns();
+
+        // Checked before any model call: a case a store handed back with more
+        // turns than a case may have, or with a turn that asks nothing, would
+        // otherwise spend tokens on a conversation nobody wrote.
+        if (TurnRuleError(turns) is { } turnError)
+        {
+            await RecordRefusedCaseAsync(evalRun, evalCase, turnError, cancellationToken).ConfigureAwait(false);
+
+            return (false, 0, 0, false);
+        }
+
         // The values the case run is bound with, defaults included - what every
         // other run path records (ParameterizedAgentFactory.BindAsync), so a
         // replay of this run, or a promotion of it, repeats them. Null for an
@@ -595,18 +632,9 @@ internal sealed class EvalJobHandler(
                         return $"{kind} parameter '{error.ParameterName}'.";
                     }));
 
-                await evalStore.RecordCaseResultAsync(
-                    new EvalCaseResult
-                    {
-                        EvalRunId = evalRun.Id,
-                        CaseId = evalCase.Id,
-                        RunId = null,
-                        Passed = false,
-                        FailureReason = reason,
-                    },
-                    cancellationToken).ConfigureAwait(false);
+                await RecordRefusedCaseAsync(evalRun, evalCase, reason, cancellationToken).ConfigureAwait(false);
 
-                return (false, 0, 0);
+                return (false, 0, 0, false);
             }
 
             // 🚨 Never CompiledAgentCache - see CompileParameterizedAsync's
@@ -623,133 +651,285 @@ internal sealed class EvalJobHandler(
             boundValues = ParameterValueSet.Resolve(schemaDefinition.Parameters, evalCase.Parameters);
         }
 
-        var messages = BuildCaseMessages(evalCase);
+        // The context and the first query; each later turn adds the real
+        // response of the turn before it and its own query.
+        var opening = BuildCaseMessages(evalCase);
         var allRepetitionsPassed = true;
         long inputTokens = 0;
         long outputTokens = 0;
 
         for (var repetition = 0; repetition < numRepetitions; repetition++)
         {
-            var runId = TraconId.NewId();
-            AgentResponse response;
+            List<ChatMessage> conversation = [.. opening];
+            var outcomes = new List<TurnOutcome>(turns.Count);
 
-            try
+            for (var turn = 0; turn < turns.Count; turn++)
             {
-                response = await agent
-                    .RunAsync(
-                        messages,
-                        session: null,
-                        options: new TraconRunOptions
-                        {
-                            RunId = runId,
-                            Kind = RunKind.Eval,
-
-                            // The case run measures the PINNED version; without
-                            // this its row fell back to the descriptor's version.
-                            AgentVersion = agentVersion,
-                            ParameterValues = boundValues,
-                        },
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
-            {
-                allRepetitionsPassed = false;
-
-                var correlationId = SafeErrorText.NewCorrelationId();
-
-                if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+                if (turn > 0)
                 {
-                    logger.LogWarning(exception, "Eval case {CaseId} failed. (ref: {CorrelationId})", evalCase.Id, correlationId);
+                    if (await context.IsCancelledAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        return (false, inputTokens, outputTokens, true);
+                    }
+
+                    conversation.Add(new ChatMessage(ChatRole.User, turns[turn].Query));
                 }
 
-                await evalStore.RecordCaseResultAsync(
-                    new EvalCaseResult
+                var outcome = await RunTurnAsync(
+                    evalRun,
+                    evalCase,
+                    turn,
+                    turns[turn],
+                    [.. conversation],
+                    multiTurn: turns.Count > 1,
+                    new TraconRunOptions
                     {
-                        EvalRunId = evalRun.Id,
-                        CaseId = evalCase.Id,
-                        RunId = runId,
-                        Passed = false,
-                        FailureReason = SafeErrorText.ForPersistence(exception, correlationId),
+                        RunId = TraconId.NewId(),
+                        Kind = RunKind.Eval,
+
+                        // The case run measures the PINNED version; without
+                        // this its row fell back to the descriptor's version.
+                        AgentVersion = agentVersion,
+                        ParameterValues = boundValues,
                     },
+                    agent,
+                    evaluator,
+                    evalName,
                     cancellationToken).ConfigureAwait(false);
 
-                continue;
-            }
+                outcomes.Add(outcome);
+                inputTokens += outcome.InputTokens;
+                outputTokens += outcome.OutputTokens;
 
-            inputTokens += response.Usage?.InputTokenCount ?? 0;
-            outputTokens += response.Usage?.OutputTokenCount ?? 0;
-
-            // A case runs without a session, so an approval it stops at can
-            // never be answered. The case fails without being judged, and its run
-            // is closed instead of waiting forever.
-            if (SessionlessApprovalRun.StoppedAtApproval(response.Messages))
-            {
-                allRepetitionsPassed = false;
-
-                await SessionlessApprovalRun
-                    .CloseAsFailedAsync(_closure, runId, evalRun.TenantId, logger, cancellationToken)
-                    .ConfigureAwait(false);
-
-                await evalStore.RecordCaseResultAsync(
-                    new EvalCaseResult
-                    {
-                        EvalRunId = evalRun.Id,
-                        CaseId = evalCase.Id,
-                        RunId = runId,
-                        Passed = false,
-                        FailureReason = SessionlessApprovalRun.Message,
-                    },
-                    cancellationToken).ConfigureAwait(false);
-
-                continue;
-            }
-
-            // The evaluator keeps getting the context as well: a groundedness
-            // style check judges the answer against that reference text.
-            var evalItem = new EvalItem(evalCase.Query, response.Text, [.. response.Messages])
-            {
-                ExpectedOutput = evalCase.ExpectedOutput,
-                Context = evalCase.Context,
-            };
-
-            // The expected tool calls reach the item in two forms: MAF's, for an
-            // evaluator a consumer registers, and the exact one the built-in
-            // toolCallArgsMatch check compares by JSON meaning.
-            ToolCallArgumentsCheck.Attach(evalItem, evalCase.ExpectedToolCalls);
-
-            var results = await evaluator.EvaluateAsync([evalItem], evalName, cancellationToken).ConfigureAwait(false);
-
-            // 🚨 AgentEvaluationResults.DetailedItems stays empty (populated only by
-            // reporting backends, measured); the single source of truth is
-            // Items[0].Metrics - since the batch size is 1, it carries all of
-            // this case's check results.
-            var metrics = results.Items is [var evaluationResult, ..]
-                ? evaluationResult.Metrics
-                : throw new TraconException("The evaluator produced no result.");
-
-            var passed = results.AllPassed;
-
-            if (!passed)
-            {
-                allRepetitionsPassed = false;
-            }
-
-            await evalStore.RecordCaseResultAsync(
-                new EvalCaseResult
+                // A turn whose run failed or stopped at an approval has no
+                // answer to carry into the next one. A failed check does not
+                // end the conversation.
+                if (outcome.Response is not { } response)
                 {
-                    EvalRunId = evalRun.Id,
-                    CaseId = evalCase.Id,
-                    RunId = runId,
-                    Passed = passed,
-                    Output = response.Text,
-                    Scores = SerializeScores(metrics),
-                    FailureReason = DescribeFailure(passed, metrics),
-                },
-                cancellationToken).ConfigureAwait(false);
+                    break;
+                }
+
+                conversation.AddRange(response);
+            }
+
+            var result = CaseResult(evalRun, evalCase, turns.Count, outcomes);
+
+            if (!result.Passed)
+            {
+                allRepetitionsPassed = false;
+            }
+
+            await evalStore.RecordCaseResultAsync(result, cancellationToken).ConfigureAwait(false);
         }
 
-        return (allRepetitionsPassed, inputTokens, outputTokens);
+        return (allRepetitionsPassed, inputTokens, outputTokens, false);
+    }
+
+    /// <summary>One turn's run and judgement.</summary>
+    /// <param name="Turn">The position of the turn in the case, from 0.</param>
+    /// <param name="RunId">The run of the turn.</param>
+    /// <param name="Passed">Whether the turn passed every check.</param>
+    /// <param name="Output">The text answered; <see langword="null"/> when the run gave no answer to judge.</param>
+    /// <param name="Scores">The check results; unset when the turn was not judged.</param>
+    /// <param name="FailureReason">Why the turn failed.</param>
+    /// <param name="Response">The response messages the next turn carries; <see langword="null"/> ends the case.</param>
+    /// <param name="InputTokens">The input tokens the run spent.</param>
+    /// <param name="OutputTokens">The output tokens the run spent.</param>
+    private sealed record TurnOutcome(
+        int Turn,
+        Guid RunId,
+        bool Passed,
+        string? Output,
+        JsonElement Scores,
+        string? FailureReason,
+        IReadOnlyList<ChatMessage>? Response,
+        long InputTokens,
+        long OutputTokens);
+
+    private async ValueTask<TurnOutcome> RunTurnAsync(
+        EvalRun evalRun,
+        EvalCase evalCase,
+        int position,
+        EvalCaseTurn turn,
+        List<ChatMessage> messages,
+        bool multiTurn,
+        TraconRunOptions options,
+        AIAgent agent,
+        IAgentEvaluator evaluator,
+        string evalName,
+        CancellationToken cancellationToken)
+    {
+        var runId = options.RunId!.Value;
+        AgentResponse response;
+
+        try
+        {
+            response = await agent
+                .RunAsync(messages, session: null, options, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            var correlationId = SafeErrorText.NewCorrelationId();
+
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(exception, "Eval case {CaseId} failed. (ref: {CorrelationId})", evalCase.Id, correlationId);
+            }
+
+            return new TurnOutcome(
+                position, runId, false, null, default, SafeErrorText.ForPersistence(exception, correlationId), null, 0, 0);
+        }
+
+        var inputTokens = response.Usage?.InputTokenCount ?? 0;
+        var outputTokens = response.Usage?.OutputTokenCount ?? 0;
+
+        // A case runs without a session, so an approval it stops at can
+        // never be answered. The case fails without being judged, and its run
+        // is closed instead of waiting forever.
+        if (SessionlessApprovalRun.StoppedAtApproval(response.Messages))
+        {
+            await SessionlessApprovalRun
+                .CloseAsFailedAsync(_closure, runId, evalRun.TenantId, logger, cancellationToken)
+                .ConfigureAwait(false);
+
+            return new TurnOutcome(
+                position, runId, false, null, default, SessionlessApprovalRun.Message, null, inputTokens, outputTokens);
+        }
+
+        List<ChatMessage> answered = [.. response.Messages];
+
+        // The evaluator keeps getting the context as well: a groundedness
+        // style check judges the answer against that reference text. A turn of
+        // a multi-turn case carries the whole conversation through it, the way
+        // MAF's per-turn items do.
+        var evalItem = new EvalItem(turn.Query, response.Text, multiTurn ? [.. messages, .. answered] : answered)
+        {
+            ExpectedOutput = turn.ExpectedOutput,
+            Context = evalCase.Context,
+        };
+
+        if (multiTurn)
+        {
+            EvalTurnResponse.AttachWithHistory(evalItem, answered);
+        }
+        else
+        {
+            EvalTurnResponse.Attach(evalItem, answered);
+        }
+
+        // The expected tool calls reach the item in two forms: MAF's, for an
+        // evaluator a consumer registers, and the exact one the built-in
+        // toolCallArgsMatch check compares by JSON meaning.
+        ToolCallArgumentsCheck.Attach(evalItem, turn.ExpectedToolCalls);
+
+        var results = await evaluator.EvaluateAsync([evalItem], evalName, cancellationToken).ConfigureAwait(false);
+
+        // 🚨 AgentEvaluationResults.DetailedItems stays empty (populated only by
+        // reporting backends, measured); the single source of truth is
+        // Items[0].Metrics - since the batch size is 1, it carries all of
+        // this turn's check results.
+        var metrics = results.Items is [var evaluationResult, ..]
+            ? evaluationResult.Metrics
+            : throw new TraconException("The evaluator produced no result.");
+
+        var passed = results.AllPassed;
+
+        return new TurnOutcome(
+            position,
+            runId,
+            passed,
+            response.Text,
+            SerializeScores(metrics),
+            DescribeFailure(passed, metrics),
+            answered,
+            inputTokens,
+            outputTokens);
+    }
+
+    /// <summary>
+    /// The one result a case repetition records. A single-turn case states its turn's outcome itself; a multi-turn
+    /// case lists its turns, and its own fields summarize them (see <see cref="EvalCaseResult"/>).
+    /// </summary>
+    private static EvalCaseResult CaseResult(EvalRun evalRun, EvalCase evalCase, int turnCount, List<TurnOutcome> outcomes)
+    {
+        var last = outcomes[^1];
+
+        if (turnCount == 1)
+        {
+            return new EvalCaseResult
+            {
+                EvalRunId = evalRun.Id,
+                CaseId = evalCase.Id,
+                RunId = last.RunId,
+                Passed = last.Passed,
+                Output = last.Output,
+                Scores = last.Scores,
+                FailureReason = last.FailureReason,
+            };
+        }
+
+        var passed = outcomes.Count == turnCount && outcomes.TrueForAll(static outcome => outcome.Passed);
+
+        return new EvalCaseResult
+        {
+            EvalRunId = evalRun.Id,
+            CaseId = evalCase.Id,
+            RunId = last.RunId,
+            Passed = passed,
+            Output = last.Output,
+            FailureReason = passed
+                ? null
+                : string.Join("; ", outcomes
+                    .Where(static outcome => !outcome.Passed)
+                    .Select(static outcome => string.Create(CultureInfo.InvariantCulture, $"turn {outcome.Turn + 1}: {outcome.FailureReason}"))),
+            TurnResults =
+            [
+                .. outcomes.Select(static outcome => new EvalTurnResult
+                {
+                    Turn = outcome.Turn,
+                    RunId = outcome.RunId,
+                    Passed = outcome.Passed,
+                    Output = outcome.Output,
+                    Scores = outcome.Scores,
+                    FailureReason = outcome.FailureReason,
+                }),
+            ],
+        };
+    }
+
+    /// <summary>Records a case that is refused before any model call.</summary>
+    private ValueTask RecordRefusedCaseAsync(EvalRun evalRun, EvalCase evalCase, string reason, CancellationToken cancellationToken)
+        => evalStore.RecordCaseResultAsync(
+            new EvalCaseResult
+            {
+                EvalRunId = evalRun.Id,
+                CaseId = evalCase.Id,
+                RunId = null,
+                Passed = false,
+                FailureReason = reason,
+            },
+            cancellationToken);
+
+    /// <summary>Why the turns of a case cannot run, or <see langword="null"/> when they can.</summary>
+    private static string? TurnRuleError(IReadOnlyList<EvalCaseTurn> turns)
+    {
+        if (turns.Count > EvalCase.MaxTurns)
+        {
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"A case can have at most {EvalCase.MaxTurns} turns; this one has {turns.Count}.");
+        }
+
+        for (var index = 1; index < turns.Count; index++)
+        {
+            if (string.IsNullOrWhiteSpace(turns[index].Query))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"Turn {index + 1} has no query.");
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The document name a plain-text <see cref="EvalCase.Context"/> reaches the agent under.</summary>

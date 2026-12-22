@@ -3790,7 +3790,7 @@
           "Evals"
         ],
         "summary": "Replaces all of a suite\u0027s cases with the given list.",
-        "description": "This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the \u0027id\u0027 it was listed with \u2014 a case holds that id for its whole life and the run-to-run diff behind \u0027--baseline\u0027 is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. \u0027parameters\u0027 travels the same way: it is part of the case, and a parameterized agent\u0027s case sent without it then fails the missing-parameter check at run time. \u0027expectedToolCalls\u0027 lists the tool calls the \u0027toolCallArgsMatch\u0027 check looks for, each a \u0027name\u0027 with optional \u0027arguments\u0027; the old \u0027expectedTools\u0027 key is refused with 400. Promotion data is the server\u0027s own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body\u0027s order, which means reordering the list re-numbers the cases. Every case needs a non-empty \u0027query\u0027; one that does not fails the whole request with 400 and nothing is written. An unknown suite name returns 404.",
+        "description": "This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the \u0027id\u0027 it was listed with \u2014 a case holds that id for its whole life and the run-to-run diff behind \u0027--baseline\u0027 is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. \u0027parameters\u0027 travels the same way: it is part of the case, and a parameterized agent\u0027s case sent without it then fails the missing-parameter check at run time. \u0027expectedToolCalls\u0027 lists the tool calls the \u0027toolCallArgsMatch\u0027 check looks for, each a \u0027name\u0027 with optional \u0027arguments\u0027; the old \u0027expectedTools\u0027 key is refused with 400. Promotion data is the server\u0027s own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body\u0027s order, which means reordering the list re-numbers the cases. \u0027followUpTurns\u0027 makes a case multi-turn: the run sends each turn after the real answers of the earlier ones and judges every turn on its own. It travels with the case too: a case sent without it becomes single-turn. Every case needs a non-empty \u0027query\u0027, every follow-up turn too, and a case has at most 20 turns in all; a body that breaks one of these rules fails the whole request with 400 and nothing is written. An unknown suite name returns 404.",
         "operationId": "TraconSaveEvalCases",
         "parameters": [
           {
@@ -13081,21 +13081,21 @@
           },
           "query": {
             "type": "string",
-            "description": "The query text sent to the agent."
+            "description": "The query text sent to the agent: the first turn of the case."
           },
           "expectedOutput": {
             "type": [
               "null",
               "string"
             ],
-            "description": "The expected output. Referenced by the \u0060containsExpected\u0060 check."
+            "description": "The expected output of the first turn. Referenced by the \u0060containsExpected\u0060 check."
           },
           "expectedToolCalls": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EvalExpectedToolCall"
             },
-            "description": "The tool calls this case expects, by name and optionally by arguments."
+            "description": "The tool calls the first turn expects, by name and optionally by arguments."
           },
           "context": {
             "type": [
@@ -13140,6 +13140,13 @@
               "type": "string"
             },
             "description": "Values for the target agent\u0027s IReadOnlyList\u0026lt;AgentParameter\u0026gt; AgentDefinition.Parameters\nschema. \u0060null\u0060 for an agent that declares no parameters."
+          },
+          "followUpTurns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalCaseTurn"
+            },
+            "description": "The turns after the case\u0027s own query, in order. An empty list is a single-turn case."
           }
         },
         "description": "A single test case inside an EvalSuite."
@@ -13266,6 +13273,16 @@
               "type": "string"
             },
             "description": "Values for the target agent\u0027s parameter schema, or \u0060null\u0060\nfor an agent that declares none."
+          },
+          "followUpTurns": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EvalCaseTurn"
+            },
+            "description": "The turns after \u0060query\u0060, in order; left out or \u0060null\u0060, the case has one turn.\nThe run sends each turn after the real answers of the earlier ones and judges it\non its own, with the turn\u0027s own \u0060expectedOutput\u0060 and \u0060expectedToolCalls\u0060. A case\nhas at most 20 turns in all, and a turn\u0027s \u0060query\u0060 cannot be empty."
           }
         },
         "description": "Input shape of an eval case (in a request)."
@@ -13339,6 +13356,13 @@
               "string"
             ],
             "description": "The failure reason. Populated only when \u0060Passed\u0060 is \u0060false\u0060."
+          },
+          "turnResults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalTurnResult"
+            },
+            "description": "The turns of a multi-turn case that ran, in order; empty for a single-turn case."
           }
         },
         "description": "The result of a single EvalCase within an EvalRun."
@@ -13350,6 +13374,33 @@
           "ReferenceRun"
         ],
         "description": "Why an evaluation case was promoted from a production run: a failed run, a negative score or a reference run."
+      },
+      "EvalCaseTurn": {
+        "required": [
+          "query"
+        ],
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The user message of this turn. It cannot be empty."
+          },
+          "expectedOutput": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The expected output of this turn\u0027s answer. Referenced by the \u0060containsExpected\u0060 check."
+          },
+          "expectedToolCalls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalExpectedToolCall"
+            },
+            "description": "The tool calls this turn\u0027s answer is expected to make. Read by the\n\u0060toolCallArgsMatch\u0060 check, which matches them the way it matches a case\u0027s own."
+          }
+        },
+        "description": "A follow-up turn of an EvalCase: a user message that continues the conversation."
       },
       "EvalExpectedToolCall": {
         "required": [
@@ -13727,6 +13778,55 @@
           }
         },
         "description": "Request to create/update an eval suite."
+      },
+      "EvalTurnResult": {
+        "required": [
+          "turn",
+          "passed"
+        ],
+        "type": "object",
+        "properties": {
+          "turn": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The position of the turn in the case, starting at 0: the case\u0027s own query.",
+            "format": "int32"
+          },
+          "runId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The identifier of the run record of this turn.",
+            "format": "uuid"
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Reports whether the turn passed all of the suite\u0027s checks."
+          },
+          "output": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The text output the agent produced for this turn."
+          },
+          "scores": {
+            "description": "Per-check score list of this turn (free-form JSON), shaped like a case result\u0027s score list.",
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "failureReason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The failure reason. Populated only when the turn did not pass."
+          }
+        },
+        "description": "The result of one turn of a multi-turn EvalCase."
       },
       "Experiment": {
         "required": [

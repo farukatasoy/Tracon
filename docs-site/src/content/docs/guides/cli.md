@@ -175,7 +175,9 @@ An eval run is processed by the background job queue (see
 [Evaluation](/concepts/evaluation/)), so "trigger and exit" would never actually
 measure anything — `eval` polls the run until it reaches a terminal state, or
 `--timeout` (default 30 minutes, checked every `--poll-interval`, default 5
-seconds) runs out.
+seconds) runs out. It prints one line for each failed case, and for a failed
+[multi-turn case](/concepts/evaluation/#multi-turn-cases) one line for each turn
+that failed, numbered from 1. The exit code counts cases, not turns.
 
 With neither `--min-pass-rate` nor `--max-failures` given, there is no quality
 gate: the command exits `0` as soon as the run finishes, whatever the result.

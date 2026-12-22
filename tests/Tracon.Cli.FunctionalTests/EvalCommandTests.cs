@@ -116,6 +116,42 @@ public sealed class EvalCommandTests
     }
 
     [Fact]
+    public async Task A_failing_multi_turn_case_names_the_turn_that_failed()
+    {
+        await using var host = await StartHostAsync();
+        var caseIds = await CreateSuiteAsync(host, SuiteName, AgentName, ("unused", "unused"));
+
+        using var httpClient = new HttpClient { BaseAddress = host.BaseAddress };
+        using var casesResponse = await httpClient.PutAsJsonAsync(
+            $"api/evals/{SuiteName}/cases",
+            new object[]
+            {
+                new
+                {
+                    id = caseIds[0],
+                    query = "hello",
+                    expectedOutput = "hello",
+                    followUpTurns = new object[]
+                    {
+                        new { query = "again", expectedOutput = "this text never appears in the echo" },
+                        new { query = "bye", expectedOutput = "bye" },
+                    },
+                },
+            });
+        casesResponse.EnsureSuccessStatusCode();
+
+        var result = await CliRunner.RunAsync(
+            "eval", "--url", host.BaseAddress.ToString(), "--suite", SuiteName,
+            "--min-pass-rate", "1.0", "--poll-interval", "0.1", "--timeout", "20");
+
+        result.ExitCode.ShouldBe(3);
+        result.StandardOutput.ShouldContain($"FAILED case {caseIds[0]}");
+        result.StandardOutput.ShouldContain("    turn 2: contains_expected", Case.Sensitive);
+        result.StandardOutput.ShouldNotContain("    turn 1:", Case.Sensitive);
+        result.StandardOutput.ShouldNotContain("    turn 3:", Case.Sensitive);
+    }
+
+    [Fact]
     public async Task Max_failures_tolerates_one_failing_case()
     {
         await using var host = await StartHostAsync();

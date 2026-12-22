@@ -41,14 +41,27 @@ interface ToolCallDraft {
   arguments: string;
 }
 
+/** A follow-up turn as the screen edits it. */
+interface TurnDraft {
+  query: string;
+  expectedOutput: string | null;
+  toolCalls: ToolCallDraft[];
+}
+
 /**
  * A case as the screen edits it. It is a case input with the expected tool
  * calls held as text; `toInput` turns it back for the save.
  */
-type CaseDraft = Omit<EvalCaseInput, 'expectedToolCalls'> & { toolCalls: ToolCallDraft[] };
+type CaseDraft = Omit<EvalCaseInput, 'expectedToolCalls' | 'followUpTurns'> & {
+  toolCalls: ToolCallDraft[];
+  turns: TurnDraft[];
+};
+
+/** The most turns a case may have, the case's own query included; the server refuses more. */
+const maxTurns = 20;
 
 function emptyCase(): CaseDraft {
-  return { query: '', expectedOutput: null, toolCalls: [], context: null };
+  return { query: '', expectedOutput: null, toolCalls: [], turns: [], context: null };
 }
 
 function argumentsText(value: unknown): string {
@@ -94,15 +107,24 @@ function parseArguments(text: string): ParsedArguments {
   }
 }
 
+function areSavableCalls(calls: ToolCallDraft[]): boolean {
+  return calls.every((call) => {
+    const { state } = parseArguments(call.arguments);
+
+    return call.name.trim().length > 0 && (state === 'empty' || state === 'object');
+  });
+}
+
 function isSavable(item: CaseDraft): boolean {
   return (
     item.query.trim().length > 0 &&
-    item.toolCalls.every((call) => {
-      const { state } = parseArguments(call.arguments);
-
-      return call.name.trim().length > 0 && (state === 'empty' || state === 'object');
-    })
+    areSavableCalls(item.toolCalls) &&
+    item.turns.every((turn) => turn.query.trim().length > 0 && areSavableCalls(turn.toolCalls))
   );
+}
+
+function toCallDrafts(calls: EvalCase['expectedToolCalls'] | undefined): ToolCallDraft[] {
+  return (calls ?? []).map((call) => ({ name: call.name, arguments: argumentsText(call.arguments) }));
 }
 
 function toDraft(item: EvalCase): CaseDraft {
@@ -115,26 +137,42 @@ function toDraft(item: EvalCase): CaseDraft {
     id: item.id,
     query: item.query,
     expectedOutput: item.expectedOutput ?? null,
-    toolCalls: (item.expectedToolCalls ?? []).map((call) => ({
-      name: call.name,
-      arguments: argumentsText(call.arguments),
+    toolCalls: toCallDrafts(item.expectedToolCalls),
+    turns: (item.followUpTurns ?? []).map((turn) => ({
+      query: turn.query,
+      expectedOutput: turn.expectedOutput ?? null,
+      toolCalls: toCallDrafts(turn.expectedToolCalls),
     })),
     context: item.context ?? null,
     parameters: item.parameters ?? null,
   };
 }
 
-function toInput({ toolCalls, ...rest }: CaseDraft): EvalCaseInput {
+function toCalls(calls: ToolCallDraft[]): NonNullable<EvalCaseInput['expectedToolCalls']> {
+  return calls.map((call) => {
+    const parsed = parseArguments(call.arguments);
+
+    return {
+      name: call.name.trim(),
+      ...(parsed.state === 'object' ? { arguments: parsed.value } : {}),
+    };
+  });
+}
+
+function toInput({ toolCalls, turns, ...rest }: CaseDraft): EvalCaseInput {
   return {
     ...rest,
-    expectedToolCalls: toolCalls.map((call) => {
-      const parsed = parseArguments(call.arguments);
-
-      return {
-        name: call.name.trim(),
-        ...(parsed.state === 'object' ? { arguments: parsed.value } : {}),
-      };
-    }),
+    expectedToolCalls: toCalls(toolCalls),
+    // Left out for a single-turn case, so its body is the one it always had.
+    ...(turns.length > 0
+      ? {
+          followUpTurns: turns.map((turn) => ({
+            query: turn.query,
+            expectedOutput: turn.expectedOutput,
+            expectedToolCalls: toCalls(turn.toolCalls),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -155,14 +193,12 @@ function StatusBadge({ status }: { status: EvalRunStatus }): ReactNode {
   }
 }
 
-function CaseEditor({
-  evalCase,
+function ToolCallsEditor({
+  calls,
   onChange,
-  onRemove,
 }: {
-  evalCase: CaseDraft;
-  onChange: (value: CaseDraft) => void;
-  onRemove: () => void;
+  calls: ToolCallDraft[];
+  onChange: (value: ToolCallDraft[]) => void;
 }): ReactNode {
   const t = useT();
 
@@ -178,10 +214,122 @@ function CaseEditor({
   };
 
   const setToolCall = (index: number, value: ToolCallDraft): void =>
-    onChange({
-      ...evalCase,
-      toolCalls: evalCase.toolCalls.map((call, i) => (i === index ? value : call)),
-    });
+    onChange(calls.map((call, i) => (i === index ? value : call)));
+
+  return (
+    <fieldset className="grid gap-2 sm:col-span-2">
+      <legend className="text-xs font-medium text-muted">{t('evals.expectedToolCalls')}</legend>
+      <p className="text-xs text-subtle">{t('evals.expectedToolCallsHint')}</p>
+      {calls.map((call, index) => (
+        <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+          <Field label={t('evals.toolCall.name')} required>
+            <TextInput
+              value={call.name}
+              onChange={(event) => setToolCall(index, { ...call, name: event.target.value })}
+            />
+          </Field>
+          <Field
+            label={t('evals.toolCall.arguments')}
+            hint={t('evals.toolCall.argumentsHint')}
+            error={argumentsError(call.arguments)}
+          >
+            <TextArea
+              // Tall enough for the pretty-printed object a stored call loads as.
+              rows={Math.min(8, Math.max(2, call.arguments.split('\n').length))}
+              spellCheck={false}
+              value={call.arguments}
+              placeholder={'{"orderId": "ORD-1001"}'}
+              onChange={(event) => setToolCall(index, { ...call, arguments: event.target.value })}
+            />
+          </Field>
+          <div className="sm:self-end">
+            <Button tone="danger" onClick={() => onChange(calls.filter((_, i) => i !== index))}>
+              {t('evals.toolCall.remove')}
+            </Button>
+          </div>
+        </div>
+      ))}
+      <div>
+        <Button onClick={() => onChange([...calls, { name: '', arguments: '' }])}>{t('evals.toolCall.add')}</Button>
+      </div>
+    </fieldset>
+  );
+}
+
+function FollowUpTurnsEditor({
+  turns,
+  onChange,
+}: {
+  turns: TurnDraft[];
+  onChange: (value: TurnDraft[]) => void;
+}): ReactNode {
+  const t = useT();
+
+  const setTurn = (index: number, value: TurnDraft): void =>
+    onChange(turns.map((turn, i) => (i === index ? value : turn)));
+
+  const swap = (from: number, to: number): void =>
+    onChange(turns.map((turn, i) => (i === from ? turns[to]! : i === to ? turns[from]! : turn)));
+
+  return (
+    <fieldset className="grid gap-3 sm:col-span-2">
+      <legend className="text-xs font-medium text-muted">{t('evals.turns.title')}</legend>
+      <p className="text-xs text-subtle">{t('evals.turns.hint')}</p>
+      {turns.map((turn, index) => (
+        // Turn 1 is the case's own query above, so the first follow-up turn is turn 2.
+        <fieldset key={index} className="grid gap-3 border-l-2 border-line pl-3 sm:grid-cols-2">
+          <legend className="text-xs font-medium text-muted">{t('evals.turn', { number: index + 2 })}</legend>
+          <div className="sm:col-span-2">
+            <Field label={t('evals.query')} required>
+              <TextArea
+                rows={2}
+                value={turn.query}
+                onChange={(event) => setTurn(index, { ...turn, query: event.target.value })}
+              />
+            </Field>
+          </div>
+          <Field label={t('evals.expectedOutput')} hint={t('evals.expectedOutputHint')}>
+            <TextInput
+              value={turn.expectedOutput ?? ''}
+              onChange={(event) => setTurn(index, { ...turn, expectedOutput: event.target.value || null })}
+            />
+          </Field>
+          <ToolCallsEditor calls={turn.toolCalls} onChange={(toolCalls) => setTurn(index, { ...turn, toolCalls })} />
+          <div className="flex flex-wrap gap-2 sm:col-span-2">
+            <Button disabled={index === 0} onClick={() => swap(index, index - 1)}>
+              {t('evals.turns.moveUp')}
+            </Button>
+            <Button disabled={index === turns.length - 1} onClick={() => swap(index, index + 1)}>
+              {t('evals.turns.moveDown')}
+            </Button>
+            <Button tone="danger" onClick={() => onChange(turns.filter((_, i) => i !== index))}>
+              {t('evals.turns.remove')}
+            </Button>
+          </div>
+        </fieldset>
+      ))}
+      <div>
+        <Button
+          disabled={turns.length + 1 >= maxTurns}
+          onClick={() => onChange([...turns, { query: '', expectedOutput: null, toolCalls: [] }])}
+        >
+          {t('evals.turns.add')}
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
+function CaseEditor({
+  evalCase,
+  onChange,
+  onRemove,
+}: {
+  evalCase: CaseDraft;
+  onChange: (value: CaseDraft) => void;
+  onRemove: () => void;
+}): ReactNode {
+  const t = useT();
 
   return (
     <div className="grid gap-3 border-t border-line pt-3 sm:grid-cols-2">
@@ -201,56 +349,8 @@ function CaseEditor({
           onChange={(event) => onChange({ ...evalCase, expectedOutput: event.target.value || null })}
         />
       </Field>
-      <fieldset className="grid gap-2 sm:col-span-2">
-        <legend className="text-xs font-medium text-muted">{t('evals.expectedToolCalls')}</legend>
-        <p className="text-xs text-subtle">{t('evals.expectedToolCallsHint')}</p>
-        {evalCase.toolCalls.map((call, index) => (
-          <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
-            <Field label={t('evals.toolCall.name')} required>
-              <TextInput
-                value={call.name}
-                onChange={(event) => setToolCall(index, { ...call, name: event.target.value })}
-              />
-            </Field>
-            <Field
-              label={t('evals.toolCall.arguments')}
-              hint={t('evals.toolCall.argumentsHint')}
-              error={argumentsError(call.arguments)}
-            >
-              <TextArea
-                // Tall enough for the pretty-printed object a stored call loads as.
-                rows={Math.min(8, Math.max(2, call.arguments.split('\n').length))}
-                spellCheck={false}
-                value={call.arguments}
-                placeholder={'{"orderId": "ORD-1001"}'}
-                onChange={(event) => setToolCall(index, { ...call, arguments: event.target.value })}
-              />
-            </Field>
-            <div className="sm:self-end">
-              <Button
-                tone="danger"
-                onClick={() =>
-                  onChange({
-                    ...evalCase,
-                    toolCalls: evalCase.toolCalls.filter((_, i) => i !== index),
-                  })
-                }
-              >
-                {t('evals.toolCall.remove')}
-              </Button>
-            </div>
-          </div>
-        ))}
-        <div>
-          <Button
-            onClick={() =>
-              onChange({ ...evalCase, toolCalls: [...evalCase.toolCalls, { name: '', arguments: '' }] })
-            }
-          >
-            {t('evals.toolCall.add')}
-          </Button>
-        </div>
-      </fieldset>
+      <ToolCallsEditor calls={evalCase.toolCalls} onChange={(toolCalls) => onChange({ ...evalCase, toolCalls })} />
+      <FollowUpTurnsEditor turns={evalCase.turns} onChange={(turns) => onChange({ ...evalCase, turns })} />
       <div className="sm:col-span-2">
         <Field label={t('agentEditor.context')} hint={t('evals.contextHint')}>
           {/* Multi-line on purpose: a promoted case keeps the run's documents

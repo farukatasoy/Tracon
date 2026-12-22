@@ -1182,7 +1182,7 @@ export interface paths {
         get: operations["TraconListEvalCases"];
         /**
          * Replaces all of a suite's cases with the given list.
-         * @description This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the 'id' it was listed with — a case holds that id for its whole life and the run-to-run diff behind '--baseline' is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. 'parameters' travels the same way: it is part of the case, and a parameterized agent's case sent without it then fails the missing-parameter check at run time. 'expectedToolCalls' lists the tool calls the 'toolCallArgsMatch' check looks for, each a 'name' with optional 'arguments'; the old 'expectedTools' key is refused with 400. Promotion data is the server's own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body's order, which means reordering the list re-numbers the cases. Every case needs a non-empty 'query'; one that does not fails the whole request with 400 and nothing is written. An unknown suite name returns 404.
+         * @description This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the 'id' it was listed with — a case holds that id for its whole life and the run-to-run diff behind '--baseline' is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. 'parameters' travels the same way: it is part of the case, and a parameterized agent's case sent without it then fails the missing-parameter check at run time. 'expectedToolCalls' lists the tool calls the 'toolCallArgsMatch' check looks for, each a 'name' with optional 'arguments'; the old 'expectedTools' key is refused with 400. Promotion data is the server's own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body's order, which means reordering the list re-numbers the cases. 'followUpTurns' makes a case multi-turn: the run sends each turn after the real answers of the earlier ones and judges every turn on its own. It travels with the case too: a case sent without it becomes single-turn. Every case needs a non-empty 'query', every follow-up turn too, and a case has at most 20 turns in all; a body that breaks one of these rules fails the whole request with 400 and nothing is written. An unknown suite name returns 404.
          */
         put: operations["TraconSaveEvalCases"];
         post?: never;
@@ -4558,11 +4558,11 @@ export interface components {
              * @description The sequence number within the suite (starts at 0).
              */
             seq: number | string;
-            /** @description The query text sent to the agent. */
+            /** @description The query text sent to the agent: the first turn of the case. */
             query: string;
-            /** @description The expected output. Referenced by the `containsExpected` check. */
+            /** @description The expected output of the first turn. Referenced by the `containsExpected` check. */
             expectedOutput?: null | string;
-            /** @description The tool calls this case expects, by name and optionally by arguments. */
+            /** @description The tool calls the first turn expects, by name and optionally by arguments. */
             expectedToolCalls?: components["schemas"]["EvalExpectedToolCall"][];
             /** @description Text given to the model as extra context. */
             context?: null | string;
@@ -4584,6 +4584,8 @@ export interface components {
             parameters?: null | {
                 [key: string]: string;
             };
+            /** @description The turns after the case's own query, in order. An empty list is a single-turn case. */
+            followUpTurns?: components["schemas"]["EvalCaseTurn"][];
         };
         /** @description One case's outcome on both sides of an EvalRunDiff. */
         EvalCaseDiff: {
@@ -4654,6 +4656,13 @@ export interface components {
             parameters?: null | {
                 [key: string]: string;
             };
+            /**
+             * @description The turns after `query`, in order; left out or `null`, the case has one turn.
+             *     The run sends each turn after the real answers of the earlier ones and judges it
+             *     on its own, with the turn's own `expectedOutput` and `expectedToolCalls`. A case
+             *     has at most 20 turns in all, and a turn's `query` cannot be empty.
+             */
+            followUpTurns?: null | components["schemas"]["EvalCaseTurn"][];
         };
         /** @description Request to promote a run to a case. */
         EvalCasePromotionRequest: {
@@ -4690,12 +4699,26 @@ export interface components {
             scores?: components["schemas"]["JsonElement"];
             /** @description The failure reason. Populated only when `Passed` is `false`. */
             failureReason?: null | string;
+            /** @description The turns of a multi-turn case that ran, in order; empty for a single-turn case. */
+            turnResults?: components["schemas"]["EvalTurnResult"][];
         };
         /**
          * @description Why an evaluation case was promoted from a production run: a failed run, a negative score or a reference run.
          * @enum {unknown}
          */
         EvalCaseSource: "FailedRun" | "NegativeScore" | "ReferenceRun";
+        /** @description A follow-up turn of an EvalCase: a user message that continues the conversation. */
+        EvalCaseTurn: {
+            /** @description The user message of this turn. It cannot be empty. */
+            query: string;
+            /** @description The expected output of this turn's answer. Referenced by the `containsExpected` check. */
+            expectedOutput?: null | string;
+            /**
+             * @description The tool calls this turn's answer is expected to make. Read by the
+             *     `toolCallArgsMatch` check, which matches them the way it matches a case's own.
+             */
+            expectedToolCalls?: components["schemas"]["EvalExpectedToolCall"][];
+        };
         /** @description A tool call an EvalCase expects the agent to make. */
         EvalExpectedToolCall: {
             /** @description The tool name. Compared without regard to letter case. */
@@ -4900,6 +4923,27 @@ export interface components {
             /** @description Name of the agent this suite measures. */
             agentName: string;
             checks?: null | components["schemas"]["JsonElement"];
+        };
+        /** @description The result of one turn of a multi-turn EvalCase. */
+        EvalTurnResult: {
+            /**
+             * Format: int32
+             * @description The position of the turn in the case, starting at 0: the case's own query.
+             */
+            turn: number | string;
+            /**
+             * Format: uuid
+             * @description The identifier of the run record of this turn.
+             */
+            runId?: null | string;
+            /** @description Reports whether the turn passed all of the suite's checks. */
+            passed: boolean;
+            /** @description The text output the agent produced for this turn. */
+            output?: null | string;
+            /** @description Per-check score list of this turn (free-form JSON), shaped like a case result's score list. */
+            scores?: components["schemas"]["JsonElement"];
+            /** @description The failure reason. Populated only when the turn did not pass. */
+            failureReason?: null | string;
         };
         /** @description Represents an A/B experiment that splits traffic between two or more definition versions of the same agent. */
         Experiment: {
@@ -9950,6 +9994,7 @@ export type EvalCaseInput = components['schemas']['EvalCaseInput'];
 export type EvalCasePromotionRequest = components['schemas']['EvalCasePromotionRequest'];
 export type EvalCaseResult = components['schemas']['EvalCaseResult'];
 export type EvalCaseSource = components['schemas']['EvalCaseSource'];
+export type EvalCaseTurn = components['schemas']['EvalCaseTurn'];
 export type EvalExpectedToolCall = components['schemas']['EvalExpectedToolCall'];
 export type EvalRun = components['schemas']['EvalRun'];
 export type EvalRunDetailResponse = components['schemas']['EvalRunDetailResponse'];
@@ -9958,6 +10003,7 @@ export type EvalRunStatus = components['schemas']['EvalRunStatus'];
 export type EvalRunTriggerRequest = components['schemas']['EvalRunTriggerRequest'];
 export type EvalSuite = components['schemas']['EvalSuite'];
 export type EvalSuiteSaveRequest = components['schemas']['EvalSuiteSaveRequest'];
+export type EvalTurnResult = components['schemas']['EvalTurnResult'];
 export type Experiment = components['schemas']['Experiment'];
 export type ExperimentCanaryResponse = components['schemas']['ExperimentCanaryResponse'];
 export type ExperimentResultsResponse = components['schemas']['ExperimentResultsResponse'];
