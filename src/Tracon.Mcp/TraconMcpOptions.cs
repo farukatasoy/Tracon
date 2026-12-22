@@ -88,13 +88,14 @@ public sealed class TraconMcpOptions
     /// that does not offer the extension is called as before, and so is every server while this is off.
     /// </para>
     /// <para>
-    /// While this is on, a connection waits for the server's first answer for half of <see cref="ConnectionTimeout"/>
-    /// (when that is more than 5 seconds) before it falls back to the older handshake, which cannot run tasks.
+    /// While this is on, a connection waits for the server's first answer for half of <see cref="ConnectionTimeout"/>,
+    /// at most 30 seconds and at least 5, before it falls back to the older handshake, which cannot run tasks.
     /// </para>
     /// <para>
     /// A tool called this way is bounded by <see cref="TaskTimeout"/> instead of
     /// <see cref="TraconToolOptions.DefaultTimeout"/>, which still bounds the request that opens the task. A run that is
-    /// cancelled, or a task that runs past <see cref="TaskTimeout"/>, sends <c>tasks/cancel</c> to the server.
+    /// cancelled, a task that runs past <see cref="TaskTimeout"/> and a connection that closes (a changed, disabled or
+    /// removed server, or a stopping host) send <c>tasks/cancel</c> to the server.
     /// </para>
     /// <para>
     /// A task is followed by the process that opened it; nothing about it is stored. If that process stops, the remote

@@ -125,6 +125,12 @@ pass the section to `UseMcp`. A server gets task calls only when it declares the
 every other server is called as before. A server decides for each call whether to open a
 task, so a tool that answers at once still answers at once.
 
+While tasks are on, Tracon waits half of `ConnectionTimeout`, at most 30 seconds (and never
+less than 5), for the server's answer to the connection's first request. A server that answers
+later is spoken to with the older handshake, which cannot run tasks: its tools are then called
+directly, with no error. `GET {prefix}/api/tools` shows which way a tool goes: the timeout of a
+tool that runs as a task is `TaskTimeout`, and a direct tool has none of its own.
+
 ```mermaid
 sequenceDiagram
     accTitle: A tool call run as an MCP task
@@ -163,8 +169,15 @@ guard, headers and response limit.
 
 Tracon sends `tasks/cancel` when the run is cancelled, when the call reaches `TaskTimeout`,
 and whenever it stops following a task before the task ended. The request does not hold up
-the run. The protocol's cancellation is a request, not a guarantee: a server may finish the
-task anyway.
+the run. It also goes out when the connection the task was opened on closes: a changed,
+disabled or deleted server, or a stopping host. Closing waits for it, no longer than
+`ConnectionTimeout`, and the call then fails with a message that names the closed connection.
+
+A run cancelled while the server is still opening the task keeps the request for 5 more
+seconds, so the task the answer names can be cancelled. Only then is the request cancelled,
+so a tool that answers directly hears of the cancellation up to 5 seconds later, and a task
+named after that runs until its time-to-live ends. The protocol's cancellation is a request,
+not a guarantee: a server may finish a task anyway.
 
 A task that asks for input suspends the run as `AwaitingInput`, the same way a direct call
 does ([a server asks the user for input](/concepts/tools/#a-server-asks-the-user-for-input)).

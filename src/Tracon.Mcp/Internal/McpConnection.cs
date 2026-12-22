@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using Microsoft.Extensions.AI;
@@ -21,6 +20,9 @@ internal sealed class McpConnection : IAsyncDisposable
     // The first protocol revision the Tasks extension's requests work on.
     private const string TasksRevision = "2026-07-28";
 
+    // The longest first-request window while tasks are on (DiscoverProbeWindow).
+    private static readonly TimeSpan LongestDiscoverProbe = TimeSpan.FromSeconds(30);
+
     // Process-wide: two connections never share a generation, not even the
     // connection that replaces a deleted server re-added with the same definition.
     private static long _lastGeneration;
@@ -33,9 +35,8 @@ internal sealed class McpConnection : IAsyncDisposable
     // The host's limit of any tool call; it still bounds the request that opens a task (McpTaskTool).
     private readonly TimeSpan _toolTimeout;
 
-    // The tasks/cancel requests sent for tasks the connection's calls gave up on. Nothing else awaits them, so the
-    // connection does before it closes its client.
-    private readonly ConcurrentDictionary<Task, byte> _cancellations = new();
+    // The calls that follow a task: a closing connection stops them and waits until they have cancelled their tasks.
+    private readonly McpOpenCalls _calls = new();
 
     // The names of the tools the client's tool cache holds on this connection's behalf (ListToolsAsync).
     private readonly HashSet<string> _cachedToolNames = new(StringComparer.Ordinal);
@@ -163,6 +164,18 @@ internal sealed class McpConnection : IAsyncDisposable
     }
 
     /// <summary>
+    /// How long a server's first answer is waited for while tasks are on: half of the connection limit, at most
+    /// <see cref="LongestDiscoverProbe"/> and at least the SDK's own window. The SDK gives its whole initialization 60
+    /// seconds, so the older handshake that follows a silent first request keeps at least half of them.
+    /// </summary>
+    private static TimeSpan DiscoverProbeWindow(TimeSpan connectionTimeout, TimeSpan sdkWindow)
+    {
+        var half = connectionTimeout / 2 < LongestDiscoverProbe ? connectionTimeout / 2 : LongestDiscoverProbe;
+
+        return half > sdkWindow ? half : sdkWindow;
+    }
+
+    /// <summary>
     /// Connects to the server and discovers its tools.
     /// </summary>
     /// <returns>
@@ -216,12 +229,12 @@ internal sealed class McpConnection : IAsyncDisposable
             };
 
             // Tasks need the protocol revision the SDK negotiates with its first request. A server that answers it
-            // after the SDK's short window is spoken to with the older handshake, and its tools are then called
-            // directly with no word of why. With tasks on, the window is half of the connection limit; a server that
-            // never answers that request still gets the older handshake inside the limit.
-            if (options.EnableTasks && options.ConnectionTimeout / 2 > clientOptions.DiscoverProbeTimeout)
+            // after the window is spoken to with the older handshake, and its tools are then called directly. With
+            // tasks on, the window is longer than the SDK's (DiscoverProbeWindow) and runs on the host's clock.
+            if (options.EnableTasks)
             {
-                clientOptions.DiscoverProbeTimeout = options.ConnectionTimeout / 2;
+                clientOptions.DiscoverProbeTimeout = DiscoverProbeWindow(options.ConnectionTimeout, clientOptions.DiscoverProbeTimeout);
+                clientOptions.TimeProvider = timeProvider;
             }
 
             // 🚨 The connection is created on a clean execution context. The SDK's receive loop keeps the
@@ -483,8 +496,9 @@ internal sealed class McpConnection : IAsyncDisposable
         _subscriptions.Clear();
         _subscribedUris.Clear();
 
-        // Each one is bounded by the connection timeout and catches its own failure.
-        await Task.WhenAll(_cancellations.Keys).ConfigureAwait(false);
+        // Calls that follow a task stop waiting and ask the server to cancel it, each request bounded; the client
+        // stays open until they have.
+        await _calls.DisposeAsync().ConfigureAwait(false);
 
         // _resourceGate is not disposed: a read that is inside the gate when the connection is closed still
         // releases it in its finally, and a closed gate would turn that Release into an ObjectDisposedException
@@ -683,8 +697,7 @@ internal sealed class McpConnection : IAsyncDisposable
                 options.TaskMinPollInterval,
                 options.TaskMaxPollInterval,
                 _timeProvider,
-                () => _closed,
-                Track,
+                _calls,
                 logger)
             : null;
 
@@ -751,24 +764,6 @@ internal sealed class McpConnection : IAsyncDisposable
         }
 
         return registrations;
-    }
-
-    // A cancel that has not ended yet is kept until it does; one that already ended is not kept at all.
-    private void Track(Task cancellation)
-    {
-        if (cancellation.IsCompleted)
-        {
-            return;
-        }
-
-        _cancellations[cancellation] = 0;
-
-        _ = cancellation.ContinueWith(
-            static (done, state) => ((ConcurrentDictionary<Task, byte>)state!).TryRemove(done, out _),
-            _cancellations,
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
     }
 
     /// <summary>Reads the server's resource list page by page and stops at <see cref="TraconMcpOptions.MaxResourcesPerServer"/>.</summary>

@@ -26,7 +26,13 @@ namespace Tracon;
 /// intervals; the timeout wrapper outside ends the call at <see cref="TraconMcpOptions.TaskTimeout"/>; the request that
 /// opens the task is cut at the tool timeout, so a server that opens no task is cut as before; each request about an
 /// open task is cut at the connection timeout; input is asked for at most <see cref="MaxInputRounds"/> times. A task
-/// Tracon stops following before it ended gets <c>tasks/cancel</c>, sent without holding up the call that gave up.
+/// Tracon stops following before it ended gets <c>tasks/cancel</c>, sent without holding up the call that gave up. A call
+/// that gives up while the task is still being opened waits <see cref="AbandonedCreationGrace"/> for the server's answer,
+/// to cancel the task it names, and only then cancels the request.
+/// </para>
+/// <para>
+/// A closing connection stops the calls and waits for them (<see cref="McpOpenCalls"/>), so their <c>tasks/cancel</c>
+/// reaches the server before the client closes.
 /// </para>
 /// <para>Every request goes through the connection's client, with its egress guard and response limit.</para>
 /// </remarks>
@@ -37,6 +43,11 @@ internal sealed class McpTaskTool : DelegatingAIFunction
 
     /// <summary>How many times a task may ask for input before the call fails.</summary>
     internal const int MaxInputRounds = 10;
+
+    /// <summary>
+    /// How long the server's answer is waited for after the call gave up on the request that opens the task.
+    /// </summary>
+    internal static readonly TimeSpan AbandonedCreationGrace = TimeSpan.FromSeconds(5);
 
     // The id is sent back in a header of every request about the task and written to the log.
     private const int MaxTaskIdLength = 1024;
@@ -67,7 +78,38 @@ internal sealed class McpTaskTool : DelegatingAIFunction
         AIFunctionArguments arguments,
         CancellationToken cancellationToken)
     {
-        var outcome = await CreateAsync(arguments, cancellationToken).ConfigureAwait(false);
+        // Held until this call needs the client no more, the tasks/cancel it sends included.
+        var lease = _context.Calls.Enter();
+
+        try
+        {
+            if (_context.Calls.Closing.IsCancellationRequested)
+            {
+                throw ConnectionClosed();
+            }
+
+            using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _context.Calls.Closing);
+
+            try
+            {
+                return await RunAsync(arguments, lease, stopping.Token).ConfigureAwait(false);
+            }
+            // The caller's own cancellation wins; a connection that closes under the call says so.
+            catch (OperationCanceledException) when (
+                !cancellationToken.IsCancellationRequested && _context.Calls.Closing.IsCancellationRequested)
+            {
+                throw ConnectionClosed();
+            }
+        }
+        finally
+        {
+            lease.Release();
+        }
+    }
+
+    private async Task<object?> RunAsync(AIFunctionArguments arguments, McpOpenCalls.Lease lease, CancellationToken stopping)
+    {
+        var outcome = await OpenAsync(arguments, lease, stopping).ConfigureAwait(false);
 
         if (!outcome.IsTask)
         {
@@ -76,9 +118,7 @@ internal sealed class McpTaskTool : DelegatingAIFunction
 
         var created = outcome.TaskCreated!;
 
-        if (string.IsNullOrWhiteSpace(created.TaskId)
-            || created.TaskId.Length > MaxTaskIdLength
-            || created.TaskId.AsSpan().ContainsAnyInRange('\u0000', '\u001F'))
+        if (!IsUsableTaskId(created.TaskId))
         {
             throw new TraconException(
                 $"MCP server '{_context.ServerName}' answered the call to '{Name}' with a task that has no usable task id.");
@@ -97,15 +137,15 @@ internal sealed class McpTaskTool : DelegatingAIFunction
 
         try
         {
-            ended = await FollowAsync(created, cancellationToken).ConfigureAwait(false);
+            ended = await FollowAsync(created, stopping).ConfigureAwait(false);
         }
         finally
         {
             // Every other way out abandons a task that may still be running: the caller's cancellation or the task
-            // timeout, a request for input nobody has answered, polls that fail, a closed connection.
+            // timeout, a request for input nobody has answered, polls that fail, a closing connection.
             if (ended is null)
             {
-                _context.Track(CancelAsync(created.TaskId));
+                lease.LeaveBehind(CancelAsync(created.TaskId));
             }
         }
 
@@ -203,24 +243,47 @@ internal sealed class McpTaskTool : DelegatingAIFunction
         }
         catch (JsonException exception)
         {
-            throw new TraconException(
-                $"MCP server '{_context.ServerName}' completed the task of '{Name}' with a result that is not a tool result.",
-                exception);
+            _context.Logger.LogWarning(
+                "The result of the task of tool '{ToolName}' on MCP server '{ServerName}' could not be read: {Error}",
+                Name,
+                _context.ServerName,
+                Brief(exception));
         }
+
+        // Thrown without the cause, here and below: a server's text travels no further than the warning that cuts it.
+        throw new TraconException(
+            $"MCP server '{_context.ServerName}' completed the task of '{Name}' with a result that is not a tool result.");
     }
 
-    private async ValueTask<ResultOrCreatedTask<CallToolResult>> CreateAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
+    // The request that opens the task is not cut when the run gives up: the server may already have opened a task, and
+    // only its answer says which one to cancel (AbandonAsync).
+    private async Task<ResultOrCreatedTask<CallToolResult>> OpenAsync(
+        AIFunctionArguments arguments,
+        McpOpenCalls.Lease lease,
+        CancellationToken stopping)
     {
-        var request = new CallToolRequestParams { Name = Remote.ProtocolTool.Name, Arguments = ToArguments(arguments) };
-
-        using var limit = new CancellationTokenSource(_context.CreationTimeout, _context.TimeProvider);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        var parameters = new CallToolRequestParams { Name = Remote.ProtocolTool.Name, Arguments = ToArguments(arguments) };
+        var limit = new CancellationTokenSource(_context.CreationTimeout, _context.TimeProvider);
+        var request = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        var handedOver = false;
 
         try
         {
-            return await _client.CallToolAsTaskAsync(request, linked.Token).ConfigureAwait(false);
+            // Started in this flow, so the connection's elicitation handler sees the call scope of this call.
+            var creation = _client.CallToolAsTaskAsync(parameters, request.Token).AsTask();
+
+            try
+            {
+                return await creation.WaitAsync(stopping).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                handedOver = true;
+                lease.LeaveBehind(AbandonAsync(creation, request, limit));
+                throw;
+            }
         }
-        catch (OperationCanceledException exception) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (limit.IsCancellationRequested && !stopping.IsCancellationRequested)
         {
             throw new TraconToolTimeoutException(
                 string.Create(CultureInfo.InvariantCulture, $"Tool '{Name}' did not complete within {_context.CreationTimeout.TotalSeconds:0.##}s."),
@@ -230,11 +293,84 @@ internal sealed class McpTaskTool : DelegatingAIFunction
                 Timeout = _context.CreationTimeout,
             };
         }
+        finally
+        {
+            if (!handedOver)
+            {
+                request.Dispose();
+                limit.Dispose();
+            }
+        }
     }
+
+    // The call gave up before the server answered: the answer is waited for a little longer so that a task it names
+    // is cancelled, and past that the request is cancelled as any other abandoned request is, and the server told.
+    private async Task AbandonAsync(
+        Task<ResultOrCreatedTask<CallToolResult>> creation,
+        CancellationTokenSource request,
+        CancellationTokenSource limit)
+    {
+        try
+        {
+            using var grace = new CancellationTokenSource(AbandonedCreationGrace, _context.TimeProvider);
+            var outcome = await creation.WaitAsync(grace.Token).ConfigureAwait(false);
+
+            if (outcome.IsTask && IsUsableTaskId(outcome.TaskCreated!.TaskId))
+            {
+                await CancelAsync(outcome.TaskCreated.TaskId).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception)
+        {
+            // The grace passed, or the request reached its limit or failed: no task is known to cancel.
+            LogAbandoned(exception);
+        }
+        finally
+        {
+            await request.CancelAsync().ConfigureAwait(false);
+
+            try
+            {
+                // The request is aborted (or, once its response has started, the server is sent notifications/cancelled);
+                // the connection stays open until the request has ended.
+                using var sending = new CancellationTokenSource(_context.RequestTimeout, _context.TimeProvider);
+                await creation.WaitAsync(sending.Token).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                LogAbandoned(exception);
+            }
+
+            request.Dispose();
+            limit.Dispose();
+        }
+    }
+
+    private void LogAbandoned(Exception exception)
+    {
+        if (_context.Logger.IsEnabled(LogLevel.Debug))
+        {
+            _context.Logger.LogDebug(
+                "The request that opens a task of tool '{ToolName}' on MCP server '{ServerName}' was abandoned: {Error}",
+                Name,
+                _context.ServerName,
+                Brief(exception));
+        }
+    }
+
+    // A server's error text reaches a log only as far as a model would read it.
+    private static string Brief(Exception exception)
+        => TextTrimming.Trim($"{exception.GetType().Name}: {exception.Message}", MaxErrorBytes).Text;
+
+    // The id is sent back in a header of every request about the task and written to the log.
+    private static bool IsUsableTaskId(string taskId)
+        => !string.IsNullOrWhiteSpace(taskId)
+            && taskId.Length <= MaxTaskIdLength
+            && !taskId.AsSpan().ContainsAnyInRange('\u0000', '\u001F');
 
     /// <summary>Polls an open task until it ends, answering the input it asks for.</summary>
     /// <returns>The terminal state: completed, failed or cancelled.</returns>
-    private async Task<GetTaskResult> FollowAsync(CreateTaskResult created, CancellationToken cancellationToken)
+    private async Task<GetTaskResult> FollowAsync(CreateTaskResult created, CancellationToken stopping)
     {
         var taskId = created.TaskId;
         var wait = Clamp(created.PollIntervalMs);
@@ -244,34 +380,36 @@ internal sealed class McpTaskTool : DelegatingAIFunction
 
         while (true)
         {
-            await Task.Delay(wait, _context.TimeProvider, cancellationToken).ConfigureAwait(false);
-            ThrowIfConnectionClosed(cause: null);
+            await Task.Delay(wait, _context.TimeProvider, stopping).ConfigureAwait(false);
 
-            GetTaskResult state;
+            GetTaskResult? state = null;
 
             try
             {
-                state = await SendAsync(token => _client.GetTaskAsync(taskId, token), cancellationToken).ConfigureAwait(false);
+                state = await SendAsync(token => _client.GetTaskAsync(taskId, token), stopping).ConfigureAwait(false);
             }
-            catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+            catch (Exception exception) when (OperationCancellation.IsFailure(exception, stopping))
             {
-                ThrowIfConnectionClosed(exception);
-
-                if (++failures >= MaxConsecutiveFailedPolls)
-                {
-                    throw new TraconException(
-                        $"MCP server '{_context.ServerName}' did not report the task of '{Name}': " +
-                        $"{MaxConsecutiveFailedPolls} tasks/get requests in a row failed.",
-                        exception);
-                }
+                ThrowIfConnectionClosed();
+                failures++;
 
                 _context.Logger.LogWarning(
-                    exception,
-                    "tasks/get for task {TaskId} of MCP server '{ServerName}' failed ({Failures} of {Limit} in a row).",
+                    "tasks/get for task {TaskId} of MCP server '{ServerName}' failed ({Failures} of {Limit} in a row): {Error}",
                     taskId,
                     _context.ServerName,
                     failures,
-                    MaxConsecutiveFailedPolls);
+                    MaxConsecutiveFailedPolls,
+                    Brief(exception));
+            }
+
+            if (state is null)
+            {
+                if (failures >= MaxConsecutiveFailedPolls)
+                {
+                    throw new TraconException(
+                        $"MCP server '{_context.ServerName}' did not report the task of '{Name}': " +
+                        $"{MaxConsecutiveFailedPolls} tasks/get requests in a row failed.");
+                }
 
                 continue;
             }
@@ -306,8 +444,8 @@ internal sealed class McpTaskTool : DelegatingAIFunction
 
                     // The connection's elicitation handler answers, in this call's own flow: it reads the call
                     // scope McpElicitingTool opened, and suspends the call when the user has not answered yet.
-                    var responses = await _client.ResolveInputRequestsAsync(open, cancellationToken).ConfigureAwait(false);
-                    await SendInputAsync(taskId, responses, cancellationToken).ConfigureAwait(false);
+                    var responses = await _client.ResolveInputRequestsAsync(open, stopping).ConfigureAwait(false);
+                    await SendInputAsync(taskId, responses, stopping).ConfigureAwait(false);
 
                     answered ??= new HashSet<string>(StringComparer.Ordinal);
                     answered.UnionWith(responses.Keys);
@@ -324,23 +462,30 @@ internal sealed class McpTaskTool : DelegatingAIFunction
         }
     }
 
-    private async Task SendInputAsync(string taskId, IDictionary<string, InputResponse> responses, CancellationToken cancellationToken)
+    private async Task SendInputAsync(string taskId, IDictionary<string, InputResponse> responses, CancellationToken stopping)
     {
         var update = new UpdateTaskRequestParams { TaskId = taskId, InputResponses = responses };
 
         try
         {
-            await SendAsync(token => _client.UpdateTaskAsync(update, token), cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
-        {
-            // Not sent again: the answer is used once, and asking the handler a second time would decline it.
-            ThrowIfConnectionClosed(exception);
+            await SendAsync(token => _client.UpdateTaskAsync(update, token), stopping).ConfigureAwait(false);
 
-            throw new TraconException(
-                $"The input for the task of '{Name}' could not be sent to MCP server '{_context.ServerName}'.",
-                exception);
+            return;
         }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, stopping))
+        {
+            ThrowIfConnectionClosed();
+
+            _context.Logger.LogWarning(
+                "tasks/update for task {TaskId} of MCP server '{ServerName}' failed: {Error}",
+                taskId,
+                _context.ServerName,
+                Brief(exception));
+        }
+
+        // Not sent again: the answer is used once, and asking the handler a second time would decline it.
+        throw new TraconException(
+            $"The input for the task of '{Name}' could not be sent to MCP server '{_context.ServerName}'.");
     }
 
     // One request about an open task, held to the connection timeout.
@@ -353,7 +498,7 @@ internal sealed class McpTaskTool : DelegatingAIFunction
     }
 
     // Best effort, and never awaited by the call: the server is told the result will not be read, and a server that
-    // does not answer cannot hold up the caller's own cancellation. The connection awaits it before it closes.
+    // does not answer cannot hold up the caller's own cancellation. The connection waits for it before it closes.
     private async Task CancelAsync(string taskId)
     {
         try
@@ -363,10 +508,10 @@ internal sealed class McpTaskTool : DelegatingAIFunction
         catch (Exception exception)
         {
             _context.Logger.LogWarning(
-                exception,
-                "MCP server '{ServerName}' did not cancel task {TaskId}; it may keep running until its time-to-live ends.",
+                "MCP server '{ServerName}' did not cancel task {TaskId}; it may keep running until its time-to-live ends: {Error}",
                 _context.ServerName,
-                taskId);
+                taskId,
+                Brief(exception));
         }
     }
 
@@ -388,16 +533,18 @@ internal sealed class McpTaskTool : DelegatingAIFunction
         return suggested < _context.MinPollInterval ? _context.MinPollInterval : suggested;
     }
 
-    private void ThrowIfConnectionClosed(Exception? cause)
+    private void ThrowIfConnectionClosed()
     {
-        if (_context.ConnectionClosed())
+        if (_context.Calls.Closing.IsCancellationRequested)
         {
-            throw new TraconException(
-                $"The connection to MCP server '{_context.ServerName}' was closed while Tracon waited for the task of " +
-                $"'{Name}', so its result was not read. A refresh of the server list or a stopping host closed it.",
-                cause);
+            throw ConnectionClosed();
         }
     }
+
+    private TraconException ConnectionClosed()
+        => new(
+            $"The connection to MCP server '{_context.ServerName}' was closed while Tracon waited for the task of " +
+            $"'{Name}', so its result was not read. A changed, disabled or removed server, or a stopping host, closes it.");
 }
 
 /// <summary>What <see cref="McpTaskTool"/> needs from its connection.</summary>
@@ -407,8 +554,7 @@ internal sealed class McpTaskTool : DelegatingAIFunction
 /// <param name="MinPollInterval">The shortest wait between two polls.</param>
 /// <param name="MaxPollInterval">The longest wait between two polls.</param>
 /// <param name="TimeProvider">The host's clock.</param>
-/// <param name="ConnectionClosed">Tells whether the connection the tool calls through has been closed.</param>
-/// <param name="Track">Hands the connection a cancel it must await before it closes.</param>
+/// <param name="Calls">The connection's calls; a closing connection stops them and waits for them.</param>
 /// <param name="Logger">The connection's logger.</param>
 internal sealed record McpTaskContext(
     string ServerName,
@@ -417,6 +563,5 @@ internal sealed record McpTaskContext(
     TimeSpan MinPollInterval,
     TimeSpan MaxPollInterval,
     TimeProvider TimeProvider,
-    Func<bool> ConnectionClosed,
-    Action<Task> Track,
+    McpOpenCalls Calls,
     ILogger Logger);

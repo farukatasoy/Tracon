@@ -308,8 +308,11 @@ public sealed class McpClientTaskTests
         server.Store.Cancelled.ShouldBeEmpty("the task had already ended");
     }
 
-    [Fact]
-    public async Task A_connection_closed_while_a_task_is_polled_says_so_and_does_not_read_as_a_cancelled_run()
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("disabled")]
+    [InlineData("deleted")]
+    public async Task A_connection_closed_while_a_task_is_polled_cancels_it_on_the_server_and_says_so(string why)
     {
         await using var server = await TaskMcpServer.StartAsync();
 
@@ -319,19 +322,54 @@ public sealed class McpClientTaskTests
         var run = RunAsync(host, "task-closed");
         await DriveAsync(clock, () => server.Store.Gets > 0, "the task to be polled");
 
-        // A changed definition closes the connection the call polls through.
+        // A changed, disabled or deleted definition closes the connection the call polls through.
         var servers = host.Services.GetRequiredService<IMcpServerStore>();
         var definition = (await servers.ListAsync("default", TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
-        await servers.SaveAsync(
-            definition with { Headers = new Dictionary<string, string>(StringComparer.Ordinal) { ["X-Changed"] = "1" } },
-            TestContext.Current.CancellationToken);
+
+        if (string.Equals(why, "deleted", StringComparison.Ordinal))
+        {
+            await servers.DeleteAsync("default", Server, TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await servers.SaveAsync(
+                string.Equals(why, "disabled", StringComparison.Ordinal)
+                    ? definition with { Enabled = false }
+                    : definition with { Headers = new Dictionary<string, string>(StringComparer.Ordinal) { ["X-Changed"] = "1" } },
+                TestContext.Current.CancellationToken);
+        }
+
         await host.Services.GetRequiredService<IMcpToolRefresher>().RefreshAsync(TestContext.Current.CancellationToken);
+
+        // The refresh closed the connection, and closing it waited for the cancel.
+        server.Store.Cancelled.ShouldBe(server.Store.Created, "the server was told before the client closed");
 
         await DriveAsync(clock, () => run.IsCompleted, "the run to end");
 
         var call = await SingleInvocationAsync(host, "task-closed");
         call.Error.ShouldNotBeNull().ShouldContain("was closed while Tracon waited for the task", Case.Sensitive);
         (await RunsAsync(host, "task-closed")).ShouldHaveSingleItem().Status.ShouldBe(RunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task A_stopping_host_cancels_the_task_it_polls_on_the_server()
+    {
+        await using var server = await TaskMcpServer.StartAsync();
+
+        var clock = new ManualClock();
+        var host = await StartAsync(server.Endpoint, clock, enableTasks: true, tool: "hold");
+
+        var run = RunAsync(host, "task-stop", expectSuccess: false);
+        await DriveAsync(clock, () => server.Store.Gets > 0, "the task to be polled");
+
+        var stopping = host.DisposeAsync().AsTask();
+        await DriveAsync(clock, () => stopping.IsCompleted, "the host to stop");
+        await stopping;
+
+        server.Store.Cancelled.ShouldBe(server.Store.Created, "the server was told before the host was gone");
+
+        // The request the host aborted ends one way or another; only the server's view matters here.
+        await Task.WhenAny(run);
     }
 
     // ---- Harness ----------------------------------------------------------------

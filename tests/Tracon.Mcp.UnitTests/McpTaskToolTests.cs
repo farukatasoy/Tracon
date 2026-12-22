@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -247,14 +249,267 @@ public sealed class McpTaskToolTests
         await Should.ThrowAsync<OperationCanceledException>(() => call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken));
         await WaitUntil.TrueAsync(() => script.Cancels == 1, "tasks/cancel to reach the server");
 
-        // Closing the connection waits for that cancel, but no longer than the connection limit.
+        // The cancel the silent server never answers ends at its limit, so the test can close the connection.
+        rig.Clock.Advance(ConnectionTimeout);
+    }
+
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("disabled")]
+    [InlineData("deleted")]
+    [InlineData("host stops")]
+    public async Task A_closing_connection_cancels_the_task_it_follows(string why)
+    {
+        var script = new TaskScript { Poll = _ => Working(pollIntervalMs: null) };
+        await using var rig = await Rig.StartAsync(script);
+
+        var call = StartCall(rig.Tool);
+        await WaitUntil.TrueAsync(() => rig.Clock.Pending.Contains(MinPoll), "the wait before the first poll to be armed");
+
+        await rig.CloseAsync(why);
+
+        script.Cancels.ShouldBe(1, "the server was told before the client closed");
+        TextOf(await call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken))
+            .ShouldContain("was closed while Tracon waited", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task Closing_waits_for_the_cancel_it_sends()
+    {
+        var answer = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var script = new TaskScript { Poll = _ => Working(pollIntervalMs: null), HeldCancel = answer.Task };
+        await using var rig = await Rig.StartAsync(script);
+
+        var call = StartCall(rig.Tool);
+        await WaitUntil.TrueAsync(() => rig.Clock.Pending.Contains(MinPoll), "the wait before the first poll to be armed");
+
         var closing = rig.Catalog.DisposeAsync().AsTask();
-        await WaitUntil.TrueAsync(() => rig.Clock.Pending.Contains(ConnectionTimeout), "the cancel limit to be armed");
+
+        // The server holds the cancel: from here on the connection can only finish by waiting for it.
+        await WaitUntil.TrueAsync(() => script.Cancels == 1, "tasks/cancel to reach the server");
         closing.IsCompleted.ShouldBeFalse("the connection waits for the cancel it sent");
+
+        answer.SetResult("{\"resultType\":\"complete\"}");
+
+        await closing.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+        await call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task A_server_that_never_answers_the_cancel_holds_closing_no_longer_than_the_connection_limit()
+    {
+        var script = new TaskScript { Poll = _ => Working(pollIntervalMs: null), CancelAnswer = null };
+        await using var rig = await Rig.StartAsync(script);
+
+        var call = StartCall(rig.Tool);
+        await WaitUntil.TrueAsync(() => rig.Clock.Pending.Contains(MinPoll), "the wait before the first poll to be armed");
+
+        var closing = rig.Catalog.DisposeAsync().AsTask();
+        await WaitUntil.TrueAsync(
+            () => script.Cancels == 1 && rig.Clock.Pending.Contains(ConnectionTimeout), "the cancel and its limit");
+        closing.IsCompleted.ShouldBeFalse();
 
         rig.Clock.Advance(ConnectionTimeout);
 
         await closing.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+        await call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task A_caller_that_cancels_while_the_task_is_being_opened_cancels_it_once_the_server_answers()
+    {
+        var opening = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var script = new TaskScript { HeldCreation = opening.Task };
+        await using var rig = await Rig.StartAsync(script);
+        using var caller = new CancellationTokenSource();
+
+        var call = StartCall(rig.Inner, caller.Token);
+        await WaitUntil.TrueAsync(() => script.CallCount == 1, "the request to reach the server");
+
+        await caller.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken));
+        script.Cancels.ShouldBe(0, "no task is known yet");
+
+        opening.SetResult(Created("t-1", "0"));
+
+        await WaitUntil.TrueAsync(() => script.Cancels == 1, "the task the server opened to be cancelled");
+        script.Polls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_request_the_server_answers_after_the_grace_is_cancelled_as_a_request()
+    {
+        var script = new TaskScript { Created = null };
+        await using var rig = await Rig.StartAsync(script);
+        using var caller = new CancellationTokenSource();
+
+        var call = StartCall(rig.Inner, caller.Token);
+        await WaitUntil.TrueAsync(() => script.CallCount == 1, "the request to reach the server");
+        await caller.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken));
+
+        await WaitUntil.TrueAsync(() => rig.Clock.Pending.Contains(McpTaskTool.AbandonedCreationGrace), "the grace to be armed");
+
+        rig.Clock.Advance(McpTaskTool.AbandonedCreationGrace);
+
+        // Past the grace the request is cancelled, so the connection has nothing left to wait for: closing it ends
+        // with the clock where it is. A request still held would keep it until the tool timeout.
+        await rig.Catalog.DisposeAsync().AsTask().WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+        script.Cancels.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_closing_connection_cancels_a_task_that_is_being_opened()
+    {
+        var opening = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var script = new TaskScript { HeldCreation = opening.Task };
+        await using var rig = await Rig.StartAsync(script);
+
+        var call = StartCall(rig.Tool);
+        await WaitUntil.TrueAsync(() => script.CallCount == 1, "the request to reach the server");
+
+        var closing = rig.Catalog.DisposeAsync().AsTask();
+        TextOf(await call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken))
+            .ShouldContain("was closed", Case.Sensitive);
+        closing.IsCompleted.ShouldBeFalse("the connection waits for the task the server may have opened");
+
+        opening.SetResult(Created("t-1", "0"));
+
+        await closing.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+        script.Cancels.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("0", 1)]
+    [InlineData("9223372036854775807", 20)]
+    public async Task A_wait_a_poll_suggests_is_kept_between_the_bounds_too(string suggested, int expectedSeconds)
+    {
+        var script = new TaskScript
+        {
+            Created = Created("t-1", "5000"),
+            Poll = poll => poll == 1 ? Working(suggested) : Completed(TextResult("done")),
+        };
+        await using var rig = await Rig.StartAsync(script);
+
+        await rig.RunAsync(rig.Tool);
+
+        rig.Clock.Steps.ShouldBe([TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(expectedSeconds)]);
+    }
+
+    [Fact]
+    public async Task A_poll_the_server_never_answers_is_cut_at_the_connection_timeout()
+    {
+        var script = new TaskScript { Poll = _ => null };
+        await using var rig = await Rig.StartAsync(script);
+
+        var call = StartCall(rig.Inner);
+
+        for (var poll = 1; poll <= 3; poll++)
+        {
+            await WaitUntil.TrueAsync(() => rig.Clock.Pending.Contains(MinPoll), "the wait before the poll to be armed");
+            rig.Clock.Advance(MinPoll);
+            await WaitUntil.TrueAsync(
+                () => script.Polls == poll && rig.Clock.Pending.Contains(ConnectionTimeout), "the poll and its limit");
+            rig.Clock.Advance(ConnectionTimeout);
+        }
+
+        var failure = await Should.ThrowAsync<TraconException>(
+            () => call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken));
+        failure.Message.ShouldContain("tasks/get", Case.Sensitive);
+        await WaitUntil.TrueAsync(() => script.Cancels == 1, "the abandoned task to be cancelled");
+    }
+
+    [Fact]
+    public async Task An_input_the_server_never_takes_is_cut_at_the_connection_timeout()
+    {
+        var script = new TaskScript { Poll = _ => InputRequired("k-1"), UpdateAnswer = null };
+        await using var rig = await Rig.StartAsync(script);
+
+        var call = StartCall(rig.Inner);
+        await WaitUntil.TrueAsync(() => rig.Clock.Pending.Contains(MinPoll), "the wait before the poll to be armed");
+        rig.Clock.Advance(MinPoll);
+        await WaitUntil.TrueAsync(
+            () => script.Updates == 1 && rig.Clock.Pending.Contains(ConnectionTimeout), "the update and its limit");
+        rig.Clock.Advance(ConnectionTimeout);
+
+        var failure = await Should.ThrowAsync<TraconException>(
+            () => call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken));
+        failure.Message.ShouldContain("could not be sent", Case.Sensitive);
+        await WaitUntil.TrueAsync(() => script.Cancels == 1, "the abandoned task to be cancelled");
+    }
+
+    [Fact]
+    public async Task A_server_on_the_older_protocol_is_called_directly_though_it_offers_the_extension()
+    {
+        var script = new TaskScript { Direct = TextResult("direct") };
+        await using var rig = await Rig.StartAsync(script, discover: ScriptedDiscover.Refuses);
+
+        TextOf(await rig.Tool.InvokeAsync(NoArguments(), TestContext.Current.CancellationToken)).ShouldContain("direct");
+
+        rig.Methods.ShouldContain("initialize", StringComparer.Ordinal, "the server refused server/discover");
+        rig.Descriptor.Timeout.ShouldBeNull("the older protocol cannot run tasks");
+        script.Polls.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("00:00:30", 15)]
+    [InlineData("00:01:50", 30)]
+    [InlineData("00:02:00", 30)]
+    [InlineData("01:00:00", 30)]
+    public async Task A_server_silent_to_the_first_request_is_still_connected(string connectionTimeout, int windowSeconds)
+    {
+        // The SDK gives its initialization 60 seconds in all: a first window that reached them left no room for the
+        // older handshake, and the server never connected.
+        var window = TimeSpan.FromSeconds(windowSeconds);
+        await using var rig = await Rig.StartAsync(
+            new TaskScript { Direct = TextResult("direct") },
+            discover: ScriptedDiscover.Ignores,
+            connectionTimeout: TimeSpan.Parse(connectionTimeout, System.Globalization.CultureInfo.InvariantCulture),
+            duringRefresh: async (clock, refresh) =>
+            {
+                await WaitUntil.TrueAsync(() => clock.Pending.Contains(window), "the window of the first request to be armed");
+                clock.Advance(window);
+                await refresh.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+            });
+
+        rig.Methods.ShouldContain("initialize", StringComparer.Ordinal);
+        TextOf(await rig.Tool.InvokeAsync(NoArguments(), TestContext.Current.CancellationToken)).ShouldContain("direct");
+    }
+
+    [Fact]
+    public async Task A_task_tool_hashes_the_definition_the_server_sent()
+    {
+        // The compiled agent's cache key holds this hash: a change to any part of the definition must reach it, the
+        // wrapper of a task call included.
+        const string Definition = """{"tools":[{"name":"echo","title":"Echo","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{}}}]}""";
+
+        await using var direct = await Rig.StartAsync(new TaskScript { Tools = Definition }, enableTasks: false);
+        await using var asTask = await Rig.StartAsync(new TaskScript { Tools = Definition });
+
+        static string Hash(Rig rig) => rig.Catalog.ForTenant("default").GetBindingFingerprint("srv_echo").Split(':')[1];
+
+        asTask.Descriptor.Timeout.ShouldBe(TaskTimeout, "the tool runs as a task");
+        Hash(asTask).ShouldBe(Hash(direct));
+    }
+
+    [Fact]
+    public async Task The_servers_error_text_is_cut_before_it_reaches_the_log()
+    {
+        var log = new CategoryRecorder();
+        var script = new TaskScript
+        {
+            Poll = _ => ScriptedMcpServer.Error(new string('x', 100_000)),
+            CancelAnswer = ScriptedMcpServer.Error(new string('y', 100_000)),
+        };
+        await using var rig = await Rig.StartAsync(script, loggerFactory: log);
+
+        var failure = await Should.ThrowAsync<TraconException>(() => rig.RunAsync(rig.Inner));
+
+        failure.InnerException.ShouldBeNull("the server's text does not travel with the error");
+        await WaitUntil.TrueAsync(() => log.Entries("Tracon").Count(static entry => entry.Contains("did not cancel", StringComparison.Ordinal)) == 1, "the failed cancel to be logged");
+        log.Entries("Tracon").Where(static entry => entry.Contains("tasks/get", StringComparison.Ordinal)).ShouldNotBeEmpty();
+        log.Entries("Tracon").ShouldAllBe(static entry => entry.Length < 4000);
     }
 
     [Fact]
@@ -331,6 +586,36 @@ public sealed class McpTaskToolTests
         => "{\"taskId\":\"t-1\",\"status\":\"input_required\"," + Stamp + ",\"inputRequests\":{\"" + key + "\":{\"method\":\"elicitation/create\","
             + "\"params\":{\"mode\":\"form\",\"message\":\"Name?\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{}}}}}}";
 
+    /// <summary>A logger factory that keeps every entry, the exception included, with its category.</summary>
+    private sealed class CategoryRecorder : ILoggerFactory
+    {
+        private readonly ConcurrentQueue<(string Category, string Entry)> _entries = new();
+
+        public IReadOnlyList<string> Entries(string categoryPrefix)
+            => [.. _entries.Where(entry => entry.Category.StartsWith(categoryPrefix, StringComparison.Ordinal)).Select(static entry => entry.Entry)];
+
+        public ILogger CreateLogger(string categoryName) => new Recorder(categoryName, _entries);
+
+        public void AddProvider(ILoggerProvider provider)
+        {
+        }
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Recorder(string category, ConcurrentQueue<(string Category, string Entry)> sink) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+                => sink.Enqueue((category, formatter(state, exception) + exception?.ToString()));
+        }
+    }
+
     /// <summary>What the scripted server answers, and what it was asked.</summary>
     private sealed class TaskScript
     {
@@ -344,8 +629,31 @@ public sealed class McpTaskToolTests
         /// <summary>The answer to a call that does; <see langword="null"/> never answers.</summary>
         public string? Created { get; init; } = McpTaskToolTests.Created("t-1", "0");
 
-        /// <summary>The answer to each <c>tasks/get</c>, by its number from 1.</summary>
-        public Func<int, string> Poll { get; init; } = _ => Completed(TextResult("done"));
+        /// <summary>The answer to each <c>tasks/get</c>, by its number from 1; <see langword="null"/> never answers.</summary>
+        public Func<int, string?> Poll { get; init; } = _ => Completed(TextResult("done"));
+
+        /// <summary>The answer to a task call, held until the test completes it.</summary>
+        public Task<string?>? HeldCreation { get; init; }
+
+        /// <summary>The answer to <c>tasks/cancel</c>, held until the test completes it.</summary>
+        public Task<string?>? HeldCancel { get; init; }
+
+        /// <summary>The answer to <c>tasks/update</c>; <see langword="null"/> never answers.</summary>
+        public string? UpdateAnswer { get; init; } = "{\"resultType\":\"complete\"}";
+
+        /// <summary>The answer to <c>tools/list</c>.</summary>
+        public string Tools { get; init; } = """{"tools":[{"name":"echo","inputSchema":{"type":"object","properties":{}}}]}""";
+
+        public int CallCount
+        {
+            get
+            {
+                lock (Calls)
+                {
+                    return Calls.Count;
+                }
+            }
+        }
 
         /// <summary>The answer to <c>tasks/cancel</c>; <see langword="null"/> never answers.</summary>
         public string? CancelAnswer { get; init; } = "{\"resultType\":\"complete\"}";
@@ -364,7 +672,7 @@ public sealed class McpTaskToolTests
             switch (method)
             {
                 case "tools/list":
-                    return Task.FromResult<string?>("""{"tools":[{"name":"echo","inputSchema":{"type":"object","properties":{}}}]}""");
+                    return Task.FromResult<string?>(Tools);
 
                 case "tools/call":
                     lock (Calls)
@@ -374,20 +682,20 @@ public sealed class McpTaskToolTests
 
                     var asTask = parameters?["_meta"]?["io.modelcontextprotocol/clientCapabilities"]?["extensions"]?["io.modelcontextprotocol/tasks"] is not null;
 
-                    return Task.FromResult(asTask ? Created : Direct);
+                    return asTask && HeldCreation is { } heldCreation ? heldCreation : Task.FromResult(asTask ? Created : Direct);
 
                 case "tasks/get":
-                    return Task.FromResult<string?>(Poll(Interlocked.Increment(ref _polls)));
+                    return Task.FromResult(Poll(Interlocked.Increment(ref _polls)));
 
                 case "tasks/cancel":
                     Interlocked.Increment(ref _cancels);
 
-                    return Task.FromResult(CancelAnswer);
+                    return HeldCancel ?? Task.FromResult(CancelAnswer);
 
                 case "tasks/update":
                     Interlocked.Increment(ref _updates);
 
-                    return Task.FromResult<string?>("{\"resultType\":\"complete\"}");
+                    return Task.FromResult(UpdateAnswer);
 
                 default:
                     return Task.FromResult<string?>("{}");
@@ -400,16 +708,64 @@ public sealed class McpTaskToolTests
     {
         private readonly ScriptedMcpServer _server;
 
-        private Rig(ScriptedMcpServer server, McpToolCatalog catalog, ManualClock clock)
+        private Rig(ScriptedMcpServer server, McpToolCatalog catalog, InMemoryMcpServerStore servers, ManualClock clock)
         {
             _server = server;
             Catalog = catalog;
+            Servers = servers;
             Clock = clock;
 
             var tools = catalog.ForTenant("default");
             tools.TryGet("srv_echo", out var declaration).ShouldBeTrue("the scripted server's tool is listed");
             Tool = (AIFunction)declaration;
             Descriptor = tools.Descriptors.ShouldHaveSingleItem();
+        }
+
+        public InMemoryMcpServerStore Servers { get; }
+
+        /// <summary>The JSON-RPC methods the server received.</summary>
+        public IReadOnlyList<string> Methods
+        {
+            get
+            {
+                lock (_server.Methods)
+                {
+                    return [.. _server.Methods];
+                }
+            }
+        }
+
+        /// <summary>Closes the connection the way the product does: a changed or removed server, or a stopping host.</summary>
+        public async Task CloseAsync(string why)
+        {
+            if (string.Equals(why, "host stops", StringComparison.Ordinal))
+            {
+                await Catalog.DisposeAsync();
+
+                return;
+            }
+
+            var definition = (await Servers.GetAsync("default", "srv", TestContext.Current.CancellationToken)).ShouldNotBeNull();
+
+            switch (why)
+            {
+                case "deleted":
+                    await Servers.DeleteAsync("default", "srv", TestContext.Current.CancellationToken);
+                    break;
+
+                case "disabled":
+                    await Servers.SaveAsync(definition with { Enabled = false }, TestContext.Current.CancellationToken);
+                    break;
+
+                default:
+                    await Servers.SaveAsync(
+                        definition with { Headers = new Dictionary<string, string>(StringComparer.Ordinal) { ["X-Changed"] = "1" } },
+                        TestContext.Current.CancellationToken);
+                    break;
+            }
+
+            await Catalog.RefreshAsync(TestContext.Current.CancellationToken).AsTask()
+                .WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
         }
 
         public McpToolCatalog Catalog { get; }
@@ -428,9 +784,14 @@ public sealed class McpTaskToolTests
             TaskScript script,
             bool enableTasks = true,
             string capabilities = TasksCapabilities,
-            int? maxResponseBytes = null)
+            int? maxResponseBytes = null,
+            ScriptedDiscover discover = ScriptedDiscover.Answers,
+            TimeSpan? connectionTimeout = null,
+            ILoggerFactory? loggerFactory = null,
+            Func<ManualClock, Task, Task>? duringRefresh = null)
         {
-            var server = ScriptedMcpServer.Start((method, parameters, _, _) => script.AnswerAsync(method, parameters), capabilities);
+            var server = ScriptedMcpServer.Start(
+                (method, parameters, _, _) => script.AnswerAsync(method, parameters), capabilities, discover: discover);
             var servers = new InMemoryMcpServerStore();
 
             await servers.SaveAsync(
@@ -446,7 +807,7 @@ public sealed class McpTaskToolTests
 
             var options = new TraconMcpOptions
             {
-                ConnectionTimeout = ConnectionTimeout,
+                ConnectionTimeout = connectionTimeout ?? ConnectionTimeout,
                 EnableTasks = enableTasks,
                 TaskTimeout = TaskTimeout,
                 TaskMinPollInterval = MinPoll,
@@ -465,7 +826,7 @@ public sealed class McpTaskToolTests
                 new EmptyMcpConfiguration(),
                 Options.Create(new TraconOptions { Tools = new TraconToolOptions { DefaultTimeout = ToolTimeout } }),
                 Options.Create(options),
-                NullLoggerFactory.Instance,
+                loggerFactory ?? NullLoggerFactory.Instance,
                 new McpOAuthTokenCacheRegistry(),
                 new AllowAllToolAuthorizationHandler(),
                 McpToolPolicyTestGates.Open(),
@@ -475,9 +836,16 @@ public sealed class McpTaskToolTests
                 egressGuard: new EgressSocketGuard(static () => new EgressAddressPolicy(AllowPrivateNetworkTargets: true, AllowLoopback: true)),
                 timeProvider: clock);
 
-            await catalog.RefreshAsync(TestContext.Current.CancellationToken);
+            var refresh = catalog.RefreshAsync(TestContext.Current.CancellationToken).AsTask();
 
-            return new Rig(server, catalog, clock);
+            if (duringRefresh is not null)
+            {
+                await duringRefresh(clock, refresh);
+            }
+
+            await refresh;
+
+            return new Rig(server, catalog, servers, clock);
         }
 
         /// <summary>Runs a call to its end, moving the clock to each poll.</summary>
