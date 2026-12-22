@@ -1,6 +1,6 @@
 ---
 title: Package configuration
-description: Defaults for the sections that a package of its own reads - the SQL stores, the model providers, MCP, workflows, and voice.
+description: Defaults for the sections a package of its own reads - SQL stores, model providers, content guard, MCP, workflows, voice.
 slug: reference/configuration-packages
 ---
 
@@ -99,6 +99,26 @@ A tenant provider binding's configuration key name must start with
 name is rejected with `400`, both when the binding is saved and again when it is
 resolved. See
 [Per-tenant credentials](/guides/model-providers/#per-tenant-credentials-byok).
+
+## Content guard
+
+<p class="reads-this">Read by <code>Tracon.Azure.ContentSafety</code> when <code>AddAzureContentSafetyGuard()</code> is called.</p>
+
+| Key relative to `Tracon:ContentGuard:AzureContentSafety` | Default |
+|---|---:|
+| `Endpoint` | `null`; required |
+| `ApiKey` / `ApiKeyConfigurationName` | `null`; a key or `CredentialFactory` is required |
+| `CredentialFactory` | `null`; code only |
+| `PromptShields` / `TextModeration` / `ImageModeration` | `true` |
+| `SeverityThreshold` | `4` (1 to 6) |
+| `HateThreshold` / `SelfHarmThreshold` / `SexualThreshold` / `ViolenceThreshold` | `null`, use `SeverityThreshold` |
+| `RequestTimeout` | `00:00:10` |
+| `MaxRetries` | `2` |
+| `MaxSegmentsPerText` | `128` |
+| `VerdictCacheSize` | `10000` |
+| `VerdictCacheDuration` | `00:10:00` |
+
+See [Azure AI Content Safety](/guides/azure-content-safety/) for what each check does.
 
 ## MCP, workflows, and voice
 

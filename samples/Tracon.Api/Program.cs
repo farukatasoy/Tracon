@@ -1134,6 +1134,13 @@ if (!DemoSuppressedRegistrations(builder.Configuration).Contains("ContentGuard")
     });
 }
 
+// Azure AI Content Safety, on only when the host names a resource: nothing is registered without an endpoint. Put the
+// key in user-secrets or an environment variable, never in appsettings.json.
+if (!string.IsNullOrWhiteSpace(builder.Configuration[$"{AzureContentSafetyOptions.SectionName}:Endpoint"]))
+{
+    tracon.AddAzureContentSafetyGuard();
+}
+
 // Health checks and diagnostics. Connects to the standard .NET health check
 // system; this replaces the old hand-written /health body — the same
 // information (persistence, provider status) is now collected in one place

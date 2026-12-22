@@ -1,6 +1,6 @@
 ---
 title: Capability map
-description: A complete map of Tracon capabilities, with the package, registration point, storage needs, and operational boundary of each feature.
+description: Each Tracon capability with its package, registration, storage needs and operational boundary.
 slug: capabilities
 ---
 
@@ -101,11 +101,11 @@ decisions can be overridden or composed with your own rules — see
 | Scoped tools | `AddScopedTool` | Every call gets its own DI scope, closed when the call ends |
 | Argument validation | `IToolArgumentsValidator` | Runs before every call, code-defined or MCP; a rejection skips the real body |
 | Tool approval | `RequiresApproval`, the registration flag, or `AddToolApprovalPolicy()`, which holds a tool whether or not it is flagged | A sensitive call cannot execute until a person or standing rule decides it |
-| Tool output size limit | `MaxOutputBytes` (per tool) or `Tools.DefaultMaxOutputBytes` (installation-wide) | A result over the byte limit is trimmed into a JSON envelope before the model sees it; unlimited by default |
+| Tool output size limit | `MaxOutputBytes` (per tool) or `Tools.DefaultMaxOutputBytes` (installation-wide) | A result over the byte limit is trimmed into a JSON envelope before the model sees it; 1 MiB by default |
 | Hosted tools | `AddHostedTool(...)` | A web search, code interpreter, file search, or tool search (deferred definitions) the provider runs in the model call; a definition selects it by name in `ToolNames`, and no approval, permission, or timeout applies. A provider states what its API surface runs (`IHostedToolSupport`); a kind it would drop fails to compile and validation. One tool per kind. Except a tool search, a call is a tool event priced with `Tracon:Pricing:HostedTools:{provider}:{kind}:PerCall`. See [Hosted tools](/guides/hosted-tools/) |
 | Client-side tools | `AddClientTool(...)` | The declaration lives in code like every other tool; the server never runs the body. The model's call comes back to the caller, which answers it with `AgentRunRequest.ToolResults`. A model answer that asks for a client tool and a server tool together runs the server tool first and then asks again for the client call; a client call nobody answers is closed with `The call was not answered.` when the next request is a new message (run recording must be on). An agent carrying one cannot be replayed in any tool mode — its call was never recorded, so no mode can answer it |
-| Custom content guards | `AddContentGuard<TGuard>()` | Multiple guards run; the strictest result wins |
-| Pattern guard | `AddPatternContentGuard()` | Denied terms can block; selected PII patterns can mask input or output |
+| Content guards | `AddContentGuard<TGuard>()`, `AddMediaContentGuard<TGuard>()` | Guards for text and for images and other binary content; all run and the strictest result wins |
+| Shipped guards | `AddPatternContentGuard()`, `AddAzureContentSafetyGuard()` | Pattern guard: denied terms block, selected PII patterns mask. Azure AI Content Safety (`Tracon.Azure.ContentSafety`): Prompt Shields, text and image moderation on any provider; a failed check blocks |
 | Skills | `AddSkill()` or database/file skill sources | Markdown instructions and resources are bounded and validated; `GET /api/skills` and the console list all three sources with `origin`. A definition may replace the instruction that lists them (`SkillSettings.InstructionPrompt`, with `{skills}`) |
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
@@ -128,12 +128,12 @@ claim to provide an operating-system sandbox.
 | Custom run events | `RunEventType.Custom` and `AgentRunScope.Writer` | A tool writes its own named event into the stream a consumer already carries; the console draws it with a generic card, no code change required; `IRunStore.ReadEventsOfRunsAsync` reads them for a page of up to 100 runs in one call |
 | Custom agent decorator | `AddAgentDecorator<T>()`, instance, or factory | Joins the built-in decorators; `Order` decides where |
 | Cancellation | `IRunCancellationService` | A caller cancels a run by id, one that waits for a person included; the final state stays recorded. A tool call that began runs until it reads its cancellation token |
-| Replay | Recorded run input and replay service | Re-run against the current or selected definition, with tool replay modes and mismatch protection |
+| Replay | `POST /api/runs/{id}/replay` from recorded input | Re-run against the current or selected definition, with tool replay modes and mismatch protection |
 | Compare and score | HTTP API, console, or a custom `IRunJudge` | Compare two runs, attach human scores, or score completed runs automatically; a score carries a name, so one reviewer can rate the same run on several criteria; an online judge uses its provider setup credential and still obeys tenant egress policy |
 | Sessions | `AgentSessionManager` and session endpoints | Durable conversation identity and readable history when the store supports it |
 | Session ownership | `Tracon:SessionOwnership` | Off by default (`false`)<!-- claim:option TraconSessionOwnershipOptions.Enabled=false -->; records which user opened a session, narrows the session list to that user **before** paging, and answers `404` for another user's session — sessions written before it was turned on stay unowned and appear only in the management listing, and `RefuseUnownedSessions` refuses those too once they no longer matter |
 | Branching | Session branch API | Fork a durable conversation from an addressable item; SQL storage is required |
-| Attachments | Attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation |
+| Attachments | `IAttachmentStore`, attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation |
 | Document channel | A run's `documents` field | Reference text kept apart from instructions in the message list and the run record; a convention and an audit trail, not a security guarantee |
 | Multimodal messages | MAF content types plus stored attachments | Providers receive supported image, audio, document, and text content without a new Tracon message abstraction |
 | Image generation | `Use{OpenAI,AzureOpenAI,Google}Images()` and the Tracon:Images options | `UseOpenAIImages()`, `UseAzureOpenAIImages()` and `UseGoogleImages()` each keep their own model and settings, `ConfigureImages()` sets what they share, and a request can choose the provider. A tenant with its own key for one of them draws on that key. Optional `generate_image` tool stores a verified attachment and records image or token usage |
@@ -235,7 +235,7 @@ caller's role and key scopes. See the complete scope table in
 |---|---|---|
 | Run event stream | Gapless, ordered domain events | Recording options choose deltas, tool payloads, input, and payload size |
 | OpenTelemetry traces | `ActivitySource` spans for jobs, runs, agents, chat calls, tools, embeddings, images, speech and workflow steps | Your exporter remains in control; Tracon can also persist a sample, and the stored spans carry no content unless you turn `RecordSensitiveData` on. |
-| Metrics | Run counts, duration, tokens, cost, tools, errors, judges, background-job executions and attempt duration, plus optional quota and job-queue-depth gauges | Standard .NET metrics; high-cardinality tags are bounded and store-backed gauges are opt-in and cached |
+| Metrics | `TraconDiagnostics.MeterName`: run counts, duration, tokens, cost, tools, errors, judges, background-job executions and attempt duration, plus optional quota and job-queue-depth gauges | Standard .NET metrics; high-cardinality tags are bounded and store-backed gauges are opt-in and cached |
 | Cost attribution | Per model, agent, run, voice, and image usage | Prices come from a model catalog or explicit configuration; image prices are never inferred. A model no price source covers is named at startup and in `GET /api/diagnostics` rather than recorded as free, and so is a speech, transcription or image model you configure that no rate covers. `cost` is the token cost; what nodes, tools and media service calls reported beyond tokens is `nonTokenCost` on the run |
 | Provider health | Cached status and optional background polling | On-demand by default; a provider without a health check reports `Unknown` |
 | Health checks | `AddTraconHealthChecks()` | Adds checks to the consumer's health-check system; you choose the route with `MapHealthChecks()` |
@@ -332,7 +332,7 @@ template's `.gitignore` already covers it.
 
 | Capability | Choice |
 |---|---|
-| Zero-infrastructure start | In-memory implementations for every required core store |
+| Zero-infrastructure start | `AddTracon()`: in-memory implementations of every required core store |
 | PostgreSQL persistence | `UsePostgreSql()`; durable contracts plus pgvector knowledge search |
 | SQL Server persistence | `UseSqlServer()`; durable contracts without vector knowledge search |
 | SQLite persistence | `UseSqlite()`; durable single-node or local use with a native SQLite dependency |

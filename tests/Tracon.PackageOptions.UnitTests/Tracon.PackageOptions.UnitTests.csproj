@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Tracon.Anthropic/Tracon.Anthropic.csproj" />
     <ProjectReference Include="../../src/Tracon.Azure/Tracon.Azure.csproj" />
+    <ProjectReference Include="../../src/Tracon.Azure.ContentSafety/Tracon.Azure.ContentSafety.csproj" />
     <ProjectReference Include="../../src/Tracon.Google/Tracon.Google.csproj" />
     <ProjectReference Include="../../src/Tracon.OpenAI/Tracon.OpenAI.csproj" />
     <ProjectReference Include="../../src/Tracon.Mcp/Tracon.Mcp.csproj" />
