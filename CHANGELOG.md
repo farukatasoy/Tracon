@@ -34,6 +34,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   What to do:
   - **If you implement `IVectorSearchStore`, run `VectorSearchStoreContract` against it:** it expects `ArgumentException` for a `Top` below 1 and for two chunks with one index, and nothing written.
 
+- **A workflow run is no longer recorded `Completed` by chance before the framework has run it.** A run reads the framework's events until the framework halts, and a halt could come before the turn that starts or resumes the run was taken. A resume of a run that waits for an answer (`POST /api/workflows/runs/{runId}/resume`, `IWorkflowRunner.ResumeStreamingAsync`) was then recorded `Completed` and listed no request to answer. More rarely, a new run was recorded `Completed` with no output. The run is now read until that turn has run.
+  What to do:
+  - **Nothing for new runs.** The source run of an affected resume still waits: answer or resume it again. Start an affected new run again.
+
 - **A content guard block answers `422 content_blocked` on the OpenAI-compatible endpoints.** `/v1/chat/completions`, `/v1/responses` and a run replay answered `502` for a block. A `/v1/chat/completions` stream named it `upstream_error`, and a `/v1/responses` stream error carried only its message. A stream now names `content_blocked`, and a stream stopped by the run budget or another stop of Tracon's own names that stop; the Responses stream error event carries it in `code` too.
   What to do:
   - **If your client retries a `502` from these endpoints, a blocked request is now a `422` and will not be retried.**
