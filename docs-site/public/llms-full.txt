@@ -17301,7 +17301,7 @@ What `UseVectorDataKnowledgeStore()` does:
 
 | Connector | Cosine similarity and distance | `Guid` key | Full-text index on `Content` | Hybrid search |
 |---|---|---|---|---|
-| `CommunityToolkit.VectorData.PgVector` 1.0.3 | Both | Yes | Yes (`english`) | Yes |
+| `CommunityToolkit.VectorData.PgVector` 1.0.3 (PostgreSQL 12, 18) | Both | Yes | Yes (`english`) | Yes |
 | `CommunityToolkit.VectorData.InMemory` 1.0.2 | Both | Yes | Ignored | No |
 | Qdrant, SQL Server, Azure AI Search, Redis and others | Not measured | Not measured | Not measured | Not measured |
 
