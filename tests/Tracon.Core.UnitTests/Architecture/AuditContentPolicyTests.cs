@@ -110,6 +110,10 @@ public sealed class AuditContentPolicyTests
         // blocked text) and a skill script run record.
         "src/Tracon.Core/Guards/ContentGuardPipeline.cs",
         "src/Tracon.Core/Skills/Scripts/SandboxedSkillScriptRunner.cs",
+
+        // Reviewed: mcp.skill.rejected names the server and the skill, with Tracon's
+        // own reason - nothing the remote server sent.
+        "src/Tracon.Mcp/Internal/McpSkillAudit.cs",
     ];
 
     /// <remarks>

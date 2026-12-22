@@ -143,13 +143,13 @@ public sealed class AgentTests(BrowserFixture browsers)
         await session.Page.GetByTestId("agent-save").ClickAsync();
         await WaitForAgentSavedAsync(session.Page, "remote-skill-agent", 1);
 
-        await session.Page.GetByRole(AriaRole.Link, new() { Name = "Edit" }).ClickAsync();
+        await session.Page.GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
         await Expect(session.Page.GetByTestId("mcp-skill-name-0")).ToHaveValueAsync("refund-policy");
         await session.Page.GetByTestId("agent-display-name").FillAsync("Refunds");
         await session.Page.GetByTestId("agent-save").ClickAsync();
         await WaitForAgentSavedAsync(session.Page, "remote-skill-agent", 2);
 
-        await session.Page.GetByRole(AriaRole.Link, new() { Name = "Edit" }).ClickAsync();
+        await session.Page.GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
         await Expect(session.Page.GetByTestId("agent-display-name")).ToHaveValueAsync("Refunds");
         await Expect(session.Page.GetByTestId("mcp-skill-server-0")).ToHaveValueAsync("docs");
         await Expect(session.Page.GetByTestId("mcp-skill-name-0")).ToHaveValueAsync("refund-policy");

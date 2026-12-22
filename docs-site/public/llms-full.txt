@@ -121,7 +121,7 @@ decisions can be overridden or composed with your own rules — see
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
 | Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
-| MCP resources | `AgentDefinition.McpResourceUris` | A bounded snapshot of selected server resources enters agent context |
+| MCP resources, skills | `McpResourceUris`, `McpSkills` | A bounded snapshot of selected server resources enters agent context. A server's [skills](/concepts/tools/#skills-from-an-mcp-server), named by server and skill, load with approval, digest checks, an optional content pin and no scripts |
 | Knowledge search | PostgreSQL, `IEmbeddingGenerator`, and memory settings | Character or token chunking with optional Markdown heading cuts, embedding, HNSW cosine search, optional hybrid keyword and vector search (reciprocal rank fusion), tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota |
 
 Only application code defines executable tool logic. The console can edit which
@@ -5847,6 +5847,56 @@ text before the model does. Turn it off only for skills that a tenant administra
 A workflow step treats a skill tool like any other tool: with the approval on, the step stops
 and waits for a person to answer ([a tool that asks for
 approval](/concepts/workflows/#a-tool-that-asks-for-approval)).
+
+### Skills from an MCP server
+
+An agent can also load a skill that a registered MCP server publishes through the MCP Skills
+extension. Name it by server and skill name in `McpSkills` (the request field `mcpSkills`, or
+the "MCP skills" rows of the console). It needs `UseMcp()`; without it the agent does not build.
+
+```csharp
+var support = new AgentDefinition
+{
+    Name = "support",
+    Model = new ModelBinding { Provider = "openai", Model = "gpt-5.4-mini" },
+    McpSkills = [new McpSkillReference { Server = "company-skills", Name = "refund-policy" }],
+};
+```
+
+The server is the tenant's own registration, so two tenants with a server of the same name each
+read their own. Only the named skills are offered; a skill in your own catalog with the same
+name is not, unless the agent also names it, and then the definition is refused: a skill is
+loaded by its name, so one name appears once in `SkillNames` and `McpSkills` together. Both
+lists count toward the same limit per agent.
+
+**Treat the skill text as third-party input.**
+
+- The name and the description reach the model's instructions on every run, without an
+  approval, as the descriptions of an MCP server's tools do. Register only servers you trust
+  that far.
+- `load_skill` and `read_skill_resource` always ask. `DisableReadApproval` cannot be combined
+  with `McpSkills` (`400`), so such an agent cannot be exposed over A2A or MCP, and a run
+  without a session ends at the first read.
+- No script runs. A `scripts/` file is a text resource; `run_skill_script` finds nothing in a
+  remote skill, and the frontmatter's `allowed-tools` is ignored.
+- Each file is read only when the server's manifest declares it, and reaches the model only
+  when its size and SHA-256 digest match. A skill that declares no digest (a dynamic skill) is
+  never loaded. Files over `Tracon:Mcp:MaxResourceBytesPerResource` (64 KiB) are refused, not
+  cut.
+
+A digest proves the server sent what it declared, not that the content is what you reviewed.
+For that, pin it: `ContentSha256` is the SHA-256 of the `SKILL.md` you reviewed. When the server
+changes the file, the skill is no longer offered or loaded. A pinned skill's advertised
+description must also be the one in that file. `GET /api/mcp-servers/{name}/skills` lists a
+server's skills with their current digest. Every refusal of a named skill is in the audit trail
+as `mcp.skill.rejected`, with the reason.
+
+The list of a server's skills is kept for `Tracon:Mcp:RefreshInterval`, at most
+`Tracon:Mcp:MaxSkillsPerServer` (100) of them; the files are read when the model asks. A server
+that is unreachable, or does not declare the extension, offers nothing and the run goes on.
+
+Tracon publishes its own skills the same way; see
+[external agents](/guides/external-agents/) for `ExposedSkills`.
 
 ### Skill scripts — the strict exception
 
@@ -14446,9 +14496,9 @@ resources at the start of each run. The defaults are 64 KiB per resource and 256
 in total. Configure them with `TraconMcpOptions.MaxResourceBytesPerResource` and
 `MaxResourceBytesTotal`.
 
-The current `AgentDefinitionRequest` management contract does not expose
-`McpResourceUris`. Define this field in code. Remote tools and server registrations
-remain available through the MCP management surface.
+The management API takes the same list as `mcpResourceUris`. A server can also
+publish [skills](/concepts/tools/#skills-from-an-mcp-server) that an agent loads when it needs
+them, instead of adding them to every run.
 
 Only resources declared by the server are read. An invalid reference, unreachable
 server, or undeclared resource is skipped and logged. Content above the per-resource
@@ -15899,7 +15949,8 @@ there is no expose-all switch for it.
 They opt enabled skills from the tenant's catalog into the MCP Skills extension
 (`skills/list`, `skills/get`, and `resources/read`); skill scripts are never
 published over MCP. If `ExposedSkills` is empty and `ExposeAllSkills` is off,
-no skill is exposed.
+no skill is exposed. A Tracon agent reads such a skill through
+[`McpSkills`](/concepts/tools/#skills-from-an-mcp-server).
 
 Left unset, `ToolNamePrefix` follows the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire): `tracon`, or `acme`
@@ -18055,6 +18106,10 @@ call goes through. Discovery therefore runs on every instance, also with `Tracon
 With two instances, each opens one connection to each server and lists its tools once for each
 `Tracon:Mcp:RefreshInterval` (5 minutes by default). A change you make in the console reaches the instance that
 took the request at once and the other instance at its next refresh.
+
+[Skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server) use the same connection: each instance lists a
+server's skills at most once for each `Tracon:Mcp:RefreshInterval` and reads a skill's files when a run asks for
+them.
 
 **A token must be where every instance can read it.** `Tracon:Mcp:OAuthTokenStore` says where:
 
@@ -40295,6 +40350,9 @@ unknown tool, skill, or extension name is refused at write time, not on the firs
 The Skills panel has one box, *Read skills without approval*. Check it for an agent that runs where
 nobody can answer an approval, such as one you expose over A2A or MCP; a script
 keeps its approval ([approval of the skill tools](/concepts/tools/#approval-of-the-skill-tools)).
+The MCP skills panel names [skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server):
+one row per skill, with the server, the skill name and an optional content pin. Saving refuses
+such a row together with *Read skills without approval*.
 The Extensions panel lists the extensions the host registered. It keeps a name the host
 no longer registers, with a mark, so you can remove it. The Callable agents panel picks the
 agents this one may call and the [call mode](/concepts/agents/#one-tool-for-each-agent):

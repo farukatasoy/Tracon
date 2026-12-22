@@ -173,9 +173,10 @@ public sealed class TraconMcpOptions
     /// this limit are dropped and a warning is logged.
     /// </summary>
     /// <remarks>
-    /// The list is read page by page and the read stops at the first skill past the limit. A value below one
-    /// keeps no skill. A skill's files are limited by <see cref="MaxResourceBytesPerResource"/>: a larger
-    /// <c>SKILL.md</c> or resource is refused, not cut, because a cut file no longer matches its digest.
+    /// The list is read page by page and the read stops at the first skill past the limit. It must be at least
+    /// one; an agent that should read no remote skill names none. A skill's files are limited by
+    /// <see cref="MaxResourceBytesPerResource"/>: a larger <c>SKILL.md</c> or resource is refused, not cut,
+    /// because a cut file no longer matches its digest.
     /// </remarks>
     public int MaxSkillsPerServer { get; set; } = 100;
 

@@ -200,7 +200,7 @@ public sealed class McpSkillsSourceTests
     {
         var rig = new FakeSkillServerRig();
         rig.Transport.Publish("refunds");
-        rig.Transport.BeforeList = static token => Task.Delay(Timeout.InfiniteTimeSpan, token);
+        rig.Transport.BeforeList = static token => Task.Delay(Timeout.InfiniteTimeSpan, token); // delay: simulated
 
         var offering = OfferedAsync(rig.Source(Reference("refunds")));
         await WaitUntil.TrueAsync(() => rig.Clock.Pending.Contains(rig.Options.ConnectionTimeout), "the request limit to be armed");
@@ -214,7 +214,7 @@ public sealed class McpSkillsSourceTests
     {
         var rig = new FakeSkillServerRig();
         rig.Transport.Publish("refunds");
-        rig.Transport.BeforeList = static token => Task.Delay(Timeout.InfiniteTimeSpan, token);
+        rig.Transport.BeforeList = static token => Task.Delay(Timeout.InfiniteTimeSpan, token); // delay: simulated
         using var cancel = new CancellationTokenSource();
 
         var offering = OfferedAsync(rig.Source(Reference("refunds")), cancel.Token);

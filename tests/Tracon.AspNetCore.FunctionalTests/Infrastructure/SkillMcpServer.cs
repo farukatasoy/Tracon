@@ -87,7 +87,7 @@ internal sealed class SkillMcpServer : IAsyncDisposable
 
                 if (store.Held)
                 {
-                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); // delay: simulated
                 }
 
                 return store.Served.TryGetValue(uri, out var text)
