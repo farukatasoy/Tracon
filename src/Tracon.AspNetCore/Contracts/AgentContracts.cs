@@ -424,6 +424,12 @@ public sealed record AgentRunRequest
     public IReadOnlyList<ClientToolResult> ToolResults { get; init; } = [];
 
     /// <summary>
+    /// Gets the documents a surface gives the model for this turn alone: they never become part of the conversation.
+    /// Not a property of the HTTP body.
+    /// </summary>
+    internal IReadOnlyList<TurnOnlyDocument> TurnOnlyDocuments { get; init; } = [];
+
+    /// <summary>
     /// Answers to requests for user input that a tool raised in the previous turn (MCP elicitation).
     /// </summary>
     /// <remarks>

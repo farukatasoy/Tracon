@@ -349,6 +349,12 @@ public sealed record AgentRunScope
     /// </remarks>
     internal ContextRecordClaim? ContextRecord { get; init; }
 
+    /// <summary>
+    /// Gets the documents each model call of this run receives without the agent holding them as input
+    /// (<see cref="Tracon.TurnDocuments"/>); <see langword="null"/> when it has none.
+    /// </summary>
+    internal TurnDocumentFrame? TurnDocuments { get; init; }
+
     /// <summary>Claims the right to write the run's context event, once for the run.</summary>
     /// <returns>
     /// <see langword="true"/> for the first claim; <see langword="false"/> after it, and in a scope that

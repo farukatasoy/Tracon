@@ -59,6 +59,8 @@ internal sealed class SqlChatHistoryProvider : ChatHistoryProvider
         _sql = context.Sql;
         _tenantContext = tenantContext;
 
+        TraconHistoryProviders.Register(this);
+
         _sessionState = new ProviderSessionState<ChatHistoryState>(
             stateInitializer: static _ => new ChatHistoryState { ConversationId = TraconId.NewId() },
             stateKey: SessionStateKey,
@@ -97,7 +99,9 @@ internal sealed class SqlChatHistoryProvider : ChatHistoryProvider
         {
             if (JsonSerializer.Deserialize(json, TraconJsonContext.Default.ChatMessage) is { } message)
             {
-                history.Add(message);
+                // The framework stamps every read message as history; the origin of a context provider's message is kept
+                // as a mark first (rows written before the mark existed still carry the source).
+                history.Add(ContextMessageOrigin.Mark(message));
             }
         }
 
@@ -111,7 +115,7 @@ internal sealed class SqlChatHistoryProvider : ChatHistoryProvider
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var messages = new List<ChatMessage>(context.RequestMessages);
+        var messages = context.RequestMessages.Select(ContextMessageOrigin.Mark).ToList();
 
         if (context.ResponseMessages is { } responses)
         {

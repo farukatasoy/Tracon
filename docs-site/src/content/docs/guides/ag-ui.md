@@ -167,9 +167,18 @@ flowchart LR
 | `messages` | The server keeps the conversation. Only the messages after the **last assistant message** are new input: the user's text, and the results of the client-side tool calls that message made. Earlier messages are already in the session and are not added again. System and developer messages are not read — the instructions are the agent's |
 | `tools` | Must name every client-side tool the agent carries. The schema is always the one in code |
 | `resume` | Answers a tool approval or a request for user input |
-| `context` | Becomes run documents, kept apart from the instructions |
+| `context` | Becomes documents of this turn, kept apart from the instructions and never stored in the conversation. At most `MaxContextBytes` (262144 bytes of descriptions and values) and 256 items |
+| `state` | With `AcceptState`, a document of this turn (see [Shared state](#shared-state)); otherwise not used |
 | `forwardedProps.parameters` | The run's [parameter values](#run-parameters), only when the host turned on `AcceptForwardedParameters`; or the host's `ResolveParameters` code reads it as untrusted input |
-| `state`, the rest of `forwardedProps` | Not used |
+| The rest of `forwardedProps` | Not used |
+
+`context` and `state` are data the browser sends. A document is wrapped between two markers and the instructions are never
+changed by it, and a [content guard](/concepts/governance/) reads it like the user's message. The wrapping is a
+convention, not a security guarantee: a model can still be steered by text inside a document.
+
+The documents join the agent's own turns. A model call that something else makes during the run (a context provider, a
+content guard, a response validator, a loop evaluator, a tool) goes without them, unless it sends the turn's messages or
+the conversation through the agent's own chat client.
 
 Text is the only input kind read: image, audio, video and document parts of a message are ignored.
 
@@ -306,8 +315,9 @@ request for input) is an *opening request*. The front end sends it when it opens
   exists to name.
 - **It is in the history.** The sentence is an assistant message of the thread, so the agent's next turn reads it and knows it
   has already greeted, and the transcript starts with it.
-- **It is said once.** A thread that has any history, or that another opening request wrote to first, is answered with
-  `RUN_STARTED` and `RUN_FINISHED` alone, and your code is not called. A `null` or blank text says nothing the same way.
+- **It is said once.** A thread that has any history, or that another opening request wrote to first, is not greeted and
+  your code is not called: it is answered with `RUN_STARTED` and `RUN_FINISHED` alone, or with its
+  [conversation](#reload-a-conversation). A `null` or blank text says nothing the same way.
 - **It runs after the gates.** The request passes the endpoint's access protection, run authorization, session ownership and
   quota first, and the agent must exist, so your code is never called for a caller that was turned away. A tenant whose quota
   is spent is not greeted, as it is not answered. An agent with required parameters needs them as for any run: decide them with
@@ -318,7 +328,100 @@ request for input) is an *opening request*. The front end sends it when it opens
 - **It fails closed.** A resolver that throws ends the request with `500` and the error type `greeting_resolution_failed`;
   nothing is written. The answer carries neither the exception's text nor anything the front end sent.
 
-Without a resolver an opening request is the `400 Empty request` it always was.
+Without a resolver, and without [`SendMessagesSnapshot`](#reload-a-conversation), an opening request is the
+`400 Empty request` it always was.
+
+## Shared state
+
+A screen often has state the assistant should read and change: a cart, a form, a selection. AG-UI sends it in `state`.
+Turn it on, and name the tools whose results change it:
+
+```csharp
+app.MapTraconAGUI("/tracon/agui", options =>
+{
+    options.AcceptState = true;
+    options.StateSnapshotTools.Add("add_to_cart");
+});
+```
+
+```json
+{
+  "threadId": "t1",
+  "runId": "r1",
+  "messages": [{ "id": "m1", "role": "user", "content": "Add one more apple." }],
+  "tools": [],
+  "context": [],
+  "state": { "cart": 2 }
+}
+```
+
+The model reads the state as a document named `state`, after the `context` documents and before the user's message.
+
+- **It is not stored.** The front end owns the state and sends it with every request, and it reaches the model for that
+  turn alone. It is not written to the conversation, to a canceled turn or to the run's recorded input: the run record
+  holds its name, size and SHA-256. A replay and a resume from the approval inbox go without it. A trace store that
+  records sensitive data (`Tracon:RunRecording:RecordSensitiveData`) records what the model was asked, the state among it.
+- **It is limited.** A `state` over `MaxStateBytes` (65536 by default) is a `400` titled `State too large`, and a name or
+  a value that is not text is a `400` titled `Invalid state`. No refusal quotes a value.
+- **The agent must run on Tracon's model pipeline, with run recording on**, so the state can join the model call without
+  becoming a message: an agent compiled from a definition, or a code agent whose chat client `IModelProviderRegistry`
+  built. Otherwise a request with a `state` is a `400` titled `State not supported`, and a `context` stays an input
+  message of the agent.
+
+Only your own code changes the state, through a server-side tool the host named:
+
+- `StateSnapshotTools`: the tool's result replaces the state. It is sent as `STATE_SNAPSHOT`, right after the call's
+  `TOOL_CALL_RESULT`.
+- `StateDeltaTools`: the tool returns a [JSON Patch](https://datatracker.ietf.org/doc/html/rfc6902) array, sent as
+  `STATE_DELTA`.
+
+The result must be JSON: a returned object, or a string that holds JSON. A result that is not (a sentence, a trimmed
+result, a failed call, or `null`) sends no state event, logs a warning and lets the run finish. A client-side tool cannot
+be a state tool, a name cannot be in both sets, and only a tool registered in code counts: the model cannot update the
+state by any other means. A tool that waits for approval sends its state from the request that resumes it. The model
+reads the tool's result as it always does.
+
+## Reload a conversation
+
+A page that reloads has lost the messages on screen, and the server has them. With `SendMessagesSnapshot`, an opening
+request (no new input, see [above](#open-the-conversation-with-a-sentence-of-your-own)) returns them:
+
+```csharp
+app.MapTraconAGUI("/tracon/agui", options => options.SendMessagesSnapshot = true);
+```
+
+```json
+{ "threadId": "t1", "runId": "open-1", "messages": [], "tools": [], "context": [] }
+```
+
+The answer is `RUN_STARTED`, `MESSAGES_SNAPSHOT` and `RUN_FINISHED`. No model is called and no run is recorded. A new
+thread answers without the snapshot, and with a greeting resolver it is greeted instead.
+
+- **The same gates as a run**, including session ownership, and the read access your `IRunAuthorizationHandler` gives to
+  the session, the check `GET /api/sessions/{id}` makes. A caller it refuses gets no snapshot. Send `tools` as on every
+  request: an agent with client-side tools refuses a request that does not declare them. With session ownership off, a
+  caller who knows a thread's id reads it, so turn [ownership](/concepts/sessions/#session-ownership) on for a front end
+  your users share. A `ChatRun` key can read the threads it can name.
+- **Only what a chat shows**: the user's and the assistant's text, the tool calls and their results. No system or
+  developer message, no `context` or `state` document, no context provider's message (a memory, a search result), no
+  approval, reasoning, error or usage content, and no attachment. A pending approval is not offered again: a message the
+  front end sends while one waits refuses that call, and the tool does not run.
+- **Masked like the record.** Your content guards mask what the snapshot holds, as the agent's guards, and with
+  `Tracon:RunRecording:RecordToolPayloads` off the arguments and the results of tools are empty.
+- **Cut at `MaxSnapshotMessages`** (200 by default, up to 1000): the last messages, starting at a user message when the
+  last ones hold one, and no tool result without its call. The cut comes before the guards. A message without a stored id
+  is given `tracon-history-{position}`, the same on every read.
+- **Ends with the assistant.** The front end sends the list back with its next message, and only what follows the last
+  assistant message is new input. A turn whose answer is not shown ends the list with an empty assistant message.
+
+**Some conversations are not returned.** A context provider's message is recognized by a mark that Tracon puts on it, so
+the history has to keep it. The request answers with a `CUSTOM` event named `tracon.snapshot_unavailable` (its value
+holds the `threadId`) instead of the snapshot, and the server logs a warning, when:
+
+- you registered a `ChatHistoryProvider` of your own instead of Tracon's in-memory or database provider;
+- the agent brings its own model client and does not use that history provider (a `ChatClientAgent` you build yourself
+  keeps the framework's own);
+- an earlier run of the thread came from such an agent.
 
 ## Front-end tools
 
@@ -425,9 +528,9 @@ the rule covers every call of the tool:
 The first event after `RUN_STARTED` is a `CUSTOM` event named `tracon.run`. Its value carries the Tracon run
 id, which is how a front end finds the run in the console and in `GET /api/runs/{id}`.
 
-The names of the two `CUSTOM` events Tracon adds are wire names: they take the installation's
+The names of the three `CUSTOM` events Tracon adds are wire names: they take the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire). With `Tracon:Identity:Name` set to
-`acme` the events are `acme.run` and `acme.client_call_withheld`, and a message id Tracon fills in for a provider that
+`acme` the events are `acme.run`, `acme.client_call_withheld` and `acme.snapshot_unavailable`, and a message id Tracon fills in for a provider that
 sends none reads `acme-message-1`. A front end that reads the run id matches the name its own installation uses.
 
 A failure after the stream began is a `RUN_ERROR` event: its `code` is an error code and its message says
@@ -522,6 +625,7 @@ A front end that closes the connection mid-run stops the run, and the run is rec
   [parameter](/concepts/agents/#parameters) cannot be started from AG-UI unless the host turned on
   [`AcceptForwardedParameters`](#run-parameters).
 - Attachments are not read; only the text of a message is.
+- Every opening request reads the whole conversation; `MaxSnapshotMessages` limits the answer, not the read.
 - The package is not Native AOT compatible.
 
 ## Read next

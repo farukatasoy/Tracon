@@ -635,6 +635,24 @@ if (openAiEnabled)
 
 DemoCatalogRegistration.AddDemoCatalog(tracon, model, openAiEnabled, builder);
 
+// Shared state and reload on AG-UI, off by default: `Tracon:Demo:AGUIState=true` adds a `cart-assistant` agent whose tool
+// updates the front end's state (see MapTraconAGUI below). It needs a model that calls tools, so not the echo model.
+var agUiState = builder.Configuration.GetValue<bool>("Tracon:Demo:AGUIState");
+
+if (agUiState)
+{
+    tracon
+        .AddTool(CartTool.Create())
+        .AddAgent(new AgentDefinition
+        {
+            Name = "cart-assistant",
+            Instructions = "The document named 'state' holds the shopping cart as {\"cart\": <number of items>}. "
+                + "When asked to change the cart, call set_cart with the new total, then confirm in one sentence.",
+            Model = model,
+            ToolNames = [CartTool.Name],
+        });
+}
+
 if (!openAiEnabled)
 {
     var instructionsModel = new ModelBinding { Provider = "echo", Model = EchoModelProvider.EchoInstructionsModel };
@@ -1275,7 +1293,17 @@ app.MapTraconA2A();
 // runs a Tracon agent through it. Same protection, same run record, same approval audit as the management API's run
 // endpoint. `support` is the agent to try: it carries the client-side tool read_shopping_cart (the front end runs it) and
 // cancel_order (waits for approval, which arrives as an AG-UI interrupt). Like the two above it needs MapTracon first.
-app.MapTraconAGUI();
+// With Tracon:Demo:AGUIState the request's `state` reaches the model for its turn, set_cart's result comes back as
+// STATE_SNAPSHOT, and a request with no new input returns the thread's messages as MESSAGES_SNAPSHOT.
+app.MapTraconAGUI(TraconAGUIEndpointRouteBuilderExtensions.DefaultPattern, options =>
+{
+    if (agUiState)
+    {
+        options.AcceptState = true;
+        options.StateSnapshotTools.Add(CartTool.Name);
+        options.SendMessagesSnapshot = true;
+    }
+});
 
 // A second pattern for the same endpoint, to see the two answer side by side and the same pattern refused at start.
 // Off by default, like the other demo hooks; the value is the pattern, for example `/chat/agui`.

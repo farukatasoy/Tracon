@@ -24,7 +24,8 @@ internal sealed class AGUIRunStream(
     RunAgentInput input,
     Guid runId,
     IReadOnlyList<string> ignoredTools,
-    AGUIRunErrors errors) : IResult
+    AGUIRunErrors errors,
+    AGUIEndpointSettings settings) : IResult
 {
     /// <inheritdoc />
     public async Task ExecuteAsync(HttpContext httpContext)
@@ -42,7 +43,7 @@ internal sealed class AGUIRunStream(
         try
         {
             await foreach (var aguiEvent in AGUIEventStream
-                               .RunAsync(opened, input, runId, errors, httpContext, cancellationToken)
+                               .RunAsync(opened, input, runId, errors, settings, httpContext, cancellationToken)
                                .ConfigureAwait(false))
             {
                 started |= aguiEvent is RunStartedEvent;

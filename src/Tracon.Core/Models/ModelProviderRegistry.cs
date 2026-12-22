@@ -824,6 +824,11 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
         // it judges only the turn that ends the loop.
         chatClient = new FinishReasonDetectingChatClient(binding.Provider, binding.Model, chatClient);
 
+        // The turn documents (a front end's context and state) are not input messages of the agent, so nothing keeps
+        // them: they join a turn of the agent here, above the tool-call loop and the fallback chain, and every ring below
+        // sees them. A call another component of the run makes goes through a client of its own.
+        chatClient = new TurnDocumentChatClient(chatClient);
+
         // The normalization boundary is the outermost model-call ring. Retry,
         // fallback, circuit, guard, and content-filter decisions must see the
         // original exception graph before a public-safe error replaces it.

@@ -113,7 +113,9 @@ public sealed partial class RunRecordingAgent
         guardFailure?.Throw();
 
         await WriteDocumentAttachedEventsAsync(start.Writer, input, cancellationToken).ConfigureAwait(false);
-        await SaveInputAsync(start, input, cancellationToken).ConfigureAwait(false);
+
+        // A document nothing may keep (a front end's state) has its name, size and hash in the event above and no content.
+        await SaveInputAsync(start, TurnDocuments.WithoutUnrecorded(input), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
