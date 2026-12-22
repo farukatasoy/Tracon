@@ -120,6 +120,9 @@ internal sealed class McpConnection : IAsyncDisposable
     /// <summary>The capabilities reported by the server.</summary>
     public ServerCapabilities ServerCapabilities => _client.ServerCapabilities;
 
+    /// <summary>Whether a call still needs this connection, so that closing it waits.</summary>
+    public bool HasOpenCalls => _calls.HasLeases;
+
     /// <summary>Whether the server reports the <c>prompts</c> capability.</summary>
     public bool SupportsPrompts => ServerCapabilities.Prompts is not null;
 
