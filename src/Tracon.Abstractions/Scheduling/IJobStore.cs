@@ -243,7 +243,8 @@ public interface IJobStore
     /// </para>
     /// <para>
     /// <see cref="JobRecord.ScheduledFor"/> is not changed, so the job may be leased at once and keeps its place in the
-    /// queue; the job's last <see cref="JobRecord.ErrorMessage"/> is left as it was. Like <see cref="CompleteAsync"/> and
+    /// queue; <see cref="JobRecord.StartedAt"/> keeps the time of the first lease, so the job still shows that a worker
+    /// took it; the job's last <see cref="JobRecord.ErrorMessage"/> is left as it was. Like <see cref="CompleteAsync"/> and
     /// <see cref="ReleaseForRetryAsync"/>, the call leaves a job in a terminal status unchanged: a cancelled job never
     /// returns to <see cref="JobStatus.Pending"/>. The lease, the owner and the attempt number are checked in the same
     /// write that changes the job.

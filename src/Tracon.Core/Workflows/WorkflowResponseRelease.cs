@@ -11,9 +11,9 @@ namespace Tracon;
 /// <para>
 /// <strong>What is refused.</strong> A branch answer (it holds no claim); a run that waits for another request, is
 /// running or queued, or completed (the answer's work is going on or done); a job of the run or of a run that continues
-/// it that is still working; a request no run of the session waits on any more (nobody could answer it). A tool approval
-/// is released only when it provably was never used: releasing one the workflow may have received lets the same tool call
-/// be approved, and run, a second time.
+/// it that is still working; a request no run can take a new answer to (releasing it would reopen nothing). A tool
+/// approval is released only when it provably was never used (<see cref="WorkflowAnswerEvidence"/>): releasing one the
+/// workflow may have received lets the same tool call be approved, and run, a second time.
 /// </para>
 /// <para>
 /// <strong>Which run is named.</strong> The run the answer was given to, or another workflow run of the same session that
@@ -30,6 +30,7 @@ namespace Tracon;
 internal sealed class WorkflowResponseRelease(
     IWorkflowResponseStore responses,
     IWorkflowRequestStore? requests,
+    IWorkflowCheckpointStore checkpoints,
     IRunStore runs,
     IJobStore jobs,
     WorkflowAnswerAuditTrail audit,
@@ -101,14 +102,16 @@ internal sealed class WorkflowResponseRelease(
                 "the request can be answered again as it is.");
         }
 
-        if (!await SomeRunStillWaitsAsync(source, record, tenantId, cancellationToken).ConfigureAwait(false))
+        if (!await SomeRunCanTakeAnAnswerAsync(source, record, tenantId, cancellationToken).ConfigureAwait(false))
         {
             throw Conflict(
-                $"Run '{source.Id}' no longer waits for input (status: {source.Status}), and no other run of its session " +
-                "waits on the request, so nobody could answer it again.");
+                $"No run can take a new answer to request '{record.RequestId}', so releasing this one would not reopen " +
+                "it. A run takes an answer when it waits for input, wrote a checkpoint of its own and its request has " +
+                $"not expired; run '{source.Id}' is {source.Status}. A run a resume started has no checkpoint until it " +
+                "makes progress.");
         }
 
-        var (chain, headExists) = await ReadChainAsync(responseRunId, tenantId, cancellationToken).ConfigureAwait(false);
+        var chain = await ReadChainAsync(responseRunId, tenantId, cancellationToken).ConfigureAwait(false);
 
         await RefuseWhileAJobWorksAsync(responseRunId, chain, tenantId, cancellationToken).ConfigureAwait(false);
 
@@ -124,16 +127,22 @@ internal sealed class WorkflowResponseRelease(
                 // A queued row whose job was never written cannot be cancelled; the same answer again writes it.
                 RunStatus.Queued =>
                     $"Run '{last.Id}' of this answer is still queued. Give the same answer again to queue its job if it " +
-                    $"has none, or cancel it with POST /api/runs/{last.Id}/cancel, and release the answer again.",
+                    $"has none, or cancel it with POST /api/runs/{last.Id}/cancel, and release the answer again. A tool " +
+                    "approval whose job is missing is not queued again: cancel the waiting run instead.",
 
                 _ => $"Run '{last.Id}' of this answer is {last.Status}: its work is not over. Wait for it, or cancel it " +
                      $"with POST /api/runs/{last.Id}/cancel, and release the answer again.",
             });
         }
 
-        if (await MayBeToolApprovalAsync(record.SourceRunId, record.RequestId, cancellationToken).ConfigureAwait(false))
+        if (await MayBeToolApprovalAsync(record.SourceRunId, record.RequestId, cancellationToken).ConfigureAwait(false) &&
+            !await WorkflowAnswerEvidence.ProvesToolApprovalUnusedAsync(runs, jobs, record, tenantId, cancellationToken)
+                .ConfigureAwait(false))
         {
-            await RefuseUsedToolApprovalAsync(record, chain, headExists, cancellationToken).ConfigureAwait(false);
+            throw Conflict(
+                "This answer approved or refused a tool call, and nothing shows that the call did not run: only a queued " +
+                "answer whose job no worker ever took can be released. Releasing it would let the same call be approved, " +
+                "and run, a second time. Cancel the waiting run instead.");
         }
 
         await AuditAsync(tenantId, source, record, last, reason, cancellationToken).ConfigureAwait(false);
@@ -153,7 +162,7 @@ internal sealed class WorkflowResponseRelease(
     /// <summary>
     /// Reads the run the answer started and the runs that continue it; when its row was removed, the runs that continue it.
     /// </summary>
-    private async ValueTask<(List<RunRecord> Chain, bool HeadExists)> ReadChainAsync(
+    private async ValueTask<List<RunRecord>> ReadChainAsync(
         Guid responseRunId,
         string tenantId,
         CancellationToken cancellationToken)
@@ -162,16 +171,11 @@ internal sealed class WorkflowResponseRelease(
             .ReadAsync(runs, responseRunId, tenantId, cancellationToken)
             .ConfigureAwait(false);
 
-        if (chain.Count > 0)
-        {
-            return (chain, true);
-        }
-
-        var continuations = await WorkflowContinuationChain
-            .ReadContinuationsAsync(runs, responseRunId, tenantId, cancellationToken)
-            .ConfigureAwait(false);
-
-        return (continuations, false);
+        return chain.Count > 0
+            ? chain
+            : await WorkflowContinuationChain
+                .ReadContinuationsAsync(runs, responseRunId, tenantId, cancellationToken)
+                .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -206,14 +210,16 @@ internal sealed class WorkflowResponseRelease(
             string.Equals(source.SessionId, record.SessionId, StringComparison.Ordinal) &&
             await FindRequestAsync(source.Id, record.RequestId, cancellationToken).ConfigureAwait(false) is not null);
 
-    /// <summary>Whether the named run, or another run of the session that holds the request, still waits for input.</summary>
-    private async ValueTask<bool> SomeRunStillWaitsAsync(
+    /// <summary>
+    /// Whether the named run, or another run of the session that holds the request, can still take a new answer to it.
+    /// </summary>
+    private async ValueTask<bool> SomeRunCanTakeAnAnswerAsync(
         RunRecord source,
         WorkflowResponseRecord record,
         string tenantId,
         CancellationToken cancellationToken)
     {
-        if (source.Status == RunStatus.AwaitingInput)
+        if (await CanTakeAnAnswerAsync(source, record.RequestId, tenantId, cancellationToken).ConfigureAwait(false))
         {
             return true;
         }
@@ -231,13 +237,54 @@ internal sealed class WorkflowResponseRelease(
 
         foreach (var run in waiting)
         {
-            if (await FindRequestAsync(run.Id, record.RequestId, cancellationToken).ConfigureAwait(false) is not null)
+            if (await FindRequestAsync(run.Id, record.RequestId, cancellationToken).ConfigureAwait(false) is not null &&
+                await CanTakeAnAnswerAsync(run, record.RequestId, tenantId, cancellationToken).ConfigureAwait(false))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Whether a run that holds a request can take an answer to it: it waits for input, it has a checkpoint of its own to
+    /// continue from, and its inbox row for the request is not closed.
+    /// </summary>
+    /// <remarks>
+    /// An inbox that cannot be read does not refuse the release, as it does not refuse an answer
+    /// (<see cref="IWorkflowRequestStore"/> is a projection).
+    /// </remarks>
+    private async ValueTask<bool> CanTakeAnAnswerAsync(
+        RunRecord run,
+        string requestId,
+        string tenantId,
+        CancellationToken cancellationToken)
+    {
+        if (run.Status != RunStatus.AwaitingInput ||
+            (await checkpoints.ListByRunAsync(tenantId, run.Id, cancellationToken).ConfigureAwait(false)).Count == 0)
+        {
+            return false;
+        }
+
+        if (requests is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            var rows = await requests.ListByRunAsync(run.Id, cancellationToken).ConfigureAwait(false);
+
+            return !rows.Any(row => row.Status == WorkflowRequestStatus.Closed &&
+                                    string.Equals(row.RequestId, requestId, StringComparison.Ordinal));
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception, "The workflow request inbox could not be read for run {RunId}.", run.Id);
+
+            return true;
+        }
     }
 
     /// <summary>The event that published a request on a run; <see langword="null"/> when the run holds no such request.</summary>
@@ -262,31 +309,6 @@ internal sealed class WorkflowResponseRelease(
     private async ValueTask<bool> MayBeToolApprovalAsync(Guid sourceRunId, string requestId, CancellationToken cancellationToken)
         => await FindRequestAsync(sourceRunId, requestId, cancellationToken).ConfigureAwait(false) is not { } request ||
            WorkflowToolApprovalFacts.Read(request.Payload).IsToolApproval;
-
-    /// <summary>Refuses to release a tool approval unless it provably was never used.</summary>
-    private async ValueTask RefuseUsedToolApprovalAsync(
-        WorkflowResponseRecord record,
-        List<RunRecord> chain,
-        bool headExists,
-        CancellationToken cancellationToken)
-    {
-        var why = record.Status != WorkflowResponseStatus.Accepted
-            ? "the workflow received it"
-            : !headExists
-                ? "its run was removed, so nothing can show that the workflow did not receive it"
-                : chain.Count > 1
-                    ? "a recovery continuation carried it, so the workflow may have received it"
-                    : !await WorkflowAnswerEvidence.ProvesNeverStartedAsync(runs, chain[0].Id, cancellationToken).ConfigureAwait(false)
-                        ? "its run started answering, so the workflow may have received it"
-                        : null;
-
-        if (why is not null)
-        {
-            throw Conflict(
-                $"This answer approved or refused a tool call and {why}. Releasing it would let the same call be approved, " +
-                "and run, a second time.");
-        }
-    }
 
     private async ValueTask AuditAsync(
         string tenantId,

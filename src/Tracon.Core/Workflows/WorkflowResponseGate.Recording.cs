@@ -309,6 +309,12 @@ internal sealed partial class WorkflowResponseGate
         /// and the answer may already have reached the workflow: there is nothing to follow and nothing to start again.
         /// </summary>
         Gone,
+
+        /// <summary>
+        /// An identical tool approval holds the request and its queued run has no job: the job is not written, because
+        /// nothing shows whether one ran (<see cref="WorkflowAnswerEvidence"/>).
+        /// </summary>
+        NotQueued,
     }
 
     /// <summary>One answer, as the claim logic needs it.</summary>

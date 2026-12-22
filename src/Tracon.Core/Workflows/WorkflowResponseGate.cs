@@ -254,6 +254,15 @@ internal sealed partial class WorkflowResponseGate(
             case Outcome.IdInUse:
                 throw WorkflowRunJobWriter.RunIdInUse(decision.RunId);
 
+            case Outcome.NotQueued:
+                throw new TraconWorkflowQueueException(
+                    WorkflowQueueRefusal.Conflict,
+                    $"Request '{input.RequestId}' of run '{input.RunId}' was already answered with this answer, but run " +
+                    $"'{decision.RunId}' of that answer has no queued job. It decided a tool call, and nothing shows " +
+                    "whether a job of it ran, so none is written. If the same answer was sent a moment ago, send it again " +
+                    $"to follow it; otherwise cancel the waiting run with POST /api/runs/{input.RunId}/cancel.",
+                    title: "Request already answered");
+
             case Outcome.Gone:
                 var wayOut = toolApproval is not null
                     ? "it decided a tool call, and nothing can show that the call did not run, so it is neither started " +

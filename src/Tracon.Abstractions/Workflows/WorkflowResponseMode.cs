@@ -59,7 +59,8 @@ public enum WorkflowResponseMode
     /// <see cref="RunStatus.Queued"/> run. Once its job is written, the job continues or
     /// closes the run. When the process stopped after the answer was recorded but before
     /// its job was written, a repeat of the same answer writes the job and follows the run;
-    /// two repeats at the same time write it once.
+    /// two repeats at the same time write it once. A tool approval is refused instead: its
+    /// missing job is not written.
     /// </para>
     /// <para>
     /// <strong>A run that was removed.</strong> When a data subject erasure removes the run an answer started, the same
@@ -67,10 +68,13 @@ public enum WorkflowResponseMode
     /// administrator can release it (<c>POST /api/workflows/runs/{runId}/responses/{responseRunId}/abandon</c>).
     /// </para>
     /// <para>
-    /// <strong>A tool approval does not run twice.</strong> It is started again, or released, only when its run is there and
-    /// never started answering. Otherwise the request stays closed until the waiting run is cancelled. Another answer can be
-    /// applied a second time: the record that the workflow received it is best-effort, and nothing can be resumed from a run
-    /// whose checkpoints are gone.
+    /// <strong>A repeated answer or a release never starts a tool approval a second time.</strong> A tool approval is
+    /// started again, or released, only when it was queued, its job is still there and no worker ever took it; a streamed
+    /// one never is. Otherwise the request stays closed until the waiting run is cancelled. This says nothing about the
+    /// recovery of an interrupted run (<c>Tracon:Workflows:ResumeInterruptedRuns</c>), which runs the step in progress
+    /// again from its checkpoint, tool calls included. An answer that is no tool approval can be applied a second time: the
+    /// record that the workflow received it is best-effort, and nothing can be resumed from a run whose checkpoints are
+    /// gone.
     /// </para>
     /// <para>
     /// <strong>A request whose time limit passed</strong> starts no run; the repeat of an answer given in time still follows

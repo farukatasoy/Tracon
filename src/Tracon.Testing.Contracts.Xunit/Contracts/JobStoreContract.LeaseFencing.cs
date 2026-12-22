@@ -29,6 +29,8 @@ public abstract partial class JobStoreContract
 
         released.Status.ShouldBe(JobStatus.Pending);
         released.Attempt.ShouldBe(0, "the attempt the lease counted is given back");
+        released.StartedAt.ShouldNotBeNull("the time of the first lease stays: the job was taken once");
+        released.StartedAt.ShouldBe(before.StartedAt);
         released.LeaseOwner.ShouldBeNull();
         released.LeaseUntil.ShouldBeNull();
         released.ErrorMessage.ShouldBeNull();
