@@ -271,8 +271,12 @@ public sealed class ConfirmationTests(BrowserFixture browsers)
         // action settles — an audit found it was released only when the dialog
         // CLOSED, which meant that after a refusal the confirm button looked
         // enabled and did nothing at all. A second press has to reach the
-        // server.
-        await session.Page.GetByTestId("confirm-accept").ClickAsync();
+        // server. The answer to that second DELETE is the signal: the button is
+        // enabled before the press as well as after it, so waiting for the
+        // button alone reads the counter before the request is counted.
+        await session.Page.RunAndWaitForResponseAsync(
+            () => session.Page.GetByTestId("confirm-accept").ClickAsync(),
+            static response => string.Equals(response.Request.Method, "DELETE", StringComparison.Ordinal));
 
         await Expect(session.Page.GetByTestId("confirm-accept"))
             .ToBeEnabledAsync();
