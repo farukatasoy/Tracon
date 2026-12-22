@@ -529,6 +529,13 @@ const ROUND_TRIPS: RoundTrip[] = [
           expectedToolCalls: [{ name: 'get_order_status', arguments: { orderId: 'ORD-1001' } }],
           context: 'Order 4182 shipped yesterday.',
           parameters: { customer: 'Acme' },
+          followUpTurns: [
+            {
+              query: 'Send it to Ankara',
+              expectedOutput: 'updated',
+              expectedToolCalls: [{ name: 'update_address', arguments: { city: 'Ankara' } }],
+            },
+          ],
           sourceRunId: null,
           sourceKind: null,
           promotedAt: null,
@@ -546,6 +553,13 @@ const ROUND_TRIPS: RoundTrip[] = [
         expectedToolCalls: [{ name: 'get_order_status', arguments: { orderId: 'ORD-1001' } }],
         context: 'Order 4182 shipped yesterday.',
         parameters: { customer: 'Acme' },
+        followUpTurns: [
+          {
+            query: 'Send it to Ankara',
+            expectedOutput: 'updated',
+            expectedToolCalls: [{ name: 'update_address', arguments: { city: 'Ankara' } }],
+          },
+        ],
       },
     ],
   }),

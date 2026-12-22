@@ -362,8 +362,8 @@ internal sealed class StructuredResponseValidatingAgent : DelegatingAIAgent
     }
 
     /// <summary>
-    /// Whether the response stops to wait for the caller: a tool approval request, or a
-    /// client-side tool call the response carries no result for.
+    /// Whether the response stops to wait for the caller: an input request (a tool approval, or one the run
+    /// refuses because nothing can answer it), or a client-side tool call the response carries no result for.
     /// </summary>
     /// <param name="messages">The response's messages.</param>
     /// <returns><see langword="true"/> when the response is a pause, not an answer.</returns>
@@ -384,7 +384,7 @@ internal sealed class StructuredResponseValidatingAgent : DelegatingAIAgent
             {
                 switch (content)
                 {
-                    case ToolApprovalRequestContent:
+                    case InputRequestContent:
                         return true;
                     case FunctionResultContent result:
                         (answered ??= new HashSet<string>(StringComparer.Ordinal)).Add(result.CallId);

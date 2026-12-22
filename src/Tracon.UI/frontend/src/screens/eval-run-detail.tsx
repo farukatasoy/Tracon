@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { client, unwrap } from '../lib/api';
 import { Link } from '../lib/router';
-import type { EvalCaseDiff, EvalCaseDiffKind, EvalRun, EvalRunDetailResponse, EvalRunDiff, EvalSuite } from '../lib/server-types';
+import type { EvalCaseDiff, EvalCaseDiffKind, EvalCaseResult, EvalRun, EvalRunDetailResponse, EvalRunDiff, EvalSuite } from '../lib/server-types';
 import { absoluteTime, relativeTime, shortId } from '../lib/format';
 import { useT, type MessageKey } from '../lib/i18n';
 import {
@@ -121,33 +121,7 @@ export function EvalRunDetailScreen({ id }: { id: string }): ReactNode {
             </thead>
             <tbody>
               {results.map((result) => (
-                <tr key={result.id} className="focus-within:bg-raised hover:bg-raised">
-                  <Td>
-                    <Mono title={result.caseId}>{shortId(result.caseId, 8, 4)}</Mono>
-                  </Td>
-                  <Td>
-                    {result.passed ? (
-                      <Badge tone="success">{t('evals.passed')}</Badge>
-                    ) : (
-                      <Badge tone="danger">{t('runs.status.failed')}</Badge>
-                    )}
-                  </Td>
-                  <Td className="max-w-sm truncate" title={result.output ?? undefined}>
-                    {result.output ?? ''}
-                  </Td>
-                  <Td className="max-w-xs truncate text-danger" title={result.failureReason ?? undefined}>
-                    {result.failureReason ?? ''}
-                  </Td>
-                  <Td>
-                    {result.runId != null ? (
-                      <Link to={`runs/${encodeURIComponent(result.runId)}`}>
-                        <Mono>{shortId(result.runId, 13, 6)}</Mono>
-                      </Link>
-                    ) : (
-                      <span className="text-subtle">—</span>
-                    )}
-                  </Td>
-                </tr>
+                <CaseResultRows key={result.id} result={result} />
               ))}
             </tbody>
           </Table>
@@ -155,6 +129,86 @@ export function EvalRunDetailScreen({ id }: { id: string }): ReactNode {
       </Panel>
 
       <EvalRunDiffPanel run={run} />
+    </>
+  );
+}
+
+/**
+ * One case's result. A multi-turn case states how many turns ran on its own row,
+ * and each of those turns follows with its outcome and its own run.
+ */
+function CaseResultRows({ result }: { result: EvalCaseResult }): ReactNode {
+  const t = useT();
+  const turns = result.turnResults;
+
+  return (
+    <Fragment>
+      <tr className="focus-within:bg-raised hover:bg-raised">
+        <Td>
+          <Mono title={result.caseId}>{shortId(result.caseId, 8, 4)}</Mono>
+        </Td>
+        <Td>
+          <OutcomeBadge passed={result.passed} />
+        </Td>
+        {turns.length === 0 ? (
+          <ResultCells output={result.output} failureReason={result.failureReason} runId={result.runId} />
+        ) : (
+          <>
+            <Td className="text-muted">{t('evals.turns.ran', { count: turns.length })}</Td>
+            <Td />
+            <Td />
+          </>
+        )}
+      </tr>
+      {turns.map((turn) => (
+        <tr key={turn.turn} data-testid="eval-turn-result" className="focus-within:bg-raised hover:bg-raised">
+          <Td className="pl-6 text-muted">{t('evals.turn', { number: turn.turn + 1 })}</Td>
+          <Td>
+            <OutcomeBadge passed={turn.passed} />
+          </Td>
+          <ResultCells output={turn.output} failureReason={turn.failureReason} runId={turn.runId} />
+        </tr>
+      ))}
+    </Fragment>
+  );
+}
+
+function OutcomeBadge({ passed }: { passed: boolean }): ReactNode {
+  const t = useT();
+
+  return passed ? (
+    <Badge tone="success">{t('evals.passed')}</Badge>
+  ) : (
+    <Badge tone="danger">{t('runs.status.failed')}</Badge>
+  );
+}
+
+function ResultCells({
+  output,
+  failureReason,
+  runId,
+}: {
+  output?: string | null;
+  failureReason?: string | null;
+  runId?: string | null;
+}): ReactNode {
+  return (
+    <>
+      <Td className="max-w-sm truncate" title={output ?? undefined}>
+        {output ?? ''}
+      </Td>
+      <Td className="max-w-xs truncate text-danger" title={failureReason ?? undefined}>
+        {failureReason ?? ''}
+      </Td>
+      <Td>
+        {runId != null ? (
+          <Link to={`runs/${encodeURIComponent(runId)}`}>
+            <Mono>{shortId(runId, 13, 6)}</Mono>
+          </Link>
+        ) : (
+          <span className="text-subtle">—</span>
+        )}
+      </Td>
     </>
   );
 }

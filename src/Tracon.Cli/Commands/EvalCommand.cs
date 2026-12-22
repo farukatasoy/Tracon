@@ -443,6 +443,20 @@ internal static class EvalCommand
 
         foreach (var result in detail.Results.Where(static result => !result.Passed))
         {
+            // A multi-turn case names each turn that failed; turns are numbered from 1.
+            if (result.TurnResults is { Count: > 0 } turns)
+            {
+                Console.WriteLine($"  FAILED case {result.CaseId}");
+
+                foreach (var turn in turns.Where(static turn => !turn.Passed))
+                {
+                    var turnReason = string.IsNullOrEmpty(turn.FailureReason) ? string.Empty : $": {turn.FailureReason}";
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"    turn {turn.Turn + 1}{turnReason}"));
+                }
+
+                continue;
+            }
+
             var reason = string.IsNullOrEmpty(result.FailureReason) ? string.Empty : $": {result.FailureReason}";
             Console.WriteLine($"  FAILED case {result.CaseId}{reason}");
         }

@@ -103,6 +103,7 @@ Tracon.EvalCaseDraft.Query
 Tracon.EvalCaseResult.CaseId
 Tracon.EvalCaseResult.EvalRunId
 Tracon.EvalCaseResult.Passed
+Tracon.EvalCaseTurn.Query
 Tracon.EvalExpectedToolCall.Name
 Tracon.EvalRun.Id
 Tracon.EvalRun.StartedAt
@@ -132,6 +133,8 @@ Tracon.EvalRunQuery.TenantId
 Tracon.EvalSuite.AgentName
 Tracon.EvalSuite.Name
 Tracon.EvalSuite.TenantId
+Tracon.EvalTurnResult.Passed
+Tracon.EvalTurnResult.Turn
 Tracon.Experiment.AgentName
 Tracon.Experiment.Id
 Tracon.Experiment.Name

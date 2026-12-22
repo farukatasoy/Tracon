@@ -433,7 +433,10 @@ regression test". A case lists the tool calls it expects: each call takes a tool
 optionally, a JSON object of the arguments it must carry (see
 [Checking which tool was called with which arguments](/concepts/evaluation/#checking-which-tool-was-called-with-which-arguments)).
 An argument text that is not a JSON object stays marked and the cases cannot be saved
-until it is fixed.
+until it is fixed. A case can continue the conversation with follow-up turns, added,
+removed and reordered in the same editor; each turn has its own query, expected output
+and expected tool calls, and the eval run page shows every turn with its outcome and its
+own run (see [Multi-turn cases](/concepts/evaluation/#multi-turn-cases)).
 
 <a class="ui-shot" href="/screenshots/experiments.png"><img src="/screenshots/experiments.png" alt="The experiment list with per-arm results" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 

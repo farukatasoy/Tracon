@@ -241,6 +241,13 @@ public abstract class EvalStoreContract : TenantIsolationContract<IEvalStore>
     protected virtual string QualifiedEvalCasesTable => throw new NotSupportedException();
 
     /// <summary>
+    /// The fully qualified <c>eval_case_results</c> table reference this provider's raw SQL should use. The default
+    /// is <see cref="QualifiedEvalCasesTable"/> with the table name replaced.
+    /// </summary>
+    protected virtual string QualifiedEvalCaseResultsTable
+        => QualifiedEvalCasesTable.Replace("eval_cases", "eval_case_results", StringComparison.Ordinal);
+
+    /// <summary>
     /// Formats an id for embedding in raw SQL. A provider that stores a
     /// <see cref="Guid"/> as text and compares case-sensitively (SQLite, in
     /// uppercase) must override the default (lowercase
@@ -280,6 +287,183 @@ public abstract class EvalStoreContract : TenantIsolationContract<IEvalStore>
         var rewritten = (await Store.ListCasesAsync(suite.Id)).ShouldHaveSingleItem();
 
         ShouldHaveExpectedCalls(rewritten, ("get_order_status", null), ("get_shipping_status", null));
+    }
+
+    [Fact]
+    public async Task ReplaceCasesAsync_round_trips_the_follow_up_turns_in_order()
+    {
+        var suite = await Store.SaveSuiteAsync(TestData.EvalSuite());
+
+        var input = TestData.EvalCase(suite.Id, "turn one") with { FollowUpTurns = FollowUpTurns() };
+
+        var saved = await Store.ReplaceCasesAsync(suite.Id, [input, TestData.EvalCase(suite.Id, "single")]);
+        var loaded = await Store.ListCasesAsync(suite.Id);
+
+        ShouldHaveFollowUpTurns(saved[0].FollowUpTurns);
+        loaded.Count.ShouldBe(2);
+        ShouldHaveFollowUpTurns(loaded[0].FollowUpTurns);
+        loaded[0].Query.ShouldBe("turn one");
+        loaded[0].GetTurns().Select(static turn => turn.Query).ShouldBe(["turn one", "turn two", "turn three"]);
+
+        loaded[1].FollowUpTurns.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AddCaseAsync_stores_the_follow_up_turns_of_a_draft()
+    {
+        var suite = await Store.SaveSuiteAsync(TestData.EvalSuite());
+
+        var added = await Store.AddCaseAsync(
+            suite.Id,
+            TestData.EvalCaseDraft(query: "turn one") with { FollowUpTurns = FollowUpTurns() });
+
+        ShouldHaveFollowUpTurns(added.Case.FollowUpTurns);
+        ShouldHaveFollowUpTurns((await Store.ListCasesAsync(suite.Id)).ShouldHaveSingleItem().FollowUpTurns);
+    }
+
+    [Fact]
+    public async Task RecordCaseResultAsync_round_trips_the_turn_results()
+    {
+        var suite = await Store.SaveSuiteAsync(TestData.EvalSuite());
+        var run = await Store.CreateRunAsync(TestData.EvalRun("default", suite.Id));
+        var firstRunId = TraconId.NewId();
+
+        await Store.RecordCaseResultAsync(new EvalCaseResult
+        {
+            EvalRunId = run.Id,
+            CaseId = TraconId.NewId(),
+            RunId = firstRunId,
+            Passed = false,
+            FailureReason = "turn 2: tool_call_args_match",
+            TurnResults =
+            [
+                new EvalTurnResult
+                {
+                    Turn = 0,
+                    RunId = firstRunId,
+                    Passed = true,
+                    Output = "answer \"one\" \u00fc",
+                    Scores = TestData.State("""[{"name":"non_empty","passed":true}]"""),
+                },
+                new EvalTurnResult { Turn = 1, Passed = false, FailureReason = "no answer" },
+            ],
+        });
+
+        var turns = (await Store.ListCaseResultsAsync("default", run.Id)).ShouldHaveSingleItem().TurnResults;
+
+        turns.Count.ShouldBe(2);
+        turns[0].Turn.ShouldBe(0);
+        turns[0].RunId.ShouldBe(firstRunId);
+        turns[0].Passed.ShouldBeTrue();
+        turns[0].Output.ShouldBe("answer \"one\" \u00fc");
+        turns[0].Scores[0].GetProperty("name").GetString().ShouldBe("non_empty");
+        turns[0].FailureReason.ShouldBeNull();
+        turns[1].Turn.ShouldBe(1);
+        turns[1].RunId.ShouldBeNull();
+        turns[1].Passed.ShouldBeFalse();
+        turns[1].Output.ShouldBeNull();
+        turns[1].Scores.GetArrayLength().ShouldBe(0);
+        turns[1].FailureReason.ShouldBe("no answer");
+    }
+
+    [Fact]
+    public async Task RecordCaseResultAsync_reads_back_no_turn_result_for_a_single_turn_result()
+    {
+        var suite = await Store.SaveSuiteAsync(TestData.EvalSuite());
+        var run = await Store.CreateRunAsync(TestData.EvalRun("default", suite.Id));
+
+        await Store.RecordCaseResultAsync(new EvalCaseResult { EvalRunId = run.Id, CaseId = TraconId.NewId(), Passed = true });
+
+        (await Store.ListCaseResultsAsync("default", run.Id)).ShouldHaveSingleItem().TurnResults.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// A single-turn case and its result leave the multi-turn columns empty, so their rows look like the rows written
+    /// before those columns existed.
+    /// </summary>
+    /// <returns>The test task.</returns>
+    [Fact]
+    public async Task A_single_turn_case_and_result_leave_the_turn_columns_empty()
+    {
+        if (!SupportsRawSql)
+        {
+            return;
+        }
+
+        var suite = await Store.SaveSuiteAsync(TestData.EvalSuite());
+        var saved = await Store.ReplaceCasesAsync(suite.Id, [TestData.EvalCase(suite.Id)]);
+        var added = await Store.AddCaseAsync(suite.Id, TestData.EvalCaseDraft(query: "added"));
+        var run = await Store.CreateRunAsync(TestData.EvalRun("default", suite.Id));
+        var resultId = TraconId.NewId();
+
+        await Store.RecordCaseResultAsync(new EvalCaseResult { Id = resultId, EvalRunId = run.Id, CaseId = saved[0].Id, Passed = false });
+
+        // Each update matches only a row whose column is NULL.
+        foreach (var id in new[] { saved[0].Id, added.Case.Id })
+        {
+            await ExecuteRawAsync(
+                $"UPDATE {QualifiedEvalCasesTable} SET query = 'column is empty' " +
+                $"WHERE id = '{FormatIdForRawSql(id)}' AND follow_up_turns IS NULL;");
+        }
+
+        await ExecuteRawAsync(
+            $"UPDATE {QualifiedEvalCaseResultsTable} SET failure_reason = 'column is empty' " +
+            $"WHERE id = '{FormatIdForRawSql(resultId)}' AND turn_results IS NULL;");
+
+        (await Store.ListCasesAsync(suite.Id)).Select(static evalCase => evalCase.Query).ShouldBe(["column is empty", "column is empty"]);
+        (await Store.ListCaseResultsAsync("default", run.Id)).ShouldHaveSingleItem().FailureReason.ShouldBe("column is empty");
+    }
+
+    /// <summary>
+    /// Follow-up turns that cannot be read never become a single-turn case: they read as a follow-up turn with no
+    /// query, which the eval refuses to run.
+    /// </summary>
+    /// <returns>The test task.</returns>
+    [Fact]
+    public async Task Unreadable_follow_up_turns_do_not_read_as_a_single_turn_case()
+    {
+        if (!SupportsRawSql)
+        {
+            return;
+        }
+
+        var suite = await Store.SaveSuiteAsync(TestData.EvalSuite());
+        var saved = await Store.ReplaceCasesAsync(suite.Id, [TestData.EvalCase(suite.Id) with { FollowUpTurns = FollowUpTurns() }]);
+
+        await ExecuteRawAsync(
+            $"UPDATE {QualifiedEvalCasesTable} SET follow_up_turns = '\"not a list\"' WHERE id = '{FormatIdForRawSql(saved[0].Id)}';");
+
+        var turns = (await Store.ListCasesAsync(suite.Id)).ShouldHaveSingleItem().FollowUpTurns;
+
+        turns.ShouldHaveSingleItem().Query.ShouldBeEmpty();
+    }
+
+    private static IReadOnlyList<EvalCaseTurn> FollowUpTurns()
+        =>
+        [
+            new EvalCaseTurn
+            {
+                Query = "turn two",
+                ExpectedOutput = "expected two",
+                ExpectedToolCalls =
+                [
+                    new EvalExpectedToolCall { Name = "update_address", Arguments = Arguments(("city", "\"Ankara\"")) },
+                ],
+            },
+            new EvalCaseTurn { Query = "turn three" },
+        ];
+
+    private static void ShouldHaveFollowUpTurns(IReadOnlyList<EvalCaseTurn> turns)
+    {
+        turns.Select(static turn => turn.Query).ShouldBe(["turn two", "turn three"]);
+        turns[0].ExpectedOutput.ShouldBe("expected two");
+
+        var call = turns[0].ExpectedToolCalls.ShouldHaveSingleItem();
+
+        call.Name.ShouldBe("update_address");
+        call.Arguments.ShouldNotBeNull()["city"].GetString().ShouldBe("Ankara");
+        turns[1].ExpectedOutput.ShouldBeNull();
+        turns[1].ExpectedToolCalls.ShouldBeEmpty();
     }
 
     private static Dictionary<string, System.Text.Json.JsonElement> Arguments(params (string Name, string Json)[] values)
