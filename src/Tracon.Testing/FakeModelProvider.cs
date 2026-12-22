@@ -79,7 +79,8 @@ public sealed class FakeModelProvider : ITenantCredentialModelProvider, ISamplin
     public HostedToolKinds SupportedHostedTools =>
         HostedToolKinds.WebSearch
         | HostedToolKinds.CodeInterpreter
-        | HostedToolKinds.FileSearch;
+        | HostedToolKinds.FileSearch
+        | HostedToolKinds.ToolSearch;
 
     /// <summary>Requests that reached this provider; the newest is last.</summary>
     public IReadOnlyList<FakeModelRequest> Requests

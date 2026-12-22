@@ -31,9 +31,9 @@ internal readonly record struct HostedToolDescription(string Text, bool Opaque)
 {
     /// <summary>Gets whether <paramref name="tool"/> is one of the hosted tool types the adapters map.</summary>
     /// <param name="tool">The tool.</param>
-    /// <returns><see langword="true"/> for a web search, a code interpreter or a file search.</returns>
+    /// <returns><see langword="true"/> for a web search, a code interpreter, a file search or a tool search.</returns>
     public static bool IsHosted(AITool tool)
-        => tool is HostedWebSearchTool or HostedCodeInterpreterTool or HostedFileSearchTool;
+        => tool is HostedWebSearchTool or HostedCodeInterpreterTool or HostedFileSearchTool || ToolSearchTools.IsToolSearch(tool);
 
     /// <summary>Describes a hosted tool.</summary>
     /// <param name="tool">The tool.</param>
@@ -87,6 +87,10 @@ internal readonly record struct HostedToolDescription(string Text, bool Opaque)
         {
             text.Append(";max=").Append(maximum.ToString(CultureInfo.InvariantCulture));
         }
+
+        // Which tools a tool search defers is what it puts on the wire: two agents that differ only in it
+        // send different requests.
+        ToolSearchTools.Describe(text, tool);
 
         return new HostedToolDescription(text.ToString(), opaque);
     }

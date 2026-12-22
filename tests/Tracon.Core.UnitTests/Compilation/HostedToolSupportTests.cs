@@ -2,6 +2,9 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
 using Tracon.Core.UnitTests.Fakes;
 
+// MEAI001: HostedToolSearchTool is "for evaluation purposes only"; a host builds it in its own factory.
+#pragma warning disable MEAI001
+
 namespace Tracon.Core.UnitTests.Compilation;
 
 /// <summary>
@@ -21,6 +24,7 @@ public sealed class HostedToolSupportTests
         new("web", HostedToolKind.WebSearch, _ => new HostedWebSearchTool(), "Searches the web."),
         new("py", HostedToolKind.CodeInterpreter, _ => new HostedCodeInterpreterTool(), null),
         new("docs", HostedToolKind.FileSearch, _ => new HostedFileSearchTool { Inputs = [new HostedVectorStoreContent("vs_1")] }, null),
+        new("finder", HostedToolKind.ToolSearch, _ => new HostedToolSearchTool(), null),
     ];
 
     public static TheoryData<string, HostedToolKinds> Kinds() => new()
@@ -28,6 +32,7 @@ public sealed class HostedToolSupportTests
         { "web", HostedToolKinds.WebSearch },
         { "py", HostedToolKinds.CodeInterpreter },
         { "docs", HostedToolKinds.FileSearch },
+        { "finder", HostedToolKinds.ToolSearch },
     };
 
     /// <param name="tool">The registered name the definition selects.</param>
@@ -54,7 +59,8 @@ public sealed class HostedToolSupportTests
     {
         var compiler = Compiler(new FakeModelProvider(supportedHostedTools: flag));
 
-        compiler.Compile(Definition([tool])).ShouldNotBeNull();
+        // The function tool is what a tool search has to defer.
+        compiler.Compile(Definition([tool, "lookup"])).ShouldNotBeNull();
     }
 
     [Fact]
@@ -106,6 +112,67 @@ public sealed class HostedToolSupportTests
         exception.Message.ShouldContain("'backup' provider");
         exception.Message.ShouldNotContain("'fake' provider");
     }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("web")]
+    [InlineData("LOOKUP")]
+    public void A_tool_search_that_defers_a_name_that_is_no_function_tool_of_the_agent_does_not_compile(string name)
+    {
+        // The adapter ignores a name it does not find, so the tool would reach the model in full without a word.
+        var compiler = Deferring(["lookup", name]);
+
+        var exception = Should.Throw<TraconCompilationException>(() => compiler.Compile(Definition(["web", "lookup", "finder"])));
+
+        exception.Message.ShouldContain($"'{name}'");
+        exception.Message.ShouldContain("lookup");
+    }
+
+    [Fact]
+    public void A_tool_search_may_defer_the_tools_of_the_definition_and_of_the_providers_it_turns_on()
+    {
+        var compiler = Deferring(["lookup", "todos_add", "mode_get"]);
+        var definition = Definition(["lookup", "finder"]) with { Harness = new HarnessSettings() };
+
+        compiler.Compile(definition).ShouldNotBeNull();
+
+        // The same list does not fit an agent without those providers.
+        Should.Throw<TraconCompilationException>(() => compiler.Compile(Definition(["lookup", "finder"])))
+            .Message.ShouldContain("'todos_add'");
+    }
+
+    [Fact]
+    public void A_tool_search_that_defers_every_tool_compiles_when_the_agent_has_one()
+    {
+        Deferring(deferred: null).Compile(Definition(["lookup", "finder"])).ShouldNotBeNull();
+
+        // The harness's task list and agent mode tools are function tools of the agent too.
+        Deferring(deferred: null).Compile(Definition(["finder"]) with { Harness = new HarnessSettings() }).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void A_tool_search_with_nothing_to_defer_does_not_compile()
+    {
+        // The API answers 400 "tool_search requires at least one deferred tool" (measured).
+        Should.Throw<TraconCompilationException>(() => Deferring(deferred: null).Compile(Definition(["finder"])))
+            .Message.ShouldContain("no function tool would be deferred");
+        Should.Throw<TraconCompilationException>(() => Deferring(deferred: []).Compile(Definition(["lookup", "finder"])))
+            .Message.ShouldContain("no function tool would be deferred");
+    }
+
+    private static AgentDefinitionCompiler Deferring(IList<string>? deferred)
+        => new(
+            TestData.Providers(new FakeModelProvider()),
+            TestData.Registry(TestData.Tool("lookup")),
+            new AgentCompilationServices
+            {
+                HostedTools = new HostedToolRegistry(
+                [
+                    .. Registrations.Where(static registration => registration.Kind != HostedToolKind.ToolSearch),
+                    new HostedToolRegistration(
+                        "finder", HostedToolKind.ToolSearch, _ => new HostedToolSearchTool { DeferredTools = deferred }, null),
+                ]),
+            });
 
     [Fact]
     public async Task The_validation_report_names_each_tool_with_its_path_and_provider()

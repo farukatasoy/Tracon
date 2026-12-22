@@ -9,6 +9,20 @@ namespace Tracon;
 /// settings. Those two capabilities open a code execution surface on the server and
 /// need a separate security review.
 /// </remarks>
+/// <example>
+/// <code language="csharp">
+/// var definition = new AgentDefinition
+/// {
+///     Name = "editor",
+///     Model = new ModelBinding { Provider = "openai", Model = "gpt-5.4-mini" },
+///     Harness = new HarnessSettings
+///     {
+///         Modes = [new AgentModeSettings { Name = "review", Instructions = "Only point out problems." }],
+///         DefaultMode = "review",
+///     },
+/// };
+/// </code>
+/// </example>
 public sealed record HarnessSettings
 {
     /// <summary>Gets the token limit of the context window. Compaction starts once it is exceeded.</summary>
@@ -72,6 +86,24 @@ public sealed record HarnessSettings
 
     /// <summary>Gets a value that turns off the agent mode provider.</summary>
     public bool DisableAgentModeProvider { get; init; }
+
+    /// <summary>
+    /// Gets the operating modes of the agent, 1 to 16 of them. <see langword="null"/>, the default, keeps the
+    /// framework's modes (<c>plan</c> and <c>execute</c>).
+    /// </summary>
+    /// <remarks>
+    /// The names are unique without regard to letter case. A definition that sets this and
+    /// <see cref="DisableAgentModeProvider"/> is refused. A session whose saved mode is no longer in the list
+    /// continues in <see cref="DefaultMode"/>. While the definition names modes, an agent extension cannot
+    /// change the framework's mode options.
+    /// </remarks>
+    public IReadOnlyList<AgentModeSettings>? Modes { get; init; }
+
+    /// <summary>
+    /// Gets the mode a new session starts in. It names one of <see cref="Modes"/>; the first one is used when
+    /// it is not given. A definition that sets it without <see cref="Modes"/> is refused.
+    /// </summary>
+    public string? DefaultMode { get; init; }
 
     /// <summary>
     /// Gets the loop (run-until-done) settings. <see langword="null"/>, the

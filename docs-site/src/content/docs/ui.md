@@ -113,6 +113,12 @@ unknown tool, skill, or extension name is refused at write time, not on the firs
 The Skills panel has one box, *Read skills without approval*. Check it for an agent that runs where
 nobody can answer an approval, such as one you expose over A2A or MCP; a script
 keeps its approval ([approval of the skill tools](/concepts/tools/#approval-of-the-skill-tools)).
+The same panel takes your own [skill instruction](/concepts/tools/#the-instruction-that-lists-the-skills).
+The Context panel sets the two thresholds of the `ContextWindow`
+[compaction](/guides/context-and-memory/), and whether the file text search runs
+[before each turn or on demand](/guides/context-and-memory/#search-files-before-each-turn-or-on-demand).
+With harness features on, it also takes your own
+[operating modes](/guides/context-and-memory/#name-your-own-modes).
 The Extensions panel lists the extensions the host registered. It keeps a name the host
 no longer registers, with a mark, so you can remove it. The Callable agents panel picks the
 agents this one may call and the [call mode](/concepts/agents/#one-tool-for-each-agent):
@@ -672,7 +678,8 @@ loaded, including the fields it has no control for. Saving without a change leav
 the record as it was.
 
 - The agent editor supports structured output, harness settings including the
-  loop, compaction, and conversation memory (one box and the search choice). It has no
+  loop and the operating modes, compaction, the text search timing, the skill instruction, and
+  conversation memory (one box and the search choice). It has no
   control for provider-specific `ProviderSettings`, static `McpResourceUris`, a Knowledge
   vector binding, the search limit of conversation memory, or a `todoCompletion`
   criterion's `modes`. It keeps them as they are; change them through code or the

@@ -459,7 +459,7 @@ public abstract class AgentDefinitionStoreContract : TenantIsolationContract<IAg
                 },
             },
             SkillNames = ["house-skill"],
-            Skills = new SkillSettings { DisableReadApproval = true },
+            Skills = new SkillSettings { DisableReadApproval = true, InstructionPrompt = "Skills you may load:\n{skills}" },
             Workspace = new WorkspaceSettings { Enabled = true, ReadOnly = true, DisableReadApproval = true },
 
             // One callee as it is now and one pinned: a store that dropped the pin would run the pinned
@@ -469,6 +469,12 @@ public abstract class AgentDefinitionStoreContract : TenantIsolationContract<IAg
             {
                 MaxContextWindowTokens = 4096,
                 DisableWebSearch = true,
+                Modes =
+                [
+                    new AgentModeSettings { Name = "review", Instructions = "Point out problems." },
+                    new AgentModeSettings { Name = "write", Instructions = "Rewrite the text." },
+                ],
+                DefaultMode = "write",
 
                 // Both outcomes away from their defaults: a store that dropped them
                 // would load a loop that returns an unsatisfied response as success.
@@ -487,8 +493,19 @@ public abstract class AgentDefinitionStoreContract : TenantIsolationContract<IAg
                 MinimumPreservedGroups = 4,
                 SummarizationPrompt = "summarize briefly and concisely",
                 SummarizationModel = new ModelBinding { Provider = "echo", Model = "echo-summarizer" },
+
+                // A store keeps what it is given; whether a strategy reads a value is the validator's rule.
+                ToolEvictionThreshold = 0.4,
+                TruncationThreshold = 0.9,
             },
-            Memory = new MemorySettings { EnableFileMemory = true, EnableTodo = true, EnableTextSearch = true },
+            Memory = new MemorySettings
+            {
+                EnableFileMemory = true,
+                EnableTodo = true,
+                EnableTextSearch = true,
+                TextSearchTime = TextSearchTime.OnDemand,
+                TextSearchCitationsPrompt = "Name the file.",
+            },
             Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {
                 ["owner"] = TestData.State("\"platform-team\""),
@@ -528,11 +545,14 @@ public abstract class AgentDefinitionStoreContract : TenantIsolationContract<IAg
         loaded.ToolNames.ShouldBe(["alpha", "beta"]);
         loaded.SkillNames.ShouldBe(["house-skill"]);
         loaded.Skills.ShouldNotBeNull().DisableReadApproval.ShouldBeTrue();
+        loaded.Skills.InstructionPrompt.ShouldBe("Skills you may load:\n{skills}");
         loaded.Workspace.ShouldBe(new WorkspaceSettings { Enabled = true, ReadOnly = true, DisableReadApproval = true });
         loaded.CallableAgents.ShouldBe([new CallableAgentReference { Name = "researcher" }, new CallableAgentReference { Name = "writer", Version = 2 }]);
         loaded.Harness.ShouldNotBeNull();
         loaded.Harness.MaxContextWindowTokens.ShouldBe(4096);
         loaded.Harness.DisableWebSearch.ShouldBeTrue();
+        loaded.Harness.Modes.ShouldNotBeNull().ShouldBe(original.Harness!.Modes!);
+        loaded.Harness.DefaultMode.ShouldBe("write");
         loaded.Harness.Loop.ShouldNotBeNull();
         loaded.Harness.Loop.Criteria.ShouldHaveSingleItem().Marker.ShouldBe("DONE");
         loaded.Harness.Loop.MaxIterations.ShouldBe(4);
@@ -546,10 +566,14 @@ public abstract class AgentDefinitionStoreContract : TenantIsolationContract<IAg
         loaded.Compaction.SummarizationModel.ShouldNotBeNull();
         loaded.Compaction.SummarizationModel!.Provider.ShouldBe("echo");
         loaded.Compaction.SummarizationModel.Model.ShouldBe("echo-summarizer");
+        loaded.Compaction.ToolEvictionThreshold.ShouldBe(0.4);
+        loaded.Compaction.TruncationThreshold.ShouldBe(0.9);
         loaded.Memory.ShouldNotBeNull();
         loaded.Memory.EnableFileMemory.ShouldBeTrue();
         loaded.Memory.EnableTodo.ShouldBeTrue();
         loaded.Memory.EnableTextSearch.ShouldBeTrue();
+        loaded.Memory.TextSearchTime.ShouldBe(TextSearchTime.OnDemand);
+        loaded.Memory.TextSearchCitationsPrompt.ShouldBe("Name the file.");
         loaded.Metadata["owner"].GetString().ShouldBe("platform-team");
         loaded.Metadata["priority"].GetInt32().ShouldBe(3);
         loaded.Parameters.Count.ShouldBe(2);

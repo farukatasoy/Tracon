@@ -6595,6 +6595,38 @@ static Tracon.RunInjection.operator !=(Tracon.RunInjection? left, Tracon.RunInje
 static Tracon.RunInjection.operator ==(Tracon.RunInjection? left, Tracon.RunInjection? right) -> bool
 static Tracon.RunInjectionResult.operator !=(Tracon.RunInjectionResult? left, Tracon.RunInjectionResult? right) -> bool
 static Tracon.RunInjectionResult.operator ==(Tracon.RunInjectionResult? left, Tracon.RunInjectionResult? right) -> bool
+Tracon.AgentModeSettings
+Tracon.AgentModeSettings.<Clone>$() -> Tracon.AgentModeSettings!
+Tracon.AgentModeSettings.AgentModeSettings() -> void
+Tracon.AgentModeSettings.Equals(Tracon.AgentModeSettings? other) -> bool
+Tracon.AgentModeSettings.Instructions.get -> string!
+Tracon.AgentModeSettings.Instructions.init -> void
+Tracon.AgentModeSettings.Name.get -> string!
+Tracon.AgentModeSettings.Name.init -> void
+override Tracon.AgentModeSettings.Equals(object? obj) -> bool
+override Tracon.AgentModeSettings.GetHashCode() -> int
+override Tracon.AgentModeSettings.ToString() -> string!
+static Tracon.AgentModeSettings.operator !=(Tracon.AgentModeSettings? left, Tracon.AgentModeSettings? right) -> bool
+static Tracon.AgentModeSettings.operator ==(Tracon.AgentModeSettings? left, Tracon.AgentModeSettings? right) -> bool
+Tracon.TextSearchTime
+Tracon.TextSearchTime.BeforeEachTurn = 0 -> Tracon.TextSearchTime
+Tracon.TextSearchTime.OnDemand = 1 -> Tracon.TextSearchTime
+Tracon.MemorySettings.TextSearchTime.get -> Tracon.TextSearchTime
+Tracon.MemorySettings.TextSearchTime.init -> void
+Tracon.MemorySettings.TextSearchCitationsPrompt.get -> string?
+Tracon.MemorySettings.TextSearchCitationsPrompt.init -> void
+Tracon.CompactionSettings.ToolEvictionThreshold.get -> double?
+Tracon.CompactionSettings.ToolEvictionThreshold.init -> void
+Tracon.CompactionSettings.TruncationThreshold.get -> double?
+Tracon.CompactionSettings.TruncationThreshold.init -> void
+Tracon.HarnessSettings.Modes.get -> System.Collections.Generic.IReadOnlyList<Tracon.AgentModeSettings!>?
+Tracon.HarnessSettings.Modes.init -> void
+Tracon.HarnessSettings.DefaultMode.get -> string?
+Tracon.HarnessSettings.DefaultMode.init -> void
+Tracon.SkillSettings.InstructionPrompt.get -> string?
+Tracon.SkillSettings.InstructionPrompt.init -> void
+Tracon.HostedToolKind.ToolSearch = 3 -> Tracon.HostedToolKind
+Tracon.HostedToolKinds.ToolSearch = 8 -> Tracon.HostedToolKinds
 Tracon.RunErrorClass.InputRequestUnsupported = 18 -> Tracon.RunErrorClass
 Tracon.TraconInputRequestException
 Tracon.TraconInputRequestException.ContentType.get -> string!
