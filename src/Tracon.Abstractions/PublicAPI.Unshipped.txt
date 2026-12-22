@@ -591,6 +591,9 @@ Tracon.EvalCase.ExpectedOutput.get -> string?
 Tracon.EvalCase.ExpectedOutput.init -> void
 Tracon.EvalCase.ExpectedToolCalls.get -> System.Collections.Generic.IReadOnlyList<Tracon.EvalExpectedToolCall!>!
 Tracon.EvalCase.ExpectedToolCalls.init -> void
+Tracon.EvalCase.FollowUpTurns.get -> System.Collections.Generic.IReadOnlyList<Tracon.EvalCaseTurn!>!
+Tracon.EvalCase.FollowUpTurns.init -> void
+Tracon.EvalCase.GetTurns() -> System.Collections.Generic.IReadOnlyList<Tracon.EvalCaseTurn!>!
 Tracon.EvalCase.Id.get -> System.Guid
 Tracon.EvalCase.Id.init -> void
 Tracon.EvalCase.Parameters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
@@ -652,6 +655,8 @@ Tracon.EvalCaseDraft.ExpectedOutput.get -> string?
 Tracon.EvalCaseDraft.ExpectedOutput.init -> void
 Tracon.EvalCaseDraft.ExpectedToolCalls.get -> System.Collections.Generic.IReadOnlyList<Tracon.EvalExpectedToolCall!>!
 Tracon.EvalCaseDraft.ExpectedToolCalls.init -> void
+Tracon.EvalCaseDraft.FollowUpTurns.get -> System.Collections.Generic.IReadOnlyList<Tracon.EvalCaseTurn!>!
+Tracon.EvalCaseDraft.FollowUpTurns.init -> void
 Tracon.EvalCaseDraft.Parameters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
 Tracon.EvalCaseDraft.Parameters.init -> void
 Tracon.EvalCaseDraft.Query.get -> string!
@@ -680,10 +685,22 @@ Tracon.EvalCaseResult.RunId.get -> System.Guid?
 Tracon.EvalCaseResult.RunId.init -> void
 Tracon.EvalCaseResult.Scores.get -> System.Text.Json.JsonElement
 Tracon.EvalCaseResult.Scores.init -> void
+Tracon.EvalCaseResult.TurnResults.get -> System.Collections.Generic.IReadOnlyList<Tracon.EvalTurnResult!>!
+Tracon.EvalCaseResult.TurnResults.init -> void
 Tracon.EvalCaseSource
 Tracon.EvalCaseSource.FailedRun = 0 -> Tracon.EvalCaseSource
 Tracon.EvalCaseSource.NegativeScore = 1 -> Tracon.EvalCaseSource
 Tracon.EvalCaseSource.ReferenceRun = 2 -> Tracon.EvalCaseSource
+Tracon.EvalCaseTurn
+Tracon.EvalCaseTurn.<Clone>$() -> Tracon.EvalCaseTurn!
+Tracon.EvalCaseTurn.Equals(Tracon.EvalCaseTurn? other) -> bool
+Tracon.EvalCaseTurn.EvalCaseTurn() -> void
+Tracon.EvalCaseTurn.ExpectedOutput.get -> string?
+Tracon.EvalCaseTurn.ExpectedOutput.init -> void
+Tracon.EvalCaseTurn.ExpectedToolCalls.get -> System.Collections.Generic.IReadOnlyList<Tracon.EvalExpectedToolCall!>!
+Tracon.EvalCaseTurn.ExpectedToolCalls.init -> void
+Tracon.EvalCaseTurn.Query.get -> string!
+Tracon.EvalCaseTurn.Query.init -> void
 Tracon.EvalExpectedToolCall
 Tracon.EvalExpectedToolCall.<Clone>$() -> Tracon.EvalExpectedToolCall!
 Tracon.EvalExpectedToolCall.Arguments.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>?
@@ -832,6 +849,22 @@ Tracon.EvalSuite.TenantId.get -> string!
 Tracon.EvalSuite.TenantId.init -> void
 Tracon.EvalSuite.UpdatedAt.get -> System.DateTimeOffset
 Tracon.EvalSuite.UpdatedAt.init -> void
+Tracon.EvalTurnResult
+Tracon.EvalTurnResult.<Clone>$() -> Tracon.EvalTurnResult!
+Tracon.EvalTurnResult.Equals(Tracon.EvalTurnResult? other) -> bool
+Tracon.EvalTurnResult.EvalTurnResult() -> void
+Tracon.EvalTurnResult.FailureReason.get -> string?
+Tracon.EvalTurnResult.FailureReason.init -> void
+Tracon.EvalTurnResult.Output.get -> string?
+Tracon.EvalTurnResult.Output.init -> void
+Tracon.EvalTurnResult.Passed.get -> bool
+Tracon.EvalTurnResult.Passed.init -> void
+Tracon.EvalTurnResult.RunId.get -> System.Guid?
+Tracon.EvalTurnResult.RunId.init -> void
+Tracon.EvalTurnResult.Scores.get -> System.Text.Json.JsonElement
+Tracon.EvalTurnResult.Scores.init -> void
+Tracon.EvalTurnResult.Turn.get -> int
+Tracon.EvalTurnResult.Turn.init -> void
 Tracon.Experiment
 Tracon.Experiment.<Clone>$() -> Tracon.Experiment!
 Tracon.Experiment.AgentName.get -> string!
@@ -1265,9 +1298,19 @@ Tracon.LatestRunQuery.TenantId.get -> string?
 Tracon.LatestRunQuery.TenantId.init -> void
 Tracon.LatestRunQuery.UserId.get -> string?
 Tracon.LatestRunQuery.UserId.init -> void
+override Tracon.EvalCaseTurn.Equals(object? obj) -> bool
+override Tracon.EvalCaseTurn.GetHashCode() -> int
+override Tracon.EvalCaseTurn.ToString() -> string!
+override Tracon.EvalTurnResult.Equals(object? obj) -> bool
+override Tracon.EvalTurnResult.GetHashCode() -> int
+override Tracon.EvalTurnResult.ToString() -> string!
 override Tracon.LatestRunQuery.Equals(object? obj) -> bool
 override Tracon.LatestRunQuery.GetHashCode() -> int
 override Tracon.LatestRunQuery.ToString() -> string!
+static Tracon.EvalCaseTurn.operator !=(Tracon.EvalCaseTurn? left, Tracon.EvalCaseTurn? right) -> bool
+static Tracon.EvalCaseTurn.operator ==(Tracon.EvalCaseTurn? left, Tracon.EvalCaseTurn? right) -> bool
+static Tracon.EvalTurnResult.operator !=(Tracon.EvalTurnResult? left, Tracon.EvalTurnResult? right) -> bool
+static Tracon.EvalTurnResult.operator ==(Tracon.EvalTurnResult? left, Tracon.EvalTurnResult? right) -> bool
 static Tracon.LatestRunQuery.operator !=(Tracon.LatestRunQuery? left, Tracon.LatestRunQuery? right) -> bool
 static Tracon.LatestRunQuery.operator ==(Tracon.LatestRunQuery? left, Tracon.LatestRunQuery? right) -> bool
 Tracon.ParameterValueSource
@@ -1308,6 +1351,7 @@ Tracon.RunLabelFilter.Key.init -> void
 Tracon.RunLabelFilter.RunLabelFilter() -> void
 Tracon.RunLabelFilter.Values.get -> System.Collections.Generic.IReadOnlyList<string!>?
 Tracon.RunLabelFilter.Values.init -> void
+const Tracon.EvalCase.MaxTurns = 20 -> int
 const Tracon.RunLabelFilter.MaxValues = 100 -> int
 override Tracon.RunLabelFilter.Equals(object? obj) -> bool
 override Tracon.RunLabelFilter.GetHashCode() -> int

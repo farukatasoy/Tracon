@@ -23,7 +23,11 @@ namespace Tracon;
 /// whichever check produced it.
 /// </para>
 /// <para>
-/// The difference is how a value is compared. MAF unwraps the called value to a
+/// The calls looked at are the ones of the turn's response
+/// (<see cref="EvalTurnResponse"/>), never those of an earlier turn.
+/// </para>
+/// <para>
+/// The difference from MAF's check is how a value is compared. MAF unwraps the called value to a
 /// <see cref="string"/>, <see cref="double"/> or <see cref="bool"/> and
 /// compares with <see cref="object.Equals(object)"/>, so an expected <c>2</c>
 /// never equals the called <c>2</c> and an object argument is equal only when its
@@ -243,7 +247,8 @@ internal static class ToolCallArgumentsCheck
     {
         var called = new List<(string, Dictionary<string, JsonElement>?)>();
 
-        foreach (var message in item.Conversation)
+        // Only the turn's own response: a call made in an earlier turn does not count.
+        foreach (var message in EvalTurnResponse.Of(item))
         {
             foreach (var content in message.Contents)
             {

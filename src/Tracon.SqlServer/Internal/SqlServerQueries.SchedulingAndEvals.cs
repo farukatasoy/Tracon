@@ -247,16 +247,16 @@ internal sealed partial class SqlServerQueries
         InsertEvalCaseWithComputedSeq = $"""
             INSERT INTO {Schema}.eval_cases
                 (id, suite_id, seq, query, expected_output, expected_tool_calls, context,
-                 source_run_id, source_kind, promoted_at, parameters)
+                 source_run_id, source_kind, promoted_at, parameters, follow_up_turns)
             OUTPUT inserted.id, inserted.suite_id, inserted.seq, inserted.query,
                    inserted.expected_output, inserted.expected_tools, inserted.context,
                    inserted.source_run_id, inserted.source_kind, inserted.promoted_at, inserted.parameters,
-                   inserted.expected_tool_calls
+                   inserted.expected_tool_calls, inserted.follow_up_turns
             VALUES
                 (@id, @suite_id,
                  ISNULL((SELECT MAX(seq) FROM {Schema}.eval_cases WHERE suite_id = @suite_id), -1) + 1,
                  @query, @expected_output, @expected_tool_calls, @context,
-                 @source_run_id, @source_kind, @promoted_at, @parameters);
+                 @source_run_id, @source_kind, @promoted_at, @parameters, @follow_up_turns);
             """;
 
         InsertEvalRun = $"""

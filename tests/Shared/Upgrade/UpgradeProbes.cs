@@ -555,6 +555,13 @@ internal static class UpgradeProbes
             cases[0].Parameters.ShouldNotBeNull()["locale"].ShouldBe("en");
             cases[0].ExpectedToolCalls.Single().Name.ShouldBe("lookup_order");
             cases[1].ExpectedToolCalls.ShouldBeEmpty();
+
+            // Rows written before the multi-turn columns existed read as single-turn.
+            cases[0].FollowUpTurns.ShouldBeEmpty();
+            cases[1].FollowUpTurns.Count.ShouldBe(scope.Had("eval_cases", "follow_up_turns") ? 1 : 0);
+            results.Single(static result => result.Passed).TurnResults.ShouldBeEmpty();
+            results.Single(static result => !result.Passed).TurnResults.Count
+                .ShouldBe(scope.Had("eval_case_results", "turn_results") ? 2 : 0);
             run.Status.ShouldBe(EvalRunStatus.Completed);
             run.Total.ShouldBe(2);
             run.AgentVersion.ShouldBe(3);

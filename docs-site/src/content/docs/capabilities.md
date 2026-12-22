@@ -184,7 +184,7 @@ production behavior.
 
 | Capability | Definition | Result |
 |---|---|---|
-| Eval suites and cases | API, console, or stores | Repeatable inputs, expected properties, checks, and run history |
+| Eval suites and cases | API, console, or stores | Repeatable inputs, expected properties, checks, and run history; a case can carry up to 20 [turns](/concepts/evaluation/#multi-turn-cases), each judged on its own |
 | Built-in checks | Eval case configuration | Deterministic checks run without a judge model |
 | Custom checks | `AddEvalCheck(kind, check)` | Application code adds a named MAF `EvalCheck` |
 | Run judges | `IRunJudge` via `AddRunJudge<T>()`, instance, or factory, or the built-in `AddModelRunJudge()` | Manual or automatic scores with named criteria |

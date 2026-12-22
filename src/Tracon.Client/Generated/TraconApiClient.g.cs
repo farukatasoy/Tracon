@@ -7989,7 +7989,7 @@ namespace Tracon.Client.Generated
         /// Replaces all of a suite's cases with the given list.
         /// </summary>
         /// <remarks>
-        /// This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the 'id' it was listed with — a case holds that id for its whole life and the run-to-run diff behind '--baseline' is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. 'parameters' travels the same way: it is part of the case, and a parameterized agent's case sent without it then fails the missing-parameter check at run time. 'expectedToolCalls' lists the tool calls the 'toolCallArgsMatch' check looks for, each a 'name' with optional 'arguments'; the old 'expectedTools' key is refused with 400. Promotion data is the server's own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body's order, which means reordering the list re-numbers the cases. Every case needs a non-empty 'query'; one that does not fails the whole request with 400 and nothing is written. An unknown suite name returns 404.
+        /// This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the 'id' it was listed with — a case holds that id for its whole life and the run-to-run diff behind '--baseline' is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. 'parameters' travels the same way: it is part of the case, and a parameterized agent's case sent without it then fails the missing-parameter check at run time. 'expectedToolCalls' lists the tool calls the 'toolCallArgsMatch' check looks for, each a 'name' with optional 'arguments'; the old 'expectedTools' key is refused with 400. Promotion data is the server's own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body's order, which means reordering the list re-numbers the cases. 'followUpTurns' makes a case multi-turn: the run sends each turn after the real answers of the earlier ones and judges every turn on its own. It travels with the case too: a case sent without it becomes single-turn. Every case needs a non-empty 'query', every follow-up turn too, and a case has at most 20 turns in all; a body that breaks one of these rules fails the whole request with 400 and nothing is written. An unknown suite name returns 404.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -22957,19 +22957,19 @@ namespace Tracon.Client.Generated
         public int Seq { get; set; } = default!;
 
         /// <summary>
-        /// The query text sent to the agent.
+        /// The query text sent to the agent: the first turn of the case.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("query")]
         public string Query { get; set; } = default!;
 
         /// <summary>
-        /// The expected output. Referenced by the `containsExpected` check.
+        /// The expected output of the first turn. Referenced by the `containsExpected` check.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("expectedOutput")]
         public string? ExpectedOutput { get; set; } = default!;
 
         /// <summary>
-        /// The tool calls this case expects, by name and optionally by arguments.
+        /// The tool calls the first turn expects, by name and optionally by arguments.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("expectedToolCalls")]
         public System.Collections.Generic.ICollection<EvalExpectedToolCall> ExpectedToolCalls { get; set; } = new System.Collections.Generic.List<EvalExpectedToolCall>();
@@ -23004,6 +23004,12 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("parameters")]
         public System.Collections.Generic.IDictionary<string, string>? Parameters { get; set; } = default!;
+
+        /// <summary>
+        /// The turns after the case's own query, in order. An empty list is a single-turn case.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("followUpTurns")]
+        public System.Collections.Generic.ICollection<EvalCaseTurn> FollowUpTurns { get; set; } = new System.Collections.Generic.List<EvalCaseTurn>();
 
     }
 
@@ -23144,6 +23150,15 @@ namespace Tracon.Client.Generated
         [System.Text.Json.Serialization.JsonPropertyName("parameters")]
         public System.Collections.Generic.IDictionary<string, string>? Parameters { get; set; } = default!;
 
+        /// <summary>
+        /// The turns after `query`, in order; left out or `null`, the case has one turn.
+        /// <br/>The run sends each turn after the real answers of the earlier ones and judges it
+        /// <br/>on its own, with the turn's own `expectedOutput` and `expectedToolCalls`. A case
+        /// <br/>has at most 20 turns in all, and a turn's `query` cannot be empty.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("followUpTurns")]
+        public System.Collections.Generic.ICollection<EvalCaseTurn>? FollowUpTurns { get; set; } = default!;
+
     }
 
     /// <summary>
@@ -23218,6 +23233,12 @@ namespace Tracon.Client.Generated
         [System.Text.Json.Serialization.JsonPropertyName("failureReason")]
         public string? FailureReason { get; set; } = default!;
 
+        /// <summary>
+        /// The turns of a multi-turn case that ran, in order; empty for a single-turn case.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("turnResults")]
+        public System.Collections.Generic.ICollection<EvalTurnResult> TurnResults { get; set; } = new System.Collections.Generic.List<EvalTurnResult>();
+
     }
 
     /// <summary>
@@ -23236,6 +23257,34 @@ namespace Tracon.Client.Generated
 
         [System.Runtime.Serialization.EnumMember(Value = @"ReferenceRun")]
         ReferenceRun = 2,
+
+    }
+
+    /// <summary>
+    /// A follow-up turn of an EvalCase: a user message that continues the conversation.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class EvalCaseTurn
+    {
+
+        /// <summary>
+        /// The user message of this turn. It cannot be empty.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("query")]
+        public string Query { get; set; } = default!;
+
+        /// <summary>
+        /// The expected output of this turn's answer. Referenced by the `containsExpected` check.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("expectedOutput")]
+        public string? ExpectedOutput { get; set; } = default!;
+
+        /// <summary>
+        /// The tool calls this turn's answer is expected to make. Read by the
+        /// <br/>`toolCallArgsMatch` check, which matches them the way it matches a case's own.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("expectedToolCalls")]
+        public System.Collections.Generic.ICollection<EvalExpectedToolCall> ExpectedToolCalls { get; set; } = new System.Collections.Generic.List<EvalExpectedToolCall>();
 
     }
 
@@ -23591,6 +23640,51 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("checks")]
         public System.Text.Json.JsonElement? Checks { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// The result of one turn of a multi-turn EvalCase.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class EvalTurnResult
+    {
+
+        /// <summary>
+        /// The position of the turn in the case, starting at 0: the case's own query.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("turn")]
+        public int Turn { get; set; } = default!;
+
+        /// <summary>
+        /// The identifier of the run record of this turn.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("runId")]
+        public System.Guid? RunId { get; set; } = default!;
+
+        /// <summary>
+        /// Reports whether the turn passed all of the suite's checks.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("passed")]
+        public bool Passed { get; set; } = default!;
+
+        /// <summary>
+        /// The text output the agent produced for this turn.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("output")]
+        public string? Output { get; set; } = default!;
+
+        /// <summary>
+        /// Per-check score list of this turn (free-form JSON), shaped like a case result's score list.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("scores")]
+        public System.Text.Json.JsonElement Scores { get; set; } = default!;
+
+        /// <summary>
+        /// The failure reason. Populated only when the turn did not pass.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("failureReason")]
+        public string? FailureReason { get; set; } = default!;
 
     }
 
