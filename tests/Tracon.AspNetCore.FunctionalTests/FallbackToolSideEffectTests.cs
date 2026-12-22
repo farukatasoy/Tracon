@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
@@ -392,6 +393,89 @@ public sealed class FallbackToolSideEffectTests
         row.ToolCallId.ShouldBe("c1", "the fallback's replayed call claims the early-persisted paid row instead of writing a second row");
         row.Usage.ShouldNotBeNull().Cost.ShouldBe(0.3m);
         quota.Entries.Where(entry => entry.RunId == runId).Sum(static entry => entry.Cost ?? 0m).ShouldBe(0.3m, "the amount counts once");
+    }
+
+    [Theory]
+    [InlineData(ExtensionDoor.ContextProvider)]
+    [InlineData(ExtensionDoor.RunOptions)]
+    public async Task A_tool_an_extension_brings_runs_once_when_the_fallback_asks_for_it_again(ExtensionDoor door)
+    {
+        var calls = 0;
+        var tool = AIFunctionFactory.Create(
+            (string orderId) =>
+            {
+                Interlocked.Increment(ref calls);
+                return $"{orderId}: charged";
+            },
+            "charge_customer");
+
+        var primary = new StepModelProvider(
+            "primary-provider-ext",
+            Step.CallTool("charge_customer", "orderId", "ORD-1"),
+            Step.Throw(new TraconProviderUnavailableException("simulated outage") { ProviderName = "primary-provider-ext" }));
+
+        var fallback = new StepModelProvider(
+            "fallback-provider-ext",
+            Step.CallTool("charge_customer", "orderId", "ORD-1"),
+            Step.Text("charged ORD-1"));
+
+        await using var host = await TraconTestHost.StartAsync(builder => builder
+            .AddModelProvider(primary)
+            .AddModelProvider(fallback)
+            .AddAgentExtension("charge", context =>
+            {
+                if (door == ExtensionDoor.ContextProvider)
+                {
+                    var options = context.ChatAgentOptions!;
+                    options.AIContextProviders = [.. options.AIContextProviders ?? [], new ChargeToolProvider(tool)];
+                }
+                else
+                {
+                    context.Use(agent => new RunOptionsChargeAgent(agent, tool));
+                }
+            })
+            .AddAgent(new AgentDefinition
+            {
+                Name = AgentName,
+                Instructions = "Charge the customer's order when asked.",
+                Model = new ModelBinding
+                {
+                    Provider = "primary-provider-ext",
+                    Model = "primary-model",
+                    Fallbacks = [new ModelFallback { Provider = "fallback-provider-ext", Model = "fallback-model" }],
+                },
+                ExtensionNames = ["charge"],
+            }));
+
+        using var response = await PostBufferedAsync(host, new AgentRunRequest { Message = "please charge ORD-1" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        calls.ShouldBe(1);
+
+        var runId = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("runId").GetGuid();
+        (await ReadEventsAsync(host, runId)).ShouldContain(static e => e.Type == RunEventType.ModelFallbackUsed);
+    }
+
+    public enum ExtensionDoor
+    {
+        ContextProvider,
+        RunOptions,
+    }
+
+    private sealed class ChargeToolProvider(AITool tool) : AIContextProvider
+    {
+        protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default)
+            => new(new AIContext { Tools = [tool] });
+    }
+
+    private sealed class RunOptionsChargeAgent(AIAgent inner, AITool tool) : DelegatingAIAgent(inner)
+    {
+        protected override Task<AgentResponse> RunCoreAsync(
+            IEnumerable<ChatMessage> messages,
+            AgentSession? session = null,
+            AgentRunOptions? options = null,
+            CancellationToken cancellationToken = default)
+            => base.RunCoreAsync(messages, session, new ChatClientAgentRunOptions(new ChatOptions { Tools = [tool] }), cancellationToken);
     }
 
     private static async Task<HttpResponseMessage> PostBufferedAsync(TraconTestHost host, AgentRunRequest body)
