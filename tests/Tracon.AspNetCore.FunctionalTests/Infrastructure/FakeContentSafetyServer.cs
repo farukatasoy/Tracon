@@ -10,7 +10,8 @@ namespace Tracon.AspNetCore.FunctionalTests.Infrastructure;
 /// The three Azure AI Content Safety operations on a real local HTTP server, for a host that runs the real guard.
 /// </summary>
 /// <remarks>
-/// A text that carries <see cref="AttackMarker"/> is an attack to Prompt Shields, one that carries
+/// Prompt Shields answers for the user prompt and for every document, as the service does: a field that carries
+/// <see cref="AttackMarker"/> is an attack in that field alone. A text that carries
 /// <see cref="HarmMarker"/> is rated violent, and an image whose bytes carry <see cref="HarmMarker"/> is rated violent.
 /// Everything else is clean. No test reaches Azure.
 /// </remarks>
@@ -93,13 +94,17 @@ internal sealed class FakeContentSafetyServer : IAsyncDisposable
 
         if (string.Equals(operation, "text:shieldPrompt", StringComparison.Ordinal))
         {
-            var analysis = body.Contains(AttackMarker, StringComparison.Ordinal)
-                ? """{"attackDetected":true}"""
-                : """{"attackDetected":false}""";
+            static string Analysis(string? text)
+                => text?.Contains(AttackMarker, StringComparison.Ordinal) == true
+                    ? """{"attackDetected":true}"""
+                    : """{"attackDetected":false}""";
 
-            return json.RootElement.TryGetProperty("documents", out _)
-                ? "{\"documentsAnalysis\":[" + analysis + "]}"
-                : "{\"userPromptAnalysis\":" + analysis + "}";
+            var userPrompt = Analysis(json.RootElement.TryGetProperty("userPrompt", out var prompt) ? prompt.GetString() : null);
+            var documents = json.RootElement.TryGetProperty("documents", out var list)
+                ? list.EnumerateArray().Select(static d => Analysis(d.GetString()))
+                : [];
+
+            return "{\"userPromptAnalysis\":" + userPrompt + ",\"documentsAnalysis\":[" + string.Join(',', documents) + "]}";
         }
 
         var harmful = string.Equals(operation, "image:analyze", StringComparison.Ordinal)

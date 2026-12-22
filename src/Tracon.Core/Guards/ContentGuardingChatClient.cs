@@ -32,11 +32,13 @@ namespace Tracon;
 /// filtered response).
 /// </para>
 /// <para>
-/// <strong>The system instruction is not inspected.</strong> It is written in
-/// code or through the management API, already enters the audit log, and
-/// re-inspecting it on every call is a fixed cost that catches nothing. Binary
-/// content in a system message goes to the media guards all the same: no
-/// instruction field holds bytes, so they came from somewhere else.
+/// <strong>An agent's instructions are not inspected.</strong> They travel in
+/// <see cref="ChatOptions.Instructions"/>, are written in code or through the
+/// management API and already enter the audit log. A system or developer message
+/// in the message list is another thing: a caller can put it there, so it is
+/// inspected like a user's text. The exceptions are the instructions of the model
+/// calls Tracon or the framework makes for itself (the compaction summarizer, the
+/// loop judge, an evaluator), which are marked where those calls are made.
 /// </para>
 /// </remarks>
 internal sealed class ContentGuardingChatClient(
@@ -201,7 +203,7 @@ internal sealed class ContentGuardingChatClient(
             var replacement = await ContentGuardMessageMasker
                 .RewriteContentAsync(
                     message.Contents[index], pipeline, ContentGuardDirection.Output, message.Role,
-                    callIdToToolName: null, modelId, recordDecision: true, inspectText: true, cancellationToken)
+                    callIdToToolName: null, modelId, recordDecision: true, inspectText: true, reference: false, cancellationToken)
                 .ConfigureAwait(false);
 
             if (replacement is null)
@@ -240,7 +242,7 @@ internal sealed class ContentGuardingChatClient(
             var replacement = await ContentGuardMessageMasker
                 .RewriteContentAsync(
                     update.Contents[index], pipeline, ContentGuardDirection.Output, update.Role,
-                    callIdToToolName: null, modelId, recordDecision: true, inspectText: true, cancellationToken)
+                    callIdToToolName: null, modelId, recordDecision: true, inspectText: true, reference: false, cancellationToken)
                 .ConfigureAwait(false);
 
             if (replacement is null)
@@ -277,7 +279,7 @@ internal sealed class ContentGuardingChatClient(
                 await ContentGuardMessageMasker
                     .RewriteContentAsync(
                         content, pipeline, ContentGuardDirection.Output, update.Role,
-                        callIdToToolName: null, modelId, recordDecision: true, inspectText: false, cancellationToken)
+                        callIdToToolName: null, modelId, recordDecision: true, inspectText: false, reference: false, cancellationToken)
                     .ConfigureAwait(false);
             }
         }

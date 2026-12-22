@@ -11,7 +11,7 @@ public sealed class AzureContentSafetyGuardTests
     [InlineData(ContentGuardSource.ToolResult, ContentGuardDirection.Input, "documents")]
     [InlineData(ContentGuardSource.Document, ContentGuardDirection.Input, "documents")]
     [InlineData(ContentGuardSource.SkillResource, ContentGuardDirection.Input, "documents")]
-    [InlineData(ContentGuardSource.ModelOutput, ContentGuardDirection.Input, null)]
+    [InlineData(ContentGuardSource.ModelOutput, ContentGuardDirection.Input, "documents")]
     [InlineData(ContentGuardSource.ModelOutput, ContentGuardDirection.Output, null)]
     public async Task Prompt_shields_reads_what_an_attacker_can_write(
         ContentGuardSource source, ContentGuardDirection direction, string? field)
@@ -30,7 +30,21 @@ public sealed class AzureContentSafetyGuardTests
         }
         else
         {
-            shield.ShouldHaveSingleItem().Json.EnumerateObject().ShouldHaveSingleItem().Name.ShouldBe(field);
+            // Both fields are sent; the one that carries the text says how Prompt Shields reads it.
+            var body = shield.ShouldHaveSingleItem().Json;
+            var userPrompt = body.GetProperty("userPrompt").GetString();
+            var documents = body.GetProperty("documents").EnumerateArray().Select(static d => d.GetString()).ToList();
+
+            if (string.Equals(field, "userPrompt", StringComparison.Ordinal))
+            {
+                userPrompt.ShouldBe("payload");
+                documents.ShouldBeEmpty();
+            }
+            else
+            {
+                userPrompt.ShouldBeEmpty();
+                documents.ShouldBe(["payload"]);
+            }
         }
     }
 

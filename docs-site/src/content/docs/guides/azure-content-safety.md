@@ -11,11 +11,13 @@ the audit trail.
 
 It adds three checks:
 
-- **Prompt Shields**: a user message is checked for a user prompt attack; a tool result, a
-  document or a skill resource is checked for a document attack. The model's own text and the
-  system prompt are not sent to Prompt Shields.
+- **Prompt Shields**: a user message, and a system or developer message of the request, is
+  checked for a user prompt attack. A tool result, a document, an attached text file, context a
+  provider retrieved and an earlier model turn in the history are checked for a document attack.
+  The model's answer and the agent's instructions are not sent to Prompt Shields.
 - **Text moderation**: hate, self-harm, sexual and violent content, on input and output.
-- **Image moderation**: the same four categories, on every image a model call carries.
+- **Image moderation**: the same four categories, on every image whose bytes a model call
+  carries.
 
 It calls the service's REST API, version `2024-09-01`, and takes no Azure AI Content Safety SDK.
 
@@ -33,6 +35,10 @@ flowchart LR
 ```
 
 The answer of the model goes through the same checks, without Prompt Shields.
+
+A Prompt Shields request always carries both `userPrompt` and `documents`, with the one not being
+checked empty. Microsoft's specification calls the fields optional and the quickstart calls them
+required, and this body satisfies both readings. It has not been measured against the live service.
 
 ## Set it up
 
@@ -90,6 +96,11 @@ The service rates each category 0, 2, 4 or 6. `SeverityThreshold` (default 4) is
 that blocks; `HateThreshold`, `SelfHarmThreshold`, `SexualThreshold` and `ViolenceThreshold`
 override it for one category. Each takes 1 to 6.
 
+Tracon itself blocks an attached text file that the guards cannot read the way the model reads it:
+a `text/*` file over 1 MiB, one that is not UTF-8 (or UTF-16 or UTF-32 with a byte order mark),
+declares another character set or holds NUL characters. The event names
+`Tracon.ContentGuard/text-file-not-inspectable`. This holds with any content guard registered.
+
 A block ends the run with `content_blocked`, the same as any
 [content guard](/concepts/governance/#content-guards). The run event and the audit entry carry
 `azure-content-safety` and the rule name, never the content. Code that runs the agent tells the
@@ -146,12 +157,19 @@ Shields are not equally good in every language; test with your own content.
 ## What the guard does not see
 
 - An image given as an external address or a provider file id. Tracon does not download it.
-- Binary content that does not declare an image type, such as a PDF or audio.
-- The text of the system instruction. Binary content in a system message is still checked.
+- Any frame of an animated image after the first one, which is the frame the service rates.
+- A file that is neither an image nor `text/*`, such as a PDF, audio or a JSON file.
+- Reasoning text, the arguments of a tool call, and what a user says in a
+  [live voice](/guides/live-voice/) conversation.
+- The agent's instructions, and text a feature adds to them, such as [MCP resources](/guides/external-agents/#consume-a-remote-mcp-server).
+- A call answered from the [response cache](/guides/model-providers/#response-caching): neither the request nor the
+  answer is inspected again.
 - The output of the `generate_image` tool, which does not pass through the model pipeline.
 
 A tool result that holds images is checked as images; the text checks read the rest of the
-result without the image bytes.
+result without the image bytes. An image a tool returned stays in the tool call record and its
+event, bytes included, also when the guard blocked the run. Set
+`RunRecording:RecordToolPayloads` to `false` to keep tool results out of the run events.
 
 The guard checks what goes to and comes from a model. An attachment is stored when it is
 uploaded, before any run, and a block does not delete it.

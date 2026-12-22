@@ -4,10 +4,11 @@ namespace Tracon;
 
 // The bodies of the three operations, api-version 2024-09-01, as the published specification defines them.
 
-/// <summary>The body of <c>text:shieldPrompt</c>; only the input being checked is sent.</summary>
-internal sealed record ShieldPromptRequest(
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UserPrompt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Documents);
+/// <summary>
+/// The body of <c>text:shieldPrompt</c>. Both fields are always sent, the one not being checked empty: the specification
+/// calls them optional and the quickstart calls them required, and this body satisfies both.
+/// </summary>
+internal sealed record ShieldPromptRequest(string UserPrompt, IReadOnlyList<string> Documents);
 
 /// <summary>The answer of <c>text:shieldPrompt</c>.</summary>
 internal sealed record ShieldPromptResponse(

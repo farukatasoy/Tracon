@@ -6,7 +6,8 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// Prompt Shields reads what an attacker can write: the user prompt as a user prompt, and tool results, documents and
-/// skill resources as documents. The model's own text is not an attack on the model, so it is only moderated.
+/// skill resources as documents. An earlier model turn on its way back to the model is read as a document too: a caller
+/// can write the history it sends. The model's answer is not an attack on the model, so it is only moderated.
 /// </para>
 /// <para>
 /// The two checks of a text run together; a block from either wins over a failure of the other, and a failure with no
@@ -72,8 +73,8 @@ internal sealed class AzureContentSafetyTextGuard(
 
         return context.Source switch
         {
-            ContentGuardSource.ModelOutput => Shield.None,
-            ContentGuardSource.ToolResult or ContentGuardSource.Document or ContentGuardSource.SkillResource => Shield.Document,
+            ContentGuardSource.ToolResult or ContentGuardSource.Document or ContentGuardSource.SkillResource
+                or ContentGuardSource.ModelOutput => Shield.Document,
 
             // A user message, and anything unclassified, is read as a user prompt.
             _ => Shield.UserPrompt,

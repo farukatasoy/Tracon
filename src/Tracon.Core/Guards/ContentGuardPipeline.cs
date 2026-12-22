@@ -32,6 +32,7 @@ internal sealed class ContentGuardPipeline
 {
     private const string UninspectableGuardName = "Tracon.ContentGuard";
     private const string UninspectableRuleName = "tool-result-not-inspectable";
+    private const string UninspectableTextFileRuleName = "text-file-not-inspectable";
 
     private readonly IContentGuard[] _guards;
     private readonly IMediaContentGuard[] _mediaGuards;
@@ -358,6 +359,26 @@ internal sealed class ContentGuardPipeline
             Source = source,
             ToolName = toolName,
         };
+
+    /// <summary>
+    /// Blocks a text file the guards cannot read the way the model reads it. Like the uninspectable tool result, this is
+    /// Tracon's own fail-closed decision, not a registered guard's.
+    /// </summary>
+    /// <param name="direction">The direction of the inspection.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that never completes successfully.</returns>
+    /// <exception cref="TraconContentBlockedException">Always.</exception>
+    public async ValueTask BlockUninspectableTextFileAsync(ContentGuardDirection direction, CancellationToken cancellationToken)
+    {
+        var result = ContentGuardResult.Block(
+            UninspectableTextFileRuleName,
+            "A text file is larger than the guards read, or is not UTF-8 text (or UTF-16 or UTF-32 with a byte order mark).");
+
+        await RecordAsync(UninspectableGuardName, result, direction, TraconRunContext.Current, cancellationToken)
+            .ConfigureAwait(false);
+
+        throw Blocked(UninspectableGuardName, result, direction, "content");
+    }
 
     private static TraconContentBlockedException Blocked(
         string guardName,

@@ -1,0 +1,32 @@
+using Microsoft.Agents.AI;
+
+namespace Tracon;
+
+/// <summary>
+/// A context provider whose messages are reference material, such as a text search. It marks them, so the content guards
+/// read them as documents even after history or compaction rewrote their source stamp. Everything else is the inner
+/// provider's.
+/// </summary>
+internal sealed class RetrievedContextProvider(AIContextProvider inner) : AIContextProvider
+{
+    /// <inheritdoc />
+    public override IReadOnlyList<string> StateKeys => inner.StateKeys;
+
+    /// <inheritdoc />
+    public override object? GetService(Type serviceType, object? serviceKey = null)
+        => base.GetService(serviceType, serviceKey) ?? inner.GetService(serviceType, serviceKey);
+
+    /// <inheritdoc />
+    protected override async ValueTask<AIContext> InvokingCoreAsync(InvokingContext context, CancellationToken cancellationToken = default)
+    {
+        var given = context.AIContext.Messages?.ToList() ?? [];
+        context.AIContext.Messages = given;
+
+        return GuardInputMarks.MarkRetrieved(
+            given, await inner.InvokingAsync(context, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask InvokedCoreAsync(InvokedContext context, CancellationToken cancellationToken = default)
+        => inner.InvokedAsync(context, cancellationToken);
+}

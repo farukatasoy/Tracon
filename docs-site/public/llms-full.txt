@@ -112,7 +112,7 @@ decisions can be overridden or composed with your own rules — see
 | Scoped tools | `AddScopedTool` | Every call gets its own DI scope, closed when the call ends |
 | Argument validation | `IToolArgumentsValidator` | Runs before every call, code-defined or MCP; a rejection skips the real body |
 | Tool approval | `RequiresApproval`, the registration flag, or `AddToolApprovalPolicy()`, which holds a tool whether or not it is flagged | A sensitive call cannot execute until a person or standing rule decides it |
-| Tool output size limit | `MaxOutputBytes` (per tool) or `Tools.DefaultMaxOutputBytes` (installation-wide) | A result over the byte limit is trimmed into a JSON envelope before the model sees it; unlimited by default |
+| Tool output size limit | `MaxOutputBytes` (per tool) or `Tools.DefaultMaxOutputBytes` (installation-wide) | A result over the byte limit is trimmed into a JSON envelope before the model sees it; 1 MiB by default |
 | Hosted tools | `AddHostedTool(...)` | A web search, code interpreter, file search, or tool search (deferred definitions) the provider runs in the model call; a definition selects it by name in `ToolNames`, and no approval, permission, or timeout applies. A provider states what its API surface runs (`IHostedToolSupport`); a kind it would drop fails to compile and validation. One tool per kind. Except a tool search, a call is a tool event priced with `Tracon:Pricing:HostedTools:{provider}:{kind}:PerCall`. See [Hosted tools](/guides/hosted-tools/) |
 | Client-side tools | `AddClientTool(...)` | The declaration lives in code like every other tool; the server never runs the body. The model's call comes back to the caller, which answers it with `AgentRunRequest.ToolResults`. A model answer that asks for a client tool and a server tool together runs the server tool first and then asks again for the client call; a client call nobody answers is closed with `The call was not answered.` when the next request is a new message (run recording must be on). An agent carrying one cannot be replayed in any tool mode — its call was never recorded, so no mode can answer it |
 | Content guards | `AddContentGuard<TGuard>()`, `AddMediaContentGuard<TGuard>()` | Guards for text and for images and other binary content; all run and the strictest result wins |
@@ -2899,7 +2899,9 @@ split across two frames is not matched.
 ### Source-aware decisions
 
 `ContentGuardContext` carries a `Source`: `UserMessage`, `ToolResult`, `Document`,
-`ModelOutput`, or `SkillResource`. A user message and a tool result used to enter a
+`ModelOutput`, or `SkillResource`. A system or developer message of the request is
+`UserMessage`: a caller can write it. `Document` is a run's document, an attached text
+file and what a context provider retrieved. The agent's instructions are not inspected. A user message and a tool result used to enter a
 guard the same way — both are `Direction.Input` — even though the trust level is not
 the same. A user can only poison their own session; a tool result can carry text a
 different tenant's data wrote into a shared system, which is the most common
@@ -2931,8 +2933,12 @@ documents a model call carries, in messages (system messages included), in tool 
 hosted tool outputs, with the same `Direction`, `Source` and `ToolName`. Register one with
 `AddMediaContentGuard<TGuard>()`. The wrapper is added when a guard of either kind is registered.
 
+A text guard reads an attached `text/*` file as a `Document`; an attached file it cannot read
+(over 1 MiB, or not UTF-8, or UTF-16 or UTF-32 with a byte order mark) blocks the run.
+
 A media guard allows or blocks; bytes cannot be masked, so `Mask` blocks too. A guard that
-throws fails the run. A blocked image is written to the recorded input as `[content_blocked]`.
+throws fails the run. A blocked image of the request is written to the recorded input as
+`[content_blocked]`; an image a tool returned stays in the tool call record.
 An image given as an external address or a provider file id carries no bytes and reaches no
 guard. With a media guard registered, the text guards read a tool result without the bytes of
 its images, audio and video. With media guards only, a streamed answer is not held back:
@@ -10832,11 +10838,11 @@ flowchart TB
 
 What follows from the order:
 
-- **The content guard inspects the messages that the ring sends.** A user, assistant, or
-  tool message that the ring adds reaches the guard before the model. The guard does not
-  inspect a system message or the instructions in `ChatOptions`, on any agent. Do not let a
-  ring put text that it did not write there, for example a retrieved document. The ring also
-  receives the answer after the guard has checked it.
+- **The content guard inspects the messages that the ring sends.** A message that the ring
+  adds reaches the guard before the model, a system message too. The guard does not inspect the
+  instructions in `ChatOptions`, on any agent. Do not let a ring put text that it did not write
+  there, for example a retrieved document. The ring also receives the answer after the guard
+  has checked it.
 - **The budget counts the calls that the ring sends.** A ring that answers by itself and
   does not call the client below it spends nothing and leaves no `chat` span.
 - **The response cache keys on the request after the ring.** Two requests that the ring
@@ -11638,11 +11644,13 @@ the audit trail.
 
 It adds three checks:
 
-- **Prompt Shields**: a user message is checked for a user prompt attack; a tool result, a
-  document or a skill resource is checked for a document attack. The model's own text and the
-  system prompt are not sent to Prompt Shields.
+- **Prompt Shields**: a user message, and a system or developer message of the request, is
+  checked for a user prompt attack. A tool result, a document, an attached text file, context a
+  provider retrieved and an earlier model turn in the history are checked for a document attack.
+  The model's answer and the agent's instructions are not sent to Prompt Shields.
 - **Text moderation**: hate, self-harm, sexual and violent content, on input and output.
-- **Image moderation**: the same four categories, on every image a model call carries.
+- **Image moderation**: the same four categories, on every image whose bytes a model call
+  carries.
 
 It calls the service's REST API, version `2024-09-01`, and takes no Azure AI Content Safety SDK.
 
@@ -11660,6 +11668,10 @@ flowchart LR
 ```
 
 The answer of the model goes through the same checks, without Prompt Shields.
+
+A Prompt Shields request always carries both `userPrompt` and `documents`, with the one not being
+checked empty. Microsoft's specification calls the fields optional and the quickstart calls them
+required, and this body satisfies both readings. It has not been measured against the live service.
 
 ## Set it up
 
@@ -11717,6 +11729,11 @@ The service rates each category 0, 2, 4 or 6. `SeverityThreshold` (default 4) is
 that blocks; `HateThreshold`, `SelfHarmThreshold`, `SexualThreshold` and `ViolenceThreshold`
 override it for one category. Each takes 1 to 6.
 
+Tracon itself blocks an attached text file that the guards cannot read the way the model reads it:
+a `text/*` file over 1 MiB, one that is not UTF-8 (or UTF-16 or UTF-32 with a byte order mark),
+declares another character set or holds NUL characters. The event names
+`Tracon.ContentGuard/text-file-not-inspectable`. This holds with any content guard registered.
+
 A block ends the run with `content_blocked`, the same as any
 [content guard](/concepts/governance/#content-guards). The run event and the audit entry carry
 `azure-content-safety` and the rule name, never the content. Code that runs the agent tells the
@@ -11773,12 +11790,19 @@ Shields are not equally good in every language; test with your own content.
 ## What the guard does not see
 
 - An image given as an external address or a provider file id. Tracon does not download it.
-- Binary content that does not declare an image type, such as a PDF or audio.
-- The text of the system instruction. Binary content in a system message is still checked.
+- Any frame of an animated image after the first one, which is the frame the service rates.
+- A file that is neither an image nor `text/*`, such as a PDF, audio or a JSON file.
+- Reasoning text, the arguments of a tool call, and what a user says in a
+  [live voice](/guides/live-voice/) conversation.
+- The agent's instructions, and text a feature adds to them, such as [MCP resources](/guides/external-agents/#consume-a-remote-mcp-server).
+- A call answered from the [response cache](/guides/model-providers/#response-caching): neither the request nor the
+  answer is inspected again.
 - The output of the `generate_image` tool, which does not pass through the model pipeline.
 
 A tool result that holds images is checked as images; the text checks read the rest of the
-result without the image bytes.
+result without the image bytes. An image a tool returned stays in the tool call record and its
+event, bytes included, also when the guard blocked the run. Set
+`RunRecording:RecordToolPayloads` to `false` to keep tool results out of the run events.
 
 The guard checks what goes to and comes from a model. An attachment is stored when it is
 uploaded, before any run, and a block does not delete it.
@@ -16635,7 +16659,7 @@ tools: see [which tools reach it](/guides/embedding/#which-tools-reach-the-tool-
 
 An SK prompt render filter sees the final prompt, template values included. In Tracon the
 values of `Parameters` go into the agent's instructions, and a content guard does not inspect
-instructions: it sees user, assistant, and tool messages. So a guard that masks e-mail
+instructions: it sees the messages of the request and the answer. So a guard that masks e-mail
 addresses lets one in a parameter value reach the model. For a rule on the instructions, put a
 chat client ring in an [agent extension](/guides/any-maf-feature/):
 

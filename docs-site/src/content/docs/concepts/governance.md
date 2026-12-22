@@ -742,7 +742,9 @@ split across two frames is not matched.
 ### Source-aware decisions
 
 `ContentGuardContext` carries a `Source`: `UserMessage`, `ToolResult`, `Document`,
-`ModelOutput`, or `SkillResource`. A user message and a tool result used to enter a
+`ModelOutput`, or `SkillResource`. A system or developer message of the request is
+`UserMessage`: a caller can write it. `Document` is a run's document, an attached text
+file and what a context provider retrieved. The agent's instructions are not inspected. A user message and a tool result used to enter a
 guard the same way — both are `Direction.Input` — even though the trust level is not
 the same. A user can only poison their own session; a tool result can carry text a
 different tenant's data wrote into a shared system, which is the most common
@@ -774,8 +776,12 @@ documents a model call carries, in messages (system messages included), in tool 
 hosted tool outputs, with the same `Direction`, `Source` and `ToolName`. Register one with
 `AddMediaContentGuard<TGuard>()`. The wrapper is added when a guard of either kind is registered.
 
+A text guard reads an attached `text/*` file as a `Document`; an attached file it cannot read
+(over 1 MiB, or not UTF-8, or UTF-16 or UTF-32 with a byte order mark) blocks the run.
+
 A media guard allows or blocks; bytes cannot be masked, so `Mask` blocks too. A guard that
-throws fails the run. A blocked image is written to the recorded input as `[content_blocked]`.
+throws fails the run. A blocked image of the request is written to the recorded input as
+`[content_blocked]`; an image a tool returned stays in the tool call record.
 An image given as an external address or a provider file id carries no bytes and reaches no
 guard. With a media guard registered, the text guards read a tool result without the bytes of
 its images, audio and video. With media guards only, a streamed answer is not held back:

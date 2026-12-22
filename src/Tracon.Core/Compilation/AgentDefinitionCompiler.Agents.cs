@@ -570,7 +570,7 @@ public sealed partial class AgentDefinitionCompiler
 
         if (CreateTextSearchProvider(definition, toolTransform) is { } textSearch)
         {
-            harnessProviders.Add(textSearch);
+            harnessProviders.Add(new RetrievedContextProvider(textSearch));
         }
 
         // The conversation memory of the user is the one memory provider the harness has no member for (file

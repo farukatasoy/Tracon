@@ -2,9 +2,10 @@
 
 Azure AI Content Safety guard for Tracon. It inspects the model calls of every provider, not only Azure OpenAI:
 
-- **Prompt Shields** on user messages, and on tool results, documents and skill resources as documents.
+- **Prompt Shields** on user, system and developer messages, and on tool results, documents, attached text files,
+  retrieved context and earlier model turns as documents.
 - **Text moderation** for hate, self-harm, sexual and violent content, on input and output.
-- **Image moderation** for the same four categories, on every image a model call carries.
+- **Image moderation** for the same four categories, on every image whose bytes a model call carries.
 
 It calls the service's REST API (`api-version=2024-09-01`) with an API key or a Microsoft Entra credential. It takes no
 Azure AI Content Safety SDK.
@@ -40,7 +41,8 @@ package does not reference).
 `SexualThreshold` and `ViolenceThreshold` override it for one. The service rates 0, 2, 4 or 6.
 
 A block ends the run with `content_blocked`. The run event and the audit entry carry the guard name and the rule name,
-never the content.
+never the content. Tracon blocks an attached `text/*` file the guards cannot read: over 1 MiB, or not UTF-8 (or UTF-16
+or UTF-32 with a byte order mark).
 
 ## It fails closed
 
@@ -62,7 +64,10 @@ costs a request, and harmful text split over two frames can pass. Keep it on.
 ## What it does not see
 
 - An image referenced by an external address or a provider file id: Tracon does not download it.
-- Binary content that does not declare an image type, such as a PDF or audio: the image check allows it.
-- The system instruction's text. Binary content in a system message is still inspected.
+- Any frame of an animated image after the first one.
+- A file that is neither an image nor `text/*`, such as a PDF, audio or a JSON file.
+- Reasoning text, tool call arguments, and the user's voice in live voice.
+- The agent's instructions, MCP resources included.
+- A call answered from the response cache.
 
 Licence: MIT. The text ships in the package as LICENSE.md.

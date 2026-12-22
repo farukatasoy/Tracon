@@ -83,8 +83,8 @@ internal sealed class AzureContentSafetyClient : IDisposable
     public async Task<bool> DetectAttackAsync(string text, bool isDocument, CancellationToken cancellationToken)
     {
         var request = isDocument
-            ? new ShieldPromptRequest(UserPrompt: null, Documents: [text])
-            : new ShieldPromptRequest(text, Documents: null);
+            ? new ShieldPromptRequest(UserPrompt: string.Empty, Documents: [text])
+            : new ShieldPromptRequest(text, Documents: []);
 
         var response = await SendAsync(
                 ShieldPromptOperation,
