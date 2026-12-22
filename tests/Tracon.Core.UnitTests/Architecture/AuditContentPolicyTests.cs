@@ -105,6 +105,10 @@ public sealed class AuditContentPolicyTests
         // run the answer starts, the mode and a SHA-256 of the answer - never the answer,
         // which can hold whatever the person typed (the trail is not protected at rest).
         "src/Tracon.Core/Workflows/WorkflowResponseGate.Recording.cs",
+        // Reviewed: workflow.response.abandoned names the source run, the request id, the released run,
+        // the states of the answer and of its chain, and the administrator's optional reason (at most 256
+        // characters). It carries neither the answer nor the run's content.
+        "src/Tracon.Core/Workflows/WorkflowResponseRelease.cs",
 
         // Core — a content guard's BLOCK DECISION (rule name only, never the
         // blocked text) and a skill script run record.

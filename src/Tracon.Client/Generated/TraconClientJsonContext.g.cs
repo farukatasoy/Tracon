@@ -192,6 +192,8 @@ namespace Tracon.Client.Generated;
 [JsonSerializable(typeof(WorkflowDefinition))]
 [JsonSerializable(typeof(WorkflowGraph))]
 [JsonSerializable(typeof(WorkflowRespondHttpRequest))]
+[JsonSerializable(typeof(WorkflowResponseAbandonHttpRequest))]
+[JsonSerializable(typeof(WorkflowResponseRecord))]
 [JsonSerializable(typeof(WorkflowResumeHttpRequest))]
 [JsonSerializable(typeof(WorkflowRollbackRequest))]
 [JsonSerializable(typeof(WorkflowRunHttpRequest))]

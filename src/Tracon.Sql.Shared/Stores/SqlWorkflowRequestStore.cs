@@ -146,6 +146,30 @@ internal sealed class SqlWorkflowRequestStore : IWorkflowRequestStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<int> MarkUnansweredAsync(
+        string sessionId,
+        string requestId,
+        Guid responseRunId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
+
+        return await _context.ExecuteStatementAsync(
+            _sql.MarkWorkflowRequestsUnanswered,
+            command =>
+            {
+                DbHelpers.AddTenant(command, _tenantContext.TenantId);
+                DbHelpers.Add(command, "session_id", sessionId);
+                DbHelpers.Add(command, "request_id", requestId);
+                Dialect.AddUuid(command, "last_response_run_id", responseRunId);
+                DbHelpers.Add(command, "status_open", (short)WorkflowRequestStatus.Open);
+            },
+            DbHelpers.ExecuteAsync,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async ValueTask<int> CloseByRunAsync(
         Guid runId,
         DateTimeOffset closedAt,

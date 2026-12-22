@@ -46,6 +46,26 @@ public sealed class DataSubjectStoreTests(PostgresFixture fixture) : IAsyncLifet
     }
 
     [Fact]
+    public async Task Erasing_a_run_keeps_the_link_of_the_run_that_continues_it()
+    {
+        // A workflow answer's release and its repeat ask which runs continue the answer's run, also after that run was
+        // erased. No foreign key empties the link, so a surviving continuation is still found.
+        var erased = await SeedRunAsync("tenant-a");
+        var continuation = await SeedRunAsync("tenant-a");
+        await _context.ExecuteAsync(
+            $"UPDATE {_context.SchemaName}.runs SET continued_from_run_id = '{erased}' WHERE id = '{continuation}';");
+
+        await _context.DataSubjects.EraseAsync(
+            "tenant-a",
+            Scope(runIds: [erased]),
+            static (_, _) => ValueTask.CompletedTask);
+
+        (await RunExistsAsync(erased)).ShouldBeFalse();
+        (await _context.Runs.QueryRunsAsync(new RunQuery { TenantId = "tenant-a", ContinuedFromRunId = erased, OnlyRootRuns = false }))
+            .ShouldHaveSingleItem().Id.ShouldBe(continuation);
+    }
+
+    [Fact]
     public async Task Erase_cascades_from_run_to_run_inputs()
     {
         var runId = await SeedRunAsync("tenant-a");

@@ -76,7 +76,7 @@ the complementary question — which boundaries exist, and what each one refuses
 | Content guards | Input or output a configured guard rejects |
 | Secret handling | A secret value reaching storage, a log, or a response. A provider's error text can still quote the shared startup key, or part of a tenant's key, into a log line ([limits](/guides/provider-error-text/#provider-error-text-in-logs)) |
 | At-rest protection | Readable content in a database you do not fully trust |
-| Audit trail | Eight operations proceeding without their record |
+| Audit trail | Nine operations proceeding without their record |
 | Quotas and rate limits | Spend and request volume above the configured ceiling |
 | Production profile | A host starting with a security decision never made |
 
@@ -109,10 +109,11 @@ state.
 :::
 
 :::caution[The audit trail's best-effort half can go silently thin under a storage outage]
-Eight operations — an approval decision, granting or revoking a skill script, running a
+Nine operations — an approval decision, granting or revoking a skill script, running a
 skill script, saving or deleting an inbound trigger, an automatic canary rollback, a data
-subject erasure, an answer to a workflow's pending request, and an answer to a tool's
-request for user input — refuse to proceed if their audit record fails to write. Every other audit write is
+subject erasure, an answer to a workflow's pending request, releasing a locked workflow
+answer, and an answer to a tool's request for user input — refuse to proceed if their audit
+record fails to write. Every other audit write is
 best-effort: the operation continues and the record can be missing. See [what is
 guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written) for
 the full split and how a failed write is surfaced in metrics.

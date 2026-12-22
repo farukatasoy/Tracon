@@ -6098,6 +6098,7 @@ Tracon.WorkflowResponseStatus.Delivered = 1 -> Tracon.WorkflowResponseStatus
 Tracon.WorkflowResponseStatus.Abandoned = 2 -> Tracon.WorkflowResponseStatus
 Tracon.IWorkflowResponseStore
 Tracon.IWorkflowResponseStore.AddAsync(Tracon.WorkflowResponseRecord! record, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.WorkflowResponseClaim!>
+Tracon.IWorkflowResponseStore.AbandonAsync(System.Guid responseRunId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Tracon.IWorkflowResponseStore.FindClaimAsync(string! claimScope, string! requestId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.WorkflowResponseRecord?>
 Tracon.IWorkflowResponseStore.ReplaceAsync(System.Guid abandonedResponseRunId, Tracon.WorkflowResponseRecord! replacement, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Tracon.IWorkflowResponseStore.MarkDeliveredAsync(System.Guid responseRunId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
@@ -6152,6 +6153,7 @@ Tracon.IWorkflowRequestStore.ExpireAsync(System.DateTimeOffset now, int max, Sys
 Tracon.IWorkflowRequestStore.ListAsync(Tracon.WorkflowRequestQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.WorkflowRequestRecord!>!>
 Tracon.IWorkflowRequestStore.ListByRunAsync(System.Guid runId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.WorkflowRequestRecord!>!>
 Tracon.IWorkflowRequestStore.MarkAnsweredAsync(string! sessionId, string! requestId, System.Guid responseRunId, System.DateTimeOffset answeredAt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+Tracon.IWorkflowRequestStore.MarkUnansweredAsync(string! sessionId, string! requestId, System.Guid responseRunId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 Tracon.IWorkflowRunner.ListRequestsAsync(Tracon.WorkflowRequestQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.WorkflowPendingRequest!>!>
 Tracon.WorkflowDefinition.RequestTimeout.get -> System.TimeSpan?
 Tracon.WorkflowDefinition.RequestTimeout.init -> void

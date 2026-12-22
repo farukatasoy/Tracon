@@ -16,8 +16,8 @@ namespace Tracon;
 /// <para>
 /// <strong>Tenant behavior.</strong> Reads and updates use the ambient tenant, read from
 /// <c>ITenantContext</c>: <see cref="FindClaimAsync"/>, <see cref="ReplaceAsync"/> (the record
-/// it abandons), <see cref="MarkDeliveredAsync"/>, <see cref="ListBySourceRunAsync"/> and
-/// <see cref="GetAsync"/> see only the caller's tenant. A write uses the expected tenant the
+/// it abandons), <see cref="AbandonAsync"/>, <see cref="MarkDeliveredAsync"/>,
+/// <see cref="ListBySourceRunAsync"/> and <see cref="GetAsync"/> see only the caller's tenant. A write uses the expected tenant the
 /// record carries (<see cref="WorkflowResponseRecord.TenantId"/>). Two tenants can hold a claim
 /// with the same scope and request id without seeing each other.
 /// </para>
@@ -117,6 +117,28 @@ public interface IWorkflowResponseStore
     /// </remarks>
     ValueTask MarkDeliveredAsync(Guid responseRunId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Abandons an active record without writing a replacement, so the request it answered can be answered again.
+    /// An administrator releases an answer whose run stopped or was removed this way.
+    /// </summary>
+    /// <param name="responseRunId">The run id of the record to abandon.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// <see langword="true"/> when an active record was abandoned; <see langword="false"/> when no record of the
+    /// caller's tenant has this run id or it is already <see cref="WorkflowResponseStatus.Abandoned"/>.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// Abandoning frees the claim of a single-answer record. Two concurrent calls, or a call that races
+    /// <see cref="ReplaceAsync"/> on the same record, are decided by the store: exactly one of them abandons it.
+    /// </para>
+    /// <para>
+    /// The store does not judge whether the answer may be released: the run it started, its queue job and the
+    /// request's kind are the caller's checks.
+    /// </para>
+    /// </remarks>
+    ValueTask<bool> AbandonAsync(Guid responseRunId, CancellationToken cancellationToken = default);
+
     /// <summary>Lists every answer given to a run's requests, oldest first.</summary>
     /// <param name="sourceRunId">The run that waited for the answers.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -137,12 +159,15 @@ public enum WorkflowResponseStatus
     /// <summary>The answer was accepted and its run was started; the workflow has not reported receiving it.</summary>
     Accepted = 0,
 
-    /// <summary>The run handed the answer to the workflow.</summary>
+    /// <summary>
+    /// The workflow received the answer, from the run the answer started or from a run that continued it after an
+    /// interruption.
+    /// </summary>
     Delivered = 1,
 
     /// <summary>
-    /// The run stopped before it could finish with the answer, and the same answer started a
-    /// new run. The record no longer holds a claim.
+    /// The record no longer holds a claim: the run stopped before it could finish with the answer and the same answer
+    /// started a new run, or an administrator released the answer.
     /// </summary>
     Abandoned = 2,
 }

@@ -40,7 +40,8 @@ public sealed class StreamReopenRuleTests
     [InlineData(FrameworkRunStatus.PendingRequests, true, true)]
     [InlineData(FrameworkRunStatus.Idle, false, true)]
     [InlineData(FrameworkRunStatus.Idle, true, false)]
-    [InlineData(FrameworkRunStatus.Ended, false, false)]
+    [InlineData(FrameworkRunStatus.Ended, false, true)]
+    [InlineData(FrameworkRunStatus.Ended, true, false)]
     public void After_an_answer_the_status_and_what_was_read_decide(
         FrameworkRunStatus status,
         bool readSinceResponse,
@@ -81,6 +82,33 @@ public sealed class StreamReopenRuleTests
         (await resumed.TrySendMessageAsync(new TurnToken(emitEvents: true))).ShouldBeTrue();
 
         (await ReadToHaltAsync(resumed, token))[0].ShouldBeOfType<WorkflowStartedEvent>();
+    }
+
+    /// <summary>The fact of the framework the rule for an ended run stands on.</summary>
+    /// <remarks>
+    /// The race: the step that follows an answer fails before the runner reads the status. Made here without the race, by
+    /// reading nothing after the answer until the run loop has ended.
+    /// </remarks>
+    [Fact]
+    public async Task A_step_that_fails_after_an_answer_ends_the_run_and_a_new_stream_still_carries_the_failure()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var input = new List<ChatMessage> { new(ChatRole.User, "go") };
+        var workflow = BuildAskOnce(static _ => throw new InvalidOperationException("the step after the answer failed"));
+
+        await using var run = await InProcessExecution.RunStreamingAsync(
+            workflow, input, CheckpointManager.CreateInMemory(), "failed-answer", token);
+
+        (await run.TrySendMessageAsync(new TurnToken(emitEvents: true))).ShouldBeTrue();
+        var asked = (await ReadToHaltAsync(run, token)).OfType<RequestInfoEvent>().ShouldHaveSingleItem();
+
+        await run.SendResponseAsync(asked.Request.CreateResponse(true));
+        await WaitUntil.TrueAsync(
+            async () => await run.GetStatusAsync(token) == FrameworkRunStatus.Ended,
+            "the run loop to end on the failed step",
+            cancellationToken: token);
+
+        (await ReadToHaltAsync(run, token)).ShouldContain(static item => item is WorkflowErrorEvent);
     }
 
     [Fact]
@@ -155,11 +183,13 @@ public sealed class StreamReopenRuleTests
         return events;
     }
 
-    private static Workflow BuildAskOnce()
+    private static Workflow BuildAskOnce() => BuildAskOnce(static approved => approved ? "yes" : "no");
+
+    private static Workflow BuildAskOnce(Func<bool, string> answer)
     {
         var start = new AskOnTurnExecutor();
         var port = RequestPort.Create<string, bool>("answer-port").BindAsExecutor(allowWrappedRequests: false);
-        var end = ExecutorBindingExtensions.BindAsExecutor<bool, string>(static approved => approved ? "yes" : "no", id: "end");
+        var end = ExecutorBindingExtensions.BindAsExecutor(answer, id: "end");
 
         return new WorkflowBuilder(start)
             .AddEdge(start, port)

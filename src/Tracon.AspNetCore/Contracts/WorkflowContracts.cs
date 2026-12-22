@@ -277,6 +277,15 @@ internal sealed record WorkflowRespondHttpRequest
     public int? DefinitionVersion { get; init; }
 }
 
+[Description("Request to release a locked answer of a workflow request.")]
+internal sealed record WorkflowResponseAbandonHttpRequest
+{
+    [Description(
+        "Why the answer is released. It is written to the audit entry, so do not put a secret or\n" +
+        "personal data in it. At most 256 characters.")]
+    public string? Reason { get; init; }
+}
+
 [Description("Request to roll a workflow definition back to a previous version.")]
 internal sealed record WorkflowRollbackRequest
 {

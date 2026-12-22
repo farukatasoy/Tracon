@@ -215,7 +215,10 @@ public enum RunAccess
     /// </summary>
     Read = 1,
 
-    /// <summary>Requesting cancellation of a run.</summary>
+    /// <summary>
+    /// Requesting cancellation of a run, and releasing a locked answer of a waiting workflow run (the answer is voided, so
+    /// the request can be answered again).
+    /// </summary>
     Cancel = 2,
 
     /// <summary>Writing or deleting a score for a run.</summary>

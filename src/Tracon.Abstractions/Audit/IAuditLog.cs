@@ -8,24 +8,25 @@ namespace Tracon;
 /// code path. The decorator is the single gate.
 /// </para>
 /// <para>
-/// <strong>A write failure does not stop the operation — with eight named exceptions.</strong>
-/// For every audit write but those eight, a failed <see cref="WriteAsync"/> is logged and
+/// <strong>A write failure does not stop the operation — with nine named exceptions.</strong>
+/// For every audit write but those nine, a failed <see cref="WriteAsync"/> is logged and
 /// the operation continues: observability does not break behaviour. The record can
 /// therefore be missing, which is what an audit trail proves and does not prove.
 /// </para>
 /// <para>
-/// The eight FAIL-CLOSED operations write their entry BEFORE the change and do not apply
+/// The nine FAIL-CLOSED operations write their entry BEFORE the change and do not apply
 /// the change if the write fails: an approval decision; granting or revoking a skill
 /// script; running a skill script; saving or deleting an inbound trigger; an automatic
 /// canary rollback; a data subject erasure; and answering a workflow's pending human
-/// request (<c>workflow.respond</c>), which is written before the answer starts a run; and answering a tool's
+/// request (<c>workflow.respond</c>), which is written before the answer starts a run; releasing a locked
+/// workflow answer (<c>workflow.response.abandoned</c>), which is written before the answer is abandoned; and answering a tool's
 /// request for user input (<c>tool_input.answer</c>), which is written before the suspended tool call runs again. Each of these is irreversible or
 /// security-bearing enough that a missing record is worse than a refused operation, so
 /// a failed write surfaces to the caller as an error instead of a warning in a log.
 /// </para>
 /// <para>
 /// That split is a <strong>published guarantee</strong>, not an implementation detail:
-/// an implementation of this interface that swallows its own write errors turns eight
+/// an implementation of this interface that swallows its own write errors turns nine
 /// fail-closed operations into best-effort ones without anything else changing. Throw
 /// on a write that did not happen. Both paths count a failure on the
 /// <c>tracon.audit.write_failures</c> counter, tagged <c>swallowed</c> or

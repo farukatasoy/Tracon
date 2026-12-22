@@ -333,6 +333,18 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<WorkflowRunJobWriter>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
             provider.GetService<TimeProvider>()));
+        services.TryAddScoped<WorkflowResponseRelease>(static provider => new WorkflowResponseRelease(
+            provider.GetRequiredService<IWorkflowResponseStore>(),
+            provider.GetService<IWorkflowRequestStore>(),
+            provider.GetRequiredService<IRunStore>(),
+            provider.GetRequiredService<IJobStore>(),
+            new WorkflowAnswerAuditTrail(
+                provider.GetRequiredService<IAuditLog>(),
+                provider.GetRequiredService<IAuditActorResolver>(),
+                provider.GetService<TraconMetrics>()),
+            provider.GetRequiredService<ITenantContext>(),
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
+            provider.GetService<TimeProvider>()));
         services.TryAddScoped<IWorkflowRunQueue>(static provider => new WorkflowRunQueue(
             provider.GetService<IWorkflowRunner>(),
             provider.GetRequiredService<IRunStore>(),

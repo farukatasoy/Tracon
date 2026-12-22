@@ -300,7 +300,7 @@ and carries `request.RunId` so you can look that run up in your own records:
 |---|---|
 | `Start` | Start a run — including a replay, which carries the source run's `RunId` |
 | `Read` | Read the run: summary, tree, event stream, recorded input, span tree, tool calls, scores |
-| `Cancel` | Request cancellation of the run |
+| `Cancel` | Request cancellation of the run, or [release a locked workflow answer](/concepts/workflow-answers/#releasing-a-locked-answer) of it |
 | `Feedback` | Write or delete a score for the run |
 | `Attachment` | Upload, download, list, or delete an attachment |
 | `Approval` | List, read, or decide an approval request |

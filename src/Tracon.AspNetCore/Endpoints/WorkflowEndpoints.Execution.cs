@@ -641,4 +641,72 @@ internal static partial class WorkflowEndpoints
         return TypedResults.Ok(await responses.ListBySourceRunAsync(runId, cancellationToken).ConfigureAwait(false));
     }
 
+    /// <summary>Releases an answer whose work is over, so its request takes a new answer.</summary>
+    /// <param name="runId">The source run.</param>
+    /// <param name="responseRunId">The run of the answer to release.</param>
+    /// <param name="runs">The run store.</param>
+    /// <param name="tenants">The tenant context.</param>
+    /// <param name="runAuthorizationHandler">The optional run authorization gate.</param>
+    /// <param name="attributionContext">The caller's attribution.</param>
+    /// <param name="httpContext">The request's context.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The released record.</returns>
+    private static async Task<IResult> AbandonResponseAsync(
+        Guid runId,
+        Guid responseRunId,
+        [FromServices] IRunStore runs,
+        [FromServices] ITenantContext tenants,
+        [FromServices] IRunAuthorizationHandler? runAuthorizationHandler,
+        [FromServices] IRunAttributionContext? attributionContext,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var (request, bindError) = await RequestBodyBinding
+            .ReadOptionalAsync<WorkflowResponseAbandonHttpRequest>(httpContext, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (bindError is not null)
+        {
+            return bindError;
+        }
+
+        var reason = string.IsNullOrWhiteSpace(request?.Reason) ? null : request.Reason.Trim();
+
+        if (reason is { Length: > WorkflowResponseRelease.MaxReasonLength })
+        {
+            return TypedResults.Problem(
+                title: "Reason too long",
+                detail: $"'reason' is at most {WorkflowResponseRelease.MaxReasonLength} characters.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        // Another tenant's run, a missing one and a denial answer alike: the existence is not leaked.
+        if (await runs.GetRunAsync(runId, cancellationToken).ConfigureAwait(false) is not { } source ||
+            !string.Equals(source.TenantId, tenants.TenantId, StringComparison.Ordinal))
+        {
+            return RunNotFound(runId);
+        }
+
+        // A release starts no run: it voids an answer the waiting run holds, so the access asked for is the one that ends
+        // work on a run. The answer that follows asks for RunAccess.Start of its own.
+        if (await RunAuthorizationGate
+                .CheckRunResourceAsync(
+                    runAuthorizationHandler, tenants, runId, source.AgentName, source.SessionId,
+                    attributionContext, RunAccess.Cancel, RunNotFound(runId), httpContext, cancellationToken)
+                .ConfigureAwait(false) is { } authorizationProblem)
+        {
+            return authorizationProblem;
+        }
+
+        try
+        {
+            return TypedResults.Ok(await httpContext.RequestServices.GetRequiredService<WorkflowResponseRelease>()
+                .ReleaseAsync(source, responseRunId, reason, cancellationToken)
+                .ConfigureAwait(false));
+        }
+        catch (TraconWorkflowQueueException refusal)
+        {
+            return refusal.ToProblem();
+        }
+    }
 }

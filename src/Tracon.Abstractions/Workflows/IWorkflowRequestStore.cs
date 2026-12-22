@@ -17,8 +17,8 @@ namespace Tracon;
 /// from the tenant-wide list and never expires.
 /// </para>
 /// <para>
-/// <strong>Tenant behavior.</strong> <see cref="ListAsync"/>, <see cref="ListByRunAsync"/> and
-/// <see cref="MarkAnsweredAsync"/> see only the caller's tenant (<c>ITenantContext</c>); a write
+/// <strong>Tenant behavior.</strong> <see cref="ListAsync"/>, <see cref="ListByRunAsync"/>,
+/// <see cref="MarkAnsweredAsync"/> and <see cref="MarkUnansweredAsync"/> see only the caller's tenant (<c>ITenantContext</c>); a write
 /// uses the tenant the record carries. <see cref="ExpireAsync"/> is maintenance work and scans
 /// every tenant, the same rationale as <c>IPendingApprovalStore.ExpireAsync</c>.
 /// </para>
@@ -31,8 +31,8 @@ namespace Tracon;
 /// <para>
 /// <strong>Delivery.</strong> No delivery guarantee applies: every call completes or throws before it
 /// returns, and nothing is sent later. The engine's write of a run's rows and the endpoint's
-/// <see cref="MarkAnsweredAsync"/> call are best-effort: a failure is logged and the run, or the
-/// answer, goes on. <see cref="ExpireAsync"/> hands each closed row to exactly one caller.
+/// <see cref="MarkAnsweredAsync"/> and <see cref="MarkUnansweredAsync"/> calls are best-effort: a
+/// failure is logged and the run, the answer or the release goes on. <see cref="ExpireAsync"/> hands each closed row to exactly one caller.
 /// </para>
 /// <para>
 /// A SQL store ties a row to its run with a cascading foreign key, so a data subject erasure that
@@ -114,6 +114,25 @@ public interface IWorkflowRequestStore
         string requestId,
         Guid responseRunId,
         DateTimeOffset answeredAt,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes back the answered mark of a released answer: every open row of the logical request whose latest answer
+    /// is <paramref name="responseRunId"/> becomes unanswered.
+    /// </summary>
+    /// <param name="sessionId">The execution session the request belongs to.</param>
+    /// <param name="requestId">The request id.</param>
+    /// <param name="responseRunId">The run of the released answer.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many rows changed.</returns>
+    /// <remarks>
+    /// A row another answer marked since, and a closed row, are not touched. A changed row loses both
+    /// <see cref="WorkflowRequestRecord.AnsweredAt"/> and <see cref="WorkflowRequestRecord.LastResponseRunId"/>.
+    /// </remarks>
+    ValueTask<int> MarkUnansweredAsync(
+        string sessionId,
+        string requestId,
+        Guid responseRunId,
         CancellationToken cancellationToken = default);
 
     /// <summary>

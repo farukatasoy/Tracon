@@ -196,9 +196,9 @@ for production use."* Tracon does not replace DevUI — it continues where DevUI
 | `Tracon.Templates` | The `dotnet new tracon-api` template — not in the meta package |
 | `Tracon.Testing` | `FakeModelProvider`, `TraconTestHost`, `RunAssertions`; framework neutral, not in the meta package |
 | `Tracon.Testing.Contracts.Xunit` | The behavior-contract suites the shipped implementations run — derive from them to verify your own `IRunStore`, `IModelProvider`, `IRunJudge`, `IAgentSource` or `IJobHandler`. Not in the meta package |
-| `Tracon.Client` | Typed management client generated from the OpenAPI document — 193 operations, zero Tracon dependency, no NuGet dependency beyond DI abstractions. Not in the meta package |
+| `Tracon.Client` | Typed management client generated from the OpenAPI document — 194 operations, zero Tracon dependency, no NuGet dependency beyond DI abstractions. Not in the meta package |
 | `Tracon.Cli` | The `tracon` global tool — `migrate`, `migrate status`, `health`, `eval`, `state-check`, `agent-skill`. Not a library; not in the meta package |
-| `@tracon/client` | **npm, not NuGet** — the same 193 operations as `Tracon.Client`, from the same OpenAPI document via `openapi-typescript` + `openapi-fetch` |
+| `@tracon/client` | **npm, not NuGet** — the same 194 operations as `Tracon.Client`, from the same OpenAPI document via `openapi-typescript` + `openapi-fetch` |
 
 **Target framework:** `net10.0` for every package, including `Tracon.Testing`; only the
 source generator inside `Tracon.Core` targets `netstandard2.0`. `net8.0` and `net9.0` were
@@ -346,7 +346,7 @@ cd src/Tracon.UI/frontend && npm run dev
 
 **The user-facing product documentation is a separate site:**
 <https://tracon.dev> — installation, your first agent, concepts, a console tour,
-the HTTP API (193 operations), and an API reference for every public type. Its source
+the HTTP API (194 operations), and an API reference for every public type. Its source
 is [`docs-site/`](docs-site/).
 
 | Source | Contents |

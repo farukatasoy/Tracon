@@ -39,6 +39,7 @@ internal sealed partial class WorkflowResponseGate
             }
 
             // Every answer opens its own run. The record claims nothing.
+            await RefuseClosedRequestAsync(answer, cancellationToken).ConfigureAwait(false);
             await AuditAsync(answer, answer.NewRunId, redrive: false, actor, cancellationToken).ConfigureAwait(false);
             await OpenRunAsync(answer, answer.NewRunId, answer.NewRunIdChosen).ConfigureAwait(false);
 
@@ -68,6 +69,7 @@ internal sealed partial class WorkflowResponseGate
 
             if (existing is null)
             {
+                await RefuseClosedRequestAsync(answer, cancellationToken).ConfigureAwait(false);
                 await AuditAsync(answer, answer.NewRunId, redrive: false, actor, cancellationToken).ConfigureAwait(false);
                 await OpenRunAsync(answer, answer.NewRunId, answer.NewRunIdChosen).ConfigureAwait(false);
 
@@ -118,9 +120,18 @@ internal sealed partial class WorkflowResponseGate
 
             var state = await ReadStateAsync(existing, answer.TenantId, cancellationToken).ConfigureAwait(false);
 
-            if (state.Gone)
+            // A tool approval is started again only when it provably was never used. An approval the workflow may have
+            // received must not run the call a second time; a request that stays locked is the price.
+            if (state.Stopped && answer.ToolApproval is not null &&
+                !await ProvesToolApprovalUnusedAsync(existing, answer.TenantId, cancellationToken).ConfigureAwait(false))
             {
-                return new Decision(Outcome.Gone, existing.ResponseRunId, Guid.Empty, Redrive: false, MissingJob: false);
+                state = state with { Stopped = false };
+            }
+
+            // A run that no longer exists, for an answer that may have reached the workflow.
+            if (state.Gone && !state.Stopped)
+            {
+                return new Decision(Outcome.Gone, existing.ResponseRunId, Guid.Empty, Redrive: false, MissingJob: false, existing.SourceRunId);
             }
 
             if (!state.Stopped)
@@ -134,6 +145,7 @@ internal sealed partial class WorkflowResponseGate
             // the other closes its own run and follows the winner on the next turn.
             var redriveRunId = TraconId.NewId();
 
+            await RefuseClosedRequestAsync(answer, cancellationToken).ConfigureAwait(false);
             await AuditAsync(answer, redriveRunId, redrive: true, actor, cancellationToken).ConfigureAwait(false);
             await OpenRunAsync(answer, redriveRunId, idWasChosen: false).ConfigureAwait(false);
 
@@ -189,17 +201,21 @@ internal sealed partial class WorkflowResponseGate
     /// </para>
     /// <para>
     /// <strong>Delivery.</strong> A record still <see cref="WorkflowResponseStatus.Accepted"/> with a
-    /// chain of one run was never handed to the workflow, so starting again is safe. Any other
+    /// chain of one run starts again: nothing shows that the workflow received it. Any other
     /// stopped chain - a <see cref="WorkflowResponseStatus.Delivered"/> record, or an accepted one
-    /// that a recovery continuation carried (the continuation applies the answer under its own id,
-    /// and only the first run's delivery is recorded) - starts again only when no run of the chain
-    /// wrote a checkpoint: there is nothing to resume from, and leaving it would lock the request
-    /// for good.
+    /// that a recovery continuation carried (the continuation applies the answer under its own id)
+    /// - starts again only when no run of the chain wrote a checkpoint: there is nothing to resume
+    /// from, and leaving it would lock the request for good. The record of a delivery is
+    /// best-effort, so both rules can apply an answer a second time. A tool approval does not take
+    /// that risk (<see cref="ProvesToolApprovalUnusedAsync"/>).
     /// </para>
     /// <para>
-    /// A record whose run no longer exists is <see cref="Outcome.Gone"/>: the row was opened before
-    /// the record (see the type's remarks), so a missing row was removed later, by a data subject
-    /// erasure.
+    /// <strong>A run that no longer exists</strong> was removed after its record was written (the row is opened before the
+    /// record, see the type's remarks), by a data subject erasure. It is <see cref="RecordState.Gone"/>, and the same answer
+    /// starts the work again only when all three hold (<see cref="NothingShowsItReachedTheWorkflowAsync"/>): the record is
+    /// still <see cref="WorkflowResponseStatus.Accepted"/>, no job with the run's id is still working, and no run continues
+    /// it. A tool approval never does. Otherwise the decision is <see cref="Outcome.Gone"/>, and an administrator can release
+    /// an answer that is no tool approval (<see cref="WorkflowResponseRelease"/>).
     /// </para>
     /// </remarks>
     private async ValueTask<RecordState> ReadStateAsync(
@@ -213,7 +229,9 @@ internal sealed partial class WorkflowResponseGate
 
         if (chain.Count == 0)
         {
-            return new RecordState(Gone: true, Stopped: false, Guid.Empty, MissingJob: false);
+            var unseen = await NothingShowsItReachedTheWorkflowAsync(existing, tenantId, cancellationToken).ConfigureAwait(false);
+
+            return new RecordState(Gone: true, unseen, Guid.Empty, MissingJob: false);
         }
 
         var last = chain[^1];
@@ -270,6 +288,68 @@ internal sealed partial class WorkflowResponseGate
         }
 
         return new RecordState(Gone: false, Stopped: true, last.Id, MissingJob: false);
+    }
+
+    /// <summary>
+    /// Whether nothing that is left shows that the answer of a record whose run was removed reached the workflow.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <strong><see cref="WorkflowResponseStatus.Accepted"/> alone is not enough.</strong> A recovery continuation applies the
+    /// answer under its own run id. The engine marks the record delivered for it too, and a continuation's row survives the
+    /// erasure of the run it continues (no foreign key empties <see cref="RunRecord.ContinuedFromRunId"/>), so either one
+    /// keeps the answer closed: the mark when the continuation was erased with its head, the row when the mark was lost.
+    /// </para>
+    /// <para>
+    /// <strong>It is not a proof.</strong> The delivery mark is best-effort: an answer whose mark could not be written, and
+    /// whose runs are all gone, is started again although the workflow received it. A job that is still working on the run is
+    /// its owner, as for a run that exists; an erasure removes the job with the run.
+    /// </para>
+    /// </remarks>
+    private async ValueTask<bool> NothingShowsItReachedTheWorkflowAsync(
+        WorkflowResponseRecord existing,
+        string tenantId,
+        CancellationToken cancellationToken)
+    {
+        if (existing.Status != WorkflowResponseStatus.Accepted)
+        {
+            return false;
+        }
+
+        if (await _jobs.GetAsync(tenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false)
+            is { Status: JobStatus.Pending or JobStatus.Leased or JobStatus.Running })
+        {
+            return false;
+        }
+
+        var continuations = await WorkflowContinuationChain
+            .ReadContinuationsAsync(_runs, existing.ResponseRunId, tenantId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return continuations.Count == 0;
+    }
+
+    /// <summary>
+    /// Whether a tool approval is proven never to have been used: its record is still
+    /// <see cref="WorkflowResponseStatus.Accepted"/>, the run of the answer is there, no run continues it, and that run's
+    /// engine never started it (<see cref="WorkflowAnswerEvidence"/>).
+    /// </summary>
+    private async ValueTask<bool> ProvesToolApprovalUnusedAsync(
+        WorkflowResponseRecord existing,
+        string tenantId,
+        CancellationToken cancellationToken)
+    {
+        if (existing.Status != WorkflowResponseStatus.Accepted)
+        {
+            return false;
+        }
+
+        var chain = await WorkflowContinuationChain
+            .ReadAsync(_runs, existing.ResponseRunId, tenantId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return chain.Count == 1 &&
+               await WorkflowAnswerEvidence.ProvesNeverStartedAsync(_runs, chain[0].Id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Closes a queued row whose job ended without closing it. Best-effort, as <see cref="CloseAsync"/>.</summary>

@@ -310,7 +310,9 @@ Two different guarantees live in this system, and the difference decides what an
 audit trail can be used to prove.
 
 **Fail-closed — the operation does not happen unless the record does.** The entry is
-written *before* the change is applied, and a write failure aborts the change:
+written *before* the change is applied, and a write failure aborts the change. Such an entry
+records what was about to be done: it stays when the change then fails, or when another call
+made it first.
 
 | Operation | What a failed audit write refuses |
 |---|---|
@@ -321,6 +323,7 @@ written *before* the change is applied, and a write failure aborts the change:
 | An automatic canary rollback | The rollback is not applied |
 | A data subject erasure | The erasure does not commit |
 | An answer to a workflow's pending request that starts a run, [in either response mode](/concepts/workflow-answers/) | The answer is refused with `500`; no run starts and nothing is recorded |
+| [Releasing a locked workflow answer](/concepts/workflow-answers/#releasing-a-locked-answer) (`workflow.response.abandoned`) | The answer is not released |
 | An answer to a tool's request for user input ([MCP elicitation](/concepts/tools/#a-server-asks-the-user-for-input)) | The answer is refused; the tool call does not run again. The entry names the fields, never a value |
 
 **Best-effort — the operation continues and the record can be missing.** Every other
@@ -475,7 +478,7 @@ approval card.
 
 :::note[The audit entry is written before the decision is applied]
 An approval decision that cannot be recorded is not applied at all. This is one of the
-eight fail-closed operations listed in
+nine fail-closed operations listed in
 [What is guaranteed to be written](#what-is-guaranteed-to-be-written); every other
 audit write is best-effort and is swallowed on failure.
 :::

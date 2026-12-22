@@ -1252,10 +1252,15 @@ Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_delivered_recor
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_recorded_answer_is_read_back_with_every_field() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_second_answer_to_a_claimed_request_is_not_written_and_names_the_first() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.A_second_record_under_one_response_run_id_is_refused_and_the_first_is_kept() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Abandoning_a_record_frees_its_claim_without_a_replacement(bool delivered) -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.An_abandon_that_races_a_replacement_lets_exactly_one_of_them_take_the_record() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.An_abandoned_record_cannot_be_replaced_again_and_nothing_is_written() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.An_abandoned_or_unknown_record_is_not_abandoned_again() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Another_tenant_cannot_abandon_a_record() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Another_tenant_cannot_mark_a_record_delivered() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Answers_without_a_claim_are_all_written() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Concurrent_answers_to_one_request_leave_exactly_one_claim() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Concurrent_releases_of_one_record_let_exactly_one_abandon_it() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Concurrent_replacements_of_one_record_leave_exactly_one_claim() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Erasing_the_source_run_removes_its_answers() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.Marking_delivered_moves_only_an_accepted_record() -> System.Threading.Tasks.Task!
@@ -1272,6 +1277,7 @@ override Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.TryDelet
 virtual Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.EraseRunAsync(System.Guid runId, string! tenantId) -> System.Threading.Tasks.ValueTask<bool>
 virtual Tracon.Testing.Contracts.Storage.WorkflowResponseStoreContract.PrepareRunAsync(System.Guid runId, string! tenantId, string! sessionId) -> System.Threading.Tasks.ValueTask
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract
+Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.A_closed_row_keeps_its_answer_mark_when_the_answer_is_taken_back() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.A_closed_row_leaves_the_list_and_cannot_be_marked_answered() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.A_logical_request_stays_listed_while_an_older_run_of_it_closes() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.A_page_outside_the_range_is_cut_to_it() -> System.Threading.Tasks.Task!
@@ -1282,6 +1288,7 @@ Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.A_run_lists_its_re
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.A_second_answer_names_its_own_run_and_keeps_the_first_time() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.A_written_row_is_read_back_with_every_field() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Another_tenant_cannot_mark_a_row_answered() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Another_tenant_cannot_take_back_an_answer_mark() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Concurrent_expiries_close_each_row_exactly_once() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Erasing_the_run_removes_its_rows() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Expiry_closes_only_the_open_rows_whose_time_has_come_and_returns_them() -> System.Threading.Tasks.Task!
@@ -1293,6 +1300,7 @@ Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.The_list_is_oldest
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.The_same_request_id_in_two_sessions_is_two_requests() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.The_same_request_of_a_session_is_listed_once_under_its_newest_open_run() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.The_state_filter_runs_before_the_page_so_a_page_is_never_short() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Taking_back_an_answer_unmarks_only_the_open_rows_that_still_name_its_run() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Two_tenants_hold_the_same_session_and_request_without_seeing_each_other() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.WorkflowRequestStoreContract() -> void
 Tracon.Testing.Contracts.Storage.WorkflowRequestStoreContract.Writing_the_same_run_and_request_twice_keeps_the_first_row() -> System.Threading.Tasks.Task!

@@ -13,7 +13,8 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// <strong>An answer</strong> (<c>respond</c>). The stream that ends right after the answer was sent has read nothing since,
-/// because it ended at the halt written before the answer.
+/// because it ended at the halt written before the answer. The work the answer set going can be over before the status is
+/// read: the framework then reports the run idle, or ended when a step failed, and what that work did is still unread.
 /// </para>
 /// <para>
 /// <strong>A turn token</strong>, sent by a start and by a resume that answers nothing. The pass the loop halts for can be
@@ -48,5 +49,5 @@ internal static class StreamReopenRule
            || status is FrameworkRunStatus.Running
            || (responded
                && (status is FrameworkRunStatus.PendingRequests
-                   || (status is FrameworkRunStatus.Idle && !readSinceResponse)));
+                   || (status is FrameworkRunStatus.Idle or FrameworkRunStatus.Ended && !readSinceResponse)));
 }

@@ -358,6 +358,137 @@ public abstract class WorkflowResponseStoreContract : TenantIsolationContract<IW
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Abandoning_a_record_frees_its_claim_without_a_replacement(bool delivered)
+    {
+        var source = await SourceAsync(TenantA, "session-1");
+        var first = Record(TenantA, source, "session-1", "request-1", claimScope: "session-1");
+
+        await Store.AddAsync(first);
+
+        AmbientTenant.TenantId = TenantA;
+
+        if (delivered)
+        {
+            await Store.MarkDeliveredAsync(first.ResponseRunId);
+        }
+
+        (await Store.AbandonAsync(first.ResponseRunId)).ShouldBeTrue();
+
+        (await Store.GetAsync(first.ResponseRunId)).ShouldNotBeNull().Status.ShouldBe(WorkflowResponseStatus.Abandoned);
+        (await Store.FindClaimAsync("session-1", "request-1")).ShouldBeNull("an abandoned record holds no claim");
+
+        // The request takes a new answer, and the abandoned record stays as history.
+        var next = Record(TenantA, source, "session-1", "request-1", claimScope: "session-1", hash: Hash('b'));
+
+        (await Store.AddAsync(next)).Claimed.ShouldBeTrue();
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.ListBySourceRunAsync(source)).Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task An_abandoned_or_unknown_record_is_not_abandoned_again()
+    {
+        var source = await SourceAsync(TenantA, "session-1");
+        var first = Record(TenantA, source, "session-1", "request-1", claimScope: "session-1");
+
+        await Store.AddAsync(first);
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.AbandonAsync(first.ResponseRunId)).ShouldBeTrue();
+        (await Store.AbandonAsync(first.ResponseRunId)).ShouldBeFalse();
+        (await Store.AbandonAsync(Guid.NewGuid())).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Another_tenant_cannot_abandon_a_record()
+    {
+        var source = await SourceAsync(TenantA, "session-1");
+        var record = Record(TenantA, source, "session-1", "request-1", claimScope: "session-1");
+
+        await Store.AddAsync(record);
+
+        AmbientTenant.TenantId = TenantB;
+
+        (await Store.AbandonAsync(record.ResponseRunId)).ShouldBeFalse();
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.GetAsync(record.ResponseRunId)).ShouldNotBeNull().Status.ShouldBe(WorkflowResponseStatus.Accepted);
+        (await Store.FindClaimAsync("session-1", "request-1")).ShouldNotBeNull().ResponseRunId.ShouldBe(record.ResponseRunId);
+    }
+
+    [Fact]
+    public async Task Concurrent_releases_of_one_record_let_exactly_one_abandon_it()
+    {
+        // Two administrators release one answer at once; only one of them may act on it (see the answers case above).
+        const int Callers = 8;
+        const int Rounds = 10;
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var session = $"session-abandon-{round}";
+            var source = await SourceAsync(TenantA, session);
+            var first = Record(TenantA, source, session, "request-1", claimScope: session);
+
+            await Store.AddAsync(first);
+
+            AmbientTenant.TenantId = TenantA;
+
+            var results = SimultaneousCalls.Run(
+                Callers,
+                _ => Store.AbandonAsync(first.ResponseRunId).AsTask().GetAwaiter().GetResult());
+
+            results.Count(static abandoned => abandoned).ShouldBe(1, $"round {round}: two releases of one record won");
+            (await Store.FindClaimAsync(session, "request-1")).ShouldBeNull($"round {round}");
+        }
+    }
+
+    [Fact]
+    public async Task An_abandon_that_races_a_replacement_lets_exactly_one_of_them_take_the_record()
+    {
+        // A release against a repeat of the answer that re-drives the stopped run: the request is left either free or held by
+        // the replacement, never both and never neither by accident.
+        const int Rounds = 20;
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var session = $"session-race-{round}";
+            var source = await SourceAsync(TenantA, session);
+            var first = Record(TenantA, source, session, "request-1", claimScope: session);
+            var replacement = Record(TenantA, source, session, "request-1", claimScope: session);
+
+            await Store.AddAsync(first);
+
+            AmbientTenant.TenantId = TenantA;
+
+            var results = SimultaneousCalls.Run(
+                2,
+                i => i == 0
+                    ? Store.AbandonAsync(first.ResponseRunId).AsTask().GetAwaiter().GetResult()
+                    : Store.ReplaceAsync(first.ResponseRunId, replacement).AsTask().GetAwaiter().GetResult());
+
+            results.Count(static changed => changed).ShouldBe(1, $"round {round}: the release and the re-drive both took the record");
+
+            var claim = await Store.FindClaimAsync(session, "request-1");
+
+            if (results[0])
+            {
+                claim.ShouldBeNull($"round {round}: the release won");
+                (await Store.GetAsync(replacement.ResponseRunId)).ShouldBeNull($"round {round}");
+            }
+            else
+            {
+                claim.ShouldNotBeNull($"round {round}: the re-drive won").ResponseRunId.ShouldBe(replacement.ResponseRunId);
+            }
+        }
+    }
+
     [Fact]
     public async Task Marking_delivered_moves_only_an_accepted_record()
     {

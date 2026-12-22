@@ -94,6 +94,26 @@ internal sealed class InMemoryWorkflowResponseStore : IWorkflowResponseStore
     }
 
     /// <inheritdoc />
+    public ValueTask<bool> AbandonAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_records)
+        {
+            if (!_records.TryGetValue(responseRunId, out var existing) ||
+                !string.Equals(existing.TenantId, _tenantContext.TenantId, StringComparison.Ordinal) ||
+                existing.Status == WorkflowResponseStatus.Abandoned)
+            {
+                return ValueTask.FromResult(false);
+            }
+
+            _records[responseRunId] = existing with { Status = WorkflowResponseStatus.Abandoned };
+        }
+
+        return ValueTask.FromResult(true);
+    }
+
+    /// <inheritdoc />
     public ValueTask MarkDeliveredAsync(Guid responseRunId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

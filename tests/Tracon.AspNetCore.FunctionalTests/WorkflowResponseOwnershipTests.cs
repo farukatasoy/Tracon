@@ -604,12 +604,14 @@ public sealed partial class WorkflowResponseOwnershipTests
     }
 
     [Fact]
-    public async Task An_answer_whose_run_was_erased_is_refused_instead_of_followed_into_nothing()
+    public async Task An_answer_whose_delivered_run_was_erased_is_refused_instead_of_followed_into_nothing()
     {
         // A record is written only after its run row, so a record with no run means the run was
         // removed later: a data subject erasure that named only the answer's run (its foreign key
-        // is on the source run). There is nothing to follow and starting again could repeat what
-        // the erased run did, so both paths answer 409. Measured on a real SQLite store.
+        // is on the source run). There is nothing to follow, and the workflow received the answer,
+        // so starting again could repeat what the erased run did: both paths answer 409. An answer
+        // that never reached the workflow starts again instead (WorkflowResponseReleaseTests).
+        // Measured on a real SQLite store.
         using var database = new TempSqliteDatabase("response-gone");
         var harness = new WorkflowResponseHarness();
         await using var host = await harness.StartAsync(
@@ -620,6 +622,7 @@ public sealed partial class WorkflowResponseOwnershipTests
         using var queued = await QueuedWorkflowHarness.PostAsync(host, $"/api/workflows/runs/{sourceId}/respond", new { requestId, approved = true });
         var head = await QueuedWorkflowHarness.AcceptedRunIdAsync(queued);
         var tenant = QueuedWorkflowHarness.TenantOf(host);
+        await host.Services.GetRequiredService<IWorkflowResponseStore>().MarkDeliveredAsync(head);
 
         await host.Services.GetRequiredService<IDataSubjectStore>().EraseAsync(
             tenant,
@@ -1208,6 +1211,9 @@ public sealed partial class WorkflowResponseOwnershipTests
             public ValueTask<bool> ReplaceAsync(Guid abandonedResponseRunId, WorkflowResponseRecord replacement, CancellationToken cancellationToken = default)
                 => inner.ReplaceAsync(abandonedResponseRunId, replacement, cancellationToken);
 
+            public ValueTask<bool> AbandonAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+                => inner.AbandonAsync(responseRunId, cancellationToken);
+
             public ValueTask MarkDeliveredAsync(Guid responseRunId, CancellationToken cancellationToken = default)
                 => inner.MarkDeliveredAsync(responseRunId, cancellationToken);
 
@@ -1269,6 +1275,9 @@ public sealed partial class WorkflowResponseOwnershipTests
             public ValueTask<bool> ReplaceAsync(Guid abandonedResponseRunId, WorkflowResponseRecord replacement, CancellationToken cancellationToken = default)
                 => inner.ReplaceAsync(abandonedResponseRunId, replacement, cancellationToken);
 
+            public ValueTask<bool> AbandonAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+                => inner.AbandonAsync(responseRunId, cancellationToken);
+
             public ValueTask MarkDeliveredAsync(Guid responseRunId, CancellationToken cancellationToken = default)
                 => inner.MarkDeliveredAsync(responseRunId, cancellationToken);
 
@@ -1291,6 +1300,9 @@ public sealed partial class WorkflowResponseOwnershipTests
 
         public ValueTask<bool> ReplaceAsync(Guid abandonedResponseRunId, WorkflowResponseRecord replacement, CancellationToken cancellationToken = default)
             => inner.ReplaceAsync(abandonedResponseRunId, replacement, cancellationToken);
+
+        public ValueTask<bool> AbandonAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+            => inner.AbandonAsync(responseRunId, cancellationToken);
 
         public async ValueTask MarkDeliveredAsync(Guid responseRunId, CancellationToken cancellationToken = default)
         {

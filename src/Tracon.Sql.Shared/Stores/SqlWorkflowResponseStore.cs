@@ -154,6 +154,25 @@ internal sealed class SqlWorkflowResponseStore : IWorkflowResponseStore, IExtern
     }
 
     /// <inheritdoc />
+    public async ValueTask<bool> AbandonAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+    {
+        // The statement's WHERE is the compare-and-swap, the same one a replacement abandons with: of an abandon and a
+        // replacement of one record, the database lets exactly one change it.
+        var changed = await _context.ExecuteStatementAsync(
+            _sql.AbandonWorkflowResponse,
+            command =>
+            {
+                DbHelpers.Add(command, "response_run_id", responseRunId);
+                DbHelpers.AddTenant(command, _tenantContext.TenantId);
+                DbHelpers.Add(command, "status_abandoned", (short)WorkflowResponseStatus.Abandoned);
+            },
+            DbHelpers.ExecuteAsync,
+            cancellationToken).ConfigureAwait(false);
+
+        return changed > 0;
+    }
+
+    /// <inheritdoc />
     public async ValueTask MarkDeliveredAsync(Guid responseRunId, CancellationToken cancellationToken = default)
     {
         await _context.ExecuteStatementAsync(

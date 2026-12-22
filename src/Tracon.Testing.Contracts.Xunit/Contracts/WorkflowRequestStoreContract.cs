@@ -362,6 +362,89 @@ public abstract class WorkflowRequestStoreContract : TenantIsolationContract<IWo
     }
 
     [Fact]
+    public async Task Taking_back_an_answer_unmarks_only_the_open_rows_that_still_name_its_run()
+    {
+        var older = await RunAsync(TenantA, "session-1");
+        var newer = await RunAsync(TenantA, "session-1");
+        var other = await RunAsync(TenantA, "session-2");
+
+        await Store.AddAsync(
+        [
+            Row(TenantA, older, "session-1", "request-1", Now),
+            Row(TenantA, older, "session-1", "request-2", Now),
+        ]);
+        await Store.AddAsync([Row(TenantA, newer, "session-1", "request-1", Now.AddMinutes(1))]);
+        await Store.AddAsync([Row(TenantA, other, "session-2", "request-1", Now)]);
+
+        AmbientTenant.TenantId = TenantA;
+
+        var released = Guid.NewGuid();
+        var later = Guid.NewGuid();
+
+        await Store.MarkAnsweredAsync("session-1", "request-1", released, Now.AddMinutes(2));
+        await Store.MarkAnsweredAsync("session-1", "request-2", later, Now.AddMinutes(2));
+        await Store.MarkAnsweredAsync("session-2", "request-1", released, Now.AddMinutes(2));
+
+        (await Store.MarkUnansweredAsync("session-1", "request-1", later)).ShouldBe(0, "no row of the request names that run");
+        (await Store.MarkUnansweredAsync("session-1", "request-1", released)).ShouldBe(2);
+
+        var olderRows = await Store.ListByRunAsync(older);
+        var unmarked = olderRows.Single(static row => string.Equals(row.RequestId, "request-1", StringComparison.Ordinal));
+
+        unmarked.AnsweredAt.ShouldBeNull();
+        unmarked.LastResponseRunId.ShouldBeNull();
+        olderRows.Single(static row => string.Equals(row.RequestId, "request-2", StringComparison.Ordinal))
+            .LastResponseRunId.ShouldBe(later);
+        (await Store.ListByRunAsync(newer)).ShouldHaveSingleItem().AnsweredAt.ShouldBeNull();
+
+        // Another session's row that names the same run is not this request's.
+        (await Store.ListByRunAsync(other)).ShouldHaveSingleItem().LastResponseRunId.ShouldBe(released);
+
+        (await Store.ListAsync(new WorkflowRequestQuery { State = WorkflowRequestState.Pending }))
+            .ShouldContain(row => row.SessionId == "session-1" && row.RequestId == "request-1");
+    }
+
+    [Fact]
+    public async Task A_closed_row_keeps_its_answer_mark_when_the_answer_is_taken_back()
+    {
+        var runId = await RunAsync(TenantA, "session-1");
+
+        await Store.AddAsync([Row(TenantA, runId, "session-1", "request-1", Now)]);
+
+        AmbientTenant.TenantId = TenantA;
+
+        var answered = Guid.NewGuid();
+
+        await Store.MarkAnsweredAsync("session-1", "request-1", answered, Now.AddMinutes(1));
+        await Store.CloseByRunAsync(runId, Now.AddMinutes(2));
+
+        (await Store.MarkUnansweredAsync("session-1", "request-1", answered)).ShouldBe(0);
+        (await Store.ListByRunAsync(runId)).ShouldHaveSingleItem().LastResponseRunId.ShouldBe(answered);
+    }
+
+    [Fact]
+    public async Task Another_tenant_cannot_take_back_an_answer_mark()
+    {
+        var runId = await RunAsync(TenantA, "session-1");
+
+        await Store.AddAsync([Row(TenantA, runId, "session-1", "request-1", Now)]);
+
+        AmbientTenant.TenantId = TenantA;
+
+        var answered = Guid.NewGuid();
+
+        await Store.MarkAnsweredAsync("session-1", "request-1", answered, Now.AddMinutes(1));
+
+        AmbientTenant.TenantId = TenantB;
+
+        (await Store.MarkUnansweredAsync("session-1", "request-1", answered)).ShouldBe(0);
+
+        AmbientTenant.TenantId = TenantA;
+
+        (await Store.ListByRunAsync(runId)).ShouldHaveSingleItem().LastResponseRunId.ShouldBe(answered);
+    }
+
+    [Fact]
     public async Task Another_tenant_cannot_mark_a_row_answered()
     {
         var runId = await RunAsync(TenantA, "session-1");

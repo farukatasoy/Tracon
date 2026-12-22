@@ -643,6 +643,12 @@ internal abstract partial class SqlQueriesBase
     public string MarkWorkflowRequestsAnswered { get; protected set; } = string.Empty;
 
     /// <summary>
+    /// Gets the query that takes back the answered mark of the open rows of a logical request whose latest answer is
+    /// one given run, restricted to the tenant.
+    /// </summary>
+    public string MarkWorkflowRequestsUnanswered { get; protected set; } = string.Empty;
+
+    /// <summary>
     /// Gets the query that closes every open row of one run, answered or not, restricted to the tenant. The <c>WHERE</c>
     /// targets only open rows, so a closed row is not touched and a second call changes nothing.
     /// </summary>
