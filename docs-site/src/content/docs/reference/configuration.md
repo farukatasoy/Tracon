@@ -586,8 +586,11 @@ not enable sampling.
 | `ContentGuard:Pattern:MaskedPii` | `None`; comma-separated names, empty means none. A name it does not know fails at startup |
 | `ContentGuard:Pattern:MaskReplacement` | `[redacted]` |
 | `Knowledge:Dimensions` | `1536` |
-| `Knowledge:ChunkSize` | `1000` characters |
-| `Knowledge:ChunkOverlap` | `100` characters |
+| `Knowledge:ChunkSize` | `1000`, in `ChunkUnit` units |
+| `Knowledge:ChunkOverlap` | `100`, in `ChunkUnit` units |
+| `Knowledge:ChunkUnit` | `Characters`; or `Tokens`, estimated with the `o200k_base` encoding |
+| `Knowledge:SplitOnMarkdownHeadings` | `false` |
+| `Knowledge:SearchMode` | `Vector`; or `Hybrid`, which needs a store with keyword search. See [Hybrid search](/guides/knowledge/#hybrid-search) |
 | `Knowledge:MaxResults` | `5` |
 
 Quota enforcement with no stored rule rejects nothing. Pattern settings do no work
@@ -659,6 +662,20 @@ for the full key setup and its limits.
 The `Keys` and `Columns` checks run while `Enabled` is `false` too: rows encrypted
 earlier are still read through `Keys` after protection is turned off. A `Columns`
 list replaces the default; an empty one keeps every column.
+
+### MCP client tasks
+
+<p class="reads-this">Read by <code>Tracon.Mcp</code> through the configuration overload of <code>UseMcp()</code>. Needs the <code>Tracon.Mcp</code> package.</p>
+
+| Key | Default | What it does |
+|---|---:|---|
+| `Mcp:EnableTasks` | `false`<!-- claim:option TraconMcpOptions.EnableTasks=false --> | Call a tool of a server that offers MCP Tasks as a task |
+| `Mcp:TaskTimeout` | `00:10:00`<!-- claim:option TraconMcpOptions.TaskTimeout=00:10:00 --> | The longest one tool call run as a task may take; at least `Tools:DefaultTimeout` |
+| `Mcp:TaskMinPollInterval` | `00:00:01`<!-- claim:option TraconMcpOptions.TaskMinPollInterval=00:00:01 --> | The shortest wait between two polls; at least 100 milliseconds |
+| `Mcp:TaskMaxPollInterval` | `00:00:30`<!-- claim:option TraconMcpOptions.TaskMaxPollInterval=00:00:30 --> | The longest wait between two polls, whatever the server suggests |
+
+The last three are checked at startup only while `EnableTasks` is on. See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
 
 ## Retention defaults
 

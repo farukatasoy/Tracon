@@ -31,15 +31,18 @@ internal sealed class ScriptedMcpServer : IAsyncDisposable
     private readonly Task _serve;
 
     private readonly string _capabilities;
+    private readonly ScriptedDiscover _discover;
     private bool _stopping;
 
     private ScriptedMcpServer(
         Func<string, JsonNode?, JsonNode?, CancellationToken, Task<string?>> script,
         string capabilities,
-        Func<Func<Task>, Task>? dispatch)
+        Func<Func<Task>, Task>? dispatch,
+        ScriptedDiscover discover)
     {
         Script = script;
         _capabilities = capabilities;
+        _discover = discover;
         _dispatch = dispatch ?? (static handle => Task.Run(handle, CancellationToken.None));
 
         // HttpListener cannot bind port 0; a probe finds a free one, as the fake servers of the other test projects do.
@@ -82,12 +85,20 @@ internal sealed class ScriptedMcpServer : IAsyncDisposable
     /// Starts the handling of one accepted request and returns its task; by default it runs on the thread pool. A test
     /// passes its own to hold a request between its arrival and its handling.
     /// </param>
+    /// <param name="discover">What the server does with <c>server/discover</c>; answers it by default.</param>
     /// <returns>The running server.</returns>
     public static ScriptedMcpServer Start(
         Func<string, JsonNode?, JsonNode?, CancellationToken, Task<string?>> script,
         string capabilities = "{\"tools\":{}}",
-        Func<Func<Task>, Task>? dispatch = null)
-        => new(script, capabilities, dispatch);
+        Func<Func<Task>, Task>? dispatch = null,
+        ScriptedDiscover discover = ScriptedDiscover.Answers)
+        => new(script, capabilities, dispatch, discover);
+
+    /// <summary>A script answer that is a JSON-RPC error instead of a result.</summary>
+    /// <param name="message">The error message.</param>
+    public static string Error(string message) => ErrorPrefix + JsonValue.Create(message).ToJsonString();
+
+    private const string ErrorPrefix = "error:";
 
     /// <inheritdoc />
     /// <remarks>
@@ -214,8 +225,20 @@ internal sealed class ScriptedMcpServer : IAsyncDisposable
             }
 
             // The client in use opens with server/discover (the stateless handshake of the 2026 revision); an older one
-            // with initialize. Both are answered the way a working server answers them.
-            var result = string.Equals(method, "server/discover", StringComparison.Ordinal)
+            // with initialize. Both are answered the way a working server answers them, unless the test scripts the
+            // first one to be refused or ignored, the way an older server does.
+            var discovering = string.Equals(method, "server/discover", StringComparison.Ordinal);
+
+            if (discovering && _discover == ScriptedDiscover.Ignores)
+            {
+                await Task.Delay(Timeout.Infinite, _stop.Token); // delay: simulated
+
+                return;
+            }
+
+            var result = discovering && _discover == ScriptedDiscover.Refuses
+                ? Error("Method not found")
+                : discovering
                 ? "{\"supportedVersions\":[\"2026-07-28\"],\"capabilities\":" + _capabilities + ",\"serverInfo\":{\"name\":\"scripted\",\"version\":\"1\"}}"
                 : string.Equals(method, "initialize", StringComparison.Ordinal)
                 ? "{\"protocolVersion\":" + (message!["params"]?["protocolVersion"]?.ToJsonString() ?? "\"2025-06-18\"")
@@ -229,7 +252,10 @@ internal sealed class ScriptedMcpServer : IAsyncDisposable
                 return;
             }
 
-            var body = Encoding.UTF8.GetBytes("{\"jsonrpc\":\"2.0\",\"id\":" + id.ToJsonString() + ",\"result\":" + result + "}");
+            var answer = result.StartsWith(ErrorPrefix, StringComparison.Ordinal)
+                ? "\"error\":{\"code\":-32601,\"message\":" + result[ErrorPrefix.Length..] + "}"
+                : "\"result\":" + result;
+            var body = Encoding.UTF8.GetBytes("{\"jsonrpc\":\"2.0\",\"id\":" + id.ToJsonString() + "," + answer + "}");
             context.Response.ContentType = "application/json";
             await context.Response.OutputStream.WriteAsync(body, _stop.Token);
             context.Response.Close();
@@ -239,4 +265,17 @@ internal sealed class ScriptedMcpServer : IAsyncDisposable
             // The client went away, or the server stopped.
         }
     }
+}
+
+/// <summary>What a <see cref="ScriptedMcpServer"/> does with <c>server/discover</c>.</summary>
+internal enum ScriptedDiscover
+{
+    /// <summary>Answers it with its capabilities, on the 2026-07-28 revision.</summary>
+    Answers,
+
+    /// <summary>Answers "method not found", so the client falls back to <c>initialize</c>.</summary>
+    Refuses,
+
+    /// <summary>Never answers it, so the client falls back to <c>initialize</c> once its window has passed.</summary>
+    Ignores,
 }

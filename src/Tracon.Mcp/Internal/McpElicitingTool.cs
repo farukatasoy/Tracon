@@ -19,7 +19,8 @@ namespace Tracon;
 /// <see cref="RunStatus.AwaitingInput"/>.
 /// </para>
 /// <para>
-/// It is the layer directly around the discovered tool, inside every Tracon wrapper
+/// It is the layer around the discovered tool (and, for a tool that runs as a task, around <see cref="McpTaskTool"/>,
+/// which asks the same handler for the input a task needs), inside every Tracon wrapper
 /// (<see cref="ToolWrapperChain"/>): authorization, validation, the timeout and the output limit all
 /// apply to a suspended call exactly as to a finished one.
 /// </para>
@@ -42,7 +43,7 @@ internal sealed class McpElicitingTool : DelegatingAIFunction
         _connectionClosed = connectionClosed;
     }
 
-    /// <summary>Gets the tool as the MCP client discovered it.</summary>
+    /// <summary>Gets the tool it wraps: as the MCP client discovered it, or its task form.</summary>
     public AIFunction Remote => InnerFunction;
 
     /// <inheritdoc />

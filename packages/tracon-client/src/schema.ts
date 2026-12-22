@@ -2278,8 +2278,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Performs a semantic search in a collection (for diagnostics and calibration).
-         * @description This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance — smaller is closer — along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. The query passes the tenant's provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.
+         * Searches a collection (for diagnostics and calibration).
+         * @description This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance — smaller is closer — along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. 'mode' picks vector or hybrid ranking for this request (the host's Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant's provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.
          */
         post: operations["TraconSearchKnowledge"];
         delete?: never;
@@ -5621,6 +5621,11 @@ export interface components {
             /** @description The normalized failures reported by judges. */
             failures?: components["schemas"]["JudgeFailure"][];
         };
+        /**
+         * @description How a knowledge search ranks the chunks of a collection.
+         * @enum {unknown}
+         */
+        KnowledgeSearchMode: "Vector" | "Hybrid";
         /** @description The request that opens a provider-hosted live voice session. */
         LiveVoiceSessionCreateRequest: {
             /** @description Gets the agent session the conversation runs in. */
@@ -7836,6 +7841,11 @@ export interface components {
              * @description Cosine distance. A smaller value means closer.
              */
             distance: number | string;
+            /**
+             * Format: double
+             * @description Rank score of a hybrid search; a larger value ranks higher. Null when the search ranked by distance only. It orders one search's results and is not comparable between searches.
+             */
+            score?: null | number | string;
             /** @description Optional metadata given at write time. */
             metadata?: null | {
                 [key: string]: string;
@@ -7850,6 +7860,7 @@ export interface components {
              * @description Number of results to return. If not given, the default in configuration is used.
              */
             top?: null | number | string;
+            mode?: null | components["schemas"]["KnowledgeSearchMode"];
         };
         /**
          * @description A request to branch a conversation from a specific point. Only the conversation is copied: the
@@ -10050,6 +10061,7 @@ export type JobTriggerRequest = components['schemas']['JobTriggerRequest'];
 export type JsonElement = components['schemas']['JsonElement'];
 export type JudgeFailure = components['schemas']['JudgeFailure'];
 export type JudgeRunResponse = components['schemas']['JudgeRunResponse'];
+export type KnowledgeSearchMode = components['schemas']['KnowledgeSearchMode'];
 export type LiveVoiceSessionCreateRequest = components['schemas']['LiveVoiceSessionCreateRequest'];
 export type LiveVoiceSessionCreateResponse = components['schemas']['LiveVoiceSessionCreateResponse'];
 export type LiveVoiceSessionStatusResponse = components['schemas']['LiveVoiceSessionStatusResponse'];

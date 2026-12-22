@@ -19,7 +19,8 @@ namespace Tracon;
 /// <para>
 /// The tokenizer is built ONCE and reused: constructing one loads the vocab
 /// data package's contents, and doing that per call would make even a cheap
-/// estimate expensive.
+/// estimate expensive. The knowledge base's token chunking counts with the
+/// same instance; it is safe to use from many threads.
 /// </para>
 /// </remarks>
 internal sealed class ContextWindowEstimator
@@ -28,7 +29,7 @@ internal sealed class ContextWindowEstimator
     // Requires the Microsoft.ML.Tokenizers.Data.O200kBase package alongside
     // Microsoft.ML.Tokenizers; CreateForModel throws InvalidOperationException at
     // runtime without it — measured.
-    private static readonly Tokenizer Tokenizer = TiktokenTokenizer.CreateForModel("gpt-4o");
+    internal static readonly Tokenizer Tokenizer = TiktokenTokenizer.CreateForModel("gpt-4o");
 
     private readonly IModelProviderRegistry _registry;
     private readonly IOptionsMonitor<TraconOptions> _optionsMonitor;

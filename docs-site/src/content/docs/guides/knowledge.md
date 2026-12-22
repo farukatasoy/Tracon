@@ -12,13 +12,13 @@ documents into a named collection. An agent gets a code-defined
 ```mermaid
 flowchart LR
     accTitle: Knowledge ingestion and retrieval
-    accDescr: Documents become embeddings in PostgreSQL with pgvector, while an agent independently calls search_knowledge to retrieve relevant chunks.
+    accDescr: Documents become embeddings and a keyword index in PostgreSQL with pgvector, while an agent independently calls search_knowledge to retrieve relevant chunks.
     D["Document text or chunks"] --> E["Embedding generator"]
     E --> V["PostgreSQL and pgvector"]
     Q["Diagnostic search HTTP API"] --> V
     A["Agent with vector search enabled"] --> T["search_knowledge tool"]
     T --> V
-    V --> H["Nearest chunks<br/>smaller distance is closer"]
+    V --> H["Ranked chunks<br/>by distance, or by a fused score in hybrid mode"]
 ```
 
 The HTTP API owns ingestion, listing, deletion, and diagnostic search. The agent does
@@ -56,6 +56,7 @@ builder.Services.Configure<TraconKnowledgeOptions>(options =>
     options.ChunkSize = 1_000;
     options.ChunkOverlap = 100;
     options.MaxResults = 5;
+    options.SearchMode = KnowledgeSearchMode.Vector; // or Hybrid, see below
     options.EmbeddingProvider = "openai";
 });
 
@@ -113,10 +114,14 @@ alter the existing column. Plan a new database migration and re-embed every docu
 :::
 
 Turning `EnableKnowledge` on applies one additional migration set: it runs
-`CREATE EXTENSION IF NOT EXISTS vector`, creates the `document_embeddings` table, and
-adds an HNSW cosine-distance index. The database role that applies migrations must be
+`CREATE EXTENSION IF NOT EXISTS vector`, creates the `document_embeddings` table with an
+HNSW cosine-distance index, and creates `document_embedding_terms`, a keyword table with a
+GIN index that a trigger fills, for [hybrid search](#hybrid-search). The database role that applies migrations must be
 allowed to create the `vector` extension, or an operator must install it first —
-while the option stays off, none of this runs and no permission is needed.
+while the option stays off, none of this runs and no permission is needed. The host applies
+this set (`AutoApplyMigrations`, or `IMigrationApplier.ApplyAsync()`); `tracon migrate`
+applies the core set only. If you upgrade a database that already holds chunks, read
+[the upgrade note](/guides/production-upgrades/#knowledge-base-keyword-index).
 
 ## Give an agent access to one collection
 
@@ -196,6 +201,37 @@ curl -sS -X POST \
 The response contains `sourceId` and `chunkCount`. Uploading the same `sourceId`
 again replaces all old chunks in one PostgreSQL transaction.
 
+### Choose how text is split
+
+Two settings, both off by default, change how the server cuts raw `text`. They apply to
+documents uploaded after the change; chunks you send yourself are never re-cut.
+
+```json title="appsettings.json"
+{
+  "Tracon": {
+    "Knowledge": {
+      "ChunkUnit": "Tokens",
+      "ChunkSize": 400,
+      "ChunkOverlap": 40,
+      "SplitOnMarkdownHeadings": true
+    }
+  }
+}
+```
+
+- `ChunkUnit` selects the unit of `ChunkSize` and `ChunkOverlap`: `Characters` (the
+  default) or `Tokens`. The defaults stay `1000` and `100`, so with `Tokens` alone a
+  chunk holds up to 1,000 tokens, several times more text than before — set both numbers.
+- Tokens are counted with the `o200k_base` encoding. The count is an estimate: your
+  embedding model may count differently, so keep `ChunkSize` below the model's input
+  limit with room to spare. A boundary never splits an emoji or another character that
+  needs two UTF-16 units, and every chunk is an exact slice of the text you sent.
+- `SplitOnMarkdownHeadings` cuts the text at Markdown headings (`#` to `######`) before
+  it splits, so no chunk spans two sections. A `#` inside a fenced code block is not a
+  heading, also when the block opens on a list item or in a block quote. The heading line
+  stays in the first chunk of its section; later chunks of the section do not repeat it,
+  and the overlap never reaches into another section.
+
 For a pre-chunked pipeline, send `chunks`:
 
 ```json
@@ -228,13 +264,80 @@ curl -sS -X POST \
   -d '{"query":"Can an unused order be returned after two weeks?","top":3}'
 ```
 
-Each hit contains `sourceId`, `chunkIndex`, `content`, `distance`, and optional
-metadata. Results are ordered by ascending cosine distance. Smaller is closer.
+Each hit contains `sourceId`, `chunkIndex`, `content`, `distance`, `score`, and
+optional metadata. In vector mode `score` is `null` and results are ordered by ascending
+cosine distance: smaller is closer. In hybrid mode results are ordered by descending
+`score`, ties by ascending distance.
 
 If the right chunk is absent here, the agent never received it. Fix ingestion,
 chunking, the embedding model, or collection routing before changing the prompt.
 Every diagnostic search and every tool query makes an embedding call, so it has the
 latency and cost of that provider call.
+
+## Hybrid search
+
+Vector search ranks by meaning. It often misses the one chunk that holds an exact error
+code, product number or regulation number, because an embedding does not keep the code
+itself. Hybrid search adds a keyword ranking of the query text and fuses the two
+rankings:
+
+```json title="appsettings.json"
+{
+  "Tracon": {
+    "Knowledge": {
+      "SearchMode": "Hybrid"
+    }
+  }
+}
+```
+
+The setting applies to the search endpoint and to every agent's `search_knowledge` tool.
+It does not embed anything more: the query is embedded once, as before. To compare the
+two rankings, one search request may choose its own mode:
+
+```bash
+curl -sS -X POST \
+  http://localhost:5081/tracon/api/knowledge/support-policies/search \
+  -H "Authorization: Bearer $TRACON_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"How do I fix ERR-9042?","mode":"Hybrid"}'
+```
+
+The store must support keyword search. The PostgreSQL store does; a custom
+`IVectorSearchStore` says so with `SupportsKeywordSearch` (see
+[Write your own store](/guides/write-your-own-store/)). Otherwise, in hybrid mode, an
+agent with `EnableVectorSearch` fails compilation and a search request answers `501`,
+both naming `Tracon:Knowledge:SearchMode`. Tracon never falls back to vector search
+without telling you.
+
+How the PostgreSQL store ranks:
+
+- **Two candidate lists, one query.** The vector list and the keyword list each take
+  four times `top` candidates, then reciprocal rank fusion (constant 60) adds
+  `1 / (60 + position)` for each list a chunk appears in. `score` is that sum: it orders
+  one search and is not a similarity or a probability.
+- **A chunk only the keyword list found can have a large `distance`.** `distance` is
+  always the cosine distance; the order comes from `score`.
+- **Words are joined with OR.** When the query has words that contain a digit (`ERR-9042`,
+  `X200`, `6698`), only those are searched for: the keyword ranking has no rarity
+  weighting, so the common words of a sentence would otherwise outrank the code. A query
+  without such words searches every word, common words included (there are no stop words),
+  so hybrid mode helps most when the query carries a code or a number. A word that
+  PostgreSQL reads as several tokens (`ERR-9042` is `err` followed by `-9042`) must match
+  them next to each other, so a query of only the digits does not find the code: `9042`
+  does not match `ERR-9042`, whose number the parser reads as `-9042`.
+- **No stemming and no stop words** (the `simple` configuration), because one database
+  often holds documents in several languages. Case is folded by the database's locale:
+  on a UTF-8 locale such as `en_US.UTF-8` it folds non-ASCII letters too — the dotted
+  capital I (U+0130) matches `i`, while the dotless i (U+0131) stays a different letter —
+  and on a `C` locale only ASCII letters are folded.
+- The PostgreSQL text parser decides what a word is. For example it reads `a/b` as one
+  word, so `ERR-1/ERR-2` is not found by `ERR-2`.
+- Only the first 65,536 characters of a chunk are indexed for keywords, because
+  PostgreSQL limits the size of the index value. The vector ranking still sees the chunk.
+- **A query of common words is slower**, because every matching chunk is ranked: on 20,000
+  chunks of about 1,000 characters in a test container, such a hybrid search took about
+  170 ms, and one for a code about 5 ms.
 
 ## Manage sources
 
@@ -256,18 +359,23 @@ of embedding calls.
 | Setting or rule | Default or behavior |
 |---|---|
 | `Dimensions` | 1536 |
-| `ChunkSize` | 1000 characters |
-| `ChunkOverlap` | 100 characters |
+| `ChunkSize` | 1000, in `ChunkUnit` units |
+| `ChunkOverlap` | 100, in `ChunkUnit` units |
+| `ChunkUnit` | `Characters` (or `Tokens`, counted with `o200k_base`) |
+| `SplitOnMarkdownHeadings` | `false` |
+| `SearchMode` | `Vector` (or `Hybrid`) |
 | `MaxResults` | 5 |
 | `EmbeddingProvider` | Not set: the generator's reported name is used |
 | `EmbeddingModel` | Not set: the generator's reported default model is used; at most 200 characters |
 | Chunking bounds | `ChunkSize > 0` and `0 <= ChunkOverlap < ChunkSize` |
-| Raw text chunking | Character-based, then every chunk is embedded |
+| Raw text chunking | By `ChunkUnit`, optionally cut at headings first; every chunk is embedded |
 | Collection name | Letters, digits, underscores, and hyphens only |
 | Source replacement | Same `sourceId` replaces all chunks in that collection |
 | Distance | Cosine distance; smaller is closer |
+| Score | Hybrid only; larger ranks higher |
 | Tenant boundary | Every write and search is scoped to the current tenant |
 | Built-in vector store | PostgreSQL only |
+| Unreadable `SearchMode` or `ChunkUnit` | The host does not start |
 
 The HTTP search request can set `top`. A value below 1 is refused with `400`; this endpoint
 does not apply the `1..200` clamp used by paged list endpoints. The agent tool always uses
@@ -282,7 +390,9 @@ with `EnableVectorSearch = true` fails compilation instead of receiving an empty
 
 - Use the same embedding model and dimensions for document and query embeddings.
 - Treat an embedding-model change as a data migration. Re-embed the full collection.
-- Tune character chunk size and overlap against real documents and retrieval evals.
+- Tune chunk unit, size and overlap against real documents and retrieval evals.
+- If your documents carry codes or numbers that people search for, try hybrid mode and
+  compare both rankings on real questions before you switch.
 - Use stable, URL-safe source ids. Re-upload is replacement, not an appended version.
 - Separate collections when access or retrieval domains differ. Tenant scoping is
   automatic, but collection design is yours.
@@ -311,6 +421,15 @@ re-embed the collection.
 **The agent compiles without `search_knowledge` in `ToolNames`.** This is expected.
 `EnableVectorSearch` adds the code-defined tool during compilation.
 
+**A search or an agent fails with `Tracon:Knowledge:SearchMode`.** Hybrid mode is
+on and the store does not support keyword search. Use the PostgreSQL store, implement
+`SupportsKeywordSearch` in yours, or set the mode to `Vector`.
+
+**Hybrid search does not find a code.** Check that the code is in the chunk text exactly
+as written, within its first 65,536 characters, and that the query writes it the same way.
+The keyword index does not know that `ERR 9042` and `ERR-9042` are the same code, and a
+query of only the digits (`9042`) does not find `ERR-9042`.
+
 **Search returns irrelevant chunks.** Run the diagnostic endpoint. Check collection,
 source content, chunk boundaries, embedding consistency, and distance distribution.
 Prompt changes cannot recover a chunk that retrieval did not return.
@@ -327,6 +446,8 @@ fresh embeddings. Avoid unstable source ids that cause unnecessary full replacem
 - [`TraconKnowledgeOptions` API](/api/tracon.traconknowledgeoptions/)
 - [`MemorySettings` API](/api/tracon.memorysettings/)
 - [`IVectorSearchStore` API](/api/tracon.ivectorsearchstore/)
+- [`KnowledgeSearchMode` API](/api/tracon.knowledgesearchmode/)
+- [`KnowledgeChunkUnit` API](/api/tracon.knowledgechunkunit/)
 - [`UploadDocumentRequest` API](/api/tracon.uploaddocumentrequest/)
 - [`SearchKnowledgeRequest` API](/api/tracon.searchknowledgerequest/)
 - [`UsePostgreSql` API](/api/tracon.traconpostgresqlbuilderextensions/)

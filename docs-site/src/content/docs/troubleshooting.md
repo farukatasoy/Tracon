@@ -512,6 +512,21 @@ the tool return less, or raise the limit; the result is still trimmed to
 `Tools:DefaultMaxOutputBytes` (1 MiB) afterwards. A stream of events is counted per event, not in
 total. The limit applies when a connection is opened.
 
+### A long MCP tool call is cut, though the tool timeout is longer
+
+A proxy between Tracon and the server limits how long it waits for the first byte, and a
+Streamable HTTP server sends the headers together with the result. If the server offers the
+MCP Tasks extension, set `Tracon:Mcp:EnableTasks` to `true`: the call then answers with a
+task id at once and Tracon polls for the result. A call longer than `Tracon:Tools:DefaultTimeout`
+is then bounded by `Tracon:Mcp:TaskTimeout` (10 minutes). See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
+
+### A task fails with "MRTR and tasks cannot be composed"
+
+The server asked for user input by ending the call with `input_required`, which the MCP C#
+SDK does not support inside a task. Turn `Tracon:Mcp:EnableTasks` off for that application,
+or have the server ask with an elicitation request of its own while the task runs.
+
 ### MCP OAuth says "not found or has expired" after consent
 
 If more than one instance serves the application, the provider's redirect may have reached an instance that did

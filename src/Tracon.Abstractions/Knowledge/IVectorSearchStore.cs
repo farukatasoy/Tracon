@@ -44,6 +44,18 @@ public interface IVectorSearchStore
     int Dimensions { get; }
 
     /// <summary>
+    /// Whether <see cref="SearchAsync"/> can combine a keyword search of
+    /// <see cref="VectorSearchRequest.QueryText"/> with the vector search. The default is
+    /// <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// A host that asks for hybrid search on a store that returns <see langword="false"/>
+    /// gets an error that names the setting; it never gets a vector-only result in silence.
+    /// A store that wraps another store must forward this member.
+    /// </remarks>
+    bool SupportsKeywordSearch => false;
+
+    /// <summary>
     /// Writes chunks together with their embeddings. If the same source
     /// (<paramref name="sourceId"/>) is written again, the old chunks are deleted.
     /// </summary>
@@ -65,7 +77,11 @@ public interface IVectorSearchStore
     /// <summary>Returns the chunks nearest to the embedding.</summary>
     /// <param name="request">The search request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>Results ordered by ascending distance.</returns>
+    /// <returns>
+    /// Results ordered by ascending distance. When the store supports keyword search and
+    /// <see cref="VectorSearchRequest.QueryText"/> is set, the results are ordered by
+    /// descending <see cref="VectorSearchHit.Score"/>, ties by ascending distance.
+    /// </returns>
     ValueTask<IReadOnlyList<VectorSearchHit>> SearchAsync(
         VectorSearchRequest request,
         CancellationToken cancellationToken = default);

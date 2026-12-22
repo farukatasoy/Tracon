@@ -240,6 +240,26 @@ public static class TraconMcpBuilderExtensions
             static o => o.MaxResponseBytes,
             static (o, v) => o.MaxResponseBytes = v);
 
+        read.Boolean(
+            nameof(TraconMcpOptions.EnableTasks),
+            static o => o.EnableTasks,
+            static (o, v) => o.EnableTasks = v);
+
+        read.TimeSpan(
+            nameof(TraconMcpOptions.TaskTimeout),
+            static o => o.TaskTimeout,
+            static (o, v) => o.TaskTimeout = v);
+
+        read.TimeSpan(
+            nameof(TraconMcpOptions.TaskMinPollInterval),
+            static o => o.TaskMinPollInterval,
+            static (o, v) => o.TaskMinPollInterval = v);
+
+        read.TimeSpan(
+            nameof(TraconMcpOptions.TaskMaxPollInterval),
+            static o => o.TaskMaxPollInterval,
+            static (o, v) => o.TaskMaxPollInterval = v);
+
         read.Int32(
             nameof(TraconMcpOptions.MaxResourcesPerServer),
             static o => o.MaxResourcesPerServer,

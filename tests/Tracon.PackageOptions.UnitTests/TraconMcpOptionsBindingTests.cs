@@ -21,6 +21,10 @@ public sealed class TraconMcpOptionsBindingTests
             ["Tracon:Mcp:StaleToolRetention"] = "00:20:00",
             ["Tracon:Mcp:ConnectionTimeout"] = "00:00:45",
             ["Tracon:Mcp:MaxToolsPerServer"] = "7",
+            ["Tracon:Mcp:EnableTasks"] = "true",
+            ["Tracon:Mcp:TaskTimeout"] = "00:30:00",
+            ["Tracon:Mcp:TaskMinPollInterval"] = "00:00:02",
+            ["Tracon:Mcp:TaskMaxPollInterval"] = "00:00:40",
             ["Tracon:Mcp:MaxResponseBytes"] = "2097152",
             ["Tracon:Mcp:MaxResourcesPerServer"] = "11",
             ["Tracon:Mcp:MaxPromptsPerServer"] = "13",
@@ -39,6 +43,10 @@ public sealed class TraconMcpOptionsBindingTests
         options.StaleToolRetention.ShouldBe(TimeSpan.FromMinutes(20));
         options.ConnectionTimeout.ShouldBe(TimeSpan.FromSeconds(45));
         options.MaxToolsPerServer.ShouldBe(7);
+        options.EnableTasks.ShouldBeTrue();
+        options.TaskTimeout.ShouldBe(TimeSpan.FromMinutes(30));
+        options.TaskMinPollInterval.ShouldBe(TimeSpan.FromSeconds(2));
+        options.TaskMaxPollInterval.ShouldBe(TimeSpan.FromSeconds(40));
         options.MaxResponseBytes.ShouldBe(2097152);
         options.MaxResourcesPerServer.ShouldBe(11);
         options.MaxPromptsPerServer.ShouldBe(13);

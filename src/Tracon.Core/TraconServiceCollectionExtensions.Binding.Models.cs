@@ -351,6 +351,21 @@ public static partial class TraconServiceCollectionExtensions
             static o => o.MaxResults,
             static (o, v) => o.MaxResults = v);
 
+        read.Enum<KnowledgeChunkUnit>(
+            nameof(TraconKnowledgeOptions.ChunkUnit),
+            static o => o.ChunkUnit,
+            static (o, v) => o.ChunkUnit = v);
+
+        read.Boolean(
+            nameof(TraconKnowledgeOptions.SplitOnMarkdownHeadings),
+            static o => o.SplitOnMarkdownHeadings,
+            static (o, v) => o.SplitOnMarkdownHeadings = v);
+
+        read.Enum<KnowledgeSearchMode>(
+            nameof(TraconKnowledgeOptions.SearchMode),
+            static o => o.SearchMode,
+            static (o, v) => o.SearchMode = v);
+
         if (section[nameof(TraconKnowledgeOptions.EmbeddingProvider)] is { Length: > 0 } embeddingProvider)
         {
             options.EmbeddingProvider = embeddingProvider;

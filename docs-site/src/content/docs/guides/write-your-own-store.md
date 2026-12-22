@@ -253,6 +253,22 @@ Four have no contract yet: `IConversationBranchStore`, `IDataSubjectStore`,
 `ITenantStore` and `IVectorSearchStore`. Implementing one of those is supported;
 you write your own tests for it.
 
+An `IVectorSearchStore` that can rank by keywords as well overrides
+`SupportsKeywordSearch` to return `true` (the default is `false`). Tracon then passes the
+query text in `VectorSearchRequest.QueryText` when the host asks for
+[hybrid search](/guides/knowledge/#hybrid-search). In that case your store:
+
+- keeps the tenant and collection filter in **every** ranking it combines, not only in
+  the final result;
+- applies `MaxDistance` to the vector ranking only;
+- returns a `Score` (larger is better) on every hit, ordered by descending score and then
+  by ascending distance, and still fills `Distance` with the cosine distance;
+- treats the text as data: it is what a user or a model typed, so it must never fail on
+  punctuation or search-syntax characters, and a text with no words ranks by vector alone.
+
+A store that wraps another one forwards `SupportsKeywordSearch`; the interface default
+would otherwise report `false` for a store that supports it.
+
 One contract asks for a diagnostic suppression. `AgentFileStoreContract` hands you
 `AgentFileStore`, a Microsoft Agent Framework type that Microsoft marks experimental, so a test
 class that derives from it reports `MAAI001` until you suppress it
