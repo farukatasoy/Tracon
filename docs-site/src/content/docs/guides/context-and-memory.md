@@ -184,6 +184,54 @@ MAF currently marks its compaction and `AgentFileStore` APIs as evaluation featu
 Tracon keeps the integration in one compiler boundary, but you should still test
 context behavior when upgrading MAF packages.
 
+## Check a prompt against the context window before running it
+
+The pre-flight check is `TraconPreflightOptions`, bound from
+`Tracon:Preflight`. It is off until `Enabled` is set, and `ReserveRatio` decides
+how much of the window is held back for the answer.
+
+`ContextWindowTokens` on a catalog `ModelDescriptor` powers two features:
+derivation for `ContextWindow` compaction, and an optional pre-flight check on
+`POST /api/agents/{name}/run` that rejects an oversized prompt **before** any
+provider is called.
+
+```json
+{
+  "Tracon": {
+    "Preflight": {
+      "Enabled": true,
+      "ReserveRatio": 0.2
+    }
+  }
+}
+```
+
+`Preflight.Enabled` is off by default: a wrong estimate stops a run that
+would have succeeded, and that risk needs an explicit opt-in.
+A long session is sent to the model whole: a session of 20 000 messages put 1.4 MB into every request.
+Tracon sets no byte limit of its own on a request, because a byte count knows nothing of the model's
+window and would be too tight for one model and too loose for the next. The pre-flight check and
+[compaction](#choose-a-compaction-strategy) bound it by the window; turn them on for sessions that grow.
+`ReserveRatio` (default `0.2`, from `0` to `1`) sets aside a share of the window for the answer;
+a prompt estimated above the remaining budget returns `400` with the counted
+and allowed token numbers, and no provider is contacted.
+
+The count is **approximate** — it uses a single fixed OpenAI encoding
+regardless of the bound provider, because Anthropic and Google publish no
+equivalent offline tokenizer. Diagnose the estimate for any agent, independent
+of whether the check is enabled, with:
+
+```bash
+curl -X POST "http://localhost:5081/tracon/api/agents/support/estimate" \
+  -H "Authorization: Bearer $TRACON_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"..."}'
+```
+
+`contextWindowTokens` and `allowedPromptTokens` come back `null` when the
+agent's model is not in the catalog — a missing catalog entry is never treated
+as a rejection, since there is nothing to compare the prompt against.
+
 ## Understand the memory flags
 
 All `MemorySettings` flags default to `false`.
