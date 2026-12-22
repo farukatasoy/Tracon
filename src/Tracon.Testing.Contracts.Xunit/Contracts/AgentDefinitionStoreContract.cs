@@ -460,6 +460,14 @@ public abstract class AgentDefinitionStoreContract : TenantIsolationContract<IAg
             },
             SkillNames = ["house-skill"],
             Skills = new SkillSettings { DisableReadApproval = true },
+
+            // Remote skills, one pinned and one not: a store that dropped the pin would load whatever the
+            // server publishes now.
+            McpSkills =
+            [
+                new McpSkillReference { Server = "company", Name = "refunds", ContentSha256 = new string('a', 64) },
+                new McpSkillReference { Server = "company", Name = "shipping" },
+            ],
             Workspace = new WorkspaceSettings { Enabled = true, ReadOnly = true, DisableReadApproval = true },
 
             // One callee as it is now and one pinned: a store that dropped the pin would run the pinned
@@ -527,6 +535,7 @@ public abstract class AgentDefinitionStoreContract : TenantIsolationContract<IAg
         loaded.Model.ResponseFormat.SchemaDescription.ShouldBe("Schema of an invoice summary.");
         loaded.ToolNames.ShouldBe(["alpha", "beta"]);
         loaded.SkillNames.ShouldBe(["house-skill"]);
+        loaded.McpSkills.ShouldBe(original.McpSkills);
         loaded.Skills.ShouldNotBeNull().DisableReadApproval.ShouldBeTrue();
         loaded.Workspace.ShouldBe(new WorkspaceSettings { Enabled = true, ReadOnly = true, DisableReadApproval = true });
         loaded.CallableAgents.ShouldBe([new CallableAgentReference { Name = "researcher" }, new CallableAgentReference { Name = "writer", Version = 2 }]);

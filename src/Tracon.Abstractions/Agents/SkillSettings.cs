@@ -1,7 +1,8 @@
 namespace Tracon;
 
 /// <summary>
-/// Settings for how an agent uses the skills it names in <c>AgentDefinition.SkillNames</c>.
+/// Settings for how an agent uses the skills it names in <c>AgentDefinition.SkillNames</c>. A definition that
+/// names a remote skill (<c>AgentDefinition.McpSkills</c>) cannot turn the read approval off.
 /// </summary>
 /// <remarks>
 /// <para>

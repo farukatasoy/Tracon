@@ -63,7 +63,7 @@ internal static class RunContinuationEligibility
                    "; a code-defined or deleted agent cannot be continued.";
         }
 
-        if (definition.SkillNames.Count > 0 || definition.CallableAgents.Count > 0)
+        if (definition.SkillNames.Count > 0 || definition.McpSkills.Count > 0 || definition.CallableAgents.Count > 0)
         {
             return $"Agent '{agentName}' uses skills or callable sub-agents, which do not go " +
                    "through tool playback; continuing it could silently repeat a completed skill or " +

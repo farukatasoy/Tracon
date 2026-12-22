@@ -72,6 +72,23 @@ public sealed record AgentDefinition
     public SkillSettings? Skills { get; init; }
 
     /// <summary>
+    /// Gets the skills of remote MCP servers this agent may load at run time, each named with its server.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The <c>Tracon.Mcp</c> package (<c>UseMcp()</c>) reads them from the tenant's registered servers; without it,
+    /// building the agent fails. They count toward the same per-agent limit as <see cref="SkillNames"/>, and no
+    /// name may appear twice across both lists.
+    /// </para>
+    /// <para>
+    /// Their text is third-party input, so the two read tools always ask for approval:
+    /// <see cref="SkillSettings.DisableReadApproval"/> cannot be combined with this list, and an agent that
+    /// names a remote skill cannot be exposed over A2A or MCP. See <see cref="McpSkillReference"/>.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<McpSkillReference> McpSkills { get => field ?? []; init; }
+
+    /// <summary>
     /// Gets the names of the agent extensions this agent is compiled with, in call
     /// order. Every name must match an extension registered in code with
     /// <c>AddAgentExtension</c>; otherwise building the agent fails.

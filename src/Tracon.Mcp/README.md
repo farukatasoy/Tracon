@@ -105,6 +105,19 @@ something else the second time, it gets `decline`.
 
 Details: <https://tracon.dev/concepts/tools/#a-server-asks-the-user-for-input>
 
+## Skills of a server
+
+A server that publishes skills through the MCP Skills extension can be named by an agent:
+`McpSkills = [new McpSkillReference { Server = "company-skills", Name = "refund-policy" }]`.
+Tracon reads the skill when a run needs it, over the tenant's own registration. Its text is
+third-party input:
+
+- `load_skill` and `read_skill_resource` always ask for approval, and no script runs.
+- Every file must match the SHA-256 digest the server declares; `ContentSha256` also pins the
+  `SKILL.md` you reviewed. A refusal is audited as `mcp.skill.rejected`.
+
+Details: <https://tracon.dev/concepts/tools/#skills-from-an-mcp-server>
+
 ## Long tool calls as tasks
 
 A proxy that limits the time to the first response byte cuts a long `tools/call`. Turn
@@ -132,6 +145,8 @@ tasks off for such a server.
 | `RefreshInterval` | 5 min | How often the tool list is refreshed |
 | `ConnectionTimeout` | 30 sec | The upper bound for connecting and listing |
 | `MaxToolsPerServer` | 100 | The upper bound on tool count per server |
+| `MaxSkillsPerServer` | 100 | The upper bound on skill count per server |
+| `MaxResourceBytesPerResource` | 64 KiB | The largest resource or skill file that is read |
 | `EnableTasks` | `false` | Call a tool of a server that offers MCP Tasks as a task |
 | `TaskTimeout` | 10 min | The longest one tool call run as a task may take |
 | `TaskMinPollInterval` | 1 sec | The shortest wait between two `tasks/get` requests |

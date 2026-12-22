@@ -57,6 +57,7 @@ public sealed partial class AgentDefinitionCompiler
     private readonly ITenantContext? _tenantContext;
     private readonly ModelBinding? _utilityModel;
     private readonly IMcpResourceContextProviderFactory? _mcpResources;
+    private readonly IMcpSkillsSourceFactory? _mcpSkills;
     private readonly IVectorSearchStore? _vectorSearchStore;
     private readonly IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
     private readonly int _knowledgeMaxResults;
@@ -111,6 +112,7 @@ public sealed partial class AgentDefinitionCompiler
         _utilityModel = context.UtilityModel;
         _fileStore = context.FileStore;
         _mcpResources = context.McpResources;
+        _mcpSkills = context.McpSkills;
         _vectorSearchStore = context.VectorSearchStore;
         _embeddingGenerator = context.EmbeddingGenerator;
         _knowledgeMaxResults = context.KnowledgeMaxResults;

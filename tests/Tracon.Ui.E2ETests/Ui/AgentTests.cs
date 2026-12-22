@@ -125,6 +125,36 @@ public sealed class AgentTests(BrowserFixture browsers)
         await Expect(session.Page.GetByTestId("fallback-provider-0")).ToHaveCountAsync(0);
     }
 
+    // PUT replaces the whole definition: a remote skill the form did not carry would be erased by the next edit.
+    [Fact]
+    public async Task An_mcp_skill_added_in_the_editor_survives_a_later_edit()
+    {
+        await using var host = await UiHost.StartAsync(configureTracon: static builder => builder.UseMcp());
+        await using var session = await Session.OpenAsync(browsers, host);
+
+        await session.Page.GotoAsync($"{host.UiAddress}/agents/new");
+        await WaitForDefaultProviderAsync(session.Page);
+
+        await session.Page.GetByTestId("agent-name").FillAsync("remote-skill-agent");
+        await session.Page.GetByTestId("agent-model").FillAsync(ScriptedModels.Default);
+        await session.Page.GetByTestId("add-mcp-skill").ClickAsync();
+        await session.Page.GetByTestId("mcp-skill-server-0").FillAsync("docs");
+        await session.Page.GetByTestId("mcp-skill-name-0").FillAsync("refund-policy");
+        await session.Page.GetByTestId("agent-save").ClickAsync();
+        await WaitForAgentSavedAsync(session.Page, "remote-skill-agent", 1);
+
+        await session.Page.GetByRole(AriaRole.Link, new() { Name = "Edit" }).ClickAsync();
+        await Expect(session.Page.GetByTestId("mcp-skill-name-0")).ToHaveValueAsync("refund-policy");
+        await session.Page.GetByTestId("agent-display-name").FillAsync("Refunds");
+        await session.Page.GetByTestId("agent-save").ClickAsync();
+        await WaitForAgentSavedAsync(session.Page, "remote-skill-agent", 2);
+
+        await session.Page.GetByRole(AriaRole.Link, new() { Name = "Edit" }).ClickAsync();
+        await Expect(session.Page.GetByTestId("agent-display-name")).ToHaveValueAsync("Refunds");
+        await Expect(session.Page.GetByTestId("mcp-skill-server-0")).ToHaveValueAsync("docs");
+        await Expect(session.Page.GetByTestId("mcp-skill-name-0")).ToHaveValueAsync("refund-policy");
+    }
+
     [Fact]
     public async Task Context_panel_reflects_selected_strategy_in_request_preview()
     {

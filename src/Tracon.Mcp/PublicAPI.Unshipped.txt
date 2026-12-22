@@ -43,3 +43,5 @@ const Tracon.TraconMcpOptions.SectionName = "Tracon:Mcp" -> string!
 static Tracon.TraconMcpBuilderExtensions.UseMcp(this Tracon.ITraconBuilder! builder) -> Tracon.ITraconBuilder!
 static Tracon.TraconMcpBuilderExtensions.UseMcp(this Tracon.ITraconBuilder! builder, Microsoft.Extensions.Configuration.IConfiguration! configurationSection, System.Action<Tracon.TraconMcpOptions!>? configure) -> Tracon.ITraconBuilder!
 static Tracon.TraconMcpBuilderExtensions.UseMcp(this Tracon.ITraconBuilder! builder, System.Action<Tracon.TraconMcpOptions!>! configure) -> Tracon.ITraconBuilder!
+Tracon.TraconMcpOptions.MaxSkillsPerServer.get -> int
+Tracon.TraconMcpOptions.MaxSkillsPerServer.set -> void

@@ -14,6 +14,7 @@ hosted_tool_conflict
 hosted_tool_not_callable
 hosted_tool_unsupported
 invalid_conversation_memory_limit
+invalid_mcp_skill
 invalid_setting
 loop_criteria_empty
 loop_criterion_kind_missing
@@ -29,6 +30,8 @@ loop_reviewer_not_found
 loop_reviewer_self
 loop_reviewer_verdict_unknown
 loop_reviewer_version_invalid
+mcp_skill_name_conflict
+mcp_skill_read_approval
 mcp_unreachable
 missing_parameter
 output_truncation_risk

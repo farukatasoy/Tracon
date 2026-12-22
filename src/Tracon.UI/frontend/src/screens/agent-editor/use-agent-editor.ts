@@ -12,10 +12,11 @@ import type {
   AgentDescriptor,
   AgentDetailResponse,
   AgentSkillDefinition,
+  McpServerDefinition,
   ModelProviderDescriptor,
   ToolDescriptor,
 } from '../../lib/server-types';
-import { emptyForm, emptySkills, emptyWorkspace, fromDefinition, isValidJson, isValidSeed, toRequest, withDefaultProvider, type FormState } from './model';
+import { emptyForm, emptySkills, emptyWorkspace, fromDefinition, fromMcpSkills, isValidJson, isValidSeed, toRequest, withDefaultProvider, type FormState } from './model';
 
 export interface UseAgentEditorResult {
   editing: boolean;
@@ -32,6 +33,7 @@ export interface UseAgentEditorResult {
   setForm: Dispatch<SetStateAction<FormState>>;
   tools: ReturnType<typeof useQuery<ToolDescriptor[]>>;
   skills: ReturnType<typeof useQuery<AgentSkillDefinition[]>>;
+  mcpServers: ReturnType<typeof useQuery<McpServerDefinition[]>>;
   /** The agent extensions the host registered (`GET /api/agent-extensions`). */
   extensions: ReturnType<typeof useQuery<AgentExtensionResponse[]>>;
   agents: ReturnType<typeof useQuery<AgentDescriptor[]>>;
@@ -70,6 +72,11 @@ export function useAgentEditor(name: string | undefined): UseAgentEditorResult {
   const skills = useQuery({
     queryKey: ['skills'],
     queryFn: () => unwrap(client.GET('/api/skills')) as Promise<AgentSkillDefinition[]>,
+  });
+  // Only the names of the registered servers, offered as suggestions for a remote skill row.
+  const mcpServers = useQuery({
+    queryKey: ['mcp-servers'],
+    queryFn: () => unwrap(client.GET('/api/mcp-servers')) as Promise<McpServerDefinition[]>,
   });
   const extensions = useQuery({
     queryKey: ['agent-extensions'],
@@ -123,6 +130,7 @@ export function useAgentEditor(name: string | undefined): UseAgentEditorResult {
         model: descriptor.model?.model ?? current.model,
         toolNames: [...descriptor.toolNames],
         skillNames: [...descriptor.skillNames],
+        mcpSkills: fromMcpSkills(descriptor.mcpSkills),
         skills: descriptor.skills ?? emptySkills,
         workspace: descriptor.workspace ?? emptyWorkspace,
         extensionNames: [...descriptor.extensionNames],
@@ -193,6 +201,7 @@ export function useAgentEditor(name: string | undefined): UseAgentEditorResult {
     setForm,
     tools,
     skills,
+    mcpServers,
     extensions,
     agents,
     providers,

@@ -79,6 +79,12 @@ internal sealed class AgentCompilationServices
     public IMcpResourceContextProviderFactory? McpResources { get; init; }
 
     /// <summary>
+    /// Gets the factory of the skill source for <see cref="AgentDefinition.McpSkills"/>. When
+    /// <see langword="null"/>, a definition that names a remote skill gets a compilation error.
+    /// </summary>
+    public IMcpSkillsSourceFactory? McpSkills { get; init; }
+
+    /// <summary>
     /// Gets the semantic search store. When <see langword="null"/>, a definition that asks for vector search gets a
     /// compilation error.
     /// </summary>

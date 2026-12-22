@@ -126,6 +126,11 @@ public sealed class RunContinuationEligibilityTests
             .ShouldNotBeNull().ShouldContain("skills or callable sub-agents", Case.Sensitive);
         RunContinuationEligibility.DefinitionRefusal(Definition() with { CallableAgents = ["researcher"] }, "support", null)
             .ShouldNotBeNull().ShouldContain("skills or callable sub-agents", Case.Sensitive);
+        RunContinuationEligibility.DefinitionRefusal(
+                Definition() with { McpSkills = [new McpSkillReference { Server = "remote", Name = "refunds" }] },
+                "support",
+                null)
+            .ShouldNotBeNull().ShouldContain("skills or callable sub-agents", Case.Sensitive);
     }
 
     [Fact]

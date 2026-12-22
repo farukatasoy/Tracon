@@ -4,6 +4,7 @@ import type {
   CompactionSettings,
   CompactionStrategyKind,
   HarnessSettings,
+  McpSkillReference,
   MemorySettings,
   ModelBinding,
   ModelFallback,
@@ -105,6 +106,13 @@ export interface CultureInstructions {
   text: string;
 }
 
+/** One row of the remote (MCP) skills list; the pin is text in the form and `null` when empty. */
+export interface McpSkillRow {
+  server: string;
+  name: string;
+  contentSha256: string;
+}
+
 /**
  * Definition fields the console stores but offers no control for.
  *
@@ -170,6 +178,7 @@ export interface FormState {
   fallbacks: ModelFallback[];
   toolNames: string[];
   skillNames: string[];
+  mcpSkills: McpSkillRow[];
   skills: SkillSettings;
   workspace: WorkspaceSettings;
   extensionNames: string[];
@@ -215,6 +224,7 @@ export const emptyForm: FormState = {
   fallbacks: [],
   toolNames: [],
   skillNames: [],
+  mcpSkills: [],
   skills: emptySkills,
   workspace: emptyWorkspace,
   extensionNames: [],
@@ -284,6 +294,25 @@ function toResponseFormat(form: FormState): AgentResponseFormat | null {
   };
 }
 
+/**
+ * The remote skills to send. Only a row with nothing in it is dropped: a half-filled row goes to the server,
+ * which refuses it with a message, instead of disappearing without a word.
+ */
+function toMcpSkills(rows: McpSkillRow[]): McpSkillReference[] {
+  return rows
+    .map((row) => ({ server: row.server.trim(), name: row.name.trim(), contentSha256: row.contentSha256.trim() }))
+    .filter((row) => row.server.length > 0 || row.name.length > 0 || row.contentSha256.length > 0)
+    .map((row) => ({ ...row, contentSha256: row.contentSha256.length > 0 ? row.contentSha256 : null }));
+}
+
+export function fromMcpSkills(references: McpSkillReference[] | null | undefined): McpSkillRow[] {
+  return (references ?? []).map(({ server, name, contentSha256 }) => ({
+    server,
+    name,
+    contentSha256: contentSha256 ?? '',
+  }));
+}
+
 export function toRequest(form: FormState): AgentDefinitionRequest {
   const model: ModelBinding = {
     provider: form.provider.trim(),
@@ -322,6 +351,7 @@ export function toRequest(form: FormState): AgentDefinitionRequest {
     model,
     toolNames: form.toolNames,
     skillNames: form.skillNames,
+    mcpSkills: toMcpSkills(form.mcpSkills),
     skills: anySettingOn(form.skills) ? form.skills : null,
     workspace: anySettingOn(form.workspace) ? form.workspace : null,
     extensionNames: form.extensionNames,
@@ -385,6 +415,7 @@ export function fromDefinition(definition: AgentDefinition): FormState {
     fallbacks: definition.model.fallbacks ?? [],
     toolNames: [...definition.toolNames],
     skillNames: [...definition.skillNames],
+    mcpSkills: fromMcpSkills(definition.mcpSkills),
     skills: definition.skills ?? emptySkills,
     workspace: definition.workspace ?? emptyWorkspace,
     extensionNames: [...(definition.extensionNames ?? [])],

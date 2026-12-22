@@ -597,4 +597,45 @@ describe('AgentEditorScreen sections', () => {
     });
   });
 
+  describe('MCP skills section', () => {
+    it('adds a row, warns about the read approval and sends the reference', async () => {
+      let sent: { mcpSkills?: unknown } | undefined;
+
+      restoreFetch = installApiMock([
+        ...baseOverrides(),
+        fixture('GET', 'api/agents/:name', {
+          descriptor: { name: 'support', origin: 'Database', sourceName: 'database' },
+          definition: { ...fullDefinition, skills: { disableReadApproval: true } },
+        }),
+        {
+          method: 'POST' as const,
+          pattern: 'api/agents/validate',
+          handler: (_params: unknown, _url: unknown, body: unknown) => {
+            sent = body as { mcpSkills?: unknown };
+
+            return { valid: true, inconclusive: false, messages: [] };
+          },
+        },
+      ]);
+
+      const user = userEvent.setup();
+
+      renderScreen(<AgentEditorScreen name="support" />);
+
+      await screen.findByTestId('agent-name');
+      expect(screen.queryByRole('alert')).toBeNull();
+
+      await user.click(screen.getByTestId('add-mcp-skill'));
+      await user.type(screen.getByTestId('mcp-skill-server-0'), 'docs');
+      await user.type(screen.getByTestId('mcp-skill-name-0'), 'handbook');
+
+      expect(screen.getByRole('alert').textContent).toContain('cannot be combined');
+
+      await user.click(screen.getByTestId('agent-validate'));
+      await waitFor(() => expect(sent?.mcpSkills).toEqual([{ server: 'docs', name: 'handbook', contentSha256: null }]));
+
+      await user.click(screen.getByTestId('remove-mcp-skill-0'));
+      expect(screen.queryByTestId('mcp-skill-server-0')).toBeNull();
+    });
+  });
 });

@@ -63,7 +63,7 @@ public sealed record HarnessSettings
     /// <summary>Gets a value that turns off the agent skills provider.</summary>
     /// <remarks>
     /// The provider is on only when the definition names skills
-    /// (<c>AgentDefinition.SkillNames</c>), and it offers only those skills;
+    /// (<c>AgentDefinition.SkillNames</c> or <c>AgentDefinition.McpSkills</c>), and it offers only those skills;
     /// it never reads skills from the server's working directory. A definition
     /// that names skills and sets this value is refused when the agent is
     /// compiled.

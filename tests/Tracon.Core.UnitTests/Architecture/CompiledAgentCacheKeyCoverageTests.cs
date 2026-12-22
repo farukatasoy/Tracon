@@ -55,6 +55,7 @@ public sealed class CompiledAgentCacheKeyCoverageTests
         [typeof(AgentFileStore)] = "run time: file memory read per call",
 #pragma warning restore MAAI001
         [typeof(IMcpResourceContextProviderFactory)] = "run time: resources resolve their connection per call",
+        [typeof(IMcpSkillsSourceFactory)] = "run time: the source reads the tenant's connection per run and a skill's files at load (McpSkillSourceTests.A_change_on_the_server_reaches_the_next_run_of_the_same_agent)",
         [typeof(IVectorSearchStore)] = "run time: search_knowledge reads per call",
         [typeof(IEmbeddingGenerator<string, Embedding<float>>)] = "run time: embeddings per call",
         [typeof(ModelProviderCircuitBreaker)] = "run time: circuit state per call",

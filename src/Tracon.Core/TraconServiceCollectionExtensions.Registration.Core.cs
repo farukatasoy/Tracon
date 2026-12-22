@@ -403,6 +403,10 @@ public static partial class TraconServiceCollectionExtensions
                 // compilation error. Tracon.Mcp's UseMcp() call registers this.
                 McpResources = provider.GetService<IMcpResourceContextProviderFactory>(),
 
+                // When not registered, a definition naming McpSkills gets a
+                // compilation error. Tracon.Mcp's UseMcp() call registers this.
+                McpSkills = provider.GetService<IMcpSkillsSourceFactory>(),
+
                 // When the slot holds no store, a definition requesting
                 // EnableVectorSearch gets a compilation error.
                 // Tracon.PostgreSql's UsePostgreSql() call fills the slot.

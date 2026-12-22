@@ -8,6 +8,7 @@ import { HarnessSection } from './agent-editor/sections/harness-section';
 import { IdentitySection } from './agent-editor/sections/identity-section';
 import { InstructionsSection } from './agent-editor/sections/instructions-section';
 import { LoopSection } from './agent-editor/sections/loop-section';
+import { McpSkillsSection } from './agent-editor/sections/mcp-skills-section';
 import { ModelSection } from './agent-editor/sections/model-section';
 import { PreviewSection } from './agent-editor/sections/preview-section';
 import { SkillsSection } from './agent-editor/sections/skills-section';
@@ -108,6 +109,7 @@ export function AgentEditorScreen({ name }: { name?: string }): ReactNode {
           />
           <ToolsSection form={form} setForm={setForm} tools={editor.tools} />
           <SkillsSection form={form} setForm={setForm} skills={editor.skills} />
+          <McpSkillsSection form={form} setForm={setForm} servers={editor.mcpServers} />
           <ExtensionsSection form={form} setForm={setForm} extensions={editor.extensions} />
           <CallableAgentsSection form={form} setForm={setForm} agents={editor.agents} />
           <HarnessSection form={form} setForm={setForm} />

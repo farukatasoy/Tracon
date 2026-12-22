@@ -116,6 +116,8 @@ const agentRequest: Complete<AgentDefinitionRequest> = {
   },
   toolNames: ['get_order_status'],
   skillNames: ['returns-policy'],
+  // A pinned remote skill must come back with its pin: dropping it would load whatever the server publishes now.
+  mcpSkills: [{ server: 'docs', name: 'refund-policy', contentSha256: 'c'.repeat(64) }],
   skills: { disableReadApproval: true },
   workspace: { enabled: true, readOnly: true, disableReadApproval: true },
   // 'retired' is a name the host no longer registers. The form keeps it, so an edit that

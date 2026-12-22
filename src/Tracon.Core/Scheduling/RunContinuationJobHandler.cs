@@ -271,6 +271,7 @@ internal sealed class RunContinuationJobHandler(
         => AgentDescriptorProjection.FromDefinition(definition, origin, "continuation") with
         {
             SkillNames = [],
+            McpSkills = [],
             ExtensionNames = [],
             CallableAgentNames = [],
         };

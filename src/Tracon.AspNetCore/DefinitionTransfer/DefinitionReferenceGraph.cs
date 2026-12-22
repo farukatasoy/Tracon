@@ -42,6 +42,8 @@ internal static class DefinitionReferenceGraph
         "AgentDefinition.SharedInstructionsName",
         "AgentDefinition.CallableAgents",
         "AgentDefinition.McpResourceUris",
+        "AgentDefinition.McpSkills",
+        "McpSkillReference.Server",
         "CallableAgentReference.Name",
         "LoopCriterion.ReviewerAgent",
         "WorkflowDefinition.AgentNames",
@@ -63,8 +65,9 @@ internal static class DefinitionReferenceGraph
     /// <param name="mcpServerNames">The names of the MCP servers a tool or a resource may belong to.</param>
     /// <returns>
     /// The agents it calls, reviews with and shares instructions from; the stored skills it names; and each MCP
-    /// server whose name prefixes one of its tools (<c>{server}_</c>) or resources (<c>{server}:</c>). A name the
-    /// caller does not know to be stored is still listed: whether it exists is the caller's question.
+    /// server whose name prefixes one of its tools (<c>{server}_</c>) or resources (<c>{server}:</c>) or that one of
+    /// its remote skills names. A name the caller does not know to be stored is still listed: whether it exists is
+    /// the caller's question.
     /// </returns>
     /// <remarks>
     /// A tool name belongs to every server whose name is a prefix of it, so a server <c>a</c> and a server
@@ -129,6 +132,15 @@ internal static class DefinitionReferenceGraph
                 {
                     references.Add(new DefinitionReference(DefinitionReferenceKind.McpServer, server, $"mcpResourceUris[{index}]"));
                 }
+            }
+        }
+
+        for (var index = 0; index < definition.McpSkills.Count; index++)
+        {
+            // An import file is read before it is validated, so an entry may be empty.
+            if (definition.McpSkills[index]?.Server is { } server && mcpServerNames.Contains(server, StringComparer.Ordinal))
+            {
+                references.Add(new DefinitionReference(DefinitionReferenceKind.McpServer, server, $"mcpSkills[{index}].server"));
             }
         }
 

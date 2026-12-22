@@ -92,6 +92,9 @@ public sealed class AgentDefinitionPayloadRoundTripTests(SqliteFixture fixture)
         read.SubAgents.CallMode.ShouldBe(SubAgentCallMode.Tool);
         read.McpResourceUris.ShouldBe(["docs:file:///handbook.md"]);
 
+        // A pin that came back empty would load whatever the server publishes now.
+        read.McpSkills.ShouldBe([new McpSkillReference { Server = "docs", Name = "handbook", ContentSha256 = new string('b', 64) }]);
+
         // A definition that turned the read approval off must not come back asking for it.
         read.Skills.ShouldNotBeNull().DisableReadApproval.ShouldBeTrue();
 
@@ -207,6 +210,7 @@ public sealed class AgentDefinitionPayloadRoundTripTests(SqliteFixture fixture)
 
         definition.ExtensionNames.ShouldBeEmpty();
         definition.McpResourceUris.ShouldBeEmpty();
+        definition.McpSkills.ShouldBeEmpty();
         definition.Parameters.ShouldBeEmpty();
         definition.ToolNames.ShouldBe(["echo-tool"]);
     }
@@ -442,6 +446,7 @@ public sealed class AgentDefinitionPayloadRoundTripTests(SqliteFixture fixture)
             CallableAgents = ["child-agent", new CallableAgentReference { Name = "pinned-child", Version = 2 }],
             SubAgents = new SubAgentSettings { WaitTimeout = TimeSpan.FromSeconds(30), CallMode = SubAgentCallMode.Tool },
             McpResourceUris = ["docs:file:///handbook.md"],
+            McpSkills = [new McpSkillReference { Server = "docs", Name = "handbook", ContentSha256 = new string('b', 64) }],
             Harness = new HarnessSettings(),
             Compaction = new CompactionSettings { Strategy = CompactionStrategyKind.Truncation },
             Memory = new MemorySettings

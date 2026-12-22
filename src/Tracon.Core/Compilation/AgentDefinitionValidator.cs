@@ -145,6 +145,8 @@ internal sealed partial class AgentDefinitionValidator : IAgentDefinitionValidat
             cancellationToken).ConfigureAwait(false);
 
         await CheckSkillsAsync(definition, messages, cancellationToken).ConfigureAwait(false);
+        CheckMcpSkills(definition, messages);
+        CheckSkillCount(definition, messages);
         CheckSkillSettings(definition, messages);
         await CheckCallGraphAsync(definition, messages, cancellationToken).ConfigureAwait(false);
         CheckSubAgentTools(definition, messages);

@@ -29,6 +29,7 @@ internal static partial class GovernanceEndpoints
         MapMcpServers(builder, roles);
         MapMcpPrompts(builder, roles);
         MapMcpResources(builder, roles);
+        MapMcpSkills(builder, roles);
         MapMcpOAuthStart(builder, roles);
         MapApprovalRules(builder, roles);
     }
@@ -622,6 +623,42 @@ internal static partial class GovernanceEndpoints
             .WithDescription(
                 "Only URIs advertised by the server's ListResourcesAsync are accepted; " +
                 "an arbitrary URI is rejected because it carries an SSRF risk.");
+    }
+
+    private static void MapMcpSkills(IEndpointRouteBuilder builder, TraconRolePolicies roles)
+    {
+        builder.MapGet("/api/mcp-servers/{name}/skills", async Task<Results<Ok<IReadOnlyList<McpSkillSummary>>, ProblemHttpResult>> (
+                string name,
+                [FromServices] IMcpSkillClient? skills,
+                ITenantContext tenants,
+                CancellationToken cancellationToken) =>
+            {
+                if (skills is null)
+                {
+                    return McpNotRegisteredProblem();
+                }
+
+                var result = await skills.ListSkillsAsync(tenants.TenantId, name, cancellationToken).ConfigureAwait(false);
+
+                return result.Status switch
+                {
+                    McpOperationStatus.Ok => TypedResults.Ok(result.Skills),
+                    McpOperationStatus.ServerNotFound => McpServerNotFoundProblem(name),
+                    McpOperationStatus.CapabilityUnsupported => McpCapabilityUnsupportedProblem(name, "skills"),
+                    _ => McpConnectionFailedProblem(name),
+                };
+            })
+            .RequireRole(roles.Reader)
+            .RequireApiKeyScope(ApiKeyScope.AgentsRead)
+            .WithName("TraconListMcpSkills")
+            .ProducesProblem(StatusCodes.Status501NotImplemented)
+            .WithTags("Tracon", "Governance")
+            .WithSummary("Gets an MCP server's skill list.")
+            .WithDescription(
+                "The skills the server publishes through the MCP Skills extension, at most " +
+                "Tracon:Mcp:MaxSkillsPerServer. An agent refers to one by server and name in 'mcpSkills'; " +
+                "'contentSha256' is the value of its content pin. If the server does not declare the " +
+                "extension, the request is never sent.");
     }
 
     private static void MapMcpOAuthStart(IEndpointRouteBuilder builder, TraconRolePolicies roles)

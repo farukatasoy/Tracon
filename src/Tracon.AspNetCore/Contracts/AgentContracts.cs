@@ -48,6 +48,17 @@ public sealed record AgentDefinitionRequest
     public SkillSettings? Skills { get; init; }
 
     /// <summary>
+    /// Skills of the tenant's registered MCP servers that can be loaded at runtime, each with its server. See
+    /// <c>AgentDefinition.McpSkills</c>.
+    /// </summary>
+    /// <remarks>
+    /// Saving is refused with <c>400 Bad Request</c> when an entry is malformed, when a name also appears in
+    /// <c>skillNames</c> or twice in this list, when <c>skills.disableReadApproval</c> is on, or when the two lists
+    /// together pass the per-agent skill limit.
+    /// </remarks>
+    public IReadOnlyList<McpSkillReference> McpSkills { get; init; } = [];
+
+    /// <summary>
     /// The session workspace of the agent: a file area that belongs to one conversation. See
     /// <c>AgentDefinition.Workspace</c>. If left empty, the agent has no workspace.
     /// </summary>
@@ -146,6 +157,7 @@ public sealed record AgentDefinitionRequest
             CallableAgents = CallableAgents,
             SubAgents = SubAgents,
             McpResourceUris = McpResourceUris,
+            McpSkills = McpSkills ?? [],
             Harness = Harness,
             Compaction = Compaction,
             Memory = Memory,

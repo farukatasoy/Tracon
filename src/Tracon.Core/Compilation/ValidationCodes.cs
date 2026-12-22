@@ -33,6 +33,15 @@ internal static class ValidationCodes
     /// <summary>The definition names a skill that does not exist.</summary>
     public const string UnknownSkill = "unknown_skill";
 
+    /// <summary>Validation finding <c>invalid_mcp_skill</c>: a remote skill reference is malformed.</summary>
+    public const string InvalidMcpSkill = "invalid_mcp_skill";
+
+    /// <summary>Validation finding <c>mcp_skill_name_conflict</c>: a skill name appears twice.</summary>
+    public const string McpSkillNameConflict = "mcp_skill_name_conflict";
+
+    /// <summary>Validation finding <c>mcp_skill_read_approval</c>: remote skills with the read approval off.</summary>
+    public const string McpSkillReadApproval = "mcp_skill_read_approval";
+
     /// <summary>The definition does not compile.</summary>
     public const string CompilationError = "compilation_error";
 
