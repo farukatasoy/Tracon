@@ -928,16 +928,29 @@ if (openAiEnabled && builder.Configuration["Tracon:PostgreSql:ConnectionString"]
 // and the run.completed webhook.
 //
 // Whether a provider runs a kind depends on its API surface. "openai" (Chat
-// Completions) runs none of them and "openai-responses" runs all three;
+// Completions) runs none of them and "openai-responses" runs all of them;
 // POST /tracon/api/agents/validate says which agent asks a surface for a tool it
 // would drop.
+//
+// The tool search keeps the function definitions of an agent out of the model
+// request and loads the ones the model searches for. It needs a model that
+// supports it (gpt-5.4 or later on the Responses API). No agent of this sample
+// selects it; add "tool_search" to the tools of an agent with many tools.
 tracon
     .AddHostedTool("web_search", HostedToolKind.WebSearch, static _ => new HostedWebSearchTool(), "Searches the web.")
     .AddHostedTool(
         "code_interpreter",
         HostedToolKind.CodeInterpreter,
         static _ => new HostedCodeInterpreterTool(),
-        "Runs code in the model provider's sandbox.");
+        "Runs code in the model provider's sandbox.")
+    // MEAI001: HostedToolSearchTool is marked "for evaluation purposes only".
+#pragma warning disable MEAI001
+    .AddHostedTool(
+        "tool_search",
+        HostedToolKind.ToolSearch,
+        static _ => new HostedToolSearchTool(),
+        "Loads tool definitions when the model searches for them.");
+#pragma warning restore MEAI001
 
 if (openAiEnabled)
 {

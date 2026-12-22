@@ -7989,7 +7989,7 @@ namespace Tracon.Client.Generated
         /// Replaces all of a suite's cases with the given list.
         /// </summary>
         /// <remarks>
-        /// This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the 'id' it was listed with — a case holds that id for its whole life and the run-to-run diff behind '--baseline' is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. 'parameters' travels the same way: it is part of the case, and a parameterized agent's case sent without it then fails the missing-parameter check at run time. 'expectedToolCalls' lists the tool calls the 'toolCallArgsMatch' check looks for, each a 'name' with optional 'arguments'; the old 'expectedTools' key is refused with 400. Promotion data is the server's own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body's order, which means reordering the list re-numbers the cases. Every case needs a non-empty 'query'; one that does not fails the whole request with 400 and nothing is written. An unknown suite name returns 404.
+        /// This is a full replacement, not an append: cases missing from the body are removed, so send the complete list every time. Send each kept case back with the 'id' it was listed with — a case holds that id for its whole life and the run-to-run diff behind '--baseline' is matched on it, so a case that arrives without one is a NEW case and an unchanged case sent without its id reads as one removed and another added. An id that does not belong to this suite, or that appears twice, fails the whole request with 400. 'parameters' travels the same way: it is part of the case, and a parameterized agent's case sent without it then fails the missing-parameter check at run time. 'expectedToolCalls' lists the tool calls the 'toolCallArgsMatch' check looks for, each a 'name' with optional 'arguments'; the old 'expectedTools' key is refused with 400. Promotion data is the server's own and follows the id: keep the case, keep its origin. Sequence numbers are assigned from the body's order, which means reordering the list re-numbers the cases. 'followUpTurns' makes a case multi-turn: the run sends each turn after the real answers of the earlier ones and judges every turn on its own. It travels with the case too: a case sent without it becomes single-turn. Every case needs a non-empty 'query', every follow-up turn too, and a case has at most 20 turns in all; a body that breaks one of these rules fails the whole request with 400 and nothing is written. An unknown suite name returns 404.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -12652,7 +12652,7 @@ namespace Tracon.Client.Generated
         /// Creates or replaces a tenant's tool policy.
         /// </summary>
         /// <remarks>
-        /// Saving a policy is a RESTRICTION: a tenant with no policy is unrestricted (or, with Tracon:Tools:RequireTenantPolicy on, may run no tool), and this call is the way that changes. A missing or empty list is an empty list: two empty lists allow NO tool. That is not the same as having no policy; use DELETE to remove the policy. Each entry is trimmed, must not be empty, must not hold a control character and must be at most 64 characters; a list holds at most 200 entries and a repeated entry is saved once. Names and permissions are compared exactly, with letter case. The policy covers the tools IToolAuthorizationHandler is asked about: a tool registered in code, an MCP tool, the file_access_* tools of a session workspace, search_knowledge, search_conversation_memory and a tool an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, todo and harness tools are not covered. The 'tenantId' route value is folded to lower case before the policy is saved. A tenant other than the caller's own requires platform authority (403 otherwise).
+        /// Saving a policy is a RESTRICTION: a tenant with no policy is unrestricted (or, with Tracon:Tools:RequireTenantPolicy on, may run no tool), and this call is the way that changes. A missing or empty list is an empty list: two empty lists allow NO tool. That is not the same as having no policy; use DELETE to remove the policy. Each entry is trimmed, must not be empty, must not hold a control character and must be at most 64 characters; a list holds at most 200 entries and a repeated entry is saved once. Names and permissions are compared exactly, with letter case. The policy covers the tools IToolAuthorizationHandler is asked about: a tool registered in code, an MCP tool, the file_access_* tools of a session workspace, search_knowledge, search_conversation_memory, search_files and a tool an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, todo and harness tools are not covered. The 'tenantId' route value is folded to lower case before the policy is saved. A tenant other than the caller's own requires platform authority (403 otherwise).
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -15716,7 +15716,7 @@ namespace Tracon.Client.Generated
         /// Lists a run's tool calls in chronological order.
         /// </summary>
         /// <remarks>
-        /// A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the knowledge search, the conversation memory search, a tool an agent extension brings) is noted in memory where it happens and written when the run closes, so its row exists whether the run streams or not and whether it ends, fails or is cancelled, and its duration is measured. A call that reported a usage is written the moment it ends, so a process that stops while the run is open keeps its row; a process that stops while the run is open leaves no row for any other such call. Some tools are outside the chain, among them a hosted tool, a tool of the framework (such as run_skill_script), an agent called as a tool, the background agents and the harness mode tools: their rows come from the messages of the answer, so a run that does not stream has a duration for none of them, and has no row for them when it fails. A run that does not exist, belongs to another tenant, or is denied by a registered IRunAuthorizationHandler returns the same 404.
+        /// A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the knowledge search, the conversation memory search, the file text search, a tool an agent extension brings) is noted in memory where it happens and written when the run closes, so its row exists whether the run streams or not and whether it ends, fails or is cancelled, and its duration is measured. A call that reported a usage is written the moment it ends, so a process that stops while the run is open keeps its row; a process that stops while the run is open leaves no row for any other such call. Some tools are outside the chain, among them a hosted tool, a tool of the framework (such as run_skill_script), an agent called as a tool, the background agents and the harness mode tools: their rows come from the messages of the answer, so a run that does not stream has a duration for none of them, and has no row for them when it fails. A run that does not exist, belongs to another tenant, or is denied by a registered IRunAuthorizationHandler returns the same 404.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -20390,6 +20390,28 @@ namespace Tracon.Client.Generated
     }
 
     /// <summary>
+    /// One operating mode of a harness agent (`HarnessSettings.Modes`).
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class AgentModeSettings
+    {
+
+        /// <summary>
+        /// Gets the name of the mode, the value `mode_set` takes. It matches `[A-Za-z0-9_-]{1,64}`
+        /// <br/>and is unique within the definition without regard to letter case.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; set; } = default!;
+
+        /// <summary>
+        /// Gets what the agent does in this mode. It is not empty.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("instructions")]
+        public string Instructions { get; set; } = default!;
+
+    }
+
+    /// <summary>
     /// A single named placeholder an AgentDefinition's instructions can
     /// <br/>reference as `{{name}}`.
     /// </summary>
@@ -22437,6 +22459,22 @@ namespace Tracon.Client.Generated
         public int? MaxOutputTokens { get; set; } = default!;
 
         /// <summary>
+        /// Gets the share of the context window above which CompactionStrategyKind.ContextWindow
+        /// <br/>drops old tool results. 0.5 is used when it is not given. It is greater than 0, at most 1, and not
+        /// <br/>above `TruncationThreshold`; a definition that sets it for another strategy is refused.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("toolEvictionThreshold")]
+        public double? ToolEvictionThreshold { get; set; } = default!;
+
+        /// <summary>
+        /// Gets the share of the context window above which CompactionStrategyKind.ContextWindow
+        /// <br/>removes the oldest messages. 0.7 is used when it is not given. It is greater than 0, at most 1, and not
+        /// <br/>below `ToolEvictionThreshold`; a definition that sets it for another strategy is refused.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("truncationThreshold")]
+        public double? TruncationThreshold { get; set; } = default!;
+
+        /// <summary>
         /// Gets the extra instruction added to the summarization prompt for
         /// <br/>CompactionStrategyKind.Summarization and
         /// <br/>CompactionStrategyKind.Pipeline. When `null` the
@@ -22957,19 +22995,19 @@ namespace Tracon.Client.Generated
         public int Seq { get; set; } = default!;
 
         /// <summary>
-        /// The query text sent to the agent.
+        /// The query text sent to the agent: the first turn of the case.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("query")]
         public string Query { get; set; } = default!;
 
         /// <summary>
-        /// The expected output. Referenced by the `containsExpected` check.
+        /// The expected output of the first turn. Referenced by the `containsExpected` check.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("expectedOutput")]
         public string? ExpectedOutput { get; set; } = default!;
 
         /// <summary>
-        /// The tool calls this case expects, by name and optionally by arguments.
+        /// The tool calls the first turn expects, by name and optionally by arguments.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("expectedToolCalls")]
         public System.Collections.Generic.ICollection<EvalExpectedToolCall> ExpectedToolCalls { get; set; } = new System.Collections.Generic.List<EvalExpectedToolCall>();
@@ -23004,6 +23042,12 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("parameters")]
         public System.Collections.Generic.IDictionary<string, string>? Parameters { get; set; } = default!;
+
+        /// <summary>
+        /// The turns after the case's own query, in order. An empty list is a single-turn case.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("followUpTurns")]
+        public System.Collections.Generic.ICollection<EvalCaseTurn> FollowUpTurns { get; set; } = new System.Collections.Generic.List<EvalCaseTurn>();
 
     }
 
@@ -23144,6 +23188,15 @@ namespace Tracon.Client.Generated
         [System.Text.Json.Serialization.JsonPropertyName("parameters")]
         public System.Collections.Generic.IDictionary<string, string>? Parameters { get; set; } = default!;
 
+        /// <summary>
+        /// The turns after `query`, in order; left out or `null`, the case has one turn.
+        /// <br/>The run sends each turn after the real answers of the earlier ones and judges it
+        /// <br/>on its own, with the turn's own `expectedOutput` and `expectedToolCalls`. A case
+        /// <br/>has at most 20 turns in all, and a turn's `query` cannot be empty.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("followUpTurns")]
+        public System.Collections.Generic.ICollection<EvalCaseTurn>? FollowUpTurns { get; set; } = default!;
+
     }
 
     /// <summary>
@@ -23218,6 +23271,12 @@ namespace Tracon.Client.Generated
         [System.Text.Json.Serialization.JsonPropertyName("failureReason")]
         public string? FailureReason { get; set; } = default!;
 
+        /// <summary>
+        /// The turns of a multi-turn case that ran, in order; empty for a single-turn case.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("turnResults")]
+        public System.Collections.Generic.ICollection<EvalTurnResult> TurnResults { get; set; } = new System.Collections.Generic.List<EvalTurnResult>();
+
     }
 
     /// <summary>
@@ -23236,6 +23295,34 @@ namespace Tracon.Client.Generated
 
         [System.Runtime.Serialization.EnumMember(Value = @"ReferenceRun")]
         ReferenceRun = 2,
+
+    }
+
+    /// <summary>
+    /// A follow-up turn of an EvalCase: a user message that continues the conversation.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class EvalCaseTurn
+    {
+
+        /// <summary>
+        /// The user message of this turn. It cannot be empty.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("query")]
+        public string Query { get; set; } = default!;
+
+        /// <summary>
+        /// The expected output of this turn's answer. Referenced by the `containsExpected` check.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("expectedOutput")]
+        public string? ExpectedOutput { get; set; } = default!;
+
+        /// <summary>
+        /// The tool calls this turn's answer is expected to make. Read by the
+        /// <br/>`toolCallArgsMatch` check, which matches them the way it matches a case's own.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("expectedToolCalls")]
+        public System.Collections.Generic.ICollection<EvalExpectedToolCall> ExpectedToolCalls { get; set; } = new System.Collections.Generic.List<EvalExpectedToolCall>();
 
     }
 
@@ -23591,6 +23678,51 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("checks")]
         public System.Text.Json.JsonElement? Checks { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// The result of one turn of a multi-turn EvalCase.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class EvalTurnResult
+    {
+
+        /// <summary>
+        /// The position of the turn in the case, starting at 0: the case's own query.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("turn")]
+        public int Turn { get; set; } = default!;
+
+        /// <summary>
+        /// The identifier of the run record of this turn.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("runId")]
+        public System.Guid? RunId { get; set; } = default!;
+
+        /// <summary>
+        /// Reports whether the turn passed all of the suite's checks.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("passed")]
+        public bool Passed { get; set; } = default!;
+
+        /// <summary>
+        /// The text output the agent produced for this turn.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("output")]
+        public string? Output { get; set; } = default!;
+
+        /// <summary>
+        /// Per-check score list of this turn (free-form JSON), shaped like a case result's score list.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("scores")]
+        public System.Text.Json.JsonElement Scores { get; set; } = default!;
+
+        /// <summary>
+        /// The failure reason. Populated only when the turn did not pass.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("failureReason")]
+        public string? FailureReason { get; set; } = default!;
 
     }
 
@@ -24108,6 +24240,20 @@ namespace Tracon.Client.Generated
         public bool DisableAgentModeProvider { get; set; } = default!;
 
         /// <summary>
+        /// Gets the operating modes of the agent, 1 to 16 of them. `null`, the default, keeps the
+        /// <br/>framework's modes (`plan` and `execute`).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("modes")]
+        public System.Collections.Generic.ICollection<AgentModeSettings>? Modes { get; set; } = default!;
+
+        /// <summary>
+        /// Gets the mode a new session starts in. It names one of IReadOnlyList&amp;lt;AgentModeSettings&amp;gt;? HarnessSettings.Modes; the first one is used when
+        /// <br/>it is not given. A definition that sets it without IReadOnlyList&amp;lt;AgentModeSettings&amp;gt;? HarnessSettings.Modes is refused.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("defaultMode")]
+        public string? DefaultMode { get; set; } = default!;
+
+        /// <summary>
         /// Gets the loop (run-until-done) settings. `null`, the
         /// <br/>default, leaves the loop off.
         /// </summary>
@@ -24117,7 +24263,7 @@ namespace Tracon.Client.Generated
     }
 
     /// <summary>
-    /// The kind of a tool the model provider runs on its own side: a web search, a code interpreter or a file search.
+    /// The kind of a tool the model provider runs on its own side: a web search, a code interpreter, a file search or a tool search.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<HostedToolKind>))]
@@ -24132,6 +24278,9 @@ namespace Tracon.Client.Generated
 
         [System.Runtime.Serialization.EnumMember(Value = @"FileSearch")]
         FileSearch = 2,
+
+        [System.Runtime.Serialization.EnumMember(Value = @"ToolSearch")]
+        ToolSearch = 3,
 
     }
 
@@ -25840,6 +25989,21 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("enableTextSearch")]
         public bool EnableTextSearch { get; set; } = default!;
+
+        /// <summary>
+        /// Gets when the agent runs the text search. Read only while `EnableTextSearch` is on; a definition
+        /// <br/>that sets it without the search is refused.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("textSearchTime")]
+        public TextSearchTime TextSearchTime { get; set; } = default!;
+
+        /// <summary>
+        /// Gets the instruction that follows the search results and asks the model to cite them.
+        /// <br/>`null`, the default, keeps the framework's own instruction. Read only while
+        /// <br/>`EnableTextSearch` is on; a definition that sets it without the search is refused.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("textSearchCitationsPrompt")]
+        public string? TextSearchCitationsPrompt { get; set; } = default!;
 
         /// <summary>
         /// Gets a value that turns on the `search_knowledge` tool.
@@ -29481,6 +29645,13 @@ namespace Tracon.Client.Generated
         [System.Text.Json.Serialization.JsonPropertyName("disableReadApproval")]
         public bool DisableReadApproval { get; set; } = default!;
 
+        /// <summary>
+        /// Gets the instruction that lists the skills to the model. `null`, the default, keeps the
+        /// <br/>framework's own instruction.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("instructionPrompt")]
+        public string? InstructionPrompt { get; set; } = default!;
+
     }
 
     /// <summary>
@@ -29961,6 +30132,22 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("requirePolicy")]
         public bool RequirePolicy { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// When an agent runs its file text search (`MemorySettings.EnableTextSearch`).
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<TextSearchTime>))]
+    public enum TextSearchTime
+    {
+
+        [System.Runtime.Serialization.EnumMember(Value = @"BeforeEachTurn")]
+        BeforeEachTurn = 0,
+
+        [System.Runtime.Serialization.EnumMember(Value = @"OnDemand")]
+        OnDemand = 1,
 
     }
 

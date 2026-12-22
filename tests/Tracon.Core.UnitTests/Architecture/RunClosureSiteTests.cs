@@ -76,8 +76,10 @@ public sealed class RunClosureSiteTests
     public void The_scan_sees_a_close_of_a_run_row_and_skips_the_other_stores(string source, bool expected)
         => ClosesARunRow(source).ShouldBe(expected);
 
+    // The literal first: the optional receiver makes the pattern backtrack at every position of every file, and on a
+    // loaded machine that ran past the match timeout on files that cannot match at all.
     private static bool ClosesARunRow(string source)
-        => Regex
+        => source.Contains(".CompleteRunAsync(", StringComparison.Ordinal) && Regex
             .Matches(
                 source,
                 @"(?:(?<receiver>[A-Za-z_][A-Za-z0-9_]*)\s*[!?]?\s*)?\.CompleteRunAsync\(",

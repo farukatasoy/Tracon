@@ -90,6 +90,7 @@ internal static class HostedToolSupportCheck
         HostedToolKind.WebSearch => HostedToolKinds.WebSearch,
         HostedToolKind.CodeInterpreter => HostedToolKinds.CodeInterpreter,
         HostedToolKind.FileSearch => HostedToolKinds.FileSearch,
+        HostedToolKind.ToolSearch => HostedToolKinds.ToolSearch,
         _ => HostedToolKinds.None,
     };
 

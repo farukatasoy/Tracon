@@ -23,7 +23,7 @@ namespace Tracon;
 /// Written <strong>as a name</strong> in JSON, the same convention <see cref="ToolEffect"/> follows.
 /// </para>
 /// </remarks>
-[Description("The kind of a tool the model provider runs on its own side: a web search, a code interpreter or a file search.")]
+[Description("The kind of a tool the model provider runs on its own side: a web search, a code interpreter, a file search or a tool search.")]
 [JsonConverter(typeof(JsonStringEnumConverter<HostedToolKind>))]
 public enum HostedToolKind
 {
@@ -35,4 +35,10 @@ public enum HostedToolKind
 
     /// <summary>The provider searches a vector store of the caller's account. Maps to <c>HostedFileSearchTool</c>.</summary>
     FileSearch,
+
+    /// <summary>
+    /// The provider keeps the definitions of some function tools out of the model request and loads the ones
+    /// the model searches for. Maps to <c>HostedToolSearchTool</c>.
+    /// </summary>
+    ToolSearch,
 }

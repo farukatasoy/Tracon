@@ -43,8 +43,9 @@ namespace Tracon;
 /// MCP server, the <c>file_access_*</c> tools of a session workspace (<see cref="ToolEffect.Read"/>,
 /// <see cref="ToolEffect.Write"/> or <see cref="ToolEffect.Destructive"/>), <c>search_knowledge</c>, the
 /// <c>search_conversation_memory</c> tool of an on-demand conversation memory (both <see cref="ToolEffect.External"/>:
-/// the text of the query leaves the process) and a tool that an agent extension brings (with the effect the extension
-/// declares, or <see cref="ToolEffect.External"/>). The workspace tools, the two searches and the tools of extensions
+/// the text of the query leaves the process), the <c>search_files</c> tool of an on-demand file text search
+/// (<see cref="ToolEffect.Read"/>) and a tool that an agent extension brings (with the effect the extension
+/// declares, or <see cref="ToolEffect.External"/>). The workspace tools, the three searches and the tools of extensions
 /// are not in <see cref="IToolRegistry"/>, so their names are not listed by <c>GET /api/tools</c>. The handler is not
 /// asked for a hosted tool (it runs at the model provider), an agent called as a tool, a skill tool, or the file memory,
 /// todo and harness tools.

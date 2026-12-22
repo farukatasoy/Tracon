@@ -369,7 +369,8 @@ answer, not a transport failure.
 ### What a harness agent turns on
 
 A `HarnessSettings` value turns on Microsoft Agent Framework's harness: context
-compaction, todo tracking and the agent mode provider. Three more harness
+compaction, todo tracking and the agent mode provider, with the framework's `plan` and
+`execute` modes or [your own](/guides/context-and-memory/#name-your-own-modes). Three more harness
 features stay off until the definition asks for each one:
 
 | Feature | Turned on by | What it never does |

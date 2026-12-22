@@ -294,7 +294,7 @@ public static partial class TraconBuilderExtensions
         return builder;
     }
 
-    /// <summary>Registers a tool the model provider runs on its own side: a web search, a code interpreter or a file search.</summary>
+    /// <summary>Registers a tool the model provider runs on its own side: a web search, a code interpreter, a file search or a tool search.</summary>
     /// <param name="builder">The Tracon configuration chain.</param>
     /// <param name="name">
     /// The name an agent definition selects the tool by in <see cref="AgentDefinition.ToolNames"/>.
@@ -303,8 +303,8 @@ public static partial class TraconBuilderExtensions
     /// <param name="kind">The kind of tool the factory builds.</param>
     /// <param name="factory">
     /// Builds the tool for the agent being compiled. It must return the type that matches
-    /// <paramref name="kind"/> (<c>HostedWebSearchTool</c>, <c>HostedCodeInterpreterTool</c> or
-    /// <c>HostedFileSearchTool</c>) and a new instance on every call.
+    /// <paramref name="kind"/> (<c>HostedWebSearchTool</c>, <c>HostedCodeInterpreterTool</c>,
+    /// <c>HostedFileSearchTool</c> or <c>HostedToolSearchTool</c>) and a new instance on every call.
     /// </param>
     /// <param name="description">The description the agent editor shows, or <see langword="null"/>.</param>
     /// <returns>The chain, for further configuration.</returns>
@@ -324,6 +324,15 @@ public static partial class TraconBuilderExtensions
     /// The provider's API surface decides whether the kind runs. A definition that selects a kind the
     /// surface drops does not compile; the agent validation names the tool and the provider.
     /// An agent selects at most one hosted tool of each kind.
+    /// </para>
+    /// <para>
+    /// A tool search (<see cref="HostedToolKind.ToolSearch"/>) keeps the definitions of the function tools it
+    /// defers out of the model request, and the model loads the ones it searches for. Its <c>DeferredTools</c>
+    /// names function tools of the agent; a name the agent does not have stops the compilation, and
+    /// <see langword="null"/> defers every function tool of a request. An agent with nothing to defer does not
+    /// compile, because the provider refuses the request. A call of a loaded tool is a function
+    /// call like any other and runs through the tool chain. The response carries no call content for the
+    /// search itself, so the run records no tool call for it and nothing is priced.
     /// </para>
     /// <para>
     /// The factory runs on every run of an agent that selects the tool, for the tenant of the run; keep it cheap.
