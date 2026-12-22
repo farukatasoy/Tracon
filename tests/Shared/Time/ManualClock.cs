@@ -133,6 +133,12 @@ internal sealed class ManualClock : TimeProvider
     /// </remarks>
     public TimeSpan? AutoFireWithin { get; init; }
 
+    /// <summary>
+    /// Runs on the creating thread before each timer is created: the point a test needs when something must happen
+    /// between two steps of the code under test, the second of which starts a timer.
+    /// </summary>
+    public Action? BeforeTimer { get; init; }
+
     /// <inheritdoc />
     public override long TimestampFrequency => _systemTimestamp ? TimeProvider.System.TimestampFrequency : TimeSpan.TicksPerSecond;
 
@@ -243,6 +249,8 @@ internal sealed class ManualClock : TimeProvider
     /// <inheritdoc />
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
+        BeforeTimer?.Invoke();
+
         if (_systemTimers || RunsOnSystemTimers(dueTime, period))
         {
             return TimeProvider.System.CreateTimer(callback, state, dueTime, period);

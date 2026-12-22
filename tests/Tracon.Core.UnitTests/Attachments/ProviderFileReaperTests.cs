@@ -217,7 +217,7 @@ public sealed class ProviderFileReaperTests
         var fixture = await ProviderFileFixture.CreateAsync();
         await CopyAsync(fixture, fixture.AttachmentId, "file-signal");
         await fixture.Attachments.DeleteAsync(ProviderFileFixture.Tenant, fixture.AttachmentId, TestContext.Current.CancellationToken);
-        using var signal = new ProviderFileReapSignal();
+        var signal = new ProviderFileReapSignal();
         using var reaper = Reaper(fixture, signal: signal);
 
         await reaper.StartAsync(TestContext.Current.CancellationToken);
@@ -227,6 +227,24 @@ public sealed class ProviderFileReaperTests
             () => fixture.Gateway.Deletes.Count == 1,
             cancellationToken: TestContext.Current.CancellationToken);
         await reaper.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task A_container_disposed_while_the_loop_starts_ends_it_quietly()
+    {
+        // The loop creates its timer after the schema gate and before its first wait for the signal. Disposing the
+        // container at that point is the order a host without a stop can reach.
+        ServiceProvider? provider = null;
+        var services = new ServiceCollection();
+        services.AddTracon();
+        services.AddSingleton<TimeProvider>(new ManualClock { BeforeTimer = () => provider!.DisposeAsync().AsTask().Wait() });
+        services.Configure<TraconOptions>(options => options.Attachments.ProviderFiles.Enabled = true);
+        provider = services.BuildServiceProvider();
+        var reaper = provider.GetRequiredService<ProviderFileReaper>();
+
+        await reaper.StartAsync(TestContext.Current.CancellationToken);
+
+        await Should.NotThrowAsync(() => reaper.ExecuteTask.ShouldNotBeNull());
     }
 
     [Theory]

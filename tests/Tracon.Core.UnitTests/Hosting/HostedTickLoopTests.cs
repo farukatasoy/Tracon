@@ -327,7 +327,6 @@ public sealed class HostedTickLoopTests
                 {
                     var attachments = new InMemoryAttachmentStore();
                     var signal = new ProviderFileReapSignal();
-                    disposables.Add(signal);
                     var options = new TraconOptions();
                     options.Attachments.ProviderFiles.Enabled = true;
                     options.Attachments.ProviderFiles.ReapInterval = Interval;

@@ -7,8 +7,16 @@ using Microsoft.Extensions.Options;
 namespace Tracon;
 
 /// <summary>Asks the provider file collector to look now instead of at its next interval.</summary>
-/// <remarks>Raised after a delete a caller waits on. Best effort: a lost signal costs one interval.</remarks>
-internal sealed class ProviderFileReapSignal : IDisposable
+/// <remarks>
+/// Raised after a delete a caller waits on. Best effort: a lost signal costs one interval. It is never disposed, on
+/// purpose: a container that is disposed while the collector starts, or while a request still deletes, would turn the
+/// next wait or release into an <see cref="ObjectDisposedException"/>. The stopping token ends the wait.
+/// </remarks>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "The signal is a SemaphoreSlim whose wait handle is never created; it holds no unmanaged resource, and closing it would fail a collector or a request that is still running.")]
+internal sealed class ProviderFileReapSignal
 {
     private readonly SemaphoreSlim _signal = new(0, 1);
 
@@ -29,9 +37,6 @@ internal sealed class ProviderFileReapSignal : IDisposable
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the signal is raised.</returns>
     public Task WaitAsync(CancellationToken cancellationToken) => _signal.WaitAsync(cancellationToken);
-
-    /// <inheritdoc />
-    public void Dispose() => _signal.Dispose();
 }
 
 /// <summary>
