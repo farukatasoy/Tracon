@@ -707,8 +707,9 @@ reference uses `{server}:{uri}`, and the resource stays within the configured by
 budgets.
 
 **Vector search fails to compile.** It needs both a vector search store and an
-`IEmbeddingGenerator<string, Embedding<float>>`. The built-in store comes from
-`UsePostgreSql()` with `EnableKnowledge` on; your own `IVectorSearchStore` takes its place.
+`IEmbeddingGenerator<string, Embedding<float>>`. The store comes from
+`UsePostgreSql()` with `EnableKnowledge` on or `UseVectorDataKnowledgeStore()`; your own
+`IVectorSearchStore` takes its place.
 
 **The agent does not remember the user.** Check four things. The request names a
 `sessionId`. Your attribution resolves a user for the run. The earlier session was

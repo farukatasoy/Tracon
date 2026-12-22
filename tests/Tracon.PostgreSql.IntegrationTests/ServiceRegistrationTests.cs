@@ -1,7 +1,9 @@
+using CommunityToolkit.VectorData.PgVector;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.VectorData;
 using Tracon.PostgreSql.IntegrationTests.Infrastructure;
 using Tracon.Testing;
 using Tracon.Testing.Contracts.Storage;
@@ -127,6 +129,42 @@ public sealed class ServiceRegistrationTests(PostgresFixture fixture)
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<VectorSearchStoreSlot>().Store.ShouldBeSameAs(own);
+    }
+
+    /// <summary>
+    /// <c>UseVectorDataKnowledgeStore()</c> takes the place of the PostgreSQL knowledge store, whether it is called
+    /// before or after <c>UsePostgreSql()</c>.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_vector_data_knowledge_store_wins_over_the_provider(bool bridgeFirst)
+    {
+        var services = new ServiceCollection();
+        using var vectors = new PostgresVectorStore("Host=localhost;Port=1;Database=unused;Username=unused;Timeout=1");
+        services.AddSingleton<VectorStore>(vectors);
+        var builder = services.AddTracon();
+
+        if (bridgeFirst)
+        {
+            builder.UseVectorDataKnowledgeStore();
+        }
+
+        builder.UsePostgreSql(static options =>
+        {
+            options.ConnectionString = "Host=localhost;Port=1;Database=unused;Username=unused;Timeout=1";
+            options.AutoApplyMigrations = false;
+            options.EnableKnowledge = true;
+        });
+
+        if (!bridgeFirst)
+        {
+            builder.UseVectorDataKnowledgeStore();
+        }
+
+        using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<VectorSearchStoreSlot>().Store.ShouldBeOfType<VectorDataKnowledgeStore>();
     }
 
     private sealed class ConsumerVectorSearchStore : IVectorSearchStore

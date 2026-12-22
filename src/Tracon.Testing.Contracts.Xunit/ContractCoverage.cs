@@ -55,6 +55,12 @@ public static class ContractCoverage
     public const string ScriptContracts = "Tracon.Testing.Contracts.Scripts";
 
     /// <summary>
+    /// The namespace holding the knowledge base contracts (<see cref="IVectorSearchStore"/>). The store is optional, so
+    /// it is a family of its own: a host without a vector store does not fail its store coverage check over it.
+    /// </summary>
+    public const string KnowledgeContracts = "Tracon.Testing.Contracts.Knowledge";
+
+    /// <summary>
     /// The contract classes this package ships for one family: every
     /// non-generic <see langword="public abstract"/> type in
     /// <paramref name="namespaceScope"/> whose name ends in <c>Contract</c>.

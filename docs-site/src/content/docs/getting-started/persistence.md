@@ -32,12 +32,14 @@ reference: `dotnet add package Tracon.PostgreSql --prerelease`. A host that call
 
 | Package | Choose it when |
 |---|---|
-| `Tracon.PostgreSql` | The default. The only one with vector search for knowledge |
+| `Tracon.PostgreSql` | The default. The only one with built-in vector search for knowledge |
 | `Tracon.SqlServer` | You already run SQL Server |
 | `Tracon.Sqlite` | One node, or a durable local development setup |
 
 All three implement the same store contracts and pass the same shared contract tests.
-Their operational limits differ: only PostgreSQL supports Knowledge, only PostgreSQL
+Their operational limits differ: only PostgreSQL stores Knowledge itself (another
+provider uses a [`VectorData` store](/guides/knowledge/#keep-the-knowledge-base-in-a-vectordata-store)
+or your own), only PostgreSQL
 keeps the AOT promise, and SQLite is a single-node choice.
 
 :::caution[The connection string is a secret]

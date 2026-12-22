@@ -43,7 +43,7 @@ Add these when you need them.
 
 | Package | Add it when |
 |---|---|
-| `Tracon.PostgreSql` | Durable storage on PostgreSQL, and the only built-in vector-search store (knowledge search) |
+| `Tracon.PostgreSql` | Durable storage on PostgreSQL, with built-in vector search (knowledge search) |
 | `Tracon.SqlServer` | You run SQL Server |
 | `Tracon.Sqlite` | One node, or durable local development |
 | `Tracon.Anthropic` | You call Claude models — with effort, adaptive thinking, prompt-cache TTL and placement settings, and priced cache writes |
@@ -109,7 +109,7 @@ and production topology are not identical.
 | | Vector search | Notes |
 |---|---|---|
 | `Tracon.PostgreSql` | **yes** | The default. `pgvector` is only needed when `EnableKnowledge` is turned on; no ORM |
-| `Tracon.SqlServer` | no | Knowledge endpoints answer `501` |
+| `Tracon.SqlServer` | no | Knowledge needs a `VectorData` store (`UseVectorDataKnowledgeStore()`) or your own; otherwise `501` |
 | `Tracon.Sqlite` | no | Ships a native library, so not AOT-compatible |
 
 All three also offer an opt-in `runs_v1` read-only view (`EnableReadViews`) for

@@ -12,9 +12,9 @@ documents into a named collection. An agent gets a code-defined
 ```mermaid
 flowchart LR
     accTitle: Knowledge ingestion and retrieval
-    accDescr: Documents become embeddings and a keyword index in PostgreSQL with pgvector, while an agent independently calls search_knowledge to retrieve relevant chunks.
+    accDescr: Documents become embeddings in a vector search store (PostgreSQL with pgvector, or a VectorData store), while an agent independently calls search_knowledge to retrieve relevant chunks.
     D["Document text or chunks"] --> E["Embedding generator"]
-    E --> V["PostgreSQL and pgvector"]
+    E --> V["Vector search store<br/>PostgreSQL or a VectorData store"]
     Q["Diagnostic search HTTP API"] --> V
     A["Agent with vector search enabled"] --> T["search_knowledge tool"]
     T --> V
@@ -28,8 +28,9 @@ not manage the knowledge base. It receives only the search tool.
 
 Knowledge becomes functional only when both dependencies exist:
 
-1. A vector search store. The built-in one comes from `UsePostgreSql()` with
-   `EnableKnowledge` on, or you register your own `IVectorSearchStore`.
+1. A vector search store: `UsePostgreSql()` with `EnableKnowledge` on,
+   [`UseVectorDataKnowledgeStore()`](#keep-the-knowledge-base-in-a-vectordata-store) over your
+   `VectorData` store, or your own `IVectorSearchStore`.
 2. An `IEmbeddingGenerator<string, Embedding<float>>`. The host chooses and
    registers it.
 
@@ -122,6 +123,69 @@ while the option stays off, none of this runs and no permission is needed. If yo
 a database that already holds chunks, read
 [the upgrade note](/guides/production-upgrades/#knowledge-base-keyword-index).
 
+## Keep the knowledge base in a `VectorData` store
+
+A host that keeps its vectors outside PostgreSQL can register any
+`Microsoft.Extensions.VectorData.VectorStore` and let Tracon use it:
+
+```bash
+dotnet add package CommunityToolkit.VectorData.PgVector
+```
+
+```csharp title="Program.cs"
+using CommunityToolkit.VectorData.PgVector;
+using Microsoft.Extensions.VectorData;
+
+builder.Services.AddSingleton<VectorStore>(new PostgresVectorStore(connectionString));
+
+builder.AddTracon()
+    .UseVectorDataKnowledgeStore();
+```
+
+The PgVector connector is one choice; register the connector of your database instead. The
+embedding generator is registered as above, and `Dimensions` stays in
+`TraconKnowledgeOptions`. Tracon embeds the text itself, so tenant checks, token metering
+and pricing do not change; a generator configured on the connector is not used.
+
+What `UseVectorDataKnowledgeStore()` does:
+
+- **It replaces the store, not the API.** `search_knowledge` and `/api/knowledge/*` work
+  as before. It also wins over the PostgreSQL knowledge store, so `EnableKnowledge` is not
+  needed. Your own `IVectorSearchStore` registration wins over it.
+- **One collection for every tenant.** The physical collection is `tracon_knowledge`
+  (`TraconVectorDataKnowledgeOptions.CollectionName`). Each record carries `TenantId`,
+  `Collection`, `SourceId`, `ChunkIndex`, `Head` (1 on the first chunk of a source), `Content`,
+  `Metadata` (JSON), `CreatedAt` and `Embedding`, under a `Guid` key derived from the
+  tenant, collection, source and chunk index.
+- **The connector's filter is not trusted on its own.** Every call filters by tenant and
+  collection, and every record read back is checked again. A record outside them fails the
+  call; nothing of it is returned, logged or deleted. No search runs without a filter.
+- **No transaction.** An upload writes the new chunks first and then removes the ones the
+  source no longer has, so a search never sees an empty source in between. Uploads of one
+  source wait for each other inside one process; two processes that upload one source at the
+  same moment can leave a mix of both.
+- **The distance function** is `CosineSimilarity` by default
+  (`TraconVectorDataKnowledgeOptions.Distance`); the `distance` of a hit is the cosine
+  distance either way. A collection keeps the function it was created with.
+- **Hybrid search** works when the connector's collection implements
+  `IKeywordHybridSearchable`. The words Tracon passes are the same as for PostgreSQL (only
+  codes and numbers when the query has them), but how they match is the connector's rule:
+  PgVector requires **every** word, with English stemming. A hybrid search takes no
+  `MaxDistance`, because the combined score does not say which ranking found a chunk.
+
+| Connector | Cosine similarity and distance | `Guid` key | Full-text index on `Content` | Hybrid search |
+|---|---|---|---|---|
+| `CommunityToolkit.VectorData.PgVector` 1.0.3 | Both | Yes | Yes (`english`) | Yes |
+| `CommunityToolkit.VectorData.InMemory` 1.0.2 | Both | Yes | Ignored | No |
+| Qdrant, SQL Server, Azure AI Search, Redis and others | Not measured | Not measured | Not measured | Not measured |
+
+A connector outside the first two rows has not been run with this store. Run
+`VectorSearchStoreContract` of `Tracon.Testing.Contracts.Xunit` against your connector before
+you rely on it: its scenarios include the tenant boundary. Two more limits: the retention of
+knowledge documents applies to the PostgreSQL tables, not to this collection, and a database
+that compares text without case sensitivity fails the searches of two collections whose
+names differ only by case.
+
 ## Give an agent access to one collection
 
 ```csharp
@@ -198,7 +262,8 @@ curl -sS -X POST \
 ```
 
 The response contains `sourceId` and `chunkCount`. Uploading the same `sourceId`
-again replaces all old chunks in one PostgreSQL transaction.
+again replaces all old chunks, in one transaction in the PostgreSQL store (a `VectorData`
+store has [no transaction](#keep-the-knowledge-base-in-a-vectordata-store)).
 
 ### Choose how text is split
 
@@ -301,9 +366,9 @@ curl -sS -X POST \
   -d '{"query":"How do I fix ERR-9042?","mode":"Hybrid"}'
 ```
 
-The store must support keyword search. The PostgreSQL store does; a custom
-`IVectorSearchStore` says so with `SupportsKeywordSearch` (see
-[Write your own store](/guides/write-your-own-store/)). Otherwise, in hybrid mode, an
+The store must support keyword search. The PostgreSQL store does, a `VectorData` store does
+when its connector offers hybrid search, and a custom `IVectorSearchStore` says so with
+`SupportsKeywordSearch` (see [Write your own store](/guides/write-your-own-store/)). Otherwise, in hybrid mode, an
 agent with `EnableVectorSearch` fails compilation and a search request answers `501`,
 both naming `Tracon:Knowledge:SearchMode`. Tracon never falls back to vector search
 without telling you.
@@ -368,7 +433,7 @@ of embedding calls.
 | Distance | Cosine distance; smaller is closer |
 | Score | Hybrid only; larger ranks higher |
 | Tenant boundary | Every write and search is scoped to the current tenant |
-| Built-in vector store | PostgreSQL only |
+| Vector stores | PostgreSQL, a `VectorData` store through `UseVectorDataKnowledgeStore()`, or your own |
 | Unreadable `SearchMode` or `ChunkUnit` | The host does not start |
 
 The HTTP search request can set `top`. A value below 1 is refused with `400`; this endpoint
@@ -376,8 +441,8 @@ does not apply the `1..200` clamp used by paged list endpoints. The agent tool a
 `MaxResults`. The HTTP contract does not expose a distance threshold; use returned
 distances to calibrate relevance in your own ingestion and evaluation process.
 
-A SQL Server or SQLite host can provide a custom `IVectorSearchStore`. Without a
-store and an embedding generator, every knowledge endpoint returns `501`. An agent
+A SQL Server or SQLite host can use `UseVectorDataKnowledgeStore()` or its own
+`IVectorSearchStore`. Without a store and an embedding generator, every knowledge endpoint returns `501`. An agent
 with `EnableVectorSearch = true` fails compilation instead of receiving an empty tool.
 
 ## Production checklist
@@ -395,9 +460,16 @@ with `EnableVectorSearch = true` fails compilation instead of receiving an empty
 
 ## Troubleshooting
 
-**Knowledge endpoints return `501`.** Register `UsePostgreSql()` with `EnableKnowledge
-= true` and an `IEmbeddingGenerator<string, Embedding<float>>`. Any one missing is not
-enough.
+**Knowledge endpoints return `501`.** Register a vector search store (`UsePostgreSql()` with
+`EnableKnowledge = true`, `UseVectorDataKnowledgeStore()`, or your own) and an
+`IEmbeddingGenerator<string, Embedding<float>>`. Any one missing is not enough.
+
+**The first use fails and names `VectorStore`.** `UseVectorDataKnowledgeStore()` was called and
+no `Microsoft.Extensions.VectorData.VectorStore` is registered.
+
+**A search fails with a record "outside the tenant, collection or source the filter names".**
+The connector did not apply the filter as written. The record was not returned or deleted.
+Report it to the connector and do not use it for knowledge until it is fixed.
 
 **PostgreSQL startup fails around `vector`.** `EnableKnowledge = true` is set but the
 server has no pgvector. Install the extension first, or turn `EnableKnowledge` off
@@ -416,8 +488,8 @@ re-embed the collection.
 `EnableVectorSearch` adds the code-defined tool during compilation.
 
 **A search or an agent fails with `Tracon:Knowledge:SearchMode`.** Hybrid mode is
-on and the store does not support keyword search. Use the PostgreSQL store, implement
-`SupportsKeywordSearch` in yours, or set the mode to `Vector`.
+on and the store does not support keyword search. Use the PostgreSQL store or a connector with
+hybrid search, implement `SupportsKeywordSearch` in yours, or set the mode to `Vector`.
 
 **Hybrid search does not find a code.** Check that the code is in the chunk text exactly
 as written, within its first 65,536 characters, and that the query writes it the same way.
@@ -439,6 +511,8 @@ fresh embeddings. Avoid unstable source ids that cause unnecessary full replacem
 - [`TraconKnowledgeOptions` API](/api/tracon.traconknowledgeoptions/)
 - [`MemorySettings` API](/api/tracon.memorysettings/)
 - [`IVectorSearchStore` API](/api/tracon.ivectorsearchstore/)
+- [`UseVectorDataKnowledgeStore` API](/api/tracon.traconbuildervectordataknowledgeextensions/)
+- [`TraconVectorDataKnowledgeOptions` API](/api/tracon.traconvectordataknowledgeoptions/)
 - [`KnowledgeSearchMode` API](/api/tracon.knowledgesearchmode/)
 - [`KnowledgeChunkUnit` API](/api/tracon.knowledgechunkunit/)
 - [`UploadDocumentRequest` API](/api/tracon.uploaddocumentrequest/)

@@ -183,6 +183,24 @@ await steps.RunAsync(
     cancellationToken);
 ```
 
+## Knowledge in a `VectorData` store
+
+The knowledge base (`search_knowledge`, `/api/knowledge/*`) needs a vector search store.
+PostgreSQL brings one; `UseVectorDataKnowledgeStore()` uses the
+`Microsoft.Extensions.VectorData.VectorStore` the host registers instead, such as a
+`CommunityToolkit.VectorData.*` connector:
+
+```csharp
+builder.Services.AddSingleton<VectorStore>(new PostgresVectorStore(connectionString));
+builder.AddTracon()
+       .UseVectorDataKnowledgeStore();
+```
+
+Every call filters by tenant and collection, and every record read back is checked again, so
+a connector that drops the filter fails the call instead of showing another tenant's text. See
+[Knowledge](https://tracon.dev/guides/knowledge/#keep-the-knowledge-base-in-a-vectordata-store)
+for the schema, the limits and the connectors measured.
+
 ## In-memory by default, durable when configured
 
 | Registered | Runs survive a restart | Good for |

@@ -65,6 +65,8 @@
 
   <ItemGroup>
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <!-- Test-only: the VectorData knowledge store runs against a real connector, which translates its tenant filter. -->
+    <PackageReference Include="CommunityToolkit.VectorData.PgVector" />
   </ItemGroup>
 
   <ItemGroup>

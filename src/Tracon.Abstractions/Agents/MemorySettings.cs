@@ -28,10 +28,10 @@ public sealed record MemorySettings
     public bool EnableTextSearch { get; init; }
 
     /// <summary>
-    /// Gets a value that turns on the <c>search_knowledge</c> tool.
-    /// PostgreSQL only: the single concrete implementation of
-    /// <see cref="IVectorSearchStore"/> lives in <c>Tracon.PostgreSql</c>. When this
-    /// flag is turned on while another provider is registered, the build stops with
+    /// Gets a value that turns on the <c>search_knowledge</c> tool. It needs an
+    /// <see cref="IVectorSearchStore"/> (<c>UsePostgreSql()</c> with <c>EnableKnowledge</c>,
+    /// <c>UseVectorDataKnowledgeStore()</c> over a <c>VectorStore</c>, or your own) and an
+    /// embedding generator. Without them the build stops with
     /// <see cref="TraconCompilationException"/>; it does not silently return an
     /// empty result.
     /// </summary>

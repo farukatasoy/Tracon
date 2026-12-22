@@ -244,19 +244,27 @@ The same three things every store contract leaves to you, regardless of interfac
 ## Other store interfaces
 
 `IRunStore` is the largest and most heavily documented seam, but the same package
-ships a contract class for 33 of the other store interfaces in `Tracon.Abstractions` —
+ships a contract class for 34 of the other store interfaces in `Tracon.Abstractions` —
 sessions, agent definitions, jobs, evals, experiments, webhooks, and more. Each follows
 the same shape: derive the matching `*Contract` class, supply a store instance, run
 `dotnet test`.
 
-Four have no contract yet: `IConversationBranchStore`, `IDataSubjectStore`,
-`ITenantStore` and `IVectorSearchStore`. Implementing one of those is supported;
-you write your own tests for it.
+`IVectorSearchStore` has `VectorSearchStoreContract`, in the
+`Tracon.Testing.Contracts.Knowledge` namespace: it is optional, so it is a family of its own
+and a store coverage check does not ask for it. Derive it, return your store from
+`CreateStoreAsync(dimensions)`, and check coverage with
+`ContractCoverage.KnowledgeContracts`. It also runs against a `VectorData` connector through
+`UseVectorDataKnowledgeStore()`'s store.
+
+Three have no contract yet: `IConversationBranchStore`, `IDataSubjectStore` and
+`ITenantStore`. Implementing one of those is supported; you write your own tests for it.
 
 An `IVectorSearchStore` that can rank by keywords as well overrides
 `SupportsKeywordSearch` to return `true` (the default is `false`). Tracon then passes the
 query text in `VectorSearchRequest.QueryText` when the host asks for
-[hybrid search](/guides/knowledge/#hybrid-search). In that case your store:
+[hybrid search](/guides/knowledge/#hybrid-search). In that case your store (`VectorSearchStoreContract`
+checks each point; override `SupportsMaxDistanceWithKeywordSearch` when your engine cannot
+apply a maximum distance to the vector ranking alone, and refuse the combination):
 
 - keeps the tenant and collection filter in **every** ranking it combines, not only in
   the final result;
