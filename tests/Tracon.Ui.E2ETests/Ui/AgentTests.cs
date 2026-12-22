@@ -147,7 +147,8 @@ public sealed class AgentTests(BrowserFixture browsers)
         await Expect(session.Page.GetByTestId("mcp-skill-name-0")).ToHaveValueAsync("refund-policy");
         await session.Page.GetByTestId("agent-display-name").FillAsync("Refunds");
         await session.Page.GetByTestId("agent-save").ClickAsync();
-        await WaitForAgentSavedAsync(session.Page, "remote-skill-agent", 2);
+        // The heading is now the display name.
+        await WaitForAgentSavedAsync(session.Page, "Refunds", 2);
 
         await session.Page.GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
         await Expect(session.Page.GetByTestId("agent-display-name")).ToHaveValueAsync("Refunds");

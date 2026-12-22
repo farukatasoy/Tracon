@@ -86,6 +86,7 @@ Tracon:Mcp:MaxResourceBytesPerResource
 Tracon:Mcp:MaxResourceBytesTotal
 Tracon:Mcp:MaxResourcesPerServer
 Tracon:Mcp:MaxResponseBytes
+Tracon:Mcp:MaxSkillsPerServer
 Tracon:Mcp:MaxToolsPerServer
 Tracon:Mcp:OAuthCallbackBaseUri
 Tracon:Mcp:OAuthTokenSlidingLifetime
