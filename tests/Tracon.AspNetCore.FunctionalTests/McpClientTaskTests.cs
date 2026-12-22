@@ -377,8 +377,9 @@ public sealed class McpClientTaskTests
 
         await host.Services.GetRequiredService<IMcpToolRefresher>().RefreshAsync(TestContext.Current.CancellationToken);
 
-        // The refresh closed the connection, and closing it waited for the cancel.
-        server.Store.Cancelled.ShouldBe(server.Store.Created, "the server was told before the client closed");
+        // The refresh let the connection go; its close runs on its own and waits for the cancel.
+        await WaitUntil.TrueAsync(() => server.Store.Cancelled.Count == 1, "the server to be told to cancel");
+        server.Store.Cancelled.ShouldBe(server.Store.Created);
 
         await DriveAsync(clock, () => run.IsCompleted, "the run to end");
 

@@ -76,16 +76,17 @@ export type ChatChoice = Fix<Generated.ChatChoice, 'index'>;
 export type ChatCompletion = Fix<Generated.ChatCompletion, 'created'> & { choices: ChatChoice[]; usage: ChatUsage | null };
 export type ChatMessage = Fix<Generated.ChatMessage, 'role'>;
 export type ChatUsage = Fix<Generated.ChatUsage, 'completion_tokens' | 'prompt_tokens' | 'total_tokens'>;
-export type CompactionSettings = Fix<Generated.CompactionSettings, 'maxContextWindowTokens' | 'maxOutputTokens' | 'minimumPreservedGroups' | 'minimumPreservedTurns' | 'strategy' | 'triggerMessages' | 'triggerTokens' | 'triggerTurns'> & { summarizationModel: ModelBinding | null };
+export type CompactionSettings = Fix<Generated.CompactionSettings, 'toolEvictionThreshold' | 'truncationThreshold' | 'maxContextWindowTokens' | 'maxOutputTokens' | 'minimumPreservedGroups' | 'minimumPreservedTurns' | 'strategy' | 'triggerMessages' | 'triggerTokens' | 'triggerTurns'> & { summarizationModel: ModelBinding | null };
 export type ContextWindowEstimate = Fix<Generated.ContextWindowEstimate, 'allowedPromptTokens' | 'contextWindowTokens' | 'promptTokens'>;
 export type ConversationResource = Fix<Generated.ConversationResource, 'created_at'>;
 export type EvalCase = Fix<Generated.EvalCase, 'expectedToolCalls' | 'id' | 'seq'>;
-export type EvalCaseResult = Fix<Generated.EvalCaseResult, 'id' | 'scores'>;
+export type EvalCaseResult = Omit<Fix<Generated.EvalCaseResult, 'id' | 'scores'>, 'turnResults'> & { turnResults: EvalTurnResult[] };
 export type EvalCaseDiff = Generated.EvalCaseDiff;
 export type EvalCaseDiffKind = Generated.EvalCaseDiffKind;
 export type EvalRunDiff = Fix<Generated.EvalRunDiff, 'addedCount' | 'fixedCount' | 'regressedCount' | 'removedCount' | 'stillFailingCount' | 'totalCases' | 'unchangedCount'> & { baseline: EvalRun; candidate: EvalRun; cases: EvalCaseDiff[] };
 export type EvalRun = Fix<Generated.EvalRun, 'agentVersion' | 'failed' | 'inputTokens' | 'outputTokens' | 'passed' | 'total'>;
 export type EvalRunDetailResponse = Omit<Generated.EvalRunDetailResponse, 'results' | 'run'> & { results: EvalCaseResult[]; run: EvalRun };
+export type EvalTurnResult = Fix<Generated.EvalTurnResult, 'scores' | 'turn'>;
 export type EvalSuite = Fix<Generated.EvalSuite, 'checks' | 'createdAt' | 'id' | 'updatedAt'>;
 // Flattened to a single Omit<>&{} (not built with Fix<>, like RunStatistics
 // above) for the same reason: `status` needs Fix<>'s required-narrowing while

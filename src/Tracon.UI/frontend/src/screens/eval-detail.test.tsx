@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fixture, installApiMock, testMeta, type FixtureRoute } from '../test/api-fixtures';
-import { renderScreen, screen } from '../test/render';
+import { renderScreen, screen, within } from '../test/render';
 import { EvalSuiteDetailScreen } from './eval-detail';
 
 function pendingJsonResponse(): Response {
@@ -368,6 +368,103 @@ describe('EvalSuiteDetailScreen', () => {
       await expect.poll(sent).toBeDefined();
 
       expect(sent()).toEqual([expect.objectContaining({ expectedToolCalls: [{ name: 'refund' }] })]);
+    });
+  });
+
+  describe('follow-up turns', () => {
+    const arrange = (followUpTurns: unknown[]): { sent: () => unknown } => {
+      let sent: unknown;
+
+      restoreFetch = installApiMock([
+        fixture('GET', 'api/evals/:name', { name: 'support-eval', description: null, agentName: 'support', checks: [] }),
+        casesOnceTheScreenIsUp([
+          {
+            id: '11111111-1111-1111-1111-111111111111',
+            suiteId: '22222222-2222-2222-2222-222222222222',
+            seq: 0,
+            query: 'Where is my order?',
+            expectedOutput: null,
+            expectedToolCalls: [],
+            context: null,
+            parameters: null,
+            followUpTurns,
+          },
+        ]),
+        fixture('GET', 'api/evals/:name/runs', []),
+        {
+          method: 'PUT',
+          pattern: 'api/evals/:name/cases',
+          handler: (_params, _url, body) => {
+            sent = body;
+            return [];
+          },
+        },
+      ]);
+
+      return { sent: () => sent };
+    };
+
+    const turn = (query: string): unknown => ({ query, expectedOutput: null, expectedToolCalls: [] });
+
+    it('leaves followUpTurns out of the body of a single-turn case', async () => {
+      const { sent } = arrange([]);
+
+      renderScreen(<EvalSuiteDetailScreen name="support-eval" meta={testMeta} />);
+
+      await userEvent.click(await saveButtonOnceTheCasesAreShown());
+      await expect.poll(sent).toBeDefined();
+
+      expect(Object.keys((sent() as Record<string, unknown>[])[0]!)).not.toContain('followUpTurns');
+    });
+
+    it('adds a turn, and does not save it until it has a query', async () => {
+      const { sent } = arrange([]);
+
+      renderScreen(<EvalSuiteDetailScreen name="support-eval" meta={testMeta} />);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Add turn' }));
+
+      const save = screen.getByRole('button', { name: 'Save cases' });
+      expect(save).toHaveProperty('disabled', true);
+
+      const second = screen.getByRole('group', { name: 'Turn 2' });
+      await userEvent.type(within(second).getByRole('textbox', { name: /^Query/ }), 'Ship it to Ankara');
+      await userEvent.click(save);
+      await expect.poll(sent).toBeDefined();
+
+      expect(sent()).toEqual([
+        expect.objectContaining({
+          followUpTurns: [{ query: 'Ship it to Ankara', expectedOutput: null, expectedToolCalls: [] }],
+        }),
+      ]);
+    });
+
+    it('reorders and removes turns', async () => {
+      const { sent } = arrange([turn('second'), turn('third'), turn('fourth')]);
+
+      renderScreen(<EvalSuiteDetailScreen name="support-eval" meta={testMeta} />);
+
+      const second = await screen.findByRole('group', { name: 'Turn 2' });
+      expect(within(second).getByRole('button', { name: 'Move turn up' })).toHaveProperty('disabled', true);
+      await userEvent.click(within(second).getByRole('button', { name: 'Move turn down' }));
+      await userEvent.click(within(screen.getByRole('group', { name: 'Turn 4' })).getByRole('button', { name: 'Remove turn' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save cases' }));
+      await expect.poll(sent).toBeDefined();
+
+      expect((sent() as { followUpTurns: { query: string }[] }[])[0]!.followUpTurns.map((item) => item.query)).toEqual([
+        'third',
+        'second',
+      ]);
+    });
+
+    it('stops adding turns at twenty turns in all', async () => {
+      arrange(Array.from({ length: 19 }, (_, index) => turn(`turn ${index + 2}`)));
+
+      renderScreen(<EvalSuiteDetailScreen name="support-eval" meta={testMeta} />);
+
+      await screen.findByRole('group', { name: 'Turn 20' });
+
+      expect(screen.getByRole('button', { name: 'Add turn' })).toHaveProperty('disabled', true);
     });
   });
 });

@@ -169,6 +169,7 @@ internal sealed class SqlEvalStore : IEvalStore
                     Dialect.AddInt16(insert, "source_kind", candidate.SourceKind is { } kind ? (short)kind : null);
                     Dialect.AddTimestamp(insert, "promoted_at", candidate.PromotedAt);
                     Dialect.AddJsonb(insert, "parameters", JsonStringMapCodec.Serialize(candidate.Parameters));
+                    Dialect.AddJsonb(insert, "follow_up_turns", EvalTurnsCodec.SerializeTurns(candidate.FollowUpTurns));
                     await DbHelpers.ExecuteAsync(insert, cancellationToken).ConfigureAwait(false);
 
                     assigned.Add(candidate);
@@ -238,6 +239,7 @@ internal sealed class SqlEvalStore : IEvalStore
                     // case of a parameterized agent failing on a missing value, or
                     // running on a default production never used.
                     Dialect.AddJsonb(command, "parameters", JsonStringMapCodec.Serialize(draft.Parameters));
+                    Dialect.AddJsonb(command, "follow_up_turns", EvalTurnsCodec.SerializeTurns(draft.FollowUpTurns));
                 },
                 (command, token) => DbHelpers.ReadSingleAsync(command, ReadCase, token),
                 cancellationToken).ConfigureAwait(false)
@@ -429,6 +431,7 @@ internal sealed class SqlEvalStore : IEvalStore
                 AddNullableText(command, "output", result.Output);
                 Dialect.AddJsonb(command, "scores", RawJson(result.Scores));
                 AddNullableText(command, "failure_reason", result.FailureReason);
+                Dialect.AddJsonb(command, "turn_results", EvalTurnsCodec.SerializeResults(result.TurnResults));
             },
             DbHelpers.ExecuteAsync,
             cancellationToken).ConfigureAwait(false);
@@ -504,6 +507,7 @@ internal sealed class SqlEvalStore : IEvalStore
             SourceKind = reader.IsDBNull(8) ? null : (EvalCaseSource)reader.GetInt16(8),
             PromotedAt = DbHelpers.GetNullableTimestamp(reader, 9),
             Parameters = JsonStringMapCodec.Deserialize(DbHelpers.GetNullableString(reader, 10)),
+            FollowUpTurns = EvalTurnsCodec.DeserializeTurns(DbHelpers.GetNullableString(reader, 12)),
         };
 
     private static EvalRun ReadRun(DbDataReader reader)
@@ -536,6 +540,7 @@ internal sealed class SqlEvalStore : IEvalStore
             Output = DbHelpers.GetNullableString(reader, 5),
             Scores = ReadJsonb(reader, 6),
             FailureReason = DbHelpers.GetNullableString(reader, 7),
+            TurnResults = EvalTurnsCodec.DeserializeResults(DbHelpers.GetNullableString(reader, 8)),
         };
 
     /// <summary>

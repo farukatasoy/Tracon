@@ -21,6 +21,9 @@ public enum HostedToolKinds
 
     /// <summary><see cref="HostedToolKind.FileSearch"/>.</summary>
     FileSearch = 1 << 2,
+
+    /// <summary><see cref="HostedToolKind.ToolSearch"/>.</summary>
+    ToolSearch = 1 << 3,
 }
 
 /// <summary>

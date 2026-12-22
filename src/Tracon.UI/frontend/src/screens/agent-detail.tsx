@@ -21,7 +21,7 @@ import { TrashIcon } from '../components/icons';
 import { DiffView, FieldDiffTable, SetDiff } from '../components/diff-view';
 import { CompareSection, ComparePanel, VersionHistory } from '../components/version-history';
 import { OriginBadge } from './agents';
-import type { LoopCriterion, TraconMetaResponse as Meta } from '@tracon/client';
+import type { AgentModeSettings, LoopCriterion, TraconMetaResponse as Meta } from '@tracon/client';
 import type {
   AgentDefinition,
   AgentDetailResponse,
@@ -367,6 +367,15 @@ function VersionCompare({ name, a, b }: { name: string; a: number; b: number }):
             </CompareSection>
           )}
 
+          {(data.left.skills?.instructionPrompt ?? data.right.skills?.instructionPrompt) != null && (
+            <CompareSection title={t('fields.skillInstructionPrompt')}>
+              <DiffView
+                left={data.left.skills?.instructionPrompt ?? ''}
+                right={data.right.skills?.instructionPrompt ?? ''}
+              />
+            </CompareSection>
+          )}
+
           {(data.left.harness ?? data.right.harness) !== undefined && (
             <CompareSection title={t('agentDetail.harness')}>
               <FieldDiffTable
@@ -383,6 +392,8 @@ function VersionCompare({ name, a, b }: { name: string; a: number; b: number }):
                   disableWebSearch: { label: t('fields.disableWebSearch') },
                   enableWebSearch: { label: t('fields.enableWebSearch') },
                   disableToolAutoApproval: { label: t('fields.disableToolAutoApproval') },
+                  modes: { label: t('agentEditor.modes'), format: formatModes },
+                  defaultMode: { label: t('fields.defaultMode') },
                 }}
               />
             </CompareSection>
@@ -419,6 +430,8 @@ function VersionCompare({ name, a, b }: { name: string; a: number; b: number }):
                   minimumPreservedTurns: { label: t('fields.minPreservedTurns') },
                   minimumPreservedGroups: { label: t('fields.minPreservedGroups') },
                   summarizationPrompt: { label: t('fields.summarizationPrompt') },
+                  toolEvictionThreshold: { label: t('fields.toolEvictionThreshold') },
+                  truncationThreshold: { label: t('fields.truncationThreshold') },
                 }}
               />
             </CompareSection>
@@ -450,6 +463,8 @@ function VersionCompare({ name, a, b }: { name: string; a: number; b: number }):
                   enableTextSearch: { label: t('fields.enableTextSearch') },
                   enableConversationMemory: { label: t('fields.enableConversationMemory') },
                   conversationMemorySearch: { label: t('fields.conversationMemorySearch') },
+                  textSearchTime: { label: t('fields.textSearchTime') },
+                  textSearchCitationsPrompt: { label: t('fields.textSearchCitationsPrompt') },
                 }}
               />
             </CompareSection>
@@ -490,6 +505,11 @@ function describeToolLoop(loop: ToolLoopSettings, t: ReturnType<typeof useT>): s
   }
 
   return parts.length > 0 ? parts.join('; ') : '—';
+}
+
+/** One entry per mode with its instructions, so an edit of either shows in the diff. */
+function formatModes(value: unknown): string {
+  return (value as AgentModeSettings[]).map((mode) => `${mode.name}: ${mode.instructions}`).join(' · ');
 }
 
 function formatLoopCriteria(value: unknown): string {

@@ -403,7 +403,7 @@ internal sealed class RunReconciliationService(
     /// is treated as unsafe: its effect and <c>SafeToRepeat</c> declaration
     /// can no longer be read, so safety cannot be verified. Three kinds of tool are the exception. A hosted tool: the
     /// provider ran its call inside a model turn that already answered, and a continuation does not run it again. The
-    /// two searches Tracon adds to a run itself (the knowledge search, the search of the conversation memory): they
+    /// searches Tracon adds to a run itself (the knowledge search, the conversation memory search, the file text search): they
     /// were never in the registry and they only read, so a repeat has no effect to undo. And the file tools of a session
     /// workspace, judged by the effect the workspace gives them: a read or a write passes, because the continuation plays
     /// a recorded call back from the record and asks for approval again for one it has no record of; a delete stops the

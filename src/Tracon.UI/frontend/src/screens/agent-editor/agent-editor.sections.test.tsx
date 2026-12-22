@@ -597,4 +597,77 @@ describe('AgentEditorScreen sections', () => {
     });
   });
 
+  describe('operating modes', () => {
+    type Sent = { harness?: { modes?: { name: string }[]; defaultMode?: string | null } | null };
+
+    async function openWithModes(modes: string[], defaultMode: string) {
+      let sent: Sent | undefined;
+
+      restoreFetch = installApiMock([
+        ...baseOverrides(),
+        fixture('GET', 'api/agents/:name', {
+          descriptor: { name: 'support', origin: 'Database', sourceName: 'database' },
+          definition: { ...fullDefinition, harness: { modes: modes.map((name) => ({ name, instructions: name })), defaultMode } },
+        }),
+        {
+          method: 'POST' as const,
+          pattern: 'api/agents/validate',
+          handler: (_params: unknown, _url: unknown, body: unknown) => {
+            sent = body as Sent;
+
+            return { valid: true, inconclusive: false, messages: [] };
+          },
+        },
+      ]);
+
+      const user = userEvent.setup();
+
+      renderScreen(<AgentEditorScreen name="support" />);
+      await screen.findByTestId('agent-default-mode');
+
+      return {
+        user,
+        picked: () => (screen.getByTestId('agent-default-mode') as HTMLSelectElement).selectedOptions[0]?.textContent,
+        async validated() {
+          sent = undefined;
+          await user.click(screen.getByTestId('agent-validate'));
+          await waitFor(() => expect(sent).toBeDefined());
+
+          return sent!.harness;
+        },
+      };
+    }
+
+    it('keeps the default on its row while another name passes through the default name', async () => {
+      const editor = await openWithModes(['review'], 'review');
+
+      await editor.user.click(screen.getByTestId('agent-add-mode'));
+      await editor.user.type(screen.getByTestId('agent-mode-name-1'), 'reviewer');
+
+      expect(editor.picked()).toBe('review');
+      expect((await editor.validated())?.defaultMode).toBe('review');
+    });
+
+    it('keeps the default on the renamed row when its name passes through the name of another row', async () => {
+      const editor = await openWithModes(['rev', 'review'], 'rev');
+
+      await editor.user.type(screen.getByTestId('agent-mode-name-0'), 'iewer');
+
+      expect(editor.picked()).toBe('reviewer');
+      expect((await editor.validated())?.defaultMode).toBe('reviewer');
+    });
+
+    it('moves the default with its row when a row above it is removed, and drops it with its own row', async () => {
+      const editor = await openWithModes(['plan', 'review', 'write'], 'review');
+
+      await editor.user.click(screen.getAllByRole('button', { name: 'Remove mode' })[0]!);
+
+      expect(editor.picked()).toBe('review');
+      expect((await editor.validated())?.defaultMode).toBe('review');
+
+      await editor.user.click(screen.getAllByRole('button', { name: 'Remove mode' })[0]!);
+
+      expect((await editor.validated())?.defaultMode).toBeNull();
+    });
+  });
 });

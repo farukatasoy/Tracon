@@ -113,9 +113,13 @@ internal static class EvalEndpoints
                 "with 400. Promotion data " +
                 "is the server's own and follows the id: keep the case, keep its origin. " +
                 "Sequence numbers are assigned from the body's order, which means reordering " +
-                "the list re-numbers the cases. Every case needs a non-empty 'query'; one that " +
-                "does not fails the whole request with 400 and nothing is written. An unknown " +
-                "suite name returns 404.")
+                "the list re-numbers the cases. 'followUpTurns' makes a case multi-turn: the run " +
+                "sends each turn after the real answers of the earlier ones and judges every turn " +
+                "on its own. It travels with the case too: a case sent without it becomes " +
+                "single-turn. Every case needs a non-empty 'query', every follow-up turn too, and " +
+                "a case has at most 20 turns in all; a body that breaks one of these rules fails " +
+                "the whole request with 400 and nothing is written. An unknown suite name returns " +
+                "404.")
             .Accepts<IReadOnlyList<EvalCaseInput>>("application/json");
 
         builder.MapDelete("/api/evals/{name}/cases", ClearCasesAsync)
@@ -383,7 +387,14 @@ internal static class EvalEndpoints
             return InvalidSuite("Each case must have a non-empty 'query' field.");
         }
 
-        if (cases.Any(static input => input.ExpectedToolCalls.Any(static call => string.IsNullOrWhiteSpace(call.Name))))
+        if (TurnError(cases) is { } turnError)
+        {
+            return InvalidSuite(turnError);
+        }
+
+        if (cases.Any(static input => input.ExpectedToolCalls
+                .Concat(input.FollowUpTurns?.SelectMany(static turn => turn.ExpectedToolCalls) ?? [])
+                .Any(static call => string.IsNullOrWhiteSpace(call.Name))))
         {
             return InvalidSuite("Each entry of 'expectedToolCalls' must have a non-empty 'name' field.");
         }
@@ -415,6 +426,7 @@ internal static class EvalEndpoints
                     ExpectedToolCalls = input.ExpectedToolCalls,
                     Context = input.Context,
                     Parameters = input.Parameters,
+                    FollowUpTurns = input.FollowUpTurns ?? [],
                     SourceRunId = kept?.SourceRunId,
                     SourceKind = kept?.SourceKind,
                     PromotedAt = kept?.PromotedAt,
@@ -424,6 +436,31 @@ internal static class EvalEndpoints
 
         var saved = await store.ReplaceCasesAsync(suite.Id, converted, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(saved);
+    }
+
+    /// <summary>Checks the follow-up turns in a replace body, or <see langword="null"/> when they are sound.</summary>
+    private static string? TurnError(IReadOnlyList<EvalCaseInput> cases)
+    {
+        foreach (var turns in cases.Select(static input => input.FollowUpTurns))
+        {
+            if (turns is null)
+            {
+                continue;
+            }
+
+            if (turns.Count >= EvalCase.MaxTurns)
+            {
+                return FormattableString.Invariant(
+                    $"A case can have at most {EvalCase.MaxTurns} turns: 'query' and {EvalCase.MaxTurns - 1} entries in 'followUpTurns'.");
+            }
+
+            if (turns.Any(static turn => string.IsNullOrWhiteSpace(turn.Query)))
+            {
+                return "Each entry of 'followUpTurns' must have a non-empty 'query' field.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

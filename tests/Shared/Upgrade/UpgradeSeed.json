@@ -1514,7 +1514,8 @@
        "orderId": "A-100"
       }
      }
-    ]
+    ],
+    "follow_up_turns": null
    },
    {
     "id": "g:case-2",
@@ -1528,7 +1529,18 @@
     "source_kind": null,
     "promoted_at": null,
     "parameters": null,
-    "expected_tool_calls": null
+    "expected_tool_calls": null,
+    "follow_up_turns": [
+     {
+      "query": "And for a gift?",
+      "expectedOutput": "Store credit",
+      "expectedToolCalls": [
+       {
+        "name": "lookup_order"
+       }
+      ]
+     }
+    ]
    }
   ],
   "eval_runs": [
@@ -1560,7 +1572,8 @@
     "scores": {
      "contains": 1.0
     },
-    "failure_reason": null
+    "failure_reason": null,
+    "turn_results": null
    },
    {
     "id": "g:eval-result-2",
@@ -1570,7 +1583,22 @@
     "passed": false,
     "output": null,
     "scores": {},
-    "failure_reason": "no output"
+    "failure_reason": "no output",
+    "turn_results": [
+     {
+      "turn": 0,
+      "runId": "c4d1b9f8-0000-4000-8000-000000000001",
+      "passed": true,
+      "output": "Hello!",
+      "scores": []
+     },
+     {
+      "turn": 1,
+      "passed": false,
+      "scores": [],
+      "failureReason": "no output"
+     }
+    ]
    }
   ],
   "quotas": [

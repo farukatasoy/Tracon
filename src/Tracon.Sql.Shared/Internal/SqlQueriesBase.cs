@@ -288,7 +288,7 @@ internal abstract partial class SqlQueriesBase
 
     protected const string EvalCaseColumns = """
             id, suite_id, seq, query, expected_output, expected_tools, context,
-            source_run_id, source_kind, promoted_at, parameters, expected_tool_calls
+            source_run_id, source_kind, promoted_at, parameters, expected_tool_calls, follow_up_turns
             """;
 
     protected const string EvalRunColumns = """

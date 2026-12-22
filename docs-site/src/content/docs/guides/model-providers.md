@@ -282,8 +282,8 @@ follow the same rule and are in the table too. A `v` marks a field the surface s
 
 ## Hosted tools
 
-A web search, a code interpreter, or a file search can run on the provider's side, inside the
-model call. A host registers one with `AddHostedTool` and a definition selects it in `ToolNames`;
+A web search, a code interpreter, a file search, or a tool search can run on the provider's side,
+inside the model call. A host registers one with `AddHostedTool` and a definition selects it in `ToolNames`;
 see [Hosted tools](/guides/hosted-tools/). Each API surface runs only some kinds, and the adapter
 drops the others without an error, so a provider states what its surface runs. A `v` marks a kind
 the surface runs:
@@ -293,9 +293,13 @@ the surface runs:
 | `WebSearch` | | v | v | v | |
 | `CodeInterpreter` | | v | v | v | |
 | `FileSearch` | | v | | | |
+| `ToolSearch` | | v | | | |
 
 - The table is the request body each adapter writes (2026-10-20), as the sampling table above is.
   A model can still refuse a tool its surface sends.
+- `ToolSearch` was measured against the API on 2026-12-22. It needs `gpt-5.4` or later, and the
+  search itself has no call record and no price of its own
+  ([Load tool definitions on demand](/guides/hosted-tools/#load-tool-definitions-on-demand)).
 - A definition that selects a kind the provider does not run fails to compile, and
   `POST /api/agents/validate` reports it as `hosted_tool_unsupported` at the path of the tool
   name. A `Fallbacks` link is held to the same table.

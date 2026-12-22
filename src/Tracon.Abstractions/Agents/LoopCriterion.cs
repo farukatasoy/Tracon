@@ -92,9 +92,8 @@ public sealed record LoopCriterion
     /// <c>todoCompletion</c> only.
     /// </summary>
     /// <remarks>
-    /// Tracon does not configure the harness mode provider today, so a
-    /// definition has no mode names of its own to match. Leave this empty
-    /// unless the agent's own instructions establish the modes.
+    /// The names of the harness's modes: those of <c>HarnessSettings.Modes</c>, or the framework's
+    /// <c>plan</c> and <c>execute</c> when the definition names none. Empty applies the criterion in every mode.
     /// </remarks>
     public IReadOnlyList<string> Modes { get => field ?? []; init; }
 

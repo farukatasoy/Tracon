@@ -48,6 +48,24 @@ internal static class ValidationCodes
     /// <summary>Validation finding <c>skill_settings_without_skills</c>.</summary>
     public const string SkillSettingsWithoutSkills = "skill_settings_without_skills";
 
+    /// <summary>Validation finding <c>text_search_settings_without_text_search</c>.</summary>
+    public const string TextSearchSettingsWithoutTextSearch = "text_search_settings_without_text_search";
+
+    /// <summary>Validation finding <c>compaction_threshold_without_context_window</c>.</summary>
+    public const string CompactionThresholdWithoutContextWindow = "compaction_threshold_without_context_window";
+
+    /// <summary>Validation finding <c>invalid_compaction_threshold</c>.</summary>
+    public const string InvalidCompactionThreshold = "invalid_compaction_threshold";
+
+    /// <summary>Validation finding <c>agent_modes_without_mode_provider</c>.</summary>
+    public const string AgentModesWithoutModeProvider = "agent_modes_without_mode_provider";
+
+    /// <summary>Validation finding <c>invalid_agent_mode</c>.</summary>
+    public const string InvalidAgentMode = "invalid_agent_mode";
+
+    /// <summary>Validation finding <c>invalid_skill_instruction_prompt</c>.</summary>
+    public const string InvalidSkillInstructionPrompt = "invalid_skill_instruction_prompt";
+
     /// <summary>Validation finding <c>workspace_settings_without_workspace</c>.</summary>
     public const string WorkspaceSettingsWithoutWorkspace = "workspace_settings_without_workspace";
 

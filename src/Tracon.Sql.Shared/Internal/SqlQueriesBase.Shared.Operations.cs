@@ -176,10 +176,10 @@ internal abstract partial class SqlQueriesBase
         InsertEvalCase = $"""
             INSERT INTO {Table("eval_cases")}
                 (id, suite_id, seq, query, expected_output, expected_tool_calls, context,
-                 source_run_id, source_kind, promoted_at, parameters)
+                 source_run_id, source_kind, promoted_at, parameters, follow_up_turns)
             VALUES
                 (@id, @suite_id, @seq, @query, @expected_output, @expected_tool_calls, @context,
-                 @source_run_id, @source_kind, @promoted_at, @parameters);
+                 @source_run_id, @source_kind, @promoted_at, @parameters, @follow_up_turns);
             """;
 
         SelectEvalCaseBySourceRun = $"""
@@ -219,14 +219,14 @@ internal abstract partial class SqlQueriesBase
 
         InsertEvalCaseResult = $"""
             INSERT INTO {Table("eval_case_results")}
-                (id, eval_run_id, case_id, run_id, passed, output, scores, failure_reason)
+                (id, eval_run_id, case_id, run_id, passed, output, scores, failure_reason, turn_results)
             VALUES
-                (@id, @eval_run_id, @case_id, @run_id, @passed, @output, @scores, @failure_reason);
+                (@id, @eval_run_id, @case_id, @run_id, @passed, @output, @scores, @failure_reason, @turn_results);
             """;
 
         SelectEvalCaseResults = $"""
             SELECT ecr.id, ecr.eval_run_id, ecr.case_id, ecr.run_id, ecr.passed, ecr.output,
-                   ecr.scores, ecr.failure_reason
+                   ecr.scores, ecr.failure_reason, ecr.turn_results
             FROM {Table("eval_case_results")} ecr
             JOIN {Table("eval_runs")} er ON er.id = ecr.eval_run_id
             WHERE {TenantPredicate("er.tenant_id")} AND ecr.eval_run_id = @eval_run_id
