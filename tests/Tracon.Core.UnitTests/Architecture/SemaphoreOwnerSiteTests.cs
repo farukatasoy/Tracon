@@ -45,6 +45,7 @@ public sealed partial class SemaphoreOwnerSiteTests
     {
         ["src/Tracon.Azure.ContentSafety/Internal/AzureContentSafetyClient.cs"] = (Ending.NeverDisposed, "binary token refresh gate; an inspection in flight at Dispose still leaves it, and it holds nothing to release"),
         ["src/Tracon.Core/Hosting/SlotPool.cs"] = (Ending.SlotPool, "the pool: Dispose only stops handing out slots, the semaphore closes with the last slot returned (SlotPoolTests)"),
+        ["src/Tracon.Core/Knowledge/VectorDataKnowledgeStore.cs"] = (Ending.NeverDisposed, "the creation gate and the write stripes; a write in flight at Dispose still releases them (read, not probed)"),
         ["src/Tracon.Core/Models/FallbackChatClient.cs"] = (Ending.NeverDisposed, "binary build gate; a build in flight at Dispose still returns (FallbackChatClientTests)"),
         ["src/Tracon.Core/Models/ProviderConcurrencyLimiter.cs"] = (Ending.NeverDisposed, "one semaphore per provider for the life of the limiter, which nothing disposes"),
         ["src/Tracon.Core/Recording/RunEventWriter.cs"] = (Ending.NeverDisposed, "append gate; the writer is not disposable and the CA1001 suppression says why"),

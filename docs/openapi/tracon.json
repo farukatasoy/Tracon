@@ -6727,7 +6727,7 @@
           "Knowledge"
         ],
         "summary": "Uploads a document to the knowledge base.",
-        "description": "The body carries either \u0027text\u0027 (the server chunks and embeds it) or \u0027chunks\u0027 (pre-chunked). PostgreSQL only: the Tracon.PostgreSql package, UsePostgreSql(), and an IEmbeddingGenerator must be registered. Text that is embedded passes the tenant\u0027s provider checks first: a tenant whose egress policy does not name the embedding provider (Tracon:Knowledge:EmbeddingProvider), or that has its own credential for it, gets 403 and nothing is embedded.",
+        "description": "The body carries either \u0027text\u0027 (the server chunks and embeds it) or \u0027chunks\u0027 (pre-chunked). A vector search store (UsePostgreSql() with EnableKnowledge, UseVectorDataKnowledgeStore(), or your own IVectorSearchStore) and an IEmbeddingGenerator must be registered. Text that is embedded passes the tenant\u0027s provider checks first: a tenant whose egress policy does not name the embedding provider (Tracon:Knowledge:EmbeddingProvider), or that has its own credential for it, gets 403 and nothing is embedded.",
         "operationId": "TraconUploadKnowledgeDocument",
         "parameters": [
           {
@@ -6808,7 +6808,7 @@
           "Knowledge"
         ],
         "summary": "Lists the sources in a collection.",
-        "description": "The response is a flat list of source identifiers, not the chunks or their text: a source is the unit a document was uploaded and is deleted as. An unknown collection is not an error \u2014 it simply has no sources and returns an empty list. Knowledge storage requires PostgreSQL; without it the response is 501.",
+        "description": "The response is a flat list of source identifiers, not the chunks or their text: a source is the unit a document was uploaded and is deleted as. An unknown collection is not an error \u2014 it simply has no sources and returns an empty list. Without a vector search store and an embedding generator the response is 501.",
         "operationId": "TraconListKnowledgeDocuments",
         "parameters": [
           {
@@ -6854,7 +6854,7 @@
           "Knowledge"
         ],
         "summary": "Deletes all chunks of a source.",
-        "description": "Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state \u2014 no such source \u2014 already holds. Knowledge storage requires PostgreSQL; without it the response is 501.",
+        "description": "Every chunk and embedding produced from the source is removed; re-uploading the document is the only way back, and it costs a fresh round of embedding calls. The call is idempotent: an unknown source id still answers 204, because the requested end state \u2014 no such source \u2014 already holds. Without a vector search store and an embedding generator the response is 501.",
         "operationId": "TraconDeleteKnowledgeDocument",
         "parameters": [
           {
@@ -6898,7 +6898,7 @@
           "Knowledge"
         ],
         "summary": "Searches a collection (for diagnostics and calibration).",
-        "description": "This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance \u2014 smaller is closer \u2014 along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. \u0027mode\u0027 picks vector or hybrid ranking for this request (the host\u0027s Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant\u0027s provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.",
+        "description": "This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance \u2014 smaller is closer \u2014 along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. \u0027mode\u0027 picks vector or hybrid ranking for this request (the host\u0027s Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant\u0027s provider checks before it is embedded, as an upload does (403). Without a vector search store and an embedding generator the response is 501.",
         "operationId": "TraconSearchKnowledge",
         "parameters": [
           {
@@ -16137,7 +16137,7 @@
           },
           "enableVectorSearch": {
             "type": "boolean",
-            "description": "Gets a value that turns on the \u0060search_knowledge\u0060 tool.\nPostgreSQL only: the single concrete implementation of\nIVectorSearchStore lives in \u0060Tracon.PostgreSql\u0060. When this\nflag is turned on while another provider is registered, the build stops with\nTraconCompilationException; it does not silently return an\nempty result."
+            "description": "Gets a value that turns on the \u0060search_knowledge\u0060 tool. It needs an\nIVectorSearchStore (\u0060UsePostgreSql()\u0060 with \u0060EnableKnowledge\u0060,\n\u0060UseVectorDataKnowledgeStore()\u0060 over a \u0060VectorStore\u0060, or your own) and an\nembedding generator. Without them the build stops with\nTraconCompilationException; it does not silently return an\nempty result."
           },
           "vectorCollection": {
             "type": [
