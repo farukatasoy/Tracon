@@ -54,13 +54,19 @@ public sealed class AzureContentSafetyOptions
     /// </remarks>
     public Func<TokenCredential>? CredentialFactory { get; set; }
 
-    /// <summary>Checks user messages and tool results for prompt attacks with Prompt Shields. Default <see langword="true"/>.</summary>
+    /// <summary>
+    /// Checks the request for prompt attacks with Prompt Shields: a caller's messages as a user prompt; tool results,
+    /// documents, text files, retrieved context and earlier model turns as documents. Default <see langword="true"/>.
+    /// </summary>
     public bool PromptShields { get; set; } = true;
 
     /// <summary>Rates every inspected text for hate, self-harm, sexual and violent content. Default <see langword="true"/>.</summary>
     public bool TextModeration { get; set; } = true;
 
-    /// <summary>Rates every image for hate, self-harm, sexual and violent content. Default <see langword="true"/>.</summary>
+    /// <summary>
+    /// Rates every image whose bytes a model call carries for hate, self-harm, sexual and violent content; the service
+    /// reads the first frame of an animated image. Default <see langword="true"/>.
+    /// </summary>
     public bool ImageModeration { get; set; } = true;
 
     /// <summary>The severity at which content is blocked, from 1 to 6. Default 4.</summary>
