@@ -395,7 +395,8 @@ How the PostgreSQL store ranks:
   often holds documents in several languages. Case is folded by the database's locale:
   on a UTF-8 locale such as `en_US.UTF-8` it folds non-ASCII letters too — the dotted
   capital I (U+0130) matches `i`, while the dotless i (U+0131) stays a different letter —
-  and on a `C` locale only ASCII letters are folded.
+  and on a `C` locale only ASCII letters are folded. On a Turkish ICU locale the plain `I`
+  folds to the dotless i, so there `INV-42` does not match `inv-42`.
 - The PostgreSQL text parser decides what a word is. For example it reads `a/b` as one
   word, so `ERR-1/ERR-2` is not found by `ERR-2`.
 - Only the first 65,536 characters of a chunk are indexed for keywords, because

@@ -304,14 +304,27 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
     }
 
     [Theory]
-    [InlineData("\u0130NV-42", true)]
-    [InlineData("inv-42", true)]
-    [InlineData("INV-42", true)]
-    [InlineData("\u0131nv-42", false)]
-    public async Task A_dotted_capital_i_folds_with_the_databases_locale(string queryText, bool expected)
+    [InlineData("\u0130NV-42")]
+    [InlineData("inv-42")]
+    [InlineData("INV-42")]
+    [InlineData("\u0131nv-42")]
+    public async Task A_dotted_capital_i_folds_with_the_databases_locale(string queryText)
     {
-        // Measured on the test image (en_US.UTF-8): the database lowers the dotted capital I (U+0130) to i, and leaves
-        // the dotless i (U+0131) alone.
+        // The store adds no folding of its own, so the database's lower() says what matches. On en_US.UTF-8 the dotted
+        // capital I (U+0130) and the plain I both become i; on a Turkish ICU locale the plain I becomes the dotless i
+        // (U+0131), and then INV-42 is another word.
+        var expected = await _context.ScalarAsync<bool>($"SELECT lower('{queryText}') = lower('\u0130NV-42');");
+
+        // The two answers that hold on every locale of the test matrix, so the comparison above cannot be vacuous.
+        if (string.Equals(queryText, "inv-42", StringComparison.Ordinal))
+        {
+            expected.ShouldBeTrue();
+        }
+        else if (string.Equals(queryText, "\u0131nv-42", StringComparison.Ordinal))
+        {
+            expected.ShouldBeFalse();
+        }
+
         await UpsertAsync("default", "near", "General information.", [1f, 0f, 0f]);
         await UpsertAsync("default", "near-2", "Other information.", [1f, 0.01f, 0f]);
         await UpsertAsync("default", "return", "\u0130NV-42 returns are opened with this form.", [0f, 0f, 1f]);
@@ -329,7 +342,7 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
         await _context.ExecuteAsync($"""
             INSERT INTO {_context.SchemaName}.document_embeddings
                 (id, tenant_id, collection, source_id, chunk_index, content, embedding, created_at)
-            VALUES (gen_random_uuid(), 'default', 'kb', 'by-hand', 0, 'Note on {Code}.', '[0,0,1]'::vector, now());
+            VALUES ('{Guid.NewGuid()}', 'default', 'kb', 'by-hand', 0, 'Note on {Code}.', '[0,0,1]'::vector, now());
             """);
 
         var hybrid = await SearchAsync(Code, top: 2);
