@@ -6,6 +6,7 @@ using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Tracon;
@@ -35,6 +36,7 @@ internal static class AGUIEventStream
     /// <param name="input">The request body; its thread and run identities are the ones the events carry.</param>
     /// <param name="runId">The Tracon run.</param>
     /// <param name="errors">Decides what a <c>RUN_ERROR</c> says.</param>
+    /// <param name="settings">The endpoint's settings; its state tools' results become state events.</param>
     /// <param name="httpContext">The request, for the logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The AG-UI events, <c>RUN_STARTED</c> first.</returns>
@@ -43,6 +45,7 @@ internal static class AGUIEventStream
         RunAgentInput input,
         Guid runId,
         AGUIRunErrors errors,
+        AGUIEndpointSettings settings,
         HttpContext httpContext,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -51,6 +54,14 @@ internal static class AGUIEventStream
         var identity = httpContext.RequestServices.GetRequiredService<IOptions<TraconOptions>>().Value.Identity;
         var collector = new AGUIInterruptCollector(identity.EffectiveAGUIClientCallWithheldEventName);
         var failure = new StreamFailure();
+        var streamOptions = new AGUIStreamOptions();
+
+        AGUIStateEvents.Bind(
+            streamOptions,
+            settings,
+            httpContext.RequestServices.GetRequiredService<IToolRegistry>(),
+            httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.AGUI"),
+            runId);
 
         // The converter reads the thread and run identities from here. The conversation itself is the session's, so the
         // request's messages, tools and context are not handed over: converting them costs the whole history on every turn.
@@ -61,7 +72,7 @@ internal static class AGUIEventStream
             Messages = [],
             Tools = [],
             Context = [],
-        }.ToChatRequestContext(ConverterOptions, new AGUIStreamOptions());
+        }.ToChatRequestContext(ConverterOptions, streamOptions);
 
         var updates = AdaptAsync(opened, collector, failure, runId, errors, httpContext, cancellationToken);
         var runEventSent = false;

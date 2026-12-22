@@ -349,13 +349,17 @@ public static partial class TraconServiceCollectionExtensions
         // across all sessions is the usage MAF anticipates.
         // Tracon.PostgreSql replaces this with PostgresChatHistoryProvider.
         services.TryAddTraconDefault<Microsoft.Agents.AI.ChatHistoryProvider>(
-            static _ => new Microsoft.Agents.AI.InMemoryChatHistoryProvider(
+            static _ => TraconHistoryProviders.Register(new Microsoft.Agents.AI.InMemoryChatHistoryProvider(
                 new Microsoft.Agents.AI.InMemoryChatHistoryProviderOptions
                 {
                     // The Agent Framework's own options cannot write the source information its memory providers put
                     // on a message under Native AOT.
                     JsonSerializerOptions = SessionStateJson.Options,
-                }));
+
+                    // The Agent Framework's default, plus the mark of a context provider's message (a read stamps every
+                    // message as history).
+                    StorageInputRequestMessageFilter = ContextMessageOrigin.Stored,
+                })));
 
         // File store for memory-backed AIContextProviders (FileMemoryProvider,
         // TextSearchProvider). MAF's own abstraction (not a file system); this
@@ -615,7 +619,8 @@ public static partial class TraconServiceCollectionExtensions
         services.TryAddSingleton(static provider => new SessionDeletion(
             provider.GetRequiredService<AgentSessionManager>(),
             provider.GetRequiredService<IAttachmentStore>(),
-            provider.GetRequiredService<ITenantContext>()));
+            provider.GetRequiredService<ITenantContext>(),
+            provider.GetService<ProviderFileReapSignal>()));
 
         // Conversation branching. IConversationBranchStore is
         // registered only while a SQL provider is on; without it, the service

@@ -214,6 +214,12 @@ public sealed class TraconAttachmentOptions
         "text/plain",
         "audio/*",
     };
+
+    /// <summary>
+    /// Gets or sets how an attachment is kept in a model provider's Files API and named there instead of being sent
+    /// with every call. Off by default.
+    /// </summary>
+    public TraconProviderFileOptions ProviderFiles { get; set; } = new();
 }
 
 /// <summary>

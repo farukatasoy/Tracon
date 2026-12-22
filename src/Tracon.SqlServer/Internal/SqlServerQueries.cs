@@ -257,5 +257,6 @@ internal sealed partial class SqlServerQueries : SqlQueriesBase
         InitExperimentsAndWorkflowsQueries();
         InitSchedulingAndEvalsQueries();
         InitGovernanceAndScoresQueries();
+        InitProviderFilesQueries();
     }
 }

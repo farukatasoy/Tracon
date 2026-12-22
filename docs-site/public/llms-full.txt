@@ -144,7 +144,7 @@ claim to provide an operating-system sandbox.
 | Sessions | `AgentSessionManager` and session endpoints | Durable conversation identity and readable history when the store supports it |
 | Session ownership | `Tracon:SessionOwnership` | Off by default (`false`)<!-- claim:option TraconSessionOwnershipOptions.Enabled=false -->; records which user opened a session, narrows the session list to that user **before** paging, and answers `404` for another user's session — sessions written before it was turned on stay unowned and appear only in the management listing, and `RefuseUnownedSessions` refuses those too once they no longer matter |
 | Branching | Session branch API | Fork a durable conversation from an addressable item; SQL storage is required |
-| Attachments | `IAttachmentStore`, attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation |
+| Attachments | `IAttachmentStore`, attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation; with `Tracon:Attachments:ProviderFiles` (off by default) a large one is uploaded once to OpenAI or Anthropic and named in later calls, and deleted there with the attachment |
 | Document channel | A run's `documents` field | Reference text kept apart from instructions in the message list and the run record; a convention and an audit trail, not a security guarantee |
 | Multimodal messages | MAF content types plus stored attachments | Providers receive supported image, audio, document, and text content without a new Tracon message abstraction |
 | Image generation | `Use{OpenAI,AzureOpenAI,Google}Images()` and the Tracon:Images options | `UseOpenAIImages()`, `UseAzureOpenAIImages()` and `UseGoogleImages()` each keep their own model and settings, `ConfigureImages()` sets what they share, and a request can choose the provider. A tenant with its own key for one of them draws on that key. Optional `generate_image` tool stores a verified attachment and records image or token usage |
@@ -274,7 +274,7 @@ graph instead of reporting it.
 | Embeddable chat widget | `Tracon.UI`'s `embed.js` asset (served once `UseUI()` is registered) | A page you embed the widget in, running under its own origin |
 | MCP client | `Tracon.Mcp` and `UseMcp()` | Agents that consume tools from remote MCP servers |
 | MCP server | `UseMcpServer()` and `MapTraconMcpServer()` | External MCP clients that invoke explicitly exposed agents as tools |
-| AG-UI endpoint | `Tracon.AGUI` and `MapTraconAGUI()` | A front end that speaks AG-UI (CopilotKit and others); tool approvals and requests for input are interrupts. `TraconAGUIOptions.AcceptForwardedParameters` (off by default) lets the front end send run parameters in `forwardedProps.parameters`, and `TraconAGUIOptions.ResolveParameters` lets your own code decide them on the server instead, read by the run as `Host` values; `TraconAGUIOptions.ResolveGreeting` writes a conversation's first sentence to the history without a run; `TraconAGUIOptions.ResolveRunError` writes the `code` and `message` of a `RUN_ERROR` for your users; the endpoint can be mapped under more than one pattern; an API key with the `ChatRun` scope reaches this endpoint and no other that asks for a scope; no frame carries `rawEvent`. See [AG-UI front ends](/guides/ag-ui/) |
+| AG-UI endpoint | `Tracon.AGUI` and `MapTraconAGUI()` | A front end that speaks AG-UI (CopilotKit and others); tool approvals and requests for input are interrupts. `TraconAGUIOptions.AcceptForwardedParameters` (off by default) lets the front end send run parameters in `forwardedProps.parameters`, and `TraconAGUIOptions.ResolveParameters` lets your own code decide them on the server instead, read by the run as `Host` values; `TraconAGUIOptions.ResolveGreeting` writes a conversation's first sentence to the history without a run; `TraconAGUIOptions.ResolveRunError` writes the `code` and `message` of a `RUN_ERROR` for your users; `AcceptState`, `StateSnapshotTools` and `StateDeltaTools` share the screen's state, and `SendMessagesSnapshot` reloads a conversation (all off by default); the endpoint can be mapped under more than one pattern; an API key with the `ChatRun` scope reaches this endpoint and no other that asks for a scope; no frame carries `rawEvent`. See [AG-UI front ends](/guides/ag-ui/) |
 | A2A server | `UseA2A()` and `MapTraconA2A()` | External agents that invoke an explicit allowlist of Tracon agents; a `contextId` continues a conversation scoped to the caller |
 | Voice WebSocket | `UseVoiceConversation()` and `MapTracon()` | Browser or native real-time audio clients; the protocol is published |
 | Live voice sessions | `UseLiveVoice()`, a live provider, and `MapTracon()` | Browsers that speak to a provider-hosted model over WebRTC while Tracon supervises the session |
@@ -293,7 +293,7 @@ conditional or separately mapped, so they are not all represented by the generat
 | Tool authorization | Decides whether a caller may invoke a specific tool | `IToolAuthorizationHandler`; per tenant, a [tool policy](/concepts/tools/#per-tenant-tool-policy) in front of it | Allows every call by default; a thrown exception denies the call. A tenant with no policy passes the policy unless `Tracon:Tools:RequireTenantPolicy` is on |
 | Run and session authorization | Decides whether a caller may start a run, reach an existing run's resources, or read/list/delete/branch/speak into a session | `IRunAuthorizationHandler` | Allows every call by default; a thrown exception denies the call and is logged as an error. Called explicitly at every run-starting endpoint, at every message an A2A agent receives and every MCP tool call, and at every run-resource endpoint, not one shared filter |
 | Run event bridge | Bridges run events to your own channel or message bus | `IRunEventSink` | Queue the event and return; a slow sink degrades on its own, never the model stream |
-| Attachment storage | Stores attachment content in your own object store | `IAttachmentStorage` | Content stays in the database until you register one |
+| Attachment storage | Stores attachment content in your own object store | `IAttachmentStorage` | Content stays in the database until you register one; the map of copies held by model providers is `IProviderFileStore` |
 | Tool-approval presentation | Turns a pending approval's raw arguments into a resolved entity name | `IToolApprovalPresenter` | Best-effort: not registered, throws, or times out all publish the approval request unchanged |
 
 A registration before `AddTracon()` wins over the built-in default. Each
@@ -2882,7 +2882,10 @@ re-enters the model on a second call, and a guard outside the loop would never s
 
 Blocked content never reaches the provider network and does not trip the circuit
 breaker. Recording stores the placeholder `[content_blocked]`, while the audit entry
-records the guard, rule, and direction without the blocked text.
+records the guard, rule, and direction without the blocked text. With a guard
+registered, attachments are sent with the call instead of being
+[kept at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider),
+so nothing leaves before the guard decides.
 
 The caller is told through `TraconContentBlockedException`: `GuardName`, `RuleName`,
 `Direction` and `Reason`, the guard's own reason as the guard wrote it. The `422` body
@@ -3404,6 +3407,10 @@ that names them, so the row stays. Rows with their content in the database are d
 as usual, and the preview does not count the kept rows. The last batch of a run logs one
 warning with the number of rows kept — never a tenant or a location. Register the
 `IAttachmentStorage` that wrote the bytes, and the next run deletes the bytes and the rows.
+
+A copy of a deleted attachment
+[kept at a model provider](/guides/multimodal/#deleting-the-providers-copy) is not deleted
+by retention itself. The provider file collector deletes it at its next pass.
 
 No endpoint deletes synchronously. Preview first — it is the only way to see the size
 of a deletion before it happens — then run, which queues a job. Rows are deleted only
@@ -9533,7 +9540,7 @@ app.MapTracon("/acme");       // the path prefix is a separate choice: rename it
 | Webhook `User-Agent` | `Tracon/1.0` | `Acme/1.0` |
 | New API keys | `ap_…` | `acme_…` |
 | Voice sub-protocols | `tracon.voice.v1`, `tracon.token.` | `acme.voice.v1`, `acme.token.` |
-| AG-UI `CUSTOM` events | `tracon.run`, `tracon.client_call_withheld` | `acme.run`, `acme.client_call_withheld` |
+| AG-UI `CUSTOM` events | `tracon.run`, `tracon.client_call_withheld`, `tracon.snapshot_unavailable` | `acme.run`, `acme.client_call_withheld`, `acme.snapshot_unavailable` |
 | AG-UI message ids Tracon fills in | `tracon-message-1` | `acme-message-1` |
 | Health check entry of `AddTraconHealthChecks()` | `tracon` | `acme` |
 | MCP server and client name, version | `tracon`, `1.0.0` | `acme`, `1.0.0` |
@@ -10307,9 +10314,18 @@ flowchart LR
 | `messages` | The server keeps the conversation. Only the messages after the **last assistant message** are new input: the user's text, and the results of the client-side tool calls that message made. Earlier messages are already in the session and are not added again. System and developer messages are not read — the instructions are the agent's |
 | `tools` | Must name every client-side tool the agent carries. The schema is always the one in code |
 | `resume` | Answers a tool approval or a request for user input |
-| `context` | Becomes run documents, kept apart from the instructions |
+| `context` | Becomes documents of this turn, kept apart from the instructions and never stored in the conversation. At most `MaxContextBytes` (262144 bytes of descriptions and values) and 256 items |
+| `state` | With `AcceptState`, a document of this turn (see [Shared state](#shared-state)); otherwise not used |
 | `forwardedProps.parameters` | The run's [parameter values](#run-parameters), only when the host turned on `AcceptForwardedParameters`; or the host's `ResolveParameters` code reads it as untrusted input |
-| `state`, the rest of `forwardedProps` | Not used |
+| The rest of `forwardedProps` | Not used |
+
+`context` and `state` are data the browser sends. A document is wrapped between two markers and the instructions are never
+changed by it, and a [content guard](/concepts/governance/) reads it like the user's message. The wrapping is a
+convention, not a security guarantee: a model can still be steered by text inside a document.
+
+The documents join the agent's own turns. A model call that something else makes during the run (a context provider, a
+content guard, a response validator, a loop evaluator, a tool) goes without them, unless it sends the turn's messages or
+the conversation through the agent's own chat client.
 
 Text is the only input kind read: image, audio, video and document parts of a message are ignored.
 
@@ -10446,8 +10462,9 @@ request for input) is an *opening request*. The front end sends it when it opens
   exists to name.
 - **It is in the history.** The sentence is an assistant message of the thread, so the agent's next turn reads it and knows it
   has already greeted, and the transcript starts with it.
-- **It is said once.** A thread that has any history, or that another opening request wrote to first, is answered with
-  `RUN_STARTED` and `RUN_FINISHED` alone, and your code is not called. A `null` or blank text says nothing the same way.
+- **It is said once.** A thread that has any history, or that another opening request wrote to first, is not greeted and
+  your code is not called: it is answered with `RUN_STARTED` and `RUN_FINISHED` alone, or with its
+  [conversation](#reload-a-conversation). A `null` or blank text says nothing the same way.
 - **It runs after the gates.** The request passes the endpoint's access protection, run authorization, session ownership and
   quota first, and the agent must exist, so your code is never called for a caller that was turned away. A tenant whose quota
   is spent is not greeted, as it is not answered. An agent with required parameters needs them as for any run: decide them with
@@ -10458,7 +10475,100 @@ request for input) is an *opening request*. The front end sends it when it opens
 - **It fails closed.** A resolver that throws ends the request with `500` and the error type `greeting_resolution_failed`;
   nothing is written. The answer carries neither the exception's text nor anything the front end sent.
 
-Without a resolver an opening request is the `400 Empty request` it always was.
+Without a resolver, and without [`SendMessagesSnapshot`](#reload-a-conversation), an opening request is the
+`400 Empty request` it always was.
+
+## Shared state
+
+A screen often has state the assistant should read and change: a cart, a form, a selection. AG-UI sends it in `state`.
+Turn it on, and name the tools whose results change it:
+
+```csharp
+app.MapTraconAGUI("/tracon/agui", options =>
+{
+    options.AcceptState = true;
+    options.StateSnapshotTools.Add("add_to_cart");
+});
+```
+
+```json
+{
+  "threadId": "t1",
+  "runId": "r1",
+  "messages": [{ "id": "m1", "role": "user", "content": "Add one more apple." }],
+  "tools": [],
+  "context": [],
+  "state": { "cart": 2 }
+}
+```
+
+The model reads the state as a document named `state`, after the `context` documents and before the user's message.
+
+- **It is not stored.** The front end owns the state and sends it with every request, and it reaches the model for that
+  turn alone. It is not written to the conversation, to a canceled turn or to the run's recorded input: the run record
+  holds its name, size and SHA-256. A replay and a resume from the approval inbox go without it. A trace store that
+  records sensitive data (`Tracon:RunRecording:RecordSensitiveData`) records what the model was asked, the state among it.
+- **It is limited.** A `state` over `MaxStateBytes` (65536 by default) is a `400` titled `State too large`, and a name or
+  a value that is not text is a `400` titled `Invalid state`. No refusal quotes a value.
+- **The agent must run on Tracon's model pipeline, with run recording on**, so the state can join the model call without
+  becoming a message: an agent compiled from a definition, or a code agent whose chat client `IModelProviderRegistry`
+  built. Otherwise a request with a `state` is a `400` titled `State not supported`, and a `context` stays an input
+  message of the agent.
+
+Only your own code changes the state, through a server-side tool the host named:
+
+- `StateSnapshotTools`: the tool's result replaces the state. It is sent as `STATE_SNAPSHOT`, right after the call's
+  `TOOL_CALL_RESULT`.
+- `StateDeltaTools`: the tool returns a [JSON Patch](https://datatracker.ietf.org/doc/html/rfc6902) array, sent as
+  `STATE_DELTA`.
+
+The result must be JSON: a returned object, or a string that holds JSON. A result that is not (a sentence, a trimmed
+result, a failed call, or `null`) sends no state event, logs a warning and lets the run finish. A client-side tool cannot
+be a state tool, a name cannot be in both sets, and only a tool registered in code counts: the model cannot update the
+state by any other means. A tool that waits for approval sends its state from the request that resumes it. The model
+reads the tool's result as it always does.
+
+## Reload a conversation
+
+A page that reloads has lost the messages on screen, and the server has them. With `SendMessagesSnapshot`, an opening
+request (no new input, see [above](#open-the-conversation-with-a-sentence-of-your-own)) returns them:
+
+```csharp
+app.MapTraconAGUI("/tracon/agui", options => options.SendMessagesSnapshot = true);
+```
+
+```json
+{ "threadId": "t1", "runId": "open-1", "messages": [], "tools": [], "context": [] }
+```
+
+The answer is `RUN_STARTED`, `MESSAGES_SNAPSHOT` and `RUN_FINISHED`. No model is called and no run is recorded. A new
+thread answers without the snapshot, and with a greeting resolver it is greeted instead.
+
+- **The same gates as a run**, including session ownership, and the read access your `IRunAuthorizationHandler` gives to
+  the session, the check `GET /api/sessions/{id}` makes. A caller it refuses gets no snapshot. Send `tools` as on every
+  request: an agent with client-side tools refuses a request that does not declare them. With session ownership off, a
+  caller who knows a thread's id reads it, so turn [ownership](/concepts/sessions/#session-ownership) on for a front end
+  your users share. A `ChatRun` key can read the threads it can name.
+- **Only what a chat shows**: the user's and the assistant's text, the tool calls and their results. No system or
+  developer message, no `context` or `state` document, no context provider's message (a memory, a search result), no
+  approval, reasoning, error or usage content, and no attachment. A pending approval is not offered again: a message the
+  front end sends while one waits refuses that call, and the tool does not run.
+- **Masked like the record.** Your content guards mask what the snapshot holds, as the agent's guards, and with
+  `Tracon:RunRecording:RecordToolPayloads` off the arguments and the results of tools are empty.
+- **Cut at `MaxSnapshotMessages`** (200 by default, up to 1000): the last messages, starting at a user message when the
+  last ones hold one, and no tool result without its call. The cut comes before the guards. A message without a stored id
+  is given `tracon-history-{position}`, the same on every read.
+- **Ends with the assistant.** The front end sends the list back with its next message, and only what follows the last
+  assistant message is new input. A turn whose answer is not shown ends the list with an empty assistant message.
+
+**Some conversations are not returned.** A context provider's message is recognized by a mark that Tracon puts on it, so
+the history has to keep it. The request answers with a `CUSTOM` event named `tracon.snapshot_unavailable` (its value
+holds the `threadId`) instead of the snapshot, and the server logs a warning, when:
+
+- you registered a `ChatHistoryProvider` of your own instead of Tracon's in-memory or database provider;
+- the agent brings its own model client and does not use that history provider (a `ChatClientAgent` you build yourself
+  keeps the framework's own);
+- an earlier run of the thread came from such an agent.
 
 ## Front-end tools
 
@@ -10565,9 +10675,9 @@ the rule covers every call of the tool:
 The first event after `RUN_STARTED` is a `CUSTOM` event named `tracon.run`. Its value carries the Tracon run
 id, which is how a front end finds the run in the console and in `GET /api/runs/{id}`.
 
-The names of the two `CUSTOM` events Tracon adds are wire names: they take the installation's
+The names of the three `CUSTOM` events Tracon adds are wire names: they take the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire). With `Tracon:Identity:Name` set to
-`acme` the events are `acme.run` and `acme.client_call_withheld`, and a message id Tracon fills in for a provider that
+`acme` the events are `acme.run`, `acme.client_call_withheld` and `acme.snapshot_unavailable`, and a message id Tracon fills in for a provider that
 sends none reads `acme-message-1`. A front end that reads the run id matches the name its own installation uses.
 
 A failure after the stream began is a `RUN_ERROR` event: its `code` is an error code and its message says
@@ -10662,6 +10772,7 @@ A front end that closes the connection mid-run stops the run, and the run is rec
   [parameter](/concepts/agents/#parameters) cannot be started from AG-UI unless the host turned on
   [`AcceptForwardedParameters`](#run-parameters).
 - Attachments are not read; only the text of a message is.
+- Every opening request reads the whole conversation; `MaxSnapshotMessages` limits the answer, not the read.
 - The package is not Native AOT compatible.
 
 ## Read next
@@ -19284,6 +19395,10 @@ Image generation takes them too: a tenant bound to `openai`, `azure-openai` or
 `google` draws on its own key, through the same client its chat calls use. See
 [generate an image as an attachment](/guides/multimodal/#generate-an-image-as-an-attachment).
 
+So do [attachments kept at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider):
+a bound tenant's attachment is uploaded with its own key, to its own address, and
+deleted with that key.
+
 ## Change the provider key without a restart
 
 A `Use...()` call receives a key and an address, and the provider reads them once, when
@@ -20021,6 +20136,86 @@ exact provider, model, and API surface. A text-only model can ignore the content
 reject the request.
 :::
 
+## Keep large attachments at the provider
+
+Without this feature, every turn of a conversation, and every model call of a
+tool loop, sends an attachment's bytes again. With it on, Tracon uploads a large
+attachment of a user message to the provider's Files API once, and later calls
+name the provider's file instead. It is off by default:
+
+```json
+{
+  "Tracon": {
+    "Attachments": {
+      "ProviderFiles": { "Enabled": true }
+    }
+  }
+}
+```
+
+Only attachments of at least `MinimumBytes` (1 MiB by default) are uploaded.
+`Providers` limits the feature to the provider names you list; empty means every
+provider that can keep files:
+
+| Provider | Named by file |
+|---|---|
+| `openai` (Chat Completions) | PDF |
+| `openai-responses` | PDF, PNG, JPEG, WebP, GIF |
+| `anthropic` | PDF, PNG, JPEG, WebP, GIF, plain text |
+| Google, Azure OpenAI, an `UseOpenAICompatible` server, your own `IModelProvider` | Nothing: the bytes are sent |
+
+The run works the same whether the upload happens or not:
+
+- When an upload fails, the call carries the bytes and the run goes on. The next
+  call tries again, so if `UseOpenAI()` points at a gateway without a Files API,
+  leave that provider out of `Providers`.
+- When the provider refuses a call that names a file, and the failure is one a
+  retry would not fix, that model call is sent once more with the bytes. Tool
+  calls that already ran do not run again. The next call uploads a new file.
+- The conversation history and the recorded run input keep the attachment
+  reference. A provider's file identifier is never written there.
+
+A file belongs to one tenant, one provider, one credential and one provider
+address. Another tenant never names it. A tenant that binds
+[its own key](/guides/model-providers/#per-tenant-credentials-byok) uploads
+again with that key, and so does a tenant whose binding you write again.
+
+With a [content guard](/concepts/governance/) registered, nothing is uploaded:
+attachments are sent with each call, where the guard inspects them before they
+leave. Tracon says so once in the log at start. An upload is also skipped once the
+run's budget is spent.
+
+Model-call and turn rings that you add see the file reference, not the bytes. A
+ring that inspects the content of attachments does not see it for an uploaded one,
+and a ring that refuses a call runs after the upload. To check content before it
+leaves, register a content guard.
+
+### Deleting the provider's copy
+
+Tracon deletes the copy when the attachment is deleted, whatever deleted it. The
+delete endpoint, a session delete and a data subject erasure ask for it at once.
+Retention removes rows in the database, so its copies are deleted at the next
+pass (`ReapInterval`, five minutes by default). Each copy is also uploaded with an
+expiry of 30 days, so the provider removes it even when Tracon cannot.
+
+A delete that fails is tried again, a minute later and then with a longer pause,
+up to `MaxDeleteAttempts` (10, about four hours). Then Tracon gives up, writes
+`provider_file.abandoned` with the file identifier to the audit trail and logs
+an error. Delete the file at the provider yourself. Turning the feature off stops
+new uploads; a map kept in a database still has its copies deleted.
+
+Three limits:
+
+- A process that stops after an upload and before recording it leaves a file that
+  nothing knows about. Its expiry removes it.
+- With the in-memory store, a restart loses the map. The files expire.
+- When the key behind the same configuration name moves to another provider
+  account, a delete there finds nothing and is counted as done. The file in the
+  old account expires.
+
+The provider stores the file until it is deleted or expires. Check that your data
+processing terms with the provider allow that before you turn the feature on.
+
 ## Default types and limits
 
 One attachment is limited to 20 MiB by default. The default allow list is:
@@ -20664,6 +20859,7 @@ variables, and the span tree that the Aspire dashboard shows for one run.
 | `tracon.audit.write_failures` | Audit entries that could not be written, tagged by outcome |
 | `tracon.run.recording_failures` | Run records that could not be written, tagged by the stage they were lost at |
 | `tracon.rate_limit.store_failures` | Calls to the rate-limit counter store that failed, tagged by limiter; the instance applied its own limit instead |
+| `tracon.provider_file.operations` | Uploads, reuses and deletes of [attachment copies at model providers](/guides/multimodal/#keep-large-attachments-at-the-provider), tagged by outcome |
 
 ### The attribute names
 
@@ -20684,8 +20880,10 @@ metric names above.
 | `tracon.cost.currency` | `tracon.run.cost` | The currency the configured price is expressed in |
 | `tracon.quota.scope` · `tracon.quota.period` · `tracon.quota.metric` | Quota gauges | Which quota the gauge reports |
 | `tracon.judge.name` | `tracon.judge.cost`, `tracon.judge.score` | The judge that produced the score |
-| `tracon.model.provider` | `tracon.model.cache` | The model provider name |
+| `tracon.model.provider` | `tracon.model.cache`, `tracon.provider_file.operations` | The model provider name |
 | `tracon.model.cache.result` | `tracon.model.cache` | `hit`, `miss`, or `error` when the read of the cache store failed |
+| `tracon.provider_file.operation` | `tracon.provider_file.operations` | `upload`, `reuse`, or `delete` |
+| `tracon.provider_file.outcome` | `tracon.provider_file.operations` | `success`, `failure`, or `abandoned` when a delete was given up |
 | `tracon.skill.name` | Skill signals | The loaded skill |
 | `tracon.script.name` · `tracon.script.exit_code` · `tracon.script.duration_ms` | Skill-script span | The script, how it ended, and how long it took |
 | `tracon.script.denial_reason` | Skill-script span | Present only when a gate stopped the run before it started: which gate, and why. The span's status is `Error` and it carries no exit code or duration, because no process ran |
@@ -21466,6 +21664,12 @@ If your generated SDK version expects the base URL without `/v1`, follow that SD
 base-URL rule. The request that reaches Tracon must end at
 `{prefix}/v1/responses`.
 
+Send files and images inline: `input_file` with `file_data`, or `input_image` with a
+`data:` or `http(s)` URL in `image_url`. A `file_id` is refused with `400` on this
+endpoint, as it is on Chat Completions. Tracon keeps no OpenAI file store, and the
+identifier would reach the provider with the server's own key, so a caller who knew
+the identifier of someone else's file could have the model read it.
+
 The same call without an SDK is unambiguous:
 
 ```bash
@@ -21754,7 +21958,7 @@ for await (const frame of readSse(response)) {
 | SSE streaming | yes | yes | Uses surface-specific OpenAI frame names |
 | Server conversation | `conversation` or `previous_response_id` | no | Maps to Tracon sessions |
 | Client-carried history | input items | `messages` | Resolved attachments reach the provider |
-| Image, audio and file input | `input_image`, `input_file` | `image_url`, `input_audio`, `file` | Embedded data passes the attachment type check and is stored as an attachment of the tenant; the conversation items list it as an `input_image` or `input_file` part |
+| Image, audio and file input | `input_image`, `input_file` | `image_url`, `input_audio`, `file` | Embedded data passes the attachment type check and is stored as an attachment of the tenant; the conversation items list it as an `input_image` or `input_file` part. A `file_id` is `400` on both |
 | Client tool-call history | no: `400` | no: `400` | Tools run on the server; send earlier turns as text |
 | Agent tool loop | yes | yes | Tools are defined and executed server-side |
 | Pending approval | yes, in `output` | no: `409` | Chat Completions carries no session, so an approval can never be answered |
@@ -29429,7 +29633,7 @@ The same three things every store contract leaves to you, regardless of interfac
 ## Other store interfaces
 
 `IRunStore` is the largest and most heavily documented seam, but the same package
-ships a contract class for 34 of the other store interfaces in `Tracon.Abstractions` —
+ships a contract class for 35 of the other store interfaces in `Tracon.Abstractions` —
 sessions, agent definitions, jobs, evals, experiments, webhooks, and more. Each follows
 the same shape: derive the matching `*Contract` class, supply a store instance, run
 `dotnet test`.
@@ -29461,6 +29665,15 @@ apply a maximum distance to the vector ranking alone, and refuse the combination
 
 A store that wraps another one forwards `SupportsKeywordSearch`; the interface default
 would otherwise report `false` for a store that supports it.
+
+`IProviderFileStore` keeps the only record of the copies of
+[attachments at model providers](/guides/multimodal/#keep-large-attachments-at-the-provider),
+and `ProviderFileStoreContract` checks its rules: a claim of one key is atomic
+and two collectors never take one row; a lease and an expiry are read from one
+clock that every instance shares; a row is removed only when its copy is gone;
+and no key, nor anything derived from one, is stored. The contract adds and
+removes attachments through your attachment store, so your test class implements
+`AddAttachmentAsync` and `RemoveAttachmentAsync`.
 
 One contract asks for a diagnostic suppression. `AgentFileStoreContract` hands you
 `AgentFileStore`, a Microsoft Agent Framework type that Microsoft marks experimental, so a test
@@ -31064,7 +31277,7 @@ dependency graph. `AOT` states the promise made by the package itself.
 | `Tracon.Voice` | No | net10 | Yes | ElevenLabs speech tools and reusable speech contracts. The Native AOT check runs synthesis, transcription and the voice list; dialogue is not part of it |
 | `Tracon.AGUI` | No | net10 | No | The AG-UI endpoint; it sits on `Tracon.AspNetCore`, whose minimal API routing uses reflection |
 | `Tracon.Testing` | No | net10 | No promise | Assertions use reflection and the test host uses runtime JSON serialization |
-| `Tracon.Testing.Contracts.Xunit` | No | net10 | No promise | Behavior contract suite for ten extension families — storage (`IRunStore` and 34 other store interfaces), model providers, run judges, agent sources, agent definition sources, job handlers, skill script executors, custom tools, the host tenant scope, and the knowledge store — as xunit.v3 fixtures; uses reflection for a build-time coverage check |
+| `Tracon.Testing.Contracts.Xunit` | No | net10 | No promise | Behavior contract suite for ten extension families — storage (`IRunStore` and 35 other store interfaces), model providers, run judges, agent sources, agent definition sources, job handlers, skill script executors, custom tools, the host tenant scope, and the knowledge store — as xunit.v3 fixtures; uses reflection for a build-time coverage check |
 | `Tracon.Templates` | No | net10 output | N/A | `dotnet new tracon-api` content package |
 | `Tracon.Client` | No | net10 | No | Typed management client generated from the OpenAPI document; every request/response call is hand-wired to a generic `JsonSerializer` overload the trim/AOT analyzer cannot prove type coverage for |
 | `Tracon.Cli` | No | net10 (`DotnetTool`) | No | The `tracon` global tool; wraps `Tracon.Client` and ships as IL, not native code |
@@ -32032,6 +32245,11 @@ still runs as the same operating-system user and reads what that user can read.
 |---|---|
 | `Attachments:MaxBytes` | `20971520` bytes, or 20 MiB |
 | `Attachments:AllowedMediaTypes` | `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `application/pdf`, `text/plain`, `audio/*` |
+| `Attachments:ProviderFiles:Enabled` | `false`<!-- claim:option TraconProviderFileOptions.Enabled=false -->; with it on, a large attachment is uploaded to the provider's Files API once and named in later calls. See [Keep large attachments at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider) |
+| `Attachments:ProviderFiles:MinimumBytes` | `1048576`<!-- claim:option TraconProviderFileOptions.MinimumBytes=1048576 -->, or 1 MiB. A smaller attachment is sent with the call |
+| `Attachments:ProviderFiles:Providers` | empty: every provider that keeps files |
+| `Attachments:ProviderFiles:MaxDeleteAttempts` | `10`, about four hours. Then the copy is left for an operator and written to the audit trail |
+| `Attachments:ProviderFiles:ReapInterval` | 5 minutes. How often copies of deleted attachments are looked for; a delete through the API looks at once |
 | `Audit:ActorClaimType` | `null`; resolution tries name identifier, name, then `sub`. A name over 200 characters is shortened to its start and a digest of the whole, the same on every store |
 | `Audit:ChainKeyId` | `null`; entries are written without a signing key. The id of the key that signs the audit hash chain |
 | `Deployment:Instances` | `1`. How many instances run against the same store; at least `1`. It changes nothing at run time: above `1`, `RequireProductionProfile()` asks five more decisions. See [Run more than one instance](/guides/multiple-instances/) |

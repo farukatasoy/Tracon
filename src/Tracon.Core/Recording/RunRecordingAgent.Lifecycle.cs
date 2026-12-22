@@ -139,7 +139,12 @@ public sealed partial class RunRecordingAgent
     /// The parent and the root come from <paramref name="lineage"/>, which
     /// <see cref="VerifyNamedLineageAsync"/> checked before: this body reads no store.
     /// </remarks>
-    private RunStart PrepareRun(AgentSession? session, AgentRunOptions? options, NamedLineage lineage, bool isStreaming)
+    private RunStart PrepareRun(
+        AgentSession? session,
+        AgentRunOptions? options,
+        NamedLineage lineage,
+        bool isStreaming,
+        TurnDocumentFrame? turnDocuments)
     {
         // When the caller supplies the identifier, that one is used. A streaming endpoint
         // must know the identifier before it writes the first frame; by passing the
@@ -323,6 +328,9 @@ public sealed partial class RunRecordingAgent
             ToolUsage = new ToolUsageAccumulator(),
             HostedCalls = new HostedCallLedger(),
             ContextRecord = new ContextRecordClaim(),
+
+            // The model pipeline puts them into each call of this run; a sub-run has a scope of its own and none.
+            TurnDocuments = turnDocuments,
 
             // What the tools of this run measure beyond tokens adds up here and
             // reaches the tree's budget the moment it does.

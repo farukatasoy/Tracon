@@ -264,6 +264,11 @@ still runs as the same operating-system user and reads what that user can read.
 |---|---|
 | `Attachments:MaxBytes` | `20971520` bytes, or 20 MiB |
 | `Attachments:AllowedMediaTypes` | `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `application/pdf`, `text/plain`, `audio/*` |
+| `Attachments:ProviderFiles:Enabled` | `false`<!-- claim:option TraconProviderFileOptions.Enabled=false -->; with it on, a large attachment is uploaded to the provider's Files API once and named in later calls. See [Keep large attachments at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider) |
+| `Attachments:ProviderFiles:MinimumBytes` | `1048576`<!-- claim:option TraconProviderFileOptions.MinimumBytes=1048576 -->, or 1 MiB. A smaller attachment is sent with the call |
+| `Attachments:ProviderFiles:Providers` | empty: every provider that keeps files |
+| `Attachments:ProviderFiles:MaxDeleteAttempts` | `10`, about four hours. Then the copy is left for an operator and written to the audit trail |
+| `Attachments:ProviderFiles:ReapInterval` | 5 minutes. How often copies of deleted attachments are looked for; a delete through the API looks at once |
 | `Audit:ActorClaimType` | `null`; resolution tries name identifier, name, then `sub`. A name over 200 characters is shortened to its start and a digest of the whole, the same on every store |
 | `Audit:ChainKeyId` | `null`; entries are written without a signing key. The id of the key that signs the audit hash chain |
 | `Deployment:Instances` | `1`. How many instances run against the same store; at least `1`. It changes nothing at run time: above `1`, `RequireProductionProfile()` asks five more decisions. See [Run more than one instance](/guides/multiple-instances/) |

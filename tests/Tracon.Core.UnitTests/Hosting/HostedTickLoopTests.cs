@@ -35,6 +35,7 @@ public sealed class HostedTickLoopTests
         nameof(ModelProviderHealthBackgroundService),
         nameof(JobQueueDepthObserver),
         nameof(QuotaUsageObserver),
+        nameof(ProviderFileReaper),
     ];
 
     [Theory]
@@ -319,6 +320,32 @@ public sealed class HostedTickLoopTests
                         plan,
                         nameof(ITenantStore.ListAsync),
                         startCalls: 1,
+                        disposables);
+                }
+
+            case nameof(ProviderFileReaper):
+                {
+                    var attachments = new InMemoryAttachmentStore();
+                    var signal = new ProviderFileReapSignal();
+                    disposables.Add(signal);
+                    var options = new TraconOptions();
+                    options.Attachments.ProviderFiles.Enabled = true;
+                    options.Attachments.ProviderFiles.ReapInterval = Interval;
+
+                    return new Loop(
+                        new ProviderFileReaper(
+                            FaultProxy<IProviderFileStore>.Create(new InMemoryProviderFileStore(attachments, clock), plan),
+                            attachments,
+                            new ProviderFileDeleteTargets([]),
+                            new ProviderFileDeleteJournal(),
+                            new StaticOptionsMonitor<TraconOptions>(options),
+                            gate,
+                            signal,
+                            clock),
+                        clock,
+                        plan,
+                        nameof(IProviderFileStore.ClaimOrphansAsync),
+                        startCalls: 0,
                         disposables);
                 }
 

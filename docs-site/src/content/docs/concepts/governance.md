@@ -725,7 +725,10 @@ re-enters the model on a second call, and a guard outside the loop would never s
 
 Blocked content never reaches the provider network and does not trip the circuit
 breaker. Recording stores the placeholder `[content_blocked]`, while the audit entry
-records the guard, rule, and direction without the blocked text.
+records the guard, rule, and direction without the blocked text. With a guard
+registered, attachments are sent with the call instead of being
+[kept at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider),
+so nothing leaves before the guard decides.
 
 The caller is told through `TraconContentBlockedException`: `GuardName`, `RuleName`,
 `Direction` and `Reason`, the guard's own reason as the guard wrote it. The `422` body

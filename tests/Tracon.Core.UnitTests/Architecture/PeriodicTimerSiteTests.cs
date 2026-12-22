@@ -27,6 +27,7 @@ public sealed class PeriodicTimerSiteTests
     private static readonly Dictionary<string, string> KnownSites = new(StringComparer.Ordinal)
     {
         ["src/Tracon.Core/Approvals/ApprovalExpirationService.cs"] = "TraconApprovalOptions.ScanInterval — TraconApprovalOptionsValidator",
+        ["src/Tracon.Core/Attachments/ProviderFileReaper.cs"] = "TraconProviderFileOptions.ReapInterval — TraconOptionsValidator",
         ["src/Tracon.Core/Coordination/SingletonGuard.cs"] = "SingletonExecutionOptions.LeaseDuration / 3 — SingletonExecutionOptionsValidator",
         ["src/Tracon.Core/Diagnostics/CachedGaugeSource.cs"] = "TraconObservabilityOptions gauge intervals — TraconOptionsValidator",
         ["src/Tracon.Core/Experiments/CanaryEvaluationService.cs"] = "CanaryOptions.ScanInterval — CanaryOptionsValidator",

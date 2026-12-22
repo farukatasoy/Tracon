@@ -53,8 +53,8 @@ public sealed class TelemetryNameSnapshotTests
         var published = PublishInstruments().Select(static instrument => instrument.Name).ToList();
 
         // 2026-10-29: 15 counters and histograms of TraconMetrics (including the rate-limit store
-        // failure counter), 3 observable gauges.
-        published.Count.ShouldBe(18);
+        // failure counter), 3 observable gauges. 2026-12-22: the provider file counter.
+        published.Count.ShouldBe(19);
 
         published.Except(constants.Values, StringComparer.Ordinal).ShouldBeEmpty(
             "An instrument is published under a name that TraconDiagnostics does not declare. Declare it there.");
@@ -215,6 +215,7 @@ public sealed class TelemetryNameSnapshotTests
         metrics.RecordAuditWriteFailure("tenant-a", "approval.decision", "swallowed");
         metrics.RecordRunRecordingFailure("tenant-a", "start");
         metrics.RecordRateLimitStoreFailure("endpoint");
+        metrics.RecordProviderFile("provider-a", "upload", "success", "tenant-a");
         metrics.RecordJob("default", "handler-a", JobStatus.Completed, "tenant-a", TimeSpan.FromSeconds(1));
     }
 

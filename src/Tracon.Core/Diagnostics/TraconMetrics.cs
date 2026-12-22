@@ -139,10 +139,18 @@ internal sealed class TraconMetrics : IDisposable
             TraconDiagnostics.RateLimitStoreFailureCounterName,
             unit: "{failure}",
             description: "Rate-limit counter store calls that failed, tagged by limiter (endpoint or trigger). The instance applied its local limit instead.");
+
+        ProviderFiles = _meter.CreateCounter<long>(
+            TraconDiagnostics.ProviderFileCounterName,
+            unit: "{operation}",
+            description: "Uploads, reuses and deletes of attachment copies at model providers, tagged by operation, outcome and provider.");
     }
 
     /// <summary>Run counter. Tags: agent, status, and tenant when <see cref="TraconObservabilityOptions.IncludeTenantTag"/> is on.</summary>
     public Counter<long> Runs { get; }
+
+    /// <summary>Provider file counter. Tags: provider, operation, outcome.</summary>
+    public Counter<long> ProviderFiles { get; }
 
     /// <summary>Run duration. Tags: agent, status.</summary>
     public Histogram<double> RunDuration { get; }
@@ -385,6 +393,24 @@ internal sealed class TraconMetrics : IDisposable
                 { TraconDiagnostics.Tags.AgentSourceName, sourceName },
                 { TraconDiagnostics.Tags.AgentSourceOperation, operation },
             });
+
+    /// <summary>Records one operation on a copy of an attachment at a model provider.</summary>
+    /// <param name="provider">The model provider.</param>
+    /// <param name="operation"><c>upload</c>, <c>reuse</c>, or <c>delete</c>.</param>
+    /// <param name="outcome"><c>success</c>, <c>failure</c>, or <c>abandoned</c>.</param>
+    /// <param name="tenantId">The tenant of the copy.</param>
+    public void RecordProviderFile(string provider, string operation, string outcome, string? tenantId)
+    {
+        var tags = new TagList
+        {
+            { TraconDiagnostics.Tags.Provider, provider },
+            { TraconDiagnostics.Tags.ProviderFileOperation, operation },
+            { TraconDiagnostics.Tags.ProviderFileOutcome, outcome },
+        };
+
+        AddTenantTag(ref tags, tenantId);
+        ProviderFiles.Add(1, tags);
+    }
 
     /// <summary>Records an audit entry that could not be written.</summary>
     /// <param name="tenantId">The tenant the entry belonged to.</param>

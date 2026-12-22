@@ -1147,6 +1147,22 @@ override Tracon.ExtensionToolOptions.GetHashCode() -> int
 override Tracon.ExtensionToolOptions.ToString() -> string!
 static Tracon.ExtensionToolOptions.operator !=(Tracon.ExtensionToolOptions? left, Tracon.ExtensionToolOptions? right) -> bool
 static Tracon.ExtensionToolOptions.operator ==(Tracon.ExtensionToolOptions? left, Tracon.ExtensionToolOptions? right) -> bool
+Tracon.TraconProviderFileOptions
+Tracon.TraconProviderFileOptions.TraconProviderFileOptions() -> void
+Tracon.TraconProviderFileOptions.Enabled.get -> bool
+Tracon.TraconProviderFileOptions.Enabled.set -> void
+Tracon.TraconProviderFileOptions.MinimumBytes.get -> long
+Tracon.TraconProviderFileOptions.MinimumBytes.set -> void
+Tracon.TraconProviderFileOptions.Providers.get -> System.Collections.Generic.ISet<string!>!
+Tracon.TraconProviderFileOptions.MaxDeleteAttempts.get -> int
+Tracon.TraconProviderFileOptions.MaxDeleteAttempts.set -> void
+Tracon.TraconProviderFileOptions.ReapInterval.get -> System.TimeSpan
+Tracon.TraconProviderFileOptions.ReapInterval.set -> void
+Tracon.TraconAttachmentOptions.ProviderFiles.get -> Tracon.TraconProviderFileOptions!
+Tracon.TraconAttachmentOptions.ProviderFiles.set -> void
+const Tracon.TraconDiagnostics.ProviderFileCounterName = "tracon.provider_file.operations" -> string!
+const Tracon.TraconDiagnostics.Tags.ProviderFileOperation = "tracon.provider_file.operation" -> string!
+const Tracon.TraconDiagnostics.Tags.ProviderFileOutcome = "tracon.provider_file.outcome" -> string!
 Tracon.TraconBuilderVectorDataKnowledgeExtensions
 static Tracon.TraconBuilderVectorDataKnowledgeExtensions.UseVectorDataKnowledgeStore(this Tracon.ITraconBuilder! builder, System.Action<Tracon.TraconVectorDataKnowledgeOptions!>? configure = null) -> Tracon.ITraconBuilder!
 Tracon.TraconVectorDataKnowledgeOptions

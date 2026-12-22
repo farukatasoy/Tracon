@@ -22,6 +22,11 @@ internal sealed class FakeProviderServer : IDisposable
 
     public const string ElevenLabsTranscript = "the order is on its way";
 
+    public const string FileId = "file-smoke";
+
+    /// <summary>Whether a chat request named the uploaded file.</summary>
+    public bool NamedFile { get; private set; }
+
     private static readonly byte[] AudioBytes = "ID3-fake-audio"u8.ToArray();
 
     private static readonly byte[] ImageBytes = "PNG-fake-image"u8.ToArray();
@@ -96,14 +101,15 @@ internal sealed class FakeProviderServer : IDisposable
             try
             {
                 var stream = client.GetStream();
-                var (target, body) = await ReadRequestAsync(stream).ConfigureAwait(false);
+                var (method, target, body) = await ReadRequestAsync(stream).ConfigureAwait(false);
 
                 lock (Requests)
                 {
-                    Requests.Add(target);
+                    Requests.Add(string.Equals(method, "DELETE", StringComparison.Ordinal) ? $"DELETE {target}" : target);
+                    NamedFile |= body.Contains($"\"file_id\":\"{FileId}\"", StringComparison.Ordinal);
                 }
 
-                var (contentType, payload) = Route(target, body);
+                var (contentType, payload) = Route(method, target, body);
                 var head = $"HTTP/1.1 200 OK\r\nContent-Type: {contentType}\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n\r\n";
 
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(head)).ConfigureAwait(false);
@@ -117,7 +123,7 @@ internal sealed class FakeProviderServer : IDisposable
         }
     }
 
-    private static async Task<(string Target, string Body)> ReadRequestAsync(NetworkStream stream)
+    private static async Task<(string Method, string Target, string Body)> ReadRequestAsync(NetworkStream stream)
     {
         var buffer = new List<byte>();
         var one = new byte[1];
@@ -134,7 +140,9 @@ internal sealed class FakeProviderServer : IDisposable
         }
 
         var head = Encoding.ASCII.GetString([.. buffer]);
-        var target = head.Split(' ', 3)[1];
+        var parts = head.Split(' ', 3);
+        var method = parts[0];
+        var target = parts[1];
         var length = 0;
 
         foreach (var line in head.Split("\r\n"))
@@ -160,15 +168,23 @@ internal sealed class FakeProviderServer : IDisposable
             read += count;
         }
 
-        return (target, Encoding.UTF8.GetString(body, 0, read));
+        return (method, target, Encoding.UTF8.GetString(body, 0, read));
     }
 
     private static bool EndsWithBlankLine(List<byte> bytes)
         => bytes.Count >= 4
             && bytes[^4] == '\r' && bytes[^3] == '\n' && bytes[^2] == '\r' && bytes[^1] == '\n';
 
-    private static (string ContentType, byte[] Payload) Route(string target, string body)
+    private static (string ContentType, byte[] Payload) Route(string method, string target, string body)
     {
+        // OpenAI Files: an upload answers with the identifier, a delete confirms it.
+        if (target.StartsWith("/v1/files", StringComparison.Ordinal))
+        {
+            return ("application/json", Encoding.UTF8.GetBytes(string.Equals(method, "DELETE", StringComparison.Ordinal)
+                ? $"{{\"id\":\"{FileId}\",\"object\":\"file\",\"deleted\":true}}"
+                : $"{{\"id\":\"{FileId}\",\"object\":\"file\",\"expires_at\":1900000000}}"));
+        }
+
         if (target.Contains("chat/completions", StringComparison.Ordinal))
         {
             return body.Contains("\"stream\":true", StringComparison.Ordinal)

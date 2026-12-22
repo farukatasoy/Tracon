@@ -107,6 +107,7 @@ internal sealed partial class PostgresQueries : SqlQueriesBase
         InitExperimentsAndWorkflowsQueries();
         InitSchedulingAndEvalsQueries();
         InitGovernanceAndScoresQueries();
+        InitProviderFilesQueries();
     }
 
     // 🚨 date_trunc(unit, timestamptz) depends on the SESSION time zone --

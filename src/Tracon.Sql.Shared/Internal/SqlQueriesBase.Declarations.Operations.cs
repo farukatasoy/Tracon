@@ -265,6 +265,41 @@ internal abstract partial class SqlQueriesBase
     /// <summary>Gets the query that lists every injection of a run in acceptance order.</summary>
     public string SelectRunInjections { get; protected set; } = string.Empty;
 
+    /// <summary>The columns of a provider file row, in the order <c>SqlProviderFileStore</c> reads them.</summary>
+    protected const string ProviderFileColumns =
+        "id, tenant_id, attachment_id, provider, credential_scope, credential_revision, endpoint, " +
+        "provider_file_id, state, created_at, expires_at, retired_at, delete_attempts";
+
+    /// <summary>
+    /// Gets the query that reads the current row of a key, with whether its upload lease holds and whether its copy
+    /// expires before <c>usable_until</c>.
+    /// </summary>
+    public string SelectCurrentProviderFile { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that retires a current row.</summary>
+    public string RetireProviderFile { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that retires a row whose copy the provider refused, and marks it refused.</summary>
+    public string RefuseProviderFile { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that writes a claimed upload and returns the row.</summary>
+    public string InsertProviderFile { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that records the copy an upload produced.</summary>
+    public string CompleteProviderFile { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that removes a row that records no copy.</summary>
+    public string DeleteEmptyProviderFile { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that removes a row.</summary>
+    public string DeleteProviderFile { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that claims the rows whose copy may need deleting, across tenants.</summary>
+    public string ClaimOrphanedProviderFiles { get; protected set; } = string.Empty;
+
+    /// <summary>Gets the query that counts a failed delete and returns the row's state.</summary>
+    public string RecordProviderFileDeleteFailure { get; protected set; } = string.Empty;
+
     /// <summary>Gets the query that lists the eval suites of a tenant.</summary>
     public string SelectEvalSuites { get; protected set; } = string.Empty;
 

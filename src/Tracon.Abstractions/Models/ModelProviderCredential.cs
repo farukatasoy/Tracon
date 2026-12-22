@@ -35,6 +35,16 @@ public sealed record ModelProviderCredential
     /// </remarks>
     internal string? BindingScope { get; init; }
 
+    /// <summary>
+    /// Gets when the tenant binding this credential was resolved for was last written, or <see langword="null"/> when
+    /// the credential was not resolved from a tenant binding.
+    /// </summary>
+    /// <remarks>
+    /// Internal for the same reason as <see cref="BindingScope"/>. A copy of a file a provider holds is recorded with it,
+    /// so that a rewritten binding uploads again instead of naming a file another key uploaded. It carries no secret.
+    /// </remarks>
+    internal DateTimeOffset? BindingRevision { get; init; }
+
     /// <summary>Returns a description that carries no secret value.</summary>
     /// <returns>The type name and the endpoint; never the key.</returns>
     /// <remarks>

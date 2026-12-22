@@ -52,7 +52,8 @@ public sealed class MigrationRunnerTests(SqliteFixture fixture)
         // The `tenant_tool_policies` table: 53 -> 54.
         // The `rate_limit_counters` table: 54 -> 55.
         // The `run_injections` table: 55 -> 56.
-        tableCount.ShouldBe(56);
+        // The `provider_files` table: 56 -> 57.
+        tableCount.ShouldBe(57);
     }
 
     [Fact]

@@ -48,6 +48,7 @@ public sealed class HostedServiceInventoryTests
         ["Tracon.QuotaUsageObserver"] = (Kind.TickLoop, "HostedTickLoopTests.cs"),
         ["Tracon.WorkflowRequestExpirationService"] = (Kind.TickLoop, "WorkflowRequestExpirationLoopTests.cs"),
         ["Tracon.McpDiscoveryService"] = (Kind.TickLoop, "McpDiscoveryLoopTests.cs"),
+        ["Tracon.ProviderFileReaper"] = (Kind.TickLoop, "HostedTickLoopTests.cs"),
         ["Tracon.GatedLoop`1"] = (Kind.TickLoop, "GatedLoopHostTests.cs"),
 
         ["Tracon.TraconDrainService"] = (Kind.Lifecycle, "TraconDrainServiceTests.cs"),

@@ -21,6 +21,8 @@ attribute tracon.judge.name
 attribute tracon.model.cache.result
 attribute tracon.model.id
 attribute tracon.model.provider
+attribute tracon.provider_file.operation
+attribute tracon.provider_file.outcome
 attribute tracon.quota.metric
 attribute tracon.quota.period
 attribute tracon.quota.scope
@@ -48,6 +50,7 @@ instrument tracon.job.queue.depth ObservableGauge<long> unit={job}
 instrument tracon.judge.cost Counter<double> unit={cost} attributes=tracon.cost.currency,tracon.judge.name,tracon.model.id
 instrument tracon.judge.score Histogram<double> unit={score} attributes=tracon.agent.name,tracon.judge.name
 instrument tracon.model.cache Counter<long> unit={lookup} attributes=tracon.model.cache.result,tracon.model.provider
+instrument tracon.provider_file.operations Counter<long> unit={operation} attributes=tracon.model.provider,tracon.provider_file.operation,tracon.provider_file.outcome
 instrument tracon.quota.limit ObservableGauge<double>
 instrument tracon.quota.usage ObservableGauge<double>
 instrument tracon.rate_limit.store_failures Counter<long> unit={failure} attributes=tracon.rate_limit.limiter

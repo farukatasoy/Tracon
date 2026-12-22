@@ -42,6 +42,7 @@ internal sealed class ContentGuardPipeline
     private readonly ITenantContext _tenantContext;
     private readonly ILogger _logger;
     private readonly TraconMetrics? _metrics;
+    private string? _agentName;
 
     /// <summary>Creates a new pipeline.</summary>
     /// <param name="guards">The registered guards. May be empty.</param>
@@ -172,6 +173,20 @@ internal sealed class ContentGuardPipeline
     }
 
     /// <summary>
+    /// A view of the pipeline for a read outside a run, which has no run scope: a guard is still told whose conversation it
+    /// reads.
+    /// </summary>
+    /// <param name="agentName">The agent the conversation is read with.</param>
+    /// <returns>The view; it shares the guards and the options.</returns>
+    public ContentGuardPipeline ForAgent(string agentName)
+    {
+        var view = (ContentGuardPipeline)MemberwiseClone();
+        view._agentName = agentName;
+
+        return view;
+    }
+
+    /// <summary>
     /// Runs <paramref name="text"/> through every guard but <strong>records no
     /// decision</strong> — it writes to neither the event writer nor the audit log.
     /// </summary>
@@ -233,7 +248,7 @@ internal sealed class ContentGuardPipeline
                 Text = current,
                 RunId = scope?.RunId,
                 TenantId = scope?.TenantId ?? _tenantContext.TenantId,
-                AgentName = scope?.AgentName,
+                AgentName = scope?.AgentName ?? _agentName,
                 ModelId = modelId,
                 Source = source,
                 ToolName = toolName,

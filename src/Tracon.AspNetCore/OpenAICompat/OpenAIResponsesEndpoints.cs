@@ -231,6 +231,16 @@ internal static class OpenAIResponsesEndpoints
             return OpenAICompatSupport.Error(StatusCodes.Status400BadRequest, $"Request could not be parsed: {ex.Message}");
         }
 
+        // A file identifier would reach the provider with the server's own key, so a caller who knew the identifier of
+        // another caller's file could have the model read it. Refused for every tenant, as Chat Completions refuses it.
+        if (runRequest.Messages.Any(static message => message.Contents.OfType<HostedFileContent>().Any()))
+        {
+            return OpenAICompatSupport.Error(
+                StatusCodes.Status400BadRequest,
+                "An 'input' part names a 'file_id'. The server keeps no file store; send a file inline as 'file_data', " +
+                "or an image as a 'data:' URL in 'image_url'.");
+        }
+
         var responseId = OpenAIResponses.CreateResponseId();
 
         // If a conversation identifier is given, the session is stored under

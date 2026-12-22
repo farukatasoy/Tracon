@@ -57,6 +57,8 @@ public sealed class TimerSiteInventoryTests
         ["Tracon.OpenAI.Shared:Tracon.OpenAIBoundedRetryPolicy.Wait"] =
             (1, "Armed only on an injected clock, for the length of one retry wait of a synchronous client call, and disposed with it; the system clock keeps the library's own wait and nothing runs while no call is retrying."),
 
+        ["Tracon.Core:Tracon.ProviderFileReaper.ExecuteAsync"] =
+            (1, "Built by the gated loop only while provider files are on or the copy map is durable, which may hold copies made earlier."),
         ["Tracon.Core:Tracon.ApprovalExpirationService.ExecuteAsync"] =
             (1, "Built after the loop read its expiration switch as on; a host with the switch off returns before it."),
         ["Tracon.Core:Tracon.CachedGaugeSource`1.ExecuteAsync"] =
