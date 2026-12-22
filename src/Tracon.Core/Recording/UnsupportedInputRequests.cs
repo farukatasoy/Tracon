@@ -66,11 +66,19 @@ internal static class UnsupportedInputRequests
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        throw Refusal(request);
+    }
+
+    /// <summary>Builds the failure of a call or a workflow step that received <paramref name="request"/>.</summary>
+    /// <param name="request">The request Tracon cannot carry.</param>
+    /// <returns>The failure.</returns>
+    public static TraconInputRequestException Refusal(InputRequestContent request)
+    {
         // The type's short name, as the run's content event names it; what the request asks is never written.
         var typeName = request.GetType().Name;
         var clrType = request.GetType().FullName ?? typeName;
 
-        throw new TraconInputRequestException(
+        return new TraconInputRequestException(
             $"The response asked for input through '{typeName}' (request '{ContentEventPayload.CapRequestId(request.RequestId)}'), " +
             "which Tracon cannot answer: the tool approval request is the one input request a run can wait for. " +
             "Change or remove the chat client or agent extension that produces it.",

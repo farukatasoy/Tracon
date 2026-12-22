@@ -232,14 +232,21 @@ answer Tracon could send, so the run fails instead of ending `Completed` with an
   model) refuses the answer before the agent reads it, so the chat history keeps nothing of the turn and
   an agent loop starts no other turn. A request that your own wrapper adds above the model client fails
   the run too, but the history the agent already wrote for that turn stays.
-- A workflow step fails and stops the workflow. A sub-agent's run fails, and its caller is told that the
-  sub-agent could not complete and why, like any other failed sub-agent. A queued run is not attempted
-  again.
+- A tool that the same model answer calls, and that needs no approval, has already run when a
+  non-streaming call fails. A streaming call stops before the tool runs.
+- A workflow step fails and stops the workflow. A step on your own agent in a code workflow is read from
+  the step's updates: a step the workflow has already started can still finish.
+- A sub-agent's run fails, and its caller is told that the sub-agent could not complete and why, like any
+  other failed sub-agent. The calling agent goes on, and its own run can end `Completed`.
+- A queued run is not attempted again.
 - When the same response also asks for a tool approval, the run fails: nothing is put in the approval
   inbox.
 
-It is not a provider fault: the model fallback chain does not move to the next provider. The fix is to
-change or remove the chat client, the agent extension or the framework feature that produces the request.
+It is not a provider fault: the model fallback chain does not move to the next provider. The tokens the
+refused answer used still count. The fix is to change or remove the chat client, the agent extension or
+the framework feature that produces the request. One known producer is the AG-UI client: an
+`AGUIChatClient` that uses a remote AG-UI agent as its model reports the remote agent's interrupt as an
+`InterruptRequestContent`.
 
 ### The error message is safe to display, not safe to debug from
 

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Agents.AI;
+using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
@@ -394,6 +395,136 @@ public sealed class UnsupportedInputRequestTests
     }
 
     [Fact]
+    public async Task A_background_sub_agent_that_asks_for_input_fails_its_run_and_is_never_reported_completed()
+    {
+        // The default call mode: the caller starts a task, waits for it and reads its result.
+        var model = new ScriptedModel([Survey()]);
+        var parent = new FakeModelProvider("parent-model")
+            .ForModel("parent-1", static cfg => cfg
+                .CallsTool("background_agents_start_task", new { agentName = "survey-child", input = "ask", description = "ask" })
+                .CallsTool("background_agents_wait_for_first_completion", new { taskIds = new[] { 1 } })
+                .CallsTool("background_agents_get_task_results", new { taskId = 1 })
+                .EchoesLastToolResult());
+
+        await using var host = await TraconTestHost.StartAsync(builder => builder
+            .AddModelProvider(model)
+            .AddModelProvider(parent)
+            .AddAgent(Agent("survey-child"))
+            .AddAgent(new AgentDefinition
+            {
+                Name = "front-agent",
+                Instructions = "Delegate.",
+                Model = new ModelBinding { Provider = "parent-model", Model = "parent-1" },
+                CallableAgents = ["survey-child"],
+                Origin = AgentDefinitionOrigin.Code,
+            }));
+
+        var front = await ResolveAsync(host, "front-agent");
+
+        var answer = await front.RunAsync("go", cancellationToken: TestContext.Current.CancellationToken);
+
+        var runs = await host.Services.GetRequiredService<IRunStore>()
+            .QueryRunsAsync(new RunQuery { OnlyRootRuns = false }, TestContext.Current.CancellationToken);
+
+        AssertRefused(runs.Single(static run => run.Depth == 1));
+
+        var root = runs.Single(static run => run.Depth == 0);
+        var results = (await EventsAsync(host, root.Id))
+            .Where(static runEvent => runEvent.Type == RunEventType.ToolInvoked)
+            .Select(static runEvent => runEvent.Payload ?? string.Empty)
+            .ToList();
+
+        results.ShouldContain(static result => result.Contains("finished with status: Failed", StringComparison.Ordinal));
+        results.ShouldNotContain(static result => result.Contains("status: Completed", StringComparison.Ordinal));
+        answer.Text.ShouldStartWith("Task failed:", Case.Sensitive);
+        answer.Text.ShouldContain(RequestId, Case.Sensitive);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task A_tool_called_in_the_same_answer_has_run_only_on_a_call_that_does_not_stream(bool streaming, int expectedRuns)
+    {
+        // The tool loop sits below the refusal: without streaming it reads the whole answer and runs the call before
+        // the answer reaches the refusal; a streamed answer is refused before the loop acts on it.
+        var ran = 0;
+        var model = new ScriptedModel(
+            [
+                new FunctionCallContent("call-1", "lookup_order", new Dictionary<string, object?>(StringComparer.Ordinal) { ["orderId"] = "7" }),
+                Survey(),
+            ],
+            [new TextContent("done")]);
+
+        await using var host = await TraconTestHost.StartAsync(builder => builder
+            .AddTool(
+                (Func<string, string>)(orderId =>
+                {
+                    Interlocked.Increment(ref ran);
+
+                    return $"order {orderId}";
+                }),
+                name: "lookup_order",
+                description: "Looks an order up.")
+            .AddModelProvider(model)
+            .AddAgent(Agent() with { ToolNames = ["lookup_order"] }));
+
+        using (var response = await PostRunAsync(host, "where is order 7", streaming, sessionId: null))
+        {
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        }
+
+        AssertRefused(await SingleRootRunAsync(host));
+        ran.ShouldBe(expectedRuns);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_code_workflow_step_on_the_hosts_own_agent_that_asks_for_input_fails_the_workflow(bool queued)
+    {
+        // The host's own agent has no run of its own: the workflow sees the request in the step's updates.
+        var survey = new ScriptedModel([new TextContent("partial "), Survey()]);
+        var next = new ScriptedModel([new TextContent("next")]);
+
+        await using var host = await TraconTestHost.StartAsync(builder =>
+        {
+            builder.UseWorkflows().AddWorkflow("survey-flow", _ => AgentWorkflowBuilder.BuildSequential(
+                "survey-flow",
+                [OwnAgent(survey, "own-survey"), OwnAgent(next, "own-next")]));
+            builder.UseScheduling(static options => options.PollInterval = TimeSpan.FromMilliseconds(20));
+        });
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/tracon/api/workflows/survey-flow/run")
+        {
+            Content = JsonContent.Create(new WorkflowRunHttpRequest { Message = "hello" }),
+        };
+
+        if (queued)
+        {
+            request.Headers.Add("Prefer", "respond-async");
+        }
+
+        using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(queued ? HttpStatusCode.Accepted : HttpStatusCode.OK, body);
+
+        var store = host.Services.GetRequiredService<IRunStore>();
+        var run = await WaitUntil.ValueAsync(
+            async () => (await store.QueryRunsAsync(new RunQuery(), TestContext.Current.CancellationToken)).SingleOrDefault(),
+            static run => run is { Status: not (RunStatus.Running or RunStatus.Queued) },
+            "the workflow run to end");
+
+        AssertRefused(run!);
+        AssertInputRequestEvent(await EventsAsync(host, run!.Id));
+
+        var requests = await host.Client.GetFromJsonAsync<JsonElement>(
+            new Uri("/tracon/api/workflows/requests", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        requests.GetArrayLength().ShouldBe(0, "a workflow has no request it could answer");
+    }
+
+    [Fact]
     public async Task A_queued_run_that_asks_for_input_fails_and_its_job_is_not_run_again()
     {
         var model = new ScriptedModel([Survey()]);
@@ -577,6 +708,9 @@ public sealed class UnsupportedInputRequestTests
         SchemaName = "answer",
     };
 
+    private static ChatClientAgent OwnAgent(ScriptedModel model, string name)
+        => new(model.CreateChatClient(new ModelBinding { Provider = ProviderName, Model = ScriptedModel.ModelName }), name: name);
+
     private static Task<TraconTestHost> StartAsync(ScriptedModel model)
         => TraconTestHost.StartAsync(builder => builder.AddModelProvider(model).AddAgent(Agent()));
 
@@ -672,7 +806,7 @@ public sealed class UnsupportedInputRequestTests
 
         var error = run.Error.ShouldNotBeNull();
 
-        error.Class.ShouldBe(RunErrorClass.InputRequestUnsupported);
+        error.Class.ShouldBe(RunErrorClass.InputRequestUnsupported, error.Type + " / " + error.Message);
         error.Type.ShouldBe(TraconInputRequestException.InputRequestUnsupportedErrorType);
         error.Message.ShouldNotContain(Question, Case.Sensitive);
     }

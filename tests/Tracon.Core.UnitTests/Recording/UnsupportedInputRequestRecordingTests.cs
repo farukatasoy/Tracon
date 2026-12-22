@@ -56,11 +56,34 @@ public sealed class UnsupportedInputRequestRecordingTests
         run.Status.ShouldBe(RunStatus.Failed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_refused_run_still_records_what_its_model_spent(bool streaming)
+    {
+        // An agent on its own client has no other count: what its answer reported is the run's usage.
+        var store = new InMemoryRunStore(tenantContext: new FixedTenantContext());
+        var agent = Recorded(store);
+
+        await Should.ThrowAsync<TraconInputRequestException>(() => RunAsync(agent, streaming));
+
+        var run = (await store.QueryRunsAsync(new RunQuery(), TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
+
+        var usage = run.Usage.ShouldNotBeNull();
+        usage.InputTokens.ShouldBe(11);
+        usage.OutputTokens.ShouldBe(7);
+        usage.TotalTokens.ShouldBe(18);
+    }
+
     private static RunRecordingAgent Recorded(IRunStore store)
     {
+        var usage = new UsageDetails { InputTokenCount = 11, OutputTokenCount = 7, TotalTokenCount = 18 };
         var client = new FakeChatClient(
-            _ => new ChatResponse(new ChatMessage(ChatRole.Assistant, [new SurveyRequestContent("survey-1")])),
-            [new ChatResponseUpdate(ChatRole.Assistant, [new SurveyRequestContent("survey-1")])]);
+            _ => new ChatResponse(new ChatMessage(ChatRole.Assistant, [new SurveyRequestContent("survey-1")])) { Usage = usage },
+            [
+                new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(usage)]),
+                new ChatResponseUpdate(ChatRole.Assistant, [new SurveyRequestContent("survey-1")]),
+            ]);
 
         return TestRunRecording.Agent(
             new ChatClientAgent(client, name: "survey-agent"),

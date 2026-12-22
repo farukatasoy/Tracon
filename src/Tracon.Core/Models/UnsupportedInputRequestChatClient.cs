@@ -28,6 +28,8 @@ internal sealed class UnsupportedInputRequestChatClient(IChatClient innerClient)
 
         if (UnsupportedInputRequests.Find(response.Messages) is { } request)
         {
+            // Read by the run when no model pipeline counted the call; the pipeline's count wins when there is one.
+            TraconRunContext.Current?.ExtraUsage?.Add(response.Usage);
             await RefuseAsync(request, cancellationToken).ConfigureAwait(false);
         }
 

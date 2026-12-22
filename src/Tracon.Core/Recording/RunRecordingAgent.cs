@@ -156,6 +156,9 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
             // included. The agent's own model client refuses it first; this covers what is added above it.
             if (UnsupportedInputRequests.Find(response.Messages) is { } unsupported)
             {
+                // The refused answer was still paid for. A run on a client Tracon built reads it from the model
+                // pipeline; an agent on its own client has no other count of it.
+                scope.ExtraUsage?.Add(response.Usage);
                 UnsupportedInputRequests.Refuse(unsupported, cancellationSource.Token);
             }
 
@@ -447,6 +450,11 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                         await WriteContentsAsync(scope, update.Contents, citations, update.MessageId, update.Role, cancellationToken)
                             .ConfigureAwait(false);
 
+                        foreach (var content in update.Contents.OfType<UsageContent>())
+                        {
+                            (usage ??= new UsageDetails()).Add(content.Details);
+                        }
+
                         UnsupportedInputRequests.Refuse(unsupported, cancellationSource.Token);
                     }
                 }
@@ -462,6 +470,13 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                 catch (Exception ex)
                 {
                     completedByCatch = true;
+
+                    // A refused answer was still paid for, as on the buffered path: what the stream reported counts.
+                    if (ex is TraconInputRequestException)
+                    {
+                        scope.ExtraUsage?.Add(usage);
+                    }
+
                     var correlationId = SafeErrorText.NewCorrelationId();
                     _logger.LogError(ex, "Run {RunId} failed. (ref: {CorrelationId})", scope.Writer.RunId, correlationId);
 

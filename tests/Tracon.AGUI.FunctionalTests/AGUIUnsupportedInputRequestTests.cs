@@ -14,6 +14,21 @@ public sealed class AGUIUnsupportedInputRequestTests
 {
     private const string AgentName = "survey-agent";
 
+    [Fact]
+    public async Task An_interrupt_of_a_remote_AG_UI_agent_fails_the_run_that_uses_it_as_a_model()
+    {
+        // The AG-UI client turns a remote agent's interrupt into InterruptRequestContent, which Tracon cannot answer.
+        await using var host = await AGUITestHost.StartAsync(builder => builder
+            .AddModelProvider(new SurveyModelProvider([new InterruptRequestContent("interrupt-1")]))
+            .AddAgent(TestAgents.Definition(AgentName, "survey-model")));
+
+        var response = await host.RunAsync(AgentName, AGUIInputs.User("t-interrupt", "hello"));
+
+        response.Events.OfType<RunErrorEvent>().ShouldHaveSingleItem().Code
+            .ShouldBe(TraconInputRequestException.InputRequestUnsupportedErrorType);
+        response.Types.ShouldNotContain("RUN_FINISHED", StringComparer.Ordinal, "a failed run neither finishes nor interrupts");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

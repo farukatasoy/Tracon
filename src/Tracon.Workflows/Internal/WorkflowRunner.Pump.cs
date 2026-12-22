@@ -251,6 +251,41 @@ internal sealed partial class WorkflowRunner
                             }
                         }
 
+                        // A step on the host's own agent has no run of its own that could refuse an input request
+                        // Tracon cannot carry, and the framework drops it from what it forwards. The step's updates
+                        // are the one place it shows, so the workflow refuses it here; the step the framework has
+                        // already started may still finish.
+                        if (UnsupportedRequestIn(workflowEvent) is { } unsupported)
+                        {
+                            RunEvent? notice = null;
+
+                            try
+                            {
+                                notice = await writer.AppendReservedAsync(
+                                    ContentEventPayload.Describe(unsupported, recording.MaxPayloadLength), linked.Token)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException) when (linked.IsCancellationRequested)
+                            {
+                            }
+
+                            await CancelAsync(run, linked.Token).ConfigureAwait(false);
+
+                            // A cancellation that arrived meanwhile wins, as for an agent run.
+                            if (notice is null || linked.IsCancellationRequested)
+                            {
+                                yield return PumpedEvent.FromCancellation();
+
+                                yield break;
+                            }
+
+                            yield return PumpedEvent.FromEvent(notice);
+                            yield return PumpedEvent.FromFailure(
+                                _errors.ToRunError(UnsupportedInputRequests.Refusal(unsupported), execution.RunId));
+
+                            yield break;
+                        }
+
                         string? failureText = null;
 
                         if (WorkflowRunErrors.FailureOf(workflowEvent) is { } reported)
@@ -396,6 +431,16 @@ internal sealed partial class WorkflowRunner
             }
         }
     }
+
+    /// <summary>Finds an input request Tracon cannot carry in what an agent step of the graph produced.</summary>
+    /// <remarks>A tool approval request is not one: the framework turns it into a workflow request.</remarks>
+    private static InputRequestContent? UnsupportedRequestIn(WorkflowEvent workflowEvent)
+        => workflowEvent switch
+        {
+            AgentResponseUpdateEvent { Update: { } update } => UnsupportedInputRequests.Find(update.Contents),
+            AgentResponseEvent { Response: { } response } => UnsupportedInputRequests.Find(response.Messages),
+            _ => null,
+        };
 
     /// <summary>
     /// Names the agent behind a tool approval request and asks the registered
