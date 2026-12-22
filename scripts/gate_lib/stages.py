@@ -270,7 +270,7 @@ def write_preflight_receipt(
     *,
     site_verified: bool,
     all_scripts: bool,
-    closing_phase: int | None,
+    closing_phase: Sequence[int] | None,
     extension: Extension = PUBLIC,
     path: pathlib.Path = PREFLIGHT_RECEIPT,
     root: pathlib.Path = ROOT,
@@ -287,7 +287,7 @@ def write_preflight_receipt(
         "tree_hash": tree_hash,
         "site_verified": site_verified,
         "all_scripts": all_scripts,
-        "closing_phase": closing_phase,
+        "closing_phase": sorted(set(closing_phase)) if closing_phase else None,
     }
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -308,7 +308,7 @@ def load_matching_preflight_receipt(
     base: str,
     *,
     all_scripts: bool,
-    closing_phase: int | None,
+    closing_phase: Sequence[int] | None,
     extension: Extension = PUBLIC,
     path: pathlib.Path = PREFLIGHT_RECEIPT,
     root: pathlib.Path = ROOT,
@@ -323,7 +323,7 @@ def load_matching_preflight_receipt(
         return None
     if payload.get("program") != extension.program:
         return None
-    if payload.get("closing_phase") != closing_phase:
+    if payload.get("closing_phase") != (sorted(set(closing_phase)) if closing_phase else None):
         return None
     if all_scripts and not payload.get("all_scripts"):
         return None
@@ -538,7 +538,7 @@ def read_only_commands(
     *,
     paths: Sequence[str] | None = None,
     all_scripts: bool = False,
-    closing_phase: int | None = None,
+    closing_phase: Sequence[int] | None = None,
     include_remote_state: bool = True,
 ) -> list[Command]:
     """Two-stage read-only checks: fast local checks fail immediately before network and test suites."""
@@ -570,7 +570,7 @@ def preflight_commands(
     extension: Extension = PUBLIC,
     paths: Sequence[str] | None = None,
     all_scripts: bool = False,
-    closing_phase: int | None = None,
+    closing_phase: Sequence[int] | None = None,
     include_remote_state: bool = False,
 ) -> list[Command]:
     """The cheap part of the closing gate, as one run of a few minutes: everything but the heavy test lanes.
@@ -602,7 +602,7 @@ def closing_commands(
     contract_sample: bool = False,
     paths: Sequence[str] | None = None,
     all_scripts: bool = False,
-    closing_phase: int | None = None,
+    closing_phase: Sequence[int] | None = None,
     full_format: bool = False,
     reuse_preflight: bool = False,
     include_generation: bool = True,

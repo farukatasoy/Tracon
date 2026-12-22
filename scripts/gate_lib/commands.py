@@ -75,7 +75,7 @@ class Extension:
     """Generators that run before the public ones."""
     after_scan: Callable[[str], Sequence[Command]] = _no_commands
     """Checks that run after `scan`; the argument is the `close --base` commit."""
-    fast_after_scan: Callable[[str, int | None], Sequence[Command]] | None = None
+    fast_after_scan: Callable[[str, Sequence[int] | None], Sequence[Command]] | None = None
     """Fast local checks that run alongside `scan` in the first read-only group so cheap errors fail immediately."""
     slow_after_scan: Callable[[str, Sequence[str] | None, bool], Sequence[Command]] | None = None
     """Network or test checks that run in the second read-only group only after the fast local group is green."""

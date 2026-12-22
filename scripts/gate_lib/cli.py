@@ -147,8 +147,9 @@ def build_parser() -> tuple[argparse.ArgumentParser, Any]:
         "--all-scripts", action="store_true",
         help="run every script test suite regardless of which paths changed")
     preflight.add_argument(
-        "--closing-phase", type=int, default=None,
-        help="optional phase number allowed to remain marked completed in root docs while closing gates run")
+        "--closing-phase", type=int, nargs="+", default=None,
+        help="phase numbers allowed to remain marked completed in root docs while the gates run; "
+             "several when one gate run closes merged phases")
     closing = subparsers.add_parser("close", help="the full validation gates")
     closing.add_argument("--base", required=True, help="the commit before your work (SHA)")
     closing.add_argument("--skip-site", action="store_true", help="skip the docs-site gate")
@@ -162,8 +163,9 @@ def build_parser() -> tuple[argparse.ArgumentParser, Any]:
         "--full-format", action="store_true",
         help="run full-solution `dotnet format` instead of scoping whitespace checks to changed C# files")
     closing.add_argument(
-        "--closing-phase", type=int, default=None,
-        help="optional phase number allowed to remain marked completed in root docs while closing gates run")
+        "--closing-phase", type=int, nargs="+", default=None,
+        help="phase numbers allowed to remain marked completed in root docs while the gates run; "
+             "several when one gate run closes merged phases")
     perf = subparsers.add_parser("perf", help="allocation gate - measures the four hot paths")
     perf.add_argument(
         "--update", action="store_true",
