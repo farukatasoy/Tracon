@@ -283,6 +283,71 @@ public sealed class TextSearchOnDemandGovernanceTests
         files.SearchedDirectories.ShouldBe(["tenant-b/reader", "tenant-a/reader"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_agent_with_an_extension_runs_the_search_and_the_extensions_tool_through_the_chain_once_each(bool harness)
+    {
+        // An agent with an extension has a second place where tools go through the chain. The search is chained
+        // already, so it must be neither chained again nor refused as a tool that appeared during the loop.
+        var files = new ProbeFileStore();
+        var handler = new RecordingHandler(ToolAuthorizationResult.Allow());
+        var note = AIFunctionFactory.Create(static () => "noted", "probe_note");
+        var model = Script(cfg => cfg.CallsTool(SearchTool, Query).CallsTool("probe_note").EchoesLastToolResult());
+        await using var host = await StartAsync(
+            model,
+            files,
+            harness: harness ? new HarnessSettings { DisableTodoProvider = true, DisableAgentModeProvider = true } : null,
+            configureServices: services => services.AddSingleton<IToolAuthorizationHandler>(handler),
+            extension: context => AddContextProvider(context, new ToolProvider(note)));
+        await SeedAsync(files, "default");
+
+        var stream = await RunAsync(host);
+
+        stream.ShouldContain("noted");
+        files.Searches.ShouldBe(1);
+        handler.Seen.Select(static call => call.Tool).ShouldBe([SearchTool, "probe_note"]);
+        LastToolResult(model.Requests[1]).ShouldContain("Invoice FILE-7841 was paid");
+
+        var run = await LatestRunAsync(host);
+        run.Status.ShouldBe(RunStatus.Completed);
+        (await CallsAsync(host, run.Id)).Select(static call => (call.ToolName, call.Succeeded))
+            .ShouldBe([(SearchTool, true), ("probe_note", true)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task An_approval_policy_for_the_search_holds_the_call_before_the_store_is_read()
+    {
+        // The documentation says a code-defined policy holds the tools Tracon adds to a run, this one included.
+        var files = new ProbeFileStore();
+        var model = Script(cfg => cfg.CallsTool(SearchTool, Query).RespondsWith("answered"));
+        await using var host = await StartAsync(
+            model,
+            files,
+            configureTracon: static builder => builder.AddToolApprovalPolicy(SearchTool, static _ => ToolApprovalPolicyDecision.Required));
+        await SeedAsync(files, "default");
+
+        // An approval is the input of the session's next turn: without a session the run would be failed as unanswerable.
+        await RunAsync(host, session: "approval-session");
+
+        var latest = await WaitUntil.ValueAsync(
+            async () =>
+            {
+                using (AmbientTenantScope.Begin("default"))
+                {
+                    var runs = await host.Services.GetRequiredService<IRunStore>()
+                        .QueryRunsAsync(new RunQuery { AgentName = AgentName }, TestContext.Current.CancellationToken);
+
+                    return runs.Count == 1 ? runs[0] : null;
+                }
+            },
+            static run => run is { Status: not RunStatus.Running },
+            "the run to stop");
+
+        latest!.Status.ShouldBe(RunStatus.AwaitingApproval, latest.Error?.ToString());
+        files.Searches.ShouldBe(0, "the store was read before anyone approved the search");
+    }
+
     [Fact]
     public async Task A_harness_agent_searches_on_demand_through_the_chain_too()
     {
@@ -323,29 +388,37 @@ public sealed class TextSearchOnDemandGovernanceTests
         TextSearchTime time = TextSearchTime.OnDemand,
         string? citations = null,
         HarnessSettings? harness = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        Action<AgentExtensionContext>? extension = null,
+        Action<ITraconBuilder>? configureTracon = null)
         => TraconTestHost.StartAsync(
-            configureTracon: builder => builder
-                .UseTenancy(static options =>
-                {
-                    options.Enabled = true;
-                    options.AllowHeaderResolution = true;
-                })
-                .AddModelProvider(model)
-                .AddAgent(new AgentDefinition
-                {
-                    Name = AgentName,
-                    Instructions = "Answer from the files.",
-                    Model = new ModelBinding { Provider = Provider, Model = Model },
-                    Memory = new MemorySettings
+            configureTracon: builder =>
+            {
+                builder
+                    .UseTenancy(static options =>
                     {
-                        EnableTextSearch = true,
-                        TextSearchTime = time,
-                        TextSearchCitationsPrompt = citations,
-                    },
-                    Harness = harness,
-                    Origin = AgentDefinitionOrigin.Code,
-                }),
+                        options.Enabled = true;
+                        options.AllowHeaderResolution = true;
+                    })
+                    .AddModelProvider(model)
+                    .AddAgentExtension("probe", extension ?? (static _ => { }))
+                    .AddAgent(new AgentDefinition
+                    {
+                        ExtensionNames = extension is null ? [] : ["probe"],
+                        Name = AgentName,
+                        Instructions = "Answer from the files.",
+                        Model = new ModelBinding { Provider = Provider, Model = Model },
+                        Memory = new MemorySettings
+                        {
+                            EnableTextSearch = true,
+                            TextSearchTime = time,
+                            TextSearchCitationsPrompt = citations,
+                        },
+                        Harness = harness,
+                        Origin = AgentDefinitionOrigin.Code,
+                    });
+                configureTracon?.Invoke(builder);
+            },
             configureServices: services =>
             {
                 services.AddSingleton<AgentFileStore>(files);
@@ -356,11 +429,12 @@ public sealed class TextSearchOnDemandGovernanceTests
         TraconTestHost host,
         string message = "was invoice FILE-7841 paid?",
         string? tenant = null,
-        bool expectSuccess = true)
+        bool expectSuccess = true,
+        string? session = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/tracon/api/agents/{AgentName}/run", UriKind.Relative))
         {
-            Content = JsonContent.Create(new AgentRunRequest { Message = message }),
+            Content = JsonContent.Create(new AgentRunRequest { Message = message, SessionId = session }),
         };
 
         if (tenant is not null)
@@ -405,6 +479,24 @@ public sealed class TextSearchOnDemandGovernanceTests
         {
             return await host.Services.GetRequiredService<IRunStore>().ListToolInvocationsAsync(runId, TestContext.Current.CancellationToken);
         }
+    }
+
+    private static void AddContextProvider(AgentExtensionContext context, AIContextProvider provider)
+    {
+        if (context.ChatAgentOptions is { } chat)
+        {
+            chat.AIContextProviders = [.. chat.AIContextProviders ?? [], provider];
+        }
+        else if (context.HarnessAgentOptions is { } harness)
+        {
+            harness.AIContextProviders = [.. harness.AIContextProviders ?? [], provider];
+        }
+    }
+
+    private sealed class ToolProvider(params AITool[] tools) : AIContextProvider
+    {
+        protected override ValueTask<AIContext> ProvideAIContextAsync(InvokingContext context, CancellationToken cancellationToken = default)
+            => new(new AIContext { Tools = tools });
     }
 
     private sealed class RecordingHandler(ToolAuthorizationResult answer) : IToolAuthorizationHandler

@@ -1,7 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useT } from '../../../lib/i18n';
 import { Button, Field, Panel, Select, TextArea, TextInput } from '../../../components/ui';
-import { MAX_AGENT_MODES, toNumber, withModes, type FormState } from '../model';
+import { MAX_AGENT_MODES, toNumber, withDefaultMode, withModes, type FormState } from '../model';
 
 const HARNESS_TOGGLES = [
   ['disableCompaction', 'fields.disableCompaction'],
@@ -21,8 +21,7 @@ function ModeList({
 }): ReactNode {
   const t = useT();
   const modes = form.harness.modes ?? [];
-  const change = (next: typeof modes, renamed?: { from: string; to: string }) =>
-    setForm({ ...form, harness: withModes(form.harness, next, renamed) });
+  const change = (next: typeof modes, removed?: number) => setForm(withModes(form, next, removed));
 
   return (
     <div className="border-t border-line pt-4" data-testid="agent-modes">
@@ -36,10 +35,7 @@ function ModeList({
               data-testid={`agent-mode-name-${index}`}
               value={mode.name}
               onChange={(event) =>
-                change(
-                  modes.map((item, position) => (position === index ? { ...item, name: event.target.value } : item)),
-                  { from: mode.name, to: event.target.value },
-                )
+                change(modes.map((item, position) => (position === index ? { ...item, name: event.target.value } : item)))
               }
             />
           </Field>
@@ -57,7 +53,7 @@ function ModeList({
               }
             />
           </Field>
-          <Button tone="ghost" onClick={() => change(modes.filter((_, position) => position !== index))}>
+          <Button tone="ghost" onClick={() => change(modes.filter((_, position) => position !== index), index)}>
             {t('agentEditor.removeMode')}
           </Button>
         </div>
@@ -75,19 +71,17 @@ function ModeList({
           <Field label={t('fields.defaultMode')}>
             <Select
               testId="agent-default-mode"
-              value={form.harness.defaultMode ?? ''}
-              onChange={(value) =>
-                setForm({ ...form, harness: { ...form.harness, defaultMode: value.length > 0 ? value : null } })
-              }
+              value={form.defaultModeRow?.toString() ?? ''}
+              onChange={(value) => setForm(withDefaultMode(form, value.length > 0 ? Number(value) : null))}
             >
               <option value="">{t('agentEditor.defaultModeFirst')}</option>
-              {modes
-                .filter((mode) => mode.name.length > 0)
-                .map((mode) => (
-                  <option key={mode.name} value={mode.name}>
+              {modes.map((mode, index) =>
+                mode.name.length > 0 || index === form.defaultModeRow ? (
+                  <option key={index} value={index}>
                     {mode.name}
                   </option>
-                ))}
+                ) : null,
+              )}
             </Select>
           </Field>
         )}

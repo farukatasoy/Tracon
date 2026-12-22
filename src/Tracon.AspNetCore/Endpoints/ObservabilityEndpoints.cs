@@ -111,7 +111,7 @@ internal static class ObservabilityEndpoints
             .WithSummary("Lists a run's tool calls in chronological order.")
             .WithDescription(
                 "A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the " +
-                "knowledge search, the conversation memory search, a tool an agent extension brings) is noted in memory where it happens and " +
+                "knowledge search, the conversation memory search, the file text search, a tool an agent extension brings) is noted in memory where it happens and " +
                 "written when the run closes, so its row exists whether the run streams or not and whether it " +
                 "ends, fails or is cancelled, and its duration is measured. A call that reported a usage is " +
                 "written the moment it ends, so a process that stops while the run is open keeps its row; a " +

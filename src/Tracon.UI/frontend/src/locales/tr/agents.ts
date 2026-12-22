@@ -173,7 +173,7 @@ export const trAgents: Pick<Messages, keyof typeof enAgents> = {
   "agentEditor.textSearchTime.OnDemand": 'Model isteyince',
   "agentEditor.textSearchCitationsHint": 'Arama sonuçlarının ardından gelir ve modelden kaynak göstermesini ister. Boşsa framework\'ün talimatı kalır.',
   "agentEditor.thresholdHint": 'Bağlam penceresinin payı; 0\'dan büyük, en çok 1.',
-  "agentEditor.thresholdError": 'Kaydetmek için 0,5 gibi bir sayı yaz ya da alanı boşalt.',
+  "agentEditor.thresholdError": 'Kaydetmek için 0.5 gibi bir sayı yaz ya da alanı boşalt.',
   "agentEditor.modes": 'Çalışma modları',
   "agentEditor.modesHint": 'Kendi modun yoksa agent\'ta plan ve execute vardır. Birini seçmezsen ilk mod varsayılandır.',
   "agentEditor.addMode": 'Mod ekle',

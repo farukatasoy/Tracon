@@ -34,11 +34,14 @@ public sealed partial class ToolSourceGovernanceTests
 
     /// <summary>
     /// The files that build the chain for a tool: <c>ToolWrapperChain.Compose</c> directly, or
-    /// <c>BuiltInToolGovernance.Govern</c>. A tool reaches the chain only through one of them.
+    /// <c>BuiltInToolGovernance.Govern</c> (and <c>GovernAddedTools</c>, for the tool a framework provider adds).
+    /// A tool reaches the chain only through one of them.
     /// </summary>
     private static readonly string[] ChainEntries =
     [
         "src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs",
+        "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
+        "src/Tracon.Core/Memory/GovernedTextSearchProvider.cs",
         "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
         "src/Tracon.Core/Tools/ExtensionToolGovernance.cs",
         "src/Tracon.Core/Tools/ToolRegistry.cs",
@@ -64,12 +67,12 @@ public sealed partial class ToolSourceGovernanceTests
 
         // The tools Tracon adds to a run itself, composed by BuiltInToolGovernance.
         ["src/Tracon.Core/Knowledge/VectorSearchToolFactory.cs :: AIFunctionFactory.Create"] = "src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs",
-        ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: framework provider:ChatHistoryMemoryProvider"] = "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
-        ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: Tracon context provider:ConversationMemoryScopeProvider"] = "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
+        ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: framework provider:ChatHistoryMemoryProvider"] = "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
+        ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: Tracon context provider:ConversationMemoryScopeProvider"] = "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
 
         // The on-demand text search: the framework's tool goes through the chain before the model sees it.
-        ["src/Tracon.Core/Memory/GovernedTextSearchProvider.cs :: framework provider:TextSearchProvider"] = "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
-        ["src/Tracon.Core/Memory/GovernedTextSearchProvider.cs :: Tracon context provider:GovernedTextSearchProvider"] = "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
+        ["src/Tracon.Core/Memory/GovernedTextSearchProvider.cs :: framework provider:TextSearchProvider"] = "src/Tracon.Core/Memory/GovernedTextSearchProvider.cs",
+        ["src/Tracon.Core/Memory/GovernedTextSearchProvider.cs :: Tracon context provider:GovernedTextSearchProvider"] = "src/Tracon.Core/Memory/GovernedTextSearchProvider.cs",
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: framework provider:FileAccessProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: Tracon context provider:SessionWorkspaceProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
 
@@ -305,7 +308,7 @@ public sealed partial class ToolSourceGovernanceTests
     [GeneratedRegex(@"\bAppendOnly\(\s*nameof\(\s*[\w.]+\.AIContextProviders\s*\)", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 5000)]
     private static partial Regex ExtensionProvider();
 
-    [GeneratedRegex(@"\bToolWrapperChain\.Compose\(|\.Govern\(", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 5000)]
+    [GeneratedRegex(@"\bToolWrapperChain\.Compose\(|\.Govern(?:AddedTools)?\(", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 5000)]
     private static partial Regex ChainCall();
 
     private static string FindRepositoryRoot()

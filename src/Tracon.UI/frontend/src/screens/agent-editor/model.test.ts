@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentDefinition } from '../../lib/server-types';
+import { enAgents } from '../../locales/en/agents';
+import { trAgents } from '../../locales/tr/agents';
 import { emptyForm, fromDefinition, isValidSeed, isValidThreshold, toRequest, withDefaultProvider, withModes } from './model';
 
 describe('withDefaultProvider', () => {
@@ -396,6 +398,15 @@ describe('framework provider settings', () => {
     expect(toRequest(form).compaction).toStrictEqual({ strategy: 'Truncation' });
   });
 
+  it('names an example threshold that the form accepts, in both languages', () => {
+    for (const messages of [enAgents, trAgents]) {
+      const example = /\d+[.,]\d+/.exec(messages['agentEditor.thresholdError'])?.[0] ?? '';
+
+      expect(example).not.toBe('');
+      expect(isValidThreshold(example)).toBe(true);
+    }
+  });
+
   it('sends a threshold that is not a number as not set and flags it', () => {
     expect(isValidThreshold('abc')).toBe(false);
     expect(isValidThreshold('')).toBe(true);
@@ -408,11 +419,12 @@ describe('framework provider settings', () => {
     expect(toRequest(form).harness).toStrictEqual({});
   });
 
-  it('moves the default mode with a rename and drops it with a removal', () => {
+  it('keeps the default on its row through a rename and drops it with that row', () => {
     const harness = { modes: [{ name: 'review', instructions: 'x' }], defaultMode: 'review' };
+    const form = fromDefinition({ ...base, harness } as unknown as AgentDefinition);
 
-    expect(withModes(harness, [{ name: 'check', instructions: 'x' }], { from: 'review', to: 'check' }).defaultMode).toBe('check');
-    expect(withModes(harness, []).defaultMode).toBeNull();
+    expect(withModes(form, [{ name: 'check', instructions: 'x' }]).harness.defaultMode).toBe('check');
+    expect(withModes(form, [], 0).harness.defaultMode).toBeNull();
   });
 
   it('drops a memory block in which only the default search timings are written', () => {

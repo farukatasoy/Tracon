@@ -185,6 +185,8 @@ export interface FormState {
   subAgentCallMode: SubAgentCallModeOption;
   harnessEnabled: boolean;
   harness: HarnessSettings;
+  /** The row of `harness.modes` that is the default; `harness.defaultMode` is that row's name. */
+  defaultModeRow: number | null;
   compaction: CompactionForm;
   /** The context-window thresholds as typed; a number-bound input would drop the "." of "0." while typing. */
   toolEvictionThreshold: string;
@@ -233,6 +235,7 @@ export const emptyForm: FormState = {
   subAgentCallMode: 'Background',
   harnessEnabled: false,
   harness: {},
+  defaultModeRow: null,
   compaction: emptyCompaction,
   toolEvictionThreshold: '',
   truncationThreshold: '',
@@ -410,6 +413,7 @@ export function fromDefinition(definition: AgentDefinition): FormState {
     subAgentCallMode: definition.subAgents?.callMode ?? 'Background',
     harnessEnabled: definition.harness !== null && definition.harness !== undefined,
     harness: definition.harness ?? {},
+    defaultModeRow: defaultModeRowOf(definition.harness),
     compaction: definition.compaction ?? emptyCompaction,
     toolEvictionThreshold: definition.compaction?.toolEvictionThreshold?.toString() ?? '',
     truncationThreshold: definition.compaction?.truncationThreshold?.toString() ?? '',
@@ -466,23 +470,34 @@ function toCompaction(form: FormState): CompactionSettings {
   return compaction;
 }
 
-/** A mode list after a row changed: the default stays on the same row, and goes with a removed one. */
-export function withModes(
-  harness: HarnessSettings,
-  modes: AgentModeSettings[],
-  renamed?: { from: string; to: string },
-): HarnessSettings {
-  let defaultMode = harness.defaultMode ?? null;
+/**
+ * The form after the mode rows changed. The default follows its row, not its name: a name that is being
+ * typed passes through other names. `removed` is the row that went away.
+ */
+export function withModes(form: FormState, modes: AgentModeSettings[], removed?: number): FormState {
+  let row = form.defaultModeRow;
 
-  if (defaultMode !== null && renamed?.from === defaultMode) {
-    defaultMode = renamed.to;
+  if (row !== null && removed !== undefined) {
+    row = removed === row ? null : removed < row ? row - 1 : row;
   }
 
-  if (defaultMode !== null && !modes.some((mode) => mode.name === defaultMode)) {
-    defaultMode = null;
-  }
+  const next: FormState = { ...form, harness: { ...form.harness, modes } };
 
-  return { ...harness, modes, defaultMode };
+  return form.defaultModeRow === null ? next : withDefaultMode(next, row);
+}
+
+/** The form with the default mode picked by its row; `null` leaves the first mode as the default. */
+export function withDefaultMode(form: FormState, row: number | null): FormState {
+  const defaultMode = row === null ? null : (form.harness.modes?.[row]?.name ?? null);
+
+  return { ...form, defaultModeRow: row, harness: { ...form.harness, defaultMode } };
+}
+
+/** The row the stored default mode names, or `null`. */
+function defaultModeRowOf(harness: HarnessSettings | null | undefined): number | null {
+  const row = harness?.modes?.findIndex((mode) => mode.name === harness.defaultMode) ?? -1;
+
+  return row < 0 ? null : row;
 }
 
 /**

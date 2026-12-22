@@ -55,7 +55,11 @@ internal sealed class GovernedTextSearchProvider : AIContextProvider
         _governance = governance;
         ToolTransform = toolTransform;
         _inner = new TextSearchProvider(
-            search,
+            // An empty pattern matches every line, so a search for nothing would hand the model every file of the agent.
+            (query, cancellationToken) => string.IsNullOrWhiteSpace(query)
+                ? Task.FromResult<IEnumerable<TextSearchProvider.TextSearchResult>>(
+                    [new() { Text = "The search has no words to search for. Call it again with the words to look for." }])
+                : search(query, cancellationToken),
             new TextSearchProviderOptions
             {
                 SearchTime = TextSearchProviderOptions.TextSearchBehavior.OnDemandFunctionCalling,

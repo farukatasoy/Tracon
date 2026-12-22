@@ -117,6 +117,36 @@ public sealed class HostedToolWireTests
         call["namespace"]!.GetValue<string>().ShouldBe("lookup_order");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_next_turn_of_a_session_sends_the_loaded_call_back_without_a_namespace_and_completes(bool streamed)
+    {
+        // A session keeps the call and its result, not the provider's item, so no namespace is stored. The API accepts an
+        // earlier turn's call without one (measured against the real API); this pins what the next turn sends.
+        await using var server = await FakeOpenAiCompatibleServer.StartAsync();
+        server.StreamResponses = streamed;
+        server.ResponsesOutputFor = static request => request == 1 ? ToolSearchThenCall("lookup_order") : null;
+        await using var host = await StartToolSearchAsync(server, deferred: null);
+
+        await RunAsync(host, streamed, "second-turn");
+        await RunAsync(host, streamed, "second-turn");
+
+        server.ResponsesBodies.Count.ShouldBe(3);
+        var input = server.ResponsesBodies[2]["input"]!.AsArray();
+        var call = input.Single(static item => string.Equals(item!["type"]?.GetValue<string>(), "function_call", StringComparison.Ordinal))!;
+        call["name"]!.GetValue<string>().ShouldBe("lookup_order");
+        call["call_id"]!.GetValue<string>().ShouldBe("call_1");
+        call.AsObject().ContainsKey("namespace").ShouldBeFalse();
+        input.ShouldContain(static item => string.Equals(item!["type"]!.GetValue<string>(), "function_call_output", StringComparison.Ordinal));
+
+        // The tool search and its deferred tool are offered again on the second turn.
+        var tools = server.ResponsesBodies[2]["tools"]!.AsArray();
+        tools.ShouldContain(static tool => string.Equals(tool!["type"]!.GetValue<string>(), "tool_search", StringComparison.Ordinal));
+        tools.Single(static tool => string.Equals(tool!["name"]?.GetValue<string>(), "lookup_order", StringComparison.Ordinal))!
+            ["defer_loading"]!.GetValue<bool>().ShouldBeTrue();
+    }
+
     [Fact]
     public async Task OpenAI_chat_completions_has_no_tool_search_and_sends_the_function_tools_in_full()
     {
