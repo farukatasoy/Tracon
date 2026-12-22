@@ -80,12 +80,13 @@ var recalled = await memoryAgent.RunAsync("What is my favourite colour?", second
 // The knowledge base in the host's vector store under Native AOT: a tenant finds its chunk by vector and by
 // keyword, lists and deletes it, and another tenant finds nothing.
 var knowledge = host.Services.GetRequiredService<IVectorSearchStore>();
+float[] embedding = [1f, 0f, 0f];
 await knowledge.UpsertAsync(
     "aot-tenant",
     "kb",
     "handbook",
-    [new VectorChunk { Index = 0, Content = "Refunds take fourteen days.", Embedding = new float[] { 1f, 0f, 0f } }]);
-var query = new VectorSearchRequest { TenantId = "aot-tenant", Collection = "kb", QueryEmbedding = new float[] { 1f, 0f, 0f } };
+    [new VectorChunk { Index = 0, Content = "Refunds take fourteen days.", Embedding = embedding }]);
+var query = new VectorSearchRequest { TenantId = "aot-tenant", Collection = "kb", QueryEmbedding = embedding };
 var byVector = await knowledge.SearchAsync(query);
 var byKeyword = await knowledge.SearchAsync(query with { QueryText = "fourteen" });
 var foreign = await knowledge.SearchAsync(query with { TenantId = "other-tenant" });
