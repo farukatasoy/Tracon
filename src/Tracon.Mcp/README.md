@@ -73,7 +73,7 @@ of a client ID metadata document it publishes,
 `{OAuthCallbackBaseUri}api/mcp-servers/{name}/oauth/client-metadata`, as a public client with no secret.
 `OAuthCallbackBaseUri` has to be HTTPS and reachable by the authorization server. Tracon never registers a client
 dynamically (RFC 7591) with either kind, so no provider-issued secret is created or stored.
-See <https://tracon.dev/concepts/tools/#oauth-without-a-client-registered-by-hand>.
+See <https://tracon.dev/guides/mcp-across-instances/#oauth-without-a-client-registered-by-hand>.
 
 ## OAuth tokens and more than one instance
 

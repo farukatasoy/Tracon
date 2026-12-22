@@ -522,7 +522,7 @@ to letters, digits, `_` and `-`, chooses which of your own callback addresses th
 anywhere else, and the client name and the base address come from your configuration only.
 
 The provider shows the user the client name: `Tracon:Identity:McpClientName`, or the protocol prefix when that is
-empty. See [OAuth without a client registered by hand](/concepts/tools/#oauth-without-a-client-registered-by-hand).
+empty. See [OAuth without a client registered by hand](/guides/mcp-across-instances/#oauth-without-a-client-registered-by-hand).
 
 ### Credential headers are declared by key name
 
