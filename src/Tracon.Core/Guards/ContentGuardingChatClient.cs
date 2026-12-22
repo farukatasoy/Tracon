@@ -6,7 +6,8 @@ namespace Tracon;
 
 /// <summary>
 /// Decorator that runs the messages going to the model and the response coming
-/// from the model through the registered <see cref="IContentGuard"/> implementations.
+/// from the model through the registered <see cref="IContentGuard"/> and
+/// <see cref="IMediaContentGuard"/> implementations.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -33,7 +34,9 @@ namespace Tracon;
 /// <para>
 /// <strong>The system instruction is not inspected.</strong> It is written in
 /// code or through the management API, already enters the audit log, and
-/// re-inspecting it on every call is a fixed cost that catches nothing.
+/// re-inspecting it on every call is a fixed cost that catches nothing. Binary
+/// content in a system message goes to the media guards all the same: no
+/// instruction field holds bytes, so they came from somewhere else.
 /// </para>
 /// </remarks>
 internal sealed class ContentGuardingChatClient(
@@ -86,12 +89,14 @@ internal sealed class ContentGuardingChatClient(
             yield break;
         }
 
-        if (!settings.BufferStreamingOutput)
+        if (!settings.BufferStreamingOutput || !pipeline.HasTextGuards)
         {
             // Frame-by-frame inspection: a pattern may not match on a partial
             // piece of text, and a pattern that straddles a frame boundary
             // ESCAPES detection. This path is an explicit choice
             // (BufferStreamingOutput = false), not a hidden behavior.
+            // With media guards only there is no text to wait for: binary
+            // content arrives whole in its frame.
             await foreach (var update in base.GetStreamingResponseAsync(outbound, options, cancellationToken)
                 .ConfigureAwait(false))
             {
@@ -110,6 +115,11 @@ internal sealed class ContentGuardingChatClient(
             .ConfigureAwait(false))
         {
             buffered.Add(update);
+        }
+
+        if (pipeline.HasMediaGuards)
+        {
+            await InspectBufferedMediaAsync(buffered, cancellationToken).ConfigureAwait(false);
         }
 
         ApplyMask(buffered, await InspectBufferAsync(buffered, cancellationToken).ConfigureAwait(false));
@@ -191,7 +201,7 @@ internal sealed class ContentGuardingChatClient(
             var replacement = await ContentGuardMessageMasker
                 .RewriteContentAsync(
                     message.Contents[index], pipeline, ContentGuardDirection.Output, message.Role,
-                    callIdToToolName: null, modelId, recordDecision: true, cancellationToken)
+                    callIdToToolName: null, modelId, recordDecision: true, inspectText: true, cancellationToken)
                 .ConfigureAwait(false);
 
             if (replacement is null)
@@ -230,7 +240,7 @@ internal sealed class ContentGuardingChatClient(
             var replacement = await ContentGuardMessageMasker
                 .RewriteContentAsync(
                     update.Contents[index], pipeline, ContentGuardDirection.Output, update.Role,
-                    callIdToToolName: null, modelId, recordDecision: true, cancellationToken)
+                    callIdToToolName: null, modelId, recordDecision: true, inspectText: true, cancellationToken)
                 .ConfigureAwait(false);
 
             if (replacement is null)
@@ -252,6 +262,25 @@ internal sealed class ContentGuardingChatClient(
         clone.RawRepresentation = null;
 
         return clone;
+    }
+
+    /// <summary>Gives the binary content of the buffered frames to the media guards; a block throws.</summary>
+    private async ValueTask InspectBufferedMediaAsync(
+        List<ChatResponseUpdate> buffered,
+        CancellationToken cancellationToken)
+    {
+        foreach (var update in buffered)
+        {
+            foreach (var content in update.Contents)
+            {
+                // The text of a frame is inspected joined, below; this pass reads only the media.
+                await ContentGuardMessageMasker
+                    .RewriteContentAsync(
+                        content, pipeline, ContentGuardDirection.Output, update.Role,
+                        callIdToToolName: null, modelId, recordDecision: true, inspectText: false, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>

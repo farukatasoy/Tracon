@@ -87,6 +87,34 @@ public sealed class ChatClientRingOrderTests
     }
 
     /// <summary>
+    /// The content guard ring is there only when a guard of some kind is registered: a host with none pays nothing on the
+    /// model path, and a media guard alone is enough to add it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_content_guard_ring_is_added_only_when_a_guard_is_registered(bool mediaGuard)
+    {
+        var provider = new FakeModelProvider(ProviderName).ForModel(ModelName, static model => model.RespondsWith("done"));
+
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: builder => builder.AddModelProvider(provider),
+            configureServices: services =>
+            {
+                if (mediaGuard)
+                {
+                    services.AddSingleton<IMediaContentGuard>(new AllowingMediaGuard());
+                }
+            });
+
+        using var scope = host.Services.CreateScope();
+        using var chatClient = scope.ServiceProvider.GetRequiredService<IModelProviderRegistry>()
+            .CreateChatClient(new ModelBinding { Provider = ProviderName, Model = ModelName });
+
+        (chatClient.GetService(typeof(ContentGuardingChatClient)) is not null).ShouldBe(mediaGuard);
+    }
+
+    /// <summary>
     /// The ring sends the call twice. The budget sits below it, so it sees two calls: the first
     /// spends the budget and the second is refused. A budget above the ring would see one call
     /// and let the turn through. The run's own usage is read from what reaches the agent, so it
@@ -321,5 +349,13 @@ public sealed class ChatClientRingOrderTests
             request[^1] = new ChatMessage(last.Role, last.Text.ToUpperInvariant());
             return request;
         }
+    }
+
+    private sealed class AllowingMediaGuard : IMediaContentGuard
+    {
+        public string Name => "allow";
+
+        public ValueTask<ContentGuardResult> InspectAsync(MediaGuardContext context, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(ContentGuardResult.Allow);
     }
 }

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Tracon.Azure.ContentSafety/Tracon.Azure.ContentSafety.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- In-memory configuration provider for the options-from-configuration tests. -->
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+  </ItemGroup>
+
+  <ItemGroup Label="Shared test helpers">
+    <!-- The loopback server that records the wire and answers with a canned body. -->
+    <Compile Include="../Shared/Providers/StubHttpServer.cs" Link="Shared/Providers/StubHttpServer.cs" />
+    <!-- The clock the retry waits and the cache lifetime run on, so no test waits. -->
+    <Compile Include="../Shared/Time/ManualClock.cs" Link="Shared/Time/ManualClock.cs" />
+    <Compile Include="../Shared/Hosting/StartupValidation.cs" Link="Shared/Hosting/StartupValidation.cs" />
+  </ItemGroup>
+
+</Project>

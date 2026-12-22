@@ -27,6 +27,9 @@ internal static class ContentGuardMessageMasker
     /// </summary>
     internal const string UninspectableToolResultText = "[Tool result could not be inspected]";
 
+    /// <summary>What the recorded input holds in place of content a media guard did not allow.</summary>
+    internal const string ContentBlockedText = "[content_blocked]";
+
     /// <summary>
     /// Inspects every message EXCEPT the system instruction in the given
     /// direction and RECORDS A DECISION (<see cref="ContentGuardPipeline.InspectAsync"/>).
@@ -43,6 +46,7 @@ internal static class ContentGuardMessageMasker
 
         return RewriteAsync(
             messages,
+            pipeline,
             message => RewriteMessageAsync(
                 pipeline, direction, message, modelId, callIdToToolName, recordDecision: true, cancellationToken));
     }
@@ -66,6 +70,7 @@ internal static class ContentGuardMessageMasker
 
         return RewriteAsync(
             messages,
+            pipeline,
             message => RewriteMessageAsync(
                 pipeline, direction, message, modelId, callIdToToolName, recordDecision: false, cancellationToken));
     }
@@ -132,6 +137,7 @@ internal static class ContentGuardMessageMasker
 
     private static async ValueTask<IReadOnlyList<ChatMessage>> RewriteAsync(
         IReadOnlyList<ChatMessage> messages,
+        ContentGuardPipeline pipeline,
         Func<ChatMessage, ValueTask<ChatMessage?>> rewriteAsync)
     {
         List<ChatMessage>? rebuilt = null;
@@ -140,8 +146,9 @@ internal static class ContentGuardMessageMasker
         {
             var message = messages[index];
 
-            // The system instruction is deliberately skipped (see ContentGuardingChatClient).
-            var replacement = message.Role == ChatRole.System
+            // The system instruction's TEXT is deliberately skipped (see ContentGuardingChatClient). Binary content in a
+            // system message is not an instruction anyone wrote, so the media guards still see it.
+            var replacement = message.Role == ChatRole.System && !pipeline.HasMediaGuards
                 ? null
                 : await rewriteAsync(message).ConfigureAwait(false);
 
@@ -182,7 +189,7 @@ internal static class ContentGuardMessageMasker
         {
             var replacement = await RewriteContentAsync(
                 message.Contents[index], pipeline, direction, message.Role, callIdToToolName, modelId,
-                recordDecision, cancellationToken)
+                recordDecision, inspectText: message.Role != ChatRole.System, cancellationToken)
                 .ConfigureAwait(false);
 
             if (replacement is null)
@@ -250,6 +257,10 @@ internal static class ContentGuardMessageMasker
     /// </param>
     /// <param name="modelId">The identity of the model being called.</param>
     /// <param name="recordDecision">Whether the decision should be recorded.</param>
+    /// <param name="inspectText">
+    /// Whether the text guards read this content. <see langword="false"/> for a system message, whose binary content
+    /// the media guards still inspect.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The replacement content, or <see langword="null"/> if unchanged.</returns>
     public static async ValueTask<AIContent?> RewriteContentAsync(
@@ -260,9 +271,29 @@ internal static class ContentGuardMessageMasker
         IReadOnlyDictionary<string, string>? callIdToToolName,
         string? modelId,
         bool recordDecision,
+        bool inspectText,
         CancellationToken cancellationToken)
     {
-        if (content is FunctionResultContent { Result: var result } && !ToolResultText.TryGetText(result, out _))
+        inspectText &= pipeline.HasTextGuards;
+
+        AIContent? materialized = null;
+
+        // A one-shot content sequence in a tool result can be read once. With a media guard it is read here, and the
+        // model receives the very items the guard inspected.
+        if (pipeline.HasMediaGuards &&
+            content is FunctionResultContent { Result: IEnumerable<AIContent> sequence } lazy &&
+            sequence is not IReadOnlyList<AIContent>)
+        {
+            materialized = content = new FunctionResultContent(lazy.CallId, sequence.ToList())
+            {
+                Exception = lazy.Exception,
+                AdditionalProperties = lazy.AdditionalProperties,
+            };
+        }
+
+        if (inspectText &&
+            content is FunctionResultContent { Result: var result } &&
+            !ToolResultText.TryGetText(result, out _))
         {
             if (recordDecision)
             {
@@ -272,19 +303,151 @@ internal static class ContentGuardMessageMasker
             return WriteText(content, UninspectableToolResultText);
         }
 
-        if (ReadText(content) is not { Length: > 0 } text)
+        var (source, toolName) = ClassifySource(content, role, callIdToToolName);
+
+        if (pipeline.HasMediaGuards &&
+            !await InspectMediaAsync(content, pipeline, direction, source, toolName, modelId, recordDecision, cancellationToken)
+                .ConfigureAwait(false))
         {
-            return null;
+            return WriteText(content, ContentBlockedText);
         }
 
-        var (source, toolName) = ClassifySource(content, role, callIdToToolName);
+        if (!inspectText || ReadInspectableText(content, pipeline) is not { Length: > 0 } text)
+        {
+            return materialized;
+        }
 
         var rewritten = recordDecision
             ? await pipeline.InspectAsync(direction, text, source, toolName, modelId, cancellationToken).ConfigureAwait(false)
             : await pipeline.PreviewAsync(direction, text, source, toolName, modelId, cancellationToken).ConfigureAwait(false);
 
-        return rewritten is null ? null : WriteText(content, rewritten);
+        return rewritten is null ? materialized : WriteText(content, rewritten);
     }
+
+    /// <summary>Gives every piece of binary content a content item carries to the media guards.</summary>
+    /// <returns>
+    /// <see langword="false"/> only when <paramref name="recordDecision"/> is off and a guard does not allow an item; a
+    /// recording inspection throws instead.
+    /// </returns>
+    private static async ValueTask<bool> InspectMediaAsync(
+        AIContent content,
+        ContentGuardPipeline pipeline,
+        ContentGuardDirection direction,
+        ContentGuardSource source,
+        string? toolName,
+        string? modelId,
+        bool recordDecision,
+        CancellationToken cancellationToken)
+    {
+        if (CollectMedia(content) is not { } media)
+        {
+            return true;
+        }
+
+        foreach (var item in media)
+        {
+            if (recordDecision)
+            {
+                await pipeline
+                    .InspectMediaAsync(direction, item.Data, item.MediaType, source, toolName, modelId, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else if (await pipeline
+                .PreviewMediaAsync(direction, item.Data, item.MediaType, source, toolName, modelId, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The binary content a content item carries: inline bytes, a <c>data:</c> address, and the same inside a tool result
+    /// or a hosted tool's outputs. An external address and a provider file id carry no bytes.
+    /// </summary>
+    private static List<DataContent>? CollectMedia(AIContent content)
+    {
+        List<DataContent>? media = null;
+
+        Collect(content);
+
+        return media;
+
+        void Collect(object? value)
+        {
+            switch (value)
+            {
+                case DataContent data:
+                    (media ??= []).Add(data);
+                    break;
+
+                // An attachment reference is a relative address, and a relative address has no scheme to read.
+                case UriContent { Uri: { IsAbsoluteUri: true, Scheme: "data" } } uri:
+                    (media ??= []).Add(new DataContent(uri.Uri.OriginalString, uri.MediaType));
+                    break;
+
+                case FunctionResultContent function:
+                    Collect(function.Result);
+                    break;
+
+                case CodeInterpreterToolResultContent code:
+                    Collect(code.Outputs);
+                    break;
+
+                case ImageGenerationToolResultContent image:
+                    Collect(image.Outputs);
+                    break;
+
+                case McpServerToolResultContent mcp:
+                    Collect(mcp.Outputs);
+                    break;
+
+                case WebSearchToolResultContent search:
+                    Collect(search.Outputs);
+                    break;
+
+                case IEnumerable<AIContent> items:
+                    foreach (var item in items)
+                    {
+                        Collect(item);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The text the text guards read. With a media guard registered, a tool result's image, audio and video bytes are
+    /// left to it: the text guards read the result with a short mark in their place, not the base64 of a picture.
+    /// </summary>
+    private static string? ReadInspectableText(AIContent content, ContentGuardPipeline pipeline)
+    {
+        if (pipeline.HasMediaGuards &&
+            content is FunctionResultContent { Result: var result } &&
+            WithoutBinaryMedia(result) is { } redacted &&
+            ToolResultText.TryGetText(redacted, out var text))
+        {
+            return text;
+        }
+
+        return ReadText(content);
+    }
+
+    private static object? WithoutBinaryMedia(object? result) => result switch
+    {
+        DataContent data when IsBinaryMedia(data) => Mark(data),
+        IReadOnlyList<AIContent> items when items.Any(static item => item is DataContent data && IsBinaryMedia(data))
+            => items.Select(static item => item is DataContent data && IsBinaryMedia(data) ? (AIContent)Mark(data) : item).ToList(),
+        _ => null,
+    };
+
+    private static bool IsBinaryMedia(DataContent data)
+        => data.HasTopLevelMediaType("image") || data.HasTopLevelMediaType("audio") || data.HasTopLevelMediaType("video");
+
+    private static TextContent Mark(DataContent data) => new($"[binary content: {data.MediaType}]");
 
     /// <summary>
     /// Classifies where a piece of inspectable text came from.

@@ -359,7 +359,7 @@ class FirstReleaseFlagTests(unittest.TestCase):
     # Packages that have no published baseline yet. The flag is required for them: nuget.org has nothing
     # to restore for a rehearsal. `gate.py release` calls the flag stale once the package is in the latest v* tag, and
     # then the entry goes from here too. Tracon.AGUI left with 1.0.0-preview.6.
-    NEW_SINCE_LAST_RELEASE: list[str] = []
+    NEW_SINCE_LAST_RELEASE: list[str] = ["Tracon.Azure.ContentSafety.csproj"]
 
     def test_in_the_repository_only_an_unpublished_package_carries_the_flag(self):
         """Every other csproj existed in v1.0.0-preview.2 (measured 2026-09-23) and must not carry the flag."""

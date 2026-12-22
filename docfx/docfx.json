@@ -11,6 +11,7 @@
             "Tracon.Anthropic/release_net10.0/Tracon.Anthropic.dll",
             "Tracon.AspNetCore/release_net10.0/Tracon.AspNetCore.dll",
             "Tracon.Azure/release_net10.0/Tracon.Azure.dll",
+            "Tracon.Azure.ContentSafety/release_net10.0/Tracon.Azure.ContentSafety.dll",
             "Tracon.Core/release_net10.0/Tracon.Core.dll",
             "Tracon.Google/release_net10.0/Tracon.Google.dll",
             "Tracon.Mcp/release_net10.0/Tracon.Mcp.dll",

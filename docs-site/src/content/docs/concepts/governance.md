@@ -767,6 +767,23 @@ recorded input, and run events receive the masked value. Tracon does not retain 
 hidden raw copy for later inspection.
 :::
 
+### Images and other binary content
+
+An `IContentGuard` sees text only. An `IMediaContentGuard` sees bytes: the images, audio and
+documents a model call carries, in messages (system messages included), in tool results and in
+hosted tool outputs, with the same `Direction`, `Source` and `ToolName`. Register one with
+`AddMediaContentGuard<TGuard>()`. The wrapper is added when a guard of either kind is registered.
+
+A media guard allows or blocks; bytes cannot be masked, so `Mask` blocks too. A guard that
+throws fails the run. A blocked image is written to the recorded input as `[content_blocked]`.
+An image given as an external address or a provider file id carries no bytes and reaches no
+guard. With a media guard registered, the text guards read a tool result without the bytes of
+its images, audio and video. With media guards only, a streamed answer is not held back:
+binary content arrives whole in its frame.
+
+[Azure AI Content Safety](/guides/azure-content-safety/) ships both kinds of guard in the
+`Tracon.Azure.ContentSafety` package.
+
 ## Requiring a production decision
 
 Nearly everything on this page is off by default, and that is the wrong default for a
