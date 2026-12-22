@@ -112,7 +112,7 @@ internal static class McpTransportFactory
     /// publishes. <see langword="null"/> when the server has none, and it is then not connected with OAuth at all.
     /// </summary>
     /// <remarks>
-    /// 🚨 Never an empty string: the SDK registers a client dynamically (RFC 7591) when the id is empty, and
+    /// Never an empty string: the SDK registers a client dynamically (RFC 7591) when the id is empty, and
     /// keeps the client secret that registration returns with the token.
     /// </remarks>
     public static string? ResolveClientId(McpServerDefinition server, Uri? callbackBaseUri)
