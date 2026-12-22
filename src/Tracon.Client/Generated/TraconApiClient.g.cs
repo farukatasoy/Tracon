@@ -14362,10 +14362,10 @@ namespace Tracon.Client.Generated
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
-        /// Performs a semantic search in a collection (for diagnostics and calibration).
+        /// Searches a collection (for diagnostics and calibration).
         /// </summary>
         /// <remarks>
-        /// This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance — smaller is closer — along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. The query passes the tenant's provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.
+        /// This runs the same retrieval an agent performs, so it is how a retrieval problem is separated from a prompt problem: if the right chunk does not come back here, the agent was never going to see it. The query is embedded, which costs one embedding call per request. Each hit carries its distance — smaller is closer — along with the chunk text and its metadata, so a relevance threshold can be calibrated from real values. 'mode' picks vector or hybrid ranking for this request (the host's Tracon:Knowledge:SearchMode when absent); a hybrid hit also carries a score, and hits are then ordered by it. A store without keyword search answers a hybrid request with 501. The query passes the tenant's provider checks before it is embedded, as an upload does (403). Knowledge storage requires PostgreSQL; without it the response is 501.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -25026,6 +25026,22 @@ namespace Tracon.Client.Generated
     }
 
     /// <summary>
+    /// How a knowledge search ranks the chunks of a collection.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<KnowledgeSearchMode>))]
+    public enum KnowledgeSearchMode
+    {
+
+        [System.Runtime.Serialization.EnumMember(Value = @"Vector")]
+        Vector = 0,
+
+        [System.Runtime.Serialization.EnumMember(Value = @"Hybrid")]
+        Hybrid = 1,
+
+    }
+
+    /// <summary>
     /// The request that opens a provider-hosted live voice session.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
@@ -27480,6 +27496,9 @@ namespace Tracon.Client.Generated
         [System.Runtime.Serialization.EnumMember(Value = @"TenantProviderRefused")]
         TenantProviderRefused = 16,
 
+        [System.Runtime.Serialization.EnumMember(Value = @"InputRequestUnsupported")]
+        InputRequestUnsupported = 17,
+
     }
 
     /// <summary>
@@ -28987,6 +29006,12 @@ namespace Tracon.Client.Generated
         public double Distance { get; set; } = default!;
 
         /// <summary>
+        /// Rank score of a hybrid search; a larger value ranks higher. Null when the search ranked by distance only. It orders one search's results and is not comparable between searches.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("score")]
+        public double? Score { get; set; } = default!;
+
+        /// <summary>
         /// Optional metadata given at write time.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("metadata")]
@@ -29012,6 +29037,15 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("top")]
         public int? Top { get; set; } = default!;
+
+        /// <summary>
+        /// How to rank the results for this call. If not given, the host's
+        /// <br/>`Tracon:Knowledge:SearchMode` applies. `Hybrid` needs a store with keyword
+        /// <br/>search; without it the answer is `501`. It is meant for comparing the two
+        /// <br/>rankings, not for changing what agents do.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("mode")]
+        public KnowledgeSearchMode? Mode { get; set; } = default!;
 
     }
 

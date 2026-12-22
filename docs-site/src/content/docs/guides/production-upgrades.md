@@ -221,6 +221,45 @@ A custom `ITraceStore` has to key by tenant and run, and `TraceSpanBatch.RunId` 
 See the [observability guide](/guides/observability/#configure-trace-persistence) for how a run's
 trace is read.
 
+## Knowledge base keyword index
+
+The knowledge migration set gets a second file, `keyword_search`, for
+[hybrid search](/guides/knowledge/#hybrid-search). It runs for every PostgreSQL host with
+`EnableKnowledge` on, whatever the search mode; a database without the knowledge set is
+not touched.
+
+The migration adds a table, `document_embedding_terms`, that holds one keyword value per
+chunk, with a GIN index. A trigger on `document_embeddings` fills it on every write, and a
+chunk's row goes with the chunk. The migration fills it for the chunks you already have.
+`document_embeddings` itself and its indexes, the HNSW vector index included, are not
+rewritten.
+
+- **Time and space.** With 20,000 chunks of 1,536 dimensions, about 1,000 characters each,
+  the migration took under 3 seconds in a test container and the new table with its index
+  took about 47 MB. It runs under `Tracon:PostgreSql:CommandTimeoutSeconds` (30 by
+  default); for a knowledge base many times that size, raise it for the upgrade.
+- **Searches run on; uploads wait.** The migration blocks writes to `document_embeddings`
+  until it commits, so that no chunk is missed.
+- **Old nodes keep working.** The trigger fills the table for an upload from an instance of
+  the earlier version too.
+- **Apply it through your host, not through `tracon migrate`.** The tool applies the core
+  set only, so it neither creates nor reports the keyword table. Keep
+  `AutoApplyMigrations` on for the upgrade, or run `IMigrationApplier.ApplyAsync()` from a
+  host configured with `EnableKnowledge`.
+- **Grant a restricted role before you upgrade.** If your application role gets
+  table-by-table grants, the new table has none: from the moment the migration commits,
+  every upload on every node fails with `permission denied for table
+  document_embedding_terms`, in vector mode too, until you grant it. Close that window
+  first, by running this as the role that applies the migrations (with your `SchemaName`):
+
+  ```sql
+  ALTER DEFAULT PRIVILEGES IN SCHEMA tracon
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO your_application_role;
+  ```
+
+  It covers tables that role creates later, this one included. A role that owns the
+  schema and applies the migrations itself needs nothing.
+
 ## When the state preflight comes back red
 
 Run `tracon state-check` with the **new** tool version against a copy of

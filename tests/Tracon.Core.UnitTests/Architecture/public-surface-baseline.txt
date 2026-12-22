@@ -5,11 +5,11 @@
 # The number may only shrink; a growth is a deliberate surface addition.
 Tracon=0
 Tracon.AGUI=5
-Tracon.Abstractions=477
+Tracon.Abstractions=478
 Tracon.Anthropic=3
 Tracon.AspNetCore=24
 Tracon.Azure=4
-Tracon.Core=103
+Tracon.Core=105
 Tracon.Google=7
 Tracon.Mcp=3
 Tracon.OpenAI=10

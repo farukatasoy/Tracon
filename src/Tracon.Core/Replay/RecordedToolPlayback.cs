@@ -28,7 +28,8 @@ namespace Tracon;
 /// <see cref="FallbackChatClient"/> shares one ledger across every link of a
 /// fallback chain — the first link to actually run a tool records it, and
 /// the next link to ask the same question is answered from here instead of
-/// running the tool's body a second time. Such a ledger starts empty and only
+/// running the tool's body a second time (only for the tools this ledger
+/// wraps). Such a ledger starts empty and only
 /// ever holds calls written by this process, so it compares the arguments by
 /// name and value in any order: two models rarely list the arguments of the
 /// same call in the same order, and a charge must not run twice for that.

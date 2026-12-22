@@ -178,4 +178,16 @@ public enum RunErrorClass
     /// it the same way, and a retry never repeats it.
     /// </remarks>
     TenantProviderRefused = 17,
+
+    /// <summary>
+    /// The response asked for input that Tracon cannot carry back to the caller: a
+    /// Microsoft.Extensions.AI <c>InputRequestContent</c> other than a tool approval request
+    /// (<see cref="TraconInputRequestException"/>).
+    /// </summary>
+    /// <remarks>
+    /// The chat client, an agent extension or a framework layer produced it. No answer can be sent back,
+    /// so the run fails instead of ending <see cref="RunStatus.Completed"/> with an open question. A
+    /// workflow node retry and the job queue do not repeat it.
+    /// </remarks>
+    InputRequestUnsupported = 18,
 }

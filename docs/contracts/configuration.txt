@@ -74,13 +74,17 @@ Tracon:InboundTriggers:MaxRequestsPerMinute
 Tracon:InboundTriggers:TimestampTolerance
 Tracon:Knowledge:ChunkOverlap
 Tracon:Knowledge:ChunkSize
+Tracon:Knowledge:ChunkUnit
 Tracon:Knowledge:Dimensions
 Tracon:Knowledge:EmbeddingModel
 Tracon:Knowledge:EmbeddingProvider
 Tracon:Knowledge:MaxResults
+Tracon:Knowledge:SearchMode
+Tracon:Knowledge:SplitOnMarkdownHeadings
 Tracon:MaxParameterValueLength
 Tracon:Mcp:AllowedConfigurationPrefix
 Tracon:Mcp:ConnectionTimeout
+Tracon:Mcp:EnableTasks
 Tracon:Mcp:Enabled
 Tracon:Mcp:MaxPromptsPerServer
 Tracon:Mcp:MaxResourceBytesPerResource
@@ -93,6 +97,9 @@ Tracon:Mcp:OAuthTokenSlidingLifetime
 Tracon:Mcp:OAuthTokenStore
 Tracon:Mcp:RefreshInterval
 Tracon:Mcp:StaleToolRetention
+Tracon:Mcp:TaskMaxPollInterval
+Tracon:Mcp:TaskMinPollInterval
+Tracon:Mcp:TaskTimeout
 Tracon:ModelConcurrency:MaxConcurrentCallsPerProvider
 Tracon:Observability:AlwaysPersistFailures
 Tracon:Observability:EnableJobQueueDepthGauge

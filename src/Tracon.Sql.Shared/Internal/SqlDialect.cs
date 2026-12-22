@@ -555,8 +555,9 @@ internal abstract class SqlDialect
     /// <param name="table">The schema-prefixed table name.</param>
     /// <param name="wherePredicate">The SQL condition that refers to <c>@cutoff</c>.</param>
     /// <param name="orderColumn">The ordering column used for determinism.</param>
+    /// <param name="columns">The select list: <c>*</c>, or the columns of a table the driver cannot read whole.</param>
     /// <returns>Runnable SQL. Parameters: <c>@cutoff</c>, <c>@batchSize</c>.</returns>
-    public abstract string BuildRetentionArchiveSelectSql(string table, string wherePredicate, string orderColumn);
+    public abstract string BuildRetentionArchiveSelectSql(string table, string wherePredicate, string orderColumn, string columns);
 
     /// <summary>
     /// Builds the SQL text that deletes one batch of rows matching

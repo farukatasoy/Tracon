@@ -261,9 +261,10 @@
   </ItemGroup>
 
   <!--
-    MCP client. `.Core`, NOT `ModelContextProtocol`: the full package also pulls
-    Microsoft.Extensions.Hosting.Abstractions and Caching.Abstractions, which are for
-    server hosting, and Tracon.Mcp is only a client.
+    MCP client. `.Core`, not `ModelContextProtocol`, is the direct reference: the full package also
+    pulls Microsoft.Extensions.Hosting.Abstractions and Caching.Abstractions, which are for
+    server hosting. Tracon.Mcp gets the full package anyway since it takes the Tasks extension
+    (below); both of those are already in its graph through Tracon.Core.
     `.Core` dependencies on net10.0 (2.5.0 nuspec, measured 2026-12-21): Microsoft.Extensions.AI.Abstractions
     11.1.0 and Microsoft.Extensions.Logging.Abstractions 11.0.1. Both are FLOORS and both equal the
     pins above, so no extra package arrives.
@@ -284,11 +285,17 @@
     -->
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <!--
-      MCP Tasks extension (2026-07-28 spec). Enters only Tracon.AspNetCore.
+      MCP Tasks extension (2026-07-28 spec). Enters Tracon.AspNetCore (server) and Tracon.Mcp
+      (client): the client's task requests (tools/call as a task, tasks/get, tasks/update,
+      tasks/cancel) exist only in this package, and the wire format is experimental in the
+      specification, so copying it by hand would mean a second implementation of it.
       Measured (2026-08-26, real restore, net10.0, clean project): + ModelContextProtocol.AspNetCore
       -> 13 packages, + this package -> 14 packages. Net new transitive packages: ZERO -
       all twelve transitive packages are already in the graph through .AspNetCore.
-      Tracon.Mcp (the client) never sees this package, so the boundary holds.
+      Measured (2026-12-22, 2.5.0, real restore of Tracon.Mcp before and after, net10.0):
+      30 -> 32 packages in its graph, the two new ones being ModelContextProtocol [2.5.0, exact]
+      and this package. In a bare project with .Core alone the same reference adds nine, the other
+      seven being Microsoft.Extensions.* packages that Tracon.Core already brings.
     -->
     <PackageVersion Include="ModelContextProtocol.Extensions.Tasks" Version="2.5.0" />
     <!--

@@ -94,6 +94,12 @@ internal sealed class AgentCompilationServices
     public int KnowledgeMaxResults { get; init; } = 5;
 
     /// <summary>
+    /// Gets how the <c>search_knowledge</c> tool ranks. In hybrid mode, a store without keyword search makes a
+    /// definition that asks for vector search fail compilation.
+    /// </summary>
+    public KnowledgeSearchMode KnowledgeSearchMode { get; init; }
+
+    /// <summary>
     /// Gets the definition store, used to resolve <see cref="AgentDefinition.SharedInstructionsName"/>. When
     /// <see langword="null"/>, a definition that references a shared instructions block gets a compilation error.
     /// </summary>

@@ -44,6 +44,7 @@ public sealed class DocumentedPolicyTests
         [nameof(TraconEndpointOptions)] = typeof(TraconEndpointOptions),
         [nameof(TraconImageOptions)] = typeof(TraconImageOptions),
         [nameof(TraconEgressOptions)] = typeof(TraconEgressOptions),
+        [nameof(TraconMcpOptions)] = typeof(TraconMcpOptions),
         [nameof(TraconProviderFileOptions)] = typeof(TraconProviderFileOptions),
     };
 

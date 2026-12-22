@@ -37,7 +37,8 @@ public enum ChatClientSlot
     /// Outside the tool-call loop, below attachment resolution, the circuit breaker and the
     /// fallback chain. The ring sees one call for each agent turn, and the loop runs inside that
     /// call. A turn that the fallback chain tries again on another model goes through the same
-    /// ring of that model.
+    /// ring of that model. A tool that the ring adds is not in the chain's ledger of completed
+    /// calls, so it can run again on that model.
     /// </summary>
     Turn,
 }

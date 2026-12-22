@@ -412,6 +412,7 @@ public static partial class TraconServiceCollectionExtensions
                 // inside the OpenTelemetry ring.
                 EmbeddingGenerator = provider.GetRequiredService<InstrumentedEmbeddings>().Generator,
                 KnowledgeMaxResults = provider.GetRequiredService<IOptions<TraconKnowledgeOptions>>().Value.MaxResults,
+                KnowledgeSearchMode = provider.GetRequiredService<IOptions<TraconKnowledgeOptions>>().Value.SearchMode,
 
                 // Resolves SharedInstructionsName. Registered unconditionally a few
                 // lines below (the in-memory store by default), so this is never null

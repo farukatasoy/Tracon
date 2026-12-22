@@ -56,6 +56,14 @@ public sealed record SearchKnowledgeRequest
 
     /// <summary>Number of results to return. If not given, the default in configuration is used.</summary>
     public int? Top { get; init; }
+
+    /// <summary>
+    /// How to rank the results for this call. If not given, the host's
+    /// <c>Tracon:Knowledge:SearchMode</c> applies. <c>Hybrid</c> needs a store with keyword
+    /// search; without it the answer is <c>501</c>. It is meant for comparing the two
+    /// rankings, not for changing what agents do.
+    /// </summary>
+    public KnowledgeSearchMode? Mode { get; init; }
 }
 
 [Description("A semantic search hit.")]
@@ -72,6 +80,9 @@ internal sealed record SearchKnowledgeHit
 
     [Description("Cosine distance. A smaller value means closer.")]
     public required double Distance { get; init; }
+
+    [Description("Rank score of a hybrid search; a larger value ranks higher. Null when the search ranked by distance only. It orders one search's results and is not comparable between searches.")]
+    public double? Score { get; init; }
 
     [Description("Optional metadata given at write time.")]
     public IReadOnlyDictionary<string, string>? Metadata { get; init; }

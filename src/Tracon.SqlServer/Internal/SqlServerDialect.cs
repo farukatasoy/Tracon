@@ -427,9 +427,9 @@ internal sealed class SqlServerDialect : SqlDialect
         => $"SELECT COUNT(*) FROM {table} WHERE {wherePredicate};";
 
     /// <inheritdoc />
-    public override string BuildRetentionArchiveSelectSql(string table, string wherePredicate, string orderColumn)
+    public override string BuildRetentionArchiveSelectSql(string table, string wherePredicate, string orderColumn, string columns)
         => $"""
-            SELECT TOP (@batchSize) *
+            SELECT TOP (@batchSize) {columns}
             FROM {table}
             WHERE {wherePredicate}
             ORDER BY {orderColumn};

@@ -143,6 +143,12 @@ Tracon.ImagePriceOverride.OutputCostPerMillionTokens.set -> void
 Tracon.ImagePriceOverride.PerImage.get -> decimal?
 Tracon.ImagePriceOverride.PerImage.set -> void
 Tracon.ImagePriceOverride.SizeMultipliers.get -> System.Collections.Generic.IDictionary<string!, decimal>!
+Tracon.KnowledgeChunkUnit
+Tracon.KnowledgeChunkUnit.Characters = 0 -> Tracon.KnowledgeChunkUnit
+Tracon.KnowledgeChunkUnit.Tokens = 1 -> Tracon.KnowledgeChunkUnit
+Tracon.KnowledgeSearchMode
+Tracon.KnowledgeSearchMode.Hybrid = 1 -> Tracon.KnowledgeSearchMode
+Tracon.KnowledgeSearchMode.Vector = 0 -> Tracon.KnowledgeSearchMode
 Tracon.LiveVoiceBuilderExtensions
 Tracon.ModelPriceOverride
 Tracon.ModelPriceOverride.CachedInputCostPerMillionTokens.get -> decimal?
@@ -402,6 +408,8 @@ Tracon.TraconKnowledgeOptions.ChunkOverlap.get -> int
 Tracon.TraconKnowledgeOptions.ChunkOverlap.set -> void
 Tracon.TraconKnowledgeOptions.ChunkSize.get -> int
 Tracon.TraconKnowledgeOptions.ChunkSize.set -> void
+Tracon.TraconKnowledgeOptions.ChunkUnit.get -> Tracon.KnowledgeChunkUnit
+Tracon.TraconKnowledgeOptions.ChunkUnit.set -> void
 Tracon.TraconKnowledgeOptions.Dimensions.get -> int
 Tracon.TraconKnowledgeOptions.Dimensions.set -> void
 Tracon.TraconKnowledgeOptions.EmbeddingModel.get -> string?
@@ -410,6 +418,10 @@ Tracon.TraconKnowledgeOptions.EmbeddingProvider.get -> string?
 Tracon.TraconKnowledgeOptions.EmbeddingProvider.set -> void
 Tracon.TraconKnowledgeOptions.MaxResults.get -> int
 Tracon.TraconKnowledgeOptions.MaxResults.set -> void
+Tracon.TraconKnowledgeOptions.SearchMode.get -> Tracon.KnowledgeSearchMode
+Tracon.TraconKnowledgeOptions.SearchMode.set -> void
+Tracon.TraconKnowledgeOptions.SplitOnMarkdownHeadings.get -> bool
+Tracon.TraconKnowledgeOptions.SplitOnMarkdownHeadings.set -> void
 Tracon.TraconKnowledgeOptions.TraconKnowledgeOptions() -> void
 Tracon.TraconObservabilityOptions
 Tracon.TraconObservabilityOptions.AlwaysPersistFailures.get -> bool

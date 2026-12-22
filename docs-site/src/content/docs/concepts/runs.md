@@ -182,6 +182,12 @@ holds the time of a request that came through the run's row). A model call that 
 timeout as a `TaskCanceledException`. The distinction matters when you alert on
 these: cancellations are user behaviour, timeouts are an outage.
 
+`Completed` also means that nothing is left to answer. A response that waits for a tool approval closes
+`AwaitingApproval`, and a tool that waits for the user's input closes `AwaitingInput`. A response that asks for
+any other input fails the run with
+[`InputRequestUnsupported`](/concepts/run-errors/#input-requests-tracon-cannot-answer): Tracon has no way to
+carry the answer back, so it never reports the question as a finished answer.
+
 A cancelled run is still a **recorded** run: the record and the events written
 before the stop stay readable, and the ending is `Canceled` rather than a gap.
 What cancellation does prevent is a half-written row after it. Every store
@@ -345,7 +351,8 @@ the rows its messages hold; when it does not stream, each row takes its duration
 time from what the chain noted. A call that the chain noted and the answer does not hold
 gets no row of its own: a model link
 ran it, the provider failed over, and the next link was answered from its result, so the
-call is not listed twice. When a run fails or is cancelled, the events of its calls carry
+call is not listed twice. A tool that a `Turn` ring of an agent extension adds is the
+exception: the next link can run it again, and the run still lists one call. When a run fails or is cancelled, the events of its calls carry
 the times the calls really ran.
 
 Some tools are outside the chain, among them a hosted tool, an agent called as a tool and
@@ -423,6 +430,7 @@ carries the content itself, only metadata and, where noted, one bounded text.
 | `tracon.content` | Generated or attached data | `data: <media type>` | `type` (`data`), `mediaType`, `length` in bytes — never the bytes |
 | `tracon.content` | A `UriContent` | `uri: <media type>` | `type` (`uri`), `mediaType` — never the address, because a signed URL can carry a credential |
 | `tracon.content` | A hosted file or vector store | `hosted file`, `hosted vector store` | `type`, `id` |
+| `tracon.content` | An [input request Tracon cannot answer](/concepts/run-errors/#input-requests-tracon-cannot-answer), which fails the run | `unsupported input request: <type>` | `type` (`input_request`), `clrType`, `requestId` |
 | `tracon.content` | Any content type Tracon does not know yet | `unrecognized content: <type>` | `type` (`unrecognized`), `clrType` |
 | `tracon.workflow.event` | A `WorkflowEvent` that is not one of the types the workflow stream already maps | The event's type name | `eventType` (full name), `executorId` when the event derives from `ExecutorEvent`, `data` (cut at 2 048 characters) |
 

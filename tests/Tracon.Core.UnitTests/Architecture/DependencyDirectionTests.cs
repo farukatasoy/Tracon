@@ -169,13 +169,13 @@ public sealed class DependencyDirectionTests
         // took on the ModelContextProtocol.AspNetCore + Microsoft.Agents.AI.Hosting.A2A +
         // Microsoft.Agents.AI.Hosting.AspNetCore + A2A.AspNetCore packages.
         // the dependency direction must not break: these packages live
-        // only inside Tracon.AspNetCore; Tracon.Mcp (the client) stays
-        // on the `.Core` line and takes NONE of them. The MCP
-        // Tasks extension is on the same server-only list.
+        // only inside Tracon.AspNetCore; Tracon.Mcp (the client) takes
+        // NONE of them. The MCP Tasks extension is not on the list: the
+        // client's task calls (tools/call as a task, tasks/get,
+        // tasks/cancel) exist only in that package.
         var forbidden = new[]
         {
             "ModelContextProtocol.AspNetCore",
-            "ModelContextProtocol.Extensions.Tasks",
             "Microsoft.Agents.AI.Hosting.A2A",
             "Microsoft.Agents.AI.Hosting.AspNetCore",
             "A2A.AspNetCore",
