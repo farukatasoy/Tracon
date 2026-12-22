@@ -41,4 +41,15 @@ public sealed record SkillSettings
     /// person reviews at run time.
     /// </remarks>
     public bool DisableReadApproval { get; init; }
+
+    /// <summary>
+    /// Gets the instruction that lists the skills to the model. <see langword="null"/>, the default, keeps the
+    /// framework's own instruction.
+    /// </summary>
+    /// <remarks>
+    /// The text must contain the <c>{skills}</c> placeholder, where the list of skills goes; a definition
+    /// without it is refused when it is saved. The instruction does not change which skill tools ask for
+    /// approval.
+    /// </remarks>
+    public string? InstructionPrompt { get; init; }
 }

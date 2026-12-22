@@ -153,6 +153,7 @@ internal sealed partial class AgentDefinitionValidator : IAgentDefinitionValidat
         await CheckLoopAsync(definition, messages, cancellationToken).ConfigureAwait(false);
         CheckExtensions(definition, messages);
         CheckConversationMemory(definition, messages);
+        CheckOptionSettings(definition, messages);
         CheckWorkspace(definition, messages);
         CheckHostedTools(definition, messages);
         CheckParameterPlaceholders(definition, messages);

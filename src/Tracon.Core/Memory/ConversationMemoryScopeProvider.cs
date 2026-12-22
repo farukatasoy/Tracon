@@ -183,44 +183,10 @@ internal sealed class ConversationMemoryScopeProvider : AIContextProvider, IDisp
         BuiltInToolGovernance governance,
         Func<AIFunction, AIFunction>? toolTransform = null)
     {
-        ArgumentNullException.ThrowIfNull(before);
-        ArgumentNullException.ThrowIfNull(after);
         ArgumentNullException.ThrowIfNull(governance);
 
-        if (after.Tools is null)
-        {
-            return after;
-        }
-
-        // The tools the caller already had are the framework's and the host's; they keep their identity. A tool
-        // that is not among them was added by the inner provider.
-        var known = new HashSet<AITool>(before.Tools ?? [], ReferenceEqualityComparer.Instance);
-        var tools = new List<AITool>();
-
-        foreach (var tool in after.Tools)
-        {
-            if (known.Contains(tool))
-            {
-                tools.Add(tool);
-
-                continue;
-            }
-
-            if (tool is not AIFunction { Name: SearchToolName } search)
-            {
-                throw new InvalidOperationException(
-                    $"Conversation memory added the tool '{tool.Name}', which Tracon does not know. It would run outside the tool " +
-                    $"chain, so it is not offered. Tracon runs only '{SearchToolName}' through the chain; update Tracon with the framework.");
-            }
-
-            var governed = governance.Govern(search, ToolEffect.External, requiresApproval: false);
-
-            tools.Add(toolTransform is not null && governed is AIFunction invocable ? toolTransform(invocable) : governed);
-        }
-
-        after.Tools = tools;
-
-        return after;
+        // The query goes to the embedding provider, so the search is External.
+        return governance.GovernAddedTools(before, after, SearchToolName, "Conversation memory", ToolEffect.External, toolTransform);
     }
 
     /// <inheritdoc />

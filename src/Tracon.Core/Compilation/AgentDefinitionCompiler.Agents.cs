@@ -464,6 +464,17 @@ public sealed partial class AgentDefinitionCompiler
             // name, and the feature is off.
         };
 
+        // Assigned only when the definition names modes: without them the framework's plan and execute modes
+        // stay, and an agent extension may still set its own options (AgentOptionsGuard).
+        if (harness.Modes is { } modes)
+        {
+            options.AgentModeProviderOptions = new AgentModeProviderOptions
+            {
+                Modes = [.. modes.Select(static mode => new AgentModeProviderOptions.AgentMode(mode.Name, mode.Instructions))],
+                DefaultMode = harness.DefaultMode,
+            };
+        }
+
         AgentSkillsProvider? skillsProvider = null;
 
         if (UsesSkills(definition))
@@ -557,7 +568,7 @@ public sealed partial class AgentDefinitionCompiler
             harnessProviders.Add(skillsProvider);
         }
 
-        if (CreateTextSearchProvider(definition) is { } textSearch)
+        if (CreateTextSearchProvider(definition, toolTransform) is { } textSearch)
         {
             harnessProviders.Add(textSearch);
         }

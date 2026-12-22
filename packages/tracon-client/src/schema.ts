@@ -1994,7 +1994,7 @@ export interface paths {
         get: operations["TraconGetTenantToolPolicy"];
         /**
          * Creates or replaces a tenant's tool policy.
-         * @description Saving a policy is a RESTRICTION: a tenant with no policy is unrestricted (or, with Tracon:Tools:RequireTenantPolicy on, may run no tool), and this call is the way that changes. A missing or empty list is an empty list: two empty lists allow NO tool. That is not the same as having no policy; use DELETE to remove the policy. Each entry is trimmed, must not be empty, must not hold a control character and must be at most 64 characters; a list holds at most 200 entries and a repeated entry is saved once. Names and permissions are compared exactly, with letter case. The policy covers the tools IToolAuthorizationHandler is asked about: a tool registered in code, an MCP tool, the file_access_* tools of a session workspace, search_knowledge, search_conversation_memory and a tool an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, todo and harness tools are not covered. The 'tenantId' route value is folded to lower case before the policy is saved. A tenant other than the caller's own requires platform authority (403 otherwise).
+         * @description Saving a policy is a RESTRICTION: a tenant with no policy is unrestricted (or, with Tracon:Tools:RequireTenantPolicy on, may run no tool), and this call is the way that changes. A missing or empty list is an empty list: two empty lists allow NO tool. That is not the same as having no policy; use DELETE to remove the policy. Each entry is trimmed, must not be empty, must not hold a control character and must be at most 64 characters; a list holds at most 200 entries and a repeated entry is saved once. Names and permissions are compared exactly, with letter case. The policy covers the tools IToolAuthorizationHandler is asked about: a tool registered in code, an MCP tool, the file_access_* tools of a session workspace, search_knowledge, search_conversation_memory, search_files and a tool an agent extension brings. A hosted tool, an agent called as a tool, a skill tool, the file memory, todo and harness tools are not covered. The 'tenantId' route value is folded to lower case before the policy is saved. A tenant other than the caller's own requires platform authority (403 otherwise).
          */
         put: operations["TraconSaveTenantToolPolicy"];
         post?: never;
@@ -2521,7 +2521,7 @@ export interface paths {
         };
         /**
          * Lists a run's tool calls in chronological order.
-         * @description A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the knowledge search, the conversation memory search, a tool an agent extension brings) is noted in memory where it happens and written when the run closes, so its row exists whether the run streams or not and whether it ends, fails or is cancelled, and its duration is measured. A call that reported a usage is written the moment it ends, so a process that stops while the run is open keeps its row; a process that stops while the run is open leaves no row for any other such call. Some tools are outside the chain, among them a hosted tool, a tool of the framework (such as run_skill_script), an agent called as a tool, the background agents and the harness mode tools: their rows come from the messages of the answer, so a run that does not stream has a duration for none of them, and has no row for them when it fails. A run that does not exist, belongs to another tenant, or is denied by a registered IRunAuthorizationHandler returns the same 404.
+         * @description A call that went through the tool chain (a code tool, an MCP tool, a workspace tool, the knowledge search, the conversation memory search, the file text search, a tool an agent extension brings) is noted in memory where it happens and written when the run closes, so its row exists whether the run streams or not and whether it ends, fails or is cancelled, and its duration is measured. A call that reported a usage is written the moment it ends, so a process that stops while the run is open keeps its row; a process that stops while the run is open leaves no row for any other such call. Some tools are outside the chain, among them a hosted tool, a tool of the framework (such as run_skill_script), an agent called as a tool, the background agents and the harness mode tools: their rows come from the messages of the answer, so a run that does not stream has a duration for none of them, and has no row for them when it fails. A run that does not exist, belongs to another tenant, or is denied by a registered IRunAuthorizationHandler returns the same 404.
          */
         get: operations["TraconListRunToolInvocations"];
         put?: never;
@@ -3458,6 +3458,16 @@ export interface components {
              */
             description?: null | string;
         };
+        /** @description One operating mode of a harness agent (`HarnessSettings.Modes`). */
+        AgentModeSettings: {
+            /**
+             * @description Gets the name of the mode, the value `mode_set` takes. It matches `[A-Za-z0-9_-]{1,64}`
+             *     and is unique within the definition without regard to letter case.
+             */
+            name: string;
+            /** @description Gets what the agent does in this mode. It is not empty. */
+            instructions: string;
+        };
         /**
          * @description A single named placeholder an AgentDefinition's instructions can
          *     reference as `{{name}}`.
@@ -4349,6 +4359,20 @@ export interface components {
              *     model binding is used, and 4096 when that is missing too.
              */
             maxOutputTokens?: null | number | string;
+            /**
+             * Format: double
+             * @description Gets the share of the context window above which CompactionStrategyKind.ContextWindow
+             *     drops old tool results. 0.5 is used when it is not given. It is greater than 0, at most 1, and not
+             *     above `TruncationThreshold`; a definition that sets it for another strategy is refused.
+             */
+            toolEvictionThreshold?: null | number | string;
+            /**
+             * Format: double
+             * @description Gets the share of the context window above which CompactionStrategyKind.ContextWindow
+             *     removes the oldest messages. 0.7 is used when it is not given. It is greater than 0, at most 1, and not
+             *     below `ToolEvictionThreshold`; a definition that sets it for another strategy is refused.
+             */
+            truncationThreshold?: null | number | string;
             /**
              * @description Gets the extra instruction added to the summarization prompt for
              *     CompactionStrategyKind.Summarization and
@@ -5249,13 +5273,23 @@ export interface components {
             disableAgentSkillsProvider?: boolean;
             /** @description Gets a value that turns off the agent mode provider. */
             disableAgentModeProvider?: boolean;
+            /**
+             * @description Gets the operating modes of the agent, 1 to 16 of them. `null`, the default, keeps the
+             *     framework's modes (`plan` and `execute`).
+             */
+            modes?: null | components["schemas"]["AgentModeSettings"][];
+            /**
+             * @description Gets the mode a new session starts in. It names one of IReadOnlyList&lt;AgentModeSettings&gt;? HarnessSettings.Modes; the first one is used when
+             *     it is not given. A definition that sets it without IReadOnlyList&lt;AgentModeSettings&gt;? HarnessSettings.Modes is refused.
+             */
+            defaultMode?: null | string;
             loop?: null | components["schemas"]["LoopSettings"];
         };
         /**
-         * @description The kind of a tool the model provider runs on its own side: a web search, a code interpreter or a file search.
+         * @description The kind of a tool the model provider runs on its own side: a web search, a code interpreter, a file search or a tool search.
          * @enum {unknown}
          */
-        HostedToolKind: "WebSearch" | "CodeInterpreter" | "FileSearch";
+        HostedToolKind: "WebSearch" | "CodeInterpreter" | "FileSearch" | "ToolSearch";
         /** Format: binary */
         IFormFile: string;
         /** @description The request body for an operator image-generation action. */
@@ -6109,6 +6143,17 @@ export interface components {
              *     register another one.
              */
             enableTextSearch?: boolean;
+            /**
+             * @description Gets when the agent runs the text search. Read only while `EnableTextSearch` is on; a definition
+             *     that sets it without the search is refused.
+             */
+            textSearchTime?: components["schemas"]["TextSearchTime"];
+            /**
+             * @description Gets the instruction that follows the search results and asks the model to cite them.
+             *     `null`, the default, keeps the framework's own instruction. Read only while
+             *     `EnableTextSearch` is on; a definition that sets it without the search is refused.
+             */
+            textSearchCitationsPrompt?: null | string;
             /**
              * @description Gets a value that turns on the `search_knowledge` tool.
              *     PostgreSQL only: the single concrete implementation of
@@ -8175,6 +8220,11 @@ export interface components {
              *     asking for approval. `run_skill_script` keeps its approval.
              */
             disableReadApproval?: boolean;
+            /**
+             * @description Gets the instruction that lists the skills to the model. `null`, the default, keeps the
+             *     framework's own instruction.
+             */
+            instructionPrompt?: null | string;
         };
         /** @description A speech synthesis request as an operator action. */
         SpeakRequest: {
@@ -8398,6 +8448,11 @@ export interface components {
              */
             requirePolicy: boolean;
         };
+        /**
+         * @description When an agent runs its file text search (`MemorySettings.EnableTextSearch`).
+         * @enum {unknown}
+         */
+        TextSearchTime: "BeforeEachTurn" | "OnDemand";
         /**
          * @description The bucket width of a time-series query: an hour or a day.
          * @enum {unknown}
@@ -9980,6 +10035,7 @@ export type AgentDefinitionRequest = components['schemas']['AgentDefinitionReque
 export type AgentDescriptor = components['schemas']['AgentDescriptor'];
 export type AgentDetailResponse = components['schemas']['AgentDetailResponse'];
 export type AgentExtensionResponse = components['schemas']['AgentExtensionResponse'];
+export type AgentModeSettings = components['schemas']['AgentModeSettings'];
 export type AgentParameter = components['schemas']['AgentParameter'];
 export type AgentParameterKind = components['schemas']['AgentParameterKind'];
 export type AgentResponseFormat = components['schemas']['AgentResponseFormat'];
@@ -10232,6 +10288,7 @@ export type TenantProviderBindingResponse = components['schemas']['TenantProvide
 export type TenantRequest = components['schemas']['TenantRequest'];
 export type TenantToolPolicyRequest = components['schemas']['TenantToolPolicyRequest'];
 export type TenantToolPolicyResponse = components['schemas']['TenantToolPolicyResponse'];
+export type TextSearchTime = components['schemas']['TextSearchTime'];
 export type TimeSeriesBucket = components['schemas']['TimeSeriesBucket'];
 export type TimeSeriesPoint = components['schemas']['TimeSeriesPoint'];
 export type ToolApprovalDecision = components['schemas']['ToolApprovalDecision'];

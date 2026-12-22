@@ -31,6 +31,8 @@ public sealed class DefinitionReferenceCoverageTests
         ["McpSkillReference.Name"] = "The skill's name on the remote server, which the file's server entry carries; no definition of the source.",
         ["AgentDefinition.SubAgents"] = "How long the agent waits for the agents it calls, not a name.",
         ["AgentParameter.Name"] = "The name of a run parameter the definition declares for itself.",
+        ["AgentModeSettings.Name"] = "The name of a mode the definition declares for itself.",
+        ["CompactionSettings.ToolEvictionThreshold"] = "A share of the context window, not a tool.",
         ["AgentResponseFormat.SchemaName"] = "The name of the JSON schema the response follows; it names no other definition.",
         ["HarnessSettings.DisableAgentModeProvider"] = "A switch.",
         ["HarnessSettings.DisableAgentSkillsProvider"] = "A switch.",

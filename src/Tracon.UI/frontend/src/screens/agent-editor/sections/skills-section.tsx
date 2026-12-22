@@ -1,7 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useT } from '../../../lib/i18n';
-import { Badge, ErrorNote, Loading, Mono, Panel, Surface } from '../../../components/ui';
+import { Badge, ErrorNote, Field, Loading, Mono, Panel, Surface, TextArea } from '../../../components/ui';
 import type { AgentSkillDefinition } from '../../../lib/server-types';
 import type { FormState } from '../model';
 import { SkillOriginBadge } from '../../skills/origin-badge';
@@ -40,6 +40,24 @@ export function SkillsSection({
             <span className="block text-muted">{t('agentEditor.skillReadApprovalHint')}</span>
           </span>
         </label>
+        <div className="mb-3">
+          <Field label={t('fields.skillInstructionPrompt')} hint={t('agentEditor.skillInstructionHint')}>
+            <TextArea
+              data-testid="agent-skill-instruction"
+              rows={3}
+              value={form.skills.instructionPrompt ?? ''}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  skills: {
+                    ...form.skills,
+                    instructionPrompt: event.target.value.length > 0 ? event.target.value : null,
+                  },
+                })
+              }
+            />
+          </Field>
+        </div>
         <div className="flex flex-col gap-1.5">
           {(skills.data ?? []).map((skill) => {
             const checked = form.skillNames.includes(skill.name);

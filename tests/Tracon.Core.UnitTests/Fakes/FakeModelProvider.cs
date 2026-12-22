@@ -41,7 +41,7 @@ internal sealed class FakeModelProvider : ITenantCredentialModelProvider, ISampl
 
     /// <summary>Every kind: a fake runs no tool, so a test limits it only when it tests the limit.</summary>
     public const HostedToolKinds AllHostedTools =
-        HostedToolKinds.WebSearch | HostedToolKinds.CodeInterpreter | HostedToolKinds.FileSearch;
+        HostedToolKinds.WebSearch | HostedToolKinds.CodeInterpreter | HostedToolKinds.FileSearch | HostedToolKinds.ToolSearch;
 
     public string Name { get; }
 

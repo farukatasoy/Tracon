@@ -47,7 +47,7 @@ public sealed partial class AgentDefinitionCompiler
             providers.Add(new TodoProvider(new TodoProviderOptions()));
         }
 
-        if (CreateTextSearchProvider(definition) is { } textSearch)
+        if (CreateTextSearchProvider(definition, toolTransform) is { } textSearch)
         {
             providers.Add(textSearch);
         }
@@ -115,11 +115,6 @@ public sealed partial class AgentDefinitionCompiler
             toolTransform);
     }
 
-    /// <summary>
-    /// Throws when the search tool of <see cref="ConversationMemorySearch.OnDemand"/> would share its name with
-    /// a tool the agent already has.
-    /// </summary>
-    /// <exception cref="TraconCompilationException">A tool of the agent is named <c>search_conversation_memory</c>.</exception>
     /// <summary>Stops the compilation of an agent that carries more tools than <see cref="TraconToolOptions.MaxToolsPerAgent"/>.</summary>
     /// <param name="definition">The definition.</param>
     /// <param name="count">The tools the model would be sent: the selected ones, the vector search tool and the sub-agent tools.</param>
@@ -140,6 +135,34 @@ public sealed partial class AgentDefinitionCompiler
         };
     }
 
+    /// <summary>
+    /// Throws when the search tool of <see cref="TextSearchTime.OnDemand"/> would share its name with a tool the
+    /// agent already has.
+    /// </summary>
+    /// <exception cref="TraconCompilationException">A tool of the agent is named <c>search_files</c>.</exception>
+    private static void ThrowOnTextSearchToolConflict(AgentDefinition definition, List<AITool> tools)
+    {
+        if (definition.Memory is not { EnableTextSearch: true, TextSearchTime: TextSearchTime.OnDemand })
+        {
+            return;
+        }
+
+        if (tools.Any(static tool => string.Equals(tool.Name, GovernedTextSearchProvider.SearchToolName, StringComparison.Ordinal)))
+        {
+            throw new TraconCompilationException(
+                $"Agent '{definition.Name}' has a tool named '{GovernedTextSearchProvider.SearchToolName}', which is the name " +
+                "of the search tool of its on-demand text search. Rename the tool, or search before each turn.")
+            {
+                AgentName = definition.Name,
+            };
+        }
+    }
+
+    /// <summary>
+    /// Throws when the search tool of <see cref="ConversationMemorySearch.OnDemand"/> would share its name with
+    /// a tool the agent already has.
+    /// </summary>
+    /// <exception cref="TraconCompilationException">A tool of the agent is named <c>search_conversation_memory</c>.</exception>
     private static void ThrowOnConversationMemoryToolConflict(AgentDefinition definition, List<AITool> tools)
     {
         if (definition.Memory is not { EnableConversationMemory: true, ConversationMemorySearch: ConversationMemorySearch.OnDemand })
@@ -158,19 +181,29 @@ public sealed partial class AgentDefinitionCompiler
         }
     }
 
-    private TextSearchProvider? CreateTextSearchProvider(AgentDefinition definition)
+    private AIContextProvider? CreateTextSearchProvider(AgentDefinition definition, Func<AIFunction, AIFunction>? toolTransform)
     {
-        if (definition.Memory is not { EnableTextSearch: true })
+        if (definition.Memory is not { EnableTextSearch: true } memory)
         {
             return null;
         }
 
         var fileStore = RequireFileStore(definition);
+        Task<IEnumerable<TextSearchProvider.TextSearchResult>> SearchAsync(string query, CancellationToken cancellationToken)
+            => SearchFileStoreAsync(fileStore, query, cancellationToken);
 
-        return new TextSearchProvider(
-            (query, cancellationToken) => SearchFileStoreAsync(fileStore, query, cancellationToken),
-            new TextSearchProviderOptions(),
-            _loggerFactory);
+        // On demand the search is a tool the framework adds, so it goes through the tool chain like any other.
+        return memory.TextSearchTime == TextSearchTime.OnDemand
+            ? new GovernedTextSearchProvider(
+                SearchAsync,
+                memory.TextSearchCitationsPrompt,
+                RequireBuiltInToolGovernance(definition, "on-demand text search"),
+                _loggerFactory,
+                toolTransform)
+            : new TextSearchProvider(
+                SearchAsync,
+                new TextSearchProviderOptions { CitationsPrompt = memory.TextSearchCitationsPrompt },
+                _loggerFactory);
     }
 
     /// <summary>

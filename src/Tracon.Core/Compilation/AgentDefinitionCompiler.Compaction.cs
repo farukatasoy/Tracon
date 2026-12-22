@@ -175,15 +175,13 @@ public sealed partial class AgentDefinitionCompiler
             ?? definition.Model.MaxOutputTokens
             ?? DefaultContextWindowMaxOutputTokens;
 
-        // toolEvictionThreshold/truncationThreshold are not exposed in
-        // CompactionSettings in this change (the planned shape does not
-        // include them) - reasonable constant values are used. If needed, add
-        // them as a separate field later.
+        // The definition's thresholds passed DefinitionOptionRules, which mirrors the strategy's own argument rules.
+        // An unset one keeps Tracon's value, not the framework's (0.8 for truncation).
         return new ContextWindowCompactionStrategy(
             resolvedMaxContextWindowTokens,
             maxOutputTokens,
-            toolEvictionThreshold: 0.5,
-            truncationThreshold: 0.7);
+            toolEvictionThreshold: settings.ToolEvictionThreshold ?? DefinitionOptionRules.DefaultToolEvictionThreshold,
+            truncationThreshold: settings.TruncationThreshold ?? DefinitionOptionRules.DefaultTruncationThreshold);
     }
 
     /// <summary>

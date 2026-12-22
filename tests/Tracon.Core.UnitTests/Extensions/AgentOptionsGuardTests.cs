@@ -49,6 +49,7 @@ public sealed class AgentOptionsGuardTests
         Check(typeof(BackgroundAgentsProviderOptions), AgentOptionsGuard.BackgroundAgentsOptions.Names);
         Check(typeof(LoopAgentOptions), AgentOptionsGuard.LoopOptions.Names);
         Check(typeof(FileAccessProviderOptions), AgentOptionsGuard.FileAccessOptions.Names);
+        Check(typeof(AgentModeProviderOptions), AgentOptionsGuard.AgentModeOptions.Names);
 
         unclassified.Order(StringComparer.Ordinal).ShouldBeEmpty(
             "A Microsoft Agent Framework or Microsoft.Extensions.AI release added a settable member that " +
@@ -67,6 +68,7 @@ public sealed class AgentOptionsGuardTests
                      AgentOptionsGuard.BackgroundAgentsOptions.Names,
                      AgentOptionsGuard.LoopOptions.Names,
                      AgentOptionsGuard.FileAccessOptions.Names,
+                     AgentOptionsGuard.AgentModeOptions.Names,
                  })
         {
             names.Count().ShouldBe(names.Count(static name => !name.Contains('.', StringComparison.Ordinal)));
@@ -75,6 +77,8 @@ public sealed class AgentOptionsGuardTests
         AgentOptionsGuard.BackgroundAgentsOptions.Names.ShouldAllBe(name => AgentOptionsGuard.BackgroundAgentsOptions.RuleOf(name) == AgentOptionsGuard.Rule.Protected);
         AgentOptionsGuard.LoopOptions.Names.ShouldAllBe(name => AgentOptionsGuard.LoopOptions.RuleOf(name) == AgentOptionsGuard.Rule.Protected);
         AgentOptionsGuard.FileAccessOptions.Names.ShouldAllBe(name => AgentOptionsGuard.FileAccessOptions.RuleOf(name) == AgentOptionsGuard.Rule.Protected);
+        AgentOptionsGuard.AgentModeOptions.Names.ShouldAllBe(name => AgentOptionsGuard.AgentModeOptions.RuleOf(name) == AgentOptionsGuard.Rule.Protected);
+        AgentOptionsGuard.Harness.RuleOf("AgentModeProviderOptions.Modes").ShouldBe(AgentOptionsGuard.Rule.ProtectedWhenSet);
 
         AgentOptionsGuard.Harness.Names.ShouldContain("BackgroundAgentsProviderOptions.WaitTimeout", StringComparer.Ordinal);
         AgentOptionsGuard.Harness.Names.ShouldContain("LoopAgentOptions.MaxIterations", StringComparer.Ordinal);
@@ -108,6 +112,7 @@ public sealed class AgentOptionsGuardTests
             BackgroundAgentsProviderOptions = new BackgroundAgentsProviderOptions(),
             LoopAgentOptions = new LoopAgentOptions(),
             FileAccessProviderOptions = new FileAccessProviderOptions(),
+            AgentModeProviderOptions = new AgentModeProviderOptions { Modes = [new AgentModeProviderOptions.AgentMode("a", "b")] },
             AIContextProviders = [(AIContextProvider)Instance(typeof(AIContextProvider))],
         };
 
@@ -115,6 +120,33 @@ public sealed class AgentOptionsGuardTests
         Mutate(options, path);
 
         checkpoint.Changes().ShouldContain($"{nameof(HarnessAgentOptions)}.{path}", StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public void Mode_options_the_definition_did_not_set_are_the_extensions_to_set()
+    {
+        var options = new HarnessAgentOptions();
+        var checkpoint = AgentOptionsGuard.Take(options);
+
+        options.AgentModeProviderOptions = new AgentModeProviderOptions { DefaultMode = "execute" };
+        checkpoint.Changes().ShouldBeEmpty();
+
+        options.AgentModeProviderOptions.DefaultMode = "plan";
+        checkpoint.Changes().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_mode_list_the_definition_set_may_not_be_replaced_or_edited()
+    {
+        var modes = new List<AgentModeProviderOptions.AgentMode> { new("review", "x") };
+        var options = new HarnessAgentOptions { AgentModeProviderOptions = new AgentModeProviderOptions { Modes = modes } };
+        var checkpoint = AgentOptionsGuard.Take(options);
+
+        modes[0] = new AgentModeProviderOptions.AgentMode("review", "y");
+        checkpoint.Changes().ShouldBe(["HarnessAgentOptions.AgentModeProviderOptions.Modes"]);
+
+        options.AgentModeProviderOptions = null;
+        checkpoint.Changes().ShouldBe(["HarnessAgentOptions.AgentModeProviderOptions"]);
     }
 
     [Fact]
@@ -347,7 +379,8 @@ public sealed class AgentOptionsGuardTests
             return new List<AITool> { AIFunctionFactory.Create(() => "other", "other_tool") };
         }
 
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+        if (type.IsGenericType && type.GetGenericTypeDefinition() is var definition
+            && (definition == typeof(IEnumerable<>) || definition == typeof(IReadOnlyList<>)))
         {
             var element = type.GetGenericArguments()[0];
             var list = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(element))!;

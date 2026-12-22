@@ -340,7 +340,8 @@ internal sealed class OpenAIChatClientFactory
         // TreatWarningsAsErrors. The suppression is a deliberate decision: the Responses
         // usage lives on these two lines only, so a single place changes if the API moves.
 #pragma warning disable OPENAI001, MAAI001
-        return _client.GetResponsesClient().AsIChatClientWithStoredOutputDisabled(model);
+        // The wrapper keeps the namespace of a call a hosted tool search loaded (see its remarks).
+        return new OpenAIToolSearchReplayChatClient(_client.GetResponsesClient().AsIChatClientWithStoredOutputDisabled(model));
 #pragma warning restore OPENAI001, MAAI001
     }
 

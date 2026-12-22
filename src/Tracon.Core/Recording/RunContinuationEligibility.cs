@@ -50,8 +50,8 @@ internal static class RunContinuationEligibility
     /// started, and the run that was interrupted learns nothing. Skills, callable sub-agents and agent extensions come
     /// through a context provider, not through the tool-calling pipeline that tool playback wraps, and can have effects
     /// that are not tool calls at all (a script process, a sub-run, an extension's own ring), so a continuation could
-    /// repeat work that already completed. The file tools of a session workspace and the conversation memory search come
-    /// through a context provider too, but the compiler hands both providers the playback wrapper, so they are played back
+    /// repeat work that already completed. The file tools of a session workspace and the two on-demand searches (conversation
+    /// memory, files) come through a context provider too, but the compiler hands them the playback wrapper, so they are played back
     /// like a registry tool; the reconciler judges the recorded file calls on their own effect.
     /// </remarks>
     public static string? DefinitionRefusal(AgentDefinition? definition, string agentName, int? agentVersion)

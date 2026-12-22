@@ -118,7 +118,7 @@ const agentRequest: Complete<AgentDefinitionRequest> = {
   skillNames: ['returns-policy'],
   // A pinned remote skill must come back with its pin: dropping it would load whatever the server publishes now.
   mcpSkills: [{ server: 'docs', name: 'refund-policy', contentSha256: 'c'.repeat(64) }],
-  skills: { disableReadApproval: true },
+  skills: { disableReadApproval: true, instructionPrompt: 'Skills you may load:\n{skills}' },
   workspace: { enabled: true, readOnly: true, disableReadApproval: true },
   // 'retired' is a name the host no longer registers. The form keeps it, so an edit that
   // does not touch it sends it back unchanged instead of dropping it.
@@ -140,7 +140,12 @@ const agentRequest: Complete<AgentDefinitionRequest> = {
     enableWebSearch: false,
     disableToolAutoApproval: true,
     disableAgentSkillsProvider: true,
-    disableAgentModeProvider: true,
+    disableAgentModeProvider: false,
+    modes: [
+      { name: 'review', instructions: 'Point out problems.' },
+      { name: 'write', instructions: 'Rewrite the text.' },
+    ],
+    defaultMode: 'write',
     loop: {
       // The console now EDITS the loop, and editing must not cost what
       // it does not touch — a field the kind ignores (marker on aiJudge), the
@@ -169,6 +174,8 @@ const agentRequest: Complete<AgentDefinitionRequest> = {
     maxContextWindowTokens: 64000,
     maxOutputTokens: 1000,
     summarizationPrompt: 'Summarize the older turns.',
+    toolEvictionThreshold: null,
+    truncationThreshold: null,
     summarizationModel: {
       provider: 'openai',
       model: 'gpt-5.4-mini',
@@ -200,6 +207,8 @@ const agentRequest: Complete<AgentDefinitionRequest> = {
     enableConversationMemory: true,
     conversationMemorySearch: 'OnDemand',
     conversationMemoryMaxResults: 5,
+    textSearchTime: 'OnDemand',
+    textSearchCitationsPrompt: 'Name the file.',
   },
   metadata: { owner: 'platform-team' } as never,
   parameters: [{ name: 'tone', kind: 'Text', required: true, defaultValue: 'warm', description: 'Voice of the answer.' }],

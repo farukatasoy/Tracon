@@ -44,7 +44,7 @@ public static class TraconToolApprovalPolicyExtensions
     /// <para>
     /// A policy holds the tools that run through Tracon's tool chain: tools registered in code, tools of MCP servers, the
     /// tools an agent extension brings and the tools Tracon adds to a run (the workspace, the knowledge search, the
-    /// conversation memory search). It holds nothing for a client-side tool, which Tracon never runs, for the skill tools,
+    /// conversation memory search, the file text search). It holds nothing for a client-side tool, which Tracon never runs, for the skill tools,
     /// or for an agent called as a tool.
     /// </para>
     /// <para>

@@ -85,6 +85,12 @@ public sealed partial class AgentDefinitionCompiler
                 options.DisableLoadSkillApproval = disableReadApproval;
                 options.DisableReadSkillResourceApproval = disableReadApproval;
                 options.DisableRunSkillScriptApproval = false;
+
+                // The text passed DefinitionOptionRules: it holds the placeholder the framework requires.
+                if (definition.Skills?.InstructionPrompt is { } instructionPrompt)
+                {
+                    options.SkillsInstructionPrompt = instructionPrompt;
+                }
             })
             .UseFilter((skill, _) => IsNamed(definition, skill))
             .Build();

@@ -165,6 +165,20 @@ public sealed class SubAgentToolNamesTests
     }
 
     [Fact]
+    public void The_file_search_tool_name_is_taken_only_while_the_text_search_runs_on_demand()
+    {
+        SubAgentToolNames.FindProblems(Definition(callable: ["search-files"]) with
+        {
+            Memory = new MemorySettings { EnableTextSearch = true },
+        }).ShouldBeEmpty();
+
+        SubAgentToolNames.FindProblems(Definition(callable: ["search-files"]) with
+        {
+            Memory = new MemorySettings { EnableTextSearch = true, TextSearchTime = TextSearchTime.OnDemand },
+        }).ShouldHaveSingleItem().Message.ShouldContain("'search_files'");
+    }
+
+    [Fact]
     public void The_semantic_search_tool_name_is_taken_only_while_semantic_search_is_on()
     {
         SubAgentToolNames.FindProblems(Definition(callable: ["search-knowledge"])).ShouldBeEmpty();

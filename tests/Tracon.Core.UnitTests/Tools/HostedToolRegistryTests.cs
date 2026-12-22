@@ -1,6 +1,9 @@
 using Microsoft.Extensions.AI;
 using Tracon.Core.UnitTests.Fakes;
 
+// MEAI001: HostedToolSearchTool is "for evaluation purposes only"; a host builds it in its own factory.
+#pragma warning disable MEAI001
+
 namespace Tracon.Core.UnitTests.Tools;
 
 /// <summary>
@@ -159,6 +162,7 @@ public sealed class HostedToolRegistryTests
     [InlineData(HostedToolKind.WebSearch, typeof(HostedCodeInterpreterTool))]
     [InlineData(HostedToolKind.CodeInterpreter, typeof(HostedFileSearchTool))]
     [InlineData(HostedToolKind.FileSearch, typeof(HostedWebSearchTool))]
+    [InlineData(HostedToolKind.ToolSearch, typeof(HostedWebSearchTool))]
     public void A_factory_that_returns_another_kinds_tool_does_not_compile(HostedToolKind kind, Type returned)
     {
         var registration = new HostedToolRegistration("odd", kind, _ => (AITool)Activator.CreateInstance(returned)!, null);
@@ -328,6 +332,37 @@ public sealed class HostedToolRegistryTests
 
         one.Opaque.ShouldBeFalse();
         string.Equals(one.Text, other.Text, StringComparison.Ordinal).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_tool_search_of_the_registered_kind_is_built_and_named()
+    {
+        var registration = new HostedToolRegistration("finder", HostedToolKind.ToolSearch, _ => new HostedToolSearchTool(), null);
+
+        var tool = HostedToolRegistry.Create(registration, Context(), "agent");
+
+        tool.ShouldBeOfType<HostedToolSearchTool>();
+        HostedToolDescription.IsHosted(tool).ShouldBeTrue("a cache keys a tool search by what it defers");
+    }
+
+    [Fact]
+    public void Which_tools_a_tool_search_defers_reaches_the_description()
+    {
+        static string Describe(HostedToolSearchTool tool) => HostedToolDescription.Of(tool).Text;
+
+        string[] descriptions =
+        [
+            Describe(new HostedToolSearchTool()),
+            Describe(new HostedToolSearchTool { DeferredTools = [] }),
+            Describe(new HostedToolSearchTool { DeferredTools = ["lookup"] }),
+            Describe(new HostedToolSearchTool { DeferredTools = ["lookup", "refund"] }),
+            Describe(new HostedToolSearchTool { DeferredTools = ["lookup"], Namespace = "orders" }),
+            Describe(new HostedToolSearchTool { DeferredTools = ["lookup"], Namespace = "orders", NamespaceDescription = "Order tools." }),
+        ];
+
+        descriptions.Distinct(StringComparer.Ordinal).Count().ShouldBe(descriptions.Length);
+        string.Equals(Describe(new HostedToolSearchTool()), descriptions[0], StringComparison.Ordinal).ShouldBeTrue("the same tool hashes the same");
+        HostedToolDescription.Of(new HostedToolSearchTool()).Opaque.ShouldBeFalse();
     }
 
     [Fact]

@@ -57,10 +57,10 @@ workflow, MCP, voice, and external protocol packages add their own explicit call
 | Model binding | Provider, model, temperature, output limit, `top_p`, reasoning effort, and provider-specific settings | `AgentDefinition.Model` | Credentials stay in provider configuration, never in the definition |
 | Structured output | Explicit text, JSON, or JSON Schema responses | `ModelBinding.ResponseFormat` | Provider support is validated or translated by that provider; an opt-in, fail-closed `IStructuredResponseValidator` seam can check the response before the run closes; a rejected response can get a bounded number of model-driven repair turns (`MaxRepairAttempts`), non-streaming runs only; a response cut off at the output limit fails as `OutputTruncated` and is never repaired (plain text completes with a `tracon.output.truncated` event); OpenAI and Azure OpenAI take `strictJsonSchema`, and `POST /api/agents/validate` shows the schema each provider receives |
 | Agent graph | An agent calls other agents as tasks or tools, at a pinned version if set | `CallableAgents` | `SubAgents.CallMode` picks background tasks or one tool each. Shared limits bound call depth, total child runs, total token/cost spend, and wall-clock time — the token, cost, and time limits cut a run off mid-run, between model turns. Each call also has a two-layer wait limit (`SubAgentSettings`, or the installation-wide default): a cooperative deadline, then a hard cutoff that abandons a child that ignores cancellation |
-| Harness mode | Context and iteration limits plus todo, file-memory, web-search, skill, and mode providers | `AgentDefinition.Harness` | The harness extends the agent; it does not replace MAF types. Its providers are on by default — each has its own `Disable...` flag |
+| Harness mode | Context and iteration limits plus todo, file-memory, web-search, skill, and mode providers, with your own mode list (`HarnessSettings.Modes`) | `AgentDefinition.Harness` | The harness extends the agent; it does not replace MAF types. Its providers are on by default — each has its own `Disable...` flag |
 | Harness loop | The agent is re-invoked until a declared stop criterion says the work is finished | `HarnessSettings.Loop`, plus `AddLoopEvaluator()` for a criterion written in code | Off unless the definition sets it. Five built-in criterion kinds take data only (`agentReview` makes another agent of the catalog the reviewer, as a child run); an unknown kind is refused at compile time. A factory gets the root services on the first compilation that names its kind. `GET /api/loop-criteria` lists the kinds and the judge model; the console edits the loop, and validation reports each loop problem with a path. The iteration ceiling is never open — an unset `MaxIterations` takes Tracon's own default — and every iteration writes a `LoopIterationCompleted` run event that lists each evaluated criterion and names the judge model or the reviewer. `OnExhausted` / `OnCriterionError` set to `LoopOutcome.FailRun` fail the run instead of returning the last response (`LoopUnsatisfied`) |
-| Context compaction | Trigger-based truncation or summarization with preserved turns and an optional utility model | `AgentDefinition.Compaction` and `Tracon:UtilityModel` | Compaction is per definition and can be disabled by harness settings |
-| Working memory | Todo state, file memory, text search, vector search tools, and conversation memory (what a user said in earlier sessions) | `AgentDefinition.Memory` | Vector search also needs PostgreSQL and an embedding generator. Conversation memory is off by default, needs `UseConversationMemory()` and a registered `VectorStore`, is scoped by tenant, agent, and user, and its records go with their session, a workflow's session included. See [Context and memory](/guides/context-and-memory/#remember-a-user-across-sessions) |
+| Context compaction | Trigger-based truncation or summarization with preserved turns, context-window thresholds, and an optional utility model | `AgentDefinition.Compaction` and `Tracon:UtilityModel` | Compaction is per definition and can be disabled by harness settings |
+| Working memory | Todo state, file memory, text search (before each turn, or a `search_files` tool through the tool chain), vector search tools, and conversation memory (what a user said in earlier sessions) | `AgentDefinition.Memory` | Vector search also needs PostgreSQL and an embedding generator. Conversation memory is off by default, needs `UseConversationMemory()` and a registered `VectorStore`, is scoped by tenant, agent, and user, and its records go with their session, a workflow's session included. See [Context and memory](/guides/context-and-memory/#remember-a-user-across-sessions) |
 | Workspace | A private file area for one session of one agent, with the eight `file_access_*` tools | `AgentDefinition.Workspace` | Off by default. The tools run through the Tracon tool chain; a tool that changes a file always asks for approval. Size limits per file, session and tenant. The files go with the session, a workflow's session included. `GET /api/sessions/{id}/workspace` lists the files and the quota they use, `…/workspace/file` returns one as text, and the console shows them in a Workspace tab; neither writes. An exposed A2A or MCP agent needs a read-only workspace with no read approval. See [Context and memory](/guides/context-and-memory/#give-an-agent-files-in-each-session) |
 | Response caching | A tenant-, provider-, and tool-set-aware cache; a hit spends no tokens and opens no new trace span | `ModelBinding.ResponseCache` | Needs a registered `IDistributedCache`, or the agent fails to compile |
 | Request fields | Temperature, top-p, seed, top-k, stop sequences, penalties, tool mode, parallel tool calls, and reasoning output are part of the definition | `ModelBinding` | Unset sends nothing; a provider states what its API surface sends (`ISamplingSupport`), and a field it would drop, on the primary model or a fallback, fails to compile and validation |
@@ -113,11 +113,11 @@ decisions can be overridden or composed with your own rules — see
 | Argument validation | `IToolArgumentsValidator` | Runs before every call, code-defined or MCP; a rejection skips the real body |
 | Tool approval | `RequiresApproval`, the registration flag, or `AddToolApprovalPolicy()`, which holds a tool whether or not it is flagged | A sensitive call cannot execute until a person or standing rule decides it |
 | Tool output size limit | `MaxOutputBytes` (per tool) or `Tools.DefaultMaxOutputBytes` (installation-wide) | A result over the byte limit is trimmed into a JSON envelope before the model sees it; unlimited by default |
-| Hosted tools | `AddHostedTool(...)` | A web search, code interpreter, or file search the model provider runs inside the model call; a definition selects it by name in `ToolNames`, and no approval, permission, or timeout applies. A provider states what its API surface runs (`IHostedToolSupport`); a kind it would drop fails to compile and validation. One tool per kind. Each call is priced with `Tracon:Pricing:HostedTools:{provider}:{kind}:PerCall` and is a tool event. See [Hosted tools](/guides/hosted-tools/) |
+| Hosted tools | `AddHostedTool(...)` | A web search, code interpreter, file search, or tool search (deferred definitions) the provider runs in the model call; a definition selects it by name in `ToolNames`, and no approval, permission, or timeout applies. A provider states what its API surface runs (`IHostedToolSupport`); a kind it would drop fails to compile and validation. One tool per kind. Except a tool search, a call is a tool event priced with `Tracon:Pricing:HostedTools:{provider}:{kind}:PerCall`. See [Hosted tools](/guides/hosted-tools/) |
 | Client-side tools | `AddClientTool(...)` | The declaration lives in code like every other tool; the server never runs the body. The model's call comes back to the caller, which answers it with `AgentRunRequest.ToolResults`. A model answer that asks for a client tool and a server tool together runs the server tool first and then asks again for the client call; a client call nobody answers is closed with `The call was not answered.` when the next request is a new message (run recording must be on). An agent carrying one cannot be replayed in any tool mode — its call was never recorded, so no mode can answer it |
 | Custom content guards | `AddContentGuard<TGuard>()` | Multiple guards run; the strictest result wins |
 | Pattern guard | `AddPatternContentGuard()` | Denied terms can block; selected PII patterns can mask input or output |
-| Skills | `AddSkill()` or database/file skill sources | Markdown instructions and resources are bounded and validated; `GET /api/skills` and the console list all three sources with `origin` |
+| Skills | `AddSkill()` or database/file skill sources | Markdown instructions and resources are bounded and validated; `GET /api/skills` and the console list all three sources with `origin`. A definition may replace the instruction that lists them (`SkillSettings.InstructionPrompt`, with `{skills}`) |
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
 | Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
@@ -1074,7 +1074,8 @@ answer, not a transport failure.
 ### What a harness agent turns on
 
 A `HarnessSettings` value turns on Microsoft Agent Framework's harness: context
-compaction, todo tracking and the agent mode provider. Three more harness
+compaction, todo tracking and the agent mode provider, with the framework's `plan` and
+`execute` modes or [your own](/guides/context-and-memory/#name-your-own-modes). Three more harness
 features stay off until the definition asks for each one:
 
 | Feature | Turned on by | What it never does |
@@ -5397,10 +5398,11 @@ your code. A call the policy refuses never reaches your handler. A tenant with n
 the first gate, so a host that saves none behaves as before.
 
 The chain does not stop at tools you register. The `file_access_*` tools of a session workspace
-and the two search tools Tracon adds itself, `search_knowledge` and the on-demand
-`search_conversation_memory`, run through it too, so the handler, the validator, the timeout and
-the budget check apply to them. The searches have the effect `External`, because the text of the
-query leaves the process. [Which tools reach the handler](/guides/embedding/#which-tools-reach-the-tool-authorization-handler)
+and the search tools Tracon adds itself, `search_knowledge` and the on-demand
+`search_conversation_memory` and `search_files`, run through it too, so the handler, the validator,
+the timeout and the budget check apply to them. The first two searches have the effect `External`,
+because the text of the query leaves the process; `search_files` reads the agent's own files and is
+`Read`. [Which tools reach the handler](/guides/embedding/#which-tools-reach-the-tool-authorization-handler)
 lists what is covered and what is not.
 
 Validation asks a narrower question, right after authorization: "are these specific
@@ -5567,7 +5569,7 @@ result and the run goes on, and the call is recorded with `authorizationDenied`.
 policy covers exactly the tools your handler is
 [asked about](/guides/embedding/#which-tools-reach-the-tool-authorization-handler): tools
 registered in code, MCP tools, the `file_access_*` tools of a session workspace,
-`search_knowledge`, `search_conversation_memory`, and the tools an agent extension brings. Hosted tools, agents called as tools,
+`search_knowledge`, `search_conversation_memory`, `search_files`, and the tools an agent extension brings. Hosted tools, agents called as tools,
 skill tools, the file memory, todo and harness tools are not covered. An MCP tool declares no
 permission, so only its name can allow it: list it as `{server}_{tool}`, the name `GET /api/tools`
 does not show. A name the server renames drops out of the list and the tool is refused, never
@@ -5847,6 +5849,21 @@ text before the model does. Turn it off only for skills that a tenant administra
 A workflow step treats a skill tool like any other tool: with the approval on, the step stops
 and waits for a person to answer ([a tool that asks for
 approval](/concepts/workflows/#a-tool-that-asks-for-approval)).
+
+### The instruction that lists the skills
+
+The framework writes an instruction that lists the skills by name and says how to load them.
+`Skills.InstructionPrompt` replaces it with your own text:
+
+```json
+"skills": {
+  "instructionPrompt": "Load a skill before you answer a question about our house style:\n{skills}"
+}
+```
+
+The text must contain `{skills}`, where the list goes; without it the definition is refused
+with `invalid_skill_instruction_prompt`. The instruction does not change which tools ask for
+approval: `run_skill_script` still asks.
 
 ### Skills from an MCP server
 
@@ -14010,8 +14027,29 @@ Defaults are explicit:
 | `MinimumPreservedTurns` | 2 |
 | `MinimumPreservedGroups` | 4 |
 | `ContextWindow.MaxOutputTokens` | Agent model limit, then 4096 |
+| `ContextWindow.ToolEvictionThreshold` | 0.5 |
+| `ContextWindow.TruncationThreshold` | 0.7 |
 | Summarization prompt | MAF default |
 | Summarization model | Agent setting, then application `UtilityModel`, then the agent model |
+
+### Move the context-window thresholds
+
+`ContextWindow` acts at two shares of the window. At `ToolEvictionThreshold` it drops old
+tool results. At `TruncationThreshold` it removes the oldest messages.
+
+```json
+"compaction": {
+  "strategy": "ContextWindow",
+  "toolEvictionThreshold": 0.4,
+  "truncationThreshold": 0.8
+}
+```
+
+Each value is greater than 0 and at most 1. The truncation threshold is not below the
+eviction threshold, and an unset value counts as the default in that comparison: setting
+only `toolEvictionThreshold` to 0.8 is refused, because truncation would start at 0.7. A
+threshold on another strategy is refused too. The save and the validation endpoint answer
+`invalid_compaction_threshold` or `compaction_threshold_without_context_window`.
 
 :::caution[No compaction can become a run failure]
 When `Compaction` is absent or uses `None`, Tracon sends no compaction strategy.
@@ -14035,6 +14073,45 @@ tracking. A harness already keeps todo tracking on unless
 `UseSqlServer()`, or `UseSqlite()` replaces it with the corresponding persistent SQL
 file store.
 
+### Search files before each turn or on demand
+
+`TextSearchTime` decides when the text search runs:
+
+| Value | What the model gets |
+|---|---|
+| `BeforeEachTurn` (default) | The search runs before every turn, with the turn's messages as the query. The results arrive as context |
+| `OnDemand` | A tool named `search_files`. The model decides when to search and writes the query |
+
+```csharp
+tracon.AddAgent(new AgentDefinition
+{
+    Name = "librarian",
+    Instructions = "Answer from the files. Say so when they do not hold the answer.",
+    Model = new ModelBinding
+    {
+        Provider = OpenAIProviderNames.ChatCompletions,
+        Model = "your-current-model-name",
+    },
+    Memory = new MemorySettings
+    {
+        EnableTextSearch = true,
+        TextSearchTime = TextSearchTime.OnDemand,
+        TextSearchCitationsPrompt = "Name the file each fact comes from.",
+    },
+});
+```
+
+The on-demand tool runs through the same tool chain as a tool you register in code: the
+tenant [tool policy](/concepts/tools/#per-tenant-tool-policy), your authorization handler,
+the argument validator, the run's budget, the tool timeout and the output limit apply, and
+each call is a `ToolInvoking` and a `ToolInvoked` event. Its effect is `Read`: the search
+reads the agent's own files. An agent with another tool named `search_files` does not compile.
+
+`TextSearchCitationsPrompt` follows the results, in both timings, and asks the model to cite
+them. Unset, the framework's own instruction applies. The text reaches the model as written.
+Both settings need `EnableTextSearch`; without it the definition is refused with
+`text_search_settings_without_text_search`.
+
 `EnableVectorSearch` is different. It adds the code-defined `search_knowledge` tool
 over a persistent semantic knowledge base that you loaded. It does not remember
 conversations. The tool runs through the same tool chain as a tool you register in code.
@@ -14044,9 +14121,10 @@ See [Knowledge and RAG](/guides/knowledge/).
 sessions. It needs setup in code. See
 [Remember a user across sessions](#remember-a-user-across-sessions).
 
-The console agent editor exposes harness settings, all compaction strategies, file
-memory, todo tracking, text search, conversation memory (one box and the search
-choice), and the session workspace (three boxes). It does not currently expose vector search, the search limit of conversation
+The console agent editor exposes harness settings and modes, all compaction strategies and
+the context-window thresholds, file memory, todo tracking, text search with its timing and
+citation instruction, conversation memory (one box and the search choice), and the session
+workspace (three boxes). It does not currently expose vector search, the search limit of conversation
 memory, or MCP resource URIs. Set those through code or the management HTTP API. Set
 MCP resource URIs in code.
 
@@ -14466,9 +14544,46 @@ invocation. Those instructions apply to every substantive request, including sho
 factual questions — a harness agent in `plan` mode can answer a simple question with
 questions of its own.
 
-You cannot define your own modes today. Tracon passes no mode options to MAF, so
-you get these two. Set `Harness.DisableAgentModeProvider = true` to turn the provider
-off, together with both of its tools.
+Set `Harness.DisableAgentModeProvider = true` to turn the provider off, together with
+both of its tools.
+
+### Name your own modes
+
+`HarnessSettings.Modes` replaces `plan` and `execute` with your list, and
+`DefaultMode` names the mode a new session starts in:
+
+```csharp
+tracon.AddAgent(new AgentDefinition
+{
+    Name = "editor",
+    Instructions = "Work on the text the user gives you.",
+    Model = new ModelBinding
+    {
+        Provider = OpenAIProviderNames.ChatCompletions,
+        Model = "your-current-model-name",
+    },
+    Harness = new HarnessSettings
+    {
+        Modes =
+        [
+            new AgentModeSettings { Name = "review", Instructions = "Only point out problems." },
+            new AgentModeSettings { Name = "write", Instructions = "Rewrite the text." },
+        ],
+        DefaultMode = "review",
+    },
+});
+```
+
+The list holds 1 to 16 modes. Each name matches `[A-Za-z0-9_-]{1,64}` and is unique
+without regard to letter case; each has instructions. `DefaultMode` is one of the names,
+and the first mode is used when you leave it unset. `Modes` together with
+`DisableAgentModeProvider` is refused. The codes are `invalid_agent_mode` and
+`agent_modes_without_mode_provider`.
+
+A session keeps its mode. When a later version of the definition no longer names that
+mode, the session continues in the default mode. While the definition names modes, an
+[agent extension](/guides/any-maf-feature/) cannot change the framework's mode options.
+A plain chat agent has no modes.
 
 ## Add predictable MCP resources
 
@@ -14559,8 +14674,8 @@ Register PostgreSQL, SQL Server, or SQLite for a built-in persistent implementat
 `Compaction` or `Memory` while the matching `Harness.Disable...` flag is true.
 
 **A harness agent asks questions instead of answering.** A new session starts in
-`plan` mode, which is interactive by design. Tell the agent to switch, or set
-`Harness.DisableAgentModeProvider = true`.
+`plan` mode, which is interactive by design. Tell the agent to switch, name your own
+modes, or set `Harness.DisableAgentModeProvider = true`.
 
 **An MCP resource fails to compile or is truncated.** Confirm `UseMcp()` ran, the
 reference uses `{server}:{uri}`, and the resource stays within the configured byte
@@ -14942,11 +15057,13 @@ The handler is asked for every tool call that runs through Tracon's tool chain:
   `search_conversation_memory`, the on-demand search of
   [conversation memory](/guides/context-and-memory/#remember-a-user-across-sessions), both with the effect `External`:
   the text of the query leaves the process for the embedding provider and the vector store;
+- `search_files`, the on-demand [file text search](/guides/context-and-memory/#search-files-before-each-turn-or-on-demand),
+  with the effect `Read`;
 - the tools that an [agent extension brings](/guides/any-maf-feature/#tools-that-an-extension-brings), with the effect
   the extension declares, or `External`.
 
 It is not asked for a tool that Tracon does not run or does not own: a hosted tool (it runs at the model provider), an
-agent called as a tool, the skill tools, and the file memory, todo and harness tools. The two search tools are not in the tool registry, so `GET /api/tools` does
+agent called as a tool, the skill tools, and the file memory, todo and harness tools. The search tools are not in the tool registry, so `GET /api/tools` does
 not list them: write their names in your policy as fixed text.
 
 The same list is what a tenant's [tool policy](/concepts/tools/#per-tenant-tool-policy) covers: the policy is
@@ -16645,7 +16762,7 @@ failure is a `TraconException` that names the status in its message. See
 
 ---
 
-# Hosted tools - web search, code interpreter, file search
+# Hosted tools - web, file, tool search, code interpreter
 
 Source: https://tracon.dev/guides/hosted-tools/
 
@@ -16666,7 +16783,8 @@ call. The provider decides when to run it. The response carries the call and its
 | Billed | By your own cost | By the provider, per call |
 | Where its calls are recorded | Tool events | Tool events, under the registered name |
 
-Three kinds exist: `WebSearch`, `CodeInterpreter` and `FileSearch`. Image generation and hosted MCP
+Four kinds exist: `WebSearch`, `CodeInterpreter`, `FileSearch` and `ToolSearch`
+([load tool definitions on demand](#load-tool-definitions-on-demand)). Image generation and hosted MCP
 servers are not kinds. For images, see [Multimodal input and output](/guides/multimodal/).
 
 ## Register a hosted tool
@@ -16689,7 +16807,8 @@ can select a registered tool and cannot create one.
 The factory has to follow these rules:
 
 - **Return the type that matches the kind.** `HostedWebSearchTool` for `WebSearch`, `HostedCodeInterpreterTool`
-  for `CodeInterpreter`, `HostedFileSearchTool` for `FileSearch`. Another type stops the compilation.
+  for `CodeInterpreter`, `HostedFileSearchTool` for `FileSearch`, `HostedToolSearchTool` for `ToolSearch`.
+  Another type stops the compilation.
 - **Return a new instance on every call.** Tracon remembers the name a tool was built under. An instance that
   another hosted tool returned too stops the compilation.
 - **Keep it cheap.** The factory runs on every run of an agent that selects the tool. Tracon compares what it builds
@@ -16733,6 +16852,7 @@ each adapter writes (2026-10-20).
 | `WebSearch` | No | Yes | Yes | Yes |
 | `CodeInterpreter` | No | Yes | Yes | Yes |
 | `FileSearch` | No | Yes | No | No |
+| `ToolSearch` | No | Yes | No | No |
 
 `azure-openai` uses the Chat Completions surface and runs none. On Chat Completions the adapter drops a code
 interpreter and a file search without an error, and the model answers as if it had none. For that reason an
@@ -16745,6 +16865,38 @@ A surface that runs a kind is not a promise. A model can still refuse the tool, 
 own error. Check your model and plan with a real call.
 
 A provider you write opts in with `IHostedToolSupport`. A provider that does not state its support runs no kind.
+
+## Load tool definitions on demand
+
+An agent with many function tools sends every definition with every model call. A tool search
+keeps the definitions you defer out of the request. The model searches for the tools it needs,
+and the provider loads their definitions.
+
+```csharp
+// The type is marked "for evaluation purposes only" by Microsoft.Extensions.AI.
+#pragma warning disable MEAI001
+builder.AddTracon()
+    .AddHostedTool("tool_search", HostedToolKind.ToolSearch, _ => new HostedToolSearchTool());
+#pragma warning restore MEAI001
+```
+
+Add `tool_search` to the agent's `toolNames`, next to its function tools. Only the
+`openai-responses` surface runs it, and only models that support tool search (`gpt-5.4` and
+later).
+
+- **What is deferred.** `DeferredTools = null`, the default, defers every function tool of a
+  request, the framework's own included (the task list, the agent mode, the file memory, the
+  searches). A list of names defers only those. A name the agent has no function tool for
+  stops the compilation. A tool that an agent extension adds while a run is built cannot be
+  named.
+- **Something must be deferred.** The provider refuses a tool search with nothing to load, so
+  an agent with no function tool to defer does not compile.
+- **A call of a loaded tool is a function call.** It runs through the same tool chain as any
+  other: authorization, the tenant tool policy, approval, the budget, the timeout, and the tool
+  events of the run.
+- **The search itself has no call record.** The response carries no typed content for it, so
+  the run keeps it as a `tracon.content` event, with no tool call and no price of its own.
+- **A later turn searches again.** The session history does not keep the loaded definitions.
 
 ## What the run record shows
 
@@ -18511,8 +18663,8 @@ follow the same rule and are in the table too. A `v` marks a field the surface s
 
 ## Hosted tools
 
-A web search, a code interpreter, or a file search can run on the provider's side, inside the
-model call. A host registers one with `AddHostedTool` and a definition selects it in `ToolNames`;
+A web search, a code interpreter, a file search, or a tool search can run on the provider's side,
+inside the model call. A host registers one with `AddHostedTool` and a definition selects it in `ToolNames`;
 see [Hosted tools](/guides/hosted-tools/). Each API surface runs only some kinds, and the adapter
 drops the others without an error, so a provider states what its surface runs. A `v` marks a kind
 the surface runs:
@@ -18522,9 +18674,13 @@ the surface runs:
 | `WebSearch` | | v | v | v | |
 | `CodeInterpreter` | | v | v | v | |
 | `FileSearch` | | v | | | |
+| `ToolSearch` | | v | | | |
 
 - The table is the request body each adapter writes (2026-10-20), as the sampling table above is.
   A model can still refuse a tool its surface sends.
+- `ToolSearch` was measured against the API on 2026-12-22. It needs `gpt-5.4` or later, and the
+  search itself has no call record and no price of its own
+  ([Load tool definitions on demand](/guides/hosted-tools/#load-tool-definitions-on-demand)).
 - A definition that selects a kind the provider does not run fails to compile, and
   `POST /api/agents/validate` reports it as `hosted_tool_unsupported` at the path of the tool
   name. A `Fallbacks` link is held to the same table.
@@ -23070,8 +23226,8 @@ A tool whose effect is destructive or leaves the process (a database delete, a
 payment, a webhook) blocks continuation by default; the interrupted run stays
 `Failed` and its event stream records why. A tool author who can prove a call is
 safe to repeat — typically because it carries its own idempotency key — opts that
-one tool back in when registering it. The two searches Tracon adds to an agent itself
-(`search_knowledge` and `search_conversation_memory`) only read, so a run that called
+one tool back in when registering it. The searches Tracon adds to an agent itself
+(`search_knowledge`, `search_conversation_memory` and `search_files`) only read, so a run that called
 them is continued. A tool the registry no longer knows (renamed or removed since the
 run) blocks continuation, because its effect can no longer be read. A run with no
 session, or one whose chain has already reached `MaxAttempts`, is never continued.
@@ -40350,6 +40506,12 @@ unknown tool, skill, or extension name is refused at write time, not on the firs
 The Skills panel has one box, *Read skills without approval*. Check it for an agent that runs where
 nobody can answer an approval, such as one you expose over A2A or MCP; a script
 keeps its approval ([approval of the skill tools](/concepts/tools/#approval-of-the-skill-tools)).
+The same panel takes your own [skill instruction](/concepts/tools/#the-instruction-that-lists-the-skills).
+The Context panel sets the two thresholds of the `ContextWindow`
+[compaction](/guides/context-and-memory/), and whether the file text search runs
+[before each turn or on demand](/guides/context-and-memory/#search-files-before-each-turn-or-on-demand).
+With harness features on, it also takes your own
+[operating modes](/guides/context-and-memory/#name-your-own-modes).
 The MCP skills panel names [skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server):
 one row per skill, with the server, the skill name and an optional content pin. Saving refuses
 such a row together with *Read skills without approval*.
@@ -40912,7 +41074,8 @@ loaded, including the fields it has no control for. Saving without a change leav
 the record as it was.
 
 - The agent editor supports structured output, harness settings including the
-  loop, compaction, and conversation memory (one box and the search choice). It has no
+  loop and the operating modes, compaction, the text search timing, the skill instruction, and
+  conversation memory (one box and the search choice). It has no
   control for provider-specific `ProviderSettings`, static `McpResourceUris`, a Knowledge
   vector binding, the search limit of conversation memory, or a `todoCompletion`
   criterion's `modes`. It keeps them as they are; change them through code or the

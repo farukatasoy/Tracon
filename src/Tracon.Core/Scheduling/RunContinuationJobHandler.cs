@@ -44,8 +44,8 @@ namespace Tracon;
 /// silent repeat.
 /// </para>
 /// <para>
-/// The file tools of a session workspace and the conversation memory search
-/// also come from a context provider, but the compiler hands those two
+/// The file tools of a session workspace, the conversation memory search and the file text search
+/// also come from a context provider, but the compiler hands those
 /// providers the wrapper as well, so their calls are played back like a
 /// registry tool's. A played-back call that waits for approval is let
 /// through the approval step (<see cref="RecordedCallApproval"/>): it runs

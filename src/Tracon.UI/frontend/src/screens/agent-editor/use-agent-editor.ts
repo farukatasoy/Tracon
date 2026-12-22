@@ -16,7 +16,7 @@ import type {
   ModelProviderDescriptor,
   ToolDescriptor,
 } from '../../lib/server-types';
-import { emptyForm, emptySkills, emptyWorkspace, fromDefinition, fromMcpSkills, isValidJson, isValidSeed, toRequest, withDefaultProvider, type FormState } from './model';
+import { emptyForm, emptySkills, emptyWorkspace, fromDefinition, fromMcpSkills, isValidJson, isValidSeed, isValidThreshold, toRequest, withDefaultProvider, type FormState } from './model';
 
 export interface UseAgentEditorResult {
   editing: boolean;
@@ -189,7 +189,9 @@ export function useAgentEditor(name: string | undefined): UseAgentEditorResult {
     request.model.provider.length > 0 &&
     request.model.model.length > 0 &&
     schemaJsonValid &&
-    isValidSeed(form.seed);
+    isValidSeed(form.seed) &&
+    (form.compaction.strategy !== 'ContextWindow' ||
+      (isValidThreshold(form.toolEvictionThreshold) && isValidThreshold(form.truncationThreshold)));
 
   const cancel = (): void => navigate(editing ? `agents/${encodeURIComponent(name as string)}` : 'agents');
 

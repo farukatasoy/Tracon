@@ -133,6 +133,11 @@ internal static class SubAgentToolNames
             taken.TryAdd(VectorSearchToolFactory.ToolName, $"the tool '{VectorSearchToolFactory.ToolName}' of semantic search");
         }
 
+        if (definition.Memory is { EnableTextSearch: true, TextSearchTime: TextSearchTime.OnDemand })
+        {
+            taken.TryAdd(GovernedTextSearchProvider.SearchToolName, $"the tool '{GovernedTextSearchProvider.SearchToolName}' of the on-demand text search");
+        }
+
         List<SubAgentToolProblem>? problems = null;
 
         for (var index = 0; index < definition.CallableAgents.Count; index++)

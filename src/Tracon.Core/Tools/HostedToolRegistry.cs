@@ -303,6 +303,7 @@ internal sealed class HostedToolRegistry
         HostedToolKind.WebSearch => tool is HostedWebSearchTool,
         HostedToolKind.CodeInterpreter => tool is HostedCodeInterpreterTool,
         HostedToolKind.FileSearch => tool is HostedFileSearchTool,
+        HostedToolKind.ToolSearch => ToolSearchTools.IsToolSearch(tool),
         _ => false,
     };
 
@@ -310,7 +311,8 @@ internal sealed class HostedToolRegistry
     {
         HostedToolKind.WebSearch => nameof(HostedWebSearchTool),
         HostedToolKind.CodeInterpreter => nameof(HostedCodeInterpreterTool),
-        _ => nameof(HostedFileSearchTool),
+        HostedToolKind.FileSearch => nameof(HostedFileSearchTool),
+        _ => ToolSearchTools.TypeName,
     };
 
     private static string? RequiredToolName(string? toolMode)
