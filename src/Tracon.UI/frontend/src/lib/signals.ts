@@ -31,12 +31,12 @@ export interface ToolProgress {
 }
 
 /** The hosted tools a content event or a live content block can name. */
-export type HostedTool = 'web_search' | 'code_interpreter' | 'image_generation' | 'mcp_server' | 'file_search';
+export const HOSTED_TOOLS = ['web_search', 'code_interpreter', 'image_generation', 'mcp_server', 'file_search'] as const;
 
-const HOSTED_TOOLS: readonly string[] = ['web_search', 'code_interpreter', 'image_generation', 'mcp_server', 'file_search'];
+export type HostedTool = (typeof HOSTED_TOOLS)[number];
 
 export function isHostedTool(value: unknown): value is HostedTool {
-  return typeof value === 'string' && HOSTED_TOOLS.includes(value);
+  return (HOSTED_TOOLS as readonly unknown[]).includes(value);
 }
 
 /**

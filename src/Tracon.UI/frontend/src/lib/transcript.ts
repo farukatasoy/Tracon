@@ -3,6 +3,7 @@ import type { RunEvent } from './run-event';
 import {
   codeOf,
   contextSources,
+  HOSTED_TOOLS,
   isHostedTool,
   progressOf,
   readPayload,
@@ -236,13 +237,6 @@ export interface TranscriptState {
 export const emptyTranscript: TranscriptState = { items: [], usage: null };
 
 const HOSTED_CONTENT = /^(websearch|codeinterpreter|imagegeneration|mcpserver)tool(call|result)$/;
-
-const HOSTED_BY_PREFIX: readonly (readonly [string, HostedTool])[] = [
-  ['websearch', 'web_search'],
-  ['codeinterpreter', 'code_interpreter'],
-  ['imagegeneration', 'image_generation'],
-  ['mcpserver', 'mcp_server'],
-];
 
 /**
  * Classifies a Microsoft.Extensions.AI content block.
@@ -796,7 +790,8 @@ function hostedCard(state: TranscriptState, callId: string | null, tool: HostedT
 /** A live hosted call or result: the query, the code and the arguments the record does not keep. */
 function applyHostedContent(state: TranscriptState, content: ChatContent): void {
   const type = typeof content.$type === 'string' ? content.$type.toLowerCase() : '';
-  const tool = HOSTED_BY_PREFIX.find(([prefix]) => type.startsWith(prefix))?.[1] ?? null;
+  // The content type names the tool without its underscore: `websearchtoolcall`.
+  const tool = HOSTED_TOOLS.find((name) => type.startsWith(name.replace('_', ''))) ?? null;
   const card = hostedCard(state, text(content.callId), tool);
 
   if (type.endsWith('result')) {
@@ -837,8 +832,6 @@ export function applySignal(state: TranscriptState, event: Signal): TranscriptSt
   return next;
 }
 
-const HOSTED_SUMMARY = /^(web_search|code_interpreter|image_generation|mcp_server|file_search) (call|result)$/;
-
 function addSignal(state: TranscriptState, event: Signal): void {
   const payload = readPayload(event.payload);
   const summary = event.text ?? '';
@@ -862,15 +855,17 @@ function addSignal(state: TranscriptState, event: Signal): void {
 
     case SIGNAL.content: {
       const type = text(payload?.['type']);
-      const recorded = HOSTED_SUMMARY.exec(summary);
+      // With payloads off, the summary of a hosted call or result still names it: `web_search call`.
+      const [tool, phase] = summary.split(' ');
+      const recorded = isHostedTool(tool) && (phase === 'call' || phase === 'result');
 
-      if (type === 'hosted_tool_call' || type === 'hosted_tool_result' || (payload === null && recorded !== null)) {
-        const named = payload?.['tool'] ?? recorded?.[1];
+      if (type === 'hosted_tool_call' || type === 'hosted_tool_result' || (payload === null && recorded)) {
+        const named = payload?.['tool'] ?? tool;
         const card = hostedCard(state, event.toolCallId ?? text(payload?.['callId']), isHostedTool(named) ? named : null);
 
         card.summary = summary;
         card.payloadOff ||= payload === null;
-        card.done ||= type === 'hosted_tool_result' || recorded?.[2] === 'result';
+        card.done ||= type === 'hosted_tool_result' || (recorded && phase === 'result');
 
         break;
       }
@@ -907,22 +902,19 @@ function addSignal(state: TranscriptState, event: Signal): void {
       break;
     }
 
-    case SIGNAL.truncated: {
-      const notice = payload?.['cause'] === 'context_window' ? 'contextWindow' : 'truncated';
+    case SIGNAL.truncated:
+    case SIGNAL.filtered:
+    case SIGNAL.quota: {
+      const notice =
+        event.customType === SIGNAL.quota
+          ? 'quota'
+          : event.customType === SIGNAL.filtered
+            ? 'filtered'
+            : payload?.['cause'] === 'context_window'
+              ? 'contextWindow'
+              : 'truncated';
 
       state.items.push({ kind: 'notice', id, notice, summary, payload });
-
-      break;
-    }
-
-    case SIGNAL.filtered: {
-      state.items.push({ kind: 'notice', id, notice: 'filtered', summary, payload });
-
-      break;
-    }
-
-    case SIGNAL.quota: {
-      state.items.push({ kind: 'notice', id, notice: 'quota', summary, payload });
 
       break;
     }

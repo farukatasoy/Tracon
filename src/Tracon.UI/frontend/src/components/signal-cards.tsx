@@ -131,14 +131,6 @@ const NOTICE_LABEL = {
   content: 'transcript.noticeContent',
 } as const;
 
-const NOTICE_TONE = {
-  truncated: 'warn',
-  contextWindow: 'warn',
-  filtered: 'warn',
-  quota: 'warn',
-  content: 'neutral',
-} as const;
-
 export function Notice({ item }: { item: Extract<TranscriptItem, { kind: 'notice' }> }): ReactNode {
   const t = useT();
   const error = item.notice === 'content' && item.payload?.['type'] === 'error';
@@ -146,7 +138,7 @@ export function Notice({ item }: { item: Extract<TranscriptItem, { kind: 'notice
 
   return (
     <div data-testid="transcript-notice" data-notice={item.notice} className="flex flex-wrap items-center gap-2 text-sm">
-      <Badge tone={error ? 'danger' : NOTICE_TONE[item.notice]}>{t(NOTICE_LABEL[item.notice])}</Badge>
+      <Badge tone={error ? 'danger' : item.notice === 'content' ? 'neutral' : 'warn'}>{t(NOTICE_LABEL[item.notice])}</Badge>
       {detail !== null && <span className={cx('break-words text-subtle', error && 'text-danger')}>{detail}</span>}
     </div>
   );

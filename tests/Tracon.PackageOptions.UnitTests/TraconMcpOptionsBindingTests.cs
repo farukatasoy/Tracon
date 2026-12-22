@@ -34,6 +34,9 @@ public sealed class TraconMcpOptionsBindingTests
             ["Tracon:Mcp:OAuthCallbackBaseUri"] = "https://myapp.example.com/",
             ["Tracon:Mcp:OAuthTokenStore"] = "DistributedCache",
             ["Tracon:Mcp:OAuthTokenSlidingLifetime"] = "7.00:00:00",
+            ["Tracon:Mcp:ToolProgress:Enabled"] = "false",
+            ["Tracon:Mcp:ToolProgress:MaxEventsPerCall"] = "19",
+            ["Tracon:Mcp:ToolProgress:MinInterval"] = "00:00:03",
         };
 
         var options = SectionBinding.BindWithoutValidation<TraconMcpOptions>(
@@ -57,6 +60,9 @@ public sealed class TraconMcpOptionsBindingTests
         options.OAuthCallbackBaseUri.ShouldBe(new Uri("https://myapp.example.com/"));
         options.OAuthTokenStore.ShouldBe(McpOAuthTokenStore.DistributedCache);
         options.OAuthTokenSlidingLifetime.ShouldBe(TimeSpan.FromDays(7));
+        options.ToolProgress.Enabled.ShouldBeFalse();
+        options.ToolProgress.MaxEventsPerCall.ShouldBe(19);
+        options.ToolProgress.MinInterval.ShouldBe(TimeSpan.FromSeconds(3));
         OptionsKeyCoverage.ShouldCoverEveryMember(values, "Tracon:Mcp", options);
     }
 }

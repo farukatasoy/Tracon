@@ -23,6 +23,7 @@ public sealed partial class ConfigurationPermutationTests
         ["Tracon:Mcp:StaleToolRetention"] = "keeps no stale tool list; only a negative value is refused (compared with an age, it arms no timer)",
         ["Tracon:Mcp:MaxResourcesPerServer"] = "documented: a value below one keeps no resource",
         ["Tracon:Mcp:MaxPromptsPerServer"] = "documented: a value below one keeps no prompt",
+        ["Tracon:Mcp:ToolProgress:MinInterval"] = "documented: zero writes each report as it arrives, still at most MaxEventsPerCall",
         ["Tracon:Workflows:MaxConcurrentRuns"] = "clamped to one where it is read (the runner builds its semaphore from the larger of the value and one)",
         ["Tracon:Workflows:MaxResumeAttempts"] = "documented: zero turns continuation off and keeps the detection of an interrupted run",
         ["Tracon:PostgreSql:CommandTimeoutSeconds"] = "documented: 0 means unlimited",
