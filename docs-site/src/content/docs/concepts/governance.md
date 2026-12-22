@@ -310,7 +310,9 @@ Two different guarantees live in this system, and the difference decides what an
 audit trail can be used to prove.
 
 **Fail-closed — the operation does not happen unless the record does.** The entry is
-written *before* the change is applied, and a write failure aborts the change:
+written *before* the change is applied, and a write failure aborts the change. Such an entry
+records what was about to be done: it stays when the change then fails, or when another call
+made it first.
 
 | Operation | What a failed audit write refuses |
 |---|---|

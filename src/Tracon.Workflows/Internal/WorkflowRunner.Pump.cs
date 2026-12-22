@@ -559,9 +559,11 @@ internal sealed partial class WorkflowRunner
     /// Best-effort, like every write of the run's own record: a failure is logged and the run
     /// goes on. A lost write leaves the record <see cref="WorkflowResponseStatus.Accepted"/>, and
     /// the same answer can then start the work again if this run fails - at least once, the
-    /// guarantee a resume already gives. A run with no record (a caller of the runner that skipped
-    /// the HTTP layer) changes nothing. A recovery continuation has no record of its own: it marks
-    /// the record of the run it continues (<see cref="MarkContinuedAnswerDeliveredAsync"/>).
+    /// guarantee a resume already gives; a tool approval is not started again once its run started
+    /// answering. A run with no record (a caller of the runner that skipped the HTTP layer) changes
+    /// nothing. A recovery continuation has no record of its own: the record is the one of the run
+    /// it continues, and it is written first, so a failed write of the continuation's own id does
+    /// not cost it.
     /// </remarks>
     private async ValueTask RecordDeliveryAsync(WorkflowExecution execution)
     {
@@ -570,48 +572,55 @@ internal sealed partial class WorkflowRunner
             return;
         }
 
+        // Only a recovery writes a continuation link on the row of an answer: the answer gate opens its rows without one.
+        if (execution.RowMayBeOpen)
+        {
+            try
+            {
+                if (await ReadFirstRunOfChainAsync(execution.RunId).ConfigureAwait(false) is { } answered)
+                {
+                    await _responses.MarkDeliveredAsync(answered, CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+            catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+            {
+                LogDeliveryNotRecorded(exception, execution.RunId);
+            }
+        }
+
         try
         {
             await _responses.MarkDeliveredAsync(execution.RunId, CancellationToken.None).ConfigureAwait(false);
-            await MarkContinuedAnswerDeliveredAsync(_responses, execution).ConfigureAwait(false);
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
         {
-            _logger.LogWarning(
-                exception,
-                "Workflow run {RunId} delivered its answer, but the delivery could not be recorded. The run " +
-                "continues; if it fails, the same answer can start the work again.",
-                execution.RunId);
+            LogDeliveryNotRecorded(exception, execution.RunId);
         }
     }
 
-    /// <summary>
-    /// Records the delivery on the record of the run a recovery continuation continues: the answer it gave again is that
-    /// record's answer, and only the record can still tell so after the continuation's own row is erased.
-    /// </summary>
-    /// <param name="responses">The answer records.</param>
-    /// <param name="execution">The run that delivered the answer.</param>
-    /// <returns>The completion task.</returns>
-    /// <remarks>
-    /// Only a recovery writes a continuation link on the row of an answer: the answer gate opens its rows without one. The
-    /// links are followed back to the run the record names; a run with no record changes nothing.
-    /// </remarks>
-    private async ValueTask MarkContinuedAnswerDeliveredAsync(IWorkflowResponseStore responses, WorkflowExecution execution)
+    /// <summary>The run a continuation chain started from; <see langword="null"/> when the run continues none.</summary>
+    /// <remarks>The link names its run even when that run's row was removed, so the walk ends on it.</remarks>
+    private async ValueTask<Guid?> ReadFirstRunOfChainAsync(Guid runId)
     {
-        if (!execution.RowMayBeOpen)
-        {
-            return;
-        }
-
-        var seen = new HashSet<Guid> { execution.RunId };
-        var run = await _services.RunStore.GetRunAsync(execution.RunId, CancellationToken.None).ConfigureAwait(false);
+        var seen = new HashSet<Guid> { runId };
+        Guid? first = null;
+        var run = await _services.RunStore.GetRunAsync(runId, CancellationToken.None).ConfigureAwait(false);
 
         while (run?.ContinuedFromRunId is { } continued &&
                seen.Count < WorkflowContinuationChain.MaxLength &&
                seen.Add(continued))
         {
-            await responses.MarkDeliveredAsync(continued, CancellationToken.None).ConfigureAwait(false);
+            first = continued;
             run = await _services.RunStore.GetRunAsync(continued, CancellationToken.None).ConfigureAwait(false);
         }
+
+        return first;
     }
+
+    private void LogDeliveryNotRecorded(Exception exception, Guid runId)
+        => _logger.LogWarning(
+            exception,
+            "Workflow run {RunId} delivered its answer, but the delivery could not be recorded. The run " +
+            "continues; if it fails, the same answer can start the work again unless it decided a tool call.",
+            runId);
 }

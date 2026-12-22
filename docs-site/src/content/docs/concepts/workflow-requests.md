@@ -126,9 +126,10 @@ published its own `run.completed` when it ended.
 An answer to a closed run is refused with `400`, as an answer to any run that is not
 `AwaitingInput` is, and opens no run. The closed run keeps its usage, cost and event count.
 
-A request whose time limit passed takes no answer, also while the run still waits on another
-request: the answer is refused with `400` and the detail `This request expired.`, and opens no
-run.
+A request whose time limit passed takes no new answer, also while the run still waits on
+another request: the answer is refused with `400` and the detail `This request expired.`, and
+opens no run. The repeat of an answer given in time, under a one-answer workflow or for a tool
+approval, still follows its run.
 The next retention round deletes its request event, checkpoints and input row by age, like
 those of any finished run; the `workflow_requests` retention target deletes the closed rows
 of the list after `Tracon:Retention:WorkflowRequests:MaxAgeDays` (30 days by default).

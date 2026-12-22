@@ -45,7 +45,7 @@ answer to a request that was answered under `SingleAnswer` is still refused with
 | The first one | Starts the run, as in the default mode |
 | The same answer again | Follows the run the first one started: the same SSE frames, read from the stored run, or the same `202` with `Prefer: respond-async`. No second run starts |
 | A different answer | `409 Conflict`; the body names neither the run nor the other answer |
-| The same answer after its run stopped before it took the answer | Starts the work again in a new run |
+| The same answer after its run stopped before it took the answer | Starts the work again in a new run; a tool approval only when the run never started answering |
 | The same answer after its run was [erased](#when-the-answers-run-was-erased) | Starts it again only when nothing shows that the workflow received the answer; otherwise `409` |
 
 Two answers are the same when their `approved`, `text` and `data` are the same; the
@@ -59,6 +59,14 @@ repeat writes the job and follows the run, and two repeats at the same time writ
 A queued answer whose job has ended while its run is still `Queued` (a close that failed)
 is stopped too: the repeat closes that run as `Failed` and starts the work again.
 
+The record that the workflow received an answer is best-effort. When it could not be written,
+or when no run of the answer has a checkpoint left, the same answer starts the work again, so
+it can be applied a second time. A tool approval does not take that risk. It starts again only
+when its run is there and its history shows that it never started answering. Otherwise the same
+answer follows the stopped run, or is `409` when the run was erased, and the request stays
+closed: cancel the waiting run with `POST /api/runs/{runId}/cancel` and start the workflow
+again.
+
 The run an answer starts has its row opened before the answer is recorded, so a recorded
 answer always names a run that exists. Two answers that arrive in the same moment can
 therefore both open a run before one of them claims the request. The other one closes its
@@ -70,15 +78,17 @@ denominator.
 ### When the answer's run was erased
 
 A [data subject erasure](/concepts/governance/#data-subject-rights) can remove the run an answer started while the
-run that waits stays. The same answer then starts the work again only when all three hold:
+run that waits stays. The same answer then starts the work again only when all four hold:
 
+- the answer is not a tool approval;
 - the answer's record is still `Accepted`: no run reported that the workflow received it,
   neither the answer's run nor a run that continued it after an interruption;
 - no queued job of the erased run is pending or running;
 - no run continues the erased run.
 
 Otherwise the answer is `409`: it may have reached the workflow, and starting it again could
-apply it twice. An administrator can [release it](#releasing-a-locked-answer).
+apply it twice. An administrator can [release it](#releasing-a-locked-answer), unless it is a
+tool approval.
 
 :::caution[A crash in the middle of a streamed answer locks the request]
 When a process stops while a streamed `SingleAnswer` run is going, that run stays
@@ -93,7 +103,7 @@ one-answer request must stay answerable after a crash.
 An answer can keep its request closed after its work is over: its run failed after the
 workflow received the answer and wrote a checkpoint, or its run was erased. The same answer
 only follows that run or is `409`, and a different answer is `409`. An administrator releases
-it:
+it, unless it is a tool approval that may have run:
 
 ```bash
 curl -X POST "$TRACON/api/workflows/runs/$RUN/responses/$RESPONSE_RUN/abandon" \
@@ -101,8 +111,10 @@ curl -X POST "$TRACON/api/workflows/runs/$RUN/responses/$RESPONSE_RUN/abandon" \
   -d '{"reason": "the payment service was down"}'
 ```
 
-`$RUN` is the run that waits and `$RESPONSE_RUN` the `responseRunId` of the answer, both
-listed by `GET /api/workflows/runs/{runId}/responses`. The call needs the `Admin` role and,
+`$RUN` is the run that was answered and `$RESPONSE_RUN` the `responseRunId` of the answer,
+both listed by `GET /api/workflows/runs/{runId}/responses`. `$RUN` can also be another run of
+the same session that waits on the same request, because a resume publishes it again. The call
+needs the `Admin` role and,
 for an API key, the `RunsWrite` scope. `reason` is optional, at most 256 characters, and is
 kept in the audit entry. The console offers the same action on the waiting run's request card
 as **Release answer**.
@@ -111,21 +123,23 @@ The answer is recorded as `Abandoned`, the request is listed as unanswered again
 takes any new answer. The new answer starts from the waiting run's checkpoint, so **side
 effects the stopped run already had are not undone and can happen again**. The release is
 written to the audit trail as `workflow.response.abandoned` before anything changes; when the
-entry cannot be written, nothing changes and the call is `500`.
+entry cannot be written, nothing changes and the call is `500`. The entry records a release that
+passed its checks: a call that loses the answer to another one at the same moment keeps its entry
+and gets `409`.
 
 The release is refused with `409` when:
 
 - the answer's run, or a run that continues it, is running, queued, waiting for another
   request or `Completed`, or a queued job is still working on it;
-- the run that waits no longer waits, so nobody could answer it again;
+- no run of the session waits on the request any more, so nobody could answer it again;
 - the answer is already `Abandoned`;
 - the workflow opens a branch for every answer, so there is nothing to release;
-- the answer approved or refused a tool call and the workflow received it, or a recovery
-  continuation carried it and may have: releasing it would let the same call run twice.
+- the answer approved or refused a tool call and the workflow may have received it: its record
+  says so, a recovery continuation carried it, its run started answering, or its run was erased.
+  Releasing it would let the same call run twice. Cancel the waiting run instead.
 
-A run of another tenant, an answer that is not the run's, and a denial by a registered
-`IRunAuthorizationHandler` are `404`. The handler is asked for `RunAccess.Cancel` with the
-waiting run's id.
+A run of another tenant, an answer that the run does not hold, and a denial by a registered
+`IRunAuthorizationHandler` are `404`. The handler is asked for `RunAccess.Cancel` with `$RUN`.
 
 ## A tool that asks for approval
 

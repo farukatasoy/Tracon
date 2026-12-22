@@ -36,6 +36,9 @@ public sealed class WorkflowResponseReleaseTests
     /// <summary>The waiting run's two requests, one answer each.</summary>
     private const string TwoQuestions = TwoQuestionGraph.Name;
 
+    /// <summary>A tool-approval graph whose step after the agent fails: the tool runs, then the run fails.</summary>
+    private const string FailingApproval = "approval-then-fails";
+
     private const string AbandonAction = "workflow.response.abandoned";
 
     [Theory]
@@ -273,11 +276,11 @@ public sealed class WorkflowResponseReleaseTests
 
         using var first = await RespondAsync(host, sourceId, new { requestId, approved = true });
         var head = RunIdOf(await FramesAsync(first));
-        await CloseRunAsync(host, head, RunStatus.Failed);
 
         using var refused = await AbandonAsync(host, sourceId, head);
 
         refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync());
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("holds no claim");
     }
 
     [Fact]
@@ -466,6 +469,9 @@ public sealed class WorkflowResponseReleaseTests
         responses.Select(static response => response.StatusCode).ShouldBe(
             [HttpStatusCode.OK, HttpStatusCode.Conflict], ignoreOrder: true);
 
+        // Each release that passed its checks wrote its entry before it tried: the trail records the attempts.
+        (await AbandonEntriesAsync(host)).Count.ShouldBe(2);
+
         foreach (var response in responses)
         {
             response.Dispose();
@@ -477,13 +483,10 @@ public sealed class WorkflowResponseReleaseTests
     {
         var calls = new int[1];
         await using var host = await StartToolHostAsync(calls);
-        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, ToolApprovalWorkflowHost.CodeApproval);
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, FailingApproval);
 
-        using var approve = await ToolApprovalWorkflowHost.RespondAsync(host, waiting, new { approved = true });
-        var head = await ToolApprovalWorkflowHost.ReadRunIdAsync(approve);
-
-        // The run failed after the tool ran: the record says the workflow received the approval.
-        await CloseRunAsync(host, head, RunStatus.Failed);
+        // The run fails after the tool ran: the record says the workflow received the approval.
+        var head = await ApproveAndFailAsync(host, waiting);
         calls[0].ShouldBe(1);
         (await RecordsAsync(host, waiting.Run.Id)).ShouldHaveSingleItem().Status.ShouldBe(WorkflowResponseStatus.Delivered);
 
@@ -527,6 +530,317 @@ public sealed class WorkflowResponseReleaseTests
                 .ShouldNotBe(RunStatus.Running);
             calls[0].ShouldBe(0);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_tool_approval_whose_run_was_erased_is_neither_run_again_nor_released(bool deliveryRecordLost)
+    {
+        using var database = new TempSqliteDatabase("release-tool-erased");
+        var subject = new MutableSubject();
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(
+            calls,
+            services => services.AddSingleton<IDataSubjectResolver>(subject),
+            builder =>
+            {
+                builder.UseSqlite(database.ConnectionString);
+
+                if (deliveryRecordLost)
+                {
+                    LoseDeliveryRecords(builder);
+                }
+            });
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, ToolApprovalWorkflowHost.CodeApproval);
+
+        using var approve = await ToolApprovalWorkflowHost.RespondAsync(host, waiting, new { approved = true });
+        var head = await ToolApprovalWorkflowHost.ReadRunIdAsync(approve);
+        (await host.WaitForTerminalRunAsync(head)).Status.ShouldBe(RunStatus.Completed);
+        calls[0].ShouldBe(1);
+        await EraseRunsAsync(host, subject, head);
+
+        using var again = await ToolApprovalWorkflowHost.RespondAsync(host, waiting, new { approved = true });
+
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict, "the call may have run; the same approval must not run it again");
+        calls[0].ShouldBe(1);
+
+        using var released = await AbandonAsync(host, waiting.Run.Id, head);
+
+        released.StatusCode.ShouldBe(HttpStatusCode.Conflict, "nothing can show that the call did not run");
+    }
+
+    [Fact]
+    public async Task A_tool_approval_whose_run_was_erased_before_it_started_stays_closed()
+    {
+        // It never ran, but nothing that survives the erasure can say so: the same rule as for one that did.
+        using var database = new TempSqliteDatabase("release-tool-erased-queued");
+        var subject = new MutableSubject();
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(
+            calls,
+            services =>
+            {
+                services.AddSingleton<IDataSubjectResolver>(subject);
+                services.Configure<TraconSchedulingOptions>(static options => options.RunWorker = false);
+            },
+            builder => builder.UseSqlite(database.ConnectionString));
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, ToolApprovalWorkflowHost.CodeApproval);
+        var head = await QueueApprovalAsync(host, waiting);
+        await CancelRunAsync(host, head);
+        await EraseRunsAsync(host, subject, head);
+
+        using var again = await ToolApprovalWorkflowHost.RespondAsync(host, waiting, new { approved = true });
+        using var released = await AbandonAsync(host, waiting.Run.Id, head);
+
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        released.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        calls[0].ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_tool_approval_whose_run_started_answering_is_not_released_when_its_delivery_record_was_lost()
+    {
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(calls, configureTracon: LoseDeliveryRecords);
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, FailingApproval);
+        var head = await ApproveAndFailAsync(host, waiting);
+        calls[0].ShouldBe(1);
+        (await RecordsAsync(host, waiting.Run.Id)).ShouldHaveSingleItem().Status.ShouldBe(WorkflowResponseStatus.Accepted);
+
+        using var refused = await AbandonAsync(host, waiting.Run.Id, head);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync());
+        calls[0].ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_tool_approval_whose_run_started_answering_is_not_run_again_when_its_delivery_record_was_lost()
+    {
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(calls, configureTracon: LoseDeliveryRecords);
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, FailingApproval);
+        var head = await ApproveAndFailAsync(host, waiting);
+        calls[0].ShouldBe(1);
+
+        using var again = await ToolApprovalWorkflowHost.RespondAsync(host, waiting, new { approved = true });
+
+        (await ToolApprovalWorkflowHost.ReadRunIdAsync(again)).ShouldBe(head, "the same approval follows the run it started");
+        calls[0].ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_tool_approval_whose_queued_run_never_started_is_started_again()
+    {
+        // The positive control: the run's history holds only its closing event, so nothing can have run.
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(
+            calls,
+            static services => services.Configure<TraconSchedulingOptions>(static options => options.RunWorker = false));
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, ToolApprovalWorkflowHost.CodeApproval);
+        var head = await QueueApprovalAsync(host, waiting);
+        await CancelRunAsync(host, head);
+
+        using var again = await ToolApprovalWorkflowHost.RespondAsync(host, waiting, new { approved = true });
+        var restarted = await ToolApprovalWorkflowHost.ReadRunIdAsync(again);
+
+        restarted.ShouldNotBe(head);
+        (await host.WaitForTerminalRunAsync(restarted)).Status.ShouldBe(RunStatus.Completed);
+        calls[0].ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_delivered_tool_approval_whose_checkpoints_are_gone_is_not_run_again()
+    {
+        var calls = new int[1];
+        var taken = new HashSet<Guid>();
+        await using var host = await StartToolHostAsync(calls, configureTracon: builder => HideCheckpointsOf(builder, taken));
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, FailingApproval);
+        var head = await ApproveAndFailAsync(host, waiting);
+        calls[0].ShouldBe(1);
+        (await RecordsAsync(host, waiting.Run.Id)).ShouldHaveSingleItem().Status.ShouldBe(WorkflowResponseStatus.Delivered);
+        taken.Add(head);
+
+        using var again = await ToolApprovalWorkflowHost.RespondAsync(host, waiting, new { approved = true });
+
+        (await ToolApprovalWorkflowHost.ReadRunIdAsync(again)).ShouldBe(head);
+        calls[0].ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_tool_approval_delivered_by_a_continuation_that_was_erased_is_not_run_again()
+    {
+        using var database = new TempSqliteDatabase("release-tool-continuation-erased");
+        var subject = new MutableSubject();
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(
+            calls,
+            services =>
+            {
+                services.AddSingleton<IDataSubjectResolver>(subject);
+                services.Configure<TraconSchedulingOptions>(static options => options.RunWorker = false);
+            },
+            builder =>
+            {
+                builder.UseSqlite(database.ConnectionString);
+                builder.UseWorkflows(static options =>
+                {
+                    options.ResumeInterruptedRuns = true;
+                    options.MaxResumeAttempts = 1;
+                });
+            });
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, ToolApprovalWorkflowHost.CodeApproval);
+        var head = await QueueApprovalAsync(host, waiting);
+        await CloseRunAsync(host, head, RunStatus.Canceled);
+        await QueuedWorkflowHarness.FinishWithWorkerAsync(host, head);
+        var continuation = (await AppliedRunsAsync(host)).ShouldHaveSingleItem();
+        (await host.WaitForTerminalRunAsync(continuation)).Status.ShouldBe(RunStatus.Completed);
+        calls[0].ShouldBe(1);
+        await EraseRunsAsync(host, subject, continuation);
+
+        using var again = await ToolApprovalWorkflowHost.RespondAsync(host, waiting, new { approved = true });
+
+        (await ToolApprovalWorkflowHost.ReadRunIdAsync(again)).ShouldBe(head);
+        calls[0].ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_delivered_answer_whose_continuation_was_erased_starts_again_when_it_is_no_tool_approval()
+    {
+        // A known limit, kept as it was: with the continuation gone and no checkpoint of the first run, nothing can be
+        // resumed, so the same answer starts the work again although the workflow received it.
+        using var database = new TempSqliteDatabase("release-continuation-only-erased");
+        var subject = new MutableSubject();
+        var harness = new WorkflowResponseHarness();
+        await using var host = await StartAsync(harness, database, subject, runWorker: false, resumeInterruptedRuns: true);
+        var (sourceId, requestId) = await RunToAwaitAsync(host, SingleFlow);
+        var head = await QueueAnswerAsync(host, sourceId, requestId, approved: true);
+        await CloseRunAsync(host, head, RunStatus.Canceled);
+        await QueuedWorkflowHarness.FinishWithWorkerAsync(host, head);
+        var continuation = (await AppliedRunsAsync(host)).ShouldHaveSingleItem();
+        await EraseRunsAsync(host, subject, continuation);
+
+        using var again = await RespondAsync(host, sourceId, new { requestId, approved = true });
+        var restarted = RunIdOf(await FramesAsync(again));
+
+        restarted.ShouldNotBe(head);
+    }
+
+    [Fact]
+    public async Task A_continuations_own_delivery_record_that_fails_does_not_cost_the_answers_record()
+    {
+        var head = Guid.Empty;
+        var harness = new WorkflowResponseHarness();
+        await using var host = await StartAsync(
+            harness,
+            database: null,
+            subject: null,
+            runWorker: false,
+            resumeInterruptedRuns: true,
+            configureTracon: builder => builder.Services.ThrowFrom<IWorkflowResponseStore>(
+                nameof(IWorkflowResponseStore.MarkDeliveredAsync),
+                static () => new InvalidOperationException("the delivery record could not be written"),
+                when: arguments => arguments[0] is Guid run && run != head));
+        var (sourceId, requestId) = await RunToAwaitAsync(host, SingleFlow);
+        head = await QueueAnswerAsync(host, sourceId, requestId, approved: true);
+        await CloseRunAsync(host, head, RunStatus.Canceled);
+        await QueuedWorkflowHarness.FinishWithWorkerAsync(host, head);
+
+        (await host.WaitForTerminalRunAsync((await AppliedRunsAsync(host)).ShouldHaveSingleItem())).Status.ShouldBe(RunStatus.Completed);
+        (await RecordsAsync(host, sourceId)).ShouldHaveSingleItem().Status.ShouldBe(WorkflowResponseStatus.Delivered);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_repeat_of_an_answer_given_in_time_is_followed_after_its_request_closed(bool queued)
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await StartAsync(harness, database: null, subject: null, runWorker: false);
+        var (sourceId, first) = await RunToFirstOfTwoAsync(host);
+        var head = queued
+            ? await QueueAnswerAsync(host, sourceId, first, approved: true)
+            : await AnswerStreamedAsync(host, sourceId, first);
+
+        if (queued)
+        {
+            await QueuedWorkflowHarness.FinishWithWorkerAsync(host, head);
+        }
+
+        await CloseTheRequestAsync(host, first);
+        var runsBefore = (await WorkflowRunsAsync(host)).Count;
+
+        var repeated = queued
+            ? await QueueAnswerAsync(host, sourceId, first, approved: true)
+            : await AnswerStreamedAsync(host, sourceId, first);
+
+        repeated.ShouldBe(head);
+        (await WorkflowRunsAsync(host)).Count.ShouldBe(runsBefore);
+
+        using var different = await RespondAsync(host, sourceId, new { requestId = first, approved = false });
+        different.StatusCode.ShouldBe(HttpStatusCode.Conflict, await different.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_queued_answer_left_without_its_job_is_finished_after_its_request_closed()
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await StartAsync(
+            harness,
+            database: null,
+            subject: null,
+            runWorker: false,
+            configureTracon: static builder =>
+            {
+                builder.Services.ThrowFrom<IJobStore>(
+                    nameof(IJobStore.EnqueueAsync),
+                    static () => new StoppedProcessException(),
+                    times: 1,
+                    when: static arguments => arguments[0] is JobRecord { HandlerKey: JobHandlerKeys.WorkflowRun });
+                builder.Services.ThrowFrom<IRunStore>(
+                    nameof(IRunStore.CompleteRunAsync),
+                    static () => new StoppedProcessException(),
+                    times: 1,
+                    when: static arguments => arguments[0] is RunCompletion { Error: { } error }
+                        && string.Equals(error.Type, typeof(StoppedProcessException).FullName, StringComparison.Ordinal));
+            });
+        var (sourceId, first) = await RunToFirstOfTwoAsync(host);
+
+        await Should.ThrowAsync<StoppedProcessException>(async () => await QueuedWorkflowHarness.PostAsync(
+            host, $"/api/workflows/runs/{sourceId}/respond", new { requestId = first, approved = true }));
+        var head = (await RecordsAsync(host, sourceId)).ShouldHaveSingleItem().ResponseRunId;
+        (await QueuedWorkflowHarness.JobsAsync(host)).ShouldBeEmpty();
+        await CloseTheRequestAsync(host, first);
+
+        (await QueueAnswerAsync(host, sourceId, first, approved: true)).ShouldBe(head);
+        (await QueuedWorkflowHarness.JobsAsync(host)).ShouldHaveSingleItem().Id.ShouldBe(head);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_release_works_while_another_run_of_the_session_still_waits_on_the_request(bool throughTheResumedRun)
+    {
+        var harness = new WorkflowResponseHarness();
+        await using var host = await StartAsync(harness, database: null, subject: null);
+        var (sourceId, requestId) = await RunToAwaitAsync(host, FailingFlow);
+
+        using var first = await RespondAsync(host, sourceId, new { requestId, approved = true });
+        var head = RunIdOf(await FramesAsync(first));
+        (await host.WaitForTerminalRunAsync(head)).Status.ShouldBe(RunStatus.Failed);
+
+        // A resume publishes the same request again in a new run; then the run the answer was given to is cancelled.
+        using var resume = await host.Client.PostAsync(new Uri($"/tracon/api/workflows/runs/{sourceId}/resume", UriKind.Relative), null);
+        var resumed = RunIdOf(await FramesAsync(resume));
+        (await RequestsAsync(host, resumed)).ShouldHaveSingleItem().ShouldBe(requestId);
+        await CancelRunAsync(host, sourceId);
+
+        using var released = await AbandonAsync(host, throughTheResumedRun ? resumed : sourceId, head);
+
+        // The claim is gone. The test stops here: a run that only restored the request wrote no checkpoint of its own, so
+        // it takes no new answer, with or without a claim.
+        released.StatusCode.ShouldBe(HttpStatusCode.OK, await released.Content.ReadAsStringAsync());
+        (await RecordsAsync(host, sourceId)).ShouldHaveSingleItem().Status.ShouldBe(WorkflowResponseStatus.Abandoned);
     }
 
     [Theory]
@@ -584,7 +898,8 @@ public sealed class WorkflowResponseReleaseTests
         bool runWorker = true,
         bool tenancy = false,
         bool resumeInterruptedRuns = false,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        Action<ITraconBuilder>? configureTracon = null)
         => harness.StartAsync(
             runWorker,
             tenancy,
@@ -611,6 +926,8 @@ public sealed class WorkflowResponseReleaseTests
                         options.ResponseMode = WorkflowResponseMode.SingleAnswer;
                         options.RequestTimeout = TimeSpan.FromDays(1);
                     });
+
+                configureTracon?.Invoke(builder);
             },
             configureServices: services =>
             {
@@ -622,11 +939,63 @@ public sealed class WorkflowResponseReleaseTests
                 configureServices?.Invoke(services);
             });
 
-    private static Task<TraconTestHost> StartToolHostAsync(int[] calls, Action<IServiceCollection>? configureServices = null)
+    private static Task<TraconTestHost> StartToolHostAsync(
+        int[] calls,
+        Action<IServiceCollection>? configureServices = null,
+        Action<ITraconBuilder>? configureTracon = null)
         => ToolApprovalWorkflowHost.StartAsync(
             AgentStepHost.PricedProvider().CallsTool(ToolApprovalWorkflowHost.Tool, new { orderId = "ORD-7" }).EchoesLastToolResult(),
             calls,
-            configureServices);
+            configureServices,
+            builder =>
+            {
+                builder.AddWorkflow(FailingApproval, services => BuildApprovalThenFails(services, calls));
+                configureTracon?.Invoke(builder);
+            });
+
+    private static Workflow BuildApprovalThenFails(IServiceProvider services, int[] calls)
+    {
+        var agent = new AIAgentBinding(
+            services.GetWorkflowAgent(FailingApproval, AgentStepHost.Agent),
+            new AIAgentHostOptions { ForwardIncomingMessages = false });
+        // The agent's host also passes a turn on while the approval waits; the step fails only once the call has run.
+        Func<List<ChatMessage>, string> throwing = _ => calls[0] > 0
+            ? throw new InvalidOperationException("the step after the tool failed")
+            : "waiting for the call";
+        var fail = throwing.BindAsExecutor("fail");
+
+        return new WorkflowBuilder(agent).AddEdge(agent, fail).WithOutputFrom(fail).WithName(FailingApproval).Build();
+    }
+
+    /// <summary>Approves the tool call and returns the run, which failed after the call ran.</summary>
+    private static async Task<Guid> ApproveAndFailAsync(TraconTestHost host, ToolApprovalWorkflowHost.WaitingRun waiting)
+    {
+        using var approve = await ToolApprovalWorkflowHost.RespondAsync(host, waiting, new { approved = true });
+        var head = await ToolApprovalWorkflowHost.ReadRunIdAsync(approve);
+
+        (await host.WaitForTerminalRunAsync(head)).Status.ShouldBe(RunStatus.Failed);
+
+        return head;
+    }
+
+    /// <summary>Makes every delivery record fail to be written, the way a database that is away at that moment does.</summary>
+    private static void LoseDeliveryRecords(ITraconBuilder builder)
+        => builder.Services.ThrowFrom<IWorkflowResponseStore>(
+            nameof(IWorkflowResponseStore.MarkDeliveredAsync),
+            static () => new InvalidOperationException("the delivery record could not be written"));
+
+    /// <summary>Lets a test take away the checkpoints of chosen runs, as checkpoint retention does.</summary>
+    private static void HideCheckpointsOf(ITraconBuilder builder, HashSet<Guid> runs)
+    {
+        var descriptor = builder.Services.Last(static candidate => candidate.ServiceType == typeof(IWorkflowCheckpointStore));
+
+        builder.Services.AddSingleton<IWorkflowCheckpointStore>(provider =>
+            new RetentionTakenCheckpoints(FaultInjection.Resolve<IWorkflowCheckpointStore>(provider, descriptor), runs));
+    }
+
+    /// <summary>Queues an answer to a tool approval and returns the run it opened.</summary>
+    private static async Task<Guid> QueueApprovalAsync(TraconTestHost host, ToolApprovalWorkflowHost.WaitingRun waiting)
+        => await QueueAnswerAsync(host, waiting.Run.Id, waiting.RequestId, approved: true);
 
     /// <summary>A queued single answer cancelled before it started: locked to the other answer, re-driven by the same one.</summary>
     private static async Task<(TraconTestHost Host, Guid SourceId, string RequestId, Guid Head)> LockedAnswerAsync(GatedResponseStore store)
@@ -655,6 +1024,21 @@ public sealed class WorkflowResponseReleaseTests
         requests.Count.ShouldBe(2);
 
         return (runId, requests[0]);
+    }
+
+    private static async Task<Guid> AnswerStreamedAsync(TraconTestHost host, Guid sourceId, string requestId)
+    {
+        using var answered = await RespondAsync(host, sourceId, new { requestId, approved = true });
+
+        return RunIdOf(await FramesAsync(answered));
+    }
+
+    /// <summary>Closes one request of a two-request run, as one round of the expiry does.</summary>
+    private static async Task CloseTheRequestAsync(TraconTestHost host, string requestId)
+    {
+        var requests = host.Services.GetRequiredService<IWorkflowRequestStore>();
+
+        (await requests.ExpireAsync(DateTimeOffset.UtcNow.AddDays(2), max: 1)).ShouldHaveSingleItem().RequestId.ShouldBe(requestId);
     }
 
     private static async Task<Guid> QueueAnswerAsync(TraconTestHost host, Guid sourceId, string requestId, bool approved)
@@ -686,6 +1070,8 @@ public sealed class WorkflowResponseReleaseTests
             EventCount = run.EventCount,
             TenantId = run.TenantId!,
         });
+
+        (await runs.GetRunAsync(runId))!.Status.ShouldBe(status, "a row that was already closed is not written over");
     }
 
     /// <summary>Writes the row a recovery writes when it continues a run, without the delivery mark of its answer.</summary>
@@ -777,6 +1163,27 @@ public sealed class WorkflowResponseReleaseTests
         }
 
         return applied;
+    }
+
+    private sealed class StoppedProcessException : Exception;
+
+    /// <summary>A checkpoint store whose listing of chosen runs is empty.</summary>
+    private sealed class RetentionTakenCheckpoints(IWorkflowCheckpointStore inner, HashSet<Guid> taken) : IWorkflowCheckpointStore
+    {
+        public ValueTask<IReadOnlyList<WorkflowCheckpointRecord>> ListByRunAsync(string tenantId, Guid runId, CancellationToken cancellationToken = default)
+            => taken.Contains(runId) ? new([]) : inner.ListByRunAsync(tenantId, runId, cancellationToken);
+
+        public ValueTask<WorkflowCheckpointRecord> CreateAsync(WorkflowCheckpointRecord record, CancellationToken cancellationToken = default)
+            => inner.CreateAsync(record, cancellationToken);
+
+        public ValueTask<JsonElement?> ReadAsync(string tenantId, string sessionId, string checkpointId, CancellationToken cancellationToken = default)
+            => inner.ReadAsync(tenantId, sessionId, checkpointId, cancellationToken);
+
+        public ValueTask<IReadOnlyList<WorkflowCheckpointRecord>> ListAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+            => inner.ListAsync(tenantId, sessionId, cancellationToken);
+
+        public ValueTask<int> DeleteAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+            => inner.DeleteAsync(tenantId, sessionId, cancellationToken);
     }
 
     /// <summary>Names the runs the next erasure removes.</summary>

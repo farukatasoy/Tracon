@@ -11,13 +11,18 @@ namespace Tracon;
 /// <para>
 /// <strong>What is refused.</strong> A branch answer (it holds no claim); a run that waits for another request, is
 /// running or queued, or completed (the answer's work is going on or done); a job of the run or of a run that continues
-/// it that is still working; a waiting run that no longer awaits input (nobody could answer the reopened request). A tool
-/// approval the workflow received, or may have received through a recovery continuation, is never released: releasing
-/// it lets the same tool call be approved, and run, a second time.
+/// it that is still working; a request no run of the session waits on any more (nobody could answer it). A tool approval
+/// is released only when it provably was never used: releasing one the workflow may have received lets the same tool call
+/// be approved, and run, a second time.
+/// </para>
+/// <para>
+/// <strong>Which run is named.</strong> The run the answer was given to, or another workflow run of the same session that
+/// holds the same request: a resume publishes it again.
 /// </para>
 /// <para>
 /// <strong>Order.</strong> The audit entry <c>workflow.response.abandoned</c> first, written fail-closed: when it cannot be
-/// written, nothing changes. Then the record is abandoned, atomically in the store, so of two releases, or of a release
+/// written, nothing changes. The entry records a release that passed its checks, as every fail-closed entry records what
+/// was about to be done: a release that loses the record to another call keeps its entry and answers a conflict. Then the record is abandoned, atomically in the store, so of two releases, or of a release
 /// and a repeat that re-drives the answer, only one takes it. Then the inbox rows lose the answered mark, best-effort.
 /// Every write after the audit entry uses <see cref="CancellationToken.None"/>.
 /// </para>
@@ -47,7 +52,8 @@ internal sealed class WorkflowResponseRelease(
 
     /// <summary>Releases one answer.</summary>
     /// <param name="source">
-    /// The waiting run the answer was given to. The caller has read it in its own tenant and authorized it.
+    /// The run the caller names: the one the answer was given to, or another run of its session that holds the request.
+    /// The caller has read it in its own tenant and authorized it.
     /// </param>
     /// <param name="responseRunId">The run of the answer to release.</param>
     /// <param name="reason">Why the answer is released, kept in the audit entry; <see langword="null"/> when not given.</param>
@@ -75,7 +81,7 @@ internal sealed class WorkflowResponseRelease(
         var tenantId = tenants.TenantId;
         var record = await responses.GetAsync(responseRunId, cancellationToken).ConfigureAwait(false);
 
-        if (record is null || record.SourceRunId != source.Id)
+        if (record is null || !await IsAnswerOfAsync(source, record, cancellationToken).ConfigureAwait(false))
         {
             throw new TraconWorkflowQueueException(
                 WorkflowQueueRefusal.NotFound,
@@ -95,11 +101,11 @@ internal sealed class WorkflowResponseRelease(
                 "the request can be answered again as it is.");
         }
 
-        if (source.Status != RunStatus.AwaitingInput)
+        if (!await SomeRunStillWaitsAsync(source, record, tenantId, cancellationToken).ConfigureAwait(false))
         {
             throw Conflict(
-                $"Run '{source.Id}' no longer waits for input (status: {source.Status}), so nobody could answer the " +
-                "request again.");
+                $"Run '{source.Id}' no longer waits for input (status: {source.Status}), and no other run of its session " +
+                "waits on the request, so nobody could answer it again.");
         }
 
         var (chain, headExists) = await ReadChainAsync(responseRunId, tenantId, cancellationToken).ConfigureAwait(false);
@@ -125,21 +131,9 @@ internal sealed class WorkflowResponseRelease(
             });
         }
 
-        if (await MayBeToolApprovalAsync(source.Id, record.RequestId, cancellationToken).ConfigureAwait(false))
+        if (await MayBeToolApprovalAsync(record.SourceRunId, record.RequestId, cancellationToken).ConfigureAwait(false))
         {
-            if (record.Status != WorkflowResponseStatus.Accepted)
-            {
-                throw Conflict(
-                    "This answer approved or refused a tool call and the workflow received it. Releasing it would let the " +
-                    "same call be approved, and run, a second time.");
-            }
-
-            if (chain.Count > (headExists ? 1 : 0))
-            {
-                throw Conflict(
-                    "This answer approved or refused a tool call and a recovery continuation carried it, so the workflow " +
-                    "may have received it. Releasing it would let the same call be approved, and run, a second time.");
-            }
+            await RefuseUsedToolApprovalAsync(record, chain, headExists, cancellationToken).ConfigureAwait(false);
         }
 
         await AuditAsync(tenantId, source, record, last, reason, cancellationToken).ConfigureAwait(false);
@@ -203,21 +197,95 @@ internal sealed class WorkflowResponseRelease(
     }
 
     /// <summary>
-    /// Whether the request waits for a tool approval, as the waiting run recorded it. A request whose event cannot be
-    /// found is treated as one: releasing an approval by mistake can run a tool twice.
+    /// Whether the record answers a request the named run asks: it was given to that run, or the run is a workflow run of
+    /// the same session that holds the same request.
     /// </summary>
-    private async ValueTask<bool> MayBeToolApprovalAsync(Guid sourceRunId, string requestId, CancellationToken cancellationToken)
+    private async ValueTask<bool> IsAnswerOfAsync(RunRecord source, WorkflowResponseRecord record, CancellationToken cancellationToken)
+        => record.SourceRunId == source.Id ||
+           (source.Kind == RunKind.Workflow &&
+            string.Equals(source.SessionId, record.SessionId, StringComparison.Ordinal) &&
+            await FindRequestAsync(source.Id, record.RequestId, cancellationToken).ConfigureAwait(false) is not null);
+
+    /// <summary>Whether the named run, or another run of the session that holds the request, still waits for input.</summary>
+    private async ValueTask<bool> SomeRunStillWaitsAsync(
+        RunRecord source,
+        WorkflowResponseRecord record,
+        string tenantId,
+        CancellationToken cancellationToken)
     {
-        await foreach (var runEvent in runs.ReadEventsAsync(sourceRunId, 0, cancellationToken).ConfigureAwait(false))
+        if (source.Status == RunStatus.AwaitingInput)
+        {
+            return true;
+        }
+
+        var waiting = await runs.QueryRunsAsync(
+            new RunQuery
+            {
+                TenantId = tenantId,
+                SessionId = record.SessionId,
+                Statuses = [RunStatus.AwaitingInput],
+                Kind = RunKind.Workflow,
+                Take = 200,
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        foreach (var run in waiting)
+        {
+            if (await FindRequestAsync(run.Id, record.RequestId, cancellationToken).ConfigureAwait(false) is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The event that published a request on a run; <see langword="null"/> when the run holds no such request.</summary>
+    private async ValueTask<RunEvent?> FindRequestAsync(Guid runId, string requestId, CancellationToken cancellationToken)
+    {
+        await foreach (var runEvent in runs.ReadEventsAsync(runId, 0, cancellationToken).ConfigureAwait(false))
         {
             if (runEvent.Type == RunEventType.WorkflowRequest &&
                 string.Equals(runEvent.Text, requestId, StringComparison.Ordinal))
             {
-                return WorkflowToolApprovalFacts.Read(runEvent.Payload).IsToolApproval;
+                return runEvent;
             }
         }
 
-        return true;
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the request waits for a tool approval, as the waiting run recorded it. A request whose event cannot be
+    /// found is treated as one: releasing an approval by mistake can run a tool twice.
+    /// </summary>
+    private async ValueTask<bool> MayBeToolApprovalAsync(Guid sourceRunId, string requestId, CancellationToken cancellationToken)
+        => await FindRequestAsync(sourceRunId, requestId, cancellationToken).ConfigureAwait(false) is not { } request ||
+           WorkflowToolApprovalFacts.Read(request.Payload).IsToolApproval;
+
+    /// <summary>Refuses to release a tool approval unless it provably was never used.</summary>
+    private async ValueTask RefuseUsedToolApprovalAsync(
+        WorkflowResponseRecord record,
+        List<RunRecord> chain,
+        bool headExists,
+        CancellationToken cancellationToken)
+    {
+        var why = record.Status != WorkflowResponseStatus.Accepted
+            ? "the workflow received it"
+            : !headExists
+                ? "its run was removed, so nothing can show that the workflow did not receive it"
+                : chain.Count > 1
+                    ? "a recovery continuation carried it, so the workflow may have received it"
+                    : !await WorkflowAnswerEvidence.ProvesNeverStartedAsync(runs, chain[0].Id, cancellationToken).ConfigureAwait(false)
+                        ? "its run started answering, so the workflow may have received it"
+                        : null;
+
+        if (why is not null)
+        {
+            throw Conflict(
+                $"This answer approved or refused a tool call and {why}. Releasing it would let the same call be approved, " +
+                "and run, a second time.");
+        }
     }
 
     private async ValueTask AuditAsync(
@@ -238,7 +306,13 @@ internal sealed class WorkflowResponseRelease(
             before: null,
             after: AuditPayload.Write(writer =>
             {
-                writer.WriteString("sourceRunId", source.Id);
+                writer.WriteString("sourceRunId", record.SourceRunId);
+
+                if (source.Id != record.SourceRunId)
+                {
+                    writer.WriteString("viaRunId", source.Id);
+                }
+
                 writer.WriteString("requestId", record.RequestId);
                 writer.WriteString("responseRunId", record.ResponseRunId);
                 writer.WriteString("answerStatus", record.Status.ToString());

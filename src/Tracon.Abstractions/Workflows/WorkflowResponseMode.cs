@@ -61,6 +61,21 @@ public enum WorkflowResponseMode
     /// its job was written, a repeat of the same answer writes the job and follows the run;
     /// two repeats at the same time write it once.
     /// </para>
+    /// <para>
+    /// <strong>A run that was removed.</strong> When a data subject erasure removes the run an answer started, the same
+    /// answer starts the work again only when nothing shows that the workflow received it; otherwise it is refused, and an
+    /// administrator can release it (<c>POST /api/workflows/runs/{runId}/responses/{responseRunId}/abandon</c>).
+    /// </para>
+    /// <para>
+    /// <strong>A tool approval does not run twice.</strong> It is started again, or released, only when its run is there and
+    /// never started answering. Otherwise the request stays closed until the waiting run is cancelled. Another answer can be
+    /// applied a second time: the record that the workflow received it is best-effort, and nothing can be resumed from a run
+    /// whose checkpoints are gone.
+    /// </para>
+    /// <para>
+    /// <strong>A request whose time limit passed</strong> starts no run; the repeat of an answer given in time still follows
+    /// its run.
+    /// </para>
     /// </remarks>
     SingleAnswer = 1,
 }
