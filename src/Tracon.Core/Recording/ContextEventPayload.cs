@@ -35,7 +35,7 @@ internal static class ContextEventPayload
         foreach (var message in messages)
         {
             var key = (
-                message.GetAgentRequestMessageSourceType().Value ?? string.Empty,
+                ContextMessageOrigin.SourceOf(message).Value ?? string.Empty,
                 message.GetAgentRequestMessageSourceId() ?? string.Empty);
 
             counts[key] = counts.GetValueOrDefault(key) + 1;

@@ -149,6 +149,13 @@ internal sealed class AgentCompilationServices
     /// <summary>Gets the most tools one agent may carry. An agent over it does not compile.</summary>
     public int MaxToolsPerAgent { get; init; } = TraconToolOptions.DefaultMaxToolsPerAgent;
 
+    /// <summary>
+    /// Gets the content guard pipeline that reads the parameter values a caller supplies, or <see langword="null"/> when
+    /// no container is set.
+    /// </summary>
+    public ContentGuardPipeline? ContentGuards
+        => Provider?.GetService<ContentGuardPipeline>();
+
     /// <summary>Gets the conversation memory settings, or <see langword="null"/> when no container is set.</summary>
     public IOptions<TraconConversationMemoryOptions>? ConversationMemoryOptions
         => Provider?.GetService<IOptions<TraconConversationMemoryOptions>>();

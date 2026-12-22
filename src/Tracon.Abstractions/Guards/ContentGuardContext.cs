@@ -33,8 +33,8 @@ public enum ContentGuardSource
     Unknown = 0,
 
     /// <summary>
-    /// Text of the request that a caller wrote: a user message, and a system or developer message of the
-    /// message list. An agent's instructions are not inspected.
+    /// Text that a caller wrote: a user message, a system or developer message of the message list, and a parameter
+    /// value of a run, read before it goes into the instructions. An agent's instructions are not inspected.
     /// </summary>
     UserMessage = 1,
 
@@ -42,8 +42,9 @@ public enum ContentGuardSource
     ToolResult = 2,
 
     /// <summary>
-    /// Reference material: a run's document, an attached text file, and what a context provider retrieved
-    /// (for example, for RAG).
+    /// Reference material: a run's document, an attached text file, what a context provider retrieved
+    /// (for example, for RAG, and the content of an agent's MCP resources), and the name and description of a
+    /// remote MCP skill.
     /// </summary>
     Document = 3,
 

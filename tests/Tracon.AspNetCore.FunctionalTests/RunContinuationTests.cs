@@ -1153,6 +1153,46 @@ public sealed class RunContinuationTests
         return null;
     }
 
+    [Fact]
+    public async Task A_continuation_reads_the_recorded_value_again_before_the_model_is_called()
+    {
+        // The recorded value is bound a second time, so a guard reads it a second time.
+        ContinuationProbeTools.Reset();
+
+        var provider = new FakeModelProvider("cont-model").EchoesUserMessage();
+
+        await using var host = await StartHostAsync(
+            o =>
+            {
+                o.Enabled = true;
+                o.MaxAttempts = 1;
+            },
+            provider,
+            static builder => builder.AddContentGuard(new ScriptedContentGuard()));
+
+        var sourceRunId = await SeedCrashedRunAsync(
+            host,
+            new AgentDefinition
+            {
+                Name = AgentName,
+                Instructions = "Help {{customer}} with the order.",
+                Parameters = [new AgentParameter { Name = "customer", Kind = AgentParameterKind.Text, DefaultValue = "friend" }],
+                Model = new ModelBinding { Provider = "cont-model", Model = ModelId },
+                ToolNames = ["get_order_status"],
+            },
+            recordedParameters: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["customer"] = ScriptedContentGuard.BlockedTerm,
+            });
+
+        var continuationRunId = await WaitForContinuationAsync(host, sourceRunId);
+        var continuation = await host.WaitForTerminalRunAsync(continuationRunId);
+
+        continuation.Status.ShouldBe(RunStatus.Failed);
+        continuation.Error.ShouldNotBeNull().Class.ShouldBe(RunErrorClass.ContentBlocked);
+        provider.Requests.ShouldBeEmpty();
+    }
+
     private static async Task<TraconTestHost> StartHostAsync(
         Action<TraconRunContinuationOptions> configureContinuation,
         FakeModelProvider? provider = null,

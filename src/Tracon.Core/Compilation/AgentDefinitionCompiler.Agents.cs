@@ -154,7 +154,7 @@ public sealed partial class AgentDefinitionCompiler
     /// <exception cref="TraconCompilationException">
     /// The definition wants an MCP resource, but the <c>Tracon.Mcp</c> package is not registered.
     /// </exception>
-    private AIContextProvider? CreateMcpResourceProvider(AgentDefinition definition)
+    private RetrievedContextProvider? CreateMcpResourceProvider(AgentDefinition definition)
     {
         if (definition.McpResourceUris.Count == 0)
         {
@@ -178,7 +178,9 @@ public sealed partial class AgentDefinitionCompiler
                 AgentName = definition.Name,
             };
 
-        return _mcpResources.Create(definition.McpResourceUris, tenantId);
+        // What a server says is reference material to the content guards, and the next turn reads it again: the
+        // conversation does not keep a copy of it.
+        return new RetrievedContextProvider(_mcpResources.Create(definition.McpResourceUris, tenantId), turnOnly: true);
     }
 
     /// <summary>

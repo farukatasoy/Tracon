@@ -790,6 +790,14 @@ Only resources declared by the server are read. An invalid reference, unreachabl
 server, or undeclared resource is skipped and logged. Content above the per-resource
 budget is truncated; resources after the total budget is exhausted are skipped.
 
+The resources reach the model as one user-role message before the latest question, not as
+part of the system instructions. The message says that it holds reference material and not
+instructions, and a
+[content guard](/concepts/governance/#content-guards) reads it as `Document`. It is sent on
+every run and is not kept in the conversation history: the message carries the framework's
+chat history source, which a history provider does not store. A history provider of your own
+follows the same rule when it keeps the framework's default request filter.
+
 ## Validate before saving
 
 The validation endpoint compiles the same definition without writing it and without

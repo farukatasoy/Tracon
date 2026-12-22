@@ -230,10 +230,11 @@ Off, `forwardedProps` is not read at all: an agent with a required parameter can
 agent whose parameters all have defaults runs on the defaults.
 
 :::caution[A value is part of the instructions]
-The instructions are the trusted channel to the model, and the content guard does not read them: it inspects what
-users send and what the model answers. A browser that can set a parameter writes part of the instructions, within
-the length limit and the name the schema declares. Turn the option on only when the host accepts that for this
-front end. Keep the schema narrow: declare only the parameters the front end needs, keep `MaxParameterValueLength`
+The instructions are the trusted channel to the model. A browser that can set a parameter writes part of them,
+within the length limit and the name the schema declares. A
+[content guard](/concepts/governance/#text-that-goes-into-the-instructions) reads the value before it goes in,
+but a pattern guard does not stop an instruction written in plain words. Turn the option on only when the host
+accepts that for this front end. Keep the schema narrow: declare only the parameters the front end needs, keep `MaxParameterValueLength`
 low, and prefer a parameter whose value is a short identifier or a choice from a list your agent's instructions
 can name, not free text.
 :::

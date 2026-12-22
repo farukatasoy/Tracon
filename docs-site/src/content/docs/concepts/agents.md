@@ -118,6 +118,11 @@ These ways to start a run carry values too:
   [Run parameters](/guides/ag-ui/#run-parameters). With neither, as is the default, AG-UI carries no values and
   an agent with a required parameter cannot be started from it
 
+A registered [content guard](/concepts/governance/#text-that-goes-into-the-instructions) reads each
+value a caller supplies before it goes into the instructions, on every one of these paths and on a
+replay or a resume. A masked value is what the model, the run record and the tools get; a blocked
+value ends the run with `content_blocked` before the model is called.
+
 A tool of the run can read the values: `TraconRunContext.Current?.Parameters` holds the set the run was bound with
 (the supplied values with the defaults applied) and `ParameterSource` says who supplied them. **Read the two
 together.** A value of `ParameterValueSource.Client` is text a user, or a script in the user's browser, chose, and it

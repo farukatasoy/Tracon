@@ -19,6 +19,10 @@ namespace Tracon;
 /// For a pinned skill the advertised description is checked against the pinned <c>SKILL.md</c>: the description
 /// reaches the model without an approval, and the pin covers the file, not what the list says about it.
 /// </para>
+/// <para>
+/// The name and the description of every skill are written into the agent's instructions, so the content guards read
+/// both, pinned or not. A skill a guard masks or blocks is refused; a guard that throws fails the run.
+/// </para>
 /// </remarks>
 internal sealed class McpSkillsSource : AgentSkillsSource
 {
@@ -27,6 +31,7 @@ internal sealed class McpSkillsSource : AgentSkillsSource
     private readonly Func<string, string, McpSkillServer?> _servers;
     private readonly McpSkillAudit _audit;
     private readonly ILogger _logger;
+    private readonly ContentGuardPipeline? _guards;
 
     /// <summary>Creates the source.</summary>
     /// <param name="references">The definition's references.</param>
@@ -34,13 +39,16 @@ internal sealed class McpSkillsSource : AgentSkillsSource
     /// <param name="servers">A tenant's server by name; <see langword="null"/> when it is not connected.</param>
     /// <param name="audit">Where a refusal is recorded.</param>
     /// <param name="logger">Where a skill that is not offered is reported.</param>
+    /// <param name="guards">The content guards that read a skill's name and description; <see langword="null"/> for none.</param>
     public McpSkillsSource(
         IReadOnlyList<McpSkillReference> references,
         Func<string> tenantId,
         Func<string, string, McpSkillServer?> servers,
         McpSkillAudit audit,
-        ILogger logger)
+        ILogger logger,
+        ContentGuardPipeline? guards = null)
     {
+        _guards = guards;
         _references = references;
         _tenantId = tenantId;
         _servers = servers;
@@ -142,6 +150,7 @@ internal sealed class McpSkillsSource : AgentSkillsSource
 
         var manifest = matches[0];
         ValueTask Reject(string reason, CancellationToken token) => _audit.RejectAsync(tenantId, server.Name, reference.Name, reason, token);
+        McpRemoteSkill offered;
 
         try
         {
@@ -157,7 +166,7 @@ internal sealed class McpSkillsSource : AgentSkillsSource
                 await CheckPinnedDescriptionAsync(server, manifest, reference, cancellationToken).ConfigureAwait(false);
             }
 
-            return new McpRemoteSkill(server, reference, manifest.Uri, frontmatter, Reject);
+            offered = new McpRemoteSkill(server, reference, manifest.Uri, frontmatter, Reject);
         }
         catch (McpSkillRejectedException exception)
         {
@@ -175,6 +184,44 @@ internal sealed class McpSkillsSource : AgentSkillsSource
 
             return null;
         }
+
+        // Outside the try: a guard that throws fails the run, as it does on every other path.
+        if (await GuardRefusalAsync(offered.Frontmatter, cancellationToken).ConfigureAwait(false) is { } refusal)
+        {
+            await Reject(refusal, cancellationToken).ConfigureAwait(false);
+
+            return null;
+        }
+
+        return offered;
+    }
+
+    // The reason names the guard and the rule, never the text it read.
+    private async ValueTask<string?> GuardRefusalAsync(AgentSkillFrontmatter frontmatter, CancellationToken cancellationToken)
+    {
+        if (_guards is not { HasTextGuards: true } || !_guards.Options.InspectInput)
+        {
+            return null;
+        }
+
+        var scope = TraconRunContext.Current;
+
+        foreach (var (member, text) in new[] { ("name", frontmatter.Name), ("description", frontmatter.Description) })
+        {
+            var evaluation = await _guards
+                .EvaluateAsync(
+                    ContentGuardDirection.Input, text, ContentGuardSource.Document, toolName: null, modelId: null,
+                    scope?.RunId, scope?.AgentName, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (evaluation.Decisions is [.., var decision])
+            {
+                return $"the content guard '{decision.GuardName}' (rule: {decision.Result.RuleName ?? "unknown"}) " +
+                    $"did not allow its {member}";
+            }
+        }
+
+        return null;
     }
 
     private static async ValueTask CheckPinnedDescriptionAsync(
