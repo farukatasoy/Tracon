@@ -164,7 +164,7 @@ internal sealed class McpConnection : IAsyncDisposable
         return string.Create(
             CultureInfo.InvariantCulture,
             $"{server.Endpoint}|{server.Transport}|" +
-            $"{server.RequiresApproval}|{server.OAuthEnabled}|{server.OAuthClientId}|" +
+            $"{server.RequiresApproval}|{server.OAuthEnabled}|{server.OAuthClientRegistration}|{server.OAuthClientId}|" +
             $"{server.OAuthClientSecretConfigurationKey}|{server.OAuthScopes}|{server.OAuthAuthorizationMode}|" +
             $"{string.Join(",", server.Headers.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => $"{pair.Key}={pair.Value}"))}|" +
             $"{string.Join(",", server.HeaderConfigurationKeys.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(static pair => $"{pair.Key}={pair.Value}"))}");
@@ -325,10 +325,21 @@ internal sealed class McpConnection : IAsyncDisposable
 
         if (McpTransportFactory.RequiresUnconfiguredCallback(server, options))
         {
-            logger.LogWarning(
-                "MCP server '{ServerName}' skipped: OAuth is enabled but Tracon:Mcp:OAuthCallbackBaseUri " +
-                "is not set. Without a callback address, no redirect registered with the provider can be established.",
-                server.Name);
+            if (options.OAuthCallbackBaseUri is null)
+            {
+                logger.LogWarning(
+                    "MCP server '{ServerName}' skipped: OAuth is enabled but Tracon:Mcp:OAuthCallbackBaseUri " +
+                    "is not set. Without a callback address, no redirect registered with the provider can be established.",
+                    server.Name);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "MCP server '{ServerName}' skipped: it has no OAuth client id to present. A pre-registered client " +
+                    "needs 'oauthClientId'; a client ID metadata document needs an HTTPS " +
+                    "Tracon:Mcp:OAuthCallbackBaseUri. Tracon does not register a client dynamically.",
+                    server.Name);
+            }
 
             return true;
         }

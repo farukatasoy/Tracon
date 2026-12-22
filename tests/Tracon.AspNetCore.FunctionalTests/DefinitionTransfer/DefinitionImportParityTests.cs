@@ -234,6 +234,21 @@ public sealed class DefinitionImportParityTests
     }
 
     [Fact]
+    public async Task A_document_client_with_a_client_id_is_refused_as_the_save_refuses_it()
+    {
+        await using var host = await TraconTestHost.StartAsync();
+        var definition = TransferHost.McpDefinition();
+
+        definition["oauthEnabled"] = true;
+        definition["oauthClientRegistration"] = "ClientMetadataDocument";
+        definition["oauthClientId"] = "client-1";
+
+        var detail = await SaveRawRefusalAsync(host, HttpMethod.Put, "mcp-servers/document", definition, HttpStatusCode.BadRequest);
+
+        await AssertRefusedTheSameWayAsync(host, TransferHost.NewBundle().WithMcpServer("document", definition), "mcpServer", "document", detail);
+    }
+
+    [Fact]
     public async Task An_Authorization_key_beside_OAuth_is_refused_as_the_save_refuses_it()
     {
         await using var host = await TraconTestHost.StartAsync();

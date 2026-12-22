@@ -183,9 +183,11 @@ public sealed class TraconEndpointOptions
     /// <param name="policyName">Name of the policy to apply.</param>
     /// <exception cref="ArgumentException"><paramref name="policyName"/> is empty.</exception>
     /// <remarks>
-    /// The policy applies to every endpoint except <c>{prefix}/api/meta</c>. The
-    /// meta endpoint stays open so the UI can learn which authentication method
-    /// to use, and it returns no sensitive data.
+    /// The policy applies to every endpoint but three, which a caller of the policy cannot use: <c>{prefix}/api/meta</c>,
+    /// so the UI can learn which authentication method to use (it returns no sensitive data);
+    /// <c>{prefix}/api/triggers/{tenantId}/{name}</c> (<see cref="MapInboundTriggers"/>), whose request signature is its
+    /// authentication; and, while <see cref="MapMcpOAuthClientMetadata"/> is on,
+    /// <c>{prefix}/api/mcp-servers/{name}/oauth/client-metadata</c>, which an MCP server's authorization server reads.
     /// </remarks>
     public void RequireAuthorization(string policyName)
     {
@@ -215,7 +217,8 @@ public sealed class TraconEndpointOptions
     /// <para>
     /// The console shell (its HTML, scripts and styles) and the OAuth callback of an MCP server are mapped outside the
     /// role policies: a browser cannot attach a token to a script request, and the redirect of a provider carries none.
-    /// The shell carries no data. Only a general <see cref="RequireAuthorization(string)"/> policy covers them.
+    /// The shell carries no data. Only a general <see cref="RequireAuthorization(string)"/> policy covers them. The client
+    /// ID metadata document (<see cref="MapMcpOAuthClientMetadata"/>) takes no policy at all.
     /// </para>
     /// <para>
     /// A policy provider that THROWS while a role name is resolved is treated
@@ -317,6 +320,31 @@ public sealed class TraconEndpointOptions
     /// </para>
     /// </remarks>
     public bool MapMcpOAuthCallback { get; set; } = true;
+
+    /// <summary>
+    /// Whether the client ID metadata document of an MCP server,
+    /// <c>GET /api/mcp-servers/{name}/oauth/client-metadata</c>, is connected. Default <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Turn it on for an MCP server saved with <c>oauthClientRegistration</c> set to
+    /// <c>ClientMetadataDocument</c>: the authorization server reads the document from that address to learn who the
+    /// client is. The address comes from <c>Tracon:Mcp:OAuthCallbackBaseUri</c>, which has to be HTTPS.
+    /// </para>
+    /// <para>
+    /// The route is anonymous: the caller is the authorization server, which carries no bearer token and cannot pass
+    /// <see cref="AuthorizationPolicy"/>; the loopback restriction does not apply either. The document is a function
+    /// of the server name in the path and of the configured address only. It reads no store, so it says nothing about
+    /// which servers or tenants exist, and it holds no secret. Turned off, the path answers <c>404</c> and vanishes
+    /// from the OpenAPI document.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// app.MapTracon("/tracon", options => options.MapMcpOAuthClientMetadata = true);
+    /// </code>
+    /// </example>
+    public bool MapMcpOAuthClientMetadata { get; set; }
 
     /// <summary>
     /// Whether the discovery endpoint, <c>GET /api/meta</c>, is connected. Default <see langword="true"/>.

@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, ownTenantHeaders, unwrap } from '../lib/api';
 import { absoluteTime, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { McpServerDetail } from '../components/mcp-server-detail';
@@ -26,6 +26,7 @@ import { Tooltip } from '../components/tooltip';
 import { PlusIcon, TrashIcon } from '../components/icons';
 import type {
   TraconMetaResponse as Meta,
+  McpOAuthClientRegistration,
   McpServerRequest,
   McpTransportMode,
   ToolArgumentCondition,
@@ -50,6 +51,7 @@ const EMPTY_FORM: McpForm = {
   enabled: true,
   requiresApproval: true,
   oauthEnabled: false,
+  oauthClientRegistration: 'PreRegistered',
   oauthClientId: '',
   oauthClientSecretConfigurationKey: '',
   oauthScopes: '',
@@ -88,8 +90,15 @@ export function buildServerRequest(
   form: McpForm,
   existing?: Pick<McpServerDefinition, 'headerConfigurationKeys'>,
 ): McpServerRequest {
-  const { name: _name, authorizationKey, ...body } = form;
+  const { name: _name, authorizationKey, ...fields } = form;
   const key = authorizationKey.trim();
+
+  // A client ID metadata document has no registered id and no secret: the server refuses a save that sends
+  // them, and a value typed before the kind was switched must not go along.
+  const body =
+    fields.oauthEnabled === true && fields.oauthClientRegistration === 'ClientMetadataDocument'
+      ? { ...fields, oauthClientId: null, oauthClientSecretConfigurationKey: null }
+      : fields;
 
   if (key.length === 0 || body.oauthEnabled === true) {
     return body;
@@ -100,6 +109,43 @@ export function buildServerRequest(
   );
 
   return { ...body, headerConfigurationKeys: { ...Object.fromEntries(kept), Authorization: key } };
+}
+
+/**
+ * The address the server publishes its client ID metadata document at, read from the document itself: what the
+ * form shows is what the authorization server will be told. A `404` means the application does not publish it.
+ */
+function ClientDocumentAddress({ name }: { name: string }) {
+  const t = useT();
+  const named = /^[a-zA-Z0-9_-]+$/.test(name);
+  const metadata = useQuery({
+    queryKey: ['mcp-client-metadata', name],
+    queryFn: () =>
+      unwrap(
+        client.GET('/api/mcp-servers/{name}/oauth/client-metadata', {
+          params: { path: { name } },
+          // The route belongs to no tenant, so a visited tenant is not sent with it.
+          headers: ownTenantHeaders(),
+        }),
+      ),
+    enabled: named,
+    retry: false,
+  });
+
+  return (
+    <Field
+      label={t('mcp.oauthDocument')}
+      hint={
+        !named
+          ? t('mcp.oauthDocumentNeedsName')
+          : metadata.isError
+            ? t('mcp.oauthDocumentUnavailable')
+            : t('mcp.oauthDocumentHint')
+      }
+    >
+      <TextInput value={named ? (metadata.data?.client_id ?? '') : ''} readOnly />
+    </Field>
+  );
 }
 
 /** A condition row as edited in the form; `value` stays raw text until submit. */
@@ -478,26 +524,49 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
 
             {form.oauthEnabled === true && (
               <>
-                <Field label={t('mcp.oauthClientId')} required>
-                  <TextInput
-                    value={form.oauthClientId ?? ''}
-                    required
-                    onChange={(event) => setForm({ ...form, oauthClientId: event.target.value })}
-                  />
+                <Field label={t('mcp.oauthRegistration')}>
+                  <Select
+                    value={form.oauthClientRegistration ?? 'PreRegistered'}
+                    onChange={(value) =>
+                      setForm({
+                        ...form,
+                        oauthClientRegistration: value as McpOAuthClientRegistration,
+                      })
+                    }
+                  >
+                    <option value="PreRegistered">{t('mcp.oauthRegistrationPreRegistered')}</option>
+                    <option value="ClientMetadataDocument">
+                      {t('mcp.oauthRegistrationDocument')}
+                    </option>
+                  </Select>
                 </Field>
 
-                <Field
-                  label={t('mcp.oauthSecretKey')}
-                  hint={t('mcp.oauthSecretKeyHint')}
-                >
-                  <TextInput
-                    value={form.oauthClientSecretConfigurationKey ?? ''}
-                    placeholder="Tracon:McpSecrets:GithubClientSecret"
-                    onChange={(event) =>
-                      setForm({ ...form, oauthClientSecretConfigurationKey: event.target.value })
-                    }
-                  />
-                </Field>
+                {form.oauthClientRegistration === 'ClientMetadataDocument' ? (
+                  <ClientDocumentAddress name={form.name} />
+                ) : (
+                  <>
+                    <Field label={t('mcp.oauthClientId')} required>
+                      <TextInput
+                        value={form.oauthClientId ?? ''}
+                        required
+                        onChange={(event) => setForm({ ...form, oauthClientId: event.target.value })}
+                      />
+                    </Field>
+
+                    <Field
+                      label={t('mcp.oauthSecretKey')}
+                      hint={t('mcp.oauthSecretKeyHint')}
+                    >
+                      <TextInput
+                        value={form.oauthClientSecretConfigurationKey ?? ''}
+                        placeholder="Tracon:McpSecrets:GithubClientSecret"
+                        onChange={(event) =>
+                          setForm({ ...form, oauthClientSecretConfigurationKey: event.target.value })
+                        }
+                      />
+                    </Field>
+                  </>
+                )}
 
                 <Field label={t('mcp.oauthScopes')} hint={t('mcp.oauthScopesHint')}>
                   <TextInput
@@ -580,7 +649,10 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
                       <Td>
                         {server.oauthEnabled ? (
                           <Mono className="text-xs text-muted">
-                            OAuth: {server.oauthClientId}
+                            OAuth:{' '}
+                            {server.oauthClientRegistration === 'ClientMetadataDocument'
+                              ? t('mcp.oauthDocumentClient')
+                              : server.oauthClientId}
                           </Mono>
                         ) : credentialSummary(server) != null ? (
                           <Mono className="text-xs text-muted">{credentialSummary(server)}</Mono>

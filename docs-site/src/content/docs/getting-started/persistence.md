@@ -189,6 +189,12 @@ A migration can also add a column that an older build does not write. During a r
 upgrade, an instance of the older build that writes a workspace file leaves its size
 column as it was, so the workspace limits count that file at its earlier size until a
 newer instance writes it again.
+
+An older build does not read the client registration kind of an MCP server either. It
+cannot use a server saved with `oauthClientRegistration: "ClientMetadataDocument"`: it
+presents a placeholder client id that the provider refuses, and it registers no client.
+Save such a server after the last instance is upgraded, and delete or disable it before
+you roll back.
 :::
 
 :::danger[Do not edit an applied migration]

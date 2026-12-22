@@ -136,7 +136,7 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
 
         if (!server.OAuthEnabled
             || server.OAuthAuthorizationMode != McpOAuthAuthorizationMode.AuthorizationCode
-            || mcpOptions.OAuthCallbackBaseUri is not { } baseUri)
+            || McpTransportFactory.RequiresUnconfiguredCallback(server, mcpOptions))
         {
             return new McpOAuthStartResult { Status = McpOAuthOperationStatus.NotConfigured };
         }
@@ -151,7 +151,7 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
         // the SDK then ran as that request.
         using (ExecutionContext.SuppressFlow())
         {
-            _ = Task.Run(() => RunAuthorizationAsync(server, baseUri, pending), CancellationToken.None);
+            _ = Task.Run(() => RunAuthorizationAsync(server, pending), CancellationToken.None);
         }
 
         using var timeout = new CancellationTokenSource(mcpOptions.ConnectionTimeout);
@@ -178,6 +178,26 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
 
             return new McpOAuthStartResult { Status = McpOAuthOperationStatus.ConnectionFailed };
         }
+    }
+
+    /// <inheritdoc />
+    public McpOAuthClientDescription? DescribeClient(string serverName)
+    {
+        ArgumentNullException.ThrowIfNull(serverName);
+
+        var options = _options.Value;
+
+        if (!McpTransportFactory.CanPublishClientMetadata(options.OAuthCallbackBaseUri, serverName))
+        {
+            return null;
+        }
+
+        return new McpOAuthClientDescription
+        {
+            ClientId = McpTransportFactory.BuildClientMetadataUri(options.OAuthCallbackBaseUri, serverName).AbsoluteUri,
+            ClientName = options.ClientInfo.Name,
+            RedirectUri = McpTransportFactory.BuildCallbackUri(options.OAuthCallbackBaseUri, serverName).ToString(),
+        };
     }
 
     /// <inheritdoc />
@@ -330,7 +350,7 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
     /// once the authorization address is ready, and
     /// <see cref="PendingAuthorization.Completed"/> once the process finishes.
     /// </summary>
-    private async Task RunAuthorizationAsync(McpServerDefinition server, Uri baseUri, PendingAuthorization pending)
+    private async Task RunAuthorizationAsync(McpServerDefinition server, PendingAuthorization pending)
     {
         try
         {
@@ -346,50 +366,16 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
                 // The same builder as the background connection: a copy here
                 // missed every header resolved from configuration.
                 AdditionalHeaders = McpHeaderBuilder.Build(server, _configuration, _keySpace, _logger),
-                OAuth = new ClientOAuthOptions
-                {
-                    ClientId = server.OAuthClientId,
-                    ClientSecret = McpTransportFactory.ResolveClientSecret(server, _configuration, _keySpace, _logger),
-                    Scopes = McpTransportFactory.ParseScopes(server.OAuthScopes),
-                    RedirectUri = McpTransportFactory.BuildCallbackUri(baseUri, server.Name),
-                    TokenCache = tokenCache,
-                    AuthorizationCallbackHandler = async (context, callbackToken) =>
-                    {
-                        // The callback carries the state the SDK put into this address, so
-                        // the flow is found by that value (see the class remarks).
-                        var state = ReadState(context.AuthorizationUri)
-                            ?? throw new InvalidOperationException(
-                                "The MCP SDK built an authorization address without a 'state' parameter.");
-
-                        pending.Register(state);
-                        _pending[state] = pending;
-
-                        if (_rendezvous is not null)
-                        {
-                            // The marker goes in BEFORE the address goes out: no redirect can come
-                            // earlier than the administrator's click, and another instance accepts
-                            // a redirect only for a state it finds announced.
-                            await _rendezvous.AnnounceAsync(state, callbackToken).ConfigureAwait(false);
-                        }
-
-                        pending.AuthorizationUriReady.TrySetResult(context.AuthorizationUri);
-
-                        using var stopPolling = CancellationTokenSource.CreateLinkedTokenSource(callbackToken);
-                        var polling = _rendezvous is null
-                            ? Task.CompletedTask
-                            : TakeCodeFromOtherInstanceAsync(_rendezvous, state, pending, stopPolling.Token);
-
-                        try
-                        {
-                            return await pending.CodeReceived.Task.WaitAsync(callbackToken).ConfigureAwait(false);
-                        }
-                        finally
-                        {
-                            await stopPolling.CancelAsync().ConfigureAwait(false);
-                            await polling.ConfigureAwait(false);
-                        }
-                    },
-                },
+                // The same settings as the background connection but for the callback handler.
+                OAuth = McpTransportFactory.BuildOAuthOptions(
+                        server,
+                        _configuration,
+                        _options.Value,
+                        _keySpace,
+                        tokenCache,
+                        _logger,
+                        (context, callbackToken) => AwaitAuthorizationCodeAsync(pending, context, callbackToken))
+                    ?? throw new InvalidOperationException($"OAuth is not configured for MCP server '{server.Name}'."),
             };
 
             var transport = McpTransportFactory.CreateTransport(transportOptions, _egressGuard, _loggerFactory, _options.Value.MaxResponseBytes);
@@ -443,6 +429,50 @@ internal sealed class McpOAuthAuthorizationCoordinator : IMcpOAuthCoordinator
                     await _rendezvous.ForgetAsync(state).ConfigureAwait(false);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// The SDK's authorization callback of an interactive flow: publishes the authorization address and waits
+    /// for the code the provider's redirect brings.
+    /// </summary>
+    private async Task<AuthorizationResult?> AwaitAuthorizationCodeAsync(
+        PendingAuthorization pending,
+        AuthorizationCallbackContext context,
+        CancellationToken callbackToken)
+    {
+        // The callback carries the state the SDK put into this address, so
+        // the flow is found by that value (see the class remarks).
+        var state = ReadState(context.AuthorizationUri)
+            ?? throw new InvalidOperationException(
+                "The MCP SDK built an authorization address without a 'state' parameter.");
+
+        pending.Register(state);
+        _pending[state] = pending;
+
+        if (_rendezvous is not null)
+        {
+            // The marker goes in BEFORE the address goes out: no redirect can come
+            // earlier than the administrator's click, and another instance accepts
+            // a redirect only for a state it finds announced.
+            await _rendezvous.AnnounceAsync(state, callbackToken).ConfigureAwait(false);
+        }
+
+        pending.AuthorizationUriReady.TrySetResult(context.AuthorizationUri);
+
+        using var stopPolling = CancellationTokenSource.CreateLinkedTokenSource(callbackToken);
+        var polling = _rendezvous is null
+            ? Task.CompletedTask
+            : TakeCodeFromOtherInstanceAsync(_rendezvous, state, pending, stopPolling.Token);
+
+        try
+        {
+            return await pending.CodeReceived.Task.WaitAsync(callbackToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await stopPolling.CancelAsync().ConfigureAwait(false);
+            await polling.ConfigureAwait(false);
         }
     }
 

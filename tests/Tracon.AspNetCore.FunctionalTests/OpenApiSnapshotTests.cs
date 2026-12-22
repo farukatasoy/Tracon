@@ -147,6 +147,7 @@ public sealed class OpenApiSnapshotTests
             configureEndpoints: options =>
             {
                 options.EnableDiagnosticsEndpoint = true;
+                options.MapMcpOAuthClientMetadata = true;
                 configureMoreEndpoints?.Invoke(options);
             },
             // 🚨 The live voice routes are mapped only when UseLiveVoice() registered

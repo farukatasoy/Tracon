@@ -9508,6 +9508,49 @@
         }
       }
     },
+    "/tracon/api/mcp-servers/{name}/oauth/client-metadata": {
+      "get": {
+        "tags": [
+          "Tracon",
+          "Governance"
+        ],
+        "summary": "Returns the OAuth client ID metadata document of an MCP server.",
+        "description": "Anonymous: the authorization server of an MCP server saved with \u0027oauthClientRegistration: ClientMetadataDocument\u0027 reads it from the client id address. The answer depends only on the name in the path and on \u0027Tracon:Mcp:OAuthCallbackBaseUri\u0027, which has to be HTTPS; it carries no secret and says nothing about which servers exist. Mapped only while \u0027TraconEndpointOptions.MapMcpOAuthClientMetadata\u0027 is on.",
+        "operationId": "TraconMcpOAuthClientMetadata",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthClientMetadataResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tracon/api/triggers/{tenantId}/{name}": {
       "post": {
         "tags": [
@@ -15667,6 +15710,68 @@
         ],
         "description": "The MCP OAuth authorization flow."
       },
+      "McpOAuthClientMetadataResponse": {
+        "required": [
+          "client_id",
+          "client_name",
+          "redirect_uris",
+          "grant_types",
+          "response_types",
+          "token_endpoint_auth_method",
+          "token_endpoint_auth_methods_supported"
+        ],
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The client id: the address of this document."
+          },
+          "client_name": {
+            "type": "string",
+            "description": "Name the authorization server can show on its consent screen."
+          },
+          "redirect_uris": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The only address the authorization server may redirect back to."
+          },
+          "grant_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Grant types the client uses."
+          },
+          "response_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Response types the client uses."
+          },
+          "token_endpoint_auth_method": {
+            "type": "string",
+            "description": "Token endpoint authentication of the client: none, it is a public client."
+          },
+          "token_endpoint_auth_methods_supported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Token endpoint authentication methods the client supports."
+          }
+        },
+        "description": "Client ID metadata document: what the authorization server reads about Tracon as a client."
+      },
+      "McpOAuthClientRegistration": {
+        "enum": [
+          "PreRegistered",
+          "ClientMetadataDocument"
+        ],
+        "description": "How Tracon identifies itself to the authorization server of an OAuth-protected MCP server."
+      },
       "McpOAuthStartResponse": {
         "required": [
           "authorizationUri",
@@ -15936,7 +16041,11 @@
               "null",
               "string"
             ],
-            "description": "The OAuth client identifier. Not a secret, stored as-is."
+            "description": "The OAuth client identifier. Not a secret, stored as-is. Required with\nMcpOAuthClientRegistration.PreRegistered; empty with\nMcpOAuthClientRegistration.ClientMetadataDocument, where the client id is the address of\nthe published document."
+          },
+          "oauthClientRegistration": {
+            "description": "How Tracon identifies itself to the authorization server. Kept, and ignored, while OAuth is off.",
+            "$ref": "#/components/schemas/McpOAuthClientRegistration"
           },
           "oauthClientSecretConfigurationKey": {
             "type": [
@@ -16033,7 +16142,11 @@
               "null",
               "string"
             ],
-            "description": "OAuth client identifier."
+            "description": "OAuth client identifier. Required when \u0060oauthEnabled\u0060 is on with a pre-registered client, empty\nwith a client ID metadata document."
+          },
+          "oauthClientRegistration": {
+            "description": "How Tracon identifies itself to the authorization server. Absent means a pre-registered client.",
+            "$ref": "#/components/schemas/McpOAuthClientRegistration"
           },
           "oauthClientSecretConfigurationKey": {
             "type": [

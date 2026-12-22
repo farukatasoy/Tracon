@@ -120,7 +120,7 @@ decisions can be overridden or composed with your own rules — see
 | Skills | `AddSkill()` or database/file skill sources | Markdown instructions and resources are bounded and validated; `GET /api/skills` and the console list all three sources with `origin`. A definition may replace the instruction that lists them (`SkillSettings.InstructionPrompt`, with `{skills}`) |
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
-| Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), progress reports of running calls (`Tracon:Mcp:ToolProgress`, on by default, bounded), OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
+| Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), progress reports of running calls (`Tracon:Mcp:ToolProgress`, on by default, bounded), OAuth coordination (token in memory or in the distributed cache; a client registered by hand or a published client ID metadata document, never dynamic registration), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
 | MCP resources, skills | `McpResourceUris`, `McpSkills` | A bounded snapshot of selected server resources enters agent context. A server's [skills](/concepts/tools/#skills-from-an-mcp-server), named by server and skill, load with approval, digest checks, an optional content pin and no scripts |
 | Knowledge search | `IEmbeddingGenerator`, memory settings, and PostgreSQL or `UseVectorDataKnowledgeStore()` over a registered `VectorStore` | Character or token chunking with optional Markdown heading cuts, embedding, cosine search (HNSW in PostgreSQL), optional hybrid keyword and vector search (reciprocal rank fusion), tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota |
 
@@ -6088,6 +6088,44 @@ per tenant and server, in the process that obtained them. With more than one ins
 `Tracon:Mcp:OAuthTokenStore` to `DistributedCache`: the tokens are then kept, encrypted, in
 your `IDistributedCache`. See [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 
+### OAuth without a client registered by hand
+
+An OAuth server needs to know which client asks for the token. Register a client with the provider and save its id
+in `oauthClientId` (the default, `oauthClientRegistration: "PreRegistered"`). When the provider has no page to register
+one, and it reads client ID metadata documents, let Tracon publish the document instead:
+
+```json
+{
+  "endpoint": "https://mcp.example.com/mcp",
+  "oauthEnabled": true,
+  "oauthClientRegistration": "ClientMetadataDocument"
+}
+```
+
+```csharp
+app.MapTracon("/tracon", options => options.MapMcpOAuthClientMetadata = true);
+```
+
+The client id is then the address of the document,
+`{Tracon:Mcp:OAuthCallbackBaseUri}api/mcp-servers/{name}/oauth/client-metadata`. The provider reads that address
+during the authorization and finds the client name, the one callback address, and that the client is public:
+it has no client secret, and `oauthClientId` and `oauthClientSecretConfigurationKey` must be empty. Four things
+have to hold:
+
+1. `OAuthCallbackBaseUri` is an **HTTPS** address the authorization server can reach. A provider on the public
+   internet cannot read an address inside your network.
+2. `MapMcpOAuthClientMetadata` is `true`. The route is anonymous, because the provider carries no credential of
+   yours; see [the client ID metadata document is anonymous](/getting-started/security/#the-client-id-metadata-document-is-anonymous).
+3. The provider supports these documents (`client_id_metadata_document_supported` in its metadata). Tracon does
+   not check it first: a provider that does not support them refuses the unknown client id on its own page.
+4. The provider lists `none` first in `token_endpoint_auth_methods_supported`. The MCP SDK takes the first entry
+   and offers no way to choose. With `client_secret_basic` first, the token request carries the client id in a
+   `Basic` header with an empty password, which a provider can refuse with `invalid_client`.
+
+Tracon **never registers a client dynamically** (RFC 7591), with either kind. A dynamic registration can return a
+client secret, and Tracon creates and stores none. Changing the kind, or the callback base of a document client,
+makes another client: the token of the previous one is not used, and you authorize the server again.
+
 ### A server asks the user for input
 
 An MCP server can stop a tool call to ask the user for something: a value the tool
@@ -8791,6 +8829,12 @@ A migration can also add a column that an older build does not write. During a r
 upgrade, an instance of the older build that writes a workspace file leaves its size
 column as it was, so the workspace limits count that file at its earlier size until a
 newer instance writes it again.
+
+An older build does not read the client registration kind of an MCP server either. It
+cannot use a server saved with `oauthClientRegistration: "ClientMetadataDocument"`: it
+presents a placeholder client id that the provider refuses, and it registers no client.
+Save such a server after the last instance is upgraded, and delete or disable it before
+you roll back.
 :::
 
 :::danger[Do not edit an applied migration]
@@ -9395,8 +9439,9 @@ not make an anonymous caller known, and a request from this machine is judged as
 other roles' routes carry no policy. A bearer token in the `Authorization` header is
 read by Tracon's own token layer, as an API key, unless your authentication has already identified the
 caller and the value is not shaped like one (see [your own bearer token](#your-own-bearer-token)). `RequireProductionProfile()` still
-asks for `AuthToken` or `RequireAuthorization`. The console shell and the OAuth callback
-sit outside the role policies; the shell carries no data.
+asks for `AuthToken` or `RequireAuthorization`. The console shell, the OAuth callback and,
+when you turn it on, the [client ID metadata document](#the-client-id-metadata-document-is-anonymous) sit outside the
+role policies; the shell carries no data.
 
 ### A refused role answers with a body
 
@@ -9734,6 +9779,27 @@ memory of the process that obtained it. With more than one instance, `Tracon:Mcp
 keeps it in your `IDistributedCache`, encrypted with the content protector. The application does not start in that mode
 while content protection is off. See
 [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
+
+### The client ID metadata document is anonymous
+
+`GET /api/mcp-servers/{name}/oauth/client-metadata` exists only when you set `MapMcpOAuthClientMetadata`, which is
+off by default. It takes no bearer token, API key, or authorization policy, and the loopback restriction does not
+apply: the caller is the authorization server of an MCP server, on the internet. It answers with the client's
+public description and nothing else:
+
+- The answer depends on the name in the path and on `Tracon:Mcp:OAuthCallbackBaseUri` only. The request's `Host`
+  does not change it, so a forged header cannot move the redirect address.
+- It reads no store and knows no tenant. A name no server has, a server of another tenant, and a disabled server
+  answer the same way, so the route does not say what exists.
+- It carries no secret. The client is public: authorization uses PKCE.
+
+Revision 03 of the client ID metadata document draft tells a client not to derive a document from the request
+path. Tracon does, so that it can answer for every name alike without reading a store: the name, restricted
+to letters, digits, `_` and `-`, chooses which of your own callback addresses the document lists. It cannot point
+anywhere else, and the client name and the base address come from your configuration only.
+
+The provider shows the user the client name: `Tracon:Identity:McpClientName`, or the protocol prefix when that is
+empty. See [OAuth without a client registered by hand](/concepts/tools/#oauth-without-a-client-registered-by-hand).
 
 ### Credential headers are declared by key name
 
@@ -31964,7 +32030,7 @@ See [Azure AI Content Safety](/guides/azure-content-safety/) for what each check
 | `MaxResponseBytes` | `16777216` (16 MiB); a larger response fails the call. A stream of events is counted per event. Applies when a connection is opened. Must be at least 1 |
 | `MaxResourceBytesPerResource` | `65536`. Must be at least 1 |
 | `MaxResourceBytesTotal` | `262144`. Must be at least 1 |
-| `OAuthCallbackBaseUri` | `null`. When set, the path must end with a slash; a value without it stops the application at start |
+| `OAuthCallbackBaseUri` | `null`. When set, the path must end with a slash; a value without it stops the application at start. A server with `oauthClientRegistration: "ClientMetadataDocument"` also needs it to be HTTPS |
 | `OAuthTokenStore` | `Memory` |
 | `OAuthTokenSlidingLifetime` | 30 days. Must be greater than zero in both modes |
 | `AllowedConfigurationPrefix` | `Tracon:McpSecrets:` |
@@ -32932,6 +32998,7 @@ configuration section.
 | `MapOpenAIConversations` | `true` |
 | `MapInboundTriggers` | `true` |
 | `MapMcpOAuthCallback` | `true` |
+| `MapMcpOAuthClientMetadata` | `false` |
 | `MapMetaEndpoint` | `true` |
 | `IgnoreChatCompletionsTuningSettings` | `false` |
 | `RunEventPollInterval` | 250 ms |
@@ -32957,6 +33024,15 @@ never calls those routes exposes; it is not a security control, since the
 routes go through the same role policies, API key scopes, session ownership and
 `IRunAuthorizationHandler` gate as `/api/sessions`.
 
+```mermaid
+flowchart LR
+    accTitle: The three addresses that take no bearer token
+    accDescr: The trigger address relies on the request signature. The OAuth callback relies on its state value, the loopback restriction and the authorization policy. The client ID metadata document, off by default, takes no layer and holds no secret.
+    T["POST /api/triggers/…<br/>MapInboundTriggers, on"] --> ST["Request signature"]
+    C["GET …/oauth/callback<br/>MapMcpOAuthCallback, on"] --> SC["Single-use state,<br/>loopback, your policy"]
+    D["GET …/oauth/client-metadata<br/>MapMcpOAuthClientMetadata, off"] --> SD["No layer: public client<br/>description, no secret"]
+```
+
 The other two switches remove the two addresses that no bearer token guards. `POST /api/triggers/{tenantId}/{name}` accepts a call from a third-party
 server on the open internet and relies on the request's signature alone;
 `GET /api/mcp-servers/{name}/oauth/callback` receives the browser redirect of an
@@ -32967,6 +33043,12 @@ through OAuth sets both to `false` and carries neither address: they answer `404
 and disappear from the OpenAPI document. With `MapInboundTriggers` off, a trigger
 you define can no longer be fired from outside; with `MapMcpOAuthCallback` off, an
 MCP server that needs the authorization code flow cannot finish its sign-in.
+
+A third anonymous address is off until you ask for it. `MapMcpOAuthClientMetadata` is `false`.<!-- claim:option TraconEndpointOptions.MapMcpOAuthClientMetadata=false --> Set it to `true` when an MCP server is saved with `oauthClientRegistration: "ClientMetadataDocument"`:
+`GET /api/mcp-servers/{name}/oauth/client-metadata` then publishes the client's description, which the server's
+authorization server reads without any credential of yours. It takes neither the loopback restriction nor your
+authorization policy, reads no store, and holds no secret; see
+[OAuth without a client registered by hand](/concepts/tools/#oauth-without-a-client-registered-by-hand).
 
 `MapMetaEndpoint` keeps `GET /api/meta`, which the console reads before sign-in; a caller
 the other endpoints would not let in reads `null` for its `version` and `storage`. A host
@@ -39724,6 +39806,16 @@ authorization an instance announced; see
 [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 :::
 
+:::caution[The client ID metadata document answers for every server name]
+With `MapMcpOAuthClientMetadata` on, anyone can read
+`GET /api/mcp-servers/{name}/oauth/client-metadata` for any name, registered or not, so the route says nothing about
+which servers exist. The name chooses the callback path the document lists, under your own configured base only. This
+departs from revision 03 of the client ID metadata document draft, which asks a client not to derive a document from
+the request path. A request to the callback of a name without a pending authorization does nothing: the
+`state` decides. The document holds no secret; see
+[the client ID metadata document is anonymous](/getting-started/security/#the-client-id-metadata-document-is-anonymous).
+:::
+
 :::caution[The audit chain key does not stop someone who holds the key]
 With `Tracon:Audit:ChainKeyId` set, the audit trail's hash is an HMAC under a key kept in configuration, so
 someone who can write the audit table but cannot read the configuration can no longer change an entry and
@@ -40978,13 +41070,33 @@ on it and read its log: a server that cannot be reached, or an OAuth server whos
 
 ### MCP OAuth returns to the wrong address
 
-Set `Tracon:Mcp:OAuthCallbackBaseUri` when proxy or public routing makes the
-inferred address wrong. The callback must still use the prefix and access layers of
-the mapped application. The address of a server's callback is this value followed by
+Set `Tracon:Mcp:OAuthCallbackBaseUri` to the public address of the mapped application; Tracon
+never derives it from a request. The callback must use the prefix and access layers of
+that application. The address of a server's callback is this value followed by
 `api/mcp-servers/{name}/oauth/callback`, so write the path prefix into it and end it with a
 slash: `https://myapp.example.com/tracon/`. Without the final slash the last path segment is
 replaced and the provider is sent to an address that lacks the prefix, so the application does not start
 with such a value: the message shows the address it would have become and the one to write.
+
+### MCP OAuth with a client ID metadata document does not finish
+
+A server saved with `oauthClientRegistration: "ClientMetadataDocument"` presents the address of a document as its
+client id. Check in this order:
+
+- **Authorize answers `409`.** `Tracon:Mcp:OAuthCallbackBaseUri` is missing or is not HTTPS. The catalog skips the
+  server for the same reason and logs it.
+- **The provider cannot read the document.** `MapMcpOAuthClientMetadata` is off (the address answers `404`), or the
+  provider cannot reach your address: a host inside a private network is invisible to a provider on the internet.
+  Open `…/api/mcp-servers/{name}/oauth/client-metadata` from outside your network.
+- **The provider's page says the client is unknown.** The provider does not read client ID metadata documents.
+  Register a client there and use `PreRegistered`.
+- **Consent succeeds and the token exchange fails.** The MCP SDK picks the client authentication method of the
+  token request from the first entry of the provider's `token_endpoint_auth_methods_supported`, and nothing overrides
+  it. With `client_secret_basic` first, the request carries the client id in a `Basic` header with an empty password;
+  with `client_secret_post` first, an empty `client_secret`. A provider can refuse either with `invalid_client`.
+  Register a client at that provider and use `PreRegistered`.
+
+Tracon never falls back to dynamic client registration.
 
 ### `MapTraconMcpServer()` says services are missing
 

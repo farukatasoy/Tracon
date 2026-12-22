@@ -48,6 +48,31 @@ public abstract partial class TwoNodeAcceptanceContract
     }
 
     /// <summary>
+    /// A client ID metadata document keeps no state: node A starts the flow, the redirect reaches node B, and the
+    /// client id of the exchange is the document's address on every node.
+    /// </summary>
+    [Fact]
+    public async Task A_document_client_completes_the_flow_through_the_other_node()
+    {
+        await using var server = await OAuthProtectedMcpServer.StartAsync(features: new OAuthProtectedMcpServer.AuthorizationServerFeatures
+        {
+            ClientIdMetadataDocumentSupported = true,
+            OffersRegistration = true,
+        });
+        await using var pair = await StartOAuthPairAsync(new SharedCache(), callbackBase: "https://tracon.example.test/tracon/");
+
+        await OAuthFlowClient.SaveServerAsync(pair.A, server.Endpoint, registration: McpOAuthClientRegistration.ClientMetadataDocument);
+        var state = await OAuthFlowClient.StartFlowAsync(pair.A);
+
+        (await OAuthFlowClient.CallbackAsync(pair.B, state)).ShouldContain("Authorization complete", Case.Sensitive);
+
+        server.TokenRequests.ShouldHaveSingleItem().ClientId
+            .ShouldBe($"https://tracon.example.test/tracon/api/mcp-servers/{OAuthFlowClient.ServerName}/oauth/client-metadata");
+        await WaitUntil.ValueAsync(() => OAuthFlowClient.ToolNamesAsync(pair.B), OAuthFlowClient.HasLookup, "node B to list the MCP tool");
+        server.RegistrationRequests.ShouldBe(0);
+    }
+
+    /// <summary>
     /// The call, not only the listing: an agent run on node B calls the tool of a server that node A authorized, and the
     /// server answers it.
     /// </summary>
@@ -164,7 +189,8 @@ public abstract partial class TwoNodeAcceptanceContract
     private Task<TwoNodeCluster> StartOAuthPairAsync(
         SharedCache cache,
         Tracon.Testing.FakeModelProvider? model = null,
-        bool tenancy = false)
+        bool tenancy = false,
+        string callbackBase = "http://localhost:5081/tracon/")
     {
         var protector = McpOAuthKit.Protector();
 
@@ -191,9 +217,9 @@ public abstract partial class TwoNodeAcceptanceContract
             configureServices: services =>
             {
                 services.Configure<TraconEgressOptions>(static options => options.AllowPrivateNetworkTargets = true);
-                services.Configure<TraconMcpOptions>(static options =>
+                services.Configure<TraconMcpOptions>(options =>
                 {
-                    options.OAuthCallbackBaseUri = new Uri("http://localhost:5081/tracon/");
+                    options.OAuthCallbackBaseUri = new Uri(callbackBase);
                     options.OAuthTokenStore = McpOAuthTokenStore.DistributedCache;
                 });
                 services.AddSingleton<IDistributedCache>(cache);

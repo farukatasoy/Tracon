@@ -145,6 +145,28 @@ public sealed class DefinitionTransferMcpTests
     }
 
     [Fact]
+    public async Task The_client_registration_travels_with_the_server()
+    {
+        await using var source = await TraconTestHost.StartAsync();
+
+        await source.CreateMcpServerAsync(
+            "documented",
+            new { oauthEnabled = true, oauthClientRegistration = "ClientMetadataDocument" });
+
+        var bundle = await source.ExportAsync("?types=mcpServers");
+
+        bundle["mcpServers"]![0]!["definition"]!["oauthClientRegistration"]!.GetValue<string>().ShouldBe("ClientMetadataDocument");
+
+        await using var target = await TraconTestHost.StartAsync();
+
+        await target.ImportOkAsync(bundle, dryRun: false);
+
+        var stored = await target.Services.GetRequiredService<IMcpServerStore>().GetAsync("default", "documented");
+
+        stored.ShouldNotBeNull().OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.ClientMetadataDocument);
+    }
+
+    [Fact]
     public async Task An_agent_that_needs_a_tool_of_a_new_server_waits_for_the_server_and_then_goes_through()
     {
         await using var server = await LookupMcpServer.StartAsync("from-the-file");

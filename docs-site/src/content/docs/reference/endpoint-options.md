@@ -23,6 +23,7 @@ configuration section.
 | `MapOpenAIConversations` | `true` |
 | `MapInboundTriggers` | `true` |
 | `MapMcpOAuthCallback` | `true` |
+| `MapMcpOAuthClientMetadata` | `false` |
 | `MapMetaEndpoint` | `true` |
 | `IgnoreChatCompletionsTuningSettings` | `false` |
 | `RunEventPollInterval` | 250 ms |
@@ -48,6 +49,15 @@ never calls those routes exposes; it is not a security control, since the
 routes go through the same role policies, API key scopes, session ownership and
 `IRunAuthorizationHandler` gate as `/api/sessions`.
 
+```mermaid
+flowchart LR
+    accTitle: The three addresses that take no bearer token
+    accDescr: The trigger address relies on the request signature. The OAuth callback relies on its state value, the loopback restriction and the authorization policy. The client ID metadata document, off by default, takes no layer and holds no secret.
+    T["POST /api/triggers/…<br/>MapInboundTriggers, on"] --> ST["Request signature"]
+    C["GET …/oauth/callback<br/>MapMcpOAuthCallback, on"] --> SC["Single-use state,<br/>loopback, your policy"]
+    D["GET …/oauth/client-metadata<br/>MapMcpOAuthClientMetadata, off"] --> SD["No layer: public client<br/>description, no secret"]
+```
+
 The other two switches remove the two addresses that no bearer token guards. `POST /api/triggers/{tenantId}/{name}` accepts a call from a third-party
 server on the open internet and relies on the request's signature alone;
 `GET /api/mcp-servers/{name}/oauth/callback` receives the browser redirect of an
@@ -58,6 +68,12 @@ through OAuth sets both to `false` and carries neither address: they answer `404
 and disappear from the OpenAPI document. With `MapInboundTriggers` off, a trigger
 you define can no longer be fired from outside; with `MapMcpOAuthCallback` off, an
 MCP server that needs the authorization code flow cannot finish its sign-in.
+
+A third anonymous address is off until you ask for it. `MapMcpOAuthClientMetadata` is `false`.<!-- claim:option TraconEndpointOptions.MapMcpOAuthClientMetadata=false --> Set it to `true` when an MCP server is saved with `oauthClientRegistration: "ClientMetadataDocument"`:
+`GET /api/mcp-servers/{name}/oauth/client-metadata` then publishes the client's description, which the server's
+authorization server reads without any credential of yours. It takes neither the loopback restriction nor your
+authorization policy, reads no store, and holds no secret; see
+[OAuth without a client registered by hand](/concepts/tools/#oauth-without-a-client-registered-by-hand).
 
 `MapMetaEndpoint` keeps `GET /api/meta`, which the console reads before sign-in; a caller
 the other endpoints would not let in reads `null` for its `version` and `storage`. A host

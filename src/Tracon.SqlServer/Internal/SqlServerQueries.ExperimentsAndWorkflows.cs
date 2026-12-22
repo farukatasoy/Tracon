@@ -382,7 +382,7 @@ internal sealed partial class SqlServerQueries
             inserted.enabled, inserted.requires_approval, inserted.created_at, inserted.updated_at,
             inserted.oauth_enabled, inserted.oauth_client_id,
             inserted.oauth_client_secret_configuration_key, inserted.oauth_scopes,
-            inserted.oauth_authorization_mode, inserted.header_configuration_keys
+            inserted.oauth_authorization_mode, inserted.header_configuration_keys, inserted.oauth_client_registration
             """;
 
         UpsertMcpServer = $"""
@@ -399,7 +399,8 @@ internal sealed partial class SqlServerQueries
                    oauth_client_secret_configuration_key = @oauth_client_secret_configuration_key,
                    oauth_scopes                          = @oauth_scopes,
                    oauth_authorization_mode              = @oauth_authorization_mode,
-                   header_configuration_keys             = @header_configuration_keys
+                   header_configuration_keys             = @header_configuration_keys,
+                   oauth_client_registration             = @oauth_client_registration
              OUTPUT {mcpServerOutput}
              WHERE {TenantPredicate("tenant_id")} AND name = @name;
 
@@ -409,7 +410,7 @@ internal sealed partial class SqlServerQueries
             VALUES (@id, @tenant_id, @name, @description, @endpoint, @transport,
                     @headers, @enabled, @requires_approval, @now, @now,
                     @oauth_enabled, @oauth_client_id, @oauth_client_secret_configuration_key,
-                    @oauth_scopes, @oauth_authorization_mode, @header_configuration_keys);
+                    @oauth_scopes, @oauth_authorization_mode, @header_configuration_keys, @oauth_client_registration);
             """;
 
         // --- Tenants ---

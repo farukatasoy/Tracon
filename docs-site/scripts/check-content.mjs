@@ -1324,7 +1324,7 @@ if (!sourceOnly && existsSync(publishedOpenApi)) {
     }
   }
 
-  const expectedAnonymous = ['TraconAcceptInboundTrigger', 'TraconMcpOAuthCallback', 'TraconMeta'];
+  const expectedAnonymous = ['TraconAcceptInboundTrigger', 'TraconMcpOAuthCallback', 'TraconMcpOAuthClientMetadata', 'TraconMeta'];
   if (anonymousOperations.sort().join(',') !== expectedAnonymous.join(',')) {
     errors.push(`public OpenAPI anonymous-operation drift: ${anonymousOperations.join(', ')}`);
   }

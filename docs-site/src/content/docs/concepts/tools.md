@@ -737,6 +737,44 @@ per tenant and server, in the process that obtained them. With more than one ins
 `Tracon:Mcp:OAuthTokenStore` to `DistributedCache`: the tokens are then kept, encrypted, in
 your `IDistributedCache`. See [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 
+### OAuth without a client registered by hand
+
+An OAuth server needs to know which client asks for the token. Register a client with the provider and save its id
+in `oauthClientId` (the default, `oauthClientRegistration: "PreRegistered"`). When the provider has no page to register
+one, and it reads client ID metadata documents, let Tracon publish the document instead:
+
+```json
+{
+  "endpoint": "https://mcp.example.com/mcp",
+  "oauthEnabled": true,
+  "oauthClientRegistration": "ClientMetadataDocument"
+}
+```
+
+```csharp
+app.MapTracon("/tracon", options => options.MapMcpOAuthClientMetadata = true);
+```
+
+The client id is then the address of the document,
+`{Tracon:Mcp:OAuthCallbackBaseUri}api/mcp-servers/{name}/oauth/client-metadata`. The provider reads that address
+during the authorization and finds the client name, the one callback address, and that the client is public:
+it has no client secret, and `oauthClientId` and `oauthClientSecretConfigurationKey` must be empty. Four things
+have to hold:
+
+1. `OAuthCallbackBaseUri` is an **HTTPS** address the authorization server can reach. A provider on the public
+   internet cannot read an address inside your network.
+2. `MapMcpOAuthClientMetadata` is `true`. The route is anonymous, because the provider carries no credential of
+   yours; see [the client ID metadata document is anonymous](/getting-started/security/#the-client-id-metadata-document-is-anonymous).
+3. The provider supports these documents (`client_id_metadata_document_supported` in its metadata). Tracon does
+   not check it first: a provider that does not support them refuses the unknown client id on its own page.
+4. The provider lists `none` first in `token_endpoint_auth_methods_supported`. The MCP SDK takes the first entry
+   and offers no way to choose. With `client_secret_basic` first, the token request carries the client id in a
+   `Basic` header with an empty password, which a provider can refuse with `invalid_client`.
+
+Tracon **never registers a client dynamically** (RFC 7591), with either kind. A dynamic registration can return a
+client secret, and Tracon creates and stores none. Changing the kind, or the callback base of a document client,
+makes another client: the token of the previous one is not used, and you authorize the server again.
+
 ### A server asks the user for input
 
 An MCP server can stop a tool call to ask the user for something: a value the tool

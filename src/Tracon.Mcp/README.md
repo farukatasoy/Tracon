@@ -65,6 +65,16 @@ field is removed, and a save that still sends it returns `400`.
 
 This way, the database backup, the audit trail, and the UI response never carry a secret.
 
+## OAuth without a client registered by hand
+
+Save a server with `"oauthClientRegistration": "ClientMetadataDocument"` and turn the document endpoint on
+(`options.MapMcpOAuthClientMetadata = true` in `MapTracon`). Tracon then identifies itself with the HTTPS address
+of a client ID metadata document it publishes,
+`{OAuthCallbackBaseUri}api/mcp-servers/{name}/oauth/client-metadata`, as a public client with no secret.
+`OAuthCallbackBaseUri` has to be HTTPS and reachable by the authorization server. Tracon never registers a client
+dynamically (RFC 7591) with either kind, so no provider-issued secret is created or stored.
+See <https://tracon.dev/concepts/tools/#oauth-without-a-client-registered-by-hand>.
+
 ## OAuth tokens and more than one instance
 
 A server that uses OAuth keeps its token out of the database. By default the token stays in the memory of the

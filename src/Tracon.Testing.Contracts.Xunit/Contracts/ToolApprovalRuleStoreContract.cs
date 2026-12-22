@@ -332,6 +332,7 @@ public abstract class McpServerStoreContract : TenantIsolationContract<IMcpServe
             OAuthClientId = "client-id-1",
             OAuthClientSecretConfigurationKey = "Tracon:McpSecrets:ClientSecret",
             OAuthScopes = "repo read:user",
+            OAuthClientRegistration = McpOAuthClientRegistration.ClientMetadataDocument,
         };
 
         var saved = await Store.SaveAsync(written);
@@ -355,7 +356,35 @@ public abstract class McpServerStoreContract : TenantIsolationContract<IMcpServe
             server.OAuthClientSecretConfigurationKey.ShouldBe("Tracon:McpSecrets:ClientSecret");
             server.OAuthScopes.ShouldBe("repo read:user");
             server.OAuthAuthorizationMode.ShouldBe(McpOAuthAuthorizationMode.AuthorizationCode);
+            server.OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.ClientMetadataDocument);
         }
+    }
+
+    [Fact]
+    public async Task Saving_a_server_again_changes_its_client_registration()
+    {
+        // The client registration decides which client id Tracon presents, so an update that keeps the old value
+        // would keep presenting a client the administrator replaced. Both directions, both the saved and the
+        // read record: an upsert writes the insert and the update through different statements.
+        var server = Server("tenant-a", "registration") with { OAuthEnabled = true };
+
+        await Store.SaveAsync(server);
+
+        var document = await Store.SaveAsync(server with { OAuthClientRegistration = McpOAuthClientRegistration.ClientMetadataDocument });
+        var read = await Store.GetAsync("tenant-a", "registration");
+
+        document.OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.ClientMetadataDocument);
+        read.ShouldNotBeNull().OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.ClientMetadataDocument);
+
+        // A document client has no registered id: what a store keeps for its own reasons must not come back as one.
+        document.OAuthClientId.ShouldBeNull();
+        read.ShouldNotBeNull().OAuthClientId.ShouldBeNull();
+
+        var back = await Store.SaveAsync(server with { OAuthClientRegistration = McpOAuthClientRegistration.PreRegistered });
+        read = await Store.GetAsync("tenant-a", "registration");
+
+        back.OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.PreRegistered);
+        read.ShouldNotBeNull().OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.PreRegistered);
     }
 
     [Fact]

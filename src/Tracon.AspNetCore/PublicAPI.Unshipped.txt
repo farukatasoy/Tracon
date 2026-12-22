@@ -100,6 +100,8 @@ Tracon.McpServerRequest.OAuthAuthorizationMode.get -> Tracon.McpOAuthAuthorizati
 Tracon.McpServerRequest.OAuthAuthorizationMode.init -> void
 Tracon.McpServerRequest.OAuthClientId.get -> string?
 Tracon.McpServerRequest.OAuthClientId.init -> void
+Tracon.McpServerRequest.OAuthClientRegistration.get -> Tracon.McpOAuthClientRegistration
+Tracon.McpServerRequest.OAuthClientRegistration.init -> void
 Tracon.McpServerRequest.OAuthClientSecretConfigurationKey.get -> string?
 Tracon.McpServerRequest.OAuthClientSecretConfigurationKey.init -> void
 Tracon.McpServerRequest.OAuthEnabled.get -> bool
@@ -158,6 +160,8 @@ Tracon.TraconEndpointOptions.MapInboundTriggers.get -> bool
 Tracon.TraconEndpointOptions.MapInboundTriggers.set -> void
 Tracon.TraconEndpointOptions.MapMcpOAuthCallback.get -> bool
 Tracon.TraconEndpointOptions.MapMcpOAuthCallback.set -> void
+Tracon.TraconEndpointOptions.MapMcpOAuthClientMetadata.get -> bool
+Tracon.TraconEndpointOptions.MapMcpOAuthClientMetadata.set -> void
 Tracon.TraconEndpointOptions.MapMetaEndpoint.get -> bool
 Tracon.TraconEndpointOptions.MapMetaEndpoint.set -> void
 Tracon.TraconEndpointOptions.MaxJsonBodyBytes.get -> long

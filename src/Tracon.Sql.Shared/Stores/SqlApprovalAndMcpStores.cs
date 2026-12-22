@@ -218,10 +218,11 @@ internal sealed class SqlMcpServerStore : IMcpServerStore
                 DbHelpers.Add(command, "requires_approval", server.RequiresApproval);
                 Dialect.AddTimestamp(command, "now", DateTimeOffset.UtcNow);
                 DbHelpers.Add(command, "oauth_enabled", server.OAuthEnabled);
-                AddNullableText(command, "oauth_client_id", server.OAuthClientId);
+                AddNullableText(command, "oauth_client_id", StoredClientId(server));
                 AddNullableText(command, "oauth_client_secret_configuration_key", server.OAuthClientSecretConfigurationKey);
                 AddNullableText(command, "oauth_scopes", server.OAuthScopes);
                 DbHelpers.Add(command, "oauth_authorization_mode", (short)server.OAuthAuthorizationMode);
+                DbHelpers.Add(command, "oauth_client_registration", (short)server.OAuthClientRegistration);
             },
             (command, token) => DbHelpers.ReadSingleAsync(command, ReadServer, token),
             cancellationToken).ConfigureAwait(false);
@@ -247,6 +248,30 @@ internal sealed class SqlMcpServerStore : IMcpServerStore
             },
             DbHelpers.ExecuteAsync,
             cancellationToken).ConfigureAwait(false) > 0;
+    }
+
+    /// <summary>
+    /// What the <c>oauth_client_id</c> column holds for a document client with no id: a build that does not know the
+    /// <c>oauth_client_registration</c> column reads the id alone, and an empty one would make its MCP SDK register a
+    /// client dynamically and keep the client secret that returns. With this value it presents an id the provider
+    /// refuses instead.
+    /// </summary>
+    internal const string DocumentClientPlaceholder = "tracon:client-id-metadata-document";
+
+    private static string? StoredClientId(McpServerDefinition server)
+        => server.OAuthClientRegistration == McpOAuthClientRegistration.ClientMetadataDocument
+            && string.IsNullOrWhiteSpace(server.OAuthClientId)
+                ? DocumentClientPlaceholder
+                : server.OAuthClientId;
+
+    private static string? ReadClientId(DbDataReader reader, McpOAuthClientRegistration registration)
+    {
+        var value = DbHelpers.GetNullableString(reader, 12);
+
+        return registration == McpOAuthClientRegistration.ClientMetadataDocument
+            && string.Equals(value, DocumentClientPlaceholder, StringComparison.Ordinal)
+                ? null
+                : value;
     }
 
     // Headers are a flat string dictionary; written by hand with Utf8JsonWriter
@@ -298,7 +323,11 @@ internal sealed class SqlMcpServerStore : IMcpServerStore
     }
 
     private static McpServerDefinition ReadServer(DbDataReader reader)
-        => new()
+    {
+        // Last in the column list (McpServerColumns): the reader addresses columns by position.
+        var registration = (McpOAuthClientRegistration)reader.GetInt16(17);
+
+        return new()
         {
             Id = reader.GetGuid(0),
             TenantId = reader.GetString(1),
@@ -312,17 +341,18 @@ internal sealed class SqlMcpServerStore : IMcpServerStore
             CreatedAt = DbHelpers.GetTimestamp(reader, 9),
             UpdatedAt = DbHelpers.GetTimestamp(reader, 10),
             OAuthEnabled = reader.GetBoolean(11),
-            OAuthClientId = DbHelpers.GetNullableString(reader, 12),
+            OAuthClientId = ReadClientId(reader, registration),
             OAuthClientSecretConfigurationKey = DbHelpers.GetNullableString(reader, 13),
             OAuthScopes = DbHelpers.GetNullableString(reader, 14),
             OAuthAuthorizationMode = (McpOAuthAuthorizationMode)reader.GetInt16(15),
 
-            // Last in the column list (McpServerColumns): the reader addresses
-            // columns by position. The indexer keeps the last spelling if a
+            // The indexer keeps the last spelling if a
             // hand-written row repeats a name in another case; the save path
             // rejects that for new records.
             HeaderConfigurationKeys = ReadHeaders(DbHelpers.GetNullableString(reader, 16), StringComparer.OrdinalIgnoreCase),
+            OAuthClientRegistration = registration,
         };
+    }
 
     private void AddNullableText(DbCommand command, string name, string? value)
         => Dialect.AddText(command, name, value);

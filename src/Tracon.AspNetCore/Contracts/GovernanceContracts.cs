@@ -90,9 +90,18 @@ public sealed record McpServerRequest
     [JsonPropertyName("oauthEnabled")]
     public bool OAuthEnabled { get; init; }
 
-    /// <summary>OAuth client identifier.</summary>
+    /// <summary>
+    /// OAuth client identifier. Required when <c>oauthEnabled</c> is on with a pre-registered client, empty
+    /// with a client ID metadata document.
+    /// </summary>
     [JsonPropertyName("oauthClientId")]
     public string? OAuthClientId { get; init; }
+
+    /// <summary>
+    /// How Tracon identifies itself to the authorization server. Absent means a pre-registered client.
+    /// </summary>
+    [JsonPropertyName("oauthClientRegistration")]
+    public McpOAuthClientRegistration OAuthClientRegistration { get; init; }
 
     /// <summary>
     /// Configuration key the OAuth client secret's value is read from. The
@@ -122,6 +131,39 @@ internal sealed record McpPromptArgumentsRequest
 {
     [Description("Prompt arguments.")]
     public IReadOnlyDictionary<string, string>? Arguments { get; init; }
+}
+
+/// <summary>The client ID metadata document of one MCP server, as RFC 7591 names its members.</summary>
+[Description("Client ID metadata document: what the authorization server reads about Tracon as a client.")]
+internal sealed record McpOAuthClientMetadataResponse
+{
+    [JsonPropertyName("client_id")]
+    [Description("The client id: the address of this document.")]
+    public required string ClientId { get; init; }
+
+    [JsonPropertyName("client_name")]
+    [Description("Name the authorization server can show on its consent screen.")]
+    public required string ClientName { get; init; }
+
+    [JsonPropertyName("redirect_uris")]
+    [Description("The only address the authorization server may redirect back to.")]
+    public required IReadOnlyList<string> RedirectUris { get; init; }
+
+    [JsonPropertyName("grant_types")]
+    [Description("Grant types the client uses.")]
+    public required IReadOnlyList<string> GrantTypes { get; init; }
+
+    [JsonPropertyName("response_types")]
+    [Description("Response types the client uses.")]
+    public required IReadOnlyList<string> ResponseTypes { get; init; }
+
+    [JsonPropertyName("token_endpoint_auth_method")]
+    [Description("Token endpoint authentication of the client: none, it is a public client.")]
+    public required string TokenEndpointAuthMethod { get; init; }
+
+    [JsonPropertyName("token_endpoint_auth_methods_supported")]
+    [Description("Token endpoint authentication methods the client supports.")]
+    public required IReadOnlyList<string> TokenEndpointAuthMethodsSupported { get; init; }
 }
 
 [Description("Response for starting OAuth Mode 1.")]

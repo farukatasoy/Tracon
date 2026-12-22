@@ -24,6 +24,9 @@ export default defineConfig({
     // Source maps would more than double the embedded payload and are not
     // useful without the original sources, which are not shipped.
     reportCompressedSize: false,
+    // The console is one chunk and preloads nothing, so the polyfill for
+    // `modulepreload` would be dead code inside the size budget.
+    modulePreload: { polyfill: false },
   },
   server: {
     port: 5173,

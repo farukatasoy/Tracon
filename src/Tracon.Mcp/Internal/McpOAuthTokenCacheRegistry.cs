@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using ModelContextProtocol.Authentication;
 
 namespace Tracon;
@@ -26,7 +27,7 @@ namespace Tracon;
 /// check which server the token came from (measured on <c>ModelContextProtocol.Core</c>
 /// 2.5.0, unchanged from the release before). A cache keyed by the server's NAME alone therefore sent the token to a new
 /// endpoint as soon as an administrator changed it. The cache is bound to the endpoint
-/// and the client id it was created for; a definition that differs gets an empty cache
+/// and the client id it was created for (a document client's id is its metadata address); a definition that differs gets an empty cache
 /// and must be authorized again. The distributed cache keeps the binding next to the token.
 /// </para>
 /// </remarks>
@@ -34,6 +35,7 @@ internal sealed class McpOAuthTokenCacheRegistry
 {
     private readonly McpOAuthDistributedBackend _backend;
     private readonly ILogger _logger;
+    private readonly Uri? _callbackBaseUri;
     private readonly ConcurrentDictionary<McpTenantServerKey, BoundCache> _caches = new();
 
     /// <summary>Initializes a registry that keeps tokens in memory.</summary>
@@ -45,13 +47,18 @@ internal sealed class McpOAuthTokenCacheRegistry
     /// <summary>Initializes a registry in the mode the backend stands for.</summary>
     /// <param name="backend">The distributed services, or the statement that the mode is off.</param>
     /// <param name="loggerFactory">The logger factory.</param>
-    public McpOAuthTokenCacheRegistry(McpOAuthDistributedBackend backend, ILoggerFactory loggerFactory)
+    /// <param name="options">The MCP options; their callback base is part of a document client's id.</param>
+    public McpOAuthTokenCacheRegistry(
+        McpOAuthDistributedBackend backend,
+        ILoggerFactory loggerFactory,
+        IOptions<TraconMcpOptions>? options = null)
     {
         ArgumentNullException.ThrowIfNull(backend);
         ArgumentNullException.ThrowIfNull(loggerFactory);
 
         _backend = backend;
         _logger = loggerFactory.CreateLogger<DistributedMcpTokenCache>();
+        _callbackBaseUri = options?.Value.OAuthCallbackBaseUri;
     }
 
     /// <summary>
@@ -66,7 +73,7 @@ internal sealed class McpOAuthTokenCacheRegistry
         ArgumentNullException.ThrowIfNull(server);
 
         var key = new McpTenantServerKey(tenantId, server.Name);
-        var binding = McpTokenBinding.Of(server);
+        var binding = McpTokenBinding.Of(server, _callbackBaseUri);
 
         while (true)
         {

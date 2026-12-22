@@ -162,8 +162,9 @@ not make an anonymous caller known, and a request from this machine is judged as
 other roles' routes carry no policy. A bearer token in the `Authorization` header is
 read by Tracon's own token layer, as an API key, unless your authentication has already identified the
 caller and the value is not shaped like one (see [your own bearer token](#your-own-bearer-token)). `RequireProductionProfile()` still
-asks for `AuthToken` or `RequireAuthorization`. The console shell and the OAuth callback
-sit outside the role policies; the shell carries no data.
+asks for `AuthToken` or `RequireAuthorization`. The console shell, the OAuth callback and,
+when you turn it on, the [client ID metadata document](#the-client-id-metadata-document-is-anonymous) sit outside the
+role policies; the shell carries no data.
 
 ### A refused role answers with a body
 
@@ -501,6 +502,27 @@ memory of the process that obtained it. With more than one instance, `Tracon:Mcp
 keeps it in your `IDistributedCache`, encrypted with the content protector. The application does not start in that mode
 while content protection is off. See
 [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
+
+### The client ID metadata document is anonymous
+
+`GET /api/mcp-servers/{name}/oauth/client-metadata` exists only when you set `MapMcpOAuthClientMetadata`, which is
+off by default. It takes no bearer token, API key, or authorization policy, and the loopback restriction does not
+apply: the caller is the authorization server of an MCP server, on the internet. It answers with the client's
+public description and nothing else:
+
+- The answer depends on the name in the path and on `Tracon:Mcp:OAuthCallbackBaseUri` only. The request's `Host`
+  does not change it, so a forged header cannot move the redirect address.
+- It reads no store and knows no tenant. A name no server has, a server of another tenant, and a disabled server
+  answer the same way, so the route does not say what exists.
+- It carries no secret. The client is public: authorization uses PKCE.
+
+Revision 03 of the client ID metadata document draft tells a client not to derive a document from the request
+path. Tracon does, so that it can answer for every name alike without reading a store: the name, restricted
+to letters, digits, `_` and `-`, chooses which of your own callback addresses the document lists. It cannot point
+anywhere else, and the client name and the base address come from your configuration only.
+
+The provider shows the user the client name: `Tracon:Identity:McpClientName`, or the protocol prefix when that is
+empty. See [OAuth without a client registered by hand](/concepts/tools/#oauth-without-a-client-registered-by-hand).
 
 ### Credential headers are declared by key name
 

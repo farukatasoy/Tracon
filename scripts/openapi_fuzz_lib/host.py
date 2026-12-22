@@ -102,6 +102,9 @@ class Host:
                 # database never reach a run.
                 "ASPNETCORE_ENVIRONMENT": "Staging",
                 "Tracon__Demo__Roles__Enabled": "true",
+                # The one route of the document the sample leaves unmapped by default: unmapped, its 404 would
+                # not be the documented problem answer.
+                "Tracon__Demo__MapMcpOAuthClientMetadata": "true",
                 "Tracon__Ui__AuthToken": "",
                 "Tracon__PostgreSql__ConnectionString": "",
                 "Tracon__SqlServer__ConnectionString": "",

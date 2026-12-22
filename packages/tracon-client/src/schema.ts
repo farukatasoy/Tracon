@@ -3168,6 +3168,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp-servers/{name}/oauth/client-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the OAuth client ID metadata document of an MCP server.
+         * @description Anonymous: the authorization server of an MCP server saved with 'oauthClientRegistration: ClientMetadataDocument' reads it from the client id address. The answer depends only on the name in the path and on 'Tracon:Mcp:OAuthCallbackBaseUri', which has to be HTTPS; it carries no secret and says nothing about which servers exist. Mapped only while 'TraconEndpointOptions.MapMcpOAuthClientMetadata' is on.
+         */
+        get: operations["TraconMcpOAuthClientMetadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/triggers/{tenantId}/{name}": {
         parameters: {
             query?: never;
@@ -5876,6 +5896,28 @@ export interface components {
          * @enum {unknown}
          */
         McpOAuthAuthorizationMode: "AuthorizationCode";
+        /** @description Client ID metadata document: what the authorization server reads about Tracon as a client. */
+        McpOAuthClientMetadataResponse: {
+            /** @description The client id: the address of this document. */
+            client_id: string;
+            /** @description Name the authorization server can show on its consent screen. */
+            client_name: string;
+            /** @description The only address the authorization server may redirect back to. */
+            redirect_uris: string[];
+            /** @description Grant types the client uses. */
+            grant_types: string[];
+            /** @description Response types the client uses. */
+            response_types: string[];
+            /** @description Token endpoint authentication of the client: none, it is a public client. */
+            token_endpoint_auth_method: string;
+            /** @description Token endpoint authentication methods the client supports. */
+            token_endpoint_auth_methods_supported: string[];
+        };
+        /**
+         * @description How Tracon identifies itself to the authorization server of an OAuth-protected MCP server.
+         * @enum {unknown}
+         */
+        McpOAuthClientRegistration: "PreRegistered" | "ClientMetadataDocument";
         /** @description Response for starting OAuth Mode 1. */
         McpOAuthStartResponse: {
             /** @description Authorization address the admin is redirected to. */
@@ -6008,8 +6050,15 @@ export interface components {
              *     may not name `Authorization` — both would try to manage that header.
              */
             oauthEnabled?: boolean;
-            /** @description The OAuth client identifier. Not a secret, stored as-is. */
+            /**
+             * @description The OAuth client identifier. Not a secret, stored as-is. Required with
+             *     McpOAuthClientRegistration.PreRegistered; empty with
+             *     McpOAuthClientRegistration.ClientMetadataDocument, where the client id is the address of
+             *     the published document.
+             */
             oauthClientId?: null | string;
+            /** @description How Tracon identifies itself to the authorization server. Kept, and ignored, while OAuth is off. */
+            oauthClientRegistration?: components["schemas"]["McpOAuthClientRegistration"];
             /**
              * @description The configuration key the OAuth client secret's value is read from.
              *     The value is never written to the database, under the same rule
@@ -6084,8 +6133,13 @@ export interface components {
              *     `HeaderConfigurationKeys` may not name `Authorization`.
              */
             oauthEnabled?: boolean;
-            /** @description OAuth client identifier. */
+            /**
+             * @description OAuth client identifier. Required when `oauthEnabled` is on with a pre-registered client, empty
+             *     with a client ID metadata document.
+             */
             oauthClientId?: null | string;
+            /** @description How Tracon identifies itself to the authorization server. Absent means a pre-registered client. */
+            oauthClientRegistration?: components["schemas"]["McpOAuthClientRegistration"];
             /**
              * @description Configuration key the OAuth client secret's value is read from. The
              *     value itself is not sent; only the key's name is.
@@ -10185,6 +10239,8 @@ export type LoopJudgeModelResponse = components['schemas']['LoopJudgeModelRespon
 export type LoopOutcome = components['schemas']['LoopOutcome'];
 export type LoopSettings = components['schemas']['LoopSettings'];
 export type McpOAuthAuthorizationMode = components['schemas']['McpOAuthAuthorizationMode'];
+export type McpOAuthClientMetadataResponse = components['schemas']['McpOAuthClientMetadataResponse'];
+export type McpOAuthClientRegistration = components['schemas']['McpOAuthClientRegistration'];
 export type McpOAuthStartResponse = components['schemas']['McpOAuthStartResponse'];
 export type McpPromptArgumentsRequest = components['schemas']['McpPromptArgumentsRequest'];
 export type McpPromptArgumentSummary = components['schemas']['McpPromptArgumentSummary'];
@@ -16824,6 +16880,37 @@ export interface operations {
                 };
                 content: {
                     "text/html": string;
+                };
+            };
+        };
+    };
+    TraconMcpOAuthClientMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpOAuthClientMetadataResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
