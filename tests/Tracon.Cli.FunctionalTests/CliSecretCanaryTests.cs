@@ -134,6 +134,9 @@ public sealed class CliSecretCanaryTests
     [InlineData("sqlserver", "migrate", true)]
     [InlineData("sqlserver", "migrate status", false)]
     [InlineData("sqlserver", "state-check", true)]
+    [InlineData("postgresql", "migrate --schema acme --knowledge --dimensions 8 --read-views", false)]
+    [InlineData("postgresql", "migrate status --knowledge --dimensions 8", true)]
+    [InlineData("sqlserver", "state-check --schema acme", false)]
     public async Task The_connection_password_is_in_no_output_of_a_command_that_cannot_connect(string provider, string command, bool fromEnvironment)
     {
         var password = $"{PasswordStem}-{provider}-e49a01d3";
@@ -146,7 +149,7 @@ public sealed class CliSecretCanaryTests
 
         try
         {
-            // "migrate status" is a command of two words.
+            // "migrate status" is a command of two words, and a case may carry options of its own.
             string[] words = command.Split(' ');
             string[] args = fromEnvironment
                 ? [.. words, "--provider", provider]

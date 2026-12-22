@@ -120,8 +120,17 @@ HNSW cosine-distance index, and creates `document_embedding_terms`, a keyword ta
 GIN index that a trigger fills, for [hybrid search](#hybrid-search). The database role that applies migrations must be
 allowed to create the `vector` extension, or an operator must install it first —
 while the option stays off, none of this runs and no permission is needed. The host applies
-this set (`AutoApplyMigrations`, or `IMigrationApplier.ApplyAsync()`); `tracon migrate`
-applies the core set only. If you upgrade a database that already holds chunks, read
+this set (`AutoApplyMigrations`, or `IMigrationApplier.ApplyAsync()`), and so does a
+deployment step that names it:
+
+```bash
+tracon migrate --provider postgres --connection "$TRACON_CONNECTION" \
+    --knowledge --dimensions 1536
+```
+
+`--dimensions` is required and must equal `Dimensions`; add `--schema` when you set
+`SchemaName`. See the [CLI guide](/guides/cli/#storage-options-give-the-tool-what-your-application-has).
+If you upgrade a database that already holds chunks, read
 [the upgrade note](/guides/production-upgrades/#knowledge-base-keyword-index).
 
 ## Keep the knowledge base in a `VectorData` store
