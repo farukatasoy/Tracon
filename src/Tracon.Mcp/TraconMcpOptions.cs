@@ -77,6 +77,74 @@ public sealed class TraconMcpOptions
     public int MaxResponseBytes { get; set; } = 16 * 1024 * 1024;
 
     /// <summary>
+    /// Whether a tool of a server that offers the MCP Tasks extension is called as a task. The default is <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When on, and the server declares the <c>io.modelcontextprotocol/tasks</c> extension on a connection that speaks the
+    /// 2026-07-28 protocol revision or later, <c>tools/call</c> answers at once with a task id and Tracon polls
+    /// <c>tasks/get</c> for the result. Every request stays short, so a proxy with a first-byte limit does not cut a
+    /// long call. The run waits for the task and the model receives the same result a direct call gives. A server
+    /// that does not offer the extension is called as before, and so is every server while this is off.
+    /// </para>
+    /// <para>
+    /// While this is on, a connection waits for the server's first answer for half of <see cref="ConnectionTimeout"/>,
+    /// at most 30 seconds and at least 5, before it falls back to the older handshake, which cannot run tasks.
+    /// </para>
+    /// <para>
+    /// A tool called this way is bounded by <see cref="TaskTimeout"/> instead of
+    /// <see cref="TraconToolOptions.DefaultTimeout"/>, which still bounds the request that opens the task. A run that is
+    /// cancelled, a task that runs past <see cref="TaskTimeout"/> and a connection that closes (a changed, disabled or
+    /// removed server, or a stopping host) send <c>tasks/cancel</c> to the server.
+    /// </para>
+    /// <para>
+    /// A task is followed by the process that opened it; nothing about it is stored. If that process stops, the remote
+    /// task keeps running until its own time-to-live ends.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// builder.AddTracon()
+    ///        .UseMcp(o =>
+    ///        {
+    ///            o.EnableTasks = true;
+    ///            o.TaskTimeout = TimeSpan.FromMinutes(30);
+    ///        });
+    /// </code>
+    /// </example>
+    public bool EnableTasks { get; set; }
+
+    /// <summary>
+    /// The longest one tool call may take when it runs as a task. The default is 10 minutes.
+    /// </summary>
+    /// <remarks>
+    /// Used only when <see cref="EnableTasks"/> is on. Past it the call ends with a tool timeout and the server is asked
+    /// to cancel the task. Must be at least <see cref="TraconToolOptions.DefaultTimeout"/> and at most about 49.7 days;
+    /// any other value fails at startup.
+    /// </remarks>
+    public TimeSpan TaskTimeout { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The shortest wait between two <c>tasks/get</c> requests. The default is 1 second.
+    /// </summary>
+    /// <remarks>
+    /// A server suggests the wait in <c>pollIntervalMs</c>; Tracon keeps it between this value and
+    /// <see cref="TaskMaxPollInterval"/>, and uses this value when the server suggests none. Used only when
+    /// <see cref="EnableTasks"/> is on. Must be at least 100 milliseconds and no longer than
+    /// <see cref="TaskMaxPollInterval"/>; any other value fails at startup.
+    /// </remarks>
+    public TimeSpan TaskMinPollInterval { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The longest wait between two <c>tasks/get</c> requests. The default is 30 seconds.
+    /// </summary>
+    /// <remarks>
+    /// Caps the wait a server suggests, so a server cannot make Tracon stop polling. Used only when
+    /// <see cref="EnableTasks"/> is on. Must be at most about 49.7 days; any other value fails at startup.
+    /// </remarks>
+    public TimeSpan TaskMaxPollInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// The maximum number of resources accepted from a single server. Resources
     /// beyond this limit are dropped and a warning is logged.
     /// </summary>

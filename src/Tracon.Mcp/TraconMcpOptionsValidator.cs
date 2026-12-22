@@ -11,6 +11,16 @@ namespace Tracon;
 /// </remarks>
 internal sealed class TraconMcpOptionsValidator : IValidateOptions<TraconMcpOptions>
 {
+    // The shortest poll wait. Below it a server that suggests nothing, or zero, would be asked ten times a second or more
+    // for as long as TaskTimeout lasts.
+    private static readonly TimeSpan SmallestPollInterval = TimeSpan.FromMilliseconds(100);
+
+    private readonly IOptions<TraconOptions>? _coreOptions;
+
+    /// <summary>Creates the validator.</summary>
+    /// <param name="coreOptions">The core options; a task may not be given less time than any other tool call.</param>
+    public TraconMcpOptionsValidator(IOptions<TraconOptions>? coreOptions = null) => _coreOptions = coreOptions;
+
     /// <inheritdoc />
     public ValidateOptionsResult Validate(string? name, TraconMcpOptions options)
     {
@@ -90,7 +100,52 @@ internal sealed class TraconMcpOptionsValidator : IValidateOptions<TraconMcpOpti
                 $"Actual value: {options.StaleToolRetention}.");
         }
 
+        // Only while tasks are on: none of the four values is read otherwise, and a host whose DefaultTimeout is longer
+        // than the default TaskTimeout must not stop for a feature it did not turn on.
+        if (options.EnableTasks)
+        {
+            ValidateTasks(options, ref failures);
+        }
+
         return failures is null ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+
+    private void ValidateTasks(TraconMcpOptions options, ref List<string>? failures)
+    {
+        if (!TimerPeriod.IsValid(options.TaskTimeout))
+        {
+            (failures ??= []).Add(TimerPeriod.Failure(
+                $"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.TaskTimeout)}",
+                options.TaskTimeout));
+        }
+        else if (_coreOptions?.Value.Tools.DefaultTimeout is { } toolTimeout && options.TaskTimeout < toolTimeout)
+        {
+            (failures ??= []).Add(
+                $"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.TaskTimeout)} must be at least " +
+                $"{nameof(TraconToolOptions)}.{nameof(TraconToolOptions.DefaultTimeout)} ({toolTimeout}). " +
+                $"Actual value: {options.TaskTimeout}.");
+        }
+
+        if (!TimerPeriod.IsValid(options.TaskMaxPollInterval))
+        {
+            (failures ??= []).Add(TimerPeriod.Failure(
+                $"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.TaskMaxPollInterval)}",
+                options.TaskMaxPollInterval));
+        }
+
+        if (options.TaskMinPollInterval < SmallestPollInterval)
+        {
+            (failures ??= []).Add(
+                $"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.TaskMinPollInterval)} must be at least " +
+                $"{SmallestPollInterval.TotalMilliseconds} milliseconds. Actual value: {options.TaskMinPollInterval}.");
+        }
+        else if (options.TaskMinPollInterval > options.TaskMaxPollInterval)
+        {
+            (failures ??= []).Add(
+                $"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.TaskMinPollInterval)} must not be longer than " +
+                $"{nameof(TraconMcpOptions)}.{nameof(TraconMcpOptions.TaskMaxPollInterval)} ({options.TaskMaxPollInterval}). " +
+                $"Actual value: {options.TaskMinPollInterval}.");
+        }
     }
 
     private static void AddWhenBelowOne(int value, string memberName, ref List<string>? failures)

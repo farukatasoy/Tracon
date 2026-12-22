@@ -120,7 +120,7 @@ decisions can be overridden or composed with your own rules — see
 | Skills | `AddSkill()` or database/file skill sources | Markdown instructions and resources are bounded and validated; `GET /api/skills` and the console list all three sources with `origin` |
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
-| Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
+| Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
 | MCP resources | `AgentDefinition.McpResourceUris` | A bounded snapshot of selected server resources enters agent context |
 | Knowledge search | PostgreSQL, `IEmbeddingGenerator`, and memory settings | Character or token chunking with optional Markdown heading cuts, embedding, HNSW cosine search, optional hybrid keyword and vector search (reciprocal rank fusion), tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota |
 
@@ -5897,6 +5897,11 @@ Tracon is only a client. Five guards:
 Prompts fetched from an MCP server are a **snapshot** an administrator copies into the
 console — an agent never pulls one live. Resource access is limited to the URI set the
 server itself advertises; accepting arbitrary URIs would be an SSRF tool.
+
+A tool that runs longer than a proxy between you and its server allows can run as an MCP
+task instead: with `Tracon:Mcp:EnableTasks`, Tracon takes a task id and polls for the
+result inside the run. See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
 
 OAuth tokens are **never written to the database**. By default they are held in memory,
 per tenant and server, in the process that obtained them. With more than one instance, set
@@ -15485,6 +15490,100 @@ An agent can also receive static MCP resources at run start through
 64 KB per resource and 256 KB total. `UseMcp()` is required. This field is currently
 code/HTTP-only; the console editor does not preserve it.
 
+### Call long tools as tasks
+
+A `tools/call` holds its request open until the tool answers. A client that speaks the
+`2026-07-28` revision gets the response headers together with the result, so a proxy that
+limits the time to the first byte cuts a long call, even one your own timeouts would allow.
+The MCP Tasks extension removes the long request: the server answers at once with a task
+id, and the client asks for the result with short `tasks/get` requests.
+
+Turn it on for the client. It is off by default:
+
+```csharp
+builder.AddTracon()
+    .UseMcp(options =>
+    {
+        options.EnableTasks = true;
+        options.TaskTimeout = TimeSpan.FromMinutes(30);
+    });
+```
+
+`Tracon:Mcp:EnableTasks` and the other `Tracon:Mcp` keys bind the same settings when you
+pass the section to `UseMcp`. A server gets task calls only when it declares the
+`io.modelcontextprotocol/tasks` extension and the connection speaks `2026-07-28` or later;
+every other server is called as before. A server decides for each call whether to open a
+task, so a tool that answers at once still answers at once.
+
+While tasks are on, Tracon waits half of `ConnectionTimeout`, at most 30 seconds (and never
+less than 5), for the server's answer to the connection's first request. A server that answers
+later is spoken to with the older handshake, which cannot run tasks: its tools are then called
+directly, with no error. `GET {prefix}/api/tools` shows which way a tool goes: the timeout of a
+tool that runs as a task is `TaskTimeout`, and a direct tool has none of its own.
+
+```mermaid
+sequenceDiagram
+    accTitle: A tool call run as an MCP task
+    accDescr: Tracon calls the tool, the server answers with a task id, Tracon asks for the task's state until it completes, and the model receives the result as the tool's result.
+    participant Model
+    participant Tracon
+    participant Server as MCP server
+
+    Model->>Tracon: tool call
+    Tracon->>Server: tools/call
+    Server-->>Tracon: task id, pollIntervalMs
+    loop until the task ends
+        Tracon->>Server: tasks/get
+        Server-->>Tracon: working
+    end
+    Tracon->>Server: tasks/get
+    Server-->>Tracon: completed, with the result
+    Tracon-->>Model: the tool result
+```
+
+The run waits for the task inside the tool call, and the model receives the same result a
+direct call gives. Approval, authorization, argument validation and output limits apply as
+they do to any tool. The remote server is not trusted to set how long Tracon waits:
+
+| Bound | Setting | Default |
+|---|---|---:|
+| The whole tool call | `TaskTimeout`. Past it, the call ends with a tool timeout | 10 minutes |
+| The request that opens the task | `Tracon:Tools:DefaultTimeout`, as for any tool | 30 seconds |
+| Wait between two polls | the server's `pollIntervalMs`, held between `TaskMinPollInterval` and `TaskMaxPollInterval` | 1 to 30 seconds |
+| One `tasks/get`, `tasks/update` or `tasks/cancel` | `ConnectionTimeout` | 30 seconds |
+| Failed `tasks/get` requests in a row | fixed | 3 |
+| Requests for input from one task | fixed | 10 |
+
+The polls go through the same connection as every other request, with the same egress
+guard, headers and response limit.
+
+Tracon sends `tasks/cancel` when the run is cancelled, when the call reaches `TaskTimeout`,
+and whenever it stops following a task before the task ended. The request does not hold up
+the run. It also goes out when the connection the task was opened on closes: a changed,
+disabled or deleted server, or a stopping host. Closing waits for it, no longer than
+`ConnectionTimeout`, and the call then fails with a message that names the closed connection.
+
+A run cancelled while the server is still opening the task keeps the request for 5 more
+seconds, so the task the answer names can be cancelled. Only then is the request cancelled,
+so a tool that answers directly hears of the cancellation up to 5 seconds later, and a task
+named after that runs until its time-to-live ends. The protocol's cancellation is a request,
+not a guarantee: a server may finish a task anyway.
+
+A task that asks for input suspends the run as `AwaitingInput`, the same way a direct call
+does ([a server asks the user for input](/concepts/tools/#a-server-asks-the-user-for-input)).
+Tracon cancels that task, and the answered turn calls the tool again, which opens a new one.
+
+Two limits:
+
+- The process that runs the agent follows the task and stores nothing about it. If it stops,
+  the remote task keeps running until its own time-to-live ends, and the run is closed only
+  where [orphaned run recovery](/guides/background-work/#singleton-services-and-orphaned-run-recovery)
+  is on (`Tracon:RunReconciliation:Enabled`), as for any interrupted run. The task id is
+  written to the log.
+- A server built with the MCP C# SDK cannot ask for input by ending the call with
+  `input_required` inside a task: it fails the task with `MRTR and tasks cannot be composed`.
+  Keep `EnableTasks` off for such a server.
+
 ## Publish agents as MCP tools
 
 Choose the allowlist before the application is built, then map the management API
@@ -15570,7 +15669,8 @@ headers together with the result, not before it, so a proxy that times out while
 waits for the first byte cuts a long call. Set `EnableTasks` to serve long-running calls
 as MCP tasks instead: a task-aware client gets an immediate task id back, closes the connection, and polls
 `tasks/get` for the result — useful when an agent's response can take longer than a
-client is willing to keep a connection open.
+client is willing to keep a connection open. Another Tracon instance calls your agents
+this way when it [turns tasks on](#call-long-tools-as-tasks) for its MCP client.
 
 ```csharp
 .UseMcpServer(options =>
@@ -31685,6 +31785,20 @@ The `Keys` and `Columns` checks run while `Enabled` is `false` too: rows encrypt
 earlier are still read through `Keys` after protection is turned off. A `Columns`
 list replaces the default; an empty one keeps every column.
 
+### MCP client tasks
+
+<p class="reads-this">Read by <code>Tracon.Mcp</code> through the configuration overload of <code>UseMcp()</code>. Needs the <code>Tracon.Mcp</code> package.</p>
+
+| Key | Default | What it does |
+|---|---:|---|
+| `Mcp:EnableTasks` | `false`<!-- claim:option TraconMcpOptions.EnableTasks=false --> | Call a tool of a server that offers MCP Tasks as a task |
+| `Mcp:TaskTimeout` | `00:10:00`<!-- claim:option TraconMcpOptions.TaskTimeout=00:10:00 --> | The longest one tool call run as a task may take; at least `Tools:DefaultTimeout` |
+| `Mcp:TaskMinPollInterval` | `00:00:01`<!-- claim:option TraconMcpOptions.TaskMinPollInterval=00:00:01 --> | The shortest wait between two polls; at least 100 milliseconds |
+| `Mcp:TaskMaxPollInterval` | `00:00:30`<!-- claim:option TraconMcpOptions.TaskMaxPollInterval=00:00:30 --> | The longest wait between two polls, whatever the server suggests |
+
+The last three are checked at startup only while `EnableTasks` is on. See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
+
 ## Retention defaults
 
 <p class="reads-this">Read by <code>Tracon.Core</code>. Deletion needs a persistence package; the in-memory stores have nothing to retain across a restart.</p>
@@ -39807,6 +39921,21 @@ response whole before it can trim it, so a 20 MB tool result cost about 500 MB o
 the tool return less, or raise the limit; the result is still trimmed to
 `Tools:DefaultMaxOutputBytes` (1 MiB) afterwards. A stream of events is counted per event, not in
 total. The limit applies when a connection is opened.
+
+### A long MCP tool call is cut, though the tool timeout is longer
+
+A proxy between Tracon and the server limits how long it waits for the first byte, and a
+Streamable HTTP server sends the headers together with the result. If the server offers the
+MCP Tasks extension, set `Tracon:Mcp:EnableTasks` to `true`: the call then answers with a
+task id at once and Tracon polls for the result. A call longer than `Tracon:Tools:DefaultTimeout`
+is then bounded by `Tracon:Mcp:TaskTimeout` (10 minutes). See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
+
+### A task fails with "MRTR and tasks cannot be composed"
+
+The server asked for user input by ending the call with `input_required`, which the MCP C#
+SDK does not support inside a task. Turn `Tracon:Mcp:EnableTasks` off for that application,
+or have the server ask with an elicitation request of its own while the task runs.
 
 ### MCP OAuth says "not found or has expired" after consent
 
