@@ -777,8 +777,9 @@ tracon.AddAgent(new AgentDefinition
 });
 ```
 
-Call `UseMcp()` before compiling an agent that uses this field. Tracon reads these
-resources at the start of each run. The defaults are 64 KiB per resource and 256 KiB
+Call `UseMcp()` before compiling an agent that uses this field. Tracon adds these
+resources to every model call of the agent, and keeps a resource it has read until the
+server reports a change. The defaults are 64 KiB per resource and 256 KiB
 in total. Configure them with `TraconMcpOptions.MaxResourceBytesPerResource` and
 `MaxResourceBytesTotal`.
 
@@ -787,7 +788,8 @@ publish [skills](/concepts/tools/#skills-from-an-mcp-server) that an agent loads
 them, instead of adding them to every run.
 
 Only resources declared by the server are read. An invalid reference, unreachable
-server, or undeclared resource is skipped and logged. Content above the per-resource
+server, or undeclared resource is skipped and logged once for the run; the run does not
+ask for it again, and the next run does. Content above the per-resource
 budget is truncated; resources after the total budget is exhausted are skipped.
 
 The resources reach the model as one user-role message before the latest question, not as

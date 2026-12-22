@@ -315,8 +315,8 @@ internal static partial class WorkflowEndpoints
 
     /// <summary>
     /// Writes, as SSE, the work an identical earlier answer started: the frames of
-    /// <see cref="WorkflowEventStream"/> (<c>run</c>, <c>event</c>…, <c>done</c>), read from the
-    /// stored runs.
+    /// <see cref="WorkflowEventStream"/> (<c>run</c>, <c>event</c>…, then <c>done</c> or
+    /// <c>error</c>), read from the stored runs.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -332,7 +332,8 @@ internal static partial class WorkflowEndpoints
     /// <para>
     /// <strong>It never reports a missing run as success.</strong> A run whose row is gone, and work
     /// that ended without a single stored event (it never started), end with an <c>error</c> frame,
-    /// not <c>done</c>.
+    /// not <c>done</c>. A run whose parameter values a content guard refused ends with the same
+    /// <c>error</c> frame as the live stream.
     /// </para>
     /// <para>
     /// The stored events are the run's history and match the live stream with two measured
@@ -373,6 +374,13 @@ internal static partial class WorkflowEndpoints
             // continues its own sequence, so it is read on from here and not from the start.
             long nextStored = 0;
 
+            // As the live stream does, a run whose parameter values a content guard refused ends with an error frame. Such
+            // a run stops before its graph: it holds a block and no graph event. A block beside graph events is a function
+            // node's own model call, which the live stream does not report.
+            var graphStarted = false;
+            var blocked = false;
+            string? failureText = null;
+
             try
             {
                 await writer.WriteEventAsync(
@@ -400,6 +408,21 @@ internal static partial class WorkflowEndpoints
                         // wrote; that is not a run that started, and it still ends the stream with an error, not "done".
                         readAny |= !RunClosure.IsClosingEvent(stored.Type);
                         nextStored = stored.Sequence + 1;
+
+                        // Every run, and every attempt of one, begins with this event.
+                        if (stored.Type == RunEventType.RunStarted)
+                        {
+                            (graphStarted, blocked, failureText) = (false, false, null);
+                        }
+
+                        graphStarted |= stored.Type is RunEventType.WorkflowStarted or RunEventType.SuperStepStarted
+                            or RunEventType.ExecutorInvoked or RunEventType.ExecutorFailed;
+                        blocked |= stored.Type == RunEventType.ContentBlocked;
+
+                        if (stored.Type == RunEventType.RunFailed)
+                        {
+                            failureText = stored.Text;
+                        }
 
                         var runEvent = stored.Type == RunEventType.RunStarted && run is not null
                             ? stored with { Text = run.WorkflowName ?? run.AgentName, Payload = run.SessionId }
@@ -448,6 +471,14 @@ internal static partial class WorkflowEndpoints
                 if (!readAny)
                 {
                     await FailAsync(writer, sequence, "The run that took this answer never started.").ConfigureAwait(false);
+
+                    return;
+                }
+
+                if (blocked && !graphStarted && failureText is not null)
+                {
+                    await FailAsync(writer, sequence, failureText, TraconContentBlockedException.ContentBlockedErrorType)
+                        .ConfigureAwait(false);
 
                     return;
                 }
@@ -529,11 +560,12 @@ internal static partial class WorkflowEndpoints
             }
         }
 
-        private static Task FailAsync(SseWriter writer, long sequence, string message)
+        private static Task FailAsync(
+            SseWriter writer, long sequence, string message, string type = nameof(InvalidOperationException))
             => writer.WriteEventAsync(
                 sequence,
                 "error",
-                JsonSerializer.Serialize(new FollowFailed(nameof(InvalidOperationException), message), JsonOptions),
+                JsonSerializer.Serialize(new FollowFailed(type, message), JsonOptions),
                 CancellationToken.None);
 
         private sealed record FollowedRun(Guid RunId);

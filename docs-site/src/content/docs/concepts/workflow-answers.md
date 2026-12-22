@@ -42,7 +42,7 @@ answer to a request that was answered under `SingleAnswer` is still refused with
 | The answer | `SingleAnswer` does |
 |---|---|
 | The first one | Starts the run, as in the default mode |
-| The same answer again | Follows the run the first one started: the same SSE frames, read from the stored run, or the same `202` with `Prefer: respond-async`. No second run starts |
+| The same answer again | Follows the run the first one started: the same SSE frames, read from the stored run, or the same `202` with `Prefer: respond-async`. No second run starts. A run whose [parameter value was blocked](/concepts/workflow-parameters/) ends with the same `error` frame on both streams |
 | A different answer | `409 Conflict`; the body names neither the run nor the other answer |
 | The same answer after its run stopped before it took the answer | Starts the work again in a new run |
 

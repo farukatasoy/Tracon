@@ -82,6 +82,16 @@ internal sealed class LookupMcpServer : IAsyncDisposable
         set => Volatile.Write(ref _listing.CallHandler, value);
     }
 
+    /// <summary>
+    /// Whether a read of <see cref="ResourceUri"/> gets no answer: it waits until the client gives up or the server stops.
+    /// The read is counted all the same.
+    /// </summary>
+    public bool HoldResourceReads
+    {
+        get => Volatile.Read(ref _listing.HoldResourceReads);
+        set => Volatile.Write(ref _listing.HoldResourceReads, value);
+    }
+
     /// <summary>The MCP endpoint address.</summary>
     public Uri Endpoint { get; }
 
@@ -165,9 +175,14 @@ internal sealed class LookupMcpServer : IAsyncDisposable
         if (withResource)
         {
             mcp.WithResources([McpServerResource.Create(
-                [Description("The answer.")] () =>
+                [Description("The answer.")] async (CancellationToken cancellationToken) =>
                 {
                     Interlocked.Increment(ref resourceReads.Value);
+
+                    if (Volatile.Read(ref listing.HoldResourceReads))
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); // delay: simulated
+                    }
 
                     return answer;
                 },
@@ -205,6 +220,8 @@ internal sealed class LookupMcpServer : IAsyncDisposable
         public string? Description;
 
         public int FillerTools;
+
+        public bool HoldResourceReads;
 
         public Func<CancellationToken, Task<string>>? CallHandler;
     }

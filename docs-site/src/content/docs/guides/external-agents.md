@@ -95,8 +95,9 @@ and the model sees the new definition.
   `Tracon:Mcp:OAuthTokenStore` set to `DistributedCache` they live, encrypted, in your `IDistributedCache` and
   survive a restart; see [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 
-An agent can also receive static MCP resources at run start through
-`AgentDefinition.McpResourceUris`. Each entry is `{server}:{uri}`. The limits are
+An agent can also receive static MCP resources through
+`AgentDefinition.McpResourceUris`. Tracon adds them to every model call of the agent.
+Each entry is `{server}:{uri}`. The limits are
 64 KB per resource and 256 KB total. `UseMcp()` is required. This field is currently
 code/HTTP-only; the console editor does not preserve it. The resources reach the model as one
 reference message, not as instructions, and a
