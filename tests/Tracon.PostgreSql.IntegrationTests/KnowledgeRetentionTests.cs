@@ -32,6 +32,9 @@ public sealed class KnowledgeRetentionTests(PostgresFixture fixture) : IAsyncLif
 
         var sources = await _context.Vectors.ListSourcesAsync("default", "kb");
         sources.ShouldBe(["new"]);
+
+        // The keyword row of a deleted chunk goes with it.
+        (await _context.ScalarAsync<long>($"SELECT count(*) FROM {_context.SchemaName}.document_embedding_terms;")).ShouldBe(1);
     }
 
     [Fact]

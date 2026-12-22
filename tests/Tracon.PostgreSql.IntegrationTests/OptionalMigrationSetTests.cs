@@ -113,6 +113,9 @@ public sealed class OptionalMigrationSetTests(PostgresFixture fixture)
 
         hasDocumentEmbeddings.ShouldBeFalse();
 
+        (await context.ScalarAsync<bool>($"SELECT to_regclass('{context.SchemaName}.document_embedding_terms') IS NOT NULL;"))
+            .ShouldBeFalse();
+
         var ledgerHasKnowledgeRows = await context.ScalarAsync<long>(
             $"SELECT count(*) FROM {context.SchemaName}.__migrations WHERE set_name = 'knowledge';");
 
@@ -134,6 +137,9 @@ public sealed class OptionalMigrationSetTests(PostgresFixture fixture)
             $"WHERE table_schema = '{context.SchemaName}' AND table_name = 'document_embeddings');");
 
         hasDocumentEmbeddings.ShouldBeTrue();
+
+        (await context.ScalarAsync<bool>($"SELECT to_regclass('{context.SchemaName}.document_embedding_terms') IS NOT NULL;"))
+            .ShouldBeTrue();
 
         var ledgerRow = await context.ScalarAsync<string>(
             $"SELECT name FROM {context.SchemaName}.__migrations WHERE set_name = 'knowledge' AND id = 1;");

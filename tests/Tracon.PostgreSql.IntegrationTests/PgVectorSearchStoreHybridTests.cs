@@ -271,7 +271,9 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
         byHead.ShouldHaveSingleItem().SourceId.ShouldBe("huge");
 
         (await _context.ScalarAsync<bool>(
-            $"SELECT content_tsv @@ phraseto_tsquery('simple', 'tail-word') FROM {_context.SchemaName}.document_embeddings WHERE source_id = 'huge';"))
+            $"SELECT k.content_tsv @@ phraseto_tsquery('simple', 'tail-word') " +
+            $"FROM {_context.SchemaName}.document_embedding_terms AS k JOIN {_context.SchemaName}.document_embeddings AS c ON c.id = k.chunk_id " +
+            "WHERE c.source_id = 'huge';"))
             .ShouldBeFalse("only the prefix of a very long chunk is indexed for keywords");
     }
 
@@ -291,6 +293,39 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
         var hybrid = await SearchAsync(queryText, top: 2);
 
         hybrid.Any(static hit => IsSource(hit, "return")).ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task A_chunk_written_outside_the_store_is_found_by_keyword()
+    {
+        // An instance of an earlier version does not know the keyword table: the trigger fills it all the same.
+        await UpsertAsync("default", "near", "General information.", [1f, 0f, 0f]);
+        await _context.ExecuteAsync($"""
+            INSERT INTO {_context.SchemaName}.document_embeddings
+                (id, tenant_id, collection, source_id, chunk_index, content, embedding, created_at)
+            VALUES (gen_random_uuid(), 'default', 'kb', 'by-hand', 0, 'Note on {Code}.', '[0,0,1]'::vector, now());
+            """);
+
+        var hybrid = await SearchAsync(Code, top: 2);
+
+        Sources(hybrid).ShouldContain("by-hand", StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public async Task Replacing_or_deleting_a_source_removes_its_keyword_rows()
+    {
+        await UpsertAsync("default", "guide", $"Old note on {Code}.", [1f, 0f, 0f]);
+        await UpsertAsync("default", "guide", "A new note without the code.", [1f, 0f, 0f]);
+
+        (await KeywordRowsAsync()).ShouldBe(1);
+        (await _context.ScalarAsync<long>(
+            $"SELECT count(*) FROM {_context.SchemaName}.document_embedding_terms " +
+            $"WHERE content_tsv @@ phraseto_tsquery('pg_catalog.simple', '{Code}');"))
+            .ShouldBe(0);
+
+        await _context.Vectors.DeleteSourceAsync("default", "kb", "guide");
+
+        (await KeywordRowsAsync()).ShouldBe(0);
     }
 
     [Fact]
@@ -367,6 +402,9 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
 
     private static bool IsSource(VectorSearchHit hit, string source)
         => string.Equals(hit.SourceId, source, StringComparison.Ordinal);
+
+    private ValueTask<long> KeywordRowsAsync()
+        => _context.ScalarAsync<long>($"SELECT count(*) FROM {_context.SchemaName}.document_embedding_terms;");
 
     private async Task SeedCorpusAsync()
     {

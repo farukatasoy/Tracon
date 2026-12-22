@@ -225,25 +225,26 @@ trace is read.
 
 The knowledge migration set gets a second file, `keyword_search`, for
 [hybrid search](/guides/knowledge/#hybrid-search). It runs for every PostgreSQL host with
-`EnableKnowledge` on, whatever the search mode, and nothing else changes: a database
-without the knowledge set is not touched.
+`EnableKnowledge` on, whatever the search mode; a database without the knowledge set is
+not touched.
 
-The migration adds a generated `tsvector` column to `document_embeddings` and a GIN index
-over it. PostgreSQL **rewrites the table** to fill the column, and a rewrite rebuilds
-every index on it, the HNSW vector index included, while it holds an exclusive lock: no
-search and no upload runs until it commits.
+The migration adds a table, `document_embedding_terms`, that holds one keyword value per
+chunk, with a GIN index. A trigger on `document_embeddings` fills it on every write, and a
+chunk's row goes with the chunk. The migration fills it for the chunks you already have.
+`document_embeddings` itself and its indexes, the HNSW vector index included, are not
+rewritten.
 
-- **Allow for the time, and raise the command timeout.** With 20,000 chunks of 1,536
-  dimensions the migration took about 65 seconds in a test container with the default
-  `maintenance_work_mem`, nearly all of it rebuilding the HNSW index; the time grows with
-  the number of chunks. Migrations run under `Tracon:PostgreSql:CommandTimeoutSeconds`,
-  30 by default, so a larger knowledge base needs a larger value or `0` for this upgrade.
-  A migration that times out rolls back, and the host does not start.
-- **Run it in a maintenance window.** Apply it with `tracon migrate` before you roll out
-  the new version. A higher `maintenance_work_mem` for that session or database makes the
-  HNSW rebuild much faster.
-- **Old nodes keep working.** The column fills itself, so an instance of the earlier
-  version still uploads and searches after the migration.
+- **Time and space.** With 20,000 chunks of 1,536 dimensions, about 1,000 characters each,
+  the migration took under 3 seconds in a test container and the new table with its index
+  took about 47 MB. It runs under `Tracon:PostgreSql:CommandTimeoutSeconds` (30 by
+  default); for a knowledge base many times that size, raise it for the upgrade.
+- **Searches run on; uploads wait.** The migration blocks writes to `document_embeddings`
+  until it commits, so that no chunk is missed.
+- **Old nodes keep working.** The trigger fills the table for an upload from an instance of
+  the earlier version too.
+- **Grant a restricted role the new table.** If your application role gets table-by-table
+  grants, give it `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `document_embedding_terms`;
+  without them every upload fails.
 
 ## When the state preflight comes back red
 

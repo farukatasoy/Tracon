@@ -20,9 +20,10 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// With <see cref="VectorSearchRequest.QueryText"/> the search is hybrid: one statement ranks the
-/// chunks by cosine distance and, apart, by <c>ts_rank</c> over the generated <c>content_tsv</c>
-/// column, then fuses the two rankings by reciprocal rank. Both legs filter the tenant and the
-/// collection themselves.
+/// chunks by cosine distance and, apart, by <c>ts_rank</c> over the <c>document_embedding_terms</c>
+/// table, which a trigger fills from each chunk's text, then fuses the two rankings by reciprocal
+/// rank. Both legs filter the tenant and the collection themselves. Writes and deletes of this store
+/// name only <c>document_embeddings</c>: the trigger and the cascading foreign key keep the terms.
 /// </para>
 /// <para>
 /// The embedding is sent as <strong>text</strong> (<c>@embedding::vector</c> cast).
@@ -338,13 +339,14 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
             keyword_leg AS (
                 SELECT id, row_number() OVER (ORDER BY relevance DESC, distance, id) AS leg_rank
                 FROM (
-                    SELECT id,
-                           ts_rank(content_tsv, (SELECT query FROM terms)) AS relevance,
-                           embedding <=> @query::vector AS distance
-                    FROM {_schema}.document_embeddings
-                    WHERE tenant_id = @tenant_id AND collection = @collection
-                      AND content_tsv @@ (SELECT query FROM terms)
-                    ORDER BY relevance DESC, distance, id
+                    SELECT chunk.id,
+                           ts_rank(keyword.content_tsv, (SELECT query FROM terms)) AS relevance,
+                           chunk.embedding <=> @query::vector AS distance
+                    FROM {_schema}.document_embedding_terms AS keyword
+                    JOIN {_schema}.document_embeddings AS chunk ON chunk.id = keyword.chunk_id
+                    WHERE keyword.tenant_id = @tenant_id AND chunk.tenant_id = @tenant_id AND chunk.collection = @collection
+                      AND keyword.content_tsv @@ (SELECT query FROM terms)
+                    ORDER BY relevance DESC, distance, chunk.id
                     LIMIT @candidates
                 ) AS matched
             ),

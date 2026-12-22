@@ -114,14 +114,13 @@ alter the existing column. Plan a new database migration and re-embed every docu
 :::
 
 Turning `EnableKnowledge` on applies one additional migration set: it runs
-`CREATE EXTENSION IF NOT EXISTS vector`, creates the `document_embeddings` table, adds
-an HNSW cosine-distance index, and adds a generated `tsvector` column with a GIN index
-for [hybrid search](#hybrid-search). The database role that applies migrations must be
+`CREATE EXTENSION IF NOT EXISTS vector`, creates the `document_embeddings` table with an
+HNSW cosine-distance index, and creates `document_embedding_terms`, a keyword table with a
+GIN index that a trigger fills, for [hybrid search](#hybrid-search). The database role that applies migrations must be
 allowed to create the `vector` extension, or an operator must install it first —
-while the option stays off, none of this runs and no permission is needed. On a
-database that already holds chunks, the hybrid-search migration rewrites the table:
-read [the upgrade note](/guides/production-upgrades/#knowledge-base-keyword-index)
-before you upgrade a large knowledge base.
+while the option stays off, none of this runs and no permission is needed. If you upgrade
+a database that already holds chunks, read
+[the upgrade note](/guides/production-upgrades/#knowledge-base-keyword-index).
 
 ## Give an agent access to one collection
 
