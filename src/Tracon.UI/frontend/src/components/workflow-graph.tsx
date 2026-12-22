@@ -15,8 +15,8 @@ import type { WorkflowGraph } from '../lib/server-types';
  * The compiled workflow graph, drawn as inline SVG.
  *
  * Hand drawn on purpose. mermaid.js renders the very text the server already
- * hands us, but costs around 100 KB gzipped against a 250 KB budget enforced at
- * build time — 40% of the budget for one screen. The layout
+ * hands us, but costs around 100 KB gzipped against a 300 KB budget enforced at
+ * build time — a third of the budget for one screen. The layout
  * lives in `lib/workflow-graph.ts` as pure functions so it can be unit tested
  * without a browser; this file only paints.
  *

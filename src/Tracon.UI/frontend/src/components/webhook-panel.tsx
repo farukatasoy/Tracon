@@ -4,6 +4,16 @@ import { client, unwrap } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import {
+  HeaderEditor,
+  HostChangeWarning,
+  NO_STORED_HEADERS,
+  headerDraft,
+  headerDraftProblem,
+  headerFields,
+  type StoredHeaders,
+} from './header-editor';
+import { Tooltip } from './tooltip';
+import {
   Badge,
   Button,
   Empty,
@@ -20,7 +30,7 @@ import {
   ToggleChip,
   Unauthorized,
 } from './ui';
-import type { WebhookDeliveryStatus, WebhookTestResponse } from '@tracon/client';
+import type { WebhookDeliveryStatus, WebhookSaveRequest, WebhookTestResponse } from '@tracon/client';
 import type { WebhookDelivery, WebhookSubscription } from '../lib/server-types';
 
 /** Every event Tracon can publish. Mirrors `WebhookEvents` on the server. */
@@ -36,6 +46,11 @@ const EVENTS = [
   'run.score.low',
 ] as const;
 
+/** The one place a subscription is written: the form and the row switch both save the whole record. */
+function saveSubscription(name: string, body: WebhookSaveRequest): Promise<WebhookSubscription> {
+  return unwrap(client.PUT('/api/webhooks/{name}', { params: { path: { name } }, body })) as Promise<WebhookSubscription>;
+}
+
 /**
  * Webhook subscriptions and their recent deliveries.
  *
@@ -46,7 +61,8 @@ const EVENTS = [
 export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): ReactNode {
   const t = useT();
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  // `editing` null is the form of a new subscription.
+  const [form, setForm] = useState<{ editing: WebhookSubscription | null } | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const subscriptions = useQuery({
@@ -59,10 +75,18 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
     enabled: canAdminister,
   });
 
+  const invalidate = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ['webhooks'] });
+  };
+
   const remove = useMutation({
     mutationFn: (name: string) =>
       unwrap(client.DELETE('/api/webhooks/{name}', { params: { path: { name } } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['webhooks'] }),
+    onSuccess: (_, name) => {
+      // Saving the form of a deleted subscription would create it again without its headers.
+      setForm((current) => (current?.editing?.name === name ? null : current));
+      invalidate();
+    },
   });
 
   return (
@@ -71,8 +95,8 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
       className="lg:col-span-2"
       actions={
         canAdminister ? (
-          <Button tone="default" onClick={() => setOpen((value) => !value)}>
-            {open ? t('common.close') : t('webhooks.add')}
+          <Button tone="default" onClick={() => setForm((current) => (current === null ? { editing: null } : null))}>
+            {form === null ? t('webhooks.add') : t('common.close')}
           </Button>
         ) : undefined
       }
@@ -85,11 +109,15 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
         </div>
       )}
 
-      {open && (
+      {form !== null && (
         <WebhookForm
-          onDone={() => {
-            setOpen(false);
-            void queryClient.invalidateQueries({ queryKey: ['webhooks'] });
+          key={form.editing?.id ?? 'new'}
+          editing={form.editing}
+          subscriptions={subscriptions.data}
+          onClose={() => setForm(null)}
+          onSaved={() => {
+            setForm(null);
+            invalidate();
           }}
         />
       )}
@@ -105,11 +133,14 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
                 key={subscription.id}
                 subscription={subscription}
                 expanded={expanded === subscription.name}
+                editing={form?.editing?.id === subscription.id}
                 onToggle={() =>
                   setExpanded((current) =>
                     current === subscription.name ? null : subscription.name,
                   )
                 }
+                onEdit={() => setForm({ editing: subscription })}
+                onChanged={invalidate}
                 onDelete={() => remove.mutate(subscription.name)}
               />
             ))}
@@ -127,12 +158,19 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
 function SubscriptionRow({
   subscription,
   expanded,
+  editing,
   onToggle,
+  onEdit,
+  onChanged,
   onDelete,
 }: {
   subscription: WebhookSubscription;
   expanded: boolean;
+  /** The form holds this subscription: the row switch would be undone by saving it. */
+  editing: boolean;
   onToggle: () => void;
+  onEdit: () => void;
+  onChanged: () => void;
   onDelete: () => void;
 }): ReactNode {
   const t = useT();
@@ -141,6 +179,17 @@ function SubscriptionRow({
       unwrap(
         client.POST('/api/webhooks/{name}/test', { params: { path: { name: subscription.name } } }),
       ) as Promise<WebhookTestResponse>,
+  });
+  // The record's own fields; neither header map is sent, so the server keeps both.
+  const flip = useMutation({
+    mutationFn: () =>
+      saveSubscription(subscription.name, {
+        url: subscription.url,
+        events: subscription.events,
+        secretConfigurationKey: subscription.secretConfigurationKey ?? null,
+        enabled: !subscription.enabled,
+      }),
+    onSuccess: onChanged,
   });
 
   return (
@@ -159,7 +208,21 @@ function SubscriptionRow({
             {t('webhooks.failing', { count: subscription.consecutiveFailures })}
           </Badge>
         )}
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          <Tooltip text={t('webhooks.switchHint')}>
+            <Button
+              tone="ghost"
+              testId="webhook-switch"
+              disabled={editing}
+              busy={flip.isPending}
+              onClick={() => flip.mutate()}
+            >
+              {subscription.enabled ? t('webhooks.disable') : t('webhooks.enable')}
+            </Button>
+          </Tooltip>
+          <Button tone="ghost" onClick={onEdit}>
+            {t('common.edit')}
+          </Button>
           <Button tone="ghost" testId="webhook-test" onClick={() => test.mutate()}>
             {test.isPending ? t('webhooks.sending') : t('webhooks.sendTest')}
           </Button>
@@ -203,6 +266,12 @@ function SubscriptionRow({
       {test.isError && (
         <div className="mt-2">
           <ErrorNote error={test.error} onRetry={() => test.mutate()} />
+        </div>
+      )}
+
+      {flip.isError && (
+        <div className="mt-2">
+          <ErrorNote error={flip.error} onRetry={() => flip.mutate()} />
         </div>
       )}
 
@@ -280,50 +349,93 @@ function deliveryTone(status: WebhookDeliveryStatus): 'success' | 'danger' | 'wa
   }
 }
 
-function WebhookForm({ onDone }: { onDone: () => void }): ReactNode {
+function WebhookForm({
+  editing,
+  subscriptions,
+  onClose,
+  onSaved,
+}: {
+  /** The stored subscription the form changes; `null` adds one. */
+  editing: WebhookSubscription | null;
+  /** The stored list; `undefined` until it has answered. */
+  subscriptions: WebhookSubscription[] | undefined;
+  onClose: () => void;
+  onSaved: () => void;
+}): ReactNode {
   const t = useT();
-  const [name, setName] = useState('');
-  const [url, setUrl] = useState('');
-  const [secretKey, setSecretKey] = useState('');
-  const [events, setEvents] = useState<string[]>(['run.completed', 'run.failed']);
-  const [enabled, setEnabled] = useState(false);
+  const stored: StoredHeaders = editing ?? NO_STORED_HEADERS;
+  const [name, setName] = useState(editing?.name ?? '');
+  const [url, setUrl] = useState(editing?.url ?? '');
+  const [secretKey, setSecretKey] = useState(editing?.secretConfigurationKey ?? '');
+  const [events, setEvents] = useState<readonly string[]>(editing?.events ?? ['run.completed', 'run.failed']);
+  const [enabled, setEnabled] = useState(editing?.enabled ?? false);
+  const [headers, setHeaders] = useState(() => headerDraft(stored));
+  // An event of the record that has no chip of its own (a test event, a newer server's) stays visible and is sent back.
+  const [choices] = useState<readonly string[]>(() => [
+    ...EVENTS,
+    ...(editing?.events ?? []).filter((event) => !(EVENTS as readonly string[]).includes(event)),
+  ]);
+
+  // The server saves by name: a new subscription under a stored name would replace that one.
+  const nameTaken = editing === null && (subscriptions?.some((entry) => entry.name === name) ?? false);
+  const canSave =
+    subscriptions !== undefined &&
+    !nameTaken &&
+    name.trim() !== '' &&
+    url.trim() !== '' &&
+    headerDraftProblem(headers) === null;
 
   const save = useMutation({
     mutationFn: () =>
-      unwrap(
-        client.PUT('/api/webhooks/{name}', {
-          params: { path: { name } },
-          body: {
-            url,
-            events,
-            secretConfigurationKey: secretKey.trim() === '' ? null : secretKey.trim(),
-            enabled,
-          },
-        }),
-      ) as Promise<WebhookSubscription>,
-    onSuccess: onDone,
+      saveSubscription(name, {
+        url,
+        events: [...events],
+        secretConfigurationKey: secretKey.trim() === '' ? null : secretKey.trim(),
+        enabled,
+        ...headerFields(headers, stored),
+      }),
+    onSuccess: onSaved,
   });
+  const submit = (): void => {
+    if (canSave) {
+      save.mutate();
+    }
+  };
 
   return (
     <PanelBand className="space-y-3 p-4">
+      {editing !== null && <h3 className="text-sm font-semibold">{t('webhooks.editTitle', { name: editing.name })}</h3>}
+
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={t('common.name')} required>
-          <TextInput
-            value={name}
-            placeholder="order-service"
-            data-testid="webhook-name"
-            onChange={(event) => setName(event.target.value)}
-          />
+        <Field
+          label={t('common.name')}
+          required
+          hint={editing === null ? undefined : t('webhooks.nameFixed')}
+          error={nameTaken ? t('webhooks.nameTaken') : undefined}
+        >
+          {(ids) => (
+            <TextInput
+              {...ids}
+              value={name}
+              readOnly={editing !== null}
+              placeholder="order-service"
+              data-testid="webhook-name"
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
         </Field>
         <Field label={t('webhooks.url')} required hint={t('webhooks.urlHint')}>
           <TextInput
             value={url}
+            autoFocus={editing !== null}
             placeholder="https://example.com/hooks/tracon"
             data-testid="webhook-url"
             onChange={(event) => setUrl(event.target.value)}
           />
         </Field>
       </div>
+
+      <HostChangeWarning from={editing?.url ?? null} to={url} draft={headers} stored={stored} />
 
       <Field
         label={t('webhooks.signingKey')}
@@ -337,9 +449,16 @@ function WebhookForm({ onDone }: { onDone: () => void }): ReactNode {
         />
       </Field>
 
+      <HeaderEditor
+        draft={headers}
+        onChange={setHeaders}
+        stored={stored}
+        keyPlaceholder="Tracon:WebhookSecrets:order-service-api-key"
+      />
+
       <Field label={t('webhooks.events')} required>
         <div className="flex flex-wrap gap-1.5">
-          {EVENTS.map((event) => {
+          {choices.map((event) => {
             const selected = events.includes(event);
 
             return (
@@ -372,18 +491,13 @@ function WebhookForm({ onDone }: { onDone: () => void }): ReactNode {
         {t('common.enabled')}
       </label>
 
-      {save.isError && <ErrorNote error={save.error} onRetry={() => save.mutate()} />}
+      {save.isError && <ErrorNote error={save.error} onRetry={submit} />}
 
       <div className="flex items-center gap-2">
-        <Button
-          tone="primary"
-          disabled={save.isPending || name.trim() === '' || url.trim() === ''}
-          testId="webhook-save"
-          onClick={() => save.mutate()}
-        >
+        <Button tone="primary" disabled={save.isPending || !canSave} testId="webhook-save" onClick={submit}>
           {save.isPending ? t('common.saving') : t('webhooks.save')}
         </Button>
-        <Button tone="ghost" onClick={onDone}>
+        <Button tone="ghost" onClick={onClose}>
           {t('common.cancel')}
         </Button>
       </div>

@@ -1,9 +1,10 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, ownTenantHeaders, unwrap } from '../lib/api';
+import { client, unwrap } from '../lib/api';
 import { absoluteTime, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { McpServerDetail } from '../components/mcp-server-detail';
+import { McpServerForm, saveMcpServer, serverFields } from '../components/mcp-server-form';
 import {
   Badge,
   Button,
@@ -24,38 +25,8 @@ import {
 import { Toolbar } from '../components/toolbar';
 import { Tooltip } from '../components/tooltip';
 import { PlusIcon, TrashIcon } from '../components/icons';
-import type {
-  TraconMetaResponse as Meta,
-  McpOAuthClientRegistration,
-  McpServerRequest,
-  McpTransportMode,
-  ToolArgumentCondition,
-  ToolArgumentOperator,
-} from '@tracon/client';
+import type { TraconMetaResponse as Meta, ToolArgumentCondition, ToolArgumentOperator } from '@tracon/client';
 import type { McpServerDefinition, ToolApprovalRule } from '../lib/server-types';
-
-/**
- * The create form. `authorizationKey` is a form-only field: the name of the
- * configuration key the `Authorization` header is read from. It is sent as
- * `headerConfigurationKeys.Authorization`, never under its own name (see
- * {@link buildServerRequest}).
- */
-type McpForm = McpServerRequest & { name: string; authorizationKey: string };
-
-const EMPTY_FORM: McpForm = {
-  name: '',
-  description: '',
-  endpoint: '',
-  transport: 'StreamableHttp',
-  authorizationKey: '',
-  enabled: true,
-  requiresApproval: true,
-  oauthEnabled: false,
-  oauthClientRegistration: 'PreRegistered',
-  oauthClientId: '',
-  oauthClientSecretConfigurationKey: '',
-  oauthScopes: '',
-};
 
 /**
  * What the list shows in the authentication column: the configuration key the
@@ -72,80 +43,6 @@ function credentialSummary(server: McpServerDefinition): string | null {
   }
 
   return keyed.length > 0 ? keyed.map(([header]) => header).join(', ') : null;
-}
-
-/**
- * The body of the save request. A filled `authorizationKey` becomes the
- * `Authorization` entry of `headerConfigurationKeys`; an empty one sends NO
- * map at all, because an absent map keeps the stored one and `{}` would erase
- * it. With OAuth on the key is never sent: OAuth manages that header.
- *
- * A filled map REPLACES the stored one, and the form saves by name, so a name
- * that already exists would lose its other credential headers. The stored map
- * (the list carries it unmasked: it holds key names only) is therefore carried
- * over, minus any `Authorization` entry in another letter case, which the server
- * would refuse as a duplicate.
- */
-export function buildServerRequest(
-  form: McpForm,
-  existing?: Pick<McpServerDefinition, 'headerConfigurationKeys'>,
-): McpServerRequest {
-  const { name: _name, authorizationKey, ...fields } = form;
-  const key = authorizationKey.trim();
-
-  // A client ID metadata document has no registered id and no secret: the server refuses a save that sends
-  // them, and a value typed before the kind was switched must not go along.
-  const body =
-    fields.oauthEnabled === true && fields.oauthClientRegistration === 'ClientMetadataDocument'
-      ? { ...fields, oauthClientId: null, oauthClientSecretConfigurationKey: null }
-      : fields;
-
-  if (key.length === 0 || body.oauthEnabled === true) {
-    return body;
-  }
-
-  const kept = Object.entries(existing?.headerConfigurationKeys ?? {}).filter(
-    ([header]) => header.toLowerCase() !== 'authorization',
-  );
-
-  return { ...body, headerConfigurationKeys: { ...Object.fromEntries(kept), Authorization: key } };
-}
-
-/**
- * The address the server publishes its client ID metadata document at, read from the document itself: what the
- * form shows is what the authorization server will be told. A `404` means the application does not publish it.
- */
-function ClientDocumentAddress({ name }: { name: string }) {
-  const t = useT();
-  const named = /^[a-zA-Z0-9_-]+$/.test(name);
-  const metadata = useQuery({
-    queryKey: ['mcp-client-metadata', name],
-    queryFn: () =>
-      unwrap(
-        client.GET('/api/mcp-servers/{name}/oauth/client-metadata', {
-          params: { path: { name } },
-          // The route belongs to no tenant, so a visited tenant is not sent with it.
-          headers: ownTenantHeaders(),
-        }),
-      ),
-    enabled: named,
-    retry: false,
-  });
-
-  return (
-    <Field
-      label={t('mcp.oauthDocument')}
-      hint={
-        !named
-          ? t('mcp.oauthDocumentNeedsName')
-          : metadata.isError
-            ? t('mcp.oauthDocumentUnavailable')
-            : t('mcp.oauthDocumentHint')
-      }
-    >
-      <TextInput value={named ? (metadata.data?.client_id ?? '') : ''} readOnly />
-    </Field>
-  );
 }
 
 /** A condition row as edited in the form; `value` stays raw text until submit. */
@@ -235,8 +132,8 @@ function buildConditionValue(operator: ToolArgumentOperator, raw: string): ToolA
 export function McpScreen({ meta }: { meta: Meta }): ReactNode {
   const t = useT();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [showForm, setShowForm] = useState(false);
+  // The open server form; `editing` null is the form of a new server.
+  const [form, setForm] = useState<{ editing: McpServerDefinition | null } | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [ruleForm, setRuleForm] = useState(EMPTY_RULE_FORM);
   const [showRuleForm, setShowRuleForm] = useState(false);
@@ -262,27 +159,20 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
     void queryClient.invalidateQueries({ queryKey: ['tools'] });
   };
 
-  const save = useMutation({
-    mutationFn: () =>
-      unwrap(
-        client.PUT('/api/mcp-servers/{name}', {
-          params: { path: { name: form.name } },
-          body: buildServerRequest(
-            form,
-            servers.data?.find((server) => server.name === form.name),
-          ),
-        }),
-      ),
-    onSuccess: () => {
-      setForm(EMPTY_FORM);
-      setShowForm(false);
+  const remove = useMutation({
+    mutationFn: (name: string) =>
+      unwrap(client.DELETE('/api/mcp-servers/{name}', { params: { path: { name } } })),
+    onSuccess: (_, name) => {
+      // Saving the form of a deleted server would create it again without its headers.
+      setForm((current) => (current?.editing?.name === name ? null : current));
       invalidate();
     },
   });
 
-  const remove = useMutation({
-    mutationFn: (name: string) =>
-      unwrap(client.DELETE('/api/mcp-servers/{name}', { params: { path: { name } } })),
+  // The server's own fields; neither header map is sent, so the server keeps both.
+  const toggle = useMutation({
+    mutationFn: (server: McpServerDefinition) =>
+      saveMcpServer(server.name, { ...serverFields(server), enabled: !server.enabled }),
     onSuccess: invalidate,
   });
 
@@ -361,7 +251,10 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
                   {t('mcp.refreshTools')}
                 </Button>
               </Tooltip>
-              <Button tone="primary" onClick={() => setShowForm((current) => !current)}>
+              <Button
+                tone="primary"
+                onClick={() => setForm((current) => (current?.editing === null ? null : { editing: null }))}
+              >
                 <PlusIcon className="size-3.5" />
                 {t('mcp.addServer')}
               </Button>
@@ -377,10 +270,10 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
         </div>
       </Panel>
 
-      {/* Four mutations whose failure used to be swallowed. A refresh that the
-          server refused, an OAuth start that never opened, a delete that did
-          not take — each leaves the screen looking exactly as it did. */}
-      {(refresh.isError || authorize.isError || remove.isError || removeRule.isError) && (
+      {/* A refresh that the server refused, an OAuth start that never opened, a
+          delete or a switch that did not take — each leaves the screen looking
+          exactly as it did. */}
+      {(refresh.isError || authorize.isError || remove.isError || toggle.isError || removeRule.isError) && (
         <div className="mb-4 flex flex-col gap-2">
           {refresh.isError && (
             <ErrorNote error={refresh.error} onRetry={() => refresh.mutate()} />
@@ -403,6 +296,14 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
               }
             />
           )}
+          {toggle.isError && (
+            <ErrorNote
+              error={toggle.error}
+              onRetry={
+                toggle.variables === undefined ? undefined : () => toggle.mutate(toggle.variables)
+              }
+            />
+          )}
           {removeRule.isError && (
             <ErrorNote
               error={removeRule.error}
@@ -416,178 +317,21 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
         </div>
       )}
 
-      {showForm && (
-        <Panel title={t('mcp.newServer')} className="mb-4">
-          <form
-            className="grid gap-3 p-4 sm:grid-cols-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-
-              // 🚨 The credential headers to keep come from the stored list. A save made before the list has answered
-              // sends no map of them, and a filled map REPLACES the stored one: `X-Api-Key` would be erased silently.
-              if (!servers.isSuccess) {
-                return;
-              }
-
-              save.mutate();
+      {form !== null && (
+        <Panel
+          title={form.editing === null ? t('mcp.newServer') : t('mcp.editServer', { name: form.editing.name })}
+          className="mb-4"
+        >
+          <McpServerForm
+            key={form.editing?.id ?? 'new'}
+            editing={form.editing}
+            servers={servers.data}
+            onSaved={() => {
+              setForm(null);
+              invalidate();
             }}
-          >
-            <Field label={t('common.name')} required hint={t('mcp.nameHint')}>
-              <TextInput
-                value={form.name}
-                required
-                pattern="[a-zA-Z0-9_-]+"
-                placeholder="github"
-                onChange={(event) => setForm({ ...form, name: event.target.value })}
-              />
-            </Field>
-
-            <Field label={t('mcp.endpoint')} required>
-              <TextInput
-                value={form.endpoint}
-                required
-                type="url"
-                placeholder="https://mcp.example.com/mcp"
-                onChange={(event) => setForm({ ...form, endpoint: event.target.value })}
-              />
-            </Field>
-
-            <Field label={t('mcp.transport')}>
-              <Select
-                value={form.transport ?? 'StreamableHttp'}
-                onChange={(value) => setForm({ ...form, transport: value as McpTransportMode })}
-              >
-                <option value="StreamableHttp">Streamable HTTP</option>
-                <option value="Sse">{t('mcp.sseLegacy')}</option>
-              </Select>
-            </Field>
-
-            <Field
-              label={t('mcp.authKey')}
-              hint={t('mcp.authKeyHint')}
-            >
-              <TextInput
-                value={form.authorizationKey}
-                placeholder="Tracon:McpSecrets:GithubToken"
-                onChange={(event) => setForm({ ...form, authorizationKey: event.target.value })}
-              />
-            </Field>
-
-            <Field label={t('common.description')}>
-              <TextInput
-                value={form.description ?? ''}
-                onChange={(event) => setForm({ ...form, description: event.target.value })}
-              />
-            </Field>
-
-            <div className="flex items-end gap-4">
-              <label className="flex items-center gap-2 text-base">
-                <input
-                  type="checkbox"
-                  checked={form.enabled}
-                  onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
-                />
-                {t('common.enabled')}
-              </label>
-
-              <label className="flex items-center gap-2 text-base">
-                <input
-                  type="checkbox"
-                  checked={form.requiresApproval}
-                  onChange={(event) => setForm({ ...form, requiresApproval: event.target.checked })}
-                />
-                {t('mcp.requireApproval')}
-              </label>
-            </div>
-
-            <div className="sm:col-span-2 border-t border-line pt-3">
-              <label className="flex items-center gap-2 text-base font-medium">
-                <input
-                  type="checkbox"
-                  checked={form.oauthEnabled ?? false}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      oauthEnabled: event.target.checked,
-                      // Mutually exclusive with the static Authorization header —
-                      // both would try to own the same header.
-                      authorizationKey: event.target.checked ? '' : form.authorizationKey,
-                    })
-                  }
-                />
-                {t('mcp.oauth')}
-              </label>
-              <p className="mt-1 text-xs text-muted">
-                {t('mcp.oauthNotice')} <Mono>Tracon:Mcp:OAuthCallbackBaseUri</Mono>.
-              </p>
-            </div>
-
-            {form.oauthEnabled === true && (
-              <>
-                <Field label={t('mcp.oauthRegistration')}>
-                  <Select
-                    value={form.oauthClientRegistration ?? 'PreRegistered'}
-                    onChange={(value) =>
-                      setForm({
-                        ...form,
-                        oauthClientRegistration: value as McpOAuthClientRegistration,
-                      })
-                    }
-                  >
-                    <option value="PreRegistered">{t('mcp.oauthRegistrationPreRegistered')}</option>
-                    <option value="ClientMetadataDocument">
-                      {t('mcp.oauthRegistrationDocument')}
-                    </option>
-                  </Select>
-                </Field>
-
-                {form.oauthClientRegistration === 'ClientMetadataDocument' ? (
-                  <ClientDocumentAddress name={form.name} />
-                ) : (
-                  <>
-                    <Field label={t('mcp.oauthClientId')} required>
-                      <TextInput
-                        value={form.oauthClientId ?? ''}
-                        required
-                        onChange={(event) => setForm({ ...form, oauthClientId: event.target.value })}
-                      />
-                    </Field>
-
-                    <Field
-                      label={t('mcp.oauthSecretKey')}
-                      hint={t('mcp.oauthSecretKeyHint')}
-                    >
-                      <TextInput
-                        value={form.oauthClientSecretConfigurationKey ?? ''}
-                        placeholder="Tracon:McpSecrets:GithubClientSecret"
-                        onChange={(event) =>
-                          setForm({ ...form, oauthClientSecretConfigurationKey: event.target.value })
-                        }
-                      />
-                    </Field>
-                  </>
-                )}
-
-                <Field label={t('mcp.oauthScopes')} hint={t('mcp.oauthScopesHint')}>
-                  <TextInput
-                    value={form.oauthScopes ?? ''}
-                    placeholder="repo read:user"
-                    onChange={(event) => setForm({ ...form, oauthScopes: event.target.value })}
-                  />
-                </Field>
-              </>
-            )}
-
-            <div className="sm:col-span-2 flex items-center gap-2">
-              <Button type="submit" tone="primary" busy={save.isPending} disabled={!servers.isSuccess}>
-                {t('common.save')}
-              </Button>
-              <Button tone="ghost" onClick={() => setShowForm(false)}>
-                {t('common.cancel')}
-              </Button>
-              {save.isError && <ErrorNote error={save.error} onRetry={() => save.mutate()} />}
-            </div>
-          </form>
+            onCancel={() => setForm(null)}
+          />
         </Panel>
       )}
 
@@ -613,7 +357,7 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
                   <Button onClick={() => setServerQuery('')}>{t('toolbar.reset')}</Button>
                 ) : (
                   meta.roles.canAdminister && (
-                    <Button tone="primary" onClick={() => setShowForm(true)}>
+                    <Button tone="primary" onClick={() => setForm({ editing: null })}>
                       {t('mcp.empty.action')}
                     </Button>
                   )
@@ -692,11 +436,24 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
                             </Tooltip>
                           )}
                           {meta.roles.canAdminister && (
+                            <>
+                              <Button
+                                // The form of this server holds its own value of the switch and saving it would undo this.
+                                disabled={form?.editing?.id === server.id}
+                                busy={toggle.isPending && toggle.variables.id === server.id}
+                                onClick={() => toggle.mutate(server)}
+                              >
+                                {server.enabled ? t('mcp.disable') : t('mcp.enable')}
+                              </Button>
+                              <Button onClick={() => setForm({ editing: server })}>{t('common.edit')}</Button>
+                            </>
+                          )}
+                          {meta.roles.canAdminister && (
                             /* No confirmation step: the confirm-dialog rule fails on both
-                                counts. The row carries an endpoint and
-                                configuration KEY NAMES, typed back
-                                from this form or the API; its header maps are
-                                set through the API and sent again from there. */
+                                counts. The row carries an endpoint and header
+                                maps, typed back from this form or the API; plain
+                                header values are never shown and have to come
+                                from whoever set them. */
                             <Tooltip text={t('mcp.removeServerTitle')}>
                               <Button
                                 tone="danger"
