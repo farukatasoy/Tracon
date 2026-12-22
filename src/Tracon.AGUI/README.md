@@ -53,7 +53,7 @@ curl -N -X POST http://localhost:5081/tracon/agui/assistant \
 | `messages` | Only the messages after the last assistant message are new. A user message is the run's message; a tool message answers a pending client-side tool call. Everything before is already in the session. System and developer messages are not read. |
 | `tools` | Must name every client-side tool the agent carries. The schema is always the code's. A tool the agent does not carry is ignored. |
 | `resume` | Answers a tool approval (`{ "approved": true, "reason": "...", "remember": false }`) or a request for user input (the requested fields). |
-| `context` | Becomes documents of this turn, never stored in the conversation, at most `MaxContextBytes`. |
+| `context` | Becomes documents of this turn, never stored in the conversation, at most `MaxContextBytes` and 256 items. |
 | `state` | With `AcceptState`, a document of this turn, at most `MaxStateBytes`, never stored; otherwise not used. |
 | `forwardedProps.parameters` | The values of the agent's run parameters, an object of strings. Read only when the host turned on `AcceptForwardedParameters` or set `ResolveParameters`, which reads it as untrusted input (see below). |
 | The rest of `forwardedProps` | Not used. |
@@ -118,7 +118,10 @@ An agent that brings its own model client, or a host with run recording off, can
 With `SendMessagesSnapshot`, a request with no new input returns `RUN_STARTED`, `MESSAGES_SNAPSHOT` and `RUN_FINISHED`,
 after the same gates as a run and the session read authorization: the user's and the assistant's text, the tool calls and
 their results, masked by the content guards, at most `MaxSnapshotMessages`. Documents, context provider messages,
-approvals and reasoning are left out. With session ownership off, a caller who knows a thread's id reads it.
+approvals and reasoning are left out. The list ends with an assistant message. With session ownership off, a caller who
+knows a thread's id reads it. A conversation whose history does not record which messages a context provider added (a
+`ChatHistoryProvider` of your own, or an agent with its own model client and history) is not returned: the answer carries
+a `CUSTOM` event named `tracon.snapshot_unavailable`.
 
 ## Mapping more than one pattern
 
@@ -139,8 +142,8 @@ holds the client call back and the stream carries a `CUSTOM` event named `tracon
 `toolCallId` and `toolName`, before `RUN_FINISHED`; a server tool that waits for approval ends the run at the approval and
 the held client call does not run in that turn.
 
-The two `CUSTOM` event names are wire names. They take the installation's identity: with `Tracon:Identity:Name` set to
-`acme` they are `acme.run` and `acme.client_call_withheld`. The run's own record keeps the custom type
+The three `CUSTOM` event names are wire names. They take the installation's identity: with `Tracon:Identity:Name` set to
+`acme` they are `acme.run`, `acme.client_call_withheld` and `acme.snapshot_unavailable`. The run's own record keeps the custom type
 `tracon.client_call_withheld`.
 
 ## Notes
