@@ -589,8 +589,10 @@ function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: 'tool' }> })
         <ChevronIcon className={cx('size-3 shrink-0 text-subtle transition-transform', open && 'rotate-90')} />
         <span className="font-mono text-sm font-medium">{item.name}</span>
         <ToolState state={item.state} />
-        {item.state === 'running' && item.progress !== undefined && <ToolProgressLine progress={item.progress} />}
       </button>
+
+      {/* Outside the button: a button's children are presentational to a screen reader, and this is a value to read. */}
+      {item.state === 'running' && item.progress !== undefined && <ToolProgressLine progress={item.progress} />}
 
       {open && (
         <div className="flex flex-col gap-2 border-t border-line px-3 py-2.5">

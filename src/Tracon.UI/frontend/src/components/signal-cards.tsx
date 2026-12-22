@@ -180,7 +180,7 @@ export function ToolProgressLine({ progress }: { progress: ToolProgress }): Reac
   const numbers = total === null ? count(progress.progress) : `${count(current)} / ${count(total)}`;
 
   return (
-    <span data-testid="tool-progress" className="ml-auto flex min-w-0 items-center gap-2 text-xs text-subtle">
+    <div data-testid="tool-progress" className="flex min-w-0 items-center gap-2 px-3 pb-2 text-xs text-subtle">
       {total !== null && (
         <span
           role="progressbar"
@@ -194,7 +194,7 @@ export function ToolProgressLine({ progress }: { progress: ToolProgress }): Reac
         </span>
       )}
       <span className="truncate">{progress.message ?? numbers}</span>
-    </span>
+    </div>
   );
 }
 

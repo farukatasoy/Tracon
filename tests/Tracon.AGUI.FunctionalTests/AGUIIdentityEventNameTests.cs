@@ -26,9 +26,8 @@ public sealed class AGUIIdentityEventNameTests
 
         response.Status.ShouldBe(HttpStatusCode.OK, response.Body);
 
-        var custom = response.Events.OfType<CustomEvent>().ShouldHaveSingleItem();
-
-        custom.Name.ShouldBe("acme.run");
+        response.Events.OfType<CustomEvent>().Select(static e => e.Name).ShouldBe(["acme.run", "acme.context"]);
+        var custom = response.Events.OfType<CustomEvent>().First();
         custom.Value!.Value.GetProperty("runId").GetGuid().ShouldNotBe(Guid.Empty);
         response.Events.OfType<TextMessageStartEvent>().ShouldNotBeEmpty();
         response.Events.OfType<TextMessageStartEvent>()
@@ -51,7 +50,7 @@ public sealed class AGUIIdentityEventNameTests
         var response = await host.RunAsync("echo-agent", AGUIInputs.User("t-prefix", "hello", "r1"));
 
         response.Status.ShouldBe(HttpStatusCode.OK, response.Body);
-        response.Events.OfType<CustomEvent>().ShouldHaveSingleItem().Name.ShouldBe("chat.run");
+        response.Events.OfType<CustomEvent>().Select(static e => e.Name).ShouldBe(["chat.run", "chat.context"]);
     }
 
     [Fact]
@@ -77,7 +76,7 @@ public sealed class AGUIIdentityEventNameTests
 
         var names = response.Events.OfType<CustomEvent>().Select(static custom => custom.Name).ToList();
 
-        names.ShouldBe(["acme.run", "acme.client_call_withheld"]);
+        names.ShouldBe(["acme.run", "acme.context", "acme.client_call_withheld"]);
 
         var runId = response.Events.OfType<CustomEvent>().First().Value!.Value.GetProperty("runId").GetGuid();
         var store = host.Services.GetRequiredService<IRunStore>();

@@ -12,14 +12,16 @@ namespace Tracon.AGUI.FunctionalTests;
 /// existed, whatever the request carries in <c>state</c> and <c>context</c>.
 /// </summary>
 /// <remarks>
-/// The expected frames were read from the endpoint before those options existed; only the identities a run generates are
-/// replaced. A frame that gains, loses or reorders anything fails here.
+/// The expected frames were read from the endpoint before those options existed, plus the run's context breakdown, a
+/// <c>CUSTOM</c> event every run sends; only the identities a run generates are replaced. A frame that gains, loses or
+/// reorders anything fails here.
 /// </remarks>
 public sealed partial class AGUIStreamUnchangedTests
 {
     private const string Expected = """
         data: {"type":"RUN_STARTED","threadId":"t-golden","runId":"r1","protocolVersion":"1.0"}
         data: {"type":"CUSTOM","name":"tracon.run","value":{"runId":"{guid}","threadId":"t-golden"}}
+        data: {"type":"CUSTOM","name":"tracon.context","value":{"toolName":null,"toolCallId":null,"text":"context: 2 messages","payload":{"type":"context","sources":[{"type":"External","count":2}]}}}
         data: {"type":"TOOL_CALL_START","toolCallId":"{id}","toolCallName":"add_to_cart","parentMessageId":"tracon-message-1"}
         data: {"type":"TOOL_CALL_ARGS","toolCallId":"{id}","delta":"{\n  \u0022item\u0022: \u0022apple\u0022\n}"}
         data: {"type":"TOOL_CALL_END","toolCallId":"{id}"}
