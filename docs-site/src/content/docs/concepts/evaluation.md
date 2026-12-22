@@ -32,8 +32,10 @@ curl -X PUT http://localhost:5081/tracon/api/evals/support \
 
 A suite needs at least one check before it can run — an empty `checks` array fails the
 run outright instead of reporting every case as passed. Seven built-in kinds cover the
-common cases; six match `Microsoft.Agents.AI.EvalChecks` factories directly and
-`toolCallArgsMatch` is Tracon's own:
+common cases. `nonEmpty`, `containsExpected` and `keywords` are the
+`Microsoft.Agents.AI.EvalChecks` factories; `toolCalled`, `toolCallsPresent`,
+`toolCallArgsMatch` and `hasImageContent` are Tracon's own and read only the response of
+the turn they judge (see [Multi-turn cases](#multi-turn-cases)):
 
 | Kind | Checks | Fields |
 |---|---|---|
@@ -91,10 +93,10 @@ The case run records the values it was bound with, defaults included, as every o
 run does.
 
 Running a suite queues a job. Each case runs in its own fresh session against the
-agent and produces its own run row, so a failing check can be traced to the exact
-conversation that produced it. That session is not stored, so a case whose run asks
-for a tool approval fails with a reason that says so, and its run is closed as
-`Failed`: nobody can answer the approval.
+agent and produces its own run row - one for each turn of a multi-turn case - so a
+failing check can be traced to the exact conversation that produced it. That session is
+not stored, so a case whose run asks for a tool approval fails with a reason that says
+so, and its run is closed as `Failed`: nobody can answer the approval.
 
 ```bash
 curl -X POST http://localhost:5081/tracon/api/evals/support/run
@@ -142,6 +144,59 @@ picked up again after a worker stopped does not run the cases that were done, so
 their tokens from the run each of them recorded; the total is the same as for a job that was
 never interrupted. A case whose run record is gone (a retention policy removed it) adds
 nothing.
+
+### Multi-turn cases
+
+A case can continue the conversation. Its `query` is the first turn and
+`followUpTurns` lists the turns after it, each with its own `query`,
+`expectedOutput` and `expectedToolCalls`:
+
+```bash
+curl -X PUT http://localhost:5081/tracon/api/evals/support/cases \
+     -H 'Content-Type: application/json' \
+     -d '[{"query":"Where is order ORD-1001?",
+          "followUpTurns":[
+            {"query":"Send it to Ankara instead.",
+             "expectedToolCalls":[{"name":"update_address","arguments":{"city":"Ankara"}}]},
+            {"query":"So when does it arrive?"}]}]'
+```
+
+Each turn is a separate agent run. The run sends it without a session: the case's
+`context` once, then every earlier turn's query and the agent's real answer to it -
+its tool calls and their results included - and then the turn's query. The recorded
+input of a turn's run is therefore the conversation the turn saw.
+
+Every turn is judged on its own, with the suite's checks, against its own
+expectations:
+
+- `toolCalled`, `toolCallsPresent`, `toolCallArgsMatch` and `hasImageContent` read
+  only the turn's own response. A tool called in the first turn does not satisfy the
+  second.
+- A custom check, or an `IAgentEvaluator` you register, receives the whole
+  conversation through the turn, the shape of MAF's per-turn items;
+  `EvalItem.Split()` separates the turn's response from what came before it.
+- A failed check does not stop the conversation. A run that fails, or stops at an
+  approval, does: the turns after it are not sent.
+
+The case passes when every turn ran and passed. It still records one result per
+repetition, and that result's `turnResults` lists each turn that ran: `turn` (from 0),
+`runId`, `passed`, `output`, `scores` and `failureReason`. The result's own `runId` and
+`output` are the last turn's, its `scores` is empty, and its `failureReason` names each
+failed turn as `turn N: …`, counting from 1. A diff still compares the case as one.
+
+A case has at most 20 turns, and every turn needs a non-empty `query`; the cases
+endpoint refuses a body that breaks either rule with `400`. Two things are worth
+knowing before writing long cases:
+
+- Each turn sends the whole conversation so far, so the tokens of a case grow with the
+  square of its turn count, and each turn's run counts against the quota.
+- Turns run without a stored session, so an agent component that keeps state in a
+  session - memory or a to-do list, for example - starts each turn fresh. A case
+  measures what the conversation history carries.
+
+Update every replica before writing multi-turn cases: an older one runs only the first
+turn. A case is replaced whole, so a client that does not send `followUpTurns` back
+turns the case into a single-turn one.
 
 ### Checking which tool was called with which arguments
 

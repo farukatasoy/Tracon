@@ -9,11 +9,13 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Six of the seven built-in check kinds map directly to
+/// Three of the seven built-in check kinds map directly to
 /// <c>Microsoft.Agents.AI.EvalChecks</c> factories: <c>nonEmpty</c>,
-/// <c>containsExpected</c>, <c>keywords</c>, <c>toolCalled</c>,
-/// <c>toolCallsPresent</c>, <c>hasImageContent</c>. The seventh,
-/// <c>toolCallArgsMatch</c>, is Tracon's own (<see cref="ToolCallArgumentsCheck"/>).
+/// <c>containsExpected</c>, <c>keywords</c>. The four that read the
+/// conversation's content are Tracon's own and read only the response of the
+/// turn they judge: <c>toolCalled</c>, <c>toolCallsPresent</c> and
+/// <c>hasImageContent</c> (<see cref="TurnResponseChecks"/>) and
+/// <c>toolCallArgsMatch</c> (<see cref="ToolCallArgumentsCheck"/>).
 /// Any other kind name is
 /// looked up among the custom checks registered with
 /// <c>ITraconBuilder.AddEvalCheck(...)</c>; if not found there either, a
@@ -163,13 +165,13 @@ internal sealed class EvalCheckRegistry
                     var other => throw new TraconException(
                         $"'{other}' is not a valid 'toolCalled' mode. Valid values: 'all', 'any'."),
                 };
-                return EvalChecks.ToolCalledCheck(mode, tools);
+                return TurnResponseChecks.ToolCalled(mode, tools);
 
             case ToolCallsPresentKind:
-                return EvalChecks.ToolCallsPresent();
+                return TurnResponseChecks.ToolCallsPresent();
 
             case HasImageContentKind:
-                return EvalChecks.HasImageContent();
+                return TurnResponseChecks.HasImageContent();
 
             case ToolCallArgsMatchKind:
                 return ToolCallArgumentsCheck.Create();

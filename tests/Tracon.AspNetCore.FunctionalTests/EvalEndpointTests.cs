@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
@@ -128,6 +129,94 @@ public sealed class EvalEndpointTests
 
         using var listedAfterClear = await host.Client.GetAsync(Cases);
         (await TraconTestHost.ReadJsonAsync(listedAfterClear)).GetArrayLength().ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("""[{"query":"q","followUpTurns":[{"query":" "}]}]""")]
+    [InlineData("""[{"query":"q","followUpTurns":[{}]}]""")]
+    [InlineData("""[{"query":"q","followUpTurns":[null]}]""")]
+    [InlineData("""[{"query":"q","followUpTurns":[{"query":"q2","expectedToolCalls":null}]}]""")]
+    [InlineData("""[{"query":"q","followUpTurns":[{"query":"q2","expectedToolCalls":[{"name":""}]}]}]""")]
+    [InlineData("twenty follow-up turns")]
+    public async Task A_case_whose_turns_break_a_rule_is_refused_and_nothing_is_written(string body)
+    {
+        await using var host = await TraconTestHost.StartAsync();
+        await host.Client.PutAsJsonAsync(Suite, Request());
+
+        using (var saved = await host.Client.PutAsJsonAsync(Cases, new object[] { new { query = "kept" } }))
+        {
+            saved.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        var cases = string.Equals(body, "twenty follow-up turns", StringComparison.Ordinal)
+            ? $$"""[{"query":"q","followUpTurns":[{{string.Join(',', Enumerable.Repeat("""{"query":"t"}""", EvalCase.MaxTurns))}}]}]"""
+            : body;
+
+        using var refused = await host.Client.PutAsync(Cases, new StringContent(cases, Encoding.UTF8, "application/json"));
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await refused.Content.ReadAsStringAsync());
+
+        using var listed = await host.Client.GetAsync(Cases);
+        var kept = (await TraconTestHost.ReadJsonAsync(listed)).EnumerateArray().ShouldHaveSingleItem();
+        kept.GetProperty("query").GetString().ShouldBe("kept");
+    }
+
+    [Fact]
+    public async Task A_case_takes_twenty_turns_and_a_null_followUpTurns_is_a_single_turn_case()
+    {
+        await using var host = await TraconTestHost.StartAsync();
+        await host.Client.PutAsJsonAsync(Suite, Request());
+
+        var turns = string.Join(',', Enumerable.Repeat("""{"query":"t"}""", EvalCase.MaxTurns - 1));
+
+        using var saved = await host.Client.PutAsync(
+            Cases,
+            new StringContent(
+                $$"""[{"query":"twenty","followUpTurns":[{{turns}}]},{"query":"one","followUpTurns":null},{"query":"none"}]""",
+                Encoding.UTF8,
+                "application/json"));
+
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+
+        using var listed = await host.Client.GetAsync(Cases);
+        var cases = await TraconTestHost.ReadJsonAsync(listed);
+
+        cases[0].GetProperty("followUpTurns").GetArrayLength().ShouldBe(EvalCase.MaxTurns - 1);
+        cases[0].GetProperty("followUpTurns")[0].GetProperty("query").GetString().ShouldBe("t");
+        cases[1].GetProperty("followUpTurns").GetArrayLength().ShouldBe(0);
+        cases[2].GetProperty("followUpTurns").GetArrayLength().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Another_tenant_can_neither_write_nor_read_a_multi_turn_case()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            static builder => builder.UseTenancy(static options =>
+            {
+                options.Enabled = true;
+                options.AllowHeaderResolution = true;
+            }));
+
+        const string body = """[{"query":"q","followUpTurns":[{"query":"q2"}]}]""";
+
+        (await SendAsAsync(host, "tenant-a", HttpMethod.Put, Suite, JsonContent.Create(Request()))).ShouldBe(HttpStatusCode.OK);
+        (await SendAsAsync(host, "tenant-a", HttpMethod.Put, Cases, new StringContent(body, Encoding.UTF8, "application/json")))
+            .ShouldBe(HttpStatusCode.OK);
+
+        (await SendAsAsync(host, "tenant-b", HttpMethod.Put, Cases, new StringContent(body, Encoding.UTF8, "application/json")))
+            .ShouldBe(HttpStatusCode.NotFound);
+        (await SendAsAsync(host, "tenant-b", HttpMethod.Get, Cases, content: null)).ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    private static async Task<HttpStatusCode> SendAsAsync(
+        TraconTestHost host, string tenant, HttpMethod method, Uri uri, HttpContent? content)
+    {
+        using var request = new HttpRequestMessage(method, uri) { Content = content };
+        request.Headers.Add("X-Tracon-Tenant", tenant);
+
+        using var response = await host.Client.SendAsync(request);
+
+        return response.StatusCode;
     }
 
     [Fact]

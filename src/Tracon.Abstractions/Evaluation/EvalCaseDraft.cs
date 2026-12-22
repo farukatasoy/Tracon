@@ -3,7 +3,7 @@ namespace Tracon;
 /// <summary>Carrier for adding a single <see cref="EvalCase"/>.</summary>
 public sealed record EvalCaseDraft
 {
-    /// <summary>The query text sent to the agent.</summary>
+    /// <summary>The query text sent to the agent: the first turn of the case.</summary>
     public required string Query { get; init; }
 
     /// <summary>The expected output.</summary>
@@ -40,4 +40,8 @@ public sealed record EvalCaseDraft
     /// on a missing value, or running on a default the run never used.
     /// </remarks>
     public IReadOnlyDictionary<string, string>? Parameters { get; init; }
+
+    /// <summary>The turns after <see cref="Query"/>. See <see cref="EvalCase.FollowUpTurns"/>.</summary>
+    /// <remarks>A promoted case has none: promoting a run that had earlier turns in its session is refused.</remarks>
+    public IReadOnlyList<EvalCaseTurn> FollowUpTurns { get; init; } = [];
 }
