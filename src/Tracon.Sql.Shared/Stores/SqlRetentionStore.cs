@@ -161,7 +161,8 @@ internal sealed partial class SqlRetentionStore : IRetentionStore
         var sql = _dialect.BuildRetentionArchiveSelectSql(
             definition.Table,
             DeletableWhere(definition, target, tenantId),
-            definition.OrderColumn);
+            definition.OrderColumn,
+            definition.ArchiveColumns);
 
         // The sink is the consumer's code; a protected column reaches it as plaintext.
         var readValue = ProtectedValue.RowReader(_context, RetentionTargetRegistry.ProtectedArchiveColumns(target));
@@ -294,7 +295,7 @@ internal sealed partial class SqlRetentionStore : IRetentionStore
         var readValue = ProtectedValue.RowReader(_context, RetentionTargetRegistry.ProtectedArchiveColumns(target));
 
         var batch = await _context.ExecuteStatementAsync(
-            _dialect.BuildRetentionArchiveSelectSql(definition.Table, where, definition.OrderColumn),
+            _dialect.BuildRetentionArchiveSelectSql(definition.Table, where, definition.OrderColumn, definition.ArchiveColumns),
             select =>
             {
                 _dialect.AddTimestamp(select, "cutoff", cutoff);

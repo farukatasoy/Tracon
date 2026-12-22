@@ -39,6 +39,10 @@ namespace Tracon;
 /// <c>idempotency_keys</c>). Then <see cref="KeyColumns"/> is unique only within
 /// one tenant, and a delete by key always runs with the tenant filter.
 /// </param>
+/// <param name="ArchiveColumns">
+/// The select list of an archive. <c>*</c> on every target but one whose table holds
+/// a type the driver cannot read as a value.
+/// </param>
 internal readonly record struct RetentionTargetDefinition(
     string Table,
     string WherePredicate,
@@ -46,7 +50,8 @@ internal readonly record struct RetentionTargetDefinition(
     string OrderColumn,
     string RowLimitOrderExpression,
     IReadOnlyList<string> KeyColumns,
-    bool TenantInKey = false);
+    bool TenantInKey = false,
+    string ArchiveColumns = "*");
 
 /// <summary>
 /// The constant registry that holds the table/condition mapping of every target in
@@ -384,7 +389,11 @@ internal static class RetentionTargetRegistry
                 dialect.TenantPredicate("tenant_id"),
                 "created_at",
                 "created_at",
-                IdKey),
+                IdKey,
+                // The driver cannot read a vector as a value, so the embedding is archived as the text pgvector
+                // reads back ([0.1,0.2,...]). A column added to the table is added here as well.
+                ArchiveColumns: "id, tenant_id, collection, source_id, chunk_index, content, metadata, " +
+                    "embedding::text AS embedding, created_at"),
 
             _ => throw new ArgumentException($"Unknown retention target: '{target}'.", nameof(target)),
         };
