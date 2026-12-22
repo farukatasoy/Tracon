@@ -301,7 +301,7 @@ internal sealed partial class WorkflowResponseGate(
         // A rule saved before the last check stayed behind for an answer that check refused. A repeat that follows, and a
         // conflicting answer, returned above and save nothing. The run is under way when the rule is written, so a call it
         // makes in its first moments may still ask; the rule is for the calls that follow.
-        if (toolApproval is { Approved: true, Remember: true } remembered)
+        if (toolApproval is { Approved: true, Remember: true, Facts.ReadsRemoteSkill: false } remembered)
         {
             await ToolApprovalDecisionRecorder.RememberAsync(
                 approvalRules,

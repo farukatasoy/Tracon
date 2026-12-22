@@ -2800,6 +2800,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp-servers/{name}/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gets an MCP server's skill list.
+         * @description The skills the server publishes through the MCP Skills extension, at most Tracon:Mcp:MaxSkillsPerServer. An agent refers to one by server and name in 'mcpSkills'; 'contentSha256' is the value of its content pin. If the server does not declare the extension, the request is never sent.
+         */
+        get: operations["TraconListMcpSkills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mcp-servers/{name}/oauth/start": {
         parameters: {
             query?: never;
@@ -3244,6 +3264,8 @@ export interface components {
              */
             skillNames?: string[];
             skills?: null | components["schemas"]["SkillSettings"];
+            /** @description Gets the skills of remote MCP servers this agent may load at run time, each named with its server. */
+            mcpSkills?: components["schemas"]["McpSkillReference"][];
             /**
              * @description Gets the names of the agent extensions this agent is compiled with, in call
              *     order. Every name must match an extension registered in code with
@@ -3333,6 +3355,11 @@ export interface components {
             /** @description Names of skills that can be loaded at runtime. */
             skillNames?: string[];
             skills?: null | components["schemas"]["SkillSettings"];
+            /**
+             * @description Skills of the tenant's registered MCP servers that can be loaded at runtime, each with its server. See
+             *     `AgentDefinition.McpSkills`.
+             */
+            mcpSkills?: components["schemas"]["McpSkillReference"][];
             workspace?: null | components["schemas"]["WorkspaceSettings"];
             /**
              * @description Names of agent extensions to compile the agent with, in call order. Extensions
@@ -3394,6 +3421,12 @@ export interface components {
             /** @description Gets the names of the skills this agent may load at run time. */
             skillNames?: string[];
             skills?: null | components["schemas"]["SkillSettings"];
+            /**
+             * @description Gets the skills of remote MCP servers this agent may load at run time. The external-surface check reads
+             *     it: an agent that names one cannot be exposed over A2A or MCP, because their read tools always ask for
+             *     approval.
+             */
+            mcpSkills?: components["schemas"]["McpSkillReference"][];
             workspace?: null | components["schemas"]["WorkspaceSettings"];
             /** @description Gets the names of the agent extensions this agent is compiled with, in call order. */
             extensionNames?: string[];
@@ -6117,6 +6150,32 @@ export interface components {
             /** @description OAuth authorization flow. */
             oauthAuthorizationMode?: components["schemas"]["McpOAuthAuthorizationMode"];
         };
+        /** @description A skill of a remote MCP server that an agent may load: the server it comes from and the skill's name. */
+        McpSkillReference: {
+            /** @description Gets the name of the MCP server, as the tenant registered it. */
+            server: string;
+            /** @description Gets the name of the skill, as the server's skill frontmatter gives it. */
+            name: string;
+            /**
+             * @description Gets the SHA-256 digest that the skill's `SKILL.md` must have, as 64 hex characters.
+             *     `null` accepts whatever the server currently publishes.
+             */
+            contentSha256?: null | string;
+        };
+        /** @description A skill that a remote MCP server publishes. */
+        McpSkillSummary: {
+            /** @description The skill name that an agent refers to in `mcpSkills`. */
+            name: string;
+            /** @description The description the server gives. It reaches the model without an approval. */
+            description: string;
+            /** @description The URI of the skill's `SKILL.md`. */
+            uri: string;
+            /**
+             * @description The SHA-256 digest the server declares for `SKILL.md`, as 64 hex characters: the value of a reference's
+             *     `contentSha256` pin. `null` when the server declares no digest; such a skill is never loaded.
+             */
+            contentSha256?: null | string;
+        };
         /**
          * @description The way a connection to an MCP server is made.
          * @enum {unknown}
@@ -8205,7 +8264,10 @@ export interface components {
              */
             expectedContentHash?: null | string;
         };
-        /** @description Settings for how an agent uses the skills it names in `AgentDefinition.SkillNames`. */
+        /**
+         * @description Settings for how an agent uses the skills it names in `AgentDefinition.SkillNames`. A definition that
+         *     names a remote skill (`AgentDefinition.McpSkills`) cannot turn the read approval off.
+         */
         SkillSettings: {
             /**
              * @description Gets a value that makes `load_skill` and `read_skill_resource` run without
@@ -9746,6 +9808,11 @@ export interface components {
             /** @description Gets the input field the UI should display. */
             form: components["schemas"]["WorkflowRequestForm"];
             /**
+             * @description Gets a value indicating whether the request is a tool approval that reads a remote MCP skill
+             *     (IReadOnlyList&lt;McpSkillReference&gt; AgentDefinition.McpSkills). An answer with `remember` writes no rule for it.
+             */
+            readsRemoteSkill?: boolean;
+            /**
              * Format: date-time
              * @description Gets the UTC time when the request was published.
              */
@@ -10184,6 +10251,8 @@ export type McpResourceContent = components['schemas']['McpResourceContent'];
 export type McpResourceSummary = components['schemas']['McpResourceSummary'];
 export type McpServerDefinition = components['schemas']['McpServerDefinition'];
 export type McpServerRequest = components['schemas']['McpServerRequest'];
+export type McpSkillReference = components['schemas']['McpSkillReference'];
+export type McpSkillSummary = components['schemas']['McpSkillSummary'];
 export type McpTransportMode = components['schemas']['McpTransportMode'];
 export type MemorySettings = components['schemas']['MemorySettings'];
 export type ModelBinding = components['schemas']['ModelBinding'];
@@ -16002,6 +16071,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["McpResourceContent"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TraconListMcpSkills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSkillSummary"][];
                 };
             };
             /** @description Not Implemented */

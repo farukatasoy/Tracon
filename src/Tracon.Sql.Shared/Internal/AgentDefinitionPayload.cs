@@ -82,6 +82,9 @@ internal sealed record AgentDefinitionPayload
     /// <summary>Gets the MCP resources added to the run context, or <see langword="null"/> in a row that predates the member.</summary>
     public IReadOnlyList<string>? McpResourceUris { get; init; }
 
+    /// <summary>Gets the skills of remote MCP servers, or <see langword="null"/> when there are none.</summary>
+    public IReadOnlyList<McpSkillReference>? McpSkills { get; init; }
+
     /// <summary>Gets the harness settings.</summary>
     public HarnessSettings? Harness { get; init; }
 
@@ -180,6 +183,7 @@ internal sealed record AgentDefinitionPayload
             CallableAgents = definition.CallableAgents is { Count: > 0 } callableAgents ? callableAgents : null,
             SubAgents = definition.SubAgents,
             McpResourceUris = definition.McpResourceUris,
+            McpSkills = definition.McpSkills is { Count: > 0 } mcpSkills ? mcpSkills : null,
             Harness = definition.Harness,
             Compaction = definition.Compaction,
             Memory = definition.Memory,
@@ -217,6 +221,7 @@ internal sealed record AgentDefinitionPayload
                 : [.. (CallableAgentNames ?? []).Select(static name => new CallableAgentReference { Name = name })],
             SubAgents = SubAgents,
             McpResourceUris = McpResourceUris ?? [],
+            McpSkills = McpSkills ?? [],
             Harness = Harness,
             Compaction = Compaction,
             Memory = Memory,

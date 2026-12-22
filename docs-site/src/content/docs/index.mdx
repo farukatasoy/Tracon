@@ -248,7 +248,7 @@ import LandingScript from '../../components/landing/LandingScript.astro';
 <div class="lx-asked-item">
 <h3>What happens when the store is unavailable?</h3>
 <p>Three behaviors, on purpose. Run recording fails quietly: the recorder switches itself off for that run, logs, and the run continues. Reads and queue operations fail loudly: they raise the provider’s exception and never return an empty list. Workers stay up and retry on the next tick. A store failure costs the record, not the run. Work in flight when the database goes away is lost the way a crash loses it, and becomes leasable again when its lease expires.</p>
-<p class="lx-more"><a href="/guides/production/#the-database-is-unreachable">The database is unreachable <span aria-hidden="true">→</span></a></p>
+<p class="lx-more"><a href="/guides/reliability/#the-database-is-unreachable">The database is unreachable <span aria-hidden="true">→</span></a></p>
 </div>
 <div class="lx-asked-item">
 <h3>How is it different from DevUI or Microsoft’s control planes?</h3>

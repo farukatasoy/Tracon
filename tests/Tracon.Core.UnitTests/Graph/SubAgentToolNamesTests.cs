@@ -89,6 +89,9 @@ public sealed class SubAgentToolNamesTests
 
         SubAgentToolNames.FindProblems(Definition(callable: [callable]) with { SkillNames = ["any-skill"] })
             .ShouldHaveSingleItem().Message.ShouldContain($"'{callable}'");
+
+        SubAgentToolNames.FindProblems(Definition(callable: [callable]) with { McpSkills = [new McpSkillReference { Server = "s", Name = "any-skill" }] })
+            .ShouldHaveSingleItem().Message.ShouldContain($"'{callable}'");
     }
 
     [Fact]

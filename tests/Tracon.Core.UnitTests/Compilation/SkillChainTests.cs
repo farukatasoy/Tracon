@@ -60,13 +60,78 @@ public sealed class SkillChainTests
             .ShouldBe(1);
     }
 
-    private static AgentDefinitionCompiler CreateCompiler(FakeChatClient client, InMemoryAgentSkillStore store, MutableTenantContext tenant)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Each_origin_is_admitted_by_its_own_list_only(bool harness)
+    {
+        var store = new InMemoryAgentSkillStore();
+        await store.SaveAsync(Skill(TenantA, "The local skill the agent does not name."));
+        await store.SaveAsync(Skill(TenantA, "The local skill it names.") with { Name = "local-rules" });
+        var client = new FakeChatClient();
+        var remote = new FakeMcpSkills(
+            ("remote", SkillName, "The remote skill it names."),
+            ("remote", "local-rules", "A remote skill the agent does not name."),
+            ("other", SkillName, "The same name on a server it does not name."),
+            ("remote", "extra", "A remote skill it does not name."));
+        var compiler = CreateCompiler(client, store, new MutableTenantContext(TenantA), remote);
+        var definition = TestData.Definition(harness: harness ? new HarnessSettings() : null) with
+        {
+            SkillNames = ["local-rules"],
+            McpSkills = [new McpSkillReference { Server = "remote", Name = SkillName }],
+        };
+
+        var prompt = await PromptAsync(compiler.Compile(definition), client);
+
+        prompt.ShouldContain("The remote skill it names.");
+        prompt.ShouldContain("The local skill it names.");
+        prompt.ShouldNotContain("The local skill the agent does not name.");
+        prompt.ShouldNotContain("A remote skill the agent does not name.");
+        prompt.ShouldNotContain("The same name on a server it does not name.");
+        prompt.ShouldNotContain("A remote skill it does not name.");
+    }
+
+    [Fact]
+    public void A_remote_skill_without_the_mcp_package_does_not_compile()
+    {
+        var compiler = CreateCompiler(new FakeChatClient(), new InMemoryAgentSkillStore(), new MutableTenantContext(TenantA));
+        var definition = TestData.Definition() with { McpSkills = [new McpSkillReference { Server = "remote", Name = SkillName }] };
+
+        var exception = Should.Throw<TraconCompilationException>(() => compiler.Compile(definition));
+
+        exception.Message.ShouldContain("UseMcp()");
+    }
+
+    [Theory]
+    [InlineData("read approval off")]
+    [InlineData("name collision")]
+    public void A_broken_reference_does_not_compile_even_without_validation(string broken)
+    {
+        var compiler = CreateCompiler(
+            new FakeChatClient(),
+            new InMemoryAgentSkillStore(),
+            new MutableTenantContext(TenantA),
+            new FakeMcpSkills());
+        var definition = TestData.Definition() with { McpSkills = [new McpSkillReference { Server = "remote", Name = SkillName }] };
+        definition = string.Equals(broken, "read approval off", StringComparison.Ordinal)
+            ? definition with { Skills = new SkillSettings { DisableReadApproval = true } }
+            : definition with { SkillNames = [SkillName] };
+
+        Should.Throw<TraconCompilationException>(() => compiler.Compile(definition));
+    }
+
+    private static AgentDefinitionCompiler CreateCompiler(
+        FakeChatClient client,
+        InMemoryAgentSkillStore store,
+        MutableTenantContext tenant,
+        IMcpSkillsSourceFactory? remote = null)
         => new(
             TestData.Providers(new FakeModelProvider(client)),
             TestData.Registry(),
             new AgentCompilationServices
             {
                 Skills = new AgentSkillCatalog([], store, tenant, Options.Create(new TraconOptions())),
+                McpSkills = remote,
             });
 
     private static AgentDefinition Definition(bool harness)

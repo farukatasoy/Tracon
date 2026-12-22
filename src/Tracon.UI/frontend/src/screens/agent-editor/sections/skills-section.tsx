@@ -61,7 +61,8 @@ export function SkillsSection({
         <div className="flex flex-col gap-1.5">
           {(skills.data ?? []).map((skill) => {
             const checked = form.skillNames.includes(skill.name);
-            const limitReached = form.skillNames.length >= 10;
+            // Local and remote (MCP) skills share the per-agent limit.
+            const limitReached = form.skillNames.length + form.mcpSkills.length >= 10;
 
             return (
               <Surface

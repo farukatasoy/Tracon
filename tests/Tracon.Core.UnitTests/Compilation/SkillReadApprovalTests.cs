@@ -50,8 +50,20 @@ public sealed class SkillReadApprovalTests
         Asks(tools, "run_skill_script").ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_agent_with_a_remote_skill_always_asks_before_it_reads_it(bool harness)
+    {
+        var tools = await OfferedToolsAsync(harness, skills: null, remote: true);
+
+        Asks(tools, AgentSkillsProvider.LoadSkillToolName).ShouldBeTrue();
+        Asks(tools, "read_skill_resource").ShouldBeTrue();
+        Asks(tools, "run_skill_script").ShouldBeTrue();
+    }
+
     /// <summary>Compiles an agent that names one skill, runs it once, and returns the tools the model was offered.</summary>
-    private static async Task<IList<AITool>> OfferedToolsAsync(bool harness, SkillSettings? skills)
+    private static async Task<IList<AITool>> OfferedToolsAsync(bool harness, SkillSettings? skills, bool remote = false)
     {
         var store = new InMemoryAgentSkillStore();
         await store.SaveAsync(new AgentSkillDefinition
@@ -70,11 +82,13 @@ public sealed class SkillReadApprovalTests
             new AgentCompilationServices
             {
                 Skills = new AgentSkillCatalog([], store, new SingleTenantContext(options), options),
+                McpSkills = new FakeMcpSkills(("remote", "remote-rules", "Remote rules.")),
             });
 
         var definition = TestData.Definition(harness: harness ? new HarnessSettings() : null) with
         {
-            SkillNames = [SkillName],
+            SkillNames = remote ? [] : [SkillName],
+            McpSkills = remote ? [new McpSkillReference { Server = "remote", Name = "remote-rules" }] : [],
             Skills = skills,
         };
 

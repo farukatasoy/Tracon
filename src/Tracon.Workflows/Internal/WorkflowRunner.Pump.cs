@@ -50,11 +50,12 @@ internal sealed partial class WorkflowRunner
         TraconRunContext.SetCurrent(scope);
 
         StreamingRun? run = null;
+        var turnUnread = false;
         PumpedEvent? startupFailure = null;
 
         try
         {
-            run = await StartAsync(workflow, execution, linked.Token).ConfigureAwait(false);
+            (run, turnUnread) = await StartAsync(workflow, execution, linked.Token).ConfigureAwait(false);
         }
         // 🚨 `when (linked.IsCancellationRequested)`. An
         // OperationCanceledException raised while neither the caller nor the
@@ -108,6 +109,12 @@ internal sealed partial class WorkflowRunner
             // already decided to finish; only a new enumerator sees the
             // continuing super-steps.
             var reopened = false;
+
+            // A stream reopened without an answer is for a pass the ended stream did not run, and its first event must
+            // start that pass. Anything else is the rest of a pass a step asked to halt: the run ends there (see
+            // StreamReopenRule).
+            var expectPassStart = false;
+            var haltRequested = false;
 
             while (true)
             {
@@ -208,7 +215,24 @@ internal sealed partial class WorkflowRunner
                             break;
                         }
 
+                        if (expectPassStart)
+                        {
+                            expectPassStart = false;
+
+                            if (workflowEvent is not WorkflowStartedEvent)
+                            {
+                                haltRequested = true;
+                                break;
+                            }
+                        }
+
                         readSinceResponse = true;
+
+                        // The pass that takes a turn token starts with this event (see StreamReopenRule).
+                        if (workflowEvent is WorkflowStartedEvent)
+                        {
+                            turnUnread = false;
+                        }
 
                         if (workflowEvent is SuperStepStartedEvent started && superSteps.Exceeds(started))
                         {
@@ -367,11 +391,14 @@ internal sealed partial class WorkflowRunner
                     await enumerator.DisposeAsync().ConfigureAwait(false);
                 }
 
-                if (!responded)
+                if (haltRequested)
                 {
                     break;
                 }
 
+                // 🚨 A stream can end before the pass that takes the last input was read, with or without an answer (see
+                // StreamReopenRule). Ending the run there recorded it Completed while the framework was still running it.
+                //
                 // 🚨 An answered request does NOT prove the orchestration still
                 // has work left. Measured (2026-08-14): a Magentic orchestration
                 // that hits its round limit
@@ -399,15 +426,14 @@ internal sealed partial class WorkflowRunner
                 // Idle after events WERE read since the answer is the end of the work the enumerator watched,
                 // so that case still stops, and so does a run the framework reports as ended (the Magentic
                 // case above). Pending requests and a running graph reopen as before.
-                var reopen = statusBeforeReopen is Microsoft.Agents.AI.Workflows.RunStatus.PendingRequests
-                        or Microsoft.Agents.AI.Workflows.RunStatus.Running
-                    || (statusBeforeReopen is Microsoft.Agents.AI.Workflows.RunStatus.Idle && !readSinceResponse);
-
-                if (!reopen)
+                if (!StreamReopenRule.ReadAgain(statusBeforeReopen, turnUnread, responded, readSinceResponse))
                 {
                     break;
                 }
 
+                // One new stream per token: a loop that never wakes for it ends at the guard of the reopened stream.
+                turnUnread = false;
+                expectPassStart = !responded;
                 reopened = true;
             }
 

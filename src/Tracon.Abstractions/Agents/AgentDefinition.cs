@@ -63,13 +63,31 @@ public sealed record AgentDefinition
 
     /// <summary>
     /// Gets how this agent uses its skills. When <see langword="null"/>, all three skill
-    /// tools ask for approval. Ignored when <c>SkillNames</c> is empty.
+    /// tools ask for approval. Ignored when the agent has neither <c>SkillNames</c> nor <c>McpSkills</c>.
     /// </summary>
     /// <remarks>
     /// An agent exposed over A2A or MCP must turn the read approval off, or the host
-    /// refuses to expose it. See <see cref="SkillSettings.DisableReadApproval"/>.
+    /// refuses to expose it. See <see cref="SkillSettings.DisableReadApproval"/>. An agent with
+    /// <see cref="McpSkills"/> cannot turn it off, so it cannot be exposed there.
     /// </remarks>
     public SkillSettings? Skills { get; init; }
+
+    /// <summary>
+    /// Gets the skills of remote MCP servers this agent may load at run time, each named with its server.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The <c>Tracon.Mcp</c> package (<c>UseMcp()</c>) reads them from the tenant's registered servers; without it,
+    /// building the agent fails. They count toward the same per-agent limit as <see cref="SkillNames"/>, and no
+    /// name may appear twice across both lists.
+    /// </para>
+    /// <para>
+    /// Their text is third-party input, so the two read tools always ask for approval:
+    /// <see cref="SkillSettings.DisableReadApproval"/> cannot be combined with this list, and an agent that
+    /// names a remote skill cannot be exposed over A2A or MCP. See <see cref="McpSkillReference"/>.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<McpSkillReference> McpSkills { get => field ?? []; init; }
 
     /// <summary>
     /// Gets the names of the agent extensions this agent is compiled with, in call

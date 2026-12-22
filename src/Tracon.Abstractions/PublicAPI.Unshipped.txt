@@ -4688,6 +4688,8 @@ Tracon.WorkflowPendingRequest.Form.init -> void
 Tracon.WorkflowPendingRequest.PortId.get -> string!
 Tracon.WorkflowPendingRequest.PortId.init -> void
 Tracon.WorkflowPendingRequest.Prompt.get -> string?
+Tracon.WorkflowPendingRequest.ReadsRemoteSkill.get -> bool
+Tracon.WorkflowPendingRequest.ReadsRemoteSkill.init -> void
 Tracon.WorkflowPendingRequest.Prompt.init -> void
 Tracon.WorkflowPendingRequest.RequestId.get -> string!
 Tracon.WorkflowPendingRequest.RequestId.init -> void
@@ -6673,6 +6675,25 @@ Tracon.TraconInputRequestException.TraconInputRequestException(string! message, 
 const Tracon.TraconErrorTypes.InputRequestUnsupported = "input_request_unsupported" -> string!
 const Tracon.TraconInputRequestException.InputRequestUnsupportedErrorType = "input_request_unsupported" -> string!
 override Tracon.TraconInputRequestException.ErrorType.get -> string!
+Tracon.AgentDefinition.McpSkills.get -> System.Collections.Generic.IReadOnlyList<Tracon.McpSkillReference!>!
+Tracon.AgentDefinition.McpSkills.init -> void
+Tracon.AgentDescriptor.McpSkills.get -> System.Collections.Generic.IReadOnlyList<Tracon.McpSkillReference!>!
+Tracon.AgentDescriptor.McpSkills.init -> void
+Tracon.McpSkillReference
+Tracon.McpSkillReference.<Clone>$() -> Tracon.McpSkillReference!
+Tracon.McpSkillReference.McpSkillReference() -> void
+Tracon.McpSkillReference.Equals(Tracon.McpSkillReference? other) -> bool
+Tracon.McpSkillReference.Name.get -> string!
+Tracon.McpSkillReference.Name.init -> void
+Tracon.McpSkillReference.Server.get -> string!
+Tracon.McpSkillReference.Server.init -> void
+Tracon.McpSkillReference.ContentSha256.get -> string?
+Tracon.McpSkillReference.ContentSha256.init -> void
+override Tracon.McpSkillReference.Equals(object? obj) -> bool
+override Tracon.McpSkillReference.GetHashCode() -> int
+override Tracon.McpSkillReference.ToString() -> string!
+static Tracon.McpSkillReference.operator !=(Tracon.McpSkillReference? left, Tracon.McpSkillReference? right) -> bool
+static Tracon.McpSkillReference.operator ==(Tracon.McpSkillReference? left, Tracon.McpSkillReference? right) -> bool
 Tracon.IProviderFileStore
 Tracon.IProviderFileStore.ClaimAsync(Tracon.ProviderFileKey! key, System.TimeSpan uploadLease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.ProviderFileClaim!>
 Tracon.IProviderFileStore.ClaimOrphansAsync(int limit, System.TimeSpan lease, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.ProviderFileRecord!>!>

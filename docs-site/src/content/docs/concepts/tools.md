@@ -575,6 +575,65 @@ The text must contain `{skills}`, where the list goes; without it the definition
 with `invalid_skill_instruction_prompt`. The instruction does not change which tools ask for
 approval: `run_skill_script` still asks.
 
+### Skills from an MCP server
+
+An agent can also load a skill that a registered MCP server publishes through the MCP Skills
+extension. Name it by server and skill name in `McpSkills` (the request field `mcpSkills`, or
+the "MCP skills" rows of the console). It needs `UseMcp()`; without it the agent does not build.
+
+```csharp
+var support = new AgentDefinition
+{
+    Name = "support",
+    Model = new ModelBinding { Provider = "openai", Model = "gpt-5.4-mini" },
+    McpSkills = [new McpSkillReference { Server = "company-skills", Name = "refund-policy" }],
+};
+```
+
+The server is the tenant's own registration, so two tenants with a server of the same name each
+read their own. Only the named skills are offered; a skill in your own catalog with the same
+name is not, unless the agent also names it, and then the definition is refused: a skill is
+loaded by its name, so one name appears once in `SkillNames` and `McpSkills` together. Both
+lists count toward the same limit per agent.
+
+**Treat the skill text as third-party input.**
+
+- The name and the description reach the model's instructions on every run, without an
+  approval, as the descriptions of an MCP server's tools do. A content guard does not see
+  them there, because it reads messages, not instructions; it does see the text `load_skill`
+  returns. Register only servers you trust that far.
+- `load_skill` and `read_skill_resource` of a remote skill always ask a person.
+  `DisableReadApproval` cannot be combined with `McpSkills` (`400`), so such an agent cannot
+  be exposed over A2A or MCP, and a run without a session ends at the first read. No
+  [standing rule](/concepts/governance/#approvals) and no approval policy in code approves such
+  a read, and "do not ask again" writes no rule for it. A rule holds for a tool name, and the
+  text behind a remote skill's name is the other server's to change.
+- No script runs. A `scripts/` file is a text resource; `run_skill_script` finds nothing in a
+  remote skill, and the frontmatter's `allowed-tools` is ignored.
+- Each file is read only when the server's manifest declares it, and reaches the model only
+  when its size and SHA-256 digest match. A skill that declares no digest (a dynamic skill) is
+  never loaded. Files over `Tracon:Mcp:MaxResourceBytesPerResource` (64 KiB) are refused, not
+  cut.
+
+A digest proves the server sent what it declared, not that the content is what you reviewed.
+For that, pin it: `ContentSha256` is the SHA-256 of the `SKILL.md` you reviewed. When the server
+changes the file, the skill is no longer offered or loaded. A pinned skill's advertised
+description must also be the one in that file. The pin covers `SKILL.md` only: a resource file
+is checked against the digest the server declares when it is read, so the server can change it
+and the agent reads the new text. Each read still asks. `GET /api/mcp-servers/{name}/skills` lists a
+server's skills with their current digest. Every refusal of a named skill is in the audit trail
+as `mcp.skill.rejected`, with the reason.
+
+The list of a server's skills, at most `Tracon:Mcp:MaxSkillsPerServer` (100) of them, is kept
+until the next tool refresh of the connection (`Tracon:Mcp:RefreshInterval`, or
+`POST /api/mcp-servers/refresh`); the files are read when the model asks. A skill that declares
+more than 256 files is refused. A server that is unreachable, or does not declare the extension,
+offers nothing and the run goes on. The servers of a run are listed side by side, and a list that
+fails is not asked for again for `Tracon:Mcp:ConnectionTimeout` (30 seconds).
+
+Tracon publishes its own skills the same way; see
+[external agents](/guides/external-agents/) for `ExposedSkills`.
+
 ### Skill scripts — the strict exception
 
 A skill may also carry **scripts**, and this is the second deliberate exception to the

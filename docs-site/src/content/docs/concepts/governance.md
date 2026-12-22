@@ -404,6 +404,11 @@ agent needs on those surfaces; the definition has no setting for `run_skill_scri
 MCP or A2A while its skill read approval is on. [Approval of the skill
 tools](/concepts/tools/#approval-of-the-skill-tools) has the details.
 
+A read of a [remote skill](/concepts/tools/#skills-from-an-mcp-server) is the exception to
+every rule below: it always asks, and no decision on it becomes a rule. Tracon presents such a
+request itself (`entityType` `mcp-skill`, naming the server and whether the skill is pinned),
+so your approval presenter is not asked about it.
+
 **The mailbox.** A queued run stops at `AwaitingApproval` and the request waits in
 `GET /api/approvals/pending`, with the tool's recorded arguments for the approver to
 read and an absolute expiry.
@@ -749,7 +754,8 @@ split across two frames is not matched.
 `UserMessage`: a caller can write it. `Document` is a run's document, an attached text
 file and what a context provider retrieved. The agent's instructions are not inspected, although
 they carry text others wrote: the values a caller passes in `Parameters`, and text a feature adds,
-such as an MCP resource. A user message and a tool result used to enter a
+such as an MCP resource or the name and description of a
+[remote skill](/concepts/tools/#skills-from-an-mcp-server). A user message and a tool result used to enter a
 guard the same way — both are `Direction.Input` — even though the trust level is not
 the same. A user can only poison their own session; a tool result can carry text a
 different tenant's data wrote into a shared system, which is the most common

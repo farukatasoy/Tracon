@@ -21,7 +21,7 @@ import { TrashIcon } from '../components/icons';
 import { DiffView, FieldDiffTable, SetDiff } from '../components/diff-view';
 import { CompareSection, ComparePanel, VersionHistory } from '../components/version-history';
 import { OriginBadge } from './agents';
-import type { AgentModeSettings, LoopCriterion, TraconMetaResponse as Meta } from '@tracon/client';
+import type { AgentModeSettings, LoopCriterion, McpSkillReference, TraconMetaResponse as Meta } from '@tracon/client';
 import type {
   AgentDefinition,
   AgentDetailResponse,
@@ -337,6 +337,11 @@ function VersionCompare({ name, a, b }: { name: string; a: number; b: number }):
 
           <SetDiff label={t('common.tools')} left={data.left.toolNames} right={data.right.toolNames} />
           <SetDiff label={t('nav.skills')} left={data.left.skillNames} right={data.right.skillNames} />
+          <SetDiff
+            label={t('agentEditor.mcpSkills')}
+            left={(data.left.mcpSkills ?? []).map(describeMcpSkill)}
+            right={(data.right.mcpSkills ?? []).map(describeMcpSkill)}
+          />
           <SetDiff label={t('agentEditor.extensions')} left={data.left.extensionNames} right={data.right.extensionNames} />
           <SetDiff
             label={t('agentDetail.callableAgents')}
@@ -480,6 +485,13 @@ function VersionCompare({ name, a, b }: { name: string; a: number; b: number }):
  * table compares the formatted text, so a field left out here would hide a
  * change to it.
  */
+/** A remote skill as the version compare names it: server, skill, and the start of its pin when it has one. */
+function describeMcpSkill(reference: McpSkillReference): string {
+  const skill = `${reference.server}/${reference.name}`;
+
+  return reference.contentSha256 ? `${skill} · ${reference.contentSha256.slice(0, 12)}` : skill;
+}
+
 /** A callable agent as the version compare names it: the agent, and the version it is pinned to when it is. */
 function describeCallable(reference: CallableAgentReference): string {
   return reference.version === null ? reference.name : `${reference.name} · v${reference.version}`;

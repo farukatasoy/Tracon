@@ -352,7 +352,7 @@ public sealed partial class AgentDefinitionCompiler
     {
         ArgumentNullException.ThrowIfNull(definition);
 
-        if (definition.SkillNames.Count == 0)
+        if (!UsesSkills(definition))
         {
             return ValueTask.FromResult(ResolvedAgentSkills.Empty);
         }

@@ -760,6 +760,79 @@ to a job that is cut off, and how a handler hands its attempt back, is in
 | `Drain.Enabled` | `false` | The process stops immediately, exactly as before |
 | `Drain.Timeout` | 30 seconds | The longest a stop waits for in-flight runs and running jobs |
 
+## What a failure actually does
+
+The behaviours below are measured, not inferred. Each one has a failure manifest
+in the test suite that runs on every build, and each is stated as what was
+observed rather than as a guarantee.
+
+:::caution[Measured, not promised]
+These observations describe how one Tracon version behaves against one SQL
+store, and they set no service level. Two instances on one PostgreSQL or SQL
+Server database are supported ([Run more than one
+instance](/guides/multiple-instances/)); more than two are not measured.
+SQLite remains a single-process store; run the scenarios below on PostgreSQL or
+SQL Server.
+:::
+
+What a worker that dies mid-job or a node clock that runs ahead does to the queue is in
+[Jobs, schedules, and queues](/guides/background-work/#a-worker-process-dies-mid-job).
+
+### The database is unreachable
+
+Three different behaviours, deliberately:
+
+- **Reads and queue operations fail loudly.** A store call raises the provider's
+  exception. It never degrades into an empty list, because an empty answer is
+  indistinguishable from "no data" and would be read as success.
+- **Run recording fails quietly.** The recorder disables itself for that run,
+  logs, and the run continues. Observability must not break functionality.
+- **Worker processes stay up.** A failed queue tick is logged and the next tick
+  runs, and the process resumes when the database returns. Work in flight when
+  the database went away is lost the same way a crash loses it — the job is not
+  completed, and it becomes leasable again once its lease expires.
+
+### The provider times out
+
+A timeout moves to the next link of the model fallback chain, and the client sees
+an ordinary answer. Without a fallback the run is recorded as `Failed` with the
+`Timeout` error class and the endpoint answers `502`.
+
+:::note[Fixed in a recent version]
+Earlier versions recorded a provider timeout as a **cancelled** run and answered
+`200` with an empty body, because .NET reports an `HttpClient` timeout as a
+`TaskCanceledException`. If you have dashboards or alerts keyed on cancelled runs,
+expect timeouts to move out of that bucket and into `Timeout` after upgrading.
+:::
+
+### A run event sink is slow
+
+Sink dispatch is **inline** on the recording path. A failing sink is isolated —
+it is disabled for that run after its first failure and the run finishes normally
+— but a *slow* sink is not: its latency is added to every event the run produces.
+"Observability must not break functionality" means it cannot break a run; it does
+not mean it cannot slow one. A sink that talks to a network target must buffer
+internally and return immediately.
+
+### A retention pass deletes at volume
+
+A delete of the rows a retention pass targets takes row locks, not a table lock.
+Reads of the same table, and writes of rows the delete does not match, both run
+to completion while one is in flight — verified against PostgreSQL with the
+delete deliberately left uncommitted. Batch size is your lock-duration control:
+a pass deletes exactly its batch and leaves the rest for the next call, which is
+why cleanup never becomes one unbounded statement.
+
+### Many subscribers read one run's stream
+
+Every subscriber reads the same complete sequence from the store, from the
+beginning — a late subscriber has not missed anything, and an abandoned reader
+changes nothing for the others. The cost model to size for is therefore
+*subscribers x events* of database reads, not one read shared between them.
+(What is measured is the recorded stream of a finished run, which is the case
+where every subscriber must agree exactly; a live run's tail adds polling on top
+of the same per-subscriber reads.)
+
 ## Failure boundaries at a glance
 
 | Failure | Tracon response | Your responsibility |

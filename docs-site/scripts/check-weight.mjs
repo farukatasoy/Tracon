@@ -57,6 +57,12 @@ const dist = resolve(here, '../dist');
 // 2026-12-09: concepts/runs (59 945 B here, 445 B over the ceiling) took the read of the events of a page of runs, and
 // moved its Find runs section to concepts/finding-runs; the old heading points to it.
 //
+// 2026-12-22: guides/production (59 329 B on the runner, 171 B under the ceiling, less than the headroom a page
+// keeps) moved its measured failure behaviours to guides/reliability and, for the two that are about job leases, to
+// guides/background-work, and its rolling upgrade window to guides/production-upgrades; the old anchors are links
+// to the new places. It weighs 55 981 B here; guides/reliability weighs 58 730 B and guides/model-providers, the
+// heaviest page, 59 218 B, 282 B under the ceiling.
+//
 // When a page crosses the ceiling, split it instead of raising the number. Every earlier crossing was settled
 // that way (the build diagnostics, voice, live voice, function nodes, upgrades and the package-level
 // configuration each moved to a page of their own); the ceiling was raised only when a page sat within a few

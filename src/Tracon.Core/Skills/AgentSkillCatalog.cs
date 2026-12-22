@@ -63,7 +63,7 @@ internal sealed class AgentSkillCatalog
         AgentDefinition definition,
         CancellationToken cancellationToken)
     {
-        if (definition.SkillNames.Count > _options.Value.Skills.MaxSkillsPerAgent)
+        if (definition.SkillNames.Count + definition.McpSkills.Count > _options.Value.Skills.MaxSkillsPerAgent)
         {
             throw new TraconCompilationException(
                 $"Agent '{definition.Name}' can have at most {_options.Value.Skills.MaxSkillsPerAgent} skills.")

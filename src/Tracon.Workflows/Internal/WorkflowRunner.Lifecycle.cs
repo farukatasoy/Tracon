@@ -14,7 +14,11 @@ internal sealed partial class WorkflowRunner
     /// If <c>TurnToken</c> is not sent, the graph only swallows the
     /// incoming message and no agent speaks. Measured.
     /// </remarks>
-    private async ValueTask<StreamingRun> StartAsync(
+    /// <returns>
+    /// The started run, and whether it accepted a turn token. A graph whose first step takes none refuses it, and no pass
+    /// is run for it.
+    /// </returns>
+    private async ValueTask<(StreamingRun Run, bool TurnSent)> StartAsync(
         Workflow workflow,
         WorkflowExecution execution,
         CancellationToken cancellationToken)
@@ -138,12 +142,10 @@ internal sealed partial class WorkflowRunner
         // at all, FULLY Idle, never ends naturally - it only stops at
         // RunTimeout). Resumes OTHER than ANSWERING a pending request
         // therefore KEEP the OLD behavior (always sending the token).
-        if (execution.Answers.Count == 0)
-        {
-            await run.TrySendMessageAsync(new TurnToken(emitEvents: true)).ConfigureAwait(false);
-        }
+        var turnSent = execution.Answers.Count == 0
+            && await run.TrySendMessageAsync(new TurnToken(emitEvents: true)).ConfigureAwait(false);
 
-        return run;
+        return (run, turnSent);
     }
 
     /// <returns>The closing event, as the store and the sinks have it.</returns>

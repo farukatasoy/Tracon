@@ -8337,6 +8337,52 @@
         }
       }
     },
+    "/tracon/api/mcp-servers/{name}/skills": {
+      "get": {
+        "tags": [
+          "Tracon",
+          "Governance"
+        ],
+        "summary": "Gets an MCP server\u0027s skill list.",
+        "description": "The skills the server publishes through the MCP Skills extension, at most Tracon:Mcp:MaxSkillsPerServer. An agent refers to one by server and name in \u0027mcpSkills\u0027; \u0027contentSha256\u0027 is the value of its content pin. If the server does not declare the extension, the request is never sent.",
+        "operationId": "TraconListMcpSkills",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/McpSkillSummary"
+                  }
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tracon/api/mcp-servers/{name}/oauth/start": {
       "post": {
         "tags": [
@@ -9705,10 +9751,17 @@
                 "type": "null"
               },
               {
-                "description": "Gets how this agent uses its skills. When \u0060null\u0060, all three skill\ntools ask for approval. Ignored when \u0060SkillNames\u0060 is empty.",
+                "description": "Gets how this agent uses its skills. When \u0060null\u0060, all three skill\ntools ask for approval. Ignored when the agent has neither \u0060SkillNames\u0060 nor \u0060McpSkills\u0060.",
                 "$ref": "#/components/schemas/SkillSettings"
               }
             ]
+          },
+          "mcpSkills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpSkillReference"
+            },
+            "description": "Gets the skills of remote MCP servers this agent may load at run time, each named with its server."
           },
           "extensionNames": {
             "type": "array",
@@ -9923,6 +9976,13 @@
               }
             ]
           },
+          "mcpSkills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpSkillReference"
+            },
+            "description": "Skills of the tenant\u0027s registered MCP servers that can be loaded at runtime, each with its server. See\n\u0060AgentDefinition.McpSkills\u0060."
+          },
           "workspace": {
             "oneOf": [
               {
@@ -10110,6 +10170,13 @@
                 "$ref": "#/components/schemas/SkillSettings"
               }
             ]
+          },
+          "mcpSkills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpSkillReference"
+            },
+            "description": "Gets the skills of remote MCP servers this agent may load at run time. The external-surface check reads\nit: an agent that names one cannot be exposed over A2A or MCP, because their read tools always ask for\napproval."
           },
           "workspace": {
             "oneOf": [
@@ -16102,6 +16169,61 @@
         },
         "description": "Request to create/update an MCP server."
       },
+      "McpSkillReference": {
+        "required": [
+          "server",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string",
+            "description": "Gets the name of the MCP server, as the tenant registered it."
+          },
+          "name": {
+            "type": "string",
+            "description": "Gets the name of the skill, as the server\u0027s skill frontmatter gives it."
+          },
+          "contentSha256": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the SHA-256 digest that the skill\u0027s \u0060SKILL.md\u0060 must have, as 64 hex characters.\n\u0060null\u0060 accepts whatever the server currently publishes."
+          }
+        },
+        "description": "A skill of a remote MCP server that an agent may load: the server it comes from and the skill\u0027s name."
+      },
+      "McpSkillSummary": {
+        "required": [
+          "name",
+          "description",
+          "uri"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The skill name that an agent refers to in \u0060mcpSkills\u0060."
+          },
+          "description": {
+            "type": "string",
+            "description": "The description the server gives. It reaches the model without an approval."
+          },
+          "uri": {
+            "type": "string",
+            "description": "The URI of the skill\u0027s \u0060SKILL.md\u0060."
+          },
+          "contentSha256": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The SHA-256 digest the server declares for \u0060SKILL.md\u0060, as 64 hex characters: the value of a reference\u0027s\n\u0060contentSha256\u0060 pin. \u0060null\u0060 when the server declares no digest; such a skill is never loaded."
+          }
+        },
+        "description": "A skill that a remote MCP server publishes."
+      },
       "McpTransportMode": {
         "enum": [
           "StreamableHttp",
@@ -20044,7 +20166,7 @@
             "description": "Gets the instruction that lists the skills to the model. \u0060null\u0060, the default, keeps the\nframework\u0027s own instruction."
           }
         },
-        "description": "Settings for how an agent uses the skills it names in \u0060AgentDefinition.SkillNames\u0060."
+        "description": "Settings for how an agent uses the skills it names in \u0060AgentDefinition.SkillNames\u0060. A definition that\nnames a remote skill (\u0060AgentDefinition.McpSkills\u0060) cannot turn the read approval off."
       },
       "SpeakRequest": {
         "required": [
@@ -23125,6 +23247,10 @@
           "form": {
             "description": "Gets the input field the UI should display.",
             "$ref": "#/components/schemas/WorkflowRequestForm"
+          },
+          "readsRemoteSkill": {
+            "type": "boolean",
+            "description": "Gets a value indicating whether the request is a tool approval that reads a remote MCP skill\n(IReadOnlyList\u0026lt;McpSkillReference\u0026gt; AgentDefinition.McpSkills). An answer with \u0060remember\u0060 writes no rule for it."
           },
           "requestedAt": {
             "type": "string",

@@ -36,7 +36,8 @@ namespace Tracon;
 /// <see cref="ChatOptions.Instructions"/>. The definition's own text is written in
 /// code or through the management API and enters the audit log, but the channel
 /// also carries text others wrote: the values a caller passes as run parameters,
-/// and text a feature adds, such as an MCP resource. No guard reads those. A
+/// and text a feature adds, such as an MCP resource or the name and description of a remote MCP skill. No guard
+/// reads those, though the text such a skill loads is a tool result and is inspected. A
 /// system or developer message in the message list is another thing: a caller can
 /// put it there, so it is inspected like a user's text. The exceptions are the instructions of the model
 /// calls Tracon or the framework makes for itself (the compaction summarizer, the

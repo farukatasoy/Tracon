@@ -270,6 +270,7 @@ export const trRuns: Pick<Messages, keyof typeof enRuns> = {
   "transcript.approve": 'Onayla',
   "transcript.reject": 'Reddet',
   "transcript.rememberDecision": 'Bu tool için bir daha sorma',
+  "transcript.remoteSkillAlwaysAsks": 'Uzak bir skill her zaman sorar.',
   "transcript.arguments": 'Argümanlar',
   "transcript.noArguments": 'Argüman yok.',
   "transcript.waitingResult": 'Sonuç bekleniyor…',

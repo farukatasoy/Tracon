@@ -121,7 +121,7 @@ decisions can be overridden or composed with your own rules — see
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
 | Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), OAuth coordination (token in memory or in the distributed cache; a client registered by hand or a published client ID metadata document, never dynamic registration), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
-| MCP resources | `AgentDefinition.McpResourceUris` | A bounded snapshot of selected server resources enters agent context |
+| MCP resources, skills | `McpResourceUris`, `McpSkills` | A bounded snapshot of selected server resources enters agent context. A server's [skills](/concepts/tools/#skills-from-an-mcp-server), named by server and skill, load with approval, digest checks, an optional content pin and no scripts |
 | Knowledge search | `IEmbeddingGenerator`, memory settings, and PostgreSQL or `UseVectorDataKnowledgeStore()` over a registered `VectorStore` | Character or token chunking with optional Markdown heading cuts, embedding, cosine search (HNSW in PostgreSQL), optional hybrid keyword and vector search (reciprocal rank fusion), tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota |
 
 Only application code defines executable tool logic. The console can edit which
@@ -2561,6 +2561,11 @@ agent needs on those surfaces; the definition has no setting for `run_skill_scri
 MCP or A2A while its skill read approval is on. [Approval of the skill
 tools](/concepts/tools/#approval-of-the-skill-tools) has the details.
 
+A read of a [remote skill](/concepts/tools/#skills-from-an-mcp-server) is the exception to
+every rule below: it always asks, and no decision on it becomes a rule. Tracon presents such a
+request itself (`entityType` `mcp-skill`, naming the server and whether the skill is pinned),
+so your approval presenter is not asked about it.
+
 **The mailbox.** A queued run stops at `AwaitingApproval` and the request waits in
 `GET /api/approvals/pending`, with the tool's recorded arguments for the approver to
 read and an absolute expiry.
@@ -2906,7 +2911,8 @@ split across two frames is not matched.
 `UserMessage`: a caller can write it. `Document` is a run's document, an attached text
 file and what a context provider retrieved. The agent's instructions are not inspected, although
 they carry text others wrote: the values a caller passes in `Parameters`, and text a feature adds,
-such as an MCP resource. A user message and a tool result used to enter a
+such as an MCP resource or the name and description of a
+[remote skill](/concepts/tools/#skills-from-an-mcp-server). A user message and a tool result used to enter a
 guard the same way — both are `Direction.Input` — even though the trust level is not
 the same. A user can only poison their own session; a tool result can carry text a
 different tenant's data wrote into a shared system, which is the most common
@@ -5896,6 +5902,65 @@ The framework writes an instruction that lists the skills by name and says how t
 The text must contain `{skills}`, where the list goes; without it the definition is refused
 with `invalid_skill_instruction_prompt`. The instruction does not change which tools ask for
 approval: `run_skill_script` still asks.
+
+### Skills from an MCP server
+
+An agent can also load a skill that a registered MCP server publishes through the MCP Skills
+extension. Name it by server and skill name in `McpSkills` (the request field `mcpSkills`, or
+the "MCP skills" rows of the console). It needs `UseMcp()`; without it the agent does not build.
+
+```csharp
+var support = new AgentDefinition
+{
+    Name = "support",
+    Model = new ModelBinding { Provider = "openai", Model = "gpt-5.4-mini" },
+    McpSkills = [new McpSkillReference { Server = "company-skills", Name = "refund-policy" }],
+};
+```
+
+The server is the tenant's own registration, so two tenants with a server of the same name each
+read their own. Only the named skills are offered; a skill in your own catalog with the same
+name is not, unless the agent also names it, and then the definition is refused: a skill is
+loaded by its name, so one name appears once in `SkillNames` and `McpSkills` together. Both
+lists count toward the same limit per agent.
+
+**Treat the skill text as third-party input.**
+
+- The name and the description reach the model's instructions on every run, without an
+  approval, as the descriptions of an MCP server's tools do. A content guard does not see
+  them there, because it reads messages, not instructions; it does see the text `load_skill`
+  returns. Register only servers you trust that far.
+- `load_skill` and `read_skill_resource` of a remote skill always ask a person.
+  `DisableReadApproval` cannot be combined with `McpSkills` (`400`), so such an agent cannot
+  be exposed over A2A or MCP, and a run without a session ends at the first read. No
+  [standing rule](/concepts/governance/#approvals) and no approval policy in code approves such
+  a read, and "do not ask again" writes no rule for it. A rule holds for a tool name, and the
+  text behind a remote skill's name is the other server's to change.
+- No script runs. A `scripts/` file is a text resource; `run_skill_script` finds nothing in a
+  remote skill, and the frontmatter's `allowed-tools` is ignored.
+- Each file is read only when the server's manifest declares it, and reaches the model only
+  when its size and SHA-256 digest match. A skill that declares no digest (a dynamic skill) is
+  never loaded. Files over `Tracon:Mcp:MaxResourceBytesPerResource` (64 KiB) are refused, not
+  cut.
+
+A digest proves the server sent what it declared, not that the content is what you reviewed.
+For that, pin it: `ContentSha256` is the SHA-256 of the `SKILL.md` you reviewed. When the server
+changes the file, the skill is no longer offered or loaded. A pinned skill's advertised
+description must also be the one in that file. The pin covers `SKILL.md` only: a resource file
+is checked against the digest the server declares when it is read, so the server can change it
+and the agent reads the new text. Each read still asks. `GET /api/mcp-servers/{name}/skills` lists a
+server's skills with their current digest. Every refusal of a named skill is in the audit trail
+as `mcp.skill.rejected`, with the reason.
+
+The list of a server's skills, at most `Tracon:Mcp:MaxSkillsPerServer` (100) of them, is kept
+until the next tool refresh of the connection (`Tracon:Mcp:RefreshInterval`, or
+`POST /api/mcp-servers/refresh`); the files are read when the model asks. A skill that declares
+more than 256 files is refused. A server that is unreachable, or does not declare the extension,
+offers nothing and the run goes on. The servers of a run are listed side by side, and a list that
+fails is not asked for again for `Tracon:Mcp:ConnectionTimeout` (30 seconds).
+
+Tracon publishes its own skills the same way; see
+[external agents](/guides/external-agents/) for `ExposedSkills`.
 
 ### Skill scripts — the strict exception
 
@@ -12774,6 +12839,42 @@ normal operation between cancellation checks, and make all external side effects
 idempotent.
 :::
 
+The next two behaviours are measured, not inferred: they were observed in the PostgreSQL and
+SQL Server tests, and they set no service level.
+
+### A worker process dies mid-job
+
+The job stays leased to the dead worker until its lease expires. No other worker
+touches it before then — the lease is a database row, so a process that dies
+without releasing anything still holds it for the remainder of the term. Once
+`LeaseDuration` elapses, another worker leases the job, `Attempt` increments, and
+the job runs again from the start. The term is measured on the database server's
+clock (PostgreSQL and SQL Server), so the clocks of the machines the workers run on
+do not move its end.
+
+Two consequences follow, and both are yours to design for:
+
+- **Recovery is not instant.** A job's worst-case stall after a crash is one full
+  `LeaseDuration`. That value is the trade: shorter recovers faster, longer
+  tolerates more pause, garbage collection, and network wobble before a live
+  worker's own job is stolen from underneath it.
+- **Execution is at-least-once, never exactly-once.** The crashed attempt's
+  side effects already happened. Item progress is idempotent — a re-reported item
+  does not double the job's counters — but nothing outside the database is.
+  Application-level idempotency for irreversible actions is not optional.
+
+What does **not** happen is two workers inside the same job at once. That is the
+guarantee the lease actually provides.
+
+### A node's clock is ahead of the database's
+
+A job is stamped with the time of the node that queues it, and the lease statement
+compares that time with the database server's clock. A node whose clock runs ahead
+therefore delays every run and webhook it queues by that much, even when it is the only
+node: a job stamped 90 seconds ahead stayed unleased in the PostgreSQL 18 and SQL Server
+2022 tests. Keep your application clocks within the lease duration of the database's
+(NTP). Stamping the time on the database's clock is not done yet.
+
 ### Wait between attempts
 
 A failed attempt that asks for no delay lets its job be leased again at the worker's next
@@ -12836,7 +12937,7 @@ an attempt. A job on its last attempt fails and is not released.
 ## Read next
 
 - [Write your own job handler](/guides/write-your-own-job-handler/) — the `IJobHandler` at-least-once contract, and the reusable test suite that verifies it
-- [Reliable runs](/guides/reliability/) — what happens to a queued run when a worker dies during execution
+- [Reliable runs](/guides/reliability/) — what was observed when the database, a provider or a run event sink fails
 - [Production deployment](/guides/production/) — where the worker process lives and how many of them you run
 
 ---
@@ -14952,9 +15053,9 @@ resources at the start of each run. The defaults are 64 KiB per resource and 256
 in total. Configure them with `TraconMcpOptions.MaxResourceBytesPerResource` and
 `MaxResourceBytesTotal`.
 
-The current `AgentDefinitionRequest` management contract does not expose
-`McpResourceUris`. Define this field in code. Remote tools and server registrations
-remain available through the MCP management surface.
+The management API takes the same list as `mcpResourceUris`. A server can also
+publish [skills](/concepts/tools/#skills-from-an-mcp-server) that an agent loads when it needs
+them, instead of adding them to every run.
 
 Only resources declared by the server are read. An invalid reference, unreachable
 server, or undeclared resource is skipped and logged. Content above the per-resource
@@ -16409,7 +16510,8 @@ there is no expose-all switch for it.
 They opt enabled skills from the tenant's catalog into the MCP Skills extension
 (`skills/list`, `skills/get`, and `resources/read`); skill scripts are never
 published over MCP. If `ExposedSkills` is empty and `ExposeAllSkills` is off,
-no skill is exposed.
+no skill is exposed. A Tracon agent reads such a skill through
+[`McpSkills`](/concepts/tools/#skills-from-an-mcp-server).
 
 Left unset, `ToolNamePrefix` follows the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire): `tracon`, or `acme`
@@ -18717,6 +18819,10 @@ With two instances, each opens one connection to each server and lists its tools
 `Tracon:Mcp:RefreshInterval` (5 minutes by default). A change you make in the console reaches the instance that
 took the request at once and the other instance at its next refresh.
 
+[Skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server) use the same connection. Each instance lists a
+server's skills when one of its runs needs them, keeps the list until its own next tool refresh, and reads a skill's
+files when a run asks for them.
+
 **A token must be where every instance can read it.** `Tracon:Mcp:OAuthTokenStore` says where:
 
 | `OAuthTokenStore` | Token | A callback on the other instance | Cost |
@@ -20770,7 +20876,7 @@ latency and more than two hosts were not measured.
 
 ## Read next
 
-- [Production deployment](/guides/production/): the process topology, the measured capacity and the measured failures.
+- [Production deployment](/guides/production/): the process topology and the measured capacity.
 - [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 - [Compatibility](/reference/compatibility/): the production profile as a versioned set.
 
@@ -22065,9 +22171,11 @@ The behavior and compatibility limits above are Tracon's own contract.
 
 Source: https://tracon.dev/guides/production-upgrades/
 
-Some releases tighten a boundary that a running deployment relied on. Each section
-below says what is now refused, how the refusal reads, and what to change. Read it
-before you upgrade an installation that was set up on an earlier preview.
+Some releases tighten a boundary that a running deployment relied on. The sections
+below say what is now refused, how the refusal reads, and what to change. Read them
+before you upgrade an installation that was set up on an earlier preview. The last two
+are about the upgrade itself: [the rolling window](#two-versions-are-up-during-a-rolling-upgrade)
+and [a red state preflight](#when-the-state-preflight-comes-back-red).
 
 ```mermaid
 flowchart LR
@@ -22321,6 +22429,27 @@ rewritten.
 
   It covers tables that role creates later, this one included. A role that owns the
   schema and applies the migrations itself needs nothing.
+
+## Two versions are up during a rolling upgrade
+
+Migrations are additive, so a process running the older version keeps reading and
+writing the tables it knows while the newer schema is already applied, and both
+lease from the same queue without collision. One exception is on this page: an older node's
+[trace writes](#stored-traces-belong-to-one-run). Verify the window before you open it
+with `tracon state-check`, which reads and writes nothing. Keep the window
+short and planned; an indefinite dual-version deployment is not a supported shape.
+
+This behaviour is measured, not promised, and sets no service level. Unlike the
+[other measured failures](/guides/reliability/#what-a-failure-actually-does), it is measured with **one** build
+standing in for both sides — a process that enabled fewer optional migration sets
+than the schema has. Two released Tracon versions running side by side is not
+something we have measured, which is another reason to keep the window short.
+
+A version that reads leases on the database server's clock still has to read the leases
+an older version wrote with its own machine's clock. While both run, a lease written by
+an older node whose clock is an hour ahead stays live for that hour on the newer
+nodes, and one written by a node an hour behind reads as over at once. Check the clocks
+of your nodes (NTP) before you start rolling, then roll.
 
 ## When the state preflight comes back red
 
@@ -22781,7 +22910,8 @@ targets on outbound connections, the prefix and tenant segment of a configuratio
 anonymous remote access, and credential headers of MCP servers and webhooks.
 [Upgrading a production deployment](/guides/production-upgrades/) says what each one now
 refuses and what to change. Read it before you upgrade an installation set up on an earlier
-preview.
+preview. It also says what holds [while two versions are up](/guides/production-upgrades/#two-versions-are-up-during-a-rolling-upgrade)
+during a rolling upgrade.
 
 ## When the state preflight comes back red
 
@@ -22791,125 +22921,16 @@ with `3` when it finds stored state the new build cannot read. What to do then i
 
 ## What a failure actually does
 
-The behaviours below are measured, not inferred. Each one has a failure manifest
-in the test suite that runs on every build, and each is stated as what was
-observed rather than as a guarantee.
+Each of these was measured, and is described with the subject it belongs to:
 
-:::caution[Measured, not promised]
-These observations describe how one Tracon version behaves against one SQL
-store, and they set no service level. Two instances on one PostgreSQL or SQL
-Server database are supported ([Run more than one
-instance](/guides/multiple-instances/)); more than two are not measured.
-SQLite remains a single-process store; run the scenarios below on PostgreSQL or
-SQL Server.
-:::
-
-### A worker process dies mid-job
-
-The job stays leased to the dead worker until its lease expires. No other worker
-touches it before then — the lease is a database row, so a process that dies
-without releasing anything still holds it for the remainder of the term. Once
-`LeaseDuration` elapses, another worker leases the job, `Attempt` increments, and
-the job runs again from the start. The term is measured on the database server's
-clock (PostgreSQL and SQL Server), so the clocks of the machines the workers run on
-do not move its end.
-
-Two consequences follow, and both are yours to design for:
-
-- **Recovery is not instant.** A job's worst-case stall after a crash is one full
-  `LeaseDuration`. That value is the trade: shorter recovers faster, longer
-  tolerates more pause, garbage collection, and network wobble before a live
-  worker's own job is stolen from underneath it.
-- **Execution is at-least-once, never exactly-once.** The crashed attempt's
-  side effects already happened. Item progress is idempotent — a re-reported item
-  does not double the job's counters — but nothing outside the database is.
-  Application-level idempotency for irreversible actions is not optional.
-
-What does **not** happen is two workers inside the same job at once. That is the
-guarantee the lease actually provides.
-
-### The database is unreachable
-
-Three different behaviours, deliberately:
-
-- **Reads and queue operations fail loudly.** A store call raises the provider's
-  exception. It never degrades into an empty list, because an empty answer is
-  indistinguishable from "no data" and would be read as success.
-- **Run recording fails quietly.** The recorder disables itself for that run,
-  logs, and the run continues. Observability must not break functionality.
-- **Worker processes stay up.** A failed queue tick is logged and the next tick
-  runs, and the process resumes when the database returns. Work in flight when
-  the database went away is lost the same way a crash loses it — the job is not
-  completed, and it becomes leasable again once its lease expires.
-
-### The provider times out
-
-A timeout moves to the next link of the model fallback chain, and the client sees
-an ordinary answer. Without a fallback the run is recorded as `Failed` with the
-`Timeout` error class and the endpoint answers `502`.
-
-:::note[Fixed in a recent version]
-Earlier versions recorded a provider timeout as a **cancelled** run and answered
-`200` with an empty body, because .NET reports an `HttpClient` timeout as a
-`TaskCanceledException`. If you have dashboards or alerts keyed on cancelled runs,
-expect timeouts to move out of that bucket and into `Timeout` after upgrading.
-:::
-
-### A run event sink is slow
-
-Sink dispatch is **inline** on the recording path. A failing sink is isolated —
-it is disabled for that run after its first failure and the run finishes normally
-— but a *slow* sink is not: its latency is added to every event the run produces.
-"Observability must not break functionality" means it cannot break a run; it does
-not mean it cannot slow one. A sink that talks to a network target must buffer
-internally and return immediately.
-
-### A retention pass deletes at volume
-
-A delete of the rows a retention pass targets takes row locks, not a table lock.
-Reads of the same table, and writes of rows the delete does not match, both run
-to completion while one is in flight — verified against PostgreSQL with the
-delete deliberately left uncommitted. Batch size is your lock-duration control:
-a pass deletes exactly its batch and leaves the rest for the next call, which is
-why cleanup never becomes one unbounded statement.
-
-### Many subscribers read one run's stream
-
-Every subscriber reads the same complete sequence from the store, from the
-beginning — a late subscriber has not missed anything, and an abandoned reader
-changes nothing for the others. The cost model to size for is therefore
-*subscribers x events* of database reads, not one read shared between them.
-(What is measured is the recorded stream of a finished run, which is the case
-where every subscriber must agree exactly; a live run's tail adds polling on top
-of the same per-subscriber reads.)
-
-### Two versions are up during a rolling upgrade
-
-Migrations are additive, so a process running the older version keeps reading and
-writing the tables it knows while the newer schema is already applied, and both
-lease from the same queue without collision. Verify the window before you open it
-with `tracon state-check`, which reads and writes nothing. Keep the window
-short and planned; an indefinite dual-version deployment is not a supported shape.
-
-Unlike the other behaviours on this page, this one is measured with **one** build
-standing in for both sides — a process that enabled fewer optional migration sets
-than the schema has. Two released Tracon versions running side by side is not
-something we have measured, which is another reason to keep the window short.
-
-A version that reads leases on the database server's clock still has to read the leases
-an older version wrote with its own machine's clock. While both run, a lease written by
-an older node whose clock is an hour ahead stays live for that hour on the newer
-nodes, and one written by a node an hour behind reads as over at once. Check the clocks
-of your nodes (NTP) before you start rolling, then roll.
-
-### A node's clock is ahead of the database's
-
-A job is stamped with the time of the node that queues it, and the lease statement
-compares that time with the database server's clock. A node whose clock runs ahead
-therefore delays every run and webhook it queues by that much, even when it is the only
-node: a job stamped 90 seconds ahead stayed unleased in the PostgreSQL 18 and SQL Server
-2022 tests. Keep your application clocks within the lease duration of the database's
-(NTP). Stamping the time on the database's clock is not done yet.
+- <span id="a-worker-process-dies-mid-job"></span>[A worker process dies mid-job](/guides/background-work/#a-worker-process-dies-mid-job)
+- <span id="the-database-is-unreachable"></span>[The database is unreachable](/guides/reliability/#the-database-is-unreachable)
+- <span id="the-provider-times-out"></span>[The provider times out](/guides/reliability/#the-provider-times-out)
+- <span id="a-run-event-sink-is-slow"></span>[A run event sink is slow](/guides/reliability/#a-run-event-sink-is-slow)
+- <span id="a-retention-pass-deletes-at-volume"></span>[A retention pass deletes at volume](/guides/reliability/#a-retention-pass-deletes-at-volume)
+- <span id="many-subscribers-read-one-runs-stream"></span>[Many subscribers read one run's stream](/guides/reliability/#many-subscribers-read-one-runs-stream)
+- <span id="two-versions-are-up-during-a-rolling-upgrade"></span>[Two versions are up during a rolling upgrade](/guides/production-upgrades/#two-versions-are-up-during-a-rolling-upgrade)
+- <span id="a-nodes-clock-is-ahead-of-the-databases"></span>[A node's clock is ahead of the database's](/guides/background-work/#a-nodes-clock-is-ahead-of-the-databases)
 
 ## What one environment measured
 
@@ -24126,6 +24147,79 @@ to a job that is cut off, and how a handler hands its attempt back, is in
 |---|---:|---|
 | `Drain.Enabled` | `false` | The process stops immediately, exactly as before |
 | `Drain.Timeout` | 30 seconds | The longest a stop waits for in-flight runs and running jobs |
+
+## What a failure actually does
+
+The behaviours below are measured, not inferred. Each one has a failure manifest
+in the test suite that runs on every build, and each is stated as what was
+observed rather than as a guarantee.
+
+:::caution[Measured, not promised]
+These observations describe how one Tracon version behaves against one SQL
+store, and they set no service level. Two instances on one PostgreSQL or SQL
+Server database are supported ([Run more than one
+instance](/guides/multiple-instances/)); more than two are not measured.
+SQLite remains a single-process store; run the scenarios below on PostgreSQL or
+SQL Server.
+:::
+
+What a worker that dies mid-job or a node clock that runs ahead does to the queue is in
+[Jobs, schedules, and queues](/guides/background-work/#a-worker-process-dies-mid-job).
+
+### The database is unreachable
+
+Three different behaviours, deliberately:
+
+- **Reads and queue operations fail loudly.** A store call raises the provider's
+  exception. It never degrades into an empty list, because an empty answer is
+  indistinguishable from "no data" and would be read as success.
+- **Run recording fails quietly.** The recorder disables itself for that run,
+  logs, and the run continues. Observability must not break functionality.
+- **Worker processes stay up.** A failed queue tick is logged and the next tick
+  runs, and the process resumes when the database returns. Work in flight when
+  the database went away is lost the same way a crash loses it — the job is not
+  completed, and it becomes leasable again once its lease expires.
+
+### The provider times out
+
+A timeout moves to the next link of the model fallback chain, and the client sees
+an ordinary answer. Without a fallback the run is recorded as `Failed` with the
+`Timeout` error class and the endpoint answers `502`.
+
+:::note[Fixed in a recent version]
+Earlier versions recorded a provider timeout as a **cancelled** run and answered
+`200` with an empty body, because .NET reports an `HttpClient` timeout as a
+`TaskCanceledException`. If you have dashboards or alerts keyed on cancelled runs,
+expect timeouts to move out of that bucket and into `Timeout` after upgrading.
+:::
+
+### A run event sink is slow
+
+Sink dispatch is **inline** on the recording path. A failing sink is isolated —
+it is disabled for that run after its first failure and the run finishes normally
+— but a *slow* sink is not: its latency is added to every event the run produces.
+"Observability must not break functionality" means it cannot break a run; it does
+not mean it cannot slow one. A sink that talks to a network target must buffer
+internally and return immediately.
+
+### A retention pass deletes at volume
+
+A delete of the rows a retention pass targets takes row locks, not a table lock.
+Reads of the same table, and writes of rows the delete does not match, both run
+to completion while one is in flight — verified against PostgreSQL with the
+delete deliberately left uncommitted. Batch size is your lock-duration control:
+a pass deletes exactly its batch and leaves the rest for the next call, which is
+why cleanup never becomes one unbounded statement.
+
+### Many subscribers read one run's stream
+
+Every subscriber reads the same complete sequence from the store, from the
+beginning — a late subscriber has not missed anything, and an abandoned reader
+changes nothing for the others. The cost model to size for is therefore
+*subscribers x events* of database reads, not one read shared between them.
+(What is measured is the recorded stream of a finished run, which is the case
+where every subscriber must agree exactly; a live run's tail adds polling on top
+of the same per-subscriber reads.)
 
 ## Failure boundaries at a glance
 
@@ -39530,8 +39624,10 @@ defects; they are named so a deployment can make an informed call.
 :::caution[Prompt injection is only stopped where a guard is configured]
 Content that arrives through a tool result or an MCP server's own response is not
 inspected by default. [Content guards](/concepts/governance/#content-guards) close
-this, but they are opt-in — an unconfigured deployment has no boundary here. This is
-listed as out of scope in the [security policy](/reference/security-policy/) for the
+this, but they are opt-in — an unconfigured deployment has no boundary here. A guard reads
+messages, so it does not see the name and description of a [remote
+skill](/concepts/tools/#skills-from-an-mcp-server), which reach the model's instructions; it
+does see the text the model loads from it. This is listed as out of scope in the [security policy](/reference/security-policy/) for the
 same reason: Tracon cannot promise a guard it was not asked to run.
 :::
 
@@ -41153,6 +41249,10 @@ The Context panel sets the two thresholds of the `ContextWindow`
 [before each turn or on demand](/guides/context-and-memory/#search-files-before-each-turn-or-on-demand).
 With harness features on, it also takes your own
 [operating modes](/guides/context-and-memory/#name-your-own-modes).
+The MCP skills panel names [skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server):
+one row per skill, with the server, the skill name and an optional content pin of its `SKILL.md`.
+Saving refuses such a row together with *Read skills without approval*. The approval card of
+such a skill names the server and has no *do not ask again* box.
 The Extensions panel lists the extensions the host registered. It keeps a name the host
 no longer registers, with a mark, so you can remove it. The Callable agents panel picks the
 agents this one may call and the [call mode](/concepts/agents/#one-tool-for-each-agent):

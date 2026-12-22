@@ -47,6 +47,12 @@ public sealed record WorkflowPendingRequest
     /// </summary>
     public required WorkflowRequestForm Form { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the request is a tool approval that reads a remote MCP skill
+    /// (<see cref="AgentDefinition.McpSkills"/>). An answer with <c>remember</c> writes no rule for it.
+    /// </summary>
+    public bool ReadsRemoteSkill { get; init; }
+
     /// <summary>Gets the UTC time when the request was published.</summary>
     public DateTimeOffset RequestedAt { get; init; }
 

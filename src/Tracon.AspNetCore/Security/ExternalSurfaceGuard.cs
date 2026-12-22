@@ -249,6 +249,16 @@ internal static class ExternalSurfaceGuard
                     "agent from the allow list, or limit it to tools that need no approval.");
             }
 
+            if (descriptor.McpSkills.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"The '{descriptor.Name}' agent cannot be exposed over {protocol}: it uses skills of an MCP " +
+                    "server, and the load_skill and read_skill_resource tools ask for user approval. An external " +
+                    "caller is not a human and cannot answer an approval request. A remote skill's read approval " +
+                    "cannot be turned off; remove " +
+                    $"{nameof(AgentDefinition.McpSkills)} from the definition, or remove this agent from the allow list.");
+            }
+
             if (descriptor.SkillNames.Count > 0 && descriptor.Skills is not { DisableReadApproval: true })
             {
                 throw new InvalidOperationException(

@@ -17188,6 +17188,98 @@ namespace Tracon.Client.Generated
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <summary>
+        /// Gets an MCP server's skill list.
+        /// </summary>
+        /// <remarks>
+        /// The skills the server publishes through the MCP Skills extension, at most Tracon:Mcp:MaxSkillsPerServer. An agent refers to one by server and name in 'mcpSkills'; 'contentSha256' is the value of its content pin. If the server does not declare the extension, the request is never sent.
+        /// </remarks>
+        /// <returns>OK</returns>
+        /// <exception cref="TraconApiException">A server side error occurred.</exception>
+        public virtual async System.Threading.Tasks.Task<System.Collections.Generic.ICollection<McpSkillSummary>> TraconListMcpSkillsAsync(string name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        {
+            if (name == null)
+                throw new System.ArgumentNullException("name");
+
+            var client_ = _httpClient;
+            var disposeClient_ = false;
+            try
+            {
+                using (var request_ = new System.Net.Http.HttpRequestMessage())
+                {
+                    request_.Method = new System.Net.Http.HttpMethod("GET");
+                    request_.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("application/json"));
+
+                    var urlBuilder_ = new System.Text.StringBuilder();
+                
+                    // Operation Path: "api/mcp-servers/{name}/skills"
+                    urlBuilder_.Append("api/mcp-servers/");
+                    urlBuilder_.Append(System.Uri.EscapeDataString(ConvertToString(name, System.Globalization.CultureInfo.InvariantCulture)));
+                    urlBuilder_.Append("/skills");
+
+                    PrepareRequest(client_, request_, urlBuilder_);
+
+                    var url_ = urlBuilder_.ToString();
+                    request_.RequestUri = new System.Uri(url_, System.UriKind.RelativeOrAbsolute);
+
+                    PrepareRequest(client_, request_, url_);
+
+                    var response_ = await client_.SendAsync(request_, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    var disposeResponse_ = true;
+                    try
+                    {
+                        var headers_ = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IEnumerable<string>>();
+                        foreach (var item_ in response_.Headers)
+                            headers_[item_.Key] = item_.Value;
+                        if (response_.Content != null && response_.Content.Headers != null)
+                        {
+                            foreach (var item_ in response_.Content.Headers)
+                                headers_[item_.Key] = item_.Value;
+                        }
+
+                        ProcessResponse(client_, response_);
+
+                        var status_ = (int)response_.StatusCode;
+                        if (status_ == 200)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<System.Collections.Generic.ICollection<McpSkillSummary>>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            return objectResponse_.Object;
+                        }
+                        else
+                        if (status_ == 501)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Not Implemented", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        {
+                            var responseData_ = response_.Content == null ? null : await ReadAsStringAsync(response_.Content, cancellationToken).ConfigureAwait(false);
+                            throw new TraconApiException("The HTTP status code of the response was not expected (" + status_ + ").", status_, responseData_, headers_, null);
+                        }
+                    }
+                    finally
+                    {
+                        if (disposeResponse_)
+                            response_.Dispose();
+                    }
+                }
+            }
+            finally
+            {
+                if (disposeClient_)
+                    client_.Dispose();
+            }
+        }
+
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <summary>
         /// Starts the OAuth authorization flow for an MCP server.
         /// </summary>
         /// <remarks>
@@ -20007,10 +20099,16 @@ namespace Tracon.Client.Generated
 
         /// <summary>
         /// Gets how this agent uses its skills. When `null`, all three skill
-        /// <br/>tools ask for approval. Ignored when `SkillNames` is empty.
+        /// <br/>tools ask for approval. Ignored when the agent has neither `SkillNames` nor `McpSkills`.
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("skills")]
         public SkillSettings? Skills { get; set; } = default!;
+
+        /// <summary>
+        /// Gets the skills of remote MCP servers this agent may load at run time, each named with its server.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("mcpSkills")]
+        public System.Collections.Generic.ICollection<McpSkillReference> McpSkills { get; set; } = new System.Collections.Generic.List<McpSkillReference>();
 
         /// <summary>
         /// Gets the names of the agent extensions this agent is compiled with, in call
@@ -20217,6 +20315,13 @@ namespace Tracon.Client.Generated
         public SkillSettings? Skills { get; set; } = default!;
 
         /// <summary>
+        /// Skills of the tenant's registered MCP servers that can be loaded at runtime, each with its server. See
+        /// <br/>`AgentDefinition.McpSkills`.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("mcpSkills")]
+        public System.Collections.Generic.ICollection<McpSkillReference> McpSkills { get; set; } = new System.Collections.Generic.List<McpSkillReference>();
+
+        /// <summary>
         /// The session workspace of the agent: a file area that belongs to one conversation. See
         /// <br/>`AgentDefinition.Workspace`. If left empty, the agent has no workspace.
         /// </summary>
@@ -20372,6 +20477,14 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("skills")]
         public SkillSettings? Skills { get; set; } = default!;
+
+        /// <summary>
+        /// Gets the skills of remote MCP servers this agent may load at run time. The external-surface check reads
+        /// <br/>it: an agent that names one cannot be exposed over A2A or MCP, because their read tools always ask for
+        /// <br/>approval.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("mcpSkills")]
+        public System.Collections.Generic.ICollection<McpSkillReference> McpSkills { get; set; } = new System.Collections.Generic.List<McpSkillReference>();
 
         /// <summary>
         /// Gets the session workspace settings. The external-surface check reads them: an agent whose
@@ -26121,6 +26234,68 @@ namespace Tracon.Client.Generated
     }
 
     /// <summary>
+    /// A skill of a remote MCP server that an agent may load: the server it comes from and the skill's name.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class McpSkillReference
+    {
+
+        /// <summary>
+        /// Gets the name of the MCP server, as the tenant registered it.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("server")]
+        public string Server { get; set; } = default!;
+
+        /// <summary>
+        /// Gets the name of the skill, as the server's skill frontmatter gives it.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; set; } = default!;
+
+        /// <summary>
+        /// Gets the SHA-256 digest that the skill's `SKILL.md` must have, as 64 hex characters.
+        /// <br/>`null` accepts whatever the server currently publishes.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("contentSha256")]
+        public string? ContentSha256 { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// A skill that a remote MCP server publishes.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
+    public partial class McpSkillSummary
+    {
+
+        /// <summary>
+        /// The skill name that an agent refers to in `mcpSkills`.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; set; } = default!;
+
+        /// <summary>
+        /// The description the server gives. It reaches the model without an approval.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("description")]
+        public string Description { get; set; } = default!;
+
+        /// <summary>
+        /// The URI of the skill's `SKILL.md`.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("uri")]
+        public string Uri { get; set; } = default!;
+
+        /// <summary>
+        /// The SHA-256 digest the server declares for `SKILL.md`, as 64 hex characters: the value of a reference's
+        /// <br/>`contentSha256` pin. `null` when the server declares no digest; such a skill is never loaded.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("contentSha256")]
+        public string? ContentSha256 { get; set; } = default!;
+
+    }
+
+    /// <summary>
     /// The way a connection to an MCP server is made.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
@@ -29807,7 +29982,8 @@ namespace Tracon.Client.Generated
     }
 
     /// <summary>
-    /// Settings for how an agent uses the skills it names in `AgentDefinition.SkillNames`.
+    /// Settings for how an agent uses the skills it names in `AgentDefinition.SkillNames`. A definition that
+    /// <br/>names a remote skill (`AgentDefinition.McpSkills`) cannot turn the read approval off.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "14.8.0.0 (NJsonSchema v11.6.2.0 (Newtonsoft.Json v13.0.0.0))")]
     public partial class SkillSettings
@@ -32937,6 +33113,13 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("form")]
         public WorkflowRequestForm Form { get; set; } = default!;
+
+        /// <summary>
+        /// Gets a value indicating whether the request is a tool approval that reads a remote MCP skill
+        /// <br/>(IReadOnlyList&amp;lt;McpSkillReference&amp;gt; AgentDefinition.McpSkills). An answer with `remember` writes no rule for it.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("readsRemoteSkill")]
+        public bool ReadsRemoteSkill { get; set; } = default!;
 
         /// <summary>
         /// Gets the UTC time when the request was published.

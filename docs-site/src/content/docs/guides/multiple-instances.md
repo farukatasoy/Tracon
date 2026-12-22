@@ -267,6 +267,6 @@ latency and more than two hosts were not measured.
 
 ## Read next
 
-- [Production deployment](/guides/production/): the process topology, the measured capacity and the measured failures.
+- [Production deployment](/guides/production/): the process topology and the measured capacity.
 - [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 - [Compatibility](/reference/compatibility/): the production profile as a versioned set.

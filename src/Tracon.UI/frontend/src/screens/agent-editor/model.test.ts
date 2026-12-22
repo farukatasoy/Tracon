@@ -70,6 +70,7 @@ describe('definition round trip', () => {
     callableAgents: [],
     subAgents: { waitTimeout: '00:00:30' },
     mcpResourceUris: ['docs:file:///handbook.md'],
+    mcpSkills: [{ server: 'docs', name: 'handbook', contentSha256: 'd'.repeat(64) }, { server: 'docs', name: 'style', contentSha256: null }],
     memory: {
       enableFileMemory: false,
       enableTodo: false,
@@ -95,6 +96,7 @@ describe('definition round trip', () => {
     expect(request.sharedInstructionsName).toBe('shared-block');
     expect(request.subAgents).toEqual(definition.subAgents);
     expect(request.mcpResourceUris).toEqual(definition.mcpResourceUris);
+    expect(request.mcpSkills).toEqual(definition.mcpSkills);
     expect(request.metadata).toEqual(definition.metadata);
   });
 
@@ -162,6 +164,23 @@ describe('definition round trip', () => {
 
     // Typing into the box takes the text as the new list.
     expect(toRequest({ ...loaded, stopSequences: 'END' }).model.stopSequences).toEqual(['END']);
+  });
+
+  // A half-filled remote skill row goes to the server, which refuses it, rather than disappearing.
+  it('drops only an empty remote skill row and trims the others', () => {
+    const form = {
+      ...fromDefinition(definition),
+      mcpSkills: [
+        { server: ' docs ', name: ' handbook ', contentSha256: '  ' },
+        { server: '', name: '', contentSha256: '' },
+        { server: '', name: 'style', contentSha256: '' },
+      ],
+    };
+
+    expect(toRequest(form).mcpSkills).toEqual([
+      { server: 'docs', name: 'handbook', contentSha256: null },
+      { server: '', name: 'style', contentSha256: null },
+    ]);
   });
 
   // The read approval is the editor's own control. A definition that turned it off must come back

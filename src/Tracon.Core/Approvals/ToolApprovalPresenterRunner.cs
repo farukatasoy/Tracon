@@ -33,6 +33,11 @@ namespace Tracon;
 /// resolves once and hands the result to
 /// <see cref="TraconRunOptions.BeforePendingApprovalIsPublished"/>.
 /// </para>
+/// <para>
+/// A read of a remote skill (<see cref="RemoteSkillReads"/>) is presented by Tracon itself, and the registered
+/// presenter is not asked about it: the person has to see which server the text comes from and that the answer is not
+/// remembered.
+/// </para>
 /// </remarks>
 internal sealed class ToolApprovalPresenterRunner(
     IToolApprovalPresenter presenter,
@@ -55,8 +60,10 @@ internal sealed class ToolApprovalPresenterRunner(
     {
         // Skip everything, including building a ToolApprovalContext, when nothing was
         // ever going to come back — the overwhelming majority of installations, since
-        // the default registration is NullToolApprovalPresenter.
-        if (requests.Count == 0 || presenter is NullToolApprovalPresenter)
+        // the default registration is NullToolApprovalPresenter and few agents read a remote skill.
+        var hasPresenter = presenter is not NullToolApprovalPresenter;
+
+        if (requests.Count == 0 || (!hasPresenter && !requests.Any(static request => RemoteSkillReads.IsMarked(request.ToolCall as FunctionCallContent))))
         {
             return Empty;
         }
@@ -65,8 +72,10 @@ internal sealed class ToolApprovalPresenterRunner(
 
         foreach (var request in requests)
         {
-            resolved[request.RequestId] = await PresentOneAsync(request, tenantId, agentName, cancellationToken)
-                .ConfigureAwait(false);
+            resolved[request.RequestId] = RemoteSkillReads.Presentation(request.ToolCall as FunctionCallContent)
+                ?? (hasPresenter
+                    ? await PresentOneAsync(request, tenantId, agentName, cancellationToken).ConfigureAwait(false)
+                    : null);
         }
 
         return resolved;
