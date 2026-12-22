@@ -43,6 +43,7 @@ public sealed partial class SemaphoreOwnerSiteTests
 
     private static readonly Dictionary<string, (Ending Ending, string Reason)> KnownSites = new(StringComparer.Ordinal)
     {
+        ["src/Tracon.Core/Attachments/ProviderFileReaper.cs"] = (Ending.AfterHolders, "the delete signal; the container disposes it after the host stopped the collector, whose wait ends with its stopping token (read, not probed)"),
         ["src/Tracon.Azure.ContentSafety/Internal/AzureContentSafetyClient.cs"] = (Ending.NeverDisposed, "binary token refresh gate; an inspection in flight at Dispose still leaves it, and it holds nothing to release"),
         ["src/Tracon.Core/Hosting/SlotPool.cs"] = (Ending.SlotPool, "the pool: Dispose only stops handing out slots, the semaphore closes with the last slot returned (SlotPoolTests)"),
         ["src/Tracon.Core/Knowledge/VectorDataKnowledgeStore.cs"] = (Ending.NeverDisposed, "the creation gate and the write stripes; a write in flight at Dispose still releases them (read, not probed)"),

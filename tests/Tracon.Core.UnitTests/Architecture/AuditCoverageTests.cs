@@ -99,6 +99,8 @@ public sealed class AuditCoverageTests
         [typeof(IDataSubjectStore)] = "endpoint-audited: the erasure operation is audited, not each row",
         [typeof(IConversationBranchStore)] = "endpoint-audited: SessionEndpoints writes 'session.branch'",
         [typeof(IVoiceSessionStore)] = "machine-written: live voice session bookkeeping",
+        [typeof(IProviderFileStore)] =
+            "machine-written: provider file copy bookkeeping; a delete that gave up is audited as provider_file.abandoned",
     };
 
     [Fact]

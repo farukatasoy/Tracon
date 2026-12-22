@@ -131,6 +131,10 @@ public sealed class TenantCoverageTests
         ["SqlRunInputStore"] = ["SaveAsync", "GetAsync"],
         ["SqlRunInjectionStore"] = ["EnqueueAsync", "ClaimPendingAsync", "ListAsync"],
         ["SqlConversationBranchStore"] = ["BranchAsync"],
+        // ProviderFileStoreContract claims the same attachment for two tenants (never one copy) and proves another tenant
+        // cannot complete, release, fail or remove a row. ClaimOrphansAsync is [TenantAgnostic] maintenance work.
+        ["SqlProviderFileStore"] =
+            ["ClaimAsync", "CompleteAsync", "ReleaseAsync", "RemoveAsync", "RecordDeleteFailureAsync"],
         // ExpireAsync is NOT listed: it is [TenantAgnostic] maintenance work. It
         // used to be listed here instead, which meant the gate passed on an
         // assertion no contract actually made.

@@ -147,6 +147,7 @@ internal static class DataSubjectEndpoints
         [FromServices] TimeProvider? timeProvider,
         [FromServices] TraconMetrics metrics,
         [FromServices] ILoggerFactory loggerFactory,
+        [FromServices] ProviderFileReapSignal? providerFiles,
         CancellationToken cancellationToken)
     {
         if (resolver is null)
@@ -226,6 +227,9 @@ internal static class DataSubjectEndpoints
                 timeProvider,
                 ct),
             cancellationToken).ConfigureAwait(false);
+
+        // The erased attachments' copies at model providers are deleted now rather than at the collector's next pass.
+        providerFiles?.Notify();
 
         return TypedResults.Ok(new DataSubjectErasureResult
         {

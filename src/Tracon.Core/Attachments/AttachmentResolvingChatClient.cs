@@ -19,8 +19,17 @@ namespace Tracon;
 /// Content that is not a reference, such as text or <see cref="UriContent"/> that
 /// points to an external URL, passes through unchanged.
 /// </para>
+/// <para>
+/// With provider files on (<c>Tracon:Attachments:ProviderFiles</c>), a large attachment of a user message becomes a
+/// reference to the provider's copy instead (<see cref="ProviderFileResolver"/>). The history keeps the attachment
+/// reference; the provider's identifier is never written to it.
+/// </para>
 /// </remarks>
-internal sealed class AttachmentResolvingChatClient(IChatClient inner, IAttachmentStore store, ITenantContext tenantContext)
+internal sealed class AttachmentResolvingChatClient(
+    IChatClient inner,
+    IAttachmentStore store,
+    ITenantContext tenantContext,
+    ProviderFileResolver? providerFiles = null)
     : DelegatingChatClient(inner)
 {
     /// <inheritdoc />
@@ -82,10 +91,11 @@ internal sealed class AttachmentResolvingChatClient(IChatClient inner, IAttachme
                 continue;
             }
 
-            var bytes = await ReadAllBytesAsync(attachmentId, cancellationToken).ConfigureAwait(false);
+            var content = await ResolveContentAsync(message.Role, uriContent, attachmentId, cancellationToken)
+                .ConfigureAwait(false);
 
             resolvedContents ??= [.. message.Contents];
-            resolvedContents[i] = AttachmentUriReference.Resolve(uriContent, bytes);
+            resolvedContents[i] = content;
         }
 
         if (resolvedContents is null)
@@ -98,9 +108,43 @@ internal sealed class AttachmentResolvingChatClient(IChatClient inner, IAttachme
         return clone;
     }
 
-    private async ValueTask<byte[]> ReadAllBytesAsync(Guid attachmentId, CancellationToken cancellationToken)
+    private async ValueTask<AIContent> ResolveContentAsync(
+        ChatRole role,
+        UriContent reference,
+        Guid attachmentId,
+        CancellationToken cancellationToken)
     {
-        if (await store.OpenReadAsync(tenantContext.TenantId, attachmentId, cancellationToken).ConfigureAwait(false)
+        // Only a user message: the adapters take a file identifier there, not in an assistant or tool message.
+        if (providerFiles is not null
+            && role == ChatRole.User
+            && await store.GetAsync(tenantContext.TenantId, attachmentId, cancellationToken).ConfigureAwait(false)
+                is { } descriptor
+            && await providerFiles.ResolveAsync(tenantContext.TenantId, descriptor, reference, cancellationToken)
+                .ConfigureAwait(false) is { } hosted)
+        {
+            return hosted;
+        }
+
+        var bytes = await ReadAllBytesAsync(store, tenantContext.TenantId, attachmentId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return AttachmentUriReference.Resolve(reference, bytes);
+    }
+
+    /// <summary>Reads an attachment of a tenant whole.</summary>
+    /// <param name="store">The attachment store.</param>
+    /// <param name="tenantId">The tenant.</param>
+    /// <param name="attachmentId">The attachment.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The bytes.</returns>
+    /// <exception cref="TraconException">The attachment does not exist in the tenant.</exception>
+    internal static async ValueTask<byte[]> ReadAllBytesAsync(
+        IAttachmentStore store,
+        string tenantId,
+        Guid attachmentId,
+        CancellationToken cancellationToken)
+    {
+        if (await store.OpenReadAsync(tenantId, attachmentId, cancellationToken).ConfigureAwait(false)
             is not { } stream)
         {
             throw new TraconException(

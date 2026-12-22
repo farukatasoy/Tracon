@@ -47,6 +47,9 @@
     <InternalsVisibleTo Include="Tracon.Sql.Shared.UnitTests" />
     <!-- The two-node acceptance set drives HTTP, the queue, the distributed cache and two SQL providers in one test. -->
     <InternalsVisibleTo Include="Tracon.TwoNode.IntegrationTests" />
+    <!-- The provider file gateway's wire tests name the internal seam (IProviderFileTarget). -->
+    <InternalsVisibleTo Include="Tracon.OpenAI.UnitTests" />
+    <InternalsVisibleTo Include="Tracon.Anthropic.UnitTests" />
   </ItemGroup>
 
   <!--

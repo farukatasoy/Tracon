@@ -786,3 +786,29 @@ public sealed class SqliteUpsertSameNewKeyRaceTests(SqliteSchemaFixture schema)
         return schema.Context.Webhooks;
     }
 }
+
+/// <inheritdoc cref="SqliteAgentDefinitionStoreContractTests" />
+public sealed class SqliteProviderFileStoreContractTests(SqliteSchemaFixture schema)
+    : ProviderFileStoreContract, IClassFixture<SqliteSchemaFixture>
+{
+    /// <inheritdoc />
+    protected override async ValueTask<IProviderFileStore> CreateStoreAsync()
+    {
+        await schema.ResetAsync();
+        return schema.Context.ProviderFiles;
+    }
+
+    /// <inheritdoc />
+    protected override async ValueTask<Guid> AddAttachmentAsync(string tenantId)
+        => (await schema.Context.Attachments.SaveAsync(new AttachmentContent
+        {
+            TenantId = tenantId,
+            FileName = "report.pdf",
+            MediaType = "application/pdf",
+            Data = new byte[] { 0x25, 0x50, 0x44, 0x46 },
+        })).Id;
+
+    /// <inheritdoc />
+    protected override async ValueTask RemoveAttachmentAsync(string tenantId, Guid attachmentId)
+        => await schema.Context.Attachments.DeleteAsync(tenantId, attachmentId);
+}

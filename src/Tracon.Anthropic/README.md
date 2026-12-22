@@ -139,6 +139,13 @@ var binding = new ModelBinding
   field outside the message list; the SDK adapter does the conversion, Tracon
   has no work to do here.
 
+## Large attachments in the Files API
+
+With `Tracon:Attachments:ProviderFiles:Enabled`, a large attachment is uploaded
+once through the Files API and later calls name it: PDF files, images and plain
+text. Off by default; no beta header is needed. See
+[Keep large attachments at the provider](https://tracon.dev/guides/multimodal/#keep-large-attachments-at-the-provider).
+
 ## Health check
 
 Calls `GET {endpoint}/models`, **incurs no cost**. It sends what the SDK sends:

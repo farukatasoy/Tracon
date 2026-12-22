@@ -1527,6 +1527,33 @@ override Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.CancellableR
 override Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.CancellableWriteAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 override Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.WroteAnythingAsync() -> System.Threading.Tasks.ValueTask<bool>
 virtual Tracon.Testing.Contracts.Storage.RunInjectionStoreContract.PrepareRunAsync(System.Guid runId, string! tenantId) -> System.Threading.Tasks.ValueTask
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.ProviderFileStoreContract() -> void
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.A_first_claim_uploads_and_a_completed_copy_is_ready() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.A_claim_under_a_held_upload_lease_is_busy() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.An_expired_upload_lease_is_taken_over_and_the_late_copy_is_still_recorded() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.Two_tenants_never_share_a_copy() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.Another_credential_scope_provider_or_address_uploads_its_own_copy() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.A_rewritten_binding_uploads_again_and_retires_the_old_copy() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.A_copy_that_expires_within_the_hour_is_not_reused() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.Releasing_a_failed_upload_removes_the_row() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.Releasing_a_broken_copy_retires_it_and_the_next_call_uploads() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.A_copy_of_a_deleted_attachment_is_collected() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.An_upload_under_lease_is_not_collected() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.A_claimed_orphan_is_not_claimed_again_within_the_lease() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.The_limit_bounds_a_claim() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.Concurrent_claims_of_one_key_give_one_upload() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.Concurrent_collectors_claim_each_row_once() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.Failed_deletes_count_and_abandon_the_row_at_the_ceiling() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.A_failed_delete_waits_for_its_retry_delay() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.An_abandoned_copy_that_expired_is_collected_again() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.Another_tenant_cannot_complete_release_fail_or_remove_a_row() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.A_removed_row_is_claimed_anew() -> System.Threading.Tasks.Task!
+abstract Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.AddAttachmentAsync(string! tenantId) -> System.Threading.Tasks.ValueTask<System.Guid>
+abstract Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.RemoveAttachmentAsync(string! tenantId, System.Guid attachmentId) -> System.Threading.Tasks.ValueTask
+override Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.CancellableReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.CancellableWriteAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override Tracon.Testing.Contracts.Storage.ProviderFileStoreContract.WroteAnythingAsync() -> System.Threading.Tasks.ValueTask<bool>
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_blank_tenant_collection_or_source_is_refused(string! tenant, string! collection, string! source) -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Knowledge.VectorSearchStoreContract.A_cancelled_call_leaves_the_store_as_it_was() -> System.Threading.Tasks.Task!

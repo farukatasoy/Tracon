@@ -128,6 +128,15 @@ public static class TraconDiagnostics
     /// </remarks>
     public const string RateLimitStoreFailureCounterName = "tracon.rate_limit.store_failures";
 
+    /// <summary>Gets the provider file counter name.</summary>
+    /// <remarks>
+    /// Counts the copies of attachments kept in a model provider's Files API
+    /// (<c>Tracon:Attachments:ProviderFiles</c>). One measurement is one upload, one call that named a copy that already
+    /// existed, or one delete of a copy, separated by <see cref="Tags.ProviderFileOperation"/> and
+    /// <see cref="Tags.ProviderFileOutcome"/>.
+    /// </remarks>
+    public const string ProviderFileCounterName = "tracon.provider_file.operations";
+
     /// <summary>Defines span and metric tag names. Changing them breaks dashboards.</summary>
     public static class Tags
     {
@@ -142,6 +151,15 @@ public static class TraconDiagnostics
 
         /// <summary>Gets the rate limiter tag name: <c>endpoint</c> or <c>trigger</c>.</summary>
         public const string Limiter = "tracon.rate_limit.limiter";
+
+        /// <summary>Gets the provider file operation tag name: <c>upload</c>, <c>reuse</c>, or <c>delete</c>.</summary>
+        public const string ProviderFileOperation = "tracon.provider_file.operation";
+
+        /// <summary>
+        /// Gets the provider file outcome tag name: <c>success</c>, <c>failure</c>, or <c>abandoned</c> when a delete gave
+        /// up.
+        /// </summary>
+        public const string ProviderFileOutcome = "tracon.provider_file.outcome";
 
         /// <summary>Gets the session identifier tag name.</summary>
         public const string SessionId = "tracon.session.id";

@@ -99,6 +99,10 @@ as usual, and the preview does not count the kept rows. The last batch of a run 
 warning with the number of rows kept — never a tenant or a location. Register the
 `IAttachmentStorage` that wrote the bytes, and the next run deletes the bytes and the rows.
 
+A copy of a deleted attachment
+[kept at a model provider](/guides/multimodal/#deleting-the-providers-copy) is not deleted
+by retention itself. The provider file collector deletes it at its next pass.
+
 No endpoint deletes synchronously. Preview first — it is the only way to see the size
 of a deletion before it happens — then run, which queues a job. Rows are deleted only
 when the `tracon.retention` job runs, and nothing schedules it for you: call `run`,

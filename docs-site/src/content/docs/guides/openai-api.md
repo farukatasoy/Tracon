@@ -54,6 +54,12 @@ If your generated SDK version expects the base URL without `/v1`, follow that SD
 base-URL rule. The request that reaches Tracon must end at
 `{prefix}/v1/responses`.
 
+Send files and images inline: `input_file` with `file_data`, or `input_image` with a
+`data:` or `http(s)` URL in `image_url`. A `file_id` is refused with `400` on this
+endpoint, as it is on Chat Completions. Tracon keeps no OpenAI file store, and the
+identifier would reach the provider with the server's own key, so a caller who knew
+the identifier of someone else's file could have the model read it.
+
 The same call without an SDK is unambiguous:
 
 ```bash
@@ -342,7 +348,7 @@ for await (const frame of readSse(response)) {
 | SSE streaming | yes | yes | Uses surface-specific OpenAI frame names |
 | Server conversation | `conversation` or `previous_response_id` | no | Maps to Tracon sessions |
 | Client-carried history | input items | `messages` | Resolved attachments reach the provider |
-| Image, audio and file input | `input_image`, `input_file` | `image_url`, `input_audio`, `file` | Embedded data passes the attachment type check and is stored as an attachment of the tenant; the conversation items list it as an `input_image` or `input_file` part |
+| Image, audio and file input | `input_image`, `input_file` | `image_url`, `input_audio`, `file` | Embedded data passes the attachment type check and is stored as an attachment of the tenant; the conversation items list it as an `input_image` or `input_file` part. A `file_id` is `400` on both |
 | Client tool-call history | no: `400` | no: `400` | Tools run on the server; send earlier turns as text |
 | Agent tool loop | yes | yes | Tools are defined and executed server-side |
 | Pending approval | yes, in `output` | no: `409` | Chat Completions carries no session, so an approval can never be answered |
