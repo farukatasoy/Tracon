@@ -4,7 +4,9 @@ using System.Text.Json;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
+using Tracon.Tests.Common;
 using FakeModelProvider = Tracon.Testing.FakeModelProvider;
 using FakeModelRequest = Tracon.Testing.FakeModelRequest;
 
@@ -417,6 +419,48 @@ public sealed class McpResourceContentGuardTests
         => request.Messages.Where(static message => message.Role == ChatRole.User
             && message.Text.Contains("### MCP resource:", StringComparison.Ordinal));
 
+    /// <summary>
+    /// A server that does not answer costs a run one wait, not one for every model call of its tool loop, and says so
+    /// once. The next run asks again.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    public async Task A_resource_that_does_not_answer_is_asked_for_once_in_a_run(bool recorded, bool streaming, bool harness)
+    {
+        await using var server = await LookupMcpServer.StartAsync(Fact, withResource: true);
+        server.HoldResourceReads = true;
+        var model = NewModel().CallsTool("clock").RespondsWith("noon").CallsTool("clock");
+        var clock = new ManualClock();
+        var logs = new RecordingLoggerProvider();
+        await using var host = await StartAsync(
+            model,
+            server,
+            new ScriptedContentGuard(),
+            harness: harness ? new HarnessSettings { DisableTodoProvider = true, DisableAgentModeProvider = true } : null,
+            toolNames: ["clock"],
+            clock: clock,
+            recorded: recorded,
+            logs: logs);
+
+        for (var run = 1; run <= 2; run++)
+        {
+            var calls = model.Requests.Count;
+            var posted = PostAsync(host, $"question {run}", streaming: streaming);
+
+            await clock.AdvanceUntilAsync(posted);
+            using var response = await posted;
+
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            (model.Requests.Count - calls).ShouldBe(2);
+            ResourceMessages(model.Requests[^1]).ShouldBeEmpty();
+            server.ResourceReads.ShouldBe(run);
+            logs.Entries.Count(static entry => entry.Contains("Could not read MCP resource", StringComparison.Ordinal)).ShouldBe(run);
+        }
+    }
+
     private static FakeModelProvider NewModel()
         => new FakeModelProvider(ProviderName).EchoesUserMessage();
 
@@ -431,7 +475,10 @@ public sealed class McpResourceContentGuardTests
         ChatHistoryProvider? ownHistory = null,
         ModelBinding? binding = null,
         FakeModelProvider? summarizer = null,
-        bool resource = true)
+        bool resource = true,
+        ManualClock? clock = null,
+        bool recorded = true,
+        RecordingLoggerProvider? logs = null)
     {
         var host = await TraconTestHost.StartAsync(
             builder =>
@@ -461,6 +508,18 @@ public sealed class McpResourceContentGuardTests
                 {
                     services.AddSingleton(ownHistory);
                 }
+
+                if (clock is not null)
+                {
+                    services.AddSingleton<TimeProvider>(clock);
+                }
+
+                if (logs is not null)
+                {
+                    services.AddSingleton<ILoggerProvider>(logs);
+                }
+
+                services.Configure<TraconOptions>(options => options.RunRecording.Enabled = recorded);
             });
 
         using (var saved = await host.Client.PutAsJsonAsync(

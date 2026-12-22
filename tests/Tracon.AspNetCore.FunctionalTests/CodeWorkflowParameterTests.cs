@@ -4,6 +4,7 @@ using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
+using Tracon.Tests.Common;
 using static Tracon.AspNetCore.FunctionalTests.Infrastructure.WorkflowResponseHarness;
 using FakeModelProvider = Tracon.Testing.FakeModelProvider;
 
@@ -183,6 +184,70 @@ public sealed class CodeWorkflowParameterTests
     }
 
     [Fact]
+    public async Task A_repeat_that_arrives_while_the_guards_refuse_a_value_ends_with_the_same_error()
+    {
+        var guard = new HeldContentGuard();
+        await using var host = await StartAsync(
+            new Probe(),
+            configure: builder => builder.AddContentGuard(guard),
+            responseMode: WorkflowResponseMode.SingleAnswer);
+
+        var (runId, requestId) = await RunToAwaitAsync(host, "production-id=p-9");
+        guard.Holds = "p-9";
+
+        using var first = await RespondAsync(host, runId, new { requestId, approved = true });
+        await guard.Entered.Task.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken);
+
+        // The first answer's run is still going: the same answer follows it, and is told how it ends.
+        using var again = await RespondAsync(host, runId, new { requestId, approved = true });
+        guard.Release.SetResult();
+
+        var firstFrames = await FramesAsync(first);
+        var frames = await FramesAsync(again);
+
+        RunIdOf(frames).ShouldBe(RunIdOf(firstFrames));
+        firstFrames[^1].Event.ShouldBe("error");
+        frames[^1].Event.ShouldBe("error");
+        frames[^1].Data.ShouldBe(firstFrames[^1].Data);
+        frames[^1].Data.ShouldContain(TraconErrorTypes.ContentBlocked, Case.Sensitive);
+    }
+
+    /// <summary>
+    /// A block a function node's own model call writes on the workflow run is not a refused value: the live stream does
+    /// not report it and ends with done, and so does the stream that follows the run.
+    /// </summary>
+    [Fact]
+    public async Task A_repeat_of_an_answer_whose_step_was_refused_ends_with_done_as_the_first_one_did()
+    {
+        var provider = new FakeModelProvider("publisher-provider").WithModel(new ModelDescriptor { Name = "publisher-model" }).EchoesUserMessage();
+        var probe = new Probe { PublishAsks = ScriptedContentGuard.BlockedTerm };
+        await using var host = await StartAsync(
+            probe,
+            configure: builder =>
+            {
+                builder.AddContentGuard(new ScriptedContentGuard());
+                builder.AddModelProvider(provider);
+            },
+            responseMode: WorkflowResponseMode.SingleAnswer);
+
+        var (runId, requestId) = await RunToAwaitAsync(host, "production-id=p-9");
+
+        using var first = await RespondAsync(host, runId, new { requestId, approved = true });
+        var firstFrames = await FramesAsync(first);
+        var answerRun = RunIdOf(firstFrames);
+        (await host.WaitForTerminalRunAsync(answerRun)).Status.ShouldBe(RunStatus.Failed);
+
+        using var again = await RespondAsync(host, runId, new { requestId, approved = true });
+        var frames = await FramesAsync(again);
+
+        RunIdOf(frames).ShouldBe(answerRun);
+        frames.ShouldContain(static frame => frame.Data.Contains("\"ContentBlocked\"", StringComparison.Ordinal));
+        firstFrames[^1].Event.ShouldBe("done");
+        frames[^1].Event.ShouldBe("done");
+        provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task An_agent_step_receives_only_the_values_its_own_agent_declares()
     {
         var provider = new FakeModelProvider("tone-provider").WithModel(new ModelDescriptor { Name = "tone-model" }).EchoesUserMessage();
@@ -316,7 +381,11 @@ public sealed class CodeWorkflowParameterTests
     private static Dictionary<string, string> Values(params (string Name, string Value)[] values)
         => values.ToDictionary(static value => value.Name, static value => value.Value, StringComparer.Ordinal);
 
-    private static Task<TraconTestHost> StartAsync(Probe probe, bool runWorker = false, Action<ITraconBuilder>? configure = null)
+    private static Task<TraconTestHost> StartAsync(
+        Probe probe,
+        bool runWorker = false,
+        Action<ITraconBuilder>? configure = null,
+        WorkflowResponseMode responseMode = WorkflowResponseMode.Branch)
         => TraconTestHost.StartAsync(
             configureTracon: builder =>
             {
@@ -335,13 +404,21 @@ public sealed class CodeWorkflowParameterTests
 
                 builder.AddWorkflowFunction<bool, string>(
                     "publish",
-                    _ => (_, context, _) =>
+                    services => async (_, context, token) =>
                     {
                         var values = context.GetRunParameters();
 
                         probe.Published.Add($"{values["productionId"]}/{values["language"]}");
 
-                        return new ValueTask<string>("published");
+                        if (probe.PublishAsks is { } question)
+                        {
+                            using var client = services.GetRequiredService<IModelProviderRegistry>()
+                                .CreateChatClient(new ModelBinding { Provider = "publisher-provider", Model = "publisher-model" });
+
+                            await client.GetResponseAsync(question, cancellationToken: token);
+                        }
+
+                        return "published";
                     });
 
                 builder.AddWorkflow(
@@ -359,11 +436,15 @@ public sealed class CodeWorkflowParameterTests
                             .WithName(Flow)
                             .Build();
                     },
-                    static options => options.Parameters =
-                    [
-                        new AgentParameter { Name = "productionId", Kind = AgentParameterKind.Text, Required = true },
-                        new AgentParameter { Name = "language", Kind = AgentParameterKind.Text, DefaultValue = "en" },
-                    ]);
+                    options =>
+                    {
+                        options.ResponseMode = responseMode;
+                        options.Parameters =
+                        [
+                            new AgentParameter { Name = "productionId", Kind = AgentParameterKind.Text, Required = true },
+                            new AgentParameter { Name = "language", Kind = AgentParameterKind.Text, DefaultValue = "en" },
+                        ];
+                    });
 
                 configure?.Invoke(builder);
             },
@@ -390,10 +471,40 @@ public sealed class CodeWorkflowParameterTests
         return (runId, (await RequestsAsync(host, runId)).ShouldHaveSingleItem());
     }
 
+    /// <summary>
+    /// A guard that keeps a reading of <see cref="Holds"/> open until the test releases it, and then blocks the text.
+    /// </summary>
+    private sealed class HeldContentGuard : IContentGuard
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string? Holds { get; set; }
+
+        public string Name => "held";
+
+        public async ValueTask<ContentGuardResult> InspectAsync(ContentGuardContext context, CancellationToken cancellationToken = default)
+        {
+            if (Holds is not { } held || !context.Text.Contains(held, StringComparison.Ordinal))
+            {
+                return ContentGuardResult.Allow;
+            }
+
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+
+            return ContentGuardResult.Block("blocked-term", "Matched the blocked term.");
+        }
+    }
+
     private sealed class Probe
     {
         public List<string> Loaded { get; } = [];
 
         public List<string> Published { get; } = [];
+
+        /// <summary>Gets what the publishing node asks a model before it publishes; nothing when <see langword="null"/>.</summary>
+        public string? PublishAsks { get; init; }
     }
 }
