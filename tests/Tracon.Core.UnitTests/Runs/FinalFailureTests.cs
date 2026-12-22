@@ -38,6 +38,16 @@ public sealed class FinalFailureTests
         FinalFailure.IsFinal(new InvalidOperationException("outer", refusal)).ShouldBeTrue();
     }
 
+    [Fact]
+    public void An_input_request_Tracon_cannot_carry_is_final()
+    {
+        // The same client or extension puts the same request in the next answer.
+        var refusal = new TraconInputRequestException("refused", "survey-1", "Survey");
+
+        FinalFailure.IsFinal(refusal).ShouldBeTrue();
+        FinalFailure.IsFinal(new InvalidOperationException("outer", refusal)).ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.Unauthorized)]

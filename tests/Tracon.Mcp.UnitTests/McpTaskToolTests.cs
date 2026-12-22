@@ -268,7 +268,8 @@ public sealed class McpTaskToolTests
 
         await rig.CloseAsync(why);
 
-        script.Cancels.ShouldBe(1, "the server was told before the client closed");
+        // A refresh returns before the close it starts has ended.
+        await WaitUntil.TrueAsync(() => script.Cancels == 1, "the server to be told to cancel");
         TextOf(await call.WaitAsync(WaitUntil.DefaultTimeout, TestContext.Current.CancellationToken))
             .ShouldContain("was closed while Tracon waited", Case.Sensitive);
     }

@@ -68,6 +68,7 @@ internal static class ContentEventPayload
             UriContent uri => DescribeUri(uri),
             HostedFileContent file => HostedId("hosted_file", "hosted file", file.FileId),
             HostedVectorStoreContent store => HostedId("hosted_vector_store", "hosted vector store", store.VectorStoreId),
+            InputRequestContent request when UnsupportedInputRequests.Is(request) => InputRequest(request),
             _ => Unrecognized(content),
         };
 
@@ -185,6 +186,16 @@ internal static class ContentEventPayload
     /// <summary>The longest error code the event keeps; a longer one is cut and marked.</summary>
     internal const int MaxErrorCodeLength = 64;
 
+    /// <summary>The longest input request identifier the event and the refusal keep.</summary>
+    internal const int MaxRequestIdLength = 256;
+
+    /// <summary>
+    /// Keeps at most <see cref="MaxRequestIdLength"/> characters of a request identifier, which the client or the
+    /// extension chose, sanitized and never cut between the halves of a surrogate pair.
+    /// </summary>
+    internal static string CapRequestId(string requestId)
+        => SurrogateSafeText.Prefix(Sanitize(requestId)!, MaxRequestIdLength);
+
     private static (string Text, string Payload) HostedTool(string tool, bool isCall, string callId)
     {
         var type = isCall ? "hosted_tool_call" : "hosted_tool_result";
@@ -246,6 +257,21 @@ internal static class ContentEventPayload
                 WriteString(writer, "type", type);
                 WriteString(writer, "id", id);
             }));
+
+    // The type and the request identifier only: what the request asks is the body, and a body is never written.
+    private static (string Text, string Payload) InputRequest(InputRequestContent request)
+    {
+        var clrType = request.GetType();
+
+        return (
+            $"unsupported input request: {clrType.Name}",
+            Build(writer =>
+            {
+                WriteString(writer, "type", "input_request");
+                WriteString(writer, "clrType", clrType.FullName ?? clrType.Name);
+                WriteString(writer, "requestId", CapRequestId(request.RequestId));
+            }));
+    }
 
     private static (string Text, string Payload) Unrecognized(AIContent content)
     {

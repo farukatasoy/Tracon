@@ -27590,6 +27590,9 @@ namespace Tracon.Client.Generated
         [System.Runtime.Serialization.EnumMember(Value = @"TenantProviderRefused")]
         TenantProviderRefused = 16,
 
+        [System.Runtime.Serialization.EnumMember(Value = @"InputRequestUnsupported")]
+        InputRequestUnsupported = 17,
+
     }
 
     /// <summary>

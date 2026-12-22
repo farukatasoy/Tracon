@@ -6595,3 +6595,14 @@ static Tracon.RunInjection.operator !=(Tracon.RunInjection? left, Tracon.RunInje
 static Tracon.RunInjection.operator ==(Tracon.RunInjection? left, Tracon.RunInjection? right) -> bool
 static Tracon.RunInjectionResult.operator !=(Tracon.RunInjectionResult? left, Tracon.RunInjectionResult? right) -> bool
 static Tracon.RunInjectionResult.operator ==(Tracon.RunInjectionResult? left, Tracon.RunInjectionResult? right) -> bool
+Tracon.RunErrorClass.InputRequestUnsupported = 18 -> Tracon.RunErrorClass
+Tracon.TraconInputRequestException
+Tracon.TraconInputRequestException.ContentType.get -> string!
+Tracon.TraconInputRequestException.RequestId.get -> string!
+Tracon.TraconInputRequestException.TraconInputRequestException() -> void
+Tracon.TraconInputRequestException.TraconInputRequestException(string! message) -> void
+Tracon.TraconInputRequestException.TraconInputRequestException(string! message, System.Exception! innerException) -> void
+Tracon.TraconInputRequestException.TraconInputRequestException(string! message, string! requestId, string! contentType) -> void
+const Tracon.TraconErrorTypes.InputRequestUnsupported = "input_request_unsupported" -> string!
+const Tracon.TraconInputRequestException.InputRequestUnsupportedErrorType = "input_request_unsupported" -> string!
+override Tracon.TraconInputRequestException.ErrorType.get -> string!

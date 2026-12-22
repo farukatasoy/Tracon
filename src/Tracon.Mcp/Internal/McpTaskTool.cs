@@ -359,7 +359,7 @@ internal sealed class McpTaskTool : DelegatingAIFunction
     }
 
     // A server's error text reaches a log only as far as a model would read it.
-    private static string Brief(Exception exception)
+    internal static string Brief(Exception exception)
         => TextTrimming.Trim($"{exception.GetType().Name}: {exception.Message}", MaxErrorBytes).Text;
 
     // The id is sent back in a header of every request about the task and written to the log.

@@ -91,7 +91,15 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
 
         if (!_services.Recording.Enabled)
         {
-            return await base.RunCoreAsync(messages, session, ForInnerAgent(options), cancellationToken).ConfigureAwait(false);
+            var unrecorded = await base.RunCoreAsync(messages, session, ForInnerAgent(options), cancellationToken).ConfigureAwait(false);
+
+            // The refusal is the run's contract, not its record: it stands with recording off.
+            if (UnsupportedInputRequests.Find(unrecorded.Messages) is { } refused)
+            {
+                UnsupportedInputRequests.Refuse(refused, cancellationToken);
+            }
+
+            return unrecorded;
         }
 
         // Before anything of the run exists: a run that cannot start leaves no row, no span and no scope.
@@ -142,6 +150,16 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                 // A fresh tally for each message: the message is the unit a citation is written once in.
                 await WriteContentsAsync(scope, message.Contents, new CitationTally(), message.MessageId, message.Role, cancellationToken)
                     .ConfigureAwait(false);
+            }
+
+            // A request Tracon cannot carry fails the run before any status is decided, an approval next to it
+            // included. The agent's own model client refuses it first; this covers what is added above it.
+            if (UnsupportedInputRequests.Find(response.Messages) is { } unsupported)
+            {
+                // The refused answer was still paid for. A run on a client Tracon built reads it from the model
+                // pipeline; an agent on its own client has no other count of it.
+                scope.ExtraUsage?.Add(response.Usage);
+                UnsupportedInputRequests.Refuse(unsupported, cancellationSource.Token);
             }
 
             await scope.Writer.AppendAsync(
@@ -283,6 +301,11 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
         {
             await foreach (var passthrough in base.RunCoreStreamingAsync(messages, session, ForInnerAgent(options), cancellationToken).ConfigureAwait(false))
             {
+                if (UnsupportedInputRequests.Find(passthrough.Contents) is { } refused)
+                {
+                    UnsupportedInputRequests.Refuse(refused, cancellationToken);
+                }
+
                 yield return passthrough;
             }
 
@@ -419,6 +442,21 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                     }
 
                     update = enumerator.Current;
+
+                    // Before the update leaves, so no caller reads a request it cannot answer; inside this try, so the
+                    // refusal closes the run the way a failed call does.
+                    if (UnsupportedInputRequests.Find(update.Contents) is { } unsupported)
+                    {
+                        await WriteContentsAsync(scope, update.Contents, citations, update.MessageId, update.Role, cancellationToken)
+                            .ConfigureAwait(false);
+
+                        foreach (var content in update.Contents.OfType<UsageContent>())
+                        {
+                            (usage ??= new UsageDetails()).Add(content.Details);
+                        }
+
+                        UnsupportedInputRequests.Refuse(unsupported, cancellationSource.Token);
+                    }
                 }
                 // Same filter, same reason as RunCoreAsync above: an
                 // OperationCanceledException raised while nothing was
@@ -432,6 +470,13 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
                 catch (Exception ex)
                 {
                     completedByCatch = true;
+
+                    // A refused answer was still paid for, as on the buffered path: what the stream reported counts.
+                    if (ex is TraconInputRequestException)
+                    {
+                        scope.ExtraUsage?.Add(usage);
+                    }
+
                     var correlationId = SafeErrorText.NewCorrelationId();
                     _logger.LogError(ex, "Run {RunId} failed. (ref: {CorrelationId})", scope.Writer.RunId, correlationId);
 

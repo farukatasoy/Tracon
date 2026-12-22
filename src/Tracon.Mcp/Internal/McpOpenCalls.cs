@@ -29,6 +29,9 @@ internal sealed class McpOpenCalls : IAsyncDisposable
     /// <summary>Cancelled when the connection starts to close.</summary>
     public CancellationToken Closing { get; }
 
+    /// <summary>Whether a call still holds a lease, so closing the connection waits for it.</summary>
+    public bool HasLeases => !_leases.IsEmpty;
+
     /// <summary>Takes a lease; the connection waits for it before it closes its client.</summary>
     /// <returns>The lease.</returns>
     public Lease Enter()
