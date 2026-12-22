@@ -119,7 +119,7 @@ internal static class TurnDocuments
             kept.Add(message);
         }
 
-        return (kept, new TurnDocumentFrame(documents, anchor, FunctionInvokingChatClient.CurrentContext));
+        return (kept, new TurnDocumentFrame(documents, anchor, kept, FunctionInvokingChatClient.CurrentContext));
     }
 
     private static string? Retention(ChatMessage message)
@@ -144,11 +144,17 @@ internal static class TurnDocuments
 /// <param name="Anchor">
 /// The input message the documents preceded (the user's message of the turn); <see langword="null"/> when they came last.
 /// </param>
+/// <param name="Input">The messages the agent took as this turn's input.</param>
 /// <param name="Caller">
 /// The tool call the run itself was started in, if any: a model call a tool of this run makes on its own runs inside a
 /// deeper one and does not receive the documents.
 /// </param>
+/// <param name="Ring">
+/// The turn ring of the agent's own model client: a call through another client is not the agent's.
+/// </param>
 internal sealed record TurnDocumentFrame(
     IReadOnlyList<ChatMessage> Documents,
     ChatMessage? Anchor,
-    FunctionInvocationContext? Caller);
+    IReadOnlyList<ChatMessage> Input,
+    FunctionInvocationContext? Caller,
+    IChatClient? Ring = null);

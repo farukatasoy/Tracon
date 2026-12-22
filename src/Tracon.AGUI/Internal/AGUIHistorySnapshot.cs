@@ -11,8 +11,8 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// What may be shown is decided by <see cref="BrowserConversation"/> before the SDK maps anything; this class gives the
-/// messages their identities and cuts the list to its limit.
+/// What may be shown, and how much of it, is decided by <see cref="BrowserConversation"/> before the SDK maps anything; this
+/// class gives the messages their identities.
 /// </para>
 /// </remarks>
 internal static class AGUIHistorySnapshot
@@ -23,23 +23,25 @@ internal static class AGUIHistorySnapshot
     /// <param name="maxMessages">The most messages to return.</param>
     /// <param name="httpContext">The request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The messages; <see langword="null"/> when there is nothing to show.</returns>
-    public static async ValueTask<IReadOnlyList<AGUIMessage>?> ReadAsync(
+    /// <returns>
+    /// The messages, <see langword="null"/> when there is nothing to show; and whether the history is not given back
+    /// (<see cref="BrowserConversationView.Unavailable"/>).
+    /// </returns>
+    public static async ValueTask<(IReadOnlyList<AGUIMessage>? Messages, bool Unavailable)> ReadAsync(
         PreparedTurn turn,
         string threadId,
         int maxMessages,
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var shown = await BrowserConversation
-            .ReadAsync(turn, threadId, httpContext, cancellationToken)
+        var view = await BrowserConversation
+            .ReadAsync(turn, threadId, maxMessages, httpContext, cancellationToken)
             .ConfigureAwait(false);
 
         var prefix = httpContext.RequestServices.GetRequiredService<IOptions<TraconOptions>>()
             .Value.Identity.EffectiveProtocolPrefix;
-        var messages = Cut(Map(shown, prefix), maxMessages);
 
-        return messages.Count == 0 ? null : messages;
+        return (view.Messages.Count == 0 ? null : Map(view.Messages, prefix), view.Unavailable);
     }
 
     /// <summary>
@@ -72,55 +74,5 @@ internal static class AGUIHistorySnapshot
         }
 
         return messages;
-    }
-
-    /// <summary>
-    /// Keeps the last <paramref name="maxMessages"/> messages, starting at a user message when one is among them, and
-    /// drops a tool result whose call is not in the list.
-    /// </summary>
-    internal static List<AGUIMessage> Cut(List<AGUIMessage> messages, int maxMessages)
-    {
-        var start = 0;
-
-        if (messages.Count > maxMessages)
-        {
-            start = messages.Count - maxMessages;
-
-            var user = messages.FindIndex(start, static message => message is AGUIUserMessage);
-
-            if (user >= 0)
-            {
-                start = user;
-            }
-        }
-
-        var calls = new HashSet<string>(StringComparer.Ordinal);
-        var kept = new List<AGUIMessage>(messages.Count - start);
-
-        for (var index = start; index < messages.Count; index++)
-        {
-            switch (messages[index])
-            {
-                case AGUIAssistantMessage { ToolCalls: { } toolCalls } assistant:
-                    foreach (var call in toolCalls)
-                    {
-                        calls.Add(call.Id);
-                    }
-
-                    kept.Add(assistant);
-
-                    break;
-
-                case AGUIToolMessage tool when !calls.Contains(tool.ToolCallId ?? string.Empty):
-                    break;
-
-                default:
-                    kept.Add(messages[index]);
-
-                    break;
-            }
-        }
-
-        return kept;
     }
 }

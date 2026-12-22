@@ -18,7 +18,7 @@ namespace Tracon;
 /// <item><term>Webhook user agent</term><description><c>Tracon/1.0</c> → <c>Acme/1.0</c></description></item>
 /// <item><term>API key prefix</term><description><c>ap_</c> → <c>acme_</c></description></item>
 /// <item><term>Voice sub-protocols</term><description><c>tracon.voice.v1</c>, <c>tracon.token.</c> → <c>acme.voice.v1</c>, <c>acme.token.</c></description></item>
-/// <item><term>AG-UI events</term><description><c>CUSTOM</c> event names <c>tracon.run</c>, <c>tracon.client_call_withheld</c> → <c>acme.run</c>, <c>acme.client_call_withheld</c></description></item>
+/// <item><term>AG-UI events</term><description><c>CUSTOM</c> event names <c>tracon.run</c>, <c>tracon.client_call_withheld</c>, <c>tracon.snapshot_unavailable</c> → <c>acme.run</c>, <c>acme.client_call_withheld</c>, <c>acme.snapshot_unavailable</c></description></item>
 /// <item><term>Health check</term><description>the entry <c>AddTraconHealthChecks()</c> registers, <c>tracon</c> → <c>acme</c></description></item>
 /// <item><term>MCP</term><description>server and client name <c>tracon</c> → <c>acme</c>; tool names <c>tracon_{agent}</c> → <c>acme_{agent}</c></description></item>
 /// </list>

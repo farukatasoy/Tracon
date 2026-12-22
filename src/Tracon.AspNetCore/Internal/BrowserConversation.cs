@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,17 +27,28 @@ internal static class BrowserConversation
     /// <summary>Reads the conversation of a session the caller may read, as a browser may see it.</summary>
     /// <param name="turn">The prepared turn; its agent reads the session.</param>
     /// <param name="sessionId">The session.</param>
+    /// <param name="maxMessages">The most messages to return.</param>
     /// <param name="httpContext">The request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// The messages that have something to show, each with its position in the conversation: the user's and the assistant's
-    /// text and calls, and tool results under <see cref="ChatRole.Tool"/>. Empty when the session has no history, or when the
-    /// authorization handler does not let the caller read it.
+    /// The messages that have something to show: the user's and the assistant's text and calls, and tool results under
+    /// <see cref="ChatRole.Tool"/>. Empty when the session has no history or the authorization handler does not let the caller
+    /// read it; <see cref="BrowserConversationView.Unavailable"/> when the history cannot vouch for where its messages came
+    /// from.
     /// </returns>
-    /// <remarks>The caller has passed the run gates, session ownership among them.</remarks>
-    public static async ValueTask<IReadOnlyList<BrowserMessage>> ReadAsync(
+    /// <remarks>
+    /// <para>
+    /// The caller has passed the run gates, session ownership among them.
+    /// </para>
+    /// <para>
+    /// A list that is not empty ends with an assistant message: a front end sends the conversation back with its next message,
+    /// and only what follows the last assistant message is new input. A turn whose answer is not shown gets an empty one.
+    /// </para>
+    /// </remarks>
+    public static async ValueTask<BrowserConversationView> ReadAsync(
         PreparedTurn turn,
         string sessionId,
+        int maxMessages,
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
@@ -44,14 +56,24 @@ internal static class BrowserConversation
         ArgumentNullException.ThrowIfNull(httpContext);
 
         var services = httpContext.RequestServices;
+        var chatHistory = services.GetRequiredService<ChatHistoryProvider>();
 
-        var history = await services.GetRequiredService<AgentSessionManager>()
-            .ReadHistoryAsync(turn.Agent, sessionId, cancellationToken: cancellationToken)
+        var session = await services.GetRequiredService<AgentSessionManager>()
+            .GetExistingSessionAsync(turn.Agent, sessionId, cancellationToken)
             .ConfigureAwait(false);
 
-        if (history is not { Count: > 0 })
+        if (session is null)
         {
-            return [];
+            return BrowserConversationView.Empty;
+        }
+
+        var history = await ChatHistoryReader
+            .ReadAsync(turn.Agent, session, chatHistory, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (history.Count == 0)
+        {
+            return BrowserConversationView.Empty;
         }
 
         // A read of the session: the handler that guards GET /api/sessions/{id} guards it too. A refusal shows nothing, and
@@ -67,48 +89,99 @@ internal static class BrowserConversation
                     cancellationToken)
                 .ConfigureAwait(false) is not null)
         {
-            return [];
+            return BrowserConversationView.Empty;
         }
 
-        return await ProjectAsync(
-                history,
-                services.GetService<ContentGuardPipeline>(),
-                turn.RecordedModelId,
-                services.GetRequiredService<IOptions<TraconOptions>>().Value.RunRecording.RecordToolPayloads,
-                cancellationToken)
-            .ConfigureAwait(false);
+        // What a context provider added is told apart by its mark alone. A history provider that may not keep it, an agent
+        // that may not write it, or a session such an agent has written, is not given back: unknown is not shown.
+        if (!TraconHistoryProviders.IsOwn(chatHistory)
+            || !turn.MarksContextMessages
+            || session.StateBag.TryGetValue<string>(RunRecordingAgent.UnmarkedHistoryKey, out _, TraconCoreJsonContext.Default.Options))
+        {
+            return BrowserConversationView.Unknown;
+        }
+
+        var options = services.GetRequiredService<IOptions<TraconOptions>>().Value;
+        var shown = Cut(Project(history), maxMessages, history.Count);
+        var guards = services.GetService<ContentGuardPipeline>()?.ForAgent(turn.Agent.Name ?? turn.AgentName);
+        var masked = await MaskAsync(shown, guards, turn.RecordedModelId, cancellationToken).ConfigureAwait(false);
+
+        return new BrowserConversationView(
+            options.RunRecording.RecordToolPayloads
+                ? masked
+                : [.. masked.Select(static item => item with { Message = WithoutToolPayloads(item.Message) })],
+            Unavailable: false);
     }
 
-    private static async ValueTask<IReadOnlyList<BrowserMessage>> ProjectAsync(
-        IReadOnlyList<ChatMessage> history,
-        ContentGuardPipeline? guards,
-        string? modelId,
-        bool includeToolPayloads,
-        CancellationToken cancellationToken)
+    /// <summary>Every shown message of the history, with the position it comes from.</summary>
+    private static List<BrowserMessage> Project(IReadOnlyList<ChatMessage> history)
     {
-        var positions = new List<int>(history.Count);
-        var messages = new List<ChatMessage>(history.Count);
+        var shown = new List<BrowserMessage>(history.Count);
 
         for (var position = 0; position < history.Count; position++)
         {
-            foreach (var shown in Shown(history[position]))
+            foreach (var message in Shown(history[position]))
             {
-                positions.Add(position);
-                messages.Add(shown);
+                shown.Add(new BrowserMessage(position, message));
             }
         }
 
-        var masked = await MaskAsync(messages, guards, modelId, cancellationToken).ConfigureAwait(false);
-        var result = new List<BrowserMessage>(masked.Count);
+        return shown;
+    }
 
-        for (var index = 0; index < masked.Count; index++)
+    /// <summary>
+    /// Keeps the last messages, starting at a user message when one is among them, drops a tool result whose call is not in
+    /// the list, and ends the list with an assistant message.
+    /// </summary>
+    private static List<BrowserMessage> Cut(List<BrowserMessage> shown, int maxMessages, int historyCount)
+    {
+        if (shown.Count == 0)
         {
-            result.Add(new BrowserMessage(
-                positions[index],
-                includeToolPayloads ? masked[index] : WithoutToolPayloads(masked[index])));
+            return shown;
         }
 
-        return result;
+        // The closing message of an unanswered turn counts towards the limit.
+        var limit = shown[^1].Message.Role == ChatRole.Assistant ? maxMessages : maxMessages - 1;
+        var start = 0;
+
+        if (shown.Count > limit)
+        {
+            start = shown.Count - limit;
+
+            var user = shown.FindIndex(start, static item => item.Message.Role == ChatRole.User);
+
+            if (user >= 0)
+            {
+                start = user;
+            }
+        }
+
+        var calls = new HashSet<string>(StringComparer.Ordinal);
+        var kept = new List<BrowserMessage>(shown.Count - start + 1);
+
+        for (var index = start; index < shown.Count; index++)
+        {
+            var message = shown[index].Message;
+
+            if (message.Role == ChatRole.Tool && !message.Contents.OfType<FunctionResultContent>().All(result => calls.Contains(result.CallId)))
+            {
+                continue;
+            }
+
+            foreach (var call in message.Contents.OfType<FunctionCallContent>())
+            {
+                calls.Add(call.CallId);
+            }
+
+            kept.Add(shown[index]);
+        }
+
+        if (kept.Count > 0 && kept[^1].Message.Role != ChatRole.Assistant)
+        {
+            kept.Add(new BrowserMessage(historyCount, new ChatMessage(ChatRole.Assistant, [])));
+        }
+
+        return kept;
     }
 
     /// <summary>
@@ -169,37 +242,66 @@ internal static class BrowserConversation
             yield return new ChatMessage(message.Role, said) { MessageId = message.MessageId };
         }
 
-        if (results is not null)
+        foreach (var result in results ?? [])
         {
-            yield return new ChatMessage(ChatRole.Tool, results) { MessageId = message.MessageId };
+            yield return new ChatMessage(ChatRole.Tool, [result]) { MessageId = message.MessageId };
         }
     }
 
-    private static async ValueTask<IReadOnlyList<ChatMessage>> MaskAsync(
-        List<ChatMessage> messages,
+    /// <summary>Masks the shown messages, each direction reading only the messages that went that way.</summary>
+    private static async ValueTask<IReadOnlyList<BrowserMessage>> MaskAsync(
+        List<BrowserMessage> shown,
         ContentGuardPipeline? guards,
         string? modelId,
         CancellationToken cancellationToken)
     {
-        if (guards is not { HasGuards: true } || messages.Count == 0)
+        if (guards is not { HasGuards: true } || shown.Count == 0)
         {
-            return messages;
+            return shown;
         }
 
-        // The user's text and the tool results entered the model (input); the assistant's text left it (output).
-        var input = guards.Options.InspectInput
-            ? await ContentGuardMessageMasker
-                .PreviewAsync(guards, ContentGuardDirection.Input, messages, modelId, cancellationToken)
-                .ConfigureAwait(false)
-            : messages;
+        var masked = shown.ToArray();
 
-        var output = guards.Options.InspectOutput
-            ? await ContentGuardMessageMasker
-                .PreviewAsync(guards, ContentGuardDirection.Output, messages, modelId, cancellationToken)
-                .ConfigureAwait(false)
-            : messages;
+        // The user's text and the tool results entered the model (input). The calls go with them, unread, so a guard knows
+        // which tool a result came from.
+        if (guards.Options.InspectInput)
+        {
+            var read = shown.Select(static item => item.Message.Role == ChatRole.Assistant
+                ? new ChatMessage(ChatRole.Assistant, [.. item.Message.Contents.OfType<FunctionCallContent>()])
+                : item.Message).ToList();
+            var input = await ContentGuardMessageMasker
+                .PreviewAsync(guards, ContentGuardDirection.Input, read, modelId, cancellationToken)
+                .ConfigureAwait(false);
 
-        return [.. messages.Select((message, index) => message.Role == ChatRole.Assistant ? output[index] : input[index])];
+            for (var index = 0; index < masked.Length; index++)
+            {
+                if (masked[index].Message.Role != ChatRole.Assistant)
+                {
+                    masked[index] = masked[index] with { Message = input[index] };
+                }
+            }
+        }
+
+        // The assistant's text left the model (output).
+        if (guards.Options.InspectOutput)
+        {
+            var assistant = Enumerable.Range(0, masked.Length).Where(index => masked[index].Message.Role == ChatRole.Assistant).ToList();
+            var output = await ContentGuardMessageMasker
+                .PreviewAsync(
+                    guards,
+                    ContentGuardDirection.Output,
+                    [.. assistant.Select(index => masked[index].Message)],
+                    modelId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            for (var index = 0; index < assistant.Count; index++)
+            {
+                masked[assistant[index]] = masked[assistant[index]] with { Message = output[index] };
+            }
+        }
+
+        return masked;
     }
 
     private static ChatMessage WithoutToolPayloads(ChatMessage message)
@@ -221,6 +323,18 @@ internal static class BrowserConversation
             MessageId = message.MessageId,
         };
     }
+}
+
+/// <summary>A conversation as a browser may see it.</summary>
+/// <param name="Messages">What is shown.</param>
+/// <param name="Unavailable">Whether the history cannot vouch for where its messages came from, so nothing is shown.</param>
+internal sealed record BrowserConversationView(IReadOnlyList<BrowserMessage> Messages, bool Unavailable)
+{
+    /// <summary>Gets a conversation with nothing to show.</summary>
+    public static BrowserConversationView Empty { get; } = new([], false);
+
+    /// <summary>Gets a conversation that is not given back.</summary>
+    public static BrowserConversationView Unknown { get; } = new([], true);
 }
 
 /// <summary>One message of a conversation as a browser may see it.</summary>

@@ -48,6 +48,12 @@ internal static class AGUIInputMapper
     /// <summary>The name of the document <c>state</c> becomes.</summary>
     internal const string StateDocumentName = "state";
 
+    /// <summary>
+    /// The most <c>context</c> items a request may carry: each becomes a document and a run event, so a byte limit alone
+    /// would let a few bytes each make hundreds of thousands of them.
+    /// </summary>
+    internal const int MaxContextItems = 256;
+
     /// <summary>Refuses a request whose thread cannot be a session or whose lists carry a null element.</summary>
     /// <param name="input">The request body.</param>
     /// <returns>The refusal, or <see langword="null"/> when the request can be mapped.</returns>
@@ -111,6 +117,14 @@ internal static class AGUIInputMapper
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(settings);
+
+        if (input.Context?.Count > MaxContextItems)
+        {
+            return Results.Problem(
+                title: "Too many context items",
+                detail: $"'context' cannot carry more than {MaxContextItems} items.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
 
         long contextBytes = 0;
 

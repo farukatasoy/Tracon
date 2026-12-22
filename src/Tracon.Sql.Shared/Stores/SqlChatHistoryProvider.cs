@@ -59,6 +59,8 @@ internal sealed class SqlChatHistoryProvider : ChatHistoryProvider
         _sql = context.Sql;
         _tenantContext = tenantContext;
 
+        TraconHistoryProviders.Register(this);
+
         _sessionState = new ProviderSessionState<ChatHistoryState>(
             stateInitializer: static _ => new ChatHistoryState { ConversationId = TraconId.NewId() },
             stateKey: SessionStateKey,

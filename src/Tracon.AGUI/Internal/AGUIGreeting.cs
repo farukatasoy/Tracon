@@ -3,6 +3,7 @@ using AGUI.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Tracon;
 
@@ -43,6 +44,7 @@ internal static class AGUIGreeting
         var sessions = httpContext.RequestServices.GetRequiredService<AgentSessionManager>();
         string? greeting = null;
         IReadOnlyList<AGUIMessage>? snapshot = null;
+        var unavailable = false;
 
         try
         {
@@ -75,9 +77,21 @@ internal static class AGUIGreeting
             // Not greeted: the thread had a conversation already, or another request wrote its first sentence meanwhile.
             if (greeting is null && settings.SendMessagesSnapshot)
             {
-                snapshot = await AGUIHistorySnapshot
+                (snapshot, unavailable) = await AGUIHistorySnapshot
                     .ReadAsync(turn, input.ThreadId, settings.MaxSnapshotMessages, httpContext, cancellationToken)
                     .ConfigureAwait(false);
+
+                if (unavailable)
+                {
+                    httpContext.RequestServices
+                        .GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("Tracon.AGUI")
+                        .LogWarning(
+                            "The conversation of thread {ThreadId} is not returned: agent '{AgentName}', the registered history " +
+                            "provider or an earlier run of the thread does not record which messages a context provider added.",
+                            input.ThreadId,
+                            turn.AgentName);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -90,7 +104,7 @@ internal static class AGUIGreeting
             return AgentTurnService.DescribeFailure(exception, turn.RunId, httpContext);
         }
 
-        return new AGUIGreetingStream(input, greeting, snapshot);
+        return new AGUIGreetingStream(input, greeting, snapshot, unavailable);
     }
 
     /// <summary>Writes the greeting to the history; <see langword="null"/> when another request wrote first.</summary>
@@ -176,14 +190,18 @@ internal static class AGUIGreeting
 }
 
 /// <summary>
-/// Writes the events of an opening request: <c>RUN_STARTED</c>, the greeting as one text message or the conversation as
-/// <c>MESSAGES_SNAPSHOT</c> when there is one, and <c>RUN_FINISHED</c>.
+/// Writes the events of an opening request: <c>RUN_STARTED</c>, the greeting as one text message, the conversation as
+/// <c>MESSAGES_SNAPSHOT</c> or a <c>CUSTOM</c> event that says it is not returned, when there is one, and <c>RUN_FINISHED</c>.
 /// </summary>
 /// <remarks>
 /// There is no <c>tracon.run</c> event: no run exists, so there is no run id to carry. A front end that waits for it before it
 /// shows the text would wait for nothing; the text message is what it shows.
 /// </remarks>
-internal sealed class AGUIGreetingStream(RunAgentInput input, string? greeting, IReadOnlyList<AGUIMessage>? snapshot) : IResult
+internal sealed class AGUIGreetingStream(
+    RunAgentInput input,
+    string? greeting,
+    IReadOnlyList<AGUIMessage>? snapshot,
+    bool snapshotUnavailable) : IResult
 {
     /// <inheritdoc />
     public async Task ExecuteAsync(HttpContext httpContext)
@@ -207,6 +225,21 @@ internal sealed class AGUIGreetingStream(RunAgentInput input, string? greeting, 
                 await WriteAsync(writer, new TextMessageStartEvent { MessageId = messageId, Role = "assistant" }, cancellationToken).ConfigureAwait(false);
                 await WriteAsync(writer, new TextMessageContentEvent { MessageId = messageId, Delta = greeting }, cancellationToken).ConfigureAwait(false);
                 await WriteAsync(writer, new TextMessageEndEvent { MessageId = messageId }, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (snapshotUnavailable)
+            {
+                var prefix = httpContext.RequestServices.GetRequiredService<IOptions<TraconOptions>>()
+                    .Value.Identity.EffectiveProtocolPrefix;
+
+                await WriteAsync(
+                    writer,
+                    new CustomEvent
+                    {
+                        Name = prefix + ".snapshot_unavailable",
+                        Value = JsonSerializer.SerializeToElement(new { threadId = input.ThreadId }),
+                    },
+                    cancellationToken).ConfigureAwait(false);
             }
 
             if (snapshot is { Count: > 0 })

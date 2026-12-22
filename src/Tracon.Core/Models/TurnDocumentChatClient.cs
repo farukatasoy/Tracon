@@ -1,17 +1,21 @@
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
 namespace Tracon;
 
 /// <summary>
-/// Puts the turn documents of the running run (<see cref="TurnDocuments"/>) into each model request of the turn, and marks
-/// the messages a context provider added before the history stores them (<see cref="ContextMessageOrigin"/>).
+/// Puts the turn documents of the running run (<see cref="TurnDocuments"/>) into each turn of the agent's own, and marks the
+/// messages a context provider added before the history stores them (<see cref="ContextMessageOrigin"/>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// The ring sits under the tool-call loop, so every call of the loop carries the documents, and above the message source
-/// recorder, the extension ring, the budget, the cache, telemetry and the content guard: each of them sees the request the
-/// model is really asked. A call the run makes outside its own turns (the context summarizer, a loop judge) and a model call
-/// a tool makes on its own are not the run's request and get none.
+/// The ring sits above the whole pipeline, so the tool-call loop, the fallback chain, the message source recorder, the
+/// extension rings, the budget, the cache, telemetry and the content guard all see the request the model is really asked.
+/// </para>
+/// <para>
+/// A turn of the agent is a call through the agent's own client that carries this turn's input or the stored conversation.
+/// A call another part of the run makes (a context provider, a content guard, a response validator, a loop evaluator, the
+/// context summarizer, a tool) goes through another client or carries neither, and gets no document.
 /// </para>
 /// </remarks>
 internal sealed class TurnDocumentChatClient(IChatClient inner) : DelegatingChatClient(inner)
@@ -31,7 +35,7 @@ internal sealed class TurnDocumentChatClient(IChatClient inner) : DelegatingChat
         CancellationToken cancellationToken = default)
         => base.GetStreamingResponseAsync(Compose(messages), options, cancellationToken);
 
-    private static IEnumerable<ChatMessage> Compose(IEnumerable<ChatMessage> messages)
+    private IEnumerable<ChatMessage> Compose(IEnumerable<ChatMessage> messages)
     {
         if (TraconRunContext.Current?.SideChannelFallback is not null)
         {
@@ -47,7 +51,9 @@ internal sealed class TurnDocumentChatClient(IChatClient inner) : DelegatingChat
         }
 
         if (TraconRunContext.Current?.TurnDocuments is not { } frame
-            || !ReferenceEquals(FunctionInvokingChatClient.CurrentContext, frame.Caller))
+            || !ReferenceEquals(this, frame.Ring)
+            || !ReferenceEquals(FunctionInvokingChatClient.CurrentContext, frame.Caller)
+            || !IsTurn(request, frame))
         {
             return request;
         }
@@ -60,6 +66,33 @@ internal sealed class TurnDocumentChatClient(IChatClient inner) : DelegatingChat
         composed.AddRange(request.Skip(at));
 
         return composed;
+    }
+
+    /// <summary>
+    /// Tells whether a request is a turn of the conversation: it carries a message of this turn's input, or one read from
+    /// the history (a loop's next iteration and a repair carry the turn's earlier messages that way).
+    /// </summary>
+    private static bool IsTurn(IReadOnlyList<ChatMessage> request, TurnDocumentFrame frame)
+    {
+        for (var index = request.Count - 1; index >= 0; index--)
+        {
+            var message = request[index];
+
+            if (message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.ChatHistory)
+            {
+                return true;
+            }
+
+            for (var input = 0; input < frame.Input.Count; input++)
+            {
+                if (ReferenceEquals(message, frame.Input[input]))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
