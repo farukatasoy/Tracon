@@ -10854,7 +10854,9 @@ What to know about this door:
   `ChatClientAgentRunOptions`, which carries no identifier. The run may add instructions and tool declarations, and it may
   turn parallel tool calls off (`AllowMultipleToolCalls = false`), which a handoff step does. A
   model id, a sampling setting, a tool mode, a response format, a chat client factory, or a tool
-  that runs throws `ArgumentException` before the run starts. No HTTP endpoint takes model options for one run. To change a run, change the
+  that runs throws `ArgumentException` before the run starts. A typed run is different:
+  `RunAsync<T>` on a catalog agent sets the schema of `T` on the plain `AgentRunOptions`, so that
+  one run asks the model for `T` in place of the response format of the definition. No HTTP endpoint takes model options for one run. To change a run, change the
   definition, run an experiment, or declare a parameter.
 
 ## Build the agent in a factory
@@ -11035,7 +11037,7 @@ console.
 
 If you write executors with MAF source-generated handlers (`[MessageHandler]`), add the
 `Microsoft.Agents.AI.Workflows.Generators` analyzer package to your own project.
-Tracon does not reference it for you.
+Tracon does not reference it for you, and Tracon's tests do not run such an executor.
 
 See [Workflows](/concepts/workflows/) for the registration key, the helpers that give a
 code graph the time limit, retry, and budget of a stored one, and the full recording
