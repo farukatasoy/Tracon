@@ -21,6 +21,8 @@ internal enum SqlProvider
 /// </remarks>
 internal sealed record SqlTarget
 {
+    private const string ProviderOption = "--provider";
+    private const string ConnectionOption = "--connection";
     private const string SchemaOption = "--schema";
     private const string TablePrefixOption = "--table-prefix";
     private const string ReadViewsOption = "--read-views";
@@ -50,59 +52,39 @@ internal sealed record SqlTarget
     /// <returns>The provider name.</returns>
     public override string ToString() => Provider.ToString();
 
-    /// <summary>Reads the provider, the connection string and the storage names.</summary>
+    /// <summary>Reads the arguments of <c>state-check</c>: the database and the storage names.</summary>
     /// <param name="args">The command arguments.</param>
     /// <returns>The database the command works on.</returns>
-    /// <exception cref="CliArgumentException">An argument is missing, has no value, or the provider does not take it.</exception>
+    /// <exception cref="CliArgumentException">
+    /// An argument is missing, has no value, is not one the command takes, or the provider does not take it.
+    /// </exception>
     public static SqlTarget Parse(IReadOnlyList<string> args)
     {
-        var providerName = CliArgs.RequireOption(args, "--provider");
-        var connectionString = CliArgs.RequireOption(args, "--connection", "TRACON_CONNECTION");
+        CliArgs.RequireKnown(
+            args, [ProviderOption, ConnectionOption, SchemaOption, TablePrefixOption, "--sample"], ["--json"]);
 
-        var provider = providerName.Trim().ToLowerInvariant() switch
-        {
-            "postgres" or "postgresql" => SqlProvider.PostgreSql,
-            "sqlserver" => SqlProvider.SqlServer,
-            "sqlite" => SqlProvider.Sqlite,
-            _ => throw new CliArgumentException(
-                $"Unknown provider '{providerName}'. Use one of: postgres, sqlserver, sqlite."),
-        };
-
-        var schemaName = ReadValue(args, SchemaOption);
-        var tablePrefix = ReadValue(args, TablePrefixOption);
-
-        if (schemaName is not null && provider == SqlProvider.Sqlite)
-        {
-            throw new CliArgumentException(
-                $"{SchemaOption} is not supported by the sqlite provider: SQLite has no schemas. Use {TablePrefixOption}.");
-        }
-
-        if (tablePrefix is not null && provider != SqlProvider.Sqlite)
-        {
-            throw new CliArgumentException(
-                $"{TablePrefixOption} is only supported by the sqlite provider. Use {SchemaOption}.");
-        }
-
-        return new SqlTarget
-        {
-            Provider = provider,
-            ConnectionString = connectionString,
-            SchemaName = schemaName,
-            TablePrefix = tablePrefix,
-        };
+        return ReadDatabase(args);
     }
 
     /// <summary>
-    /// Reads what <see cref="Parse"/> reads, and the optional migration sets of <c>migrate</c> and <c>migrate status</c>.
+    /// Reads the arguments of <c>migrate</c> and <c>migrate status</c>: the database, the storage names and the optional
+    /// migration sets.
     /// </summary>
     /// <param name="args">The command arguments.</param>
     /// <returns>The database the command works on.</returns>
-    /// <exception cref="CliArgumentException">An argument is missing, has no value, or the provider does not take it.</exception>
+    /// <exception cref="CliArgumentException">
+    /// An argument is missing, has no value, is not one the command takes, or the provider does not take it.
+    /// </exception>
     public static SqlTarget ParseWithMigrationSets(IReadOnlyList<string> args)
     {
-        var target = Parse(args);
-        var readViews = ReadFlag(args, ReadViewsOption);
-        var knowledge = ReadFlag(args, KnowledgeOption);
+        CliArgs.RequireKnown(
+            args,
+            [ProviderOption, ConnectionOption, SchemaOption, TablePrefixOption, DimensionsOption],
+            [ReadViewsOption, KnowledgeOption]);
+
+        var target = ReadDatabase(args);
+        var readViews = CliArgs.HasFlag(args, ReadViewsOption);
+        var knowledge = CliArgs.HasFlag(args, KnowledgeOption);
         var rawDimensions = ReadValue(args, DimensionsOption);
 
         if (knowledge && target.Provider != SqlProvider.PostgreSql)
@@ -136,16 +118,50 @@ internal sealed record SqlTarget
         return target with { ReadViews = readViews, Knowledge = knowledge, Dimensions = dimensions };
     }
 
-    /// <summary>Reads an option that takes a value, refusing the forms the shared reader would treat as absent.</summary>
-    private static string? ReadValue(IReadOnlyList<string> args, string name)
+    private static SqlTarget ReadDatabase(IReadOnlyList<string> args)
     {
-        var assigned = name + "=";
+        var providerName = CliArgs.RequireOption(args, ProviderOption);
+        var connectionString = CliArgs.RequireOption(args, ConnectionOption, "TRACON_CONNECTION");
 
-        if (args.Any(argument => argument.StartsWith(assigned, StringComparison.Ordinal)))
+        var provider = providerName.Trim().ToLowerInvariant() switch
         {
-            throw new CliArgumentException($"Write '{name} <value>'; the '{name}=value' form is not read.");
+            "postgres" or "postgresql" => SqlProvider.PostgreSql,
+            "sqlserver" => SqlProvider.SqlServer,
+            "sqlite" => SqlProvider.Sqlite,
+            _ => throw new CliArgumentException(
+                (CliArgs.IsPlainName(providerName)
+                    ? $"Unknown provider '{providerName}'."
+                    : "Unknown provider; the value is not shown.") +
+                " Use one of: postgres, sqlserver, sqlite."),
+        };
+
+        var schemaName = ReadValue(args, SchemaOption);
+        var tablePrefix = ReadValue(args, TablePrefixOption);
+
+        if (schemaName is not null && provider == SqlProvider.Sqlite)
+        {
+            throw new CliArgumentException(
+                $"{SchemaOption} is not supported by the sqlite provider: SQLite has no schemas. Use {TablePrefixOption}.");
         }
 
+        if (tablePrefix is not null && provider != SqlProvider.Sqlite)
+        {
+            throw new CliArgumentException(
+                $"{TablePrefixOption} is only supported by the sqlite provider. Use {SchemaOption}.");
+        }
+
+        return new SqlTarget
+        {
+            Provider = provider,
+            ConnectionString = connectionString,
+            SchemaName = schemaName,
+            TablePrefix = tablePrefix,
+        };
+    }
+
+    // An empty value is not "absent": it would mean the default schema.
+    private static string? ReadValue(IReadOnlyList<string> args, string name)
+    {
         if (!CliArgs.HasFlag(args, name))
         {
             return null;
@@ -153,17 +169,6 @@ internal sealed record SqlTarget
 
         var value = CliArgs.GetOption(args, name);
 
-        return string.IsNullOrEmpty(value) || value.StartsWith("--", StringComparison.Ordinal)
-            ? throw new CliArgumentException($"{name} needs a value.")
-            : value;
-    }
-
-    private static bool ReadFlag(IReadOnlyList<string> args, string name)
-    {
-        var assigned = name + "=";
-
-        return args.Any(argument => argument.StartsWith(assigned, StringComparison.Ordinal))
-            ? throw new CliArgumentException($"{name} takes no value.")
-            : CliArgs.HasFlag(args, name);
+        return string.IsNullOrEmpty(value) ? throw new CliArgumentException($"{name} needs a value.") : value;
     }
 }

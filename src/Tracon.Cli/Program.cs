@@ -19,6 +19,13 @@ internal static class Program
             return 0;
         }
 
+        // The database commands refuse every argument they do not take; a request for help among theirs runs nothing.
+        if (args[0] is "migrate" or "state-check" && args.Any(static a => a is "--help" or "-h"))
+        {
+            PrintHelp();
+            return 0;
+        }
+
         using var cancellation = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
@@ -126,8 +133,14 @@ internal static class Program
             that size and is not altered later, so a column that already has
             another size is refused before anything is written. An optional set
             the database has and the command was not given is named in one
-            warning on standard error. An option the provider does not take is
-            an argument error, reported before connecting.
+            warning on standard error.
+
+            The three database commands refuse, before they connect, an option
+            they do not take or the provider does not have, a word that belongs
+            to no option, an option given twice and a connection string that
+            cannot be read. The message names the option and does not repeat a
+            value. --help after any of them prints this text and does nothing
+            else.
 
             state-check answers "can this build read the state already in the
             database" BEFORE the upgrade, without starting the application and

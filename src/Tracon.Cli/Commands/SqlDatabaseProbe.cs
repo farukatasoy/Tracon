@@ -11,16 +11,17 @@ namespace Tracon.Cli.Commands;
 internal static class SqlDatabaseProbe
 {
     /// <summary>
-    /// Refuses <c>--dimensions</c> when the schema already holds a vector column of another size. The migration that
-    /// created the column does not alter it, so without this the command would report success and the first upload of
-    /// the application would fail.
+    /// Refuses <c>--dimensions</c> when the schema holds a vector column of another size. The migration that created the
+    /// column does not alter it, so without this the command would report success and the first upload of the
+    /// application would fail.
     /// </summary>
     /// <param name="services">The service provider of the target.</param>
     /// <param name="target">The database and the settings.</param>
+    /// <param name="outcome">The sentence of the refusal that says what has happened to the database.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns><see langword="false"/> after writing the refusal to standard error.</returns>
     public static async Task<bool> VerifyDimensionsAsync(
-        IServiceProvider services, SqlTarget target, CancellationToken cancellationToken)
+        IServiceProvider services, SqlTarget target, string outcome, CancellationToken cancellationToken)
     {
         if (!target.Knowledge)
         {
@@ -37,7 +38,7 @@ internal static class SqlDatabaseProbe
 
         Console.Error.WriteLine(
             $"{schema}.document_embeddings.embedding has {existing} dimensions, but --dimensions is {target.Dimensions}. " +
-            "Nothing was written. Give the Tracon:Knowledge:Dimensions value your application runs with; " +
+            $"{outcome} Give the Tracon:Knowledge:Dimensions value your application runs with; " +
             "a column of another size needs a migration of your own and new embeddings.");
 
         return false;

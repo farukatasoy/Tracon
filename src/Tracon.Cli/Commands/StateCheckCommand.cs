@@ -107,7 +107,7 @@ internal static class StateCheckCommand
 
         if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sample) || sample < 0)
         {
-            throw new CliArgumentException($"--sample must be a non-negative whole number; got '{raw}'.");
+            throw new CliArgumentException("--sample must be a non-negative whole number.");
         }
 
         return sample;

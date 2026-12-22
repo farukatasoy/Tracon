@@ -152,13 +152,22 @@ tracon migrate --provider postgres --connection "$TRACON_CONNECTION" \
 `--dimensions` has no default here on purpose. The vector column is created with
 it and no migration alters it later, so a wrong assumption would surface at the
 first upload. When the column already exists with another size, the command exits
-`2` and writes nothing.
+`2` and writes nothing. If another run creates the column while this one is in
+progress, the command finds that after its migrations and exits `2` as well.
 
-An option the provider does not support, a missing value and an invalid name are
-argument errors (`1`), reported before a connection is opened. When the database
-already has an optional set the command was not given, one warning line on
-standard error names the set and the option that includes it; the exit code does
-not change.
+When the database already has an optional set the command was not given, one
+warning line on standard error names the set and the option that includes it; the
+exit code does not change.
+
+These three commands work on a database, so they refuse an argument they do not
+take instead of skipping it: an unknown option (`--json` on `migrate`), an option
+the provider does not have, a word that belongs to no option, an option given
+twice, a missing value, an invalid name, and a connection string the driver cannot
+read. Each is an argument error (`1`), reported before a connection is opened. The
+message names the option and does not repeat a value, so a secret that lands in
+the wrong place is not printed. A password that holds `;` goes in quotes inside the
+connection string. `--help` after any of the three prints the usage and does
+nothing else.
 
 ### `state-check`: asking the upgrade question before the upgrade
 

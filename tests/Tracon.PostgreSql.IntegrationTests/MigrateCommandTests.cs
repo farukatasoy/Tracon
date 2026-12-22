@@ -1,4 +1,5 @@
 using Npgsql;
+using Tracon.Cli.Commands;
 using Tracon.Cli.FunctionalTests.Infrastructure;
 using Tracon.PostgreSql.IntegrationTests.Infrastructure;
 
@@ -93,6 +94,27 @@ public sealed class MigrateCommandTests(PostgresFixture fixture)
         result.StandardError.ShouldContain("--dimensions is 16");
         (await database.LedgerAsync("acme")).ShouldBe(before);
         (await database.ExistsAsync("acme.runs_v1")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_column_another_run_creates_after_the_check_is_refused_after_the_migrations()
+    {
+        await using var database = await CliDatabase.CreateAsync(fixture);
+        string[] args = [.. database.Arguments, "--knowledge", "--dimensions", "16"];
+        CliResult? other = null;
+
+        // The other run gets in after this one found no column and before it takes the migration lock.
+        var result = await CliRunner.RunAsync(() => MigrateCommand.RunAsync(
+            args,
+            TestContext.Current.CancellationToken,
+            async _ => other = await CliRunner.RunAsync(["migrate", .. database.Arguments, "--knowledge", "--dimensions", "8"])));
+
+        other.ShouldNotBeNull().ExitCode.ShouldBe(0, other.Combined);
+        result.ExitCode.ShouldBe(2, result.Combined);
+        result.StandardOutput.Trim().ShouldBe("0 applied");
+        result.StandardError.ShouldContain("tracon.document_embeddings.embedding has 8 dimensions");
+        result.StandardError.ShouldContain("--dimensions is 16");
+        result.StandardError.ShouldNotContain("Nothing was written");
     }
 
     [Fact]

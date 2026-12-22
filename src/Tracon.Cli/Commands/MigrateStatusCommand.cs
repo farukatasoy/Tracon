@@ -29,7 +29,7 @@ internal static class MigrateStatusCommand
                     return 2;
                 }
 
-                if (!await SqlDatabaseProbe.VerifyDimensionsAsync(services, target, cancellationToken).ConfigureAwait(false))
+                if (!await SqlDatabaseProbe.VerifyDimensionsAsync(services, target, "Nothing was written.", cancellationToken).ConfigureAwait(false))
                 {
                     return 2;
                 }

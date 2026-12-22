@@ -192,6 +192,24 @@ public sealed class MigrateCommandTests
     [InlineData("state-check", "postgres", "--schema Acme-1", "SchemaName")]
     [InlineData("state-check", "sqlite", "--schema acme", "--table-prefix")]
     [InlineData("state-check", "sqlserver", "--table-prefix acme_", "--table-prefix")]
+    [InlineData("migrate", "sqlite", "--table-prefx acme_", "Unknown option '--table-prefx'")]
+    [InlineData("migrate", "sqlite", "--Table-Prefix acme_", "Unknown option '--Table-Prefix'")]
+    [InlineData("migrate", "sqlite", "--readviews", "Unknown option '--readviews'")]
+    [InlineData("migrate", "sqlite", "--table-prefix a_ --table-prefix b_", "'--table-prefix' is given more than once")]
+    [InlineData("migrate", "postgres", "--provider postgres", "'--provider' is given more than once")]
+    [InlineData("state-check", "sqlite", "--sample 1 --sample 2", "'--sample' is given more than once")]
+    [InlineData("migrate", "sqlite", "--read-views --read-views", "'--read-views' is given more than once")]
+    [InlineData("migrate --table-prefix acme_ status", "sqlite", "", "'status' goes right after 'migrate'")]
+    [InlineData("migrate statu", "sqlite", "", "belongs to no option")]
+    [InlineData("migrate", "sqlite", "--table-prefix acme_ extra", "belongs to no option")]
+    [InlineData("migrate", "sqlite", "--read-views true", "--read-views takes no value")]
+    [InlineData("migrate", "sqlite", "--read-views=true", "--read-views takes no value")]
+    [InlineData("migrate", "postgres", "--json", "Unknown option '--json'")]
+    [InlineData("migrate status", "sqlite", "--json", "Unknown option '--json'")]
+    [InlineData("migrate", "sqlite", "--sample 1", "Unknown option '--sample'")]
+    [InlineData("state-check", "sqlite", "--knowledge", "Unknown option '--knowledge'")]
+    [InlineData("state-check", "postgres", "--read-views", "Unknown option '--read-views'")]
+    [InlineData("state-check", "postgres", "--dimensions 8", "Unknown option '--dimensions'")]
     public async Task A_usage_error_is_reported_before_any_connection(string command, string provider, string options, string expected)
     {
         // A port that accepts: a command that tried to connect would leave a pending client behind.
@@ -202,7 +220,10 @@ public sealed class MigrateCommandTests
         var connectionString = Unanswered(provider, listener) ?? sqliteConnection;
 
         var result = await CliRunner.RunAsync(
-            [.. command.Split(' '), "--provider", provider, "--connection", connectionString, .. options.Split(' ')]);
+            [
+                .. command.Split(' '), "--provider", provider, "--connection", connectionString,
+                .. options.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+            ]);
 
         result.ExitCode.ShouldBe(1, result.Combined);
         result.StandardError.ShouldContain(expected, Case.Sensitive);
@@ -227,19 +248,60 @@ public sealed class MigrateCommandTests
     }
 
     [Theory]
-    [InlineData("--schema")]
-    [InlineData("--table-prefix")]
-    public async Task A_connection_string_given_as_a_name_is_not_echoed(string option)
+    [InlineData("migrate", "--schema", "postgres", "Host=127.0.0.1;Password=canary-swapped-password")] // SYNTHETIC-CREDENTIAL: a canary that must not be echoed
+    [InlineData("migrate", "--table-prefix", "sqlite", "Host=127.0.0.1;Password=canary-swapped-password")] // SYNTHETIC-CREDENTIAL: a canary that must not be echoed
+    [InlineData("migrate", "--provider", null, "Host=127.0.0.1;Password=canary-swapped-password")] // SYNTHETIC-CREDENTIAL: a canary that must not be echoed
+    [InlineData("migrate", "--provider", null, "postgres://canary:canary-swapped-password@127.0.0.1/canary")] // SYNTHETIC-CREDENTIAL: a canary that must not be echoed
+    [InlineData("state-check", "--sample", "sqlite", "Host=127.0.0.1;Password=canary-swapped-password")] // SYNTHETIC-CREDENTIAL: a canary that must not be echoed
+    public async Task A_connection_string_given_as_a_name_is_not_echoed(string command, string option, string? provider, string value)
     {
-        var provider = string.Equals(option, "--schema", StringComparison.Ordinal) ? "postgres" : "sqlite";
+        // Two variables of a script, swapped. With no provider of its own, the case gives the string as the provider.
+        string[] args = provider is null
+            ? [command, option, value, "--connection", "acme"]
+            : [command, "--provider", provider, "--connection", "acme", option, value];
 
-        // The two variables of a script, swapped.
-        var result = await CliRunner.RunAsync(
-            "migrate", "--provider", provider, "--connection", "acme",
-            option, "Host=127.0.0.1;Password=canary-swapped-password"); // SYNTHETIC-CREDENTIAL: a canary that must not be echoed
+        var result = await CliRunner.RunAsync(args);
 
         result.ExitCode.ShouldBe(1, result.Combined);
         result.Combined.ShouldNotContain("canary-swapped-password");
+    }
+
+    [Theory]
+    [InlineData("--tabel-prefix=canary-argument-value")]
+    [InlineData("--tabel-prefix canary-argument-value")]
+    [InlineData("canary-argument-value")]
+    [InlineData("-canary-argument-value")]
+    [InlineData("--schema=canary-argument-value")]
+    [InlineData("--read-views=canary-argument-value")]
+    [InlineData("--read-views canary-argument-value")]
+    public async Task A_refusal_names_the_option_and_never_its_value(string arguments)
+    {
+        var connectionString = NewSqliteConnectionString();
+
+        var result = await CliRunner.RunAsync(
+            ["migrate", "--provider", "sqlite", "--connection", connectionString, .. arguments.Split(' ')]);
+
+        result.ExitCode.ShouldBe(1, result.Combined);
+        result.Combined.ShouldNotContain("canary-argument-value");
+        File.Exists(ExtractDataSource(connectionString)).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("migrate", "--help")]
+    [InlineData("migrate", "-h")]
+    [InlineData("migrate status", "--help")]
+    [InlineData("state-check", "--help")]
+    public async Task Help_after_a_database_command_prints_the_usage_and_does_nothing(string command, string help)
+    {
+        var connectionString = NewSqliteConnectionString();
+
+        var result = await CliRunner.RunAsync(
+            [.. command.Split(' '), "--provider", "sqlite", "--connection", connectionString, help]);
+
+        result.ExitCode.ShouldBe(0, result.Combined);
+        result.StandardOutput.ShouldContain("Usage:");
+        result.StandardError.ShouldBeEmpty();
+        File.Exists(ExtractDataSource(connectionString)).ShouldBeFalse();
     }
 
     private static string? Unanswered(string provider, TcpListener listener)

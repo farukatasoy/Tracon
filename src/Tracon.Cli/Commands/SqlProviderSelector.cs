@@ -1,5 +1,9 @@
+using System.Data.Common;
+using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Tracon.Cli.Commands;
 
@@ -15,9 +19,14 @@ internal static class SqlProviderSelector
     /// </summary>
     /// <param name="target">The database and the settings.</param>
     /// <returns>The service provider. Nothing has connected to the database yet.</returns>
-    /// <exception cref="CliArgumentException">The application's own validation refuses one of the settings.</exception>
+    /// <exception cref="CliArgumentException">
+    /// The provider's driver cannot read the connection string, or the application's own validation refuses one of the
+    /// settings.
+    /// </exception>
     public static ServiceProvider BuildProvider(SqlTarget target)
     {
+        RequireReadableConnectionString(target);
+
         var services = new ServiceCollection();
         services.AddLogging();
 
@@ -98,6 +107,30 @@ internal static class SqlProviderSelector
         }
     }
 
+    // A driver reports a string it cannot read with an exception that can quote a part of it: what follows an unquoted
+    // ';' in a password is read as a keyword of its own. The string is therefore read here first, without connecting,
+    // and neither it nor the driver's words are shown.
+    private static void RequireReadableConnectionString(SqlTarget target)
+    {
+        try
+        {
+            using IDisposable parsed = target.Provider switch
+            {
+                SqlProvider.PostgreSql => NpgsqlDataSource.Create(target.ConnectionString),
+                SqlProvider.SqlServer => new SqlConnection(target.ConnectionString),
+                _ => new SqliteConnection(target.ConnectionString),
+            };
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException
+            or InvalidOperationException or NotSupportedException or KeyNotFoundException or DbException)
+        {
+            throw new CliArgumentException(
+                "The connection string (--connection or TRACON_CONNECTION) could not be read. Check its syntax; a value " +
+                "that holds ';' goes in quotes. Neither the string nor the driver's message is shown, because both can " +
+                "carry the password.");
+        }
+    }
+
     private static string Describe(OptionsValidationException exception, SqlTarget target)
     {
         var message = string.Join(' ', exception.Failures);
@@ -105,7 +138,7 @@ internal static class SqlProviderSelector
         // A connection string given where a name belongs (two variables of a script, swapped) is not printed back.
         foreach (var name in (string?[])[target.SchemaName, target.TablePrefix])
         {
-            if (name is not null && name.Contains('=', StringComparison.Ordinal))
+            if (name is not null && !CliArgs.IsPlainName(name))
             {
                 message = message.Replace(name, "<not shown>", StringComparison.Ordinal);
             }

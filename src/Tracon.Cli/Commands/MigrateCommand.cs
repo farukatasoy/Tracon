@@ -6,7 +6,20 @@ namespace Tracon.Cli.Commands;
 /// <summary>Applies pending migrations directly against the database, without starting the application.</summary>
 internal static class MigrateCommand
 {
-    public static async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
+    private const string CreatedByAnotherRun =
+        "Another run created the column after this one had checked it; what this run applied stays applied.";
+
+    /// <summary>Runs <c>tracon migrate</c>.</summary>
+    /// <param name="args">The command arguments.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="beforeApply">
+    /// Runs between the check of the vector column and the migrations, for a test that lets another run in between.
+    /// </param>
+    /// <returns>The exit code.</returns>
+    public static async Task<int> RunAsync(
+        IReadOnlyList<string> args,
+        CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? beforeApply = null)
     {
         var target = SqlTarget.ParseWithMigrationSets(args);
 
@@ -20,7 +33,7 @@ internal static class MigrateCommand
             try
             {
                 // Before anything is written: a refusal here leaves the database as it was.
-                if (!await SqlDatabaseProbe.VerifyDimensionsAsync(services, target, cancellationToken).ConfigureAwait(false))
+                if (!await SqlDatabaseProbe.VerifyDimensionsAsync(services, target, "Nothing was written.", cancellationToken).ConfigureAwait(false))
                 {
                     return 2;
                 }
@@ -29,10 +42,21 @@ internal static class MigrateCommand
                 // adds no ledger row to a set the command does not include.
                 await SqlDatabaseProbe.WarnAboutUnnamedSetsAsync(services, target, cancellationToken).ConfigureAwait(false);
 
+                if (beforeApply is not null)
+                {
+                    await beforeApply(cancellationToken).ConfigureAwait(false);
+                }
+
                 var applier = services.GetRequiredService<IMigrationApplier>();
                 var applied = await applier.ApplyAsync(cancellationToken).ConfigureAwait(false);
                 Console.WriteLine($"{applied} applied");
-                return 0;
+
+                // Read again: the check above runs outside the migration lock, so another run can have created the column
+                // with its own size in between. Not cancellable: the migrations have committed, and "canceled" would say
+                // that they had not.
+                return await SqlDatabaseProbe.VerifyDimensionsAsync(services, target, CreatedByAnotherRun, CancellationToken.None).ConfigureAwait(false)
+                    ? 0
+                    : 2;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

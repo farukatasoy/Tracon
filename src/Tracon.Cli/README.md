@@ -54,11 +54,17 @@ tracon migrate --provider postgres --schema acme --knowledge --dimensions 1536 -
 
 The vector column is created with `--dimensions` and no migration alters it
 later, so the tool does not assume a value, and it refuses a column that already
-has another size before it writes anything. An option the provider does not
-support, and an invalid name, are argument errors (`1`) reported before a
-connection is opened. When the database already has an optional set that the
-command was not given, one warning line on standard error names it, and the exit
-code does not change.
+has another size; if another run creates the column while this one is in
+progress, the command reports it after its migrations and exits `2` as well.
+When the database already has an optional set that the command was not given, one
+warning line on standard error names it, and the exit code does not change.
+
+These three commands refuse an argument they do not take: an unknown option, an
+option the provider does not have, a word that belongs to no option, an option
+given twice, a missing value, an invalid name and a connection string the driver
+cannot read. Each is an argument error (`1`) reported before a connection is
+opened, and the message does not repeat a value. `--help` after any of them
+prints the usage and does nothing else.
 
 ## `agent-skill`: the procedure an agent reads first
 

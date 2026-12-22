@@ -40,8 +40,9 @@ public abstract class CliConnectedSecretCanaryAcceptanceContract
     /// environment, and the password is in none of what it printed.
     /// </summary>
     /// <remarks>
-    /// One login and one schema serve both halves: the tool has no schema option, so it uses the default one, and a second
-    /// login would find that schema owned by the first.
+    /// One login and one schema serve both halves: the tool is run without a schema option, so it uses the default one,
+    /// and a second login would find that schema owned by the first. Each command also runs with <c>--json</c>, which the
+    /// migration commands refuse.
     /// </remarks>
     [Fact]
     public async Task The_connection_password_is_in_no_output_of_a_command_that_connects()
@@ -61,6 +62,8 @@ public abstract class CliConnectedSecretCanaryAcceptanceContract
 
             var plain = await CliProcess.RunAsync(args, fromEnvironment ? connection : null);
             var json = await CliProcess.RunAsync([.. args, "--json"], fromEnvironment ? connection : null);
+
+            json.ExitCode.ShouldBe(string.Equals(words[0], "state-check", StringComparison.Ordinal) ? 0 : 1, json.Combined);
 
             outputs.AppendLine((fromEnvironment ? "environment: " : "command line: ") + string.Join(' ', words) + "\n" + plain.Combined + "\n" + json.Combined);
             TestContext.Current.SendDiagnosticMessage($"cli {Provider} {(fromEnvironment ? "env" : "arg")} '{string.Join(' ', words)}': exit {plain.ExitCode}, stdout '{plain.StandardOutput.Trim().ReplaceLineEndings(" | ")[..Math.Min(120, plain.StandardOutput.Trim().Length)]}'");
