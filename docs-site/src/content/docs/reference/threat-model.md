@@ -154,6 +154,16 @@ authorization an instance announced; see
 [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 :::
 
+:::caution[The client ID metadata document answers for every server name]
+With `MapMcpOAuthClientMetadata` on, anyone can read
+`GET /api/mcp-servers/{name}/oauth/client-metadata` for any name, registered or not, so the route says nothing about
+which servers exist. The name chooses the callback path the document lists, under your own configured base only. This
+departs from revision 03 of the client ID metadata document draft, which asks a client not to derive a document from
+the request path. A request to the callback of a name without a pending authorization does nothing: the
+`state` decides. The document holds no secret; see
+[the client ID metadata document is anonymous](/getting-started/security/#the-client-id-metadata-document-is-anonymous).
+:::
+
 :::caution[The audit chain key does not stop someone who holds the key]
 With `Tracon:Audit:ChainKeyId` set, the audit trail's hash is an HMAC under a key kept in configuration, so
 someone who can write the audit table but cannot read the configuration can no longer change an entry and

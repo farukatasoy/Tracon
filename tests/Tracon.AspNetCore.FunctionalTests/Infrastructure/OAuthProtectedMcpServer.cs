@@ -190,6 +190,7 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
                 RedirectUri = form["redirect_uri"].ToString(),
                 SentClientSecret = form.ContainsKey("client_secret"),
                 SentAuthorizationHeader = context.Request.Headers.Authorization.Count > 0,
+                AuthorizationHeader = context.Request.Headers.Authorization.ToString(),
             });
 
             if (announced.RejectsTheClient)
@@ -305,6 +306,11 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
             metadata["token_endpoint_auth_methods_supported"] = new[] { "none" };
         }
 
+        if (features.TokenEndpointAuthMethods is { } methods)
+        {
+            metadata["token_endpoint_auth_methods_supported"] = methods;
+        }
+
         if (features.OffersRegistration)
         {
             metadata["registration_endpoint"] = $"{address}/register";
@@ -324,6 +330,9 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
 
         /// <summary>Whether the token endpoint answers <c>invalid_client</c>.</summary>
         public bool RejectsTheClient { get; init; }
+
+        /// <summary>The <c>token_endpoint_auth_methods_supported</c> list, in the order announced.</summary>
+        public string[]? TokenEndpointAuthMethods { get; init; }
     }
 
     /// <summary>One request that reached the token endpoint.</summary>
@@ -343,5 +352,8 @@ internal sealed class OAuthProtectedMcpServer : IAsyncDisposable
 
         /// <summary>Whether the request carried an <c>Authorization</c> header.</summary>
         public bool SentAuthorizationHeader { get; init; }
+
+        /// <summary>The <c>Authorization</c> header value, empty when absent.</summary>
+        public string AuthorizationHeader { get; init; } = string.Empty;
     }
 }

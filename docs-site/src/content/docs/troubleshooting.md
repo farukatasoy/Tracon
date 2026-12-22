@@ -576,9 +576,10 @@ client id. Check in this order:
 - **The provider's page says the client is unknown.** The provider does not read client ID metadata documents.
   Register a client there and use `PreRegistered`.
 - **Consent succeeds and the token exchange fails.** The MCP SDK picks the client authentication method of the
-  token request from the first entry of the provider's `token_endpoint_auth_methods_supported`. A provider that lists
-  `client_secret_basic` or `client_secret_post` first can refuse the public client, because it sends no secret it
-  has. Register a client at that provider and use `PreRegistered`.
+  token request from the first entry of the provider's `token_endpoint_auth_methods_supported`, and nothing overrides
+  it. With `client_secret_basic` first, the request carries the client id in a `Basic` header with an empty password;
+  with `client_secret_post` first, an empty `client_secret`. A provider can refuse either with `invalid_client`.
+  Register a client at that provider and use `PreRegistered`.
 
 Tracon never falls back to dynamic client registration.
 

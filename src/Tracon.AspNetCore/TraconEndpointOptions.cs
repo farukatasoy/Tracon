@@ -183,9 +183,11 @@ public sealed class TraconEndpointOptions
     /// <param name="policyName">Name of the policy to apply.</param>
     /// <exception cref="ArgumentException"><paramref name="policyName"/> is empty.</exception>
     /// <remarks>
-    /// The policy applies to every endpoint except <c>{prefix}/api/meta</c>. The
-    /// meta endpoint stays open so the UI can learn which authentication method
-    /// to use, and it returns no sensitive data.
+    /// The policy applies to every endpoint but three, which a caller of the policy cannot use: <c>{prefix}/api/meta</c>,
+    /// so the UI can learn which authentication method to use (it returns no sensitive data);
+    /// <c>{prefix}/api/triggers/{tenantId}/{name}</c> (<see cref="MapInboundTriggers"/>), whose request signature is its
+    /// authentication; and, while <see cref="MapMcpOAuthClientMetadata"/> is on,
+    /// <c>{prefix}/api/mcp-servers/{name}/oauth/client-metadata</c>, which an MCP server's authorization server reads.
     /// </remarks>
     public void RequireAuthorization(string policyName)
     {

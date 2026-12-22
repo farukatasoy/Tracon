@@ -376,6 +376,10 @@ public abstract class McpServerStoreContract : TenantIsolationContract<IMcpServe
         document.OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.ClientMetadataDocument);
         read.ShouldNotBeNull().OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.ClientMetadataDocument);
 
+        // A document client has no registered id: what a store keeps for its own reasons must not come back as one.
+        document.OAuthClientId.ShouldBeNull();
+        read.ShouldNotBeNull().OAuthClientId.ShouldBeNull();
+
         var back = await Store.SaveAsync(server with { OAuthClientRegistration = McpOAuthClientRegistration.PreRegistered });
         read = await Store.GetAsync("tenant-a", "registration");
 

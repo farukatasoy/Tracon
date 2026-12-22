@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Authentication;
@@ -108,6 +109,31 @@ public sealed class McpOAuthClientMetadataFlowTests
         (await ToolNamesAsync(host)).ShouldNotContain(static name => IsLookup(name));
         server.RegistrationRequests.ShouldBe(0);
         server.TokenRequests.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The MCP SDK picks the authentication method of the token request from the first entry of the provider's list
+    /// and has no option to choose <c>none</c>. A provider that lists <c>client_secret_basic</c> first gets the client
+    /// id in a Basic header with an empty password and no <c>client_id</c> in the form. This pins that wire, which the
+    /// documentation warns about; an SDK that lets the method be chosen turns this test red.
+    /// </summary>
+    [Fact]
+    public async Task A_provider_that_lists_client_secret_basic_first_gets_an_empty_password_as_Basic()
+    {
+        await using var server = await OAuthProtectedMcpServer.StartAsync(
+            features: AnnouncesDocuments with { TokenEndpointAuthMethods = ["client_secret_basic", "none"] });
+        await using var host = await StartAsync();
+
+        await SaveDocumentClientAsync(host, server.Endpoint);
+        var authorization = await StartFlowAsync(host);
+        await CallbackAsync(host, authorization.State);
+
+        var exchange = server.TokenRequests.ShouldHaveSingleItem();
+        var expected = Convert.ToBase64String(Encoding.UTF8.GetBytes(Uri.EscapeDataString(DocumentAddress) + ":"));
+
+        exchange.AuthorizationHeader.ShouldBe("Basic " + expected);
+        exchange.ClientId.ShouldBeEmpty();
+        exchange.SentClientSecret.ShouldBeFalse();
     }
 
     [Fact]

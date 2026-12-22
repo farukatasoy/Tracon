@@ -516,8 +516,13 @@ public description and nothing else:
   answer the same way, so the route does not say what exists.
 - It carries no secret. The client is public: authorization uses PKCE.
 
-The provider shows the user the client name, which is your `Tracon:Identity` product name. See
-[OAuth without a client registered by hand](/concepts/tools/#oauth-without-a-client-registered-by-hand).
+Revision 03 of the client ID metadata document draft tells a client not to derive a document from the request
+path. Tracon does, so that it can answer for every name alike without reading a store: the name, restricted
+to letters, digits, `_` and `-`, chooses which of your own callback addresses the document lists. It cannot point
+anywhere else, and the client name and the base address come from your configuration only.
+
+The provider shows the user the client name: `Tracon:Identity:McpClientName`, or the protocol prefix when that is
+empty. See [OAuth without a client registered by hand](/concepts/tools/#oauth-without-a-client-registered-by-hand).
 
 ### Credential headers are declared by key name
 
