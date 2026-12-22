@@ -52,8 +52,10 @@ internal sealed class ProviderFileRetryChatClient(
         {
             response = await base.GetResponseAsync(inline, options, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken)
+            && !IsTransient(exception))
         {
+            LogSecondFailure(exception);
             failure.Throw();
             throw;
         }
@@ -99,8 +101,10 @@ internal sealed class ProviderFileRetryChatClient(
                 {
                     hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
                 }
-                catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+                catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken)
+                    && !IsTransient(exception))
                 {
+                    LogSecondFailure(exception);
                     failure.Throw();
                     throw;
                 }
@@ -130,26 +134,39 @@ internal sealed class ProviderFileRetryChatClient(
             return false;
         }
 
-        // A refused key is refused with the bytes too.
+        // A refused key is refused with the bytes too. A 403 is sent again: a file of another account can answer it, and
+        // the bytes are this tenant's own.
         var status = ProviderHttpStatus.Read(exception);
 
-        if (status is 401 or 403)
+        if (status is 401)
         {
             return false;
         }
 
+        return HostDecision(exception) switch
+        {
+            ProviderRetryDecision.Retry => false,
+            ProviderRetryDecision.DoNotRetry => true,
+            _ => status is { } code && ProviderHttpStatus.IsPermanent(code),
+        };
+    }
+
+    // Whether a retry or a fallback above could answer this failure: then it is the one they must see.
+    private bool IsTransient(Exception exception)
+        => HostDecision(exception) switch
+        {
+            ProviderRetryDecision.Retry => true,
+            ProviderRetryDecision.DoNotRetry => false,
+            _ => FallbackRetryClassifier.IsRetryable(exception),
+        };
+
+    private ProviderRetryDecision HostDecision(Exception exception)
+    {
         if (retryClassifier is not null)
         {
             try
             {
-                switch (retryClassifier.Classify(ProviderFailureGraph.DecisionView(exception)))
-                {
-                    case ProviderRetryDecision.Retry:
-                        return false;
-
-                    case ProviderRetryDecision.DoNotRetry:
-                        return true;
-                }
+                return retryClassifier.Classify(ProviderFailureGraph.DecisionView(exception));
             }
             catch (Exception classifierException)
             {
@@ -160,8 +177,16 @@ internal sealed class ProviderFileRetryChatClient(
             }
         }
 
-        return status is { } code && ProviderHttpStatus.IsPermanent(code);
+        return ProviderRetryDecision.Unknown;
     }
+
+    // The type and the status only: a provider quotes the key it refused in its own words.
+    private void LogSecondFailure(Exception exception)
+        => logger?.LogWarning(
+            "The call with the bytes failed too ({ExceptionType}, HTTP {Status}); the failure of the call that named " +
+            "the file stands.",
+            exception.GetType().Name,
+            ProviderHttpStatus.Read(exception));
 
     private static async ValueTask<(List<ChatMessage> Messages, List<ProviderFileHandle> Handles)> InlineAsync(
         IReadOnlyList<ChatMessage> messages,

@@ -96,6 +96,12 @@ internal sealed class ProviderFileResolver(
 
         var tenant = AmbientTenantScope.Normalize(tenantId);
 
+        // The budget ring below refuses the call of a spent budget: nothing may be sent to the provider ahead of it.
+        if (TraconRunContext.Current?.Budget is { IsExhausted: true })
+        {
+            return null;
+        }
+
         // Another tenant's credential must never upload, or be named, a file of this tenant.
         if (credential is not null && !TenantCredentialScope.IsBindingOf(credential, tenant, providerName))
         {

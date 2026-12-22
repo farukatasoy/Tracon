@@ -9,6 +9,9 @@ namespace Tracon;
 /// <strong>A row is the only record of a copy at a provider.</strong> An implementation never removes a row while the
 /// copy may still exist: <see cref="RemoveAsync"/> is called once the copy is gone (Tracon deleted it, or the provider's
 /// own expiry passed), and <see cref="ReleaseAsync"/> removes only a row whose upload produced nothing.
+/// "Gone" is what the provider tells the key that uploaded the copy, and for a refused copy not even that is proof.
+/// One case cannot be told apart: a key behind the same configuration name that moved to another account before any
+/// call named the copy. Its "not found" counts, and the copy stays in the old account until it expires there.
 /// </para>
 /// <para>
 /// <strong>A row holds no secret.</strong> The credential a copy was uploaded with is named by its scope and, for a
@@ -85,8 +88,8 @@ public interface IProviderFileStore
     /// <param name="id">The row.</param>
     /// <param name="stale">
     /// <see langword="false"/> when an upload failed: a row that records no copy is removed.
-    /// <see langword="true"/> when the provider no longer accepts the copy: the row is retired, so that its copy is
-    /// deleted.
+    /// <see langword="true"/> when the provider refused a call that named the copy: the row is retired and marked
+    /// <see cref="ProviderFileState.Refused"/>, so that its copy is deleted.
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the row is released.</returns>
@@ -228,6 +231,12 @@ public enum ProviderFileState
 
     /// <summary>Deleting the copy failed too often; it is left for an operator until it expires.</summary>
     Abandoned = 2,
+
+    /// <summary>
+    /// The provider refused a call that named the copy. The row is retired, and "not found" does not prove the copy
+    /// gone: the key may belong to another account now.
+    /// </summary>
+    Refused = 3,
 }
 
 /// <summary>Which credential uploaded a copy.</summary>

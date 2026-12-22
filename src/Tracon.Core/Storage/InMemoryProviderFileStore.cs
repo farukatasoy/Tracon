@@ -123,6 +123,11 @@ internal sealed class InMemoryProviderFileStore : IProviderFileStore
                 if (stale)
                 {
                     row.Retired = true;
+
+                    if (row.State == ProviderFileState.Ready)
+                    {
+                        row.State = ProviderFileState.Refused;
+                    }
                 }
                 else if (row.ProviderFileId is null)
                 {

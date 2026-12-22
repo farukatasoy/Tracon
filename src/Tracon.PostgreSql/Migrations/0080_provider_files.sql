@@ -7,7 +7,7 @@
 -- by the time the tenant's binding was last written. No key and nothing derived from a key is stored. endpoint is the
 -- scheme, host, port and path only.
 --
--- state: 0 uploading, 1 ready, 2 abandoned. A retired row (retired_at set) is never reused and waits for its copy to be
+-- state: 0 uploading, 1 ready, 2 abandoned, 3 refused by the provider. A retired row (retired_at set) is never reused and waits for its copy to be
 -- deleted; only one current row exists for a tenant, attachment, provider, credential scope and address.
 
 CREATE TABLE IF NOT EXISTS {schema}.provider_files (

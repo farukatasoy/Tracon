@@ -572,7 +572,9 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
         // the provider refuses such a call for good, this ring, right above the wire and under the tool-call loop, sends
         // that one call again with the bytes, so no tool runs twice.
         // Resolved late, like the pricing resolver: the host registers it, a hand-built registry has none.
-        var providerFiles = _attachmentStore is not null && _tenantContext is not null
+        // Not with a content guard: the guard inspects the request right above the wire, below the ring that uploads, so
+        // an upload would send the bytes out before the guard decided and hand it an identifier instead of them.
+        var providerFiles = _attachmentStore is not null && _tenantContext is not null && _contentGuards is not { HasGuards: true }
             ? _services?.GetService<ProviderFileReferences>()?.For(provider, credential)
             : null;
 

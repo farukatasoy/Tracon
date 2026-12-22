@@ -279,6 +279,9 @@ internal abstract partial class SqlQueriesBase
     /// <summary>Gets the query that retires a current row.</summary>
     public string RetireProviderFile { get; protected set; } = string.Empty;
 
+    /// <summary>Gets the query that retires a row whose copy the provider refused, and marks it refused.</summary>
+    public string RefuseProviderFile { get; protected set; } = string.Empty;
+
     /// <summary>Gets the query that writes a claimed upload and returns the row.</summary>
     public string InsertProviderFile { get; protected set; } = string.Empty;
 

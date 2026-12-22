@@ -116,7 +116,16 @@ internal sealed class SqlProviderFileStore : IProviderFileStore
 
         if (stale)
         {
-            await RetireAsync(tenantId, id, cancellationToken).ConfigureAwait(false);
+            await _context.ExecuteStatementAsync(
+                _sql.RefuseProviderFile,
+                command =>
+                {
+                    DbHelpers.AddTenant(command, tenantId);
+                    Dialect.AddUuid(command, "id", id);
+                    Dialect.AddLeaseInstant(command, "at_now", _clock, TimeSpan.Zero);
+                },
+                DbHelpers.ExecuteAsync,
+                cancellationToken).ConfigureAwait(false);
             return;
         }
 

@@ -23,6 +23,13 @@ internal sealed partial class PostgresQueries
              WHERE tenant_id = @tenant_id AND id = @id AND retired_at IS NULL;
             """;
 
+        RefuseProviderFile = $"""
+            UPDATE {Schema}.provider_files
+               SET retired_at = COALESCE(retired_at, {LeaseInstant("at_now")}),
+                   state = CASE WHEN state = 1 THEN 3 ELSE state END
+             WHERE tenant_id = @tenant_id AND id = @id;
+            """;
+
         InsertProviderFile = $"""
             INSERT INTO {Schema}.provider_files
                    (id, tenant_id, attachment_id, provider, credential_scope, credential_revision, endpoint,

@@ -212,7 +212,9 @@ public abstract class ProviderFileStoreContract : StoreCancellationContract<IPro
         await Store.ReleaseAsync(TenantA, broken.Record.Id, stale: true);
 
         (await Store.ClaimAsync(key, Lease)).Outcome.ShouldBe(ProviderFileClaimOutcome.Claimed);
-        (await Store.ClaimOrphansAsync(10, TimeSpan.Zero)).ShouldContain(record => record.Id == broken.Record.Id);
+        // Refused, so that a later "not found" is not read as proof that the copy is gone.
+        (await Store.ClaimOrphansAsync(10, TimeSpan.Zero)).Single(record => record.Id == broken.Record.Id)
+            .State.ShouldBe(ProviderFileState.Refused);
     }
 
     [Fact]

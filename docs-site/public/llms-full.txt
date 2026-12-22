@@ -2881,7 +2881,10 @@ re-enters the model on a second call, and a guard outside the loop would never s
 
 Blocked content never reaches the provider network and does not trip the circuit
 breaker. Recording stores the placeholder `[content_blocked]`, while the audit entry
-records the guard, rule, and direction without the blocked text.
+records the guard, rule, and direction without the blocked text. With a guard
+registered, attachments are sent with the call instead of being
+[kept at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider),
+so nothing leaves before the guard decides.
 
 The caller is told through `TraconContentBlockedException`: `GuardName`, `RuleName`,
 `Direction` and `Reason`, the guard's own reason as the guard wrote it. The `422` body
@@ -19519,8 +19522,15 @@ address. Another tenant never names it. A tenant that binds
 [its own key](/guides/model-providers/#per-tenant-credentials-byok) uploads
 again with that key, and so does a tenant whose binding you write again.
 
+With a [content guard](/concepts/governance/) registered, nothing is uploaded:
+attachments are sent with each call, where the guard inspects them before they
+leave. Tracon says so once in the log at start. An upload is also skipped once the
+run's budget is spent.
+
 Model-call and turn rings that you add see the file reference, not the bytes. A
-ring that inspects the content of attachments does not see it for an uploaded one.
+ring that inspects the content of attachments does not see it for an uploaded one,
+and a ring that refuses a call runs after the upload. To check content before it
+leaves, register a content guard.
 
 ### Deleting the provider's copy
 
@@ -20996,6 +21006,12 @@ If your generated SDK version expects the base URL without `/v1`, follow that SD
 base-URL rule. The request that reaches Tracon must end at
 `{prefix}/v1/responses`.
 
+Send files and images inline: `input_file` with `file_data`, or `input_image` with a
+`data:` or `http(s)` URL in `image_url`. A `file_id` is refused with `400` on this
+endpoint, as it is on Chat Completions. Tracon keeps no OpenAI file store, and the
+identifier would reach the provider with the server's own key, so a caller who knew
+the identifier of someone else's file could have the model read it.
+
 The same call without an SDK is unambiguous:
 
 ```bash
@@ -21284,7 +21300,7 @@ for await (const frame of readSse(response)) {
 | SSE streaming | yes | yes | Uses surface-specific OpenAI frame names |
 | Server conversation | `conversation` or `previous_response_id` | no | Maps to Tracon sessions |
 | Client-carried history | input items | `messages` | Resolved attachments reach the provider |
-| Image, audio and file input | `input_image`, `input_file` | `image_url`, `input_audio`, `file` | Embedded data passes the attachment type check and is stored as an attachment of the tenant; the conversation items list it as an `input_image` or `input_file` part |
+| Image, audio and file input | `input_image`, `input_file` | `image_url`, `input_audio`, `file` | Embedded data passes the attachment type check and is stored as an attachment of the tenant; the conversation items list it as an `input_image` or `input_file` part. A `file_id` is `400` on both |
 | Client tool-call history | no: `400` | no: `400` | Tools run on the server; send earlier turns as text |
 | Agent tool loop | yes | yes | Tools are defined and executed server-side |
 | Pending approval | yes, in `output` | no: `409` | Chat Completions carries no session, so an approval can never be answered |

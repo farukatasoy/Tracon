@@ -624,7 +624,8 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<IOptionsMonitor<TraconOptions>>(),
             provider.GetRequiredService<SchemaReadyGate>(),
             provider.GetRequiredService<ProviderFileReapSignal>(),
-            provider.GetService<TimeProvider>()));
+            provider.GetService<TimeProvider>(),
+            provider.GetService<ContentGuardPipeline>()));
 
         // Canary evaluation and automatic rollback.
         // CanaryOptions.AutoRollbackEnabled defaults to DISABLED; the service is

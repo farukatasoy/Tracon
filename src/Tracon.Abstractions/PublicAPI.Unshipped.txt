@@ -6680,6 +6680,7 @@ Tracon.ProviderFileState
 Tracon.ProviderFileState.Uploading = 0 -> Tracon.ProviderFileState
 Tracon.ProviderFileState.Ready = 1 -> Tracon.ProviderFileState
 Tracon.ProviderFileState.Abandoned = 2 -> Tracon.ProviderFileState
+Tracon.ProviderFileState.Refused = 3 -> Tracon.ProviderFileState
 Tracon.ProviderCredentialScope
 Tracon.ProviderCredentialScope.Setup = 0 -> Tracon.ProviderCredentialScope
 Tracon.ProviderCredentialScope.Tenant = 1 -> Tracon.ProviderCredentialScope

@@ -57,7 +57,8 @@ internal sealed class ProviderFileReaper(
     IOptionsMonitor<TraconOptions> options,
     SchemaReadyGate schemaReadyGate,
     ProviderFileReapSignal signal,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    ContentGuardPipeline? guards = null)
     : BackgroundService, ISwitchedLoop
 {
     private const int BatchSize = 100;
@@ -82,6 +83,11 @@ internal sealed class ProviderFileReaper(
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (options.CurrentValue.Attachments.ProviderFiles.Enabled && guards is { HasGuards: true })
+        {
+            journal.Guarded();
+        }
+
         try
         {
             await schemaReadyGate.WaitAsync(stoppingToken).ConfigureAwait(false);
@@ -191,12 +197,14 @@ internal sealed class ProviderFileReaper(
             var deletion = await target.DeleteAsync(fileId, cancellationToken).ConfigureAwait(false);
 
             // "Not found" proves the copy is gone only to the credential that could see it: another key can belong to
-            // another account.
-            if (deletion == ProviderFileDeletion.NotFound && !sameCredential)
+            // another account. A key behind the same configuration name can move too, and then the provider refuses the
+            // call that names the file.
+            if (deletion == ProviderFileDeletion.NotFound
+                && (!sameCredential || record.State == ProviderFileState.Refused))
             {
                 await FailAsync(
                     record,
-                    "The provider does not show this file to the tenant's current key.",
+                    "The provider does not show this file to the current key.",
                     maxAttempts,
                     cancellationToken).ConfigureAwait(false);
                 return;
@@ -314,6 +322,12 @@ internal sealed class ProviderFileDeleteJournal(
     /// <param name="record">The row.</param>
     public void Deleted(ProviderFileRecord record)
         => metrics?.RecordProviderFile(record.Key.Provider, "delete", "success", record.Key.TenantId);
+
+    /// <summary>Records that a content guard keeps every attachment in its call.</summary>
+    public void Guarded()
+        => logger?.LogInformation(
+            "Provider files are on and a content guard is registered: attachments are sent with each call, where the " +
+            "guard inspects them, and no copy is uploaded.");
 
     /// <summary>Records a pass that failed as a whole.</summary>
     /// <param name="exception">The failure.</param>
