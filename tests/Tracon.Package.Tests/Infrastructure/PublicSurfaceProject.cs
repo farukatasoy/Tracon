@@ -72,6 +72,7 @@ internal static class PublicSurfaceProject
         "Tracon.AGUI",
         "Tracon.Anthropic",
         "Tracon.Azure",
+        "Tracon.Azure.ContentSafety",
         "Tracon.Client",
         "Tracon.Google",
         "Tracon.PostgreSql",

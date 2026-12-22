@@ -117,7 +117,8 @@ internal sealed class ExternalAgentProxy : AIAgent
 
         var runOptions = CreateRunOptions();
 
-        var response = await agent.RunAsync(messages, session, runOptions, cancellationToken).ConfigureAwait(false);
+        var response = await agent.RunAsync(WithoutReservedMarks(messages), session, runOptions, cancellationToken)
+            .ConfigureAwait(false);
 
         await RefuseIfApprovalPendingAsync(ChildRunApproval.Describe(response.Messages), runOptions.RunId!.Value)
             .ConfigureAwait(false);
@@ -144,7 +145,9 @@ internal sealed class ExternalAgentProxy : AIAgent
 
         // A harness loop hands over its final iteration only: the A2A
         // caller reads this stream as the answer, not as a draft forming.
-        await foreach (var update in AgentAnswerStream.RunAsync(agent, messages, session, runOptions, cancellationToken).ConfigureAwait(false))
+        await foreach (var update in AgentAnswerStream
+            .RunAsync(agent, WithoutReservedMarks(messages), session, runOptions, cancellationToken)
+            .ConfigureAwait(false))
         {
             pendingApproval ??= ChildRunApproval.Describe(update.Contents);
 
@@ -155,6 +158,40 @@ internal sealed class ExternalAgentProxy : AIAgent
 
         await ExternalCallAudit.WriteAsync(_services!, "a2a", _agentName, runOptions.RunId!.Value, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Removes the marks only Tracon or the framework may set. A2A carries the caller's metadata onto the message and its
+    /// parts, and a mark from outside would change what the content guards think a caller's text is.
+    /// </summary>
+    private static List<ChatMessage> WithoutReservedMarks(IEnumerable<ChatMessage> messages)
+    {
+        var cleaned = messages.ToList();
+
+        foreach (var message in cleaned)
+        {
+            Remove(message.AdditionalProperties);
+
+            foreach (var content in message.Contents)
+            {
+                Remove(content.AdditionalProperties);
+            }
+        }
+
+        return cleaned;
+
+        static void Remove(AdditionalPropertiesDictionary? properties)
+        {
+            if (properties is null)
+            {
+                return;
+            }
+
+            foreach (var key in properties.Keys.Where(GuardInputMarks.IsReservedProperty).ToList())
+            {
+                properties.Remove(key);
+            }
+        }
     }
 
     /// <summary>

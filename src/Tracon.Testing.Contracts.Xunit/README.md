@@ -1,7 +1,7 @@
 # Tracon.Testing.Contracts.Xunit
 
 Behavior contract suites for Tracon's extension points — the store
-interfaces (`IRunStore` and 32 others), `IModelProvider`, `IRunJudge`,
+interfaces (`IRunStore` and 34 others), `IModelProvider`, `IRunJudge`,
 `IAgentSource`, `IJobHandler`, `ISkillScriptExecutor`, and code-defined custom tools — packaged as
 xunit.v3 test base classes.
 
@@ -81,6 +81,28 @@ that class derives from `StoreCancellationContract<TStore>`, as the lease store'
 `TestData` supplies ready-made sample records (`TestData.Run(...)`,
 `TestData.Session(...)`, and so on) for writing additional scenarios beside
 the inherited ones.
+
+### Knowledge stores — `Tracon.Testing.Contracts.Knowledge`
+
+Derive `VectorSearchStoreContract` for an `IVectorSearchStore`, or for a `VectorData` connector
+behind `UseVectorDataKnowledgeStore()`. It writes three-dimensional embeddings by hand and checks
+ranking by cosine distance, rewriting and deleting a source, the tenant and collection
+boundary and, when the store declares `SupportsKeywordSearch`, hybrid search. The store is
+optional, so these scenarios are a family of their own.
+
+```csharp
+using Tracon.Testing.Contracts.Knowledge;
+
+public sealed class MyVectorStoreTests : VectorSearchStoreContract
+{
+    protected override ValueTask<IVectorSearchStore> CreateStoreAsync(int dimensions)
+        => new(new MyVectorStore(dimensions));
+}
+```
+
+Override `SupportsMaxDistanceWithKeywordSearch` with `false` when your engine cannot apply
+`MaxDistance` to the vector ranking of a hybrid search alone; your store must then refuse the
+combination with `NotSupportedException`.
 
 ### Model providers — `Tracon.Testing.Contracts.Providers`
 
@@ -269,7 +291,8 @@ public void Every_provider_contract_has_a_derived_test()
 
 One constant per family: `ContractCoverage.StorageContracts`,
 `ProviderContracts`, `JudgeContracts`, `AgentSourceContracts`,
-`AgentDefinitionSourceContracts`, `ToolContracts`, `SchedulingContracts`, and `ScriptContracts`. A contract you deliberately do
+`AgentDefinitionSourceContracts`, `ToolContracts`, `SchedulingContracts`, `ScriptContracts`,
+`TenancyContracts`, and `KnowledgeContracts`. A contract you deliberately do
 not implement goes in the `except` argument, where a name that matches
 nothing is itself reported — a stale exemption must not pass quietly.
 

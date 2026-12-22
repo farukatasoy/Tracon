@@ -7,8 +7,9 @@ namespace Tracon.Tests.Common;
 
 /// <summary>
 /// The smallest <see cref="VectorStore"/> that behaves like a real one for the records of conversation
-/// memory: it keeps the dictionary records, applies a filter by RUNNING the expression a caller builds,
-/// and ranks a search by the words the query and a record share.
+/// memory and of the knowledge base: it keeps the dictionary records, applies a filter by RUNNING the
+/// expression a caller builds, ranks a text search by the words the query and a record share, and ranks a
+/// vector search by the cosine of the two vectors, reporting it as the collection's distance function says.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -41,6 +42,25 @@ internal sealed class InMemoryVectorStore : VectorStore
     /// <summary>Gets or sets whether a delete reports success and removes nothing, as a store with a stale read would.</summary>
     public bool IgnoreDeletes { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether every filtered read and search returns every record, as a connector that drops the filter would.
+    /// </summary>
+    public bool IgnoreFilters { get; set; }
+
+    /// <summary>
+    /// Gets or sets the most records one filtered read returns, whatever it asks for, as a connector with a page limit
+    /// would. <see langword="null"/> when the read gets what it asks for.
+    /// </summary>
+    public int? MaxPageSize { get; set; }
+
+    /// <summary>Gets or sets whether a filtered read ignores the records it was told to skip.</summary>
+    public bool IgnoreSkip { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a collection offers keyword hybrid search (<see cref="IKeywordHybridSearchable{TRecord}"/>).
+    /// </summary>
+    public bool HybridSearch { get; set; }
+
     /// <summary>Gets the records of a collection, a snapshot.</summary>
     /// <param name="name">The collection name.</param>
     /// <returns>The records; empty when the collection does not exist.</returns>
@@ -61,7 +81,7 @@ internal sealed class InMemoryVectorStore : VectorStore
 
             if (!_collections.TryGetValue(name, out var collection))
             {
-                _collections[name] = collection = new InMemoryCollection(name, this);
+                _collections[name] = collection = new InMemoryCollection(name, definition, this);
             }
 
             return collection;
@@ -115,6 +135,9 @@ internal sealed class InMemoryVectorStore : VectorStore
     /// <inheritdoc />
     public override object? GetService(Type serviceType, object? serviceKey = null) => null;
 
+    private Func<Dictionary<string, object?>, bool> Predicate(Expression<Func<Dictionary<string, object?>, bool>>? filter)
+        => filter is null || IgnoreFilters ? static _ => true : filter.Compile();
+
     private void ThrowIfFailing(string operation)
     {
         if (FailOn?.Invoke(operation) is { } failure)
@@ -123,10 +146,12 @@ internal sealed class InMemoryVectorStore : VectorStore
         }
     }
 
-    private sealed class InMemoryCollection(string name, InMemoryVectorStore owner) : VectorStoreCollection<object, Dictionary<string, object?>>
+    private sealed class InMemoryCollection(string name, VectorStoreCollectionDefinition definition, InMemoryVectorStore owner)
+        : VectorStoreCollection<object, Dictionary<string, object?>>, IKeywordHybridSearchable<Dictionary<string, object?>>
     {
         private readonly Lock _gate = new();
         private readonly List<Dictionary<string, object?>> _records = [];
+        private readonly VectorStoreVectorProperty? _vector = definition.Properties.OfType<VectorStoreVectorProperty>().FirstOrDefault();
 
         public bool Exists { get; private set; }
 
@@ -178,13 +203,13 @@ internal sealed class InMemoryVectorStore : VectorStore
             cancellationToken.ThrowIfCancellationRequested();
             owner.ThrowIfFailing("get");
 
-            var matches = filter.Compile();
+            var matches = owner.Predicate(filter);
 
             List<Dictionary<string, object?>> page;
 
             lock (_gate)
             {
-                page = [.. _records.Where(matches).Skip(options?.Skip ?? 0).Take(top)];
+                page = [.. _records.Where(matches).Skip(owner.IgnoreSkip ? 0 : options?.Skip ?? 0).Take(Math.Min(top, owner.MaxPageSize ?? top))];
             }
 
             foreach (var record in page)
@@ -267,10 +292,25 @@ internal sealed class InMemoryVectorStore : VectorStore
                 await Task.Delay(Timeout.Infinite, cancellationToken); // delay: simulated
             }
 
-            var query = Words(searchValue as string);
-            var matches = options?.Filter is { } filter ? filter.Compile() : static _ => true;
-
+            var matches = owner.Predicate(options?.Filter);
             List<VectorSearchResult<Dictionary<string, object?>>> found;
+
+            if (searchValue is ReadOnlyMemory<float> vector)
+            {
+                lock (_gate)
+                {
+                    found = [.. Nearest(vector, matches).Take(top).Select(ranked => Result(ranked.Record, ranked.Similarity))];
+                }
+
+                foreach (var result in found)
+                {
+                    yield return result;
+                }
+
+                yield break;
+            }
+
+            var query = Words(searchValue as string);
 
             lock (_gate)
             {
@@ -294,7 +334,81 @@ internal sealed class InMemoryVectorStore : VectorStore
             await Task.CompletedTask.ConfigureAwait(false);
         }
 
-        public override object? GetService(Type serviceType, object? serviceKey = null) => null;
+        /// <summary>
+        /// The hybrid search of the double: reciprocal rank fusion of the vector ranking and of the records whose content
+        /// holds any keyword, both filtered.
+        /// </summary>
+        public async IAsyncEnumerable<VectorSearchResult<Dictionary<string, object?>>> HybridSearchAsync<TInput>(
+            TInput searchValue,
+            ICollection<string> keywords,
+            int top,
+            HybridSearchOptions<Dictionary<string, object?>>? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+            where TInput : notnull
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            owner.ThrowIfFailing("hybrid");
+
+            var matches = owner.Predicate(options?.Filter);
+            List<VectorSearchResult<Dictionary<string, object?>>> found;
+
+            lock (_gate)
+            {
+                var byVector = Nearest((ReadOnlyMemory<float>)(object)searchValue, matches).Select(static ranked => ranked.Record).ToList();
+                var byWords = byVector
+                    .Where(record => keywords.Any(word => ((string?)record["Content"])?.Contains(word, StringComparison.OrdinalIgnoreCase) is true))
+                    .ToList();
+
+                found =
+                [
+                    .. byVector
+                        .Select(record => (Record: record, Score: Rank(byVector, record) + Rank(byWords, record)))
+                        .OrderByDescending(static scored => scored.Score)
+                        .Take(top)
+                        .Select(static scored => new VectorSearchResult<Dictionary<string, object?>>(scored.Record, scored.Score)),
+                ];
+            }
+
+            foreach (var result in found)
+            {
+                yield return result;
+            }
+
+            await Task.CompletedTask.ConfigureAwait(false);
+        }
+
+        public override object? GetService(Type serviceType, object? serviceKey = null)
+            => owner.HybridSearch && serviceType == typeof(IKeywordHybridSearchable<Dictionary<string, object?>>) ? this : null;
+
+        private static double Rank(List<Dictionary<string, object?>> ranking, Dictionary<string, object?> record)
+            => ranking.IndexOf(record) is var index and >= 0 ? 1d / (61 + index) : 0d;
+
+        private IEnumerable<(Dictionary<string, object?> Record, double Similarity)> Nearest(
+            ReadOnlyMemory<float> query,
+            Func<Dictionary<string, object?>, bool> matches)
+            => _records
+                .Where(matches)
+                .Select(record => (Record: record, Similarity: Cosine(query.Span, ((ReadOnlyMemory<float>)record[_vector!.Name]!).Span)))
+                .OrderByDescending(static ranked => ranked.Similarity);
+
+        private VectorSearchResult<Dictionary<string, object?>> Result(Dictionary<string, object?> record, double similarity)
+            => new(record, string.Equals(_vector!.DistanceFunction, DistanceFunction.CosineDistance, StringComparison.Ordinal)
+                ? 1d - similarity
+                : similarity);
+
+        private static double Cosine(ReadOnlySpan<float> left, ReadOnlySpan<float> right)
+        {
+            double dot = 0, leftNorm = 0, rightNorm = 0;
+
+            for (var i = 0; i < left.Length; i++)
+            {
+                dot += (double)left[i] * right[i];
+                leftNorm += (double)left[i] * left[i];
+                rightNorm += (double)right[i] * right[i];
+            }
+
+            return dot / (Math.Sqrt(leftNorm) * Math.Sqrt(rightNorm));
+        }
 
         private static HashSet<string> Words(string? text)
             => text is null

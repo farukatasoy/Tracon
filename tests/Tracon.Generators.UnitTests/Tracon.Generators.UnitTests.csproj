@@ -28,6 +28,7 @@
     -->
     <ProjectReference Include="../../src/Tracon.Workflows/Tracon.Workflows.csproj" />
     <ProjectReference Include="../../src/Tracon.Azure/Tracon.Azure.csproj" />
+    <ProjectReference Include="../../src/Tracon.Azure.ContentSafety/Tracon.Azure.ContentSafety.csproj" />
     <ProjectReference Include="../../src/Tracon.Anthropic/Tracon.Anthropic.csproj" />
     <ProjectReference Include="../../src/Tracon.Mcp/Tracon.Mcp.csproj" />
     <ProjectReference Include="../../src/Tracon.Testing/Tracon.Testing.csproj" />
@@ -55,6 +56,11 @@
     <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Quality" />
     <!-- Test-only: the AzureOpenAIProviderOptions.CredentialFactory <example> names DefaultAzureCredential. -->
     <PackageReference Include="Azure.Identity" />
+    <!--
+      Test-only: the UseVectorDataKnowledgeStore <example> and the knowledge guide register a published vector store
+      connector, so the gate compiles the call a consumer copies.
+    -->
+    <PackageReference Include="CommunityToolkit.VectorData.PgVector" />
   </ItemGroup>
 
 </Project>

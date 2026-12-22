@@ -5,10 +5,10 @@ namespace Tracon;
 /// <summary>Chooses the words of a query that the keyword leg of a hybrid search looks for.</summary>
 /// <remarks>
 /// <para>
-/// The text search parser of the database, not this class, decides how each word is read: every word goes to
-/// <c>phraseto_tsquery</c>, which never fails on any input, and the words are joined with OR. This class only splits
-/// the query at white space and at punctuation that never belongs to a code, so a suffix after an apostrophe
-/// (<c>ERR-9042'yi</c>) does not become part of the code.
+/// The text search of the store, not this class, decides how each word is read. The PostgreSQL store sends every word to
+/// <c>phraseto_tsquery</c>, which never fails on any input, and joins the words with OR; a <c>VectorData</c> connector
+/// gets the words as its keywords. This class only splits the query at white space and at punctuation that never belongs
+/// to a code, so a suffix after an apostrophe (<c>ERR-9042'yi</c>) does not become part of the code.
 /// </para>
 /// <para>
 /// A word with a digit is taken for a code or a number. When the query has such words, only they are searched for:
@@ -84,7 +84,7 @@ internal static class KeywordQueryTerms
         return found;
     }
 
-    /// <summary>A word PostgreSQL can hold: no lone surrogate half and no U+0000.</summary>
+    /// <summary>A word a database can hold: no lone surrogate half, and U+FFFD where U+0000 stood.</summary>
     private static string Encodable(ReadOnlySpan<char> word)
-        => SqlText.WithoutNul(Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(word.ToString())))!;
+        => Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(word.ToString())).Replace('\0', '\uFFFD');
 }

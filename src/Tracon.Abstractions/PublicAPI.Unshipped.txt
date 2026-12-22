@@ -1143,6 +1143,9 @@ Tracon.IMcpServerStore.DeleteAsync(string! tenantId, string! name, System.Thread
 Tracon.IMcpServerStore.GetAsync(string! tenantId, string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.McpServerDefinition?>
 Tracon.IMcpServerStore.ListAsync(string! tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.McpServerDefinition!>!>
 Tracon.IMcpServerStore.SaveAsync(Tracon.McpServerDefinition! server, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.McpServerDefinition!>
+Tracon.IMediaContentGuard
+Tracon.IMediaContentGuard.InspectAsync(Tracon.MediaGuardContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.ContentGuardResult!>
+Tracon.IMediaContentGuard.Name.get -> string!
 Tracon.IMigrationApplier
 Tracon.IMigrationApplier.ApplyAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 Tracon.IModelProvider
@@ -1313,6 +1316,28 @@ static Tracon.EvalTurnResult.operator !=(Tracon.EvalTurnResult? left, Tracon.Eva
 static Tracon.EvalTurnResult.operator ==(Tracon.EvalTurnResult? left, Tracon.EvalTurnResult? right) -> bool
 static Tracon.LatestRunQuery.operator !=(Tracon.LatestRunQuery? left, Tracon.LatestRunQuery? right) -> bool
 static Tracon.LatestRunQuery.operator ==(Tracon.LatestRunQuery? left, Tracon.LatestRunQuery? right) -> bool
+Tracon.MediaGuardContext
+Tracon.MediaGuardContext.<Clone>$() -> Tracon.MediaGuardContext!
+Tracon.MediaGuardContext.AgentName.get -> string?
+Tracon.MediaGuardContext.AgentName.init -> void
+Tracon.MediaGuardContext.Data.get -> System.ReadOnlyMemory<byte>
+Tracon.MediaGuardContext.Data.init -> void
+Tracon.MediaGuardContext.Direction.get -> Tracon.ContentGuardDirection
+Tracon.MediaGuardContext.Direction.init -> void
+Tracon.MediaGuardContext.Equals(Tracon.MediaGuardContext? other) -> bool
+Tracon.MediaGuardContext.MediaGuardContext() -> void
+Tracon.MediaGuardContext.MediaType.get -> string!
+Tracon.MediaGuardContext.MediaType.init -> void
+Tracon.MediaGuardContext.ModelId.get -> string?
+Tracon.MediaGuardContext.ModelId.init -> void
+Tracon.MediaGuardContext.RunId.get -> System.Guid?
+Tracon.MediaGuardContext.RunId.init -> void
+Tracon.MediaGuardContext.Source.get -> Tracon.ContentGuardSource
+Tracon.MediaGuardContext.Source.init -> void
+Tracon.MediaGuardContext.TenantId.get -> string?
+Tracon.MediaGuardContext.TenantId.init -> void
+Tracon.MediaGuardContext.ToolName.get -> string?
+Tracon.MediaGuardContext.ToolName.init -> void
 Tracon.ParameterValueSource
 Tracon.ParameterValueSource.Caller = 1 -> Tracon.ParameterValueSource
 Tracon.ParameterValueSource.Client = 0 -> Tracon.ParameterValueSource
@@ -1353,9 +1378,14 @@ Tracon.RunLabelFilter.Values.get -> System.Collections.Generic.IReadOnlyList<str
 Tracon.RunLabelFilter.Values.init -> void
 const Tracon.EvalCase.MaxTurns = 20 -> int
 const Tracon.RunLabelFilter.MaxValues = 100 -> int
+override Tracon.MediaGuardContext.Equals(object? obj) -> bool
+override Tracon.MediaGuardContext.GetHashCode() -> int
+override Tracon.MediaGuardContext.ToString() -> string!
 override Tracon.RunLabelFilter.Equals(object? obj) -> bool
 override Tracon.RunLabelFilter.GetHashCode() -> int
 override Tracon.RunLabelFilter.ToString() -> string!
+static Tracon.MediaGuardContext.operator !=(Tracon.MediaGuardContext? left, Tracon.MediaGuardContext? right) -> bool
+static Tracon.MediaGuardContext.operator ==(Tracon.MediaGuardContext? left, Tracon.MediaGuardContext? right) -> bool
 static Tracon.RunLabelFilter.operator !=(Tracon.RunLabelFilter? left, Tracon.RunLabelFilter? right) -> bool
 static Tracon.RunLabelFilter.operator ==(Tracon.RunLabelFilter? left, Tracon.RunLabelFilter? right) -> bool
 Tracon.SpeechDialogueSynthesisResult

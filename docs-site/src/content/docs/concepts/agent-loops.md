@@ -1,6 +1,6 @@
 ---
 title: Run an agent until the work is done
-description: Re-invoke an agent until a declared stop criterion says the work is finished, with every iteration recorded in the run and a reviewer agent or your own criterion.
+description: Re-invoke an agent until a declared stop criterion is met, with every iteration recorded in the run and a reviewer agent or your own criterion.
 sidebar:
   order: 3
 ---

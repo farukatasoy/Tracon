@@ -236,6 +236,9 @@ Tracon.McpServerDefinition.Id
 Tracon.McpServerDefinition.Name
 Tracon.McpServerDefinition.TenantId
 Tracon.McpServerRequest.Endpoint
+Tracon.MediaGuardContext.Data
+Tracon.MediaGuardContext.Direction
+Tracon.MediaGuardContext.MediaType
 Tracon.ModelBinding.Model
 Tracon.ModelBinding.Provider
 Tracon.ModelDescriptor.Name

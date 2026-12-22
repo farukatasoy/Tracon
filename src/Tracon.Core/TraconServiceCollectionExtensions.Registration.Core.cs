@@ -173,8 +173,9 @@ public static partial class TraconServiceCollectionExtensions
 
         // Content moderation pipeline. Always registered, but when
         // HasGuards is false, the registry never adds the moderation wrapper.
-        // Explicit factory: registration order does not matter, IContentGuard
-        // instances can also be added after this call (GetServices resolves lazily).
+        // Explicit factory: registration order does not matter, IContentGuard and
+        // IMediaContentGuard instances can also be added after this call
+        // (GetServices resolves lazily).
         services.TryAddSingleton(static provider => new ContentGuardPipeline(
             provider.GetServices<IContentGuard>(),
             provider.GetRequiredService<IOptionsMonitor<TraconContentGuardOptions>>(),
@@ -182,7 +183,8 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<IAuditActorResolver>(),
             provider.GetRequiredService<ITenantContext>(),
             provider.GetRequiredService<ILoggerFactory>(),
-            provider.GetRequiredService<TraconMetrics>()));
+            provider.GetRequiredService<TraconMetrics>(),
+            provider.GetServices<IMediaContentGuard>()));
 
         // Tenant provider bindings / BYOK. The stores are always
         // registered (first-class); nothing changes for a tenant with
@@ -347,13 +349,17 @@ public static partial class TraconServiceCollectionExtensions
         // across all sessions is the usage MAF anticipates.
         // Tracon.PostgreSql replaces this with PostgresChatHistoryProvider.
         services.TryAddTraconDefault<Microsoft.Agents.AI.ChatHistoryProvider>(
-            static _ => new Microsoft.Agents.AI.InMemoryChatHistoryProvider(
+            static _ => TraconHistoryProviders.Register(new Microsoft.Agents.AI.InMemoryChatHistoryProvider(
                 new Microsoft.Agents.AI.InMemoryChatHistoryProviderOptions
                 {
                     // The Agent Framework's own options cannot write the source information its memory providers put
                     // on a message under Native AOT.
                     JsonSerializerOptions = SessionStateJson.Options,
-                }));
+
+                    // The Agent Framework's default, plus the mark of a context provider's message (a read stamps every
+                    // message as history).
+                    StorageInputRequestMessageFilter = ContextMessageOrigin.Stored,
+                })));
 
         // File store for memory-backed AIContextProviders (FileMemoryProvider,
         // TextSearchProvider). MAF's own abstraction (not a file system); this

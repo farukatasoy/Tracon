@@ -96,7 +96,7 @@ internal sealed class EvaluatorRunJudge(
 
         // The evaluator's model calls are counted and written
         // as the judge's own Eval run; the evaluated agent's figures do not grow.
-        var counting = new UsageCountingChatClient(chatClient);
+        var counting = new UsageCountingChatClient(chatClient, context.Input);
         var runId = TraconId.NewId();
         var tenantId = tenantContext?.TenantId ?? context.TenantId;
 
@@ -217,8 +217,16 @@ internal sealed class EvaluatorRunJudge(
 
     /// <summary>Sums the usage of every model call an evaluator makes through it.</summary>
     /// <remarks>An evaluator may call the model more than once, and in parallel.</remarks>
-    private sealed class UsageCountingChatClient(IChatClient inner) : DelegatingChatClient(inner)
+    private sealed class UsageCountingChatClient(IChatClient inner, IReadOnlyList<ChatMessage> graded)
+        : DelegatingChatClient(inner)
     {
+        // The evaluator's own system messages are its instructions; one of the graded run is the caller's text.
+        private IReadOnlyList<ChatMessage> Marked(IEnumerable<ChatMessage> messages)
+            => GuardInputMarks.MarkInstructions(
+                messages,
+                message => graded.Any(input => input.Role == ChatRole.System
+                    && string.Equals(input.Text, message.Text, StringComparison.Ordinal)));
+
         // The lock is taken on the list this type alone holds: a separate object
         // field would trigger MA0158 (the InMemoryJobStore pattern).
         private readonly List<UsageDetails> _calls = [];
@@ -248,7 +256,7 @@ internal sealed class EvaluatorRunJudge(
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
-            var response = await base.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
+            var response = await base.GetResponseAsync(Marked(messages), options, cancellationToken).ConfigureAwait(false);
 
             Add(response.Usage);
 
@@ -260,7 +268,7 @@ internal sealed class EvaluatorRunJudge(
             ChatOptions? options = null,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            await foreach (var update in base.GetStreamingResponseAsync(messages, options, cancellationToken).ConfigureAwait(false))
+            await foreach (var update in base.GetStreamingResponseAsync(Marked(messages), options, cancellationToken).ConfigureAwait(false))
             {
                 foreach (var content in update.Contents)
                 {

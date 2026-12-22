@@ -192,7 +192,9 @@ public sealed partial class AgentDefinitionCompiler
         Task<IEnumerable<TextSearchProvider.TextSearchResult>> SearchAsync(string query, CancellationToken cancellationToken)
             => SearchFileStoreAsync(fileStore, query, cancellationToken);
 
-        // On demand the search is a tool the framework adds, so it goes through the tool chain like any other.
+        // On demand the search is a tool the framework adds, so it goes through the tool chain like any other, and what it
+        // returns is a tool result. Before each turn it adds messages: reference material to the content guards, also
+        // after history replays them.
         return memory.TextSearchTime == TextSearchTime.OnDemand
             ? new GovernedTextSearchProvider(
                 SearchAsync,
@@ -200,10 +202,10 @@ public sealed partial class AgentDefinitionCompiler
                 RequireBuiltInToolGovernance(definition, "on-demand text search"),
                 _loggerFactory,
                 toolTransform)
-            : new TextSearchProvider(
+            : new RetrievedContextProvider(new TextSearchProvider(
                 SearchAsync,
                 new TextSearchProviderOptions { CitationsPrompt = memory.TextSearchCitationsPrompt },
-                _loggerFactory);
+                _loggerFactory));
     }
 
     /// <summary>
@@ -226,7 +228,8 @@ public sealed partial class AgentDefinitionCompiler
         {
             throw new TraconCompilationException(
                 $"Agent '{definition.Name}' wants semantic search, but this host has no vector search store. " +
-                "Turn on EnableKnowledge in UsePostgreSql() (the Tracon.PostgreSql package), or register your own IVectorSearchStore.")
+                "Turn on EnableKnowledge in UsePostgreSql() (the Tracon.PostgreSql package), call UseVectorDataKnowledgeStore() " +
+                "with a registered VectorStore, or register your own IVectorSearchStore.")
             {
                 AgentName = definition.Name,
             };

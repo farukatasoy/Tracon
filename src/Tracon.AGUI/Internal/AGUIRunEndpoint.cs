@@ -27,29 +27,13 @@ internal static class AGUIRunEndpoint
     /// <summary>Handles one AG-UI run request.</summary>
     /// <param name="agentName">The agent the path names.</param>
     /// <param name="httpContext">The request.</param>
-    /// <param name="acceptForwardedParameters">
-    /// Whether <c>forwardedProps.parameters</c> supplies the run parameters, as the host decided when it mapped the endpoint.
-    /// </param>
-    /// <param name="resolveParameters">
-    /// The host's own code that decides the run parameters (<see cref="TraconAGUIOptions.ResolveParameters"/>); it replaces
-    /// <paramref name="acceptForwardedParameters"/> when set.
-    /// </param>
-    /// <param name="resolveGreeting">
-    /// The host's own code that decides the sentence an assistant says first (<see cref="TraconAGUIOptions.ResolveGreeting"/>);
-    /// when set, a request with no new input is an opening request.
-    /// </param>
-    /// <param name="resolveRunError">
-    /// The host's own code that decides what a <c>RUN_ERROR</c> says (<see cref="TraconAGUIOptions.ResolveRunError"/>).
-    /// </param>
+    /// <param name="settings">The settings of the mapped endpoint.</param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>The refusal, or the event stream.</returns>
     public static async Task<IResult> HandleAsync(
         string agentName,
         HttpContext httpContext,
-        bool acceptForwardedParameters,
-        Func<AGUIParameterRequest, CancellationToken, ValueTask<IReadOnlyDictionary<string, string>?>>? resolveParameters,
-        Func<AGUIParameterRequest, CancellationToken, ValueTask<string?>>? resolveGreeting,
-        Func<AGUIRunErrorContext, CancellationToken, ValueTask<AGUIRunError?>>? resolveRunError,
+        AGUIEndpointSettings settings,
         CancellationToken cancellationToken)
     {
         if (AgentTurnService.CheckDrain(httpContext) is { } drainProblem)
@@ -97,6 +81,11 @@ internal static class AGUIRunEndpoint
             return invalid;
         }
 
+        if (AGUIInputMapper.CheckLimits(input, settings) is { } tooLarge)
+        {
+            return tooLarge;
+        }
+
         // The events echo this identity; a front end that sends none still gets a well-formed stream.
         if (string.IsNullOrWhiteSpace(input.RunId))
         {
@@ -111,8 +100,10 @@ internal static class AGUIRunEndpoint
         // here, and enter the run only if the resolver returns them.
         //
         // A greeting resolver reads them for its own input as well, and nothing more: they do not enter a run it does not start.
+        var resolveParameters = settings.ResolveParameters;
+        var acceptForwardedParameters = settings.AcceptForwardedParameters;
         var useResolver = resolveParameters is not null;
-        var readForGreeting = resolveGreeting is not null;
+        var readForGreeting = settings.ResolveGreeting is not null;
         var parameters = acceptForwardedParameters || useResolver || readForGreeting
             ? AGUIInputMapper.ReadParameters(input)
             : ParameterMapping.None;
@@ -122,9 +113,9 @@ internal static class AGUIRunEndpoint
             return parametersProblem;
         }
 
-        LogIgnoredInput(httpContext, input, acceptForwardedParameters || useResolver || readForGreeting);
+        LogIgnoredInput(httpContext, input, settings.AcceptState, acceptForwardedParameters || useResolver || readForGreeting);
 
-        var request = AGUIInputMapper.MapQueue(input) with
+        var request = AGUIInputMapper.MapQueue(input, settings) with
         {
             Parameters = useResolver || !acceptForwardedParameters ? null : parameters.Values,
         };
@@ -172,8 +163,9 @@ internal static class AGUIRunEndpoint
         }
 
         // An opening request carries nothing the run endpoint would answer: no message, no tool result and no resume. With a
-        // greeting resolver that is a request for the first sentence, and without one it stays the 400 it always was.
-        var opening = resolveGreeting is not null
+        // greeting resolver it asks for the first sentence, with SendMessagesSnapshot for the conversation, and with neither
+        // it stays the 400 it always was.
+        var opening = (settings.ResolveGreeting is not null || settings.SendMessagesSnapshot)
             && !AGUIInputMapper.HasNewMessages(input)
             && string.IsNullOrWhiteSpace(request.Message)
             && request.ToolResults.Count == 0
@@ -221,8 +213,18 @@ internal static class AGUIRunEndpoint
         if (opening)
         {
             return await AGUIGreeting
-                .OpenAsync(turn, input, parameters.Values, resolveGreeting!, httpContext, cancellationToken)
+                .OpenAsync(turn, input, parameters.Values, settings, httpContext, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        // The state must not become a message of the conversation, so the agent has to be able to take it at the model call.
+        if (settings.AcceptState && AGUIInputMapper.HasState(input, out _) && !turn.CarriesTurnDocuments)
+        {
+            return Results.Problem(
+                title: "State not supported",
+                detail: $"Agent '{agentName}' cannot be given 'state' for one turn only: it brings its own model client, or " +
+                        "run recording is off. Send the request without 'state'.",
+                statusCode: StatusCodes.Status400BadRequest);
         }
 
         OpenedTurn opened;
@@ -241,7 +243,13 @@ internal static class AGUIRunEndpoint
             return AgentTurnService.DescribeFailure(exception, turn.RunId, httpContext);
         }
 
-        return new AGUIRunStream(opened, input, turn.RunId, tools.Ignored, new AGUIRunErrors(resolveRunError, agentName, input.ThreadId));
+        return new AGUIRunStream(
+            opened,
+            input,
+            turn.RunId,
+            tools.Ignored,
+            new AGUIRunErrors(settings.ResolveRunError, agentName, input.ThreadId),
+            settings);
     }
 
     /// <summary>Runs the host's parameter resolver and checks what it returned for a value that cannot be one.</summary>
@@ -314,9 +322,9 @@ internal static class AGUIRunEndpoint
     }
 
     // The log says that something was ignored and never what it held: forwardedProps can carry a run parameter's value.
-    private static void LogIgnoredInput(HttpContext httpContext, RunAgentInput input, bool acceptForwardedParameters)
+    private static void LogIgnoredInput(HttpContext httpContext, RunAgentInput input, bool acceptState, bool acceptForwardedParameters)
     {
-        var state = IsPresent(input.State);
+        var state = !acceptState && IsPresent(input.State);
 
         // Taken, forwardedProps is read for `parameters` alone; the rest of it is the front end's and is not worth a line.
         var forwardedProps = !acceptForwardedParameters && IsPresent(input.ForwardedProperties);

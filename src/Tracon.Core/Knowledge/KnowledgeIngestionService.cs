@@ -65,7 +65,7 @@ internal sealed partial class KnowledgeIngestionService
     /// </summary>
     /// <remarks>
     /// <see langword="true"/> only while both an <see cref="IVectorSearchStore"/>
-    /// (today: PostgreSQL only) AND an
+    /// AND an
     /// <c>IEmbeddingGenerator&lt;string, Embedding&lt;float&gt;&gt;</c> are registered.
     /// </remarks>
     public bool IsSupported => _store is not null && _embeddings is not null;
@@ -303,8 +303,8 @@ internal sealed partial class KnowledgeIngestionService
         {
             throw new TraconException(
                 "Knowledge base not supported: a vector search store (the Tracon.PostgreSql package: UsePostgreSql() with EnableKnowledge on, " +
-                "or your own IVectorSearchStore) AND an IEmbeddingGenerator<string, Embedding<float>> must both " +
-                "be registered.");
+                "UseVectorDataKnowledgeStore() over your VectorData store, or your own IVectorSearchStore) AND an " +
+                "IEmbeddingGenerator<string, Embedding<float>> must both be registered.");
         }
     }
 

@@ -627,6 +627,24 @@ if (openAiEnabled)
 
 DemoCatalogRegistration.AddDemoCatalog(tracon, model, openAiEnabled, builder);
 
+// Shared state and reload on AG-UI, off by default: `Tracon:Demo:AGUIState=true` adds a `cart-assistant` agent whose tool
+// updates the front end's state (see MapTraconAGUI below). It needs a model that calls tools, so not the echo model.
+var agUiState = builder.Configuration.GetValue<bool>("Tracon:Demo:AGUIState");
+
+if (agUiState)
+{
+    tracon
+        .AddTool(CartTool.Create())
+        .AddAgent(new AgentDefinition
+        {
+            Name = "cart-assistant",
+            Instructions = "The document named 'state' holds the shopping cart as {\"cart\": <number of items>}. "
+                + "When asked to change the cart, call set_cart with the new total, then confirm in one sentence.",
+            Model = model,
+            ToolNames = [CartTool.Name],
+        });
+}
+
 if (!openAiEnabled)
 {
     var instructionsModel = new ModelBinding { Provider = "echo", Model = EchoModelProvider.EchoInstructionsModel };
@@ -833,9 +851,9 @@ if (voiceEnabled && openAiEnabled)
 }
 
 // Knowledge base assistant. `EnableVectorSearch` only works when an
-// IVectorSearchStore (today only PostgreSQL: UsePostgreSql()) AND an
-// IEmbeddingGenerator are both registered; if either is missing, the build
-// stops with an explicit error. Document upload is an ADMIN operation
+// IVectorSearchStore (UsePostgreSql() with EnableKnowledge, or
+// UseVectorDataKnowledgeStore() below) AND an IEmbeddingGenerator are both
+// registered; if either is missing, the build stops with an explicit error. Document upload is an ADMIN operation
 // (POST /tracon/api/knowledge/{collection}/documents), not something the
 // agent does itself6.
 if (openAiEnabled)
@@ -880,6 +898,14 @@ if (openAiEnabled)
 if (openAiEnabled && builder.Configuration["Tracon:PostgreSql:ConnectionString"] is { Length: > 0 } memoryConnection)
 {
     tracon.UseConversationMemory(options => options.VectorDimensions = 1536);
+
+    // The knowledge base in the same vector store instead of the PostgreSQL knowledge tables. Off by default:
+    // Tracon:Demo:VectorDataKnowledge=true turns it on. It wins over the store of UsePostgreSql(), so
+    // search_knowledge and /api/knowledge/* then read and write the collection tracon_knowledge.
+    if (builder.Configuration.GetValue<bool>("Tracon:Demo:VectorDataKnowledge"))
+    {
+        tracon.UseVectorDataKnowledgeStore();
+    }
 
     builder.Services.AddSingleton<VectorStore>(provider => new PostgresVectorStore(
         memoryConnection,
@@ -1134,6 +1160,13 @@ if (!DemoSuppressedRegistrations(builder.Configuration).Contains("ContentGuard")
     });
 }
 
+// Azure AI Content Safety, on only when the host names a resource: nothing is registered without an endpoint. Put the
+// key in user-secrets or an environment variable, never in appsettings.json.
+if (!string.IsNullOrWhiteSpace(builder.Configuration[$"{AzureContentSafetyOptions.SectionName}:Endpoint"]))
+{
+    tracon.AddAzureContentSafetyGuard();
+}
+
 // Health checks and diagnostics. Connects to the standard .NET health check
 // system; this replaces the old hand-written /health body — the same
 // information (persistence, provider status) is now collected in one place
@@ -1252,7 +1285,17 @@ app.MapTraconA2A();
 // runs a Tracon agent through it. Same protection, same run record, same approval audit as the management API's run
 // endpoint. `support` is the agent to try: it carries the client-side tool read_shopping_cart (the front end runs it) and
 // cancel_order (waits for approval, which arrives as an AG-UI interrupt). Like the two above it needs MapTracon first.
-app.MapTraconAGUI();
+// With Tracon:Demo:AGUIState the request's `state` reaches the model for its turn, set_cart's result comes back as
+// STATE_SNAPSHOT, and a request with no new input returns the thread's messages as MESSAGES_SNAPSHOT.
+app.MapTraconAGUI(TraconAGUIEndpointRouteBuilderExtensions.DefaultPattern, options =>
+{
+    if (agUiState)
+    {
+        options.AcceptState = true;
+        options.StateSnapshotTools.Add(CartTool.Name);
+        options.SendMessagesSnapshot = true;
+    }
+});
 
 // A second pattern for the same endpoint, to see the two answer side by side and the same pattern refused at start.
 // Off by default, like the other demo hooks; the value is the pattern, for example `/chat/agui`.

@@ -31,7 +31,8 @@ public sealed record VectorSearchRequest
     /// the search is hybrid: the store combines the vector ranking with a keyword ranking
     /// of this text and fills <see cref="VectorSearchHit.Score"/>. <see cref="MaxDistance"/>
     /// then limits the vector ranking only, so a chunk that holds the exact word is not
-    /// dropped because its embedding is far.
+    /// dropped because its embedding is far; a store whose engine cannot tell the two
+    /// rankings apart refuses the combination instead.
     /// </para>
     /// <para>
     /// Tracon sets this only when the host asks for hybrid search and the store declares

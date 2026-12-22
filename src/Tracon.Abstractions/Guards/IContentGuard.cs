@@ -6,9 +6,10 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// A guard is <strong>opt-in</strong>: <c>AddTracon()</c> alone registers no
-/// <see cref="IContentGuard"/>. If no guard is registered, the inspection
-/// wrapper is <strong>not added</strong> to the model pipeline, and the cost
-/// is exactly zero — not even a single flag check runs.
+/// <see cref="IContentGuard"/>. If no guard is registered, neither this kind nor
+/// <see cref="IMediaContentGuard"/>, the inspection wrapper is <strong>not added</strong>
+/// to the model pipeline, and the cost is exactly zero — not even a single flag check runs.
+/// This interface reads text only; binary content goes to <see cref="IMediaContentGuard"/>.
 /// </para>
 /// <para>
 /// Registration uses <c>TryAddEnumerable</c>; multiple guards run in sequence

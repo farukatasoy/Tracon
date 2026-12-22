@@ -719,6 +719,7 @@ override Tracon.VoiceConnectionRequest.ToString() -> string!
 override Tracon.VoiceConnectionSettings.Equals(object? obj) -> bool
 override Tracon.VoiceConnectionSettings.GetHashCode() -> int
 override Tracon.VoiceConnectionSettings.ToString() -> string!
+static Tracon.TraconContentGuardBuilderExtensions.AddMediaContentGuard<TGuard>(this Tracon.ITraconBuilder! builder) -> Tracon.ITraconBuilder!
 static Tracon.VoiceConnectionRequest.operator !=(Tracon.VoiceConnectionRequest? left, Tracon.VoiceConnectionRequest? right) -> bool
 static Tracon.VoiceConnectionRequest.operator ==(Tracon.VoiceConnectionRequest? left, Tracon.VoiceConnectionRequest? right) -> bool
 static Tracon.VoiceConnectionSettings.operator !=(Tracon.VoiceConnectionSettings? left, Tracon.VoiceConnectionSettings? right) -> bool
@@ -1162,3 +1163,14 @@ Tracon.TraconAttachmentOptions.ProviderFiles.set -> void
 const Tracon.TraconDiagnostics.ProviderFileCounterName = "tracon.provider_file.operations" -> string!
 const Tracon.TraconDiagnostics.Tags.ProviderFileOperation = "tracon.provider_file.operation" -> string!
 const Tracon.TraconDiagnostics.Tags.ProviderFileOutcome = "tracon.provider_file.outcome" -> string!
+Tracon.TraconBuilderVectorDataKnowledgeExtensions
+static Tracon.TraconBuilderVectorDataKnowledgeExtensions.UseVectorDataKnowledgeStore(this Tracon.ITraconBuilder! builder, System.Action<Tracon.TraconVectorDataKnowledgeOptions!>? configure = null) -> Tracon.ITraconBuilder!
+Tracon.TraconVectorDataKnowledgeOptions
+Tracon.TraconVectorDataKnowledgeOptions.CollectionName.get -> string!
+Tracon.TraconVectorDataKnowledgeOptions.CollectionName.set -> void
+Tracon.TraconVectorDataKnowledgeOptions.Distance.get -> Tracon.VectorDataKnowledgeDistance
+Tracon.TraconVectorDataKnowledgeOptions.Distance.set -> void
+Tracon.TraconVectorDataKnowledgeOptions.TraconVectorDataKnowledgeOptions() -> void
+Tracon.VectorDataKnowledgeDistance
+Tracon.VectorDataKnowledgeDistance.CosineDistance = 1 -> Tracon.VectorDataKnowledgeDistance
+Tracon.VectorDataKnowledgeDistance.CosineSimilarity = 0 -> Tracon.VectorDataKnowledgeDistance

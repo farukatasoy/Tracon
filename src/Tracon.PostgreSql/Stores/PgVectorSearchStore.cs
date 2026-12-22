@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -84,6 +83,8 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
         ArgumentNullException.ThrowIfNull(chunks);
 
+        var indices = new HashSet<int>();
+
         foreach (var chunk in chunks)
         {
             if (chunk.Embedding.Length != Dimensions)
@@ -92,6 +93,11 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
                     $"Chunk {chunk.Index} embedding length ({chunk.Embedding.Length}) does not match the " +
                     $"store dimensions ({Dimensions}).",
                     nameof(chunks));
+            }
+
+            if (!indices.Add(chunk.Index))
+            {
+                throw new ArgumentException($"Chunk index {chunk.Index} appears more than once in the upload.", nameof(chunks));
             }
         }
 
@@ -147,7 +153,7 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
                         insert.Parameters.Add(new NpgsqlParameter("source_id", NpgsqlDbType.Text) { Value = sourceId });
                         insert.Parameters.Add(new NpgsqlParameter("chunk_index", NpgsqlDbType.Integer) { Value = chunk.Index });
                         insert.Parameters.Add(new NpgsqlParameter("content", NpgsqlDbType.Text) { Value = chunk.Content });
-                        insert.Parameters.Add(new NpgsqlParameter("metadata", NpgsqlDbType.Text) { Value = SerializeMetadata(chunk.Metadata) });
+                        insert.Parameters.Add(new NpgsqlParameter("metadata", NpgsqlDbType.Text) { Value = KnowledgeMetadataJson.Serialize(chunk.Metadata) });
                         insert.Parameters.Add(new NpgsqlParameter("embedding", NpgsqlDbType.Text) { Value = FormatVector(chunk.Embedding) });
                         insert.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
 
@@ -168,6 +174,7 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.TenantId, nameof(request));
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Collection, nameof(request));
+        ArgumentOutOfRangeException.ThrowIfLessThan(request.Top, 1, nameof(request));
 
         var command = _dataSource.CreateCommand(request.QueryText is null ? VectorSql() : HybridSql());
 
@@ -206,7 +213,7 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
                     SourceId = reader.GetString(0),
                     ChunkIndex = reader.GetInt32(1),
                     Content = reader.GetString(2),
-                    Metadata = DeserializeMetadata(reader.GetString(3)),
+                    Metadata = KnowledgeMetadataJson.Deserialize(reader.GetString(3)),
                     Distance = reader.GetDouble(4),
                     Score = request.QueryText is null ? null : reader.GetDouble(5),
                 });
@@ -386,58 +393,5 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
 
         builder.Append(']');
         return builder.ToString();
-    }
-
-    /// <summary>
-    /// Converts a plain string->string dictionary to <c>jsonb</c> text. Does NOT
-    /// use reflection (<see cref="Utf8JsonWriter"/> is DOM-based) — AOT-safe.
-    /// </summary>
-    private static string SerializeMetadata(IReadOnlyDictionary<string, string>? metadata)
-    {
-        if (metadata is null || metadata.Count == 0)
-        {
-            return "{}";
-        }
-
-        using var stream = new MemoryStream();
-
-        using (var writer = new Utf8JsonWriter(stream))
-        {
-            writer.WriteStartObject();
-
-            foreach (var (key, value) in metadata)
-            {
-                writer.WriteString(key, value);
-            }
-
-            writer.WriteEndObject();
-        }
-
-        return Encoding.UTF8.GetString(stream.ToArray());
-    }
-
-    /// <summary>
-    /// <see cref="SerializeMetadata"/>'nin tersi. <see cref="JsonDocument"/> DOM
-    /// tabanlidir — yansima KULLANMAZ, AOT guvenli.
-    /// </summary>
-    private static Dictionary<string, string>? DeserializeMetadata(string json)
-    {
-        using var document = JsonDocument.Parse(json);
-
-        if (document.RootElement.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        var properties = document.RootElement.EnumerateObject();
-        Dictionary<string, string>? result = null;
-
-        foreach (var property in properties)
-        {
-            (result ??= new Dictionary<string, string>(StringComparer.Ordinal))[property.Name] =
-                property.Value.GetString() ?? string.Empty;
-        }
-
-        return result;
     }
 }
