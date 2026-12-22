@@ -140,6 +140,58 @@ public sealed class ProviderFileResolverTests
         fixture.Gateway.Uploads.ShouldBeEmpty();
     }
 
+    /// <summary>The attachment or the row went away while the bytes travelled: nothing else records the new copy.</summary>
+    [Fact]
+    public async Task A_row_removed_while_uploading_has_its_upload_deleted()
+    {
+        var fixture = await ProviderFileFixture.CreateAsync();
+
+        var sent = await fixture.SendAsync(fixture.Resolver(files: new ForgetfulStore(fixture.Files)));
+
+        sent[0].Contents.OfType<DataContent>().ShouldHaveSingleItem();
+        fixture.Gateway.Deletes.ShouldHaveSingleItem().FileId
+            .ShouldBe(fixture.Gateway.Uploads.ShouldHaveSingleItem().FileId);
+    }
+
+    [Fact]
+    public async Task A_store_that_fails_after_the_upload_deletes_the_copy_and_releases_the_row()
+    {
+        var fixture = await ProviderFileFixture.CreateAsync();
+
+        var sent = await fixture.SendAsync(fixture.Resolver(files: new ForgetfulStore(fixture.Files) { Throws = true }));
+
+        sent[0].Contents.OfType<DataContent>().ShouldHaveSingleItem();
+        fixture.Gateway.Deletes.ShouldHaveSingleItem().FileId
+            .ShouldBe(fixture.Gateway.Uploads.ShouldHaveSingleItem().FileId);
+        (await fixture.Files.ClaimAsync(fixture.Key(), TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken))
+            .Outcome.ShouldBe(ProviderFileClaimOutcome.Claimed, "The claim of the failed upload is released.");
+    }
+
+    /// <summary>A call the run's budget refuses must not have sent the attachment to the provider first.</summary>
+    [Fact]
+    public async Task An_exhausted_run_budget_uploads_nothing()
+    {
+        var fixture = await ProviderFileFixture.CreateAsync();
+        TraconRunContext.SetCurrent(new AgentRunScope
+        {
+            RunId = Guid.NewGuid(),
+            RootRunId = Guid.NewGuid(),
+            Budget = new AgentRunBudget { MaxTotalTokens = 0 },
+        });
+
+        try
+        {
+            var sent = await fixture.SendAsync(fixture.Resolver());
+
+            sent[0].Contents.OfType<DataContent>().ShouldHaveSingleItem();
+            fixture.Gateway.Uploads.ShouldBeEmpty();
+        }
+        finally
+        {
+            TraconRunContext.SetCurrent(null);
+        }
+    }
+
     [Fact]
     public async Task A_credential_of_another_tenant_uploads_nothing()
     {
@@ -225,5 +277,29 @@ public sealed class ProviderFileResolverTests
 
         public ValueTask<ProviderFileState?> RecordDeleteFailureAsync(string tenantId, Guid id, string reason, TimeSpan retryDelay, int maxAttempts, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
+    }
+
+    /// <summary>A store whose row is gone, or broken, by the time the upload reports its copy.</summary>
+    private sealed class ForgetfulStore(IProviderFileStore inner) : IProviderFileStore
+    {
+        public bool Throws { get; init; }
+
+        public ValueTask<ProviderFileClaim> ClaimAsync(ProviderFileKey key, TimeSpan uploadLease, CancellationToken cancellationToken = default)
+            => inner.ClaimAsync(key, uploadLease, cancellationToken);
+
+        public ValueTask<bool> CompleteAsync(string tenantId, Guid id, string providerFileId, DateTimeOffset? expiresAt, CancellationToken cancellationToken = default)
+            => Throws ? throw new TraconException("The store is down.") : new(false);
+
+        public ValueTask ReleaseAsync(string tenantId, Guid id, bool stale, CancellationToken cancellationToken = default)
+            => inner.ReleaseAsync(tenantId, id, stale, cancellationToken);
+
+        public ValueTask<IReadOnlyList<ProviderFileRecord>> ClaimOrphansAsync(int limit, TimeSpan lease, CancellationToken cancellationToken = default)
+            => inner.ClaimOrphansAsync(limit, lease, cancellationToken);
+
+        public ValueTask RemoveAsync(string tenantId, Guid id, CancellationToken cancellationToken = default)
+            => inner.RemoveAsync(tenantId, id, cancellationToken);
+
+        public ValueTask<ProviderFileState?> RecordDeleteFailureAsync(string tenantId, Guid id, string reason, TimeSpan retryDelay, int maxAttempts, CancellationToken cancellationToken = default)
+            => inner.RecordDeleteFailureAsync(tenantId, id, reason, retryDelay, maxAttempts, cancellationToken);
     }
 }

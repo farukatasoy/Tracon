@@ -112,6 +112,75 @@ public sealed class ProviderFileReaperTests
         left.Any(record => record.Id == row).ShouldBe(!removed);
     }
 
+    /// <summary>
+    /// A copy the provider refused may live on in another account the key behind the same name moved to, so "not found"
+    /// proves nothing about it: the row stays, is retried and is in the end given up and audited.
+    /// </summary>
+    [Fact]
+    public async Task A_copy_the_provider_refused_is_not_taken_for_gone()
+    {
+        var fixture = await ProviderFileFixture.CreateAsync();
+        var row = await CopyAsync(fixture, fixture.AttachmentId, "file-refused");
+        await fixture.Files.ReleaseAsync(ProviderFileFixture.Tenant, row, stale: true, TestContext.Current.CancellationToken);
+        fixture.Gateway.Delete = static _ => ProviderFileDeletion.NotFound;
+        var audit = new InMemoryAuditLog();
+        var reaper = Reaper(fixture, audit: audit, maxAttempts: 2);
+
+        for (var pass = 0; pass < 4; pass++)
+        {
+            await reaper.TickAsync(TestContext.Current.CancellationToken);
+            fixture.Clock.Advance(TimeSpan.FromHours(2));
+        }
+
+        fixture.Gateway.Deletes.Count.ShouldBe(2);
+        (await audit.QueryAsync(new AuditQuery { TenantId = ProviderFileFixture.Tenant }, TestContext.Current.CancellationToken))
+            .ShouldHaveSingleItem().Action.ShouldBe("provider_file.abandoned");
+    }
+
+    [Fact]
+    public async Task A_tenant_copy_whose_binding_is_gone_is_kept_and_nothing_is_sent()
+    {
+        var fixture = await ProviderFileFixture.CreateAsync();
+        var bindings = new InMemoryTenantProviderBindingStore(fixture.Clock);
+        var row = await CopyAsync(fixture, fixture.Key() with { CredentialScope = ProviderCredentialScope.Tenant }, "file-unbound");
+        await fixture.Attachments.DeleteAsync(ProviderFileFixture.Tenant, fixture.AttachmentId, TestContext.Current.CancellationToken);
+
+        await Reaper(fixture, bindings).TickAsync(TestContext.Current.CancellationToken);
+
+        fixture.Gateway.Deletes.ShouldBeEmpty("The setup key never deletes a tenant's copy.");
+        fixture.Clock.Advance(TimeSpan.FromMinutes(2));
+        (await OrphanAsync(fixture, row)).DeleteAttempts.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_copy_of_a_provider_that_is_not_registered_is_kept()
+    {
+        var fixture = await ProviderFileFixture.CreateAsync();
+        var row = await CopyAsync(fixture, fixture.Key() with { Provider = "gone" }, "file-gone");
+        await fixture.Attachments.DeleteAsync(ProviderFileFixture.Tenant, fixture.AttachmentId, TestContext.Current.CancellationToken);
+
+        await Reaper(fixture).TickAsync(TestContext.Current.CancellationToken);
+
+        fixture.Gateway.Deletes.ShouldBeEmpty();
+        fixture.Clock.Advance(TimeSpan.FromMinutes(2));
+        (await OrphanAsync(fixture, row)).DeleteAttempts.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_retired_row_that_names_no_file_is_removed_without_a_call()
+    {
+        var fixture = await ProviderFileFixture.CreateAsync();
+        var claim = await fixture.Files.ClaimAsync(fixture.Key(), TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        await fixture.Files.ReleaseAsync(ProviderFileFixture.Tenant, claim.Record.Id, stale: true, TestContext.Current.CancellationToken);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(2));
+
+        await Reaper(fixture).TickAsync(TestContext.Current.CancellationToken);
+
+        fixture.Gateway.Deletes.ShouldBeEmpty();
+        (await fixture.Files.ClaimOrphansAsync(10, TimeSpan.Zero, TestContext.Current.CancellationToken))
+            .ShouldNotContain(record => record.Id == claim.Record.Id);
+    }
+
     [Fact]
     public async Task A_copy_the_provider_expired_is_removed_without_a_call()
     {
@@ -179,6 +248,10 @@ public sealed class ProviderFileReaperTests
 
         ProviderFileReaper.IsEnabled(provider).ShouldBe(runs);
     }
+
+    private static async Task<ProviderFileRecord> OrphanAsync(ProviderFileFixture fixture, Guid rowId)
+        => (await fixture.Files.ClaimOrphansAsync(10, TimeSpan.Zero, TestContext.Current.CancellationToken))
+            .Single(record => record.Id == rowId);
 
     // The store stamps the time the binding was written.
     private static async Task<DateTimeOffset> BindAsync(InMemoryTenantProviderBindingStore bindings, ProviderFileFixture fixture)

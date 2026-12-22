@@ -119,8 +119,15 @@ address. Another tenant never names it. A tenant that binds
 [its own key](/guides/model-providers/#per-tenant-credentials-byok) uploads
 again with that key, and so does a tenant whose binding you write again.
 
+With a [content guard](/concepts/governance/) registered, nothing is uploaded:
+attachments are sent with each call, where the guard inspects them before they
+leave. Tracon says so once in the log at start. An upload is also skipped once the
+run's budget is spent.
+
 Model-call and turn rings that you add see the file reference, not the bytes. A
-ring that inspects the content of attachments does not see it for an uploaded one.
+ring that inspects the content of attachments does not see it for an uploaded one,
+and a ring that refuses a call runs after the upload. To check content before it
+leaves, register a content guard.
 
 ### Deleting the provider's copy
 

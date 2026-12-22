@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace Tracon.Core.UnitTests.Attachments;
 
@@ -11,6 +12,8 @@ public sealed class ProviderFileRetryChatClientTests
     [InlineData(HttpStatusCode.BadRequest, false)]
     [InlineData(HttpStatusCode.NotFound, true)]
     [InlineData(HttpStatusCode.BadRequest, true)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
     public async Task A_refused_call_is_sent_once_more_with_the_bytes_and_the_copy_is_marked_stale(HttpStatusCode status, bool streaming)
     {
         var (fixture, message) = await NamedAsync();
@@ -52,7 +55,6 @@ public sealed class ProviderFileRetryChatClientTests
     [InlineData(HttpStatusCode.ServiceUnavailable)]
     [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Forbidden)]
     public async Task A_failure_the_file_cannot_cause_is_not_sent_again(HttpStatusCode status)
     {
         var (_, message) = await NamedAsync();
@@ -62,6 +64,45 @@ public sealed class ProviderFileRetryChatClientTests
         await Should.ThrowAsync<HttpRequestException>(() => SendAsync(client, message, streaming: false));
 
         inner.Calls.ShouldHaveSingleItem();
+    }
+
+    /// <summary>A fallback or a retry above reacts to the failure of the call with the bytes, so it must reach them.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    public async Task When_the_bytes_fail_with_a_transient_error_that_error_reaches_the_caller(HttpStatusCode status, bool streaming)
+    {
+        var (fixture, message) = await NamedAsync();
+        using var inner = new ScriptedFileChatClient
+        {
+            Fault = call => call == 1 ? Fault(HttpStatusCode.BadRequest, "first") : Fault(status, "second"),
+        };
+        using var client = new ProviderFileRetryChatClient(inner);
+
+        var failure = await Should.ThrowAsync<HttpRequestException>(() => SendAsync(client, message, streaming));
+
+        failure.Message.ShouldStartWith("second");
+        (await fixture.Files.ClaimAsync(fixture.Key(), TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken))
+            .Outcome.ShouldBe(ProviderFileClaimOutcome.Ready, "A transient failure says nothing about the copy.");
+    }
+
+    [Fact]
+    public async Task When_the_bytes_are_refused_too_the_second_failure_is_logged_without_the_providers_text()
+    {
+        var (_, message) = await NamedAsync();
+        using var inner = new ScriptedFileChatClient
+        {
+            Fault = call => Fault(HttpStatusCode.BadRequest, call == 1 ? "first" : "provider-text"),
+        };
+        var logger = new ListLogger();
+        using var client = new ProviderFileRetryChatClient(inner, logger: logger);
+
+        await Should.ThrowAsync<HttpRequestException>(() => SendAsync(client, message, streaming: false));
+
+        var warning = logger.Messages.ShouldHaveSingleItem();
+        warning.ShouldContain(nameof(HttpRequestException));
+        warning.ShouldContain("400");
+        warning.ShouldNotContain("provider-text");
     }
 
     [Fact]
@@ -133,5 +174,19 @@ public sealed class ProviderFileRetryChatClientTests
     private sealed class FixedClassifier(ProviderRetryDecision decision) : IProviderRetryClassifier
     {
         public ProviderRetryDecision Classify(Exception exception) => decision;
+    }
+
+    private sealed class ListLogger : ILogger
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+            => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Messages.Add(formatter(state, exception) + exception);
     }
 }

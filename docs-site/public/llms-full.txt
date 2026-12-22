@@ -20134,6 +20134,7 @@ variables, and the span tree that the Aspire dashboard shows for one run.
 | `tracon.audit.write_failures` | Audit entries that could not be written, tagged by outcome |
 | `tracon.run.recording_failures` | Run records that could not be written, tagged by the stage they were lost at |
 | `tracon.rate_limit.store_failures` | Calls to the rate-limit counter store that failed, tagged by limiter; the instance applied its own limit instead |
+| `tracon.provider_file.operations` | Uploads, reuses and deletes of [attachment copies at model providers](/guides/multimodal/#keep-large-attachments-at-the-provider), tagged by outcome |
 
 ### The attribute names
 
@@ -20154,8 +20155,10 @@ metric names above.
 | `tracon.cost.currency` | `tracon.run.cost` | The currency the configured price is expressed in |
 | `tracon.quota.scope` · `tracon.quota.period` · `tracon.quota.metric` | Quota gauges | Which quota the gauge reports |
 | `tracon.judge.name` | `tracon.judge.cost`, `tracon.judge.score` | The judge that produced the score |
-| `tracon.model.provider` | `tracon.model.cache` | The model provider name |
+| `tracon.model.provider` | `tracon.model.cache`, `tracon.provider_file.operations` | The model provider name |
 | `tracon.model.cache.result` | `tracon.model.cache` | `hit`, `miss`, or `error` when the read of the cache store failed |
+| `tracon.provider_file.operation` | `tracon.provider_file.operations` | `upload`, `reuse`, or `delete` |
+| `tracon.provider_file.outcome` | `tracon.provider_file.operations` | `success`, `failure`, or `abandoned` when a delete was given up |
 | `tracon.skill.name` | Skill signals | The loaded skill |
 | `tracon.script.name` · `tracon.script.exit_code` · `tracon.script.duration_ms` | Skill-script span | The script, how it ended, and how long it took |
 | `tracon.script.denial_reason` | Skill-script span | Present only when a gate stopped the run before it started: which gate, and why. The span's status is `Error` and it carries no exit code or duration, because no process ran |
