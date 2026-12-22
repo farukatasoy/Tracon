@@ -78,7 +78,7 @@ public sealed class TextChunkerTests
         chunks.Count.ShouldBeGreaterThan(3);
         chunks.ShouldAllBe(chunk => Tokens(chunk) <= 24);
         chunks.ShouldAllBe(chunk => !HasLoneSurrogate(chunk));
-        AssertCovers(text, chunks, maximumOverlapTokens: 6);
+        AssertCovers(text, chunks, static shared => Tokens(shared) <= 6);
     }
 
     [Theory]
@@ -93,7 +93,7 @@ public sealed class TextChunkerTests
         var chunks = TextChunker.Split(text, chunkSize, chunkOverlap, KnowledgeChunkUnit.Tokens);
 
         chunks.ShouldAllBe(chunk => chunk.Length > 0 && !HasLoneSurrogate(chunk));
-        AssertCovers(text, chunks, maximumOverlapTokens: chunkOverlap);
+        AssertCovers(text, chunks, shared => Tokens(shared) <= chunkOverlap);
 
         // A chunk larger than the limit holds one character that alone needs more tokens than the limit.
         chunks.ShouldAllBe(chunk => Tokens(chunk) <= chunkSize || new System.Globalization.StringInfo(chunk).LengthInTextElements == 1 || chunk.EnumerateRunes().Count() == 1);
@@ -109,7 +109,7 @@ public sealed class TextChunkerTests
         var chunks = TextChunker.Split(text, chunkSize: 200, chunkOverlap: 20, KnowledgeChunkUnit.Tokens);
 
         chunks.ShouldAllBe(chunk => Tokens(chunk) <= 200);
-        AssertCovers(text, chunks, maximumOverlapTokens: 20);
+        AssertCovers(text, chunks, static shared => Tokens(shared) <= 20);
     }
 
     [Fact]
@@ -224,6 +224,91 @@ public sealed class TextChunkerTests
         chunks.ShouldAllBe(static chunk => !(chunk.Contains("return request", StringComparison.Ordinal) && chunk.Contains("Second", StringComparison.Ordinal)));
     }
 
+    [Fact]
+    public void A_character_boundary_at_an_emoji_keeps_it_whole()
+    {
+        var text = new string('a', 999) + "\U0001F600" + new string('b', 10);
+
+        var chunks = TextChunker.Split(text, chunkSize: 1000, chunkOverlap: 100);
+
+        chunks.ShouldBe([new string('a', 999), new string('a', 100) + "\U0001F600" + new string('b', 10)]);
+    }
+
+    /// <summary>
+    /// Keeping a surrogate pair whole changes the output only where the loop used before cut one in half -- a chunk a
+    /// store could not write and an embedding provider read as a replacement character.
+    /// </summary>
+    [Fact]
+    public void Character_chunks_change_only_where_the_earlier_loop_cut_a_pair()
+    {
+        string[] alphabet = ["a", "b", "c", "d", "e", "f", " ", "\u00e9", "\U0001F600", "\U0002000B", "\n"];
+        var random = new Random(51);
+        var unchanged = 0;
+        var changed = 0;
+
+        for (var round = 0; round < 5000; round++)
+        {
+            var text = string.Concat(Enumerable.Range(0, random.Next(0, 60)).Select(_ => alphabet[random.Next(alphabet.Length)]));
+            var size = random.Next(1, 12);
+            var overlap = random.Next(0, size);
+
+            var before = EarlierCharacterSplit(text, size, overlap);
+            var after = TextChunker.Split(text, size, overlap);
+
+            if (before.All(static chunk => !HasLoneSurrogate(chunk)))
+            {
+                after.ShouldBe(before, $"'{text}' {size}/{overlap}");
+                unchanged++;
+                continue;
+            }
+
+            after.ShouldAllBe(static chunk => chunk.Length > 0 && !HasLoneSurrogate(chunk));
+            after.ShouldAllBe(chunk => chunk.Length <= size || chunk.EnumerateRunes().Count() == 1);
+            AssertCovers(text, after, shared => shared.Length <= overlap);
+            changed++;
+        }
+
+        unchanged.ShouldBeGreaterThan(1000);
+        changed.ShouldBeGreaterThan(1000);
+    }
+
+    [Theory]
+    [InlineData(KnowledgeChunkUnit.Characters)]
+    [InlineData(KnowledgeChunkUnit.Tokens)]
+    public void No_unit_cuts_a_pair_next_to_headings(KnowledgeChunkUnit unit)
+    {
+        string[] alphabet = ["a", " ", "\U0001F600", "\U0002000B", "\n", "\n# ", "```\n"];
+        var random = new Random(52);
+
+        for (var round = 0; round < 500; round++)
+        {
+            var text = string.Concat(Enumerable.Range(0, random.Next(0, 60)).Select(_ => alphabet[random.Next(alphabet.Length)]));
+            var size = random.Next(1, 12);
+
+            TextChunker.Split(text, size, random.Next(0, size), unit, splitOnMarkdownHeadings: true)
+                .ShouldAllBe(static chunk => !HasLoneSurrogate(chunk));
+        }
+    }
+
+    // The character loop as it was before pairs were kept whole: the reference for "unchanged".
+    private static List<string> EarlierCharacterSplit(string text, int chunkSize, int chunkOverlap)
+    {
+        var chunks = new List<string>();
+
+        for (var start = 0; start < text.Length; start += chunkSize - chunkOverlap)
+        {
+            var length = Math.Min(chunkSize, text.Length - start);
+            chunks.Add(text.Substring(start, length));
+
+            if (start + length >= text.Length)
+            {
+                break;
+            }
+        }
+
+        return chunks;
+    }
+
     private static int Tokens(string text)
         => Microsoft.ML.Tokenizers.TiktokenTokenizer.CreateForModel("gpt-4o").CountTokens(text);
 
@@ -261,38 +346,39 @@ public sealed class TextChunkerTests
         return false;
     }
 
-    /// <summary>Every chunk is a slice of the source, the slices cover it in order, and two neighbours share at most the overlap.</summary>
-    private static void AssertCovers(string text, IReadOnlyList<string> chunks, int maximumOverlapTokens)
+    /// <summary>
+    /// Every chunk is a slice of the source, the slices cover it in order without a gap, and two neighbours share at
+    /// most what <paramref name="sharesAtMost"/> accepts.
+    /// </summary>
+    /// <remarks>
+    /// The chunker returns text, not offsets, and a repeated run matches at many places: every position a chunk could
+    /// stand at is kept, and one consistent path to the end must exist.
+    /// </remarks>
+    private static void AssertCovers(string text, IReadOnlyList<string> chunks, Func<string, bool> sharesAtMost)
     {
-        var start = -1;
-        var covered = 0;
+        // Every (start, end) the chunks read so far can stand for.
+        var states = new HashSet<(int Start, int End)> { (-1, 0) };
 
         foreach (var chunk in chunks)
         {
-            // The latest position after the previous chunk's start from which the chunk reads on without a gap: a run of
-            // one character matches at many positions, and the latest one is the smallest overlap it can stand for.
-            var found = -1;
+            var next = new HashSet<(int Start, int End)>();
 
-            for (var candidate = text.IndexOf(chunk, start + 1, StringComparison.Ordinal); candidate >= 0 && candidate <= covered;
-                candidate = text.IndexOf(chunk, candidate + 1, StringComparison.Ordinal))
+            foreach (var (start, end) in states)
             {
-                if (candidate + chunk.Length > covered)
+                for (var candidate = text.IndexOf(chunk, start + 1, StringComparison.Ordinal); candidate >= 0 && candidate <= end;
+                    candidate = text.IndexOf(chunk, candidate + 1, StringComparison.Ordinal))
                 {
-                    found = candidate;
+                    if (candidate + chunk.Length > end && (candidate == end || sharesAtMost(text[candidate..end])))
+                    {
+                        next.Add((candidate, candidate + chunk.Length));
+                    }
                 }
             }
 
-            found.ShouldBeGreaterThanOrEqualTo(0, $"'{chunk}' is not the next slice of the text");
-
-            if (covered > found)
-            {
-                Tokens(text[found..covered]).ShouldBeLessThanOrEqualTo(maximumOverlapTokens);
-            }
-
-            start = found;
-            covered = found + chunk.Length;
+            next.ShouldNotBeEmpty($"'{chunk}' is not the next slice of '{text}'");
+            states = next;
         }
 
-        covered.ShouldBe(text.Length);
+        states.ShouldContain(state => state.End == text.Length, $"the chunks do not reach the end of '{text}'");
     }
 }

@@ -81,19 +81,38 @@ internal static class TextChunker
         }
     }
 
+    /// <remarks>
+    /// Chunks start every <c>chunkSize - chunkOverlap</c> characters. A boundary that would fall between the two halves
+    /// of a surrogate pair moves so the pair stays whole: a chunk ends before the pair (or holds it alone when
+    /// <paramref name="chunkSize"/> is 1), and an overlap starts after it. Half a pair is not text: a store cannot
+    /// write it, and an embedding provider reads it as a replacement character.
+    /// </remarks>
     private static void SplitByCharacters(string text, int chunkSize, int chunkOverlap, List<string> chunks)
     {
-        var step = chunkSize - chunkOverlap;
+        var start = 0;
+        var covered = 0;
 
-        for (var start = 0; start < text.Length; start += step)
+        while (covered < text.Length)
         {
-            var length = Math.Min(chunkSize, text.Length - start);
-            chunks.Add(text.Substring(start, length));
+            var end = BeforePair(text, start + Math.Min(chunkSize, text.Length - start));
 
-            if (start + length >= text.Length)
+            if (end <= start)
             {
-                break;
+                end = start + RuneLength(text, start);
             }
+
+            if (end <= covered)
+            {
+                // The overlap left no room for a new character: start where the last chunk ended.
+                start = covered;
+                continue;
+            }
+
+            chunks.Add(text[start..end]);
+            covered = end;
+
+            var next = AfterPair(text, end - chunkOverlap);
+            start = next > start ? next : start + RuneLength(text, start);
         }
     }
 
