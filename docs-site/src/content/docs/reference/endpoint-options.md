@@ -73,7 +73,7 @@ A third anonymous address is off until you ask for it. `MapMcpOAuthClientMetadat
 `GET /api/mcp-servers/{name}/oauth/client-metadata` then publishes the client's description, which the server's
 authorization server reads without any credential of yours. It takes neither the loopback restriction nor your
 authorization policy, reads no store, and holds no secret; see
-[OAuth without a client registered by hand](/concepts/tools/#oauth-without-a-client-registered-by-hand).
+[OAuth without a client registered by hand](/guides/mcp-across-instances/#oauth-without-a-client-registered-by-hand).
 
 `MapMetaEndpoint` keeps `GET /api/meta`, which the console reads before sign-in; a caller
 the other endpoints would not let in reads `null` for its `version` and `storage`. A host
