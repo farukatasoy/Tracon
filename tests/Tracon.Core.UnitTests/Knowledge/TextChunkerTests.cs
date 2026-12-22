@@ -180,6 +180,41 @@ public sealed class TextChunkerTests
         TextChunker.Split(text, 1000, 0, splitOnMarkdownHeadings: true).ShouldBe([$"# Real\n{block}\n", "# Next"]);
     }
 
+    /// <summary>A fence opened on a list item or a block quote line is a fence all the same.</summary>
+    [Theory]
+    [InlineData("- ```bash\n  # not a heading\n  ```")]
+    [InlineData("* ```\n  # a comment\n  ```")]
+    [InlineData("+ ~~~\n  # a comment\n  ~~~")]
+    [InlineData("1. ```\n   # a comment\n   ```")]
+    [InlineData("12) ```\n    # a comment\n    ```")]
+    [InlineData("- item\n  - ```\n    # a comment\n    ```")]
+    [InlineData("- item\n\n    - ```\n      # a comment\n      ```")]
+    [InlineData("- - ```\n    # a comment\n    ```")]
+    [InlineData("> ```\n> # a comment\n> ```")]
+    [InlineData(">```\n># a comment\n>```")]
+    [InlineData("> > ```\n> > # a comment\n> > ```")]
+    [InlineData("> - ```\n>   # a comment\n>   ```")]
+    [InlineData("- > ```\n  > # a comment\n  > ```")]
+    public void A_fence_opened_in_a_list_item_or_a_quote_hides_its_hash_lines(string block)
+    {
+        var text = $"# Real\n{block}\n# Next";
+
+        TextChunker.Split(text, 1000, 0, splitOnMarkdownHeadings: true).ShouldBe([$"# Real\n{block}\n", "# Next"]);
+    }
+
+    /// <summary>An unclosed fence in a list item, a block quote or an indented block ends where that ends.</summary>
+    [Theory]
+    [InlineData("- ```\n  # a comment")]
+    [InlineData("1. ```\n   # a comment")]
+    [InlineData("> ```\n> # a comment")]
+    [InlineData("    ```\n    # an indented code line")]
+    public void An_unclosed_fence_ends_with_its_container(string block)
+    {
+        var text = $"# Real\n{block}\n# Next";
+
+        TextChunker.Split(text, 1000, 0, splitOnMarkdownHeadings: true).ShouldBe([$"# Real\n{block}\n", "# Next"]);
+    }
+
     [Theory]
     [InlineData("#5 bolt is not a heading")]
     [InlineData("    # an indented code line")]
