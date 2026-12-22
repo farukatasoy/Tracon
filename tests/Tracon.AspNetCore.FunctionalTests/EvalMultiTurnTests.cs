@@ -206,6 +206,33 @@ public sealed class EvalMultiTurnTests
     }
 
     [Fact]
+    public async Task A_follow_up_turns_run_replays_on_its_own_with_the_history_it_saw()
+    {
+        var model = Model()
+            .CallsTool(ToolName, new { orderId = "A-1" })
+            .RespondsWith("The order shipped.", "It arrives Friday.", "Replayed.");
+        await using var host = await StartAsync(model, withTool: true);
+        await SaveSuiteAsync(host, """[{"kind":"nonEmpty"}]""");
+        await SaveCasesAsync(host, """[{"query":"Where is order A-1?","followUpTurns":[{"query":"When does it arrive?"}]}]""");
+
+        var detail = await RunSuiteAsync(host);
+        var runId = detail.GetProperty("results")[0].GetProperty("turnResults")[1].GetProperty("runId").GetGuid();
+
+        using var replay = await host.Client.PostAsJsonAsync($"/tracon/api/runs/{runId}/replay", new { });
+
+        replay.StatusCode.ShouldBe(HttpStatusCode.OK, await replay.Content.ReadAsStringAsync());
+
+        var sent = model.Requests[^1].Messages.Where(static message => message.Role != ChatRole.System).ToList();
+        sent.Select(static message => message.Role).ShouldBe(
+            [ChatRole.User, ChatRole.Assistant, ChatRole.Tool, ChatRole.Assistant, ChatRole.User]);
+        sent[1].Contents.OfType<FunctionCallContent>().ShouldHaveSingleItem().Name.ShouldBe(ToolName);
+        sent[2].Contents.OfType<FunctionResultContent>().ShouldHaveSingleItem().Result!.ToString()
+            .ShouldNotBeNull().ShouldContain("A-1: shipped");
+        sent[3].Text.ShouldBe("The order shipped.");
+        sent[4].Text.ShouldBe("When does it arrive?");
+    }
+
+    [Fact]
     public async Task A_multi_turn_case_counts_once_in_a_diff()
     {
         var model = Model().RespondsWith("same", "same", "same", "other");

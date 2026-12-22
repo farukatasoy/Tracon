@@ -219,6 +219,77 @@ public sealed class EvalMultiTurnJobHandlerTests
         (await evalStore.GetRunAsync(TenantId, run.Id))!.Passed.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task Each_turn_is_judged_against_its_own_expectations()
+    {
+        var evalStore = new InMemoryEvalStore();
+        var agent = new TurnAgent
+        {
+            Respond = static call => call == 1
+                ? ToolReply("c1", "lookup_order", "shipped")
+                : ToolReply("c2", "update_address", "updated"),
+        };
+        var handler = CreateHandler(evalStore, agent);
+        var (suite, cases, run) = await ArrangeAsync(
+            evalStore,
+            """[{"kind":"toolCallArgsMatch"},{"kind":"containsExpected"}]""",
+            Case("where is it?") with
+            {
+                ExpectedOutput = "shipped",
+                ExpectedToolCalls = [new EvalExpectedToolCall { Name = "lookup_order" }],
+                FollowUpTurns =
+                [
+                    new EvalCaseTurn
+                    {
+                        Query = "send it to Ankara",
+                        ExpectedOutput = "updated",
+                        ExpectedToolCalls = [new EvalExpectedToolCall { Name = "update_address" }],
+                    },
+                ],
+            });
+
+        await handler.ExecuteAsync(Context(suite, cases, run.JobId!.Value));
+
+        var result = (await evalStore.ListCaseResultsAsync(TenantId, run.Id)).ShouldHaveSingleItem();
+        result.TurnResults.Select(static turn => turn.Passed).ShouldBe([true, true], result.FailureReason);
+    }
+
+    [Fact]
+    public async Task A_single_turn_case_keeps_its_result_when_an_evaluator_copies_the_item()
+    {
+        // A looping agent returns its injected feedback as a user message between its iterations. An evaluator
+        // that rebuilds the item drops what the run attached to it; the checks must still read the whole
+        // response of a single-turn case, as they did before cases had turns.
+        var evalStore = new InMemoryEvalStore();
+        var agent = new TurnAgent
+        {
+            Respond = static _ =>
+            [
+                .. ToolReply("c1", "lookup_order", "drafted"),
+                new ChatMessage(ChatRole.Assistant, [new DataContent(new byte[] { 1 }, "image/png")]),
+                new ChatMessage(ChatRole.User, "## Feedback\nTry again."),
+                new ChatMessage(ChatRole.Assistant, "final"),
+            ],
+        };
+        var handler = CreateHandler(evalStore, agent, evaluators: new CopyingEvaluatorFactory());
+        var (suite, cases, run) = await ArrangeAsync(
+            evalStore,
+            """[{"kind":"toolCalled","tools":["lookup_order"]},{"kind":"toolCallsPresent"},{"kind":"hasImageContent"},{"kind":"toolCallArgsMatch"}]""",
+            Case("where is it?") with { ExpectedToolCalls = [new EvalExpectedToolCall { Name = "lookup_order" }] });
+
+        await handler.ExecuteAsync(Context(suite, cases, run.JobId!.Value));
+
+        var result = (await evalStore.ListCaseResultsAsync(TenantId, run.Id)).ShouldHaveSingleItem();
+        result.Passed.ShouldBeTrue(result.FailureReason);
+    }
+
+    private static ChatMessage[] ToolReply(string callId, string tool, string text) =>
+    [
+        new(ChatRole.Assistant, [new FunctionCallContent(callId, tool)]),
+        new(ChatRole.Tool, [new FunctionResultContent(callId, "ok")]),
+        new(ChatRole.Assistant, text),
+    ];
+
     private static EvalCase Case(string query, params string[] followUps) => new()
     {
         SuiteId = Guid.Empty,
@@ -227,15 +298,19 @@ public sealed class EvalMultiTurnJobHandlerTests
         FollowUpTurns = [.. followUps.Select(static followUp => new EvalCaseTurn { Query = followUp })],
     };
 
-    private static async Task<(EvalSuite Suite, IReadOnlyList<EvalCase> Cases, EvalRun Run)> ArrangeAsync(
+    private static Task<(EvalSuite Suite, IReadOnlyList<EvalCase> Cases, EvalRun Run)> ArrangeAsync(
         InMemoryEvalStore evalStore, params EvalCase[] inputs)
+        => ArrangeAsync(evalStore, """[{"kind":"nonEmpty"}]""", inputs);
+
+    private static async Task<(EvalSuite Suite, IReadOnlyList<EvalCase> Cases, EvalRun Run)> ArrangeAsync(
+        InMemoryEvalStore evalStore, string checks, params EvalCase[] inputs)
     {
         var suite = await evalStore.SaveSuiteAsync(new EvalSuite
         {
             TenantId = TenantId,
             Name = "multi-turn",
             AgentName = AgentName,
-            Checks = JsonDocument.Parse("""[{"kind":"nonEmpty"}]""").RootElement.Clone(),
+            Checks = JsonDocument.Parse(checks).RootElement.Clone(),
         });
         var cases = await evalStore.ReplaceCasesAsync(suite.Id, inputs);
         var run = await evalStore.CreateRunAsync(new EvalRun
@@ -359,6 +434,31 @@ public sealed class EvalMultiTurnJobHandlerTests
         }
     }
 
+    /// <summary>Hands the checks a copy of each item, the way a consumer's wrapping evaluator may.</summary>
+    private sealed class CopyingEvaluatorFactory : IEvalEvaluatorFactory
+    {
+        public IAgentEvaluator Create(IReadOnlyList<EvalCheck> checks) => new Copy(new LocalEvaluator([.. checks]));
+
+        private sealed class Copy(IAgentEvaluator inner) : IAgentEvaluator
+        {
+            public string Name => inner.Name;
+
+            public Task<AgentEvaluationResults> EvaluateAsync(
+                IReadOnlyList<EvalItem> items, string evalName = "Agent Framework Eval", CancellationToken cancellationToken = default)
+                => inner.EvaluateAsync(
+                    [
+                        .. items.Select(static item => new EvalItem(item.Query, item.Response, [.. item.Conversation])
+                        {
+                            ExpectedOutput = item.ExpectedOutput,
+                            Context = item.Context,
+                            ExpectedToolCalls = item.ExpectedToolCalls,
+                        }),
+                    ],
+                    evalName,
+                    cancellationToken);
+        }
+    }
+
     private sealed class OneAgentCatalog(AIAgent agent) : IAgentCatalog
     {
         public ValueTask<IReadOnlyList<AgentDescriptor>> ListAsync(CancellationToken cancellationToken = default)
@@ -384,6 +484,9 @@ public sealed class EvalMultiTurnJobHandlerTests
 
         public (int Call, CancellationTokenSource Source)? CancelOnCall { get; init; }
 
+        /// <summary>The messages the Nth call answers with, instead of <c>answer N</c>.</summary>
+        public Func<int, ChatMessage[]>? Respond { get; init; }
+
         public override string Name => AgentName;
 
         protected override async Task<AgentResponse> RunCoreAsync(
@@ -406,7 +509,9 @@ public sealed class EvalMultiTurnJobHandlerTests
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
-            var response = new AgentResponse(new ChatMessage(ChatRole.Assistant, $"answer {call}"));
+            var response = Respond is { } respond
+                ? new AgentResponse([.. respond(call)])
+                : new AgentResponse(new ChatMessage(ChatRole.Assistant, $"answer {call}"));
 
             if (InputTokens > 0 || OutputTokens > 0)
             {
