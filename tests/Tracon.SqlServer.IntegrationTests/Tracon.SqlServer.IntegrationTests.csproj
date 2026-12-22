@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Tracon.SqlServer/Tracon.SqlServer.csproj" />
+    <!-- The tracon tool's database commands run here, against a real server, in-process. -->
+    <ProjectReference Include="../../src/Tracon.Cli/Tracon.Cli.csproj" />
     <!--
       Store contract suite (packaged in as
       Tracon.Testing.Contracts.Xunit). The SAME abstract classes also run
@@ -56,6 +58,8 @@
     <Compile Include="../Shared/Time/ManualClock.cs" Link="Infrastructure/Shared/ManualClock.cs" />
     <!-- The tests' database on the container: not master, and without the log flush on commit. -->
     <Compile Include="../Shared/Infrastructure/NonDurableSqlServerDatabase.cs" Link="Infrastructure/Shared/NonDurableSqlServerDatabase.cs" />
+    <!-- The in-process runner of the tracon tool, and the collection that keeps its console capture alone. -->
+    <Compile Include="../Tracon.Cli.FunctionalTests/Infrastructure/CliRunner.cs" Link="Infrastructure/Shared/CliRunner.cs" />
   </ItemGroup>
 
   <ItemGroup>

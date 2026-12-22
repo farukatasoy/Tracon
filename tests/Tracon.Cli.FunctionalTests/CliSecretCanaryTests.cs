@@ -134,6 +134,9 @@ public sealed class CliSecretCanaryTests
     [InlineData("sqlserver", "migrate", true)]
     [InlineData("sqlserver", "migrate status", false)]
     [InlineData("sqlserver", "state-check", true)]
+    [InlineData("postgresql", "migrate --schema acme --knowledge --dimensions 8 --read-views", false)]
+    [InlineData("postgresql", "migrate status --knowledge --dimensions 8", true)]
+    [InlineData("sqlserver", "state-check --schema acme", false)]
     public async Task The_connection_password_is_in_no_output_of_a_command_that_cannot_connect(string provider, string command, bool fromEnvironment)
     {
         var password = $"{PasswordStem}-{provider}-e49a01d3";
@@ -146,7 +149,7 @@ public sealed class CliSecretCanaryTests
 
         try
         {
-            // "migrate status" is a command of two words.
+            // "migrate status" is a command of two words, and a case may carry options of its own.
             string[] words = command.Split(' ');
             string[] args = fromEnvironment
                 ? [.. words, "--provider", provider]
@@ -155,8 +158,13 @@ public sealed class CliSecretCanaryTests
             var plain = await CliRunner.RunAsync(args);
             var json = await CliRunner.RunAsync([.. args, "--json"]);
 
-            plain.ExitCode.ShouldNotBe(0, "the command has to fail to connect, or an empty search proves nothing");
-            plain.Combined.ShouldNotContain("Unknown command", Case.Sensitive, "the command was not found, so it never read the connection string");
+            // 2 is "could not run": the driver was reached. A usage error (1) would leave the failure text of the
+            // driver unmeasured, and an empty search would prove nothing.
+            plain.ExitCode.ShouldBe(2, plain.Combined);
+
+            // state-check takes --json and reaches the driver again. The migration commands do not take it, and the
+            // refusal must not carry the password either.
+            json.ExitCode.ShouldBe(command.StartsWith("state-check", StringComparison.Ordinal) ? 2 : 1, json.Combined);
 
             SecretHits.Find(
                     [new("standard output and standard error", plain.Combined + "\n" + json.Combined)],
@@ -166,6 +174,41 @@ public sealed class CliSecretCanaryTests
         finally
         {
             Environment.SetEnvironmentVariable("TRACON_CONNECTION", null);
+        }
+    }
+
+    [Theory]
+    [InlineData("postgresql", "migrate")]
+    [InlineData("postgresql", "migrate status")]
+    [InlineData("postgresql", "state-check")]
+    [InlineData("sqlserver", "migrate")]
+    [InlineData("sqlserver", "migrate status")]
+    [InlineData("sqlserver", "state-check")]
+    [InlineData("sqlite", "migrate")]
+    [InlineData("sqlite", "migrate status")]
+    [InlineData("sqlite", "state-check")]
+    public async Task A_connection_string_the_driver_cannot_read_is_refused_without_quoting_it(string provider, string command)
+    {
+        // A password that holds an unquoted ';': what follows it is read as a keyword of its own, or as nothing at all.
+        foreach (var password in (string[])[$"{PasswordStem}-head;{PasswordStem}-tail=x", $"head;{PasswordStem}-tail"])
+        {
+            var database = Path.Combine(Path.GetTempPath(), $"tracon-cli-canary-{Guid.NewGuid():N}.db");
+            var connection = provider switch
+            {
+                "postgresql" => $"Host=127.0.0.1;Port=1;Database=canary;Username=canary_login;Timeout=1;Password={password}", // SYNTHETIC-CREDENTIAL: a canary password for a port nothing listens on
+                "sqlserver" => $"Server=127.0.0.1,1;Database=canary;User Id=canary_login;Connect Timeout=1;Password={password}", // SYNTHETIC-CREDENTIAL: a canary password for a port nothing listens on
+                _ => $"Data Source={database};Password={password}", // SYNTHETIC-CREDENTIAL: a canary password for a file nothing creates
+            };
+
+            var result = await CliRunner.RunAsync([.. command.Split(' '), "--provider", provider, "--connection", connection]);
+
+            result.ExitCode.ShouldBe(1, result.Combined);
+            result.StandardError.ShouldContain("connection string");
+            SecretHits.Find(
+                    [new("standard output and standard error", result.Combined)],
+                    [new("connection password", PasswordStem)])
+                .ShouldBeEmpty();
+            File.Exists(database).ShouldBeFalse();
         }
     }
 }

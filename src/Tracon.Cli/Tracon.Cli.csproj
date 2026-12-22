@@ -32,6 +32,16 @@
                       LogicalName="Tracon.Cli.Tracon.AgentMap.md" />
   </ItemGroup>
 
+  <!--
+    The database commands are proven against real servers in the integration
+    projects of the two server providers, which run the tool in-process as its own
+    functional tests do.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tracon.PostgreSql.IntegrationTests" />
+    <InternalsVisibleTo Include="Tracon.SqlServer.IntegrationTests" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Tracon.Client/Tracon.Client.csproj" />
     <ProjectReference Include="../Tracon.PostgreSql/Tracon.PostgreSql.csproj" />

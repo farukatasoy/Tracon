@@ -19,6 +19,13 @@ internal static class Program
             return 0;
         }
 
+        // The database commands refuse every argument they do not take; a request for help among theirs runs nothing.
+        if (args[0] is "migrate" or "state-check" && args.Any(static a => a is "--help" or "-h"))
+        {
+            PrintHelp();
+            return 0;
+        }
+
         using var cancellation = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
@@ -82,9 +89,14 @@ internal static class Program
             Usage:
               tracon --version
               tracon migrate --provider <postgres|sqlserver|sqlite> --connection <connection-string>
+                              [--schema <name>] [--table-prefix <prefix>] [--read-views]
+                              [--knowledge --dimensions <n>]
               tracon migrate status --provider <postgres|sqlserver|sqlite> --connection <connection-string>
+                              [--schema <name>] [--table-prefix <prefix>] [--read-views]
+                              [--knowledge --dimensions <n>]
               tracon state-check --provider <postgres|sqlserver|sqlite> --connection <connection-string>
-                                     [--sample <n>] [--json]
+                              [--schema <name>] [--table-prefix <prefix>]
+                              [--sample <n>] [--json]
               tracon health --url <base-url> [--token <token>] [--json]
               tracon agent-skill [--format claude] [--output <directory>]
                               [--force] [--json]
@@ -109,6 +121,26 @@ internal static class Program
 
             --url is the application root PLUS the MapTracon prefix, for
             example http://localhost:5080/tracon for the default prefix.
+
+            migrate, migrate status and state-check do not read your
+            application's configuration: give them the storage settings it runs
+            with. --schema is SchemaName (PostgreSQL, SQL Server) and
+            --table-prefix is TablePrefix (SQLite); without them the defaults
+            apply (tracon, tracon_). --read-views and --knowledge add the
+            optional migration sets of EnableReadViews and EnableKnowledge
+            (--knowledge is PostgreSQL only). --knowledge needs --dimensions,
+            your Tracon:Knowledge:Dimensions: the vector column is created with
+            that size and is not altered later, so a column that already has
+            another size is refused before anything is written. An optional set
+            the database has and the command was not given is named in one
+            warning on standard error.
+
+            The three database commands refuse, before they connect, an option
+            they do not take or the provider does not have, a word that belongs
+            to no option, an option given twice and a connection string that
+            cannot be read. The message names the option and does not repeat a
+            value. --help after any of them prints this text and does nothing
+            else.
 
             state-check answers "can this build read the state already in the
             database" BEFORE the upgrade, without starting the application and

@@ -43,8 +43,7 @@ internal static class StateCheckCommand
 
     public static async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
-        var provider = CliArgs.RequireOption(args, "--provider");
-        var connectionString = CliArgs.RequireOption(args, "--connection", "TRACON_CONNECTION");
+        var target = SqlTarget.Parse(args);
         var asJson = CliArgs.HasFlag(args, "--json");
         var sample = ReadSampleSize(args);
 
@@ -52,7 +51,7 @@ internal static class StateCheckCommand
         // the compiler-generated dispose call (MA0004); declaring the variable
         // first and wrapping usage in `await using (x.ConfigureAwait(false))`
         // keeps the concrete type usable..
-        var services = SqlProviderSelector.BuildProvider(provider, connectionString);
+        var services = SqlProviderSelector.BuildProvider(target);
         await using (services.ConfigureAwait(false))
         {
             var reader = services.GetRequiredService<IStatePreflightReader>();
@@ -108,7 +107,7 @@ internal static class StateCheckCommand
 
         if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sample) || sample < 0)
         {
-            throw new CliArgumentException($"--sample must be a non-negative whole number; got '{raw}'.");
+            throw new CliArgumentException("--sample must be a non-negative whole number.");
         }
 
         return sample;

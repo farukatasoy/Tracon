@@ -244,10 +244,11 @@ rewritten.
   until it commits, so that no chunk is missed.
 - **Old nodes keep working.** The trigger fills the table for an upload from an instance of
   the earlier version too.
-- **Apply it through your host, not through `tracon migrate`.** The tool applies the core
-  set only, so it neither creates nor reports the keyword table. Keep
-  `AutoApplyMigrations` on for the upgrade, or run `IMigrationApplier.ApplyAsync()` from a
-  host configured with `EnableKnowledge`.
+- **Name the set when `tracon migrate` is your schema step.** Run it with
+  `--knowledge --dimensions <n>` (your `Tracon:Knowledge:Dimensions`), and with `--schema`
+  if you set `SchemaName`. Without `--knowledge` the tool neither creates nor lists the
+  keyword table; it warns on standard error that the set exists. A host that applies its
+  own migrations needs nothing extra.
 - **Grant a restricted role before you upgrade.** If your application role gets
   table-by-table grants, the new table has none: from the moment the migration commits,
   every upload on every node fails with `permission denied for table

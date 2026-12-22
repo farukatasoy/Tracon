@@ -15,9 +15,9 @@ tracon --help
 
 | Command | Reaches | What it does |
 |---|---|---|
-| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string>` | Database, directly | Applies pending migrations. Runs before the application ever starts |
-| `tracon migrate status --provider ... --connection ...` | Database, directly | Lists pending migration names. Writes nothing |
-| `tracon state-check --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--sample <n>] [--json]` | Database, directly | Reports whether this build can read the stored session and workflow checkpoint state. Writes nothing |
+| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--schema <name>] [--table-prefix <prefix>] [--read-views] [--knowledge --dimensions <n>]` | Database, directly | Applies pending migrations. Runs before the application ever starts |
+| `tracon migrate status --provider ... --connection ...` (the same options) | Database, directly | Lists pending migration names. Writes nothing |
+| `tracon state-check --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--schema <name>] [--table-prefix <prefix>] [--sample <n>] [--json]` | Database, directly | Reports whether this build can read the stored session and workflow checkpoint state. Writes nothing |
 | `tracon health --url <base-url> [--token <token>] [--json]` | HTTP, through `Tracon.Client` | Reads model provider health |
 | `tracon eval --url <base-url> --suite <name> [--token <token>] [--agent-version <n>] [--min-pass-rate <0..1>] [--max-failures <n>] [--baseline <runId\|previous>] [--max-regressions <n>] [--timeout <seconds>] [--poll-interval <seconds>] [--json]` | HTTP, through `Tracon.Client` | Triggers a suite, polls it to completion, applies an optional quality gate — absolute, relative to a baseline run, or both |
 | `tracon export --url <base-url> [--token <token>] [--agent <name>]... [--workflow <name>]... [--types agents,workflows,skills,mcp-servers] [--output <file>]` | HTTP, with the bytes unchanged | Writes the definitions an installation keeps in its database as one `tracon.definitions` file, to `--output` or to standard output |
@@ -34,6 +34,37 @@ is ever printed back.
 example `http://localhost:5080/tracon` for the default prefix, or
 `http://localhost:5080/control` for an app that called
 `MapTracon("/control")`.
+
+## Storage options: give the tool what your application has
+
+`migrate`, `migrate status` and `state-check` never read your application's
+configuration. Where it differs from the defaults, say so on the command line:
+
+| Option | Setting it stands for | Providers |
+|---|---|---|
+| `--schema <name>` | `SchemaName` (default `tracon`) | PostgreSQL, SQL Server |
+| `--table-prefix <prefix>` | `TablePrefix` (default `tracon_`) | SQLite |
+| `--read-views` | `EnableReadViews` (`migrate`, `migrate status`) | All three |
+| `--knowledge` | `EnableKnowledge` (`migrate`, `migrate status`) | PostgreSQL |
+| `--dimensions <n>` | `Tracon:Knowledge:Dimensions`; required with `--knowledge` | PostgreSQL |
+
+```bash
+tracon migrate --provider postgres --schema acme --knowledge --dimensions 1536 --read-views
+```
+
+The vector column is created with `--dimensions` and no migration alters it
+later, so the tool does not assume a value, and it refuses a column that already
+has another size; if another run creates the column while this one is in
+progress, the command reports it after its migrations and exits `2` as well.
+When the database already has an optional set that the command was not given, one
+warning line on standard error names it, and the exit code does not change.
+
+These three commands refuse an argument they do not take: an unknown option, an
+option the provider does not have, a word that belongs to no option, an option
+given twice, a missing value, an invalid name and a connection string the driver
+cannot read. Each is an argument error (`1`) reported before a connection is
+opened, and the message does not repeat a value. `--help` after any of them
+prints the usage and does nothing else.
 
 ## `agent-skill`: the procedure an agent reads first
 
@@ -173,7 +204,7 @@ otherwise every new suite's first CI run would go red for no reason.
 |---:|---|
 | `0` | Ran and passed the gate (or no gate was given) |
 | `1` | Argument error (missing/invalid flag, unknown command) |
-| `2` | Could not run: connection failed, HTTP error, timed out, or (`eval` only) the run itself ended `Failed`/`Cancelled` |
+| `2` | Could not run: connection failed, HTTP error, timed out, (`migrate`) the database refused a migration, (`migrate`, `migrate status`) its vector column has another size than `--dimensions`, or (`eval`) the run itself ended `Failed`/`Cancelled` |
 | `3` | Ran, but the answer is bad: (`eval`) missed the quality gate, or (`state-check`) found state this build cannot read |
 | `4` | (`eval` only) Ran, but could not be compared against `--baseline` |
 

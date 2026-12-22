@@ -92,9 +92,9 @@ tracon --help
 
 | Command | Reaches | What it does |
 |---|---|---|
-| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string>` | Database, directly | Applies pending migrations of the core set. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step. The optional sets (knowledge base, read views) are applied by a host that enables them |
-| `tracon migrate status --provider ... --connection ...` | Database, directly | Lists pending migration names. Writes nothing |
-| `tracon state-check --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--sample <n>] [--json]` | Database, directly | Reports whether this build can read the session and workflow checkpoint state already in the database. Writes nothing |
+| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--schema <name>] [--table-prefix <prefix>] [--read-views] [--knowledge --dimensions <n>]` | Database, directly | Applies pending migrations: the core set, plus the optional sets you name. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step |
+| `tracon migrate status --provider ... --connection ...` (the same options) | Database, directly | Lists pending migration names. Writes nothing |
+| `tracon state-check --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--schema <name>] [--table-prefix <prefix>] [--sample <n>] [--json]` | Database, directly | Reports whether this build can read the session and workflow checkpoint state already in the database. Writes nothing |
 | `tracon health --url <base-url> [--token <token>] [--json]` | HTTP, through the typed client | Reads model provider health |
 | `tracon eval --url <base-url> --suite <name> [--token <token>] [--agent-version <n>] [--min-pass-rate <0..1>] [--max-failures <n>] [--baseline <runId\|previous>] [--max-regressions <n>] [--timeout <seconds>] [--poll-interval <seconds>] [--json]` | HTTP, through the typed client | Triggers a suite, polls it to completion, applies an optional quality gate — absolute, relative to an earlier run, or both |
 | `tracon export --url <base-url> [--token <token>] [--agent <name>]... [--workflow <name>]... [--types agents,workflows,skills,mcp-servers] [--output <file>]` | HTTP, with the bytes unchanged | Writes the definitions an installation keeps in its database as one `tracon.definitions` file, to `--output` or to standard output |
@@ -129,6 +129,45 @@ point is to ask a question while the new build is *not* running. The tool bundle
 all three database provider packages so it works against whichever one you run;
 that weight lands on the tool's own installation, never on your application's
 dependency graph.
+
+### Storage options: give the tool what your application has
+
+`migrate`, `migrate status` and `state-check` never read your application's
+configuration. Without the options below they work on the defaults: the `tracon`
+schema, or `tracon_` tables on SQLite, and the core migration set.
+
+| Option | Setting it stands for | Providers |
+|---|---|---|
+| `--schema <name>` | `SchemaName` | PostgreSQL, SQL Server |
+| `--table-prefix <prefix>` | `TablePrefix` | SQLite |
+| `--read-views` | `EnableReadViews` (`migrate`, `migrate status`) | PostgreSQL, SQL Server, SQLite |
+| `--knowledge` | `EnableKnowledge` (`migrate`, `migrate status`) | PostgreSQL |
+| `--dimensions <n>` | `Tracon:Knowledge:Dimensions`; required with `--knowledge` | PostgreSQL |
+
+```bash
+tracon migrate --provider postgres --connection "$TRACON_CONNECTION" \
+    --schema acme --knowledge --dimensions 1536 --read-views
+```
+
+`--dimensions` has no default here on purpose. The vector column is created with
+it and no migration alters it later, so a wrong assumption would surface at the
+first upload. When the column already exists with another size, the command exits
+`2` and writes nothing. If another run creates the column while this one is in
+progress, the command finds that after its migrations and exits `2` as well.
+
+When the database already has an optional set the command was not given, one
+warning line on standard error names the set and the option that includes it; the
+exit code does not change.
+
+These three commands work on a database, so they refuse an argument they do not
+take instead of skipping it: an unknown option (`--json` on `migrate`), an option
+the provider does not have, a word that belongs to no option, an option given
+twice, a missing value, an invalid name, and a connection string the driver cannot
+read. Each is an argument error (`1`), reported before a connection is opened. The
+message names the option and does not repeat a value, so a secret that lands in
+the wrong place is not printed. A password that holds `;` goes in quotes inside the
+connection string. `--help` after any of the three prints the usage and does
+nothing else.
 
 ### `state-check`: asking the upgrade question before the upgrade
 
@@ -246,7 +285,7 @@ tools, and what happens when a write stops half way.
 |---:|---|
 | `0` | Ran and passed the gate (or no gate was given) |
 | `1` | Argument error (missing/invalid flag, unknown command) |
-| `2` | Could not run: connection failed, HTTP error, timed out, (`eval` only) the run itself ended `Failed`/`Cancelled`, or (`import` only) a store failed while writing, so running the same command again writes the rest |
+| `2` | Could not run: connection failed, HTTP error, timed out, (`migrate`) the database refused a migration, (`migrate`, `migrate status`) its vector column has another size than `--dimensions`, (`eval` only) the run itself ended `Failed`/`Cancelled`, or (`import` only) a store failed while writing, so running the same command again writes the rest |
 | `3` | Ran, but the answer is bad: (`eval`) missed the quality gate, (`state-check`) found state this build cannot read, or (`import`) the file is invalid or an item is `blocked` |
 | `4` | (`eval` only) Ran, but could not be compared against `--baseline` |
 

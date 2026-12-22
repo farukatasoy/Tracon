@@ -411,8 +411,12 @@ tracon migrate --provider postgres --connection "$TRACON_CONNECTION"
 ```
 
 Running it again applies nothing (`0 applied`) and exits `0`; `tracon migrate
-status` lists pending migration names without writing. See the [typed client and
-CLI guide](/guides/cli/) for setup and the rest of the commands.
+status` lists pending migration names without writing. The tool does not read the
+application's configuration, so repeat on the command line what differs from the
+defaults: `--schema` or `--table-prefix`, `--read-views`, and `--knowledge
+--dimensions <n>`. See the [typed client and CLI
+guide](/guides/cli/#storage-options-give-the-tool-what-your-application-has) for
+the options and the rest of the commands.
 
 A deployment step that already runs your own code can apply them in process
 instead: resolve `IMigrationApplier` and call `ApplyAsync()`. Every SQL provider

@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Tracon.PostgreSql/Tracon.PostgreSql.csproj" />
+    <!-- The tracon tool's database commands run here, against a real server, in-process. -->
+    <ProjectReference Include="../../src/Tracon.Cli/Tracon.Cli.csproj" />
     <!-- A code workflow whose node runs agents below it: the tree totals are read back through the SQL root query. -->
     <ProjectReference Include="../../src/Tracon.Workflows/Tracon.Workflows.csproj" />
     <!-- Fake model provider (FakeModelProvider). -->
@@ -62,6 +64,8 @@
     <!-- A parent of another tenant never reaches a run row: one scenario for every SQL provider. -->
     <Compile Include="../Shared/Recording/ForeignParentLineageScenario.cs" Link="Shared/Recording/ForeignParentLineageScenario.cs" />
     <Compile Include="../Shared/Time/ManualClock.cs" Link="Infrastructure/Shared/ManualClock.cs" />
+    <!-- The in-process runner of the tracon tool, and the collection that keeps its console capture alone. -->
+    <Compile Include="../Tracon.Cli.FunctionalTests/Infrastructure/CliRunner.cs" Link="Infrastructure/Shared/CliRunner.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -107,7 +107,10 @@ TEST_PROJECTS: dict[str, tuple[str, ...]] = {
         "Tracon.SqlServer.IntegrationTests", "Tracon.Sqlite.IntegrationTests",
         "Tracon.PackageOptions.UnitTests"),
     "Tracon.Client": ("Tracon.Client.UnitTests",),
-    "Tracon.Cli": ("Tracon.Cli.FunctionalTests",),
+    # The tool's database commands are proven against real servers in the two server provider projects, which need
+    # Docker; its own functional project does not, and runs on every leg.
+    "Tracon.Cli": (
+        "Tracon.Cli.FunctionalTests", "Tracon.PostgreSql.IntegrationTests", "Tracon.SqlServer.IntegrationTests"),
 }
 
 

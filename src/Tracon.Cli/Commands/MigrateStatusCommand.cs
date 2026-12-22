@@ -8,14 +8,13 @@ internal static class MigrateStatusCommand
 {
     public static async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
-        var provider = CliArgs.RequireOption(args, "--provider");
-        var connectionString = CliArgs.RequireOption(args, "--connection", "TRACON_CONNECTION");
+        var target = SqlTarget.ParseWithMigrationSets(args);
 
         // await using var x = ...; puts ConfigureAwait(false) out of reach for
         // the compiler-generated dispose call (MA0004); declaring the variable
         // first and wrapping usage in `await using (x.ConfigureAwait(false))`
         // keeps the concrete type usable..
-        var services = SqlProviderSelector.BuildProvider(provider, connectionString);
+        var services = SqlProviderSelector.BuildProvider(target);
         await using (services.ConfigureAwait(false))
         {
             var diagnostics = services.GetRequiredService<ISqlPersistenceDiagnostics>();
@@ -30,10 +29,9 @@ internal static class MigrateStatusCommand
                     return 2;
                 }
 
-                if (snapshot.PendingMigrations.Count == 0)
+                if (!await SqlDatabaseProbe.VerifyDimensionsAsync(services, target, "Nothing was written.", cancellationToken).ConfigureAwait(false))
                 {
-                    Console.WriteLine("0 pending");
-                    return 0;
+                    return 2;
                 }
 
                 Console.WriteLine($"{snapshot.PendingMigrations.Count} pending");
@@ -41,6 +39,8 @@ internal static class MigrateStatusCommand
                 {
                     Console.WriteLine(name);
                 }
+
+                await SqlDatabaseProbe.WarnAboutUnnamedSetsAsync(services, target, cancellationToken).ConfigureAwait(false);
 
                 return 0;
             }

@@ -33,6 +33,89 @@ internal static class CliArgs
         return values;
     }
 
+    /// <summary>
+    /// Refuses, before anything is done with any of them, the arguments a command does not take: an unknown option, a
+    /// word that belongs to no option, an option given twice and an option without its value. For a command that works
+    /// on a database, an argument that is skipped changes where it works.
+    /// </summary>
+    /// <param name="args">The arguments that follow the command.</param>
+    /// <param name="valueOptions">The options that are followed by a value.</param>
+    /// <param name="flags">The options that stand alone.</param>
+    /// <exception cref="CliArgumentException">
+    /// An argument is refused. The message names an option and never repeats a value: a value can be a connection string.
+    /// </exception>
+    public static void RequireKnown(IReadOnlyList<string> args, string[] valueOptions, string[] flags)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var i = 0; i < args.Count; i++)
+        {
+            var separator = args[i].IndexOf('=', StringComparison.Ordinal);
+            var name = separator < 0 ? args[i] : args[i][..separator];
+            var takesValue = valueOptions.Contains(name, StringComparer.Ordinal);
+
+            if (!takesValue && !flags.Contains(name, StringComparer.Ordinal))
+            {
+                throw new CliArgumentException(DescribeUnknown(args, i, name, flags));
+            }
+
+            if (!seen.Add(name))
+            {
+                throw new CliArgumentException($"'{name}' is given more than once.");
+            }
+
+            if (separator >= 0)
+            {
+                throw new CliArgumentException(takesValue
+                    ? $"Write '{name} <value>'; the '{name}=value' form is not read."
+                    : $"{name} takes no value.");
+            }
+
+            if (!takesValue)
+            {
+                continue;
+            }
+
+            if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                throw new CliArgumentException($"{name} needs a value.");
+            }
+
+            i++;
+        }
+    }
+
+    /// <summary>
+    /// Returns whether a value is short and plain enough to repeat in a message. A connection string is neither, and one
+    /// given where a name belongs must not be printed.
+    /// </summary>
+    public static bool IsPlainName(string value) =>
+        value.Length is > 0 and <= 64 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
+
+    private static string DescribeUnknown(IReadOnlyList<string> args, int index, string name, string[] flags)
+    {
+        // Only what has the shape of a long option is repeated. Anything else can be a value, or the rest of one that a
+        // shell split at a space.
+        if (name.Length > 2 && name.StartsWith("--", StringComparison.Ordinal) &&
+            name.Skip(2).All(static c => char.IsAsciiLetter(c) || c == '-'))
+        {
+            return $"Unknown option '{name}' for this command. Run 'tracon --help' for usage.";
+        }
+
+        if (string.Equals(name, "status", StringComparison.Ordinal))
+        {
+            return "'status' goes right after 'migrate': tracon migrate status --provider ...";
+        }
+
+        if (index > 0 && flags.Contains(args[index - 1], StringComparer.Ordinal))
+        {
+            return $"{args[index - 1]} takes no value.";
+        }
+
+        return $"Argument {index + 1} after the command belongs to no option, so it is not shown. " +
+            "Quote a value that holds spaces.";
+    }
+
     /// <summary>Returns whether a bare flag (no value) is present.</summary>
     public static bool HasFlag(IReadOnlyList<string> args, string name) =>
         args.Any(a => string.Equals(a, name, StringComparison.Ordinal));

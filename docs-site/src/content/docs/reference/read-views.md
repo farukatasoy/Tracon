@@ -40,6 +40,11 @@ The equivalent setting exists on `TraconSqlServerOptions.EnableReadViews` and
 that never turns it on pays nothing for it, and never sees a `runs_v1` object in
 its database.
 
+When the deployment applies the schema in its own step, name the set there too:
+`tracon migrate --provider <provider> --connection <connection-string> --read-views`,
+with `--schema` or `--table-prefix` when the application changes the default (see the
+[CLI guide](/guides/cli/#storage-options-give-the-tool-what-your-application-has)).
+
 | Provider | Object name |
 |---|---|
 | PostgreSQL | `{schema}.runs_v1` (default schema `tracon`) |

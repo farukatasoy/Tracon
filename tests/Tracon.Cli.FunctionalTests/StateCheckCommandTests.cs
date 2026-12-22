@@ -223,6 +223,29 @@ public sealed class StateCheckCommandTests
         result.Combined.ShouldContain("--connection");
     }
 
+    [Fact]
+    public async Task A_table_prefix_reads_the_tables_of_that_prefix_only()
+    {
+        // One file, two installations: the default prefix holds a row this build cannot read, "acme_" holds two it can.
+        var connectionString = await MigratedDatabaseAsync();
+        await InsertSessionAsync(connectionString, "future", generation: 99);
+
+        (await CliRunner.RunAsync("migrate", "--provider", "sqlite", "--connection", connectionString, "--table-prefix", "acme_"))
+            .ExitCode.ShouldBe(0);
+        await InsertSessionAsync(connectionString, "a", generation: 1, tables: "acme_");
+        await InsertSessionAsync(connectionString, "b", generation: 1, tables: "acme_");
+
+        var prefixed = await CliRunner.RunAsync(
+            "state-check", "--provider", "sqlite", "--connection", connectionString, "--table-prefix", "acme_");
+
+        prefixed.ExitCode.ShouldBe(0, prefixed.Combined);
+        prefixed.StandardOutput.ShouldContain("generation 1: 2 row(s), readable by this build");
+        prefixed.StandardOutput.ShouldNotContain("generation 99");
+
+        (await CliRunner.RunAsync("state-check", "--provider", "sqlite", "--connection", connectionString))
+            .ExitCode.ShouldBe(3);
+    }
+
     private static async Task<string> MigratedDatabaseAsync()
     {
         var connectionString =
@@ -234,14 +257,14 @@ public sealed class StateCheckCommandTests
         return connectionString;
     }
 
-    private static async Task InsertSessionAsync(string connectionString, string id, int generation)
+    private static async Task InsertSessionAsync(string connectionString, string id, int generation, string tables = Tables)
     {
         var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
 
         await ExecuteAsync(
             connectionString,
             $"""
-            INSERT INTO {Tables}sessions (id, tenant_id, agent_name, state, state_schema_version, state_maf_version, created_at, updated_at, version)
+            INSERT INTO {tables}sessions (id, tenant_id, agent_name, state, state_schema_version, state_maf_version, created_at, updated_at, version)
             VALUES ('{id}', 'default', 'test-agent', '{EmptyStateJson}', {generation.ToString(CultureInfo.InvariantCulture)}, '1.18.0', '{now}', '{now}', 1);
             """);
     }

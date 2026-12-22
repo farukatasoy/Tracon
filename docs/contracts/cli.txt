@@ -46,10 +46,22 @@ option import --token
 option import --types
 option import --url
 option migrate --connection
+option migrate --dimensions
+option migrate --knowledge
 option migrate --provider
+option migrate --read-views
+option migrate --schema
+option migrate --table-prefix
 option migrate status --connection
+option migrate status --dimensions
+option migrate status --knowledge
 option migrate status --provider
+option migrate status --read-views
+option migrate status --schema
+option migrate status --table-prefix
 option state-check --connection
 option state-check --json
 option state-check --provider
 option state-check --sample
+option state-check --schema
+option state-check --table-prefix
