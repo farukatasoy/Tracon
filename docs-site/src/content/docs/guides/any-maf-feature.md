@@ -235,11 +235,11 @@ flowchart TB
 
 What follows from the order:
 
-- **The content guard inspects the messages that the ring sends.** A user, assistant, or
-  tool message that the ring adds reaches the guard before the model. The guard does not
-  inspect a system message or the instructions in `ChatOptions`, on any agent. Do not let a
-  ring put text that it did not write there, for example a retrieved document. The ring also
-  receives the answer after the guard has checked it.
+- **The content guard inspects the messages that the ring sends.** A message that the ring
+  adds reaches the guard before the model, a system message too. The guard does not inspect the
+  instructions in `ChatOptions`, on any agent. Do not let a ring put text that it did not write
+  there, for example a retrieved document. The ring also receives the answer after the guard
+  has checked it.
 - **The budget counts the calls that the ring sends.** A ring that answers by itself and
   does not call the client below it spends nothing and leaves no `chat` span.
 - **The response cache keys on the request after the ring.** Two requests that the ring

@@ -48,6 +48,7 @@ public sealed class DependencyDirectionTests
         ["Tracon.Anthropic"] = ["Tracon.Core"],
         ["Tracon.Google"] = ["Tracon.Core"],
         ["Tracon.Azure"] = ["Tracon.Core"],
+        ["Tracon.Azure.ContentSafety"] = ["Tracon.Core"],
         // Voice is not a MODEL provider but follows the same isolation rule:
         // it depends only on Core and takes NO NuGet package (raw HttpClient).
         ["Tracon.Voice"] = ["Tracon.Core"],

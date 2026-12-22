@@ -153,9 +153,15 @@ internal sealed class ConversationMemoryScopeProvider : AIContextProvider, IDisp
             ? new AIContext { Tools = [.. context.AIContext.Tools ?? []] }
             : null;
 
-        var provided = await _inner
-            .InvokingAsync(new InvokingContext(context.Agent, session: null, context.AIContext), cancellationToken)
-            .ConfigureAwait(false);
+        // What the memory retrieved is reference material to the content guards.
+        var given = context.AIContext.Messages?.ToList() ?? [];
+        context.AIContext.Messages = given;
+
+        var provided = GuardInputMarks.MarkRetrieved(
+            given,
+            await _inner
+                .InvokingAsync(new InvokingContext(context.Agent, session: null, context.AIContext), cancellationToken)
+                .ConfigureAwait(false));
 
         return before is null
             ? provided

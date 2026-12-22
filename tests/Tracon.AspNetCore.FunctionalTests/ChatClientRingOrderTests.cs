@@ -56,12 +56,11 @@ public sealed class ChatClientRingOrderTests
     }
 
     /// <summary>
-    /// The limit of the claim above, pinned: the guard skips a system message on every agent (the
-    /// definition's own instructions travel there), so a ring that adds one is not inspected. The
-    /// documentation says so; this test fails the day the guard starts to inspect it.
+    /// A system message is a message like any other: an agent's instructions travel in the request's options, so a
+    /// system message in the list is text somebody put there.
     /// </summary>
     [Fact]
-    public async Task The_content_guard_does_not_inspect_a_system_message_that_a_ring_adds()
+    public async Task The_content_guard_inspects_a_system_message_that_a_ring_adds()
     {
         var guard = new RecordingContentGuard();
         const string Marker = "RING-ADDED-SYSTEM";
@@ -83,7 +82,35 @@ public sealed class ChatClientRingOrderTests
 
         provider.Requests.ShouldHaveSingleItem().Messages[^1].Text.ShouldBe(Marker);
         guard.Inputs().ShouldContain(static text => text.Contains("hello", StringComparison.Ordinal));
-        guard.Inputs().ShouldNotContain(static text => text.Contains(Marker, StringComparison.Ordinal));
+        guard.Inputs().ShouldContain(static text => text.Contains(Marker, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The content guard ring is there only when a guard of some kind is registered: a host with none pays nothing on the
+    /// model path, and a media guard alone is enough to add it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_content_guard_ring_is_added_only_when_a_guard_is_registered(bool mediaGuard)
+    {
+        var provider = new FakeModelProvider(ProviderName).ForModel(ModelName, static model => model.RespondsWith("done"));
+
+        await using var host = await TraconTestHost.StartAsync(
+            configureTracon: builder => builder.AddModelProvider(provider),
+            configureServices: services =>
+            {
+                if (mediaGuard)
+                {
+                    services.AddSingleton<IMediaContentGuard>(new AllowingMediaGuard());
+                }
+            });
+
+        using var scope = host.Services.CreateScope();
+        using var chatClient = scope.ServiceProvider.GetRequiredService<IModelProviderRegistry>()
+            .CreateChatClient(new ModelBinding { Provider = ProviderName, Model = ModelName });
+
+        (chatClient.GetService(typeof(ContentGuardingChatClient)) is not null).ShouldBe(mediaGuard);
     }
 
     /// <summary>
@@ -321,5 +348,13 @@ public sealed class ChatClientRingOrderTests
             request[^1] = new ChatMessage(last.Role, last.Text.ToUpperInvariant());
             return request;
         }
+    }
+
+    private sealed class AllowingMediaGuard : IMediaContentGuard
+    {
+        public string Name => "allow";
+
+        public ValueTask<ContentGuardResult> InspectAsync(MediaGuardContext context, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(ContentGuardResult.Allow);
     }
 }

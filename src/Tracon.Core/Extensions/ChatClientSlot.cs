@@ -10,13 +10,13 @@ namespace Tracon;
 /// attachment resolution, the tool-call loop, the run budget, the response cache, hosted tool
 /// usage, the <c>chat</c> span, the content guard, the concurrency limit, and the provider's
 /// raw client. A ring goes into one of two fixed places in that order. It never goes below
-/// the content guard, so the guard inspects the user, assistant and tool messages that the
-/// ring sends.
+/// the content guard, so the guard inspects the messages that the ring sends, a system message
+/// included.
 /// </para>
 /// <para>
-/// The guard does not inspect a system message or <c>ChatOptions.Instructions</c>, on any
-/// agent, and a ring receives the response after the guard has inspected it. Do not let a
-/// ring put text it did not write into a system message or into the instructions.
+/// The guard does not inspect <c>ChatOptions.Instructions</c>, on any agent, and a ring
+/// receives the response after the guard has inspected it. Do not let a ring put text it did
+/// not write into the instructions.
 /// </para>
 /// <para>
 /// Add a ring with <see cref="AgentExtensionContext.UseChatClient"/>.

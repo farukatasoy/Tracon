@@ -539,7 +539,7 @@ internal static class OpenAIChatCompletionsEndpoints
                     .CreateLogger("Tracon.OpenAICompat")
                     .LogError(ex, "Streaming Chat Completions run for agent '{AgentName}' failed. (ref: {CorrelationId})", model, correlationId);
 
-                await WriteErrorAsync(writer, SafeErrorText.ForPersistence(ex, correlationId), TraconErrorTypes.UpstreamError, CancellationToken.None)
+                await WriteErrorAsync(writer, SafeErrorText.ForPersistence(ex, correlationId), RunStopRefusal.StreamErrorType(ex), CancellationToken.None)
                     .ConfigureAwait(false);
             }
         }

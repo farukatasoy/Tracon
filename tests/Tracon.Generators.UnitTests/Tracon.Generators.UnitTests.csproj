@@ -28,6 +28,7 @@
     -->
     <ProjectReference Include="../../src/Tracon.Workflows/Tracon.Workflows.csproj" />
     <ProjectReference Include="../../src/Tracon.Azure/Tracon.Azure.csproj" />
+    <ProjectReference Include="../../src/Tracon.Azure.ContentSafety/Tracon.Azure.ContentSafety.csproj" />
     <ProjectReference Include="../../src/Tracon.Anthropic/Tracon.Anthropic.csproj" />
     <ProjectReference Include="../../src/Tracon.Mcp/Tracon.Mcp.csproj" />
     <ProjectReference Include="../../src/Tracon.Testing/Tracon.Testing.csproj" />

@@ -742,7 +742,11 @@ split across two frames is not matched.
 ### Source-aware decisions
 
 `ContentGuardContext` carries a `Source`: `UserMessage`, `ToolResult`, `Document`,
-`ModelOutput`, or `SkillResource`. A user message and a tool result used to enter a
+`ModelOutput`, or `SkillResource`. A system or developer message of the request is
+`UserMessage`: a caller can write it. `Document` is a run's document, an attached text
+file and what a context provider retrieved. The agent's instructions are not inspected, although
+they carry text others wrote: the values a caller passes in `Parameters`, and text a feature adds,
+such as an MCP resource. A user message and a tool result used to enter a
 guard the same way — both are `Direction.Input` — even though the trust level is not
 the same. A user can only poison their own session; a tool result can carry text a
 different tenant's data wrote into a shared system, which is the most common
@@ -766,6 +770,27 @@ Input preview runs before the recording path. When a guard returns `Mask`, the m
 recorded input, and run events receive the masked value. Tracon does not retain a
 hidden raw copy for later inspection.
 :::
+
+### Images and other binary content
+
+An `IContentGuard` sees text only. An `IMediaContentGuard` sees bytes: the images, audio and
+documents a model call carries, in messages (system messages included), in tool results and in
+hosted tool outputs, with the same `Direction`, `Source` and `ToolName`. Register one with
+`AddMediaContentGuard<TGuard>()`. The wrapper is added when a guard of either kind is registered.
+
+A text guard reads an attached `text/*` file as a `Document`; an attached file it cannot read
+(over 1 MiB, or not UTF-8, or UTF-16 or UTF-32 with a byte order mark) blocks the run.
+
+A media guard allows or blocks; bytes cannot be masked, so `Mask` blocks too. A guard that
+throws fails the run. A blocked image of the request is written to the recorded input as
+`[content_blocked]`; an image a tool returned stays in the tool call record.
+An image given as an external address or a provider file id carries no bytes and reaches no
+guard. With a media guard registered, the text guards read a tool result without the bytes of
+its images, audio and video. With media guards only, a streamed answer is not held back:
+binary content arrives whole in its frame.
+
+[Azure AI Content Safety](/guides/azure-content-safety/) ships both kinds of guard in the
+`Tracon.Azure.ContentSafety` package.
 
 ## Requiring a production decision
 

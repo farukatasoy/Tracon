@@ -49,10 +49,10 @@ public sealed class PackageBaselineWiringTests(PackageBaselineWiringTests.Evalua
     [Fact]
     public void EveryPackableProjectIsEvaluated()
     {
-        // 18 library packages, the meta package, the template package and the tool.
+        // 19 library packages, the meta package, the template package and the tool.
         evaluations.WithBaseline.Keys.Order(StringComparer.Ordinal)
             .ShouldBe(PackableProjects.Ids().Order(StringComparer.Ordinal));
-        LibraryIds.Count.ShouldBe(18);
+        LibraryIds.Count.ShouldBe(19);
     }
 
     [Fact]
