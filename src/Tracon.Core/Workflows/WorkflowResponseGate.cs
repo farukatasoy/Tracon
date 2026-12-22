@@ -15,8 +15,8 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// <strong>The checks come first, in a fixed order:</strong> the answer's shape, the run, its status, the definition
-/// version, the pending request, the tool approval's record, the queue. Each refusal is a
-/// <see cref="TraconWorkflowQueueException"/> and writes nothing.
+/// version, the pending request, the request's inbox row (a closed one takes no answer), the tool approval's record, the
+/// queue. Each refusal is a <see cref="TraconWorkflowQueueException"/> and writes nothing.
 /// </para>
 /// <para>
 /// <strong>The audit entry comes first.</strong> Every answer that starts a run, in either mode,
@@ -169,6 +169,8 @@ internal sealed partial class WorkflowResponseGate(
                 "the request list with GET /api/workflows/runs/{runId}/requests.");
         }
 
+        await RefuseClosedRequestAsync(input, cancellationToken).ConfigureAwait(false);
+
         // The answer's record holds the request id. A store that cannot hold it refuses the record, but only after the
         // claim wrote the audit entry and opened the run row; refused here, nothing is written.
         if (_responses is IExternalKeyLimit { ExternalKeyLimit: var keyLimit } && input.RequestId.Length > keyLimit)
@@ -254,10 +256,16 @@ internal sealed partial class WorkflowResponseGate(
                 throw WorkflowRunJobWriter.RunIdInUse(decision.RunId);
 
             case Outcome.Gone:
+                var wayOut = decision.RecordSourceRunId == Guid.Empty
+                    ? "there is nothing to follow. Answer under a new run id."
+                    : "the answer may have reached the workflow, so it is not started again. An administrator can release " +
+                      $"it: list the answers with GET /api/workflows/runs/{decision.RecordSourceRunId}/responses, then POST " +
+                      $"/api/workflows/runs/{decision.RecordSourceRunId}/responses/{{responseRunId}}/abandon.";
+
                 throw new TraconWorkflowQueueException(
                     WorkflowQueueRefusal.Conflict,
                     $"Request '{input.RequestId}' of run '{input.RunId}' was already answered with this answer, " +
-                    "but the run it started no longer exists, so there is nothing to follow.",
+                    $"but the run it started no longer exists: {wayOut}",
                     title: "Request already answered");
         }
 
@@ -319,6 +327,53 @@ internal sealed partial class WorkflowResponseGate(
         }
 
         return new WorkflowAnswerDecision(Follows: false, decision.RunId, decision.RunId, source, respondRequest with { NewRunId = decision.RunId });
+    }
+
+    /// <summary>
+    /// Refuses an answer to a request whose inbox row is closed: its time limit passed, although the run still waits for
+    /// another request.
+    /// </summary>
+    /// <param name="input">The answer.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="TraconWorkflowQueueException">The row is closed.</exception>
+    /// <remarks>
+    /// <para>
+    /// <strong>The row is a projection, not the request</strong> (<see cref="IWorkflowRequestStore"/>): no row (a run that
+    /// started waiting without one, a store that could not write it) or a store that cannot be read lets the answer through,
+    /// as before. Refusing on either would lock a request for good. An answer and the expiry can still meet after this read;
+    /// the expiry then closes the run with the answer recorded.
+    /// </para>
+    /// </remarks>
+    private async ValueTask RefuseClosedRequestAsync(WorkflowAnswerInput input, CancellationToken cancellationToken)
+    {
+        if (_requests is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<WorkflowRequestRecord> rows;
+
+        try
+        {
+            rows = await _requests.ListByRunAsync(input.RunId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+        {
+            _logger.LogWarning(
+                exception,
+                "The workflow request inbox could not be read for run {RunId}; the answer to request {RequestId} is judged " +
+                "without its row.",
+                input.RunId,
+                input.RequestId);
+
+            return;
+        }
+
+        if (rows.Any(row => row.Status == WorkflowRequestStatus.Closed &&
+                            string.Equals(row.RequestId, input.RequestId, StringComparison.Ordinal)))
+        {
+            throw Invalid($"This request expired. Request '{input.RequestId}' of run '{input.RunId}' is closed and takes no answer.");
+        }
     }
 
     /// <summary>

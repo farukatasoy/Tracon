@@ -498,6 +498,15 @@ internal abstract partial class SqlQueriesBase
                AND status = @status_open;
             """;
 
+        // Only the rows that still name the released answer: a later answer's mark stays.
+        MarkWorkflowRequestsUnanswered = $"""
+            UPDATE {Table("workflow_requests")}
+               SET answered_at = NULL,
+                   last_response_run_id = NULL
+             WHERE {TenantPredicate("tenant_id")} AND session_id = @session_id AND request_id = @request_id
+               AND last_response_run_id = @last_response_run_id AND status = @status_open;
+            """;
+
         CloseWorkflowRequestsByRun = $"""
             UPDATE {Table("workflow_requests")}
                SET status = @status_closed, closed_at = @closed_at

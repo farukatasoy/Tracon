@@ -347,6 +347,9 @@ public sealed class WorkflowRequestInboxTests
         public ValueTask<IReadOnlyList<WorkflowRequestRecord>> ListByRunAsync(Guid runId, CancellationToken cancellationToken = default)
             => inner.ListByRunAsync(runId, cancellationToken);
 
+        public ValueTask<int> MarkUnansweredAsync(string sessionId, string requestId, Guid responseRunId, CancellationToken cancellationToken = default)
+            => inner.MarkUnansweredAsync(sessionId, requestId, responseRunId, cancellationToken);
+
         public ValueTask<int> MarkAnsweredAsync(string sessionId, string requestId, Guid responseRunId, DateTimeOffset answeredAt, CancellationToken cancellationToken = default)
             => inner.MarkAnsweredAsync(sessionId, requestId, responseRunId, answeredAt, cancellationToken);
 
@@ -367,6 +370,9 @@ public sealed class WorkflowRequestInboxTests
 
         public ValueTask<IReadOnlyList<WorkflowRequestRecord>> ListByRunAsync(Guid runId, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("the inbox is unreachable");
+
+        public ValueTask<int> MarkUnansweredAsync(string sessionId, string requestId, Guid responseRunId, CancellationToken cancellationToken = default)
+            => inner.MarkUnansweredAsync(sessionId, requestId, responseRunId, cancellationToken);
 
         public ValueTask<int> MarkAnsweredAsync(string sessionId, string requestId, Guid responseRunId, DateTimeOffset answeredAt, CancellationToken cancellationToken = default)
             => inner.MarkAnsweredAsync(sessionId, requestId, responseRunId, answeredAt, cancellationToken);

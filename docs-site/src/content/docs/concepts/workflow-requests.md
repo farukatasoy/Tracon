@@ -125,6 +125,10 @@ published its own `run.completed` when it ended.
 
 An answer to a closed run is refused with `400`, as an answer to any run that is not
 `AwaitingInput` is, and opens no run. The closed run keeps its usage, cost and event count.
+
+A request whose time limit passed takes no answer, also while the run still waits on another
+request: the answer is refused with `400` and the detail `This request expired.`, and opens no
+run.
 The next retention round deletes its request event, checkpoints and input row by age, like
 those of any finished run; the `workflow_requests` retention target deletes the closed rows
 of the list after `Tracon:Retention:WorkflowRequests:MaxAgeDays` (30 days by default).
@@ -156,7 +160,8 @@ requests is open, and closes them the same way.
 The request and the run are two writes, so an answer can arrive between them.
 
 - An answer **before** the scan closes the request is taken and marks the request answered. At the limit the run closes `Completed`.
-- An answer **between** the two writes is taken too, and its work runs: the run still waits, so the check passes. The request is already closed and cannot be marked. The run you answered then closes `Failed` with `WorkflowRequestExpired`, and the run that carried out your answer is not affected.
+- An answer that arrives after the scan closed the request and before it closed the run is refused with `400` (`This request expired.`).
+- An answer whose checks passed **before** the scan closed the request is taken, and its work runs, even when the request closes before the answer is recorded. The request is then already closed and cannot be marked. The run you answered closes `Failed` with `WorkflowRequestExpired`, and the run that carried out your answer is not affected.
 - An answer **after** the run is closed is refused with `400`, as above. A queued answer (`Prefer: respond-async`) that was accepted before the limit but starts after it fails on its own run for the same reason.
 
 The window is the time between two writes, usually milliseconds.

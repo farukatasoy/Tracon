@@ -200,17 +200,22 @@ public sealed class WorkflowRequestExpirationHttpTests
     }
 
     [Fact]
-    public async Task An_answer_that_arrives_after_the_row_closed_and_before_the_run_did_is_taken_and_the_run_is_then_closed_as_expired()
+    public async Task An_answer_that_passed_its_checks_before_the_row_closed_is_taken_and_the_run_is_then_closed_as_expired()
     {
-        // The two writes of an expiry (the row, then the run) leave a window. An answer that comes
-        // in it passes the check "the run still waits" and starts its work; the row is closed, so
-        // the answer cannot mark it. When the run is closed, nothing on it says it was answered.
+        // The expiry can close the row between the answer's checks and its record. The answer passed
+        // the check "the request is open" and starts its work; the row is closed by the time it is
+        // marked, so the mark changes nothing. When the run is closed, nothing on it says it was answered.
         using var database = new TempSqliteDatabase("request-expiry-window");
         var clock = new ManualClock(TimeProvider.System.GetUtcNow());
         Guid runId;
         Guid answerRun;
 
-        await using (var first = await StartAsync(clock: clock, configureTracon: builder => UseSqliteAndSlowScan(builder, database)))
+        var expireAsTheAnswerIsRecorded = new ExpiringResponseStore(clock);
+
+        await using (var first = await StartAsync(
+                         clock: clock,
+                         configureTracon: builder => UseSqliteAndSlowScan(builder, database),
+                         configureServices: services => services.AddSingleton<IWorkflowResponseStore>(expireAsTheAnswerIsRecorded.Bind)))
         {
             string requestId;
             (runId, requestId) = await RunToAwaitAsync(first, Timed);
@@ -219,9 +224,8 @@ public sealed class WorkflowRequestExpirationHttpTests
 
             var inbox = first.Services.GetRequiredService<IWorkflowRequestStore>();
 
-            (await inbox.ExpireAsync(clock.GetUtcNow(), max: 100)).ShouldHaveSingleItem();
-
             answerRun = await AnswerAsync(first, runId, requestId);
+            expireAsTheAnswerIsRecorded.Closed.ShouldHaveSingleItem();
 
             (await first.WaitForTerminalRunAsync(answerRun)).Status.ShouldBe(RunStatus.Completed);
 
@@ -238,6 +242,48 @@ public sealed class WorkflowRequestExpirationHttpTests
 
         (await RunAsync(second, runId)).GetProperty("error").GetProperty("type").GetString().ShouldBe("WorkflowRequestExpired");
         (await RunAsync(second, answerRun)).GetProperty("status").GetString().ShouldBe("Completed");
+    }
+
+    /// <summary>Closes the due request rows as an answer's record is written, after the answer's checks passed.</summary>
+    private sealed class ExpiringResponseStore(TimeProvider clock) : IWorkflowResponseStore
+    {
+        private InMemoryWorkflowResponseStore _inner = null!;
+        private IServiceProvider _services = null!;
+
+        public IReadOnlyList<WorkflowRequestRecord> Closed { get; private set; } = [];
+
+        public ExpiringResponseStore Bind(IServiceProvider services)
+        {
+            _services = services;
+            _inner = new InMemoryWorkflowResponseStore(services.GetRequiredService<ITenantContext>());
+
+            return this;
+        }
+
+        public async ValueTask<WorkflowResponseClaim> AddAsync(WorkflowResponseRecord record, CancellationToken cancellationToken = default)
+        {
+            Closed = await _services.GetRequiredService<IWorkflowRequestStore>().ExpireAsync(clock.GetUtcNow(), 100, cancellationToken);
+
+            return await _inner.AddAsync(record, cancellationToken);
+        }
+
+        public ValueTask<WorkflowResponseRecord?> FindClaimAsync(string claimScope, string requestId, CancellationToken cancellationToken = default)
+            => _inner.FindClaimAsync(claimScope, requestId, cancellationToken);
+
+        public ValueTask<bool> ReplaceAsync(Guid abandonedResponseRunId, WorkflowResponseRecord replacement, CancellationToken cancellationToken = default)
+            => _inner.ReplaceAsync(abandonedResponseRunId, replacement, cancellationToken);
+
+        public ValueTask<bool> AbandonAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+            => _inner.AbandonAsync(responseRunId, cancellationToken);
+
+        public ValueTask MarkDeliveredAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+            => _inner.MarkDeliveredAsync(responseRunId, cancellationToken);
+
+        public ValueTask<IReadOnlyList<WorkflowResponseRecord>> ListBySourceRunAsync(Guid sourceRunId, CancellationToken cancellationToken = default)
+            => _inner.ListBySourceRunAsync(sourceRunId, cancellationToken);
+
+        public ValueTask<WorkflowResponseRecord?> GetAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+            => _inner.GetAsync(responseRunId, cancellationToken);
     }
 
     private static void UseSqliteAndSlowScan(ITraconBuilder builder, TempSqliteDatabase database)

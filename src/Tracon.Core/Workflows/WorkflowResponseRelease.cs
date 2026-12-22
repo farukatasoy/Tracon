@@ -1,0 +1,290 @@
+using Microsoft.Extensions.Logging;
+
+namespace Tracon;
+
+/// <summary>
+/// Releases an answer that holds a single-answer request although its work is over: its run failed, was cancelled or was
+/// removed. The request takes a new answer afterwards. This is the administrator's way out of a request the answer gate
+/// keeps closed because it cannot prove the answer never reached the workflow.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <strong>What is refused.</strong> A branch answer (it holds no claim); a run that waits for another request, is
+/// running or queued, or completed (the answer's work is going on or done); a job of the run or of a run that continues
+/// it that is still working; a waiting run that no longer awaits input (nobody could answer the reopened request). A tool
+/// approval the workflow received, or may have received through a recovery continuation, is never released: releasing
+/// it lets the same tool call be approved, and run, a second time.
+/// </para>
+/// <para>
+/// <strong>Order.</strong> The audit entry <c>workflow.response.abandoned</c> first, written fail-closed: when it cannot be
+/// written, nothing changes. Then the record is abandoned, atomically in the store, so of two releases, or of a release
+/// and a repeat that re-drives the answer, only one takes it. Then the inbox rows lose the answered mark, best-effort.
+/// Every write after the audit entry uses <see cref="CancellationToken.None"/>.
+/// </para>
+/// </remarks>
+internal sealed class WorkflowResponseRelease(
+    IWorkflowResponseStore responses,
+    IWorkflowRequestStore? requests,
+    IRunStore runs,
+    IJobStore jobs,
+    WorkflowAnswerAuditTrail audit,
+    ITenantContext tenants,
+    ILoggerFactory loggers,
+    TimeProvider? timeProvider = null)
+{
+    /// <summary>The audit action of a released answer.</summary>
+    public const string AuditAction = "workflow.response.abandoned";
+
+    /// <summary>The longest reason kept with a release, the same bound a cancellation reason has.</summary>
+    public const int MaxReasonLength = RunCancellationService.MaxReasonLength;
+
+    /// <summary>The chain state an audit entry names when the answer's run was removed and no run continues it.</summary>
+    private const string Removed = "Removed";
+
+    private const string Refused = "Answer cannot be released";
+
+    private readonly ILogger _logger = loggers.CreateLogger("Tracon.WorkflowEndpoints");
+
+    /// <summary>Releases one answer.</summary>
+    /// <param name="source">
+    /// The waiting run the answer was given to. The caller has read it in its own tenant and authorized it.
+    /// </param>
+    /// <param name="responseRunId">The run of the answer to release.</param>
+    /// <param name="reason">Why the answer is released, kept in the audit entry; <see langword="null"/> when not given.</param>
+    /// <param name="cancellationToken">The caller's token; used until the audit entry is written.</param>
+    /// <returns>The record, abandoned.</returns>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is longer than <see cref="MaxReasonLength"/>.</exception>
+    /// <exception cref="TraconWorkflowQueueException">
+    /// <see cref="WorkflowQueueRefusal.NotFound"/> when the run has no such answer;
+    /// <see cref="WorkflowQueueRefusal.Conflict"/> when the answer may not be released (see the type's remarks).
+    /// </exception>
+    /// <exception cref="TraconException">The audit entry could not be written; nothing changed.</exception>
+    public async ValueTask<WorkflowResponseRecord> ReleaseAsync(
+        RunRecord source,
+        Guid responseRunId,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        if (reason is { Length: > MaxReasonLength })
+        {
+            throw new ArgumentException($"The reason is at most {MaxReasonLength} characters.", nameof(reason));
+        }
+
+        var tenantId = tenants.TenantId;
+        var record = await responses.GetAsync(responseRunId, cancellationToken).ConfigureAwait(false);
+
+        if (record is null || record.SourceRunId != source.Id)
+        {
+            throw new TraconWorkflowQueueException(
+                WorkflowQueueRefusal.NotFound,
+                $"Run '{source.Id}' has no answer with run id '{responseRunId}'.",
+                title: "Answer not found");
+        }
+
+        if (record.Status == WorkflowResponseStatus.Abandoned)
+        {
+            throw Conflict($"The answer of run '{responseRunId}' is already released or was replaced; it holds nothing.");
+        }
+
+        if (record.ClaimScope is null)
+        {
+            throw Conflict(
+                $"The answer of run '{responseRunId}' holds no claim: this workflow opens a branch for every answer, so " +
+                "the request can be answered again as it is.");
+        }
+
+        if (source.Status != RunStatus.AwaitingInput)
+        {
+            throw Conflict(
+                $"Run '{source.Id}' no longer waits for input (status: {source.Status}), so nobody could answer the " +
+                "request again.");
+        }
+
+        var (chain, headExists) = await ReadChainAsync(responseRunId, tenantId, cancellationToken).ConfigureAwait(false);
+
+        await RefuseWhileAJobWorksAsync(responseRunId, chain, tenantId, cancellationToken).ConfigureAwait(false);
+
+        var last = chain.Count > 0 ? chain[^1] : null;
+
+        if (last is not null && last.Status is not (RunStatus.Failed or RunStatus.Canceled))
+        {
+            throw Conflict(last.Status switch
+            {
+                RunStatus.Completed =>
+                    $"Run '{last.Id}' of this answer completed: the workflow finished its work with the answer.",
+
+                // A queued row whose job was never written cannot be cancelled; the same answer again writes it.
+                RunStatus.Queued =>
+                    $"Run '{last.Id}' of this answer is still queued. Give the same answer again to queue its job if it " +
+                    $"has none, or cancel it with POST /api/runs/{last.Id}/cancel, and release the answer again.",
+
+                _ => $"Run '{last.Id}' of this answer is {last.Status}: its work is not over. Wait for it, or cancel it " +
+                     $"with POST /api/runs/{last.Id}/cancel, and release the answer again.",
+            });
+        }
+
+        if (await MayBeToolApprovalAsync(source.Id, record.RequestId, cancellationToken).ConfigureAwait(false))
+        {
+            if (record.Status != WorkflowResponseStatus.Accepted)
+            {
+                throw Conflict(
+                    "This answer approved or refused a tool call and the workflow received it. Releasing it would let the " +
+                    "same call be approved, and run, a second time.");
+            }
+
+            if (chain.Count > (headExists ? 1 : 0))
+            {
+                throw Conflict(
+                    "This answer approved or refused a tool call and a recovery continuation carried it, so the workflow " +
+                    "may have received it. Releasing it would let the same call be approved, and run, a second time.");
+            }
+        }
+
+        await AuditAsync(tenantId, source, record, last, reason, cancellationToken).ConfigureAwait(false);
+
+        // From here on never on the caller's token: the entry says the answer was released.
+        if (!await responses.AbandonAsync(responseRunId, CancellationToken.None).ConfigureAwait(false))
+        {
+            throw Conflict(
+                $"The answer of run '{responseRunId}' was released or replaced by another call at the same time.");
+        }
+
+        await UnmarkAsync(record).ConfigureAwait(false);
+
+        return record with { Status = WorkflowResponseStatus.Abandoned };
+    }
+
+    /// <summary>
+    /// Reads the run the answer started and the runs that continue it; when its row was removed, the runs that continue it.
+    /// </summary>
+    private async ValueTask<(List<RunRecord> Chain, bool HeadExists)> ReadChainAsync(
+        Guid responseRunId,
+        string tenantId,
+        CancellationToken cancellationToken)
+    {
+        var chain = await WorkflowContinuationChain
+            .ReadAsync(runs, responseRunId, tenantId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (chain.Count > 0)
+        {
+            return (chain, true);
+        }
+
+        var continuations = await WorkflowContinuationChain
+            .ReadContinuationsAsync(runs, responseRunId, tenantId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return (continuations, false);
+    }
+
+    /// <summary>
+    /// Refuses while a job of the answer's run, or of a run that continues it, is pending, leased or running: that job
+    /// owns the work and may still apply the answer.
+    /// </summary>
+    private async ValueTask RefuseWhileAJobWorksAsync(
+        Guid responseRunId,
+        List<RunRecord> chain,
+        string tenantId,
+        CancellationToken cancellationToken)
+    {
+        foreach (var runId in chain.Select(static run => run.Id).Prepend(responseRunId).Distinct())
+        {
+            if (await jobs.GetAsync(tenantId, runId, cancellationToken).ConfigureAwait(false)
+                is { Status: JobStatus.Pending or JobStatus.Leased or JobStatus.Running })
+            {
+                throw Conflict(
+                    $"A queued job is still working on run '{runId}' of this answer. Wait for it, or cancel the run with " +
+                    $"POST /api/runs/{runId}/cancel, and release the answer again.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the request waits for a tool approval, as the waiting run recorded it. A request whose event cannot be
+    /// found is treated as one: releasing an approval by mistake can run a tool twice.
+    /// </summary>
+    private async ValueTask<bool> MayBeToolApprovalAsync(Guid sourceRunId, string requestId, CancellationToken cancellationToken)
+    {
+        await foreach (var runEvent in runs.ReadEventsAsync(sourceRunId, 0, cancellationToken).ConfigureAwait(false))
+        {
+            if (runEvent.Type == RunEventType.WorkflowRequest &&
+                string.Equals(runEvent.Text, requestId, StringComparison.Ordinal))
+            {
+                return WorkflowToolApprovalFacts.Read(runEvent.Payload).IsToolApproval;
+            }
+        }
+
+        return true;
+    }
+
+    private async ValueTask AuditAsync(
+        string tenantId,
+        RunRecord source,
+        WorkflowResponseRecord record,
+        RunRecord? last,
+        string? reason,
+        CancellationToken cancellationToken)
+        => await AuditRecorder.WriteOrThrowAsync(
+            audit.Log,
+            audit.Actors.Resolve(),
+            _logger,
+            audit.Metrics,
+            tenantId,
+            action: AuditAction,
+            entity: $"workflow:{source.WorkflowName}",
+            before: null,
+            after: AuditPayload.Write(writer =>
+            {
+                writer.WriteString("sourceRunId", source.Id);
+                writer.WriteString("requestId", record.RequestId);
+                writer.WriteString("responseRunId", record.ResponseRunId);
+                writer.WriteString("answerStatus", record.Status.ToString());
+                writer.WriteString("chainState", last?.Status.ToString() ?? Removed);
+
+                if (last is not null)
+                {
+                    writer.WriteString("lastRunId", last.Id);
+                }
+
+                if (reason is not null)
+                {
+                    writer.WriteString("reason", reason);
+                }
+            }),
+            refusal: $"The answer to request '{record.RequestId}' of run '{source.Id}' was not released",
+            timeProvider: timeProvider,
+            cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Takes the released answer's mark off the inbox rows, so the request is listed as waiting for an answer again.
+    /// Best-effort, like the mark itself: a row that keeps it can still be answered.
+    /// </summary>
+    private async ValueTask UnmarkAsync(WorkflowResponseRecord record)
+    {
+        if (requests is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await requests.MarkUnansweredAsync(record.SessionId, record.RequestId, record.ResponseRunId, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            _logger.LogWarning(
+                exception,
+                "The answer to request {RequestId} (run {RunId}) was released, but its mark in the workflow request inbox " +
+                "could not be removed; the request stays listed as answered and can still be answered.",
+                record.RequestId,
+                record.ResponseRunId);
+        }
+    }
+
+    private static TraconWorkflowQueueException Conflict(string detail)
+        => new(WorkflowQueueRefusal.Conflict, detail, title: Refused);
+}

@@ -943,7 +943,7 @@ export interface paths {
         put?: never;
         /**
          * Responds to a pending request and resumes the run, streamed or queued with 'Prefer: respond-async'.
-         * @description The response is matched to the request re-published with the same ID in the execution resumed from the checkpoint. Resuming opens a NEW runs row; events stream over SSE — so this STARTS a run, and a registered IRunAuthorizationHandler is asked with the source run's id; a denial returns 403 before any run row is opened. The answer is checked before the stream opens: a response of the wrong shape, a run that is not waiting and an unknown request id are all 400; an unknown run is 404. The run continues with the version of the workflow's definition it recorded, or with the stored version 'definitionVersion' names (a version the workflow does not have is 400). With 'Prefer: respond-async' it is then queued: the reply is '202 Accepted' and the run continues in the background worker, so a machine that answers a request does not have to keep a connection open. The queued answer is stored with the job until the job is removed; do not put a secret in it. 'Idempotency-Key' is accepted only together with 'Prefer: respond-async'. Every answer that starts a run is written to the audit trail as 'workflow.respond' before the run starts, with a SHA-256 of the answer and never the answer itself; when that entry cannot be written the answer is refused with 500 and nothing is started. A workflow whose responseMode is 'SingleAnswer' takes one answer per request: repeating the same answer (approved, text and data; the checkpoint and version do not count) starts nothing and follows the run the first one started - the same SSE frames read from the stored run, or the same 202 with 'Prefer: respond-async' - and a different answer is 409, which names neither the run nor the other answer. An answer whose run failed or was cancelled before the workflow received it can be given again and starts a new run. With 'Branch', the default, every answer opens a new run. A request whose 'form' is 'ToolApproval' is an agent's tool call that waits for approval: answer it with 'approved', a reason in 'text' that the model reads, and 'remember' to also save the approval as a rule for that agent and tool. It takes no 'data': the tool call comes from the request the workflow recorded, so an answer cannot approve a different one. The decision is audited as 'approval.decision' before it is applied, and 'remember' with 'approved' false, or on any other form, is 400.
+         * @description The response is matched to the request re-published with the same ID in the execution resumed from the checkpoint. Resuming opens a NEW runs row; events stream over SSE — so this STARTS a run, and a registered IRunAuthorizationHandler is asked with the source run's id; a denial returns 403 before any run row is opened. The answer is checked before the stream opens: a response of the wrong shape, a run that is not waiting and an unknown request id are all 400; an unknown run is 404. The run continues with the version of the workflow's definition it recorded, or with the stored version 'definitionVersion' names (a version the workflow does not have is 400). With 'Prefer: respond-async' it is then queued: the reply is '202 Accepted' and the run continues in the background worker, so a machine that answers a request does not have to keep a connection open. The queued answer is stored with the job until the job is removed; do not put a secret in it. 'Idempotency-Key' is accepted only together with 'Prefer: respond-async'. Every answer that starts a run is written to the audit trail as 'workflow.respond' before the run starts, with a SHA-256 of the answer and never the answer itself; when that entry cannot be written the answer is refused with 500 and nothing is started. A workflow whose responseMode is 'SingleAnswer' takes one answer per request: repeating the same answer (approved, text and data; the checkpoint and version do not count) starts nothing and follows the run the first one started - the same SSE frames read from the stored run, or the same 202 with 'Prefer: respond-async' - and a different answer is 409, which names neither the run nor the other answer. An answer whose run failed or was cancelled before the workflow received it can be given again and starts a new run; so can one whose run was removed by a data erasure, when nothing shows that the workflow received it, and otherwise it is 409 and an administrator can release it (POST .../responses/{responseRunId}/abandon). A request whose time limit passed takes no answer (400), even while the run waits on another one. With 'Branch', the default, every answer opens a new run. A request whose 'form' is 'ToolApproval' is an agent's tool call that waits for approval: answer it with 'approved', a reason in 'text' that the model reads, and 'remember' to also save the approval as a rule for that agent and tool. It takes no 'data': the tool call comes from the request the workflow recorded, so an answer cannot approve a different one. The decision is audited as 'approval.decision' before it is applied, and 'remember' with 'approved' false, or on any other form, is 400.
          */
         post: operations["TraconRespondWorkflowRequest"];
         delete?: never;
@@ -961,11 +961,31 @@ export interface paths {
         };
         /**
          * Lists the answers given to a run's human input requests.
-         * @description One entry per answer that started a run, oldest first: the request it answered, the run it started (responseRunId), who answered and when, and a SHA-256 of the answer (answerHash) - never the answer itself. The hash tells two answers apart; it does not hide an answer with few possible values, such as a yes or no. 'claimScope' is set when the workflow takes one answer per request; 'status' is Accepted until the workflow received the answer (Delivered), and Abandoned for an answer whose run stopped and was started again. A run belonging to another tenant, and a denial by a registered IRunAuthorizationHandler, both return the same 404.
+         * @description One entry per answer that started a run, oldest first: the request it answered, the run it started (responseRunId), who answered and when, and a SHA-256 of the answer (answerHash) - never the answer itself. The hash tells two answers apart; it does not hide an answer with few possible values, such as a yes or no. 'claimScope' is set when the workflow takes one answer per request; 'status' is Accepted until the workflow received the answer (Delivered), and Abandoned for an answer whose run stopped and was started again, or that was released. A run belonging to another tenant, and a denial by a registered IRunAuthorizationHandler, both return the same 404.
          */
         get: operations["TraconListWorkflowResponses"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/runs/{runId}/responses/{responseRunId}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Releases a locked answer, so its request can be answered again.
+         * @description A workflow with responseMode 'SingleAnswer', and every tool approval, takes one answer per request. An answer whose run failed, was cancelled or was removed can keep the request closed: the same answer only follows it or cannot start it again, and a different answer is 409. This releases that answer: it becomes 'Abandoned', the request is listed as unanswered again and takes a new answer. The release is written to the audit trail as 'workflow.response.abandoned' before anything changes, with the optional 'reason'; when that entry cannot be written nothing changes (500). A new answer starts the workflow from the waiting run's checkpoint: side effects the stopped run already had are not undone and can happen again. 409: the answer's run, or a run that continues it, waits for another request, is running or queued, completed, or still has a job; the waiting run no longer waits for input; the answer is already abandoned; the workflow opens a branch for every answer; or the answer decided a tool call that the workflow received, or may have received through a recovery continuation, which would let the call run twice. A run belonging to another tenant, an answer that is not the run's, and a denial by a registered IRunAuthorizationHandler return 404.
+         */
+        post: operations["TraconAbandonWorkflowResponse"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9883,6 +9903,14 @@ export interface components {
              */
             definitionVersion?: null | number | string;
         };
+        /** @description Request to release a locked answer of a workflow request. */
+        WorkflowResponseAbandonHttpRequest: {
+            /**
+             * @description Why the answer is released. It is written to the audit entry, so do not put a secret or
+             *     personal data in it. At most 256 characters.
+             */
+            reason?: null | string;
+        };
         /**
          * @description How a workflow treats more than one answer to the same pending human request.
          * @enum {unknown}
@@ -10413,6 +10441,7 @@ export type WorkflowNodeReference = components['schemas']['WorkflowNodeReference
 export type WorkflowPendingRequest = components['schemas']['WorkflowPendingRequest'];
 export type WorkflowRequestForm = components['schemas']['WorkflowRequestForm'];
 export type WorkflowRespondHttpRequest = components['schemas']['WorkflowRespondHttpRequest'];
+export type WorkflowResponseAbandonHttpRequest = components['schemas']['WorkflowResponseAbandonHttpRequest'];
 export type WorkflowResponseMode = components['schemas']['WorkflowResponseMode'];
 export type WorkflowResponseRecord = components['schemas']['WorkflowResponseRecord'];
 export type WorkflowResponseStatus = components['schemas']['WorkflowResponseStatus'];
@@ -12623,6 +12652,78 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TraconAbandonWorkflowResponse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+                responseRunId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WorkflowResponseAbandonHttpRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowResponseRecord"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

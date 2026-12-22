@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client, openStream, STREAM_IDLE_TIMEOUT_MS, TraconError, unwrap } from '../lib/api';
 import { readSse, SseIdleTimeoutError } from '@tracon/client';
 import { Link, useNavigate, useSearchParams } from '../lib/router';
@@ -23,6 +23,7 @@ import {
   TextInput,
 } from '../components/ui';
 import { Tooltip } from '../components/tooltip';
+import { ConfirmDialog } from '../components/confirm-dialog';
 import { hasMissingRequiredParameter, ParameterInputs } from '../components/parameter-inputs';
 import { SpinnerIcon } from '../components/icons';
 import { WorkflowGraphLegend, WorkflowGraphView } from '../components/workflow-graph';
@@ -497,6 +498,7 @@ export function WorkflowDetailScreen({ name, meta }: { name: string; meta: Meta 
                     ) ?? null
                   }
                   disabled={streaming || !meta.roles.canOperate}
+                  canRelease={!streaming && meta.roles.canAdminister}
                   onRespond={(body) => void respond(request, body)}
                 />
               ))}
@@ -563,12 +565,15 @@ function PendingRequestCard({
   request,
   answeredBy,
   disabled,
+  canRelease,
   onRespond,
 }: {
   request: WorkflowPendingRequest;
   /** The answer already given to this request, when there is one. */
   answeredBy: WorkflowResponseRecord | null;
   disabled: boolean;
+  /** Whether this operator may release a locked answer (the server asks for the Admin role). */
+  canRelease: boolean;
   onRespond: (body: Record<string, unknown>) => void;
 }): ReactNode {
   const t = useT();
@@ -595,6 +600,8 @@ function PendingRequestCard({
             </Link>
           </span>
         )}
+        {/* A branch answer holds no claim: the request can be answered again as it is. */}
+        {canRelease && answeredBy?.claimScope != null && <ReleaseAnswer record={answeredBy} />}
       </div>
 
       {request.prompt != null && request.prompt.length > 0 && (
@@ -779,4 +786,55 @@ function parseJson(text: string): unknown {
   } catch {
     return text;
   }
+}
+
+/**
+ * Releases an answer that keeps its request closed: its run failed, was cancelled or was removed.
+ *
+ * The server decides whether it may be released; a refusal is shown in the dialog, in the server's words.
+ */
+function ReleaseAnswer({ record }: { record: WorkflowResponseRecord }): ReactNode {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+
+  const release = useMutation({
+    mutationFn: () =>
+      unwrap(
+        client.POST('/api/workflows/runs/{runId}/responses/{responseRunId}/abandon', {
+          params: { path: { runId: record.sourceRunId, responseRunId: record.responseRunId } },
+        }),
+      ),
+    onSuccess: async () => {
+      setOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['workflow-responses', record.sourceRunId] });
+      await queryClient.invalidateQueries({ queryKey: ['workflow-requests', record.sourceRunId] });
+    },
+  });
+
+  return (
+    <>
+      <Tooltip text={t('workflowDetail.releaseHint')}>
+        <Button
+          testId="workflow-release-answer"
+          onClick={() => {
+            release.reset();
+            setOpen(true);
+          }}
+        >
+          {t('workflowDetail.release')}
+        </Button>
+      </Tooltip>
+      <ConfirmDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        onConfirm={() => release.mutate()}
+        title={t('workflowDetail.releaseTitle')}
+        consequence={t('workflowDetail.releaseHint')}
+        confirmLabel={t('workflowDetail.release')}
+        busy={release.isPending}
+        error={release.error}
+      />
+    </>
+  );
 }

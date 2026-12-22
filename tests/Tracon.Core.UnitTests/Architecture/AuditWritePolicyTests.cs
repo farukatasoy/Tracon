@@ -34,10 +34,10 @@ public sealed class AuditWritePolicyTests
 
     /// <summary>
     /// The fail-closed operations: the file each one lives in, and every action name it
-    /// writes. This list IS the published contract of the audit guarantee — eight operations refuse to
+    /// writes. This list IS the published contract of the audit guarantee — nine operations refuse to
     /// apply when their audit entry cannot be written, and every other audit write is
-    /// best-effort. The seventh is answering a workflow request; the eighth is answering
-    /// a tool's request for user input.
+    /// best-effort. The seventh is answering a workflow request; the eighth is releasing a locked
+    /// workflow answer; the ninth is answering a tool's request for user input.
     /// </summary>
     /// <remarks>
     /// Adding or removing an entry changes a published security guarantee, so it travels
@@ -88,6 +88,12 @@ public sealed class AuditWritePolicyTests
             "src/Tracon.Core/Workflows/WorkflowResponseGate.Recording.cs",
             ["workflow.respond"]),
         (
+            // An administrator frees a request an answer holds: the entry comes before the record is
+            // abandoned, so a request is never reopened without a record of who reopened it.
+            "Releasing a locked workflow answer",
+            "src/Tracon.Core/Workflows/WorkflowResponseRelease.cs",
+            ["workflow.response.abandoned"]),
+        (
             // Every answer to an MCP server's request for input, before the suspended tool call
             // runs again: the answer releases what a third-party server asked for into a tool
             // call. The entry names the request, the tool and the NAMES of the fields.
@@ -100,12 +106,12 @@ public sealed class AuditWritePolicyTests
     /// The expected number of <c>WriteOrThrowAsync</c> call sites across the whole tree.
     /// </summary>
     /// <remarks>
-    /// ELEVEN, not eight: grant and revoke are two call sites of one operation, so are the
+    /// TWELVE, not nine: grant and revoke are two call sites of one operation, so are the
     /// trigger upsert and the trigger delete, and an approval decision can arrive on two
     /// surfaces (the approval inbox and the run request body). Counting operations and
     /// counting call sites are different questions, and this test asks both.
     /// </remarks>
-    private const int ExpectedFailClosedCallSites = 11;
+    private const int ExpectedFailClosedCallSites = 12;
 
     /// <remarks>
     /// No <c>\b</c> before <c>auditLog</c> — a word boundary does not exist between
@@ -181,15 +187,15 @@ public sealed class AuditWritePolicyTests
         var missing = new List<string>();
 
         // A qualifier in brackets marks a second SURFACE of the same operation, not an
-        // eighth operation: "An approval decision (in band)" and "(out of band)" are one
+        // ninth operation: "An approval decision (in band)" and "(out of band)" are one
         // published guarantee reached two ways.
         FailClosedOperations
             .Select(static entry => BaseOperation(entry.Operation))
             .Distinct(StringComparer.Ordinal)
             .Count()
             .ShouldBe(
-                8,
-                "The published guarantee names eight fail-closed operations. Changing that number "
+                9,
+                "The published guarantee names nine fail-closed operations. Changing that number "
                 + "changes what consumers were promised, not just this test.");
 
         foreach (var (operation, file, actions) in FailClosedOperations)
@@ -221,7 +227,7 @@ public sealed class AuditWritePolicyTests
 
         missing.ShouldBeEmpty(
             "A fail-closed operation no longer takes the fail-closed path, or moved file. Each "
-            + "of these eight operations refuses to apply when its audit entry cannot be written; "
+            + "of these nine operations refuses to apply when its audit entry cannot be written; "
             + "losing that is invisible until the audit store actually breaks in production.");
     }
 

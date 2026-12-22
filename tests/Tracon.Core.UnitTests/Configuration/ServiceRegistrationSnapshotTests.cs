@@ -292,6 +292,7 @@ public sealed class ServiceRegistrationSnapshotTests
         "Tracon.WorkflowRunJobWriter | Scoped | Factory",
         "Tracon.WorkflowContinuationChecks | Scoped | Factory",
         "Tracon.WorkflowResponseGate | Scoped | Factory",
+        "Tracon.WorkflowResponseRelease | Scoped | Factory",
         "Tracon.IWorkflowRunQueue | Scoped | Factory",
         "Tracon.IEvalStore | Singleton | Tracon.InMemoryEvalStore",
         "Tracon.EvalCheckRegistry | Singleton | Tracon.EvalCheckRegistry",

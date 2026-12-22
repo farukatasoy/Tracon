@@ -506,6 +506,55 @@ describe('WorkflowDetailScreen answers', () => {
     expect(within(answered).getByRole('link').getAttribute('href')).toContain(encodeURIComponent(continuation));
   });
 
+  it('lets an administrator release a single answer after a confirmation', async () => {
+    const released: string[] = [];
+
+    restoreFetch = installApiMock([
+      ...routes(409),
+      {
+        method: 'POST' as const,
+        pattern: 'api/workflows/runs/:runId/responses/:responseRunId/abandon',
+        handler: (params: Record<string, string>) => {
+          released.push(`${params.runId}/${params.responseRunId}`);
+
+          return { responseRunId: continuation, sourceRunId: runId, status: 'Abandoned' };
+        },
+      },
+    ]);
+
+    const user = userEvent.setup();
+
+    renderScreen(<WorkflowDetailScreen name="plain" meta={testMeta} />);
+
+    await user.click(await screen.findByTestId('workflow-run'));
+    await user.click(await screen.findByTestId('workflow-release-answer'));
+
+    expect(released).toEqual([]);
+
+    await user.click(await screen.findByTestId('confirm-accept'));
+
+    await waitFor(() => expect(released).toEqual([`${runId}/${continuation}`]));
+    await waitFor(() => expect(screen.queryByTestId('confirm-accept')).toBeNull());
+  });
+
+  it('offers no release to an operator who is not an administrator', async () => {
+    restoreFetch = installApiMock(routes(409));
+
+    const user = userEvent.setup();
+
+    renderScreen(
+      <WorkflowDetailScreen
+        name="plain"
+        meta={{ ...testMeta, roles: { canRead: true, canOperate: true, canAdminister: false } }}
+      />,
+    );
+
+    await user.click(await screen.findByTestId('workflow-run'));
+    await screen.findByTestId('workflow-request-answered');
+
+    expect(screen.queryByTestId('workflow-release-answer')).toBeNull();
+  });
+
   it('says a different answer was refused, in the reader’s words, when the server answers 409', async () => {
     restoreFetch = installApiMock(routes(409));
 

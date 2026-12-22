@@ -116,7 +116,15 @@ internal sealed partial class WorkflowResponseGate
         // No re-drive here: a repeat that finds the job already written returns it whatever its state, and this is the same
         // repeat, met earlier.
         return state.Gone
-            ? new Decision(Outcome.Gone, existing.ResponseRunId, Guid.Empty, Redrive: false, MissingJob: false)
+            ? new Decision(
+                Outcome.Gone,
+                existing.ResponseRunId,
+                Guid.Empty,
+                Redrive: false,
+                MissingJob: false,
+
+                // A branch answer claims nothing, so it has nothing an administrator could release.
+                existing.ClaimScope is null ? Guid.Empty : existing.SourceRunId)
             : new Decision(Outcome.Follow, existing.ResponseRunId, state.InFlight, Redrive: false, state.MissingJob);
     }
 
@@ -297,8 +305,8 @@ internal sealed partial class WorkflowResponseGate
         IdInUse,
 
         /// <summary>
-        /// An identical answer holds the request, but the run it started no longer exists (a data
-        /// subject erasure removed it); there is nothing to follow.
+        /// An identical answer holds the request, the run it started no longer exists (a data subject erasure removed it)
+        /// and the answer may already have reached the workflow: there is nothing to follow and nothing to start again.
         /// </summary>
         Gone,
     }
@@ -351,7 +359,18 @@ internal sealed partial class WorkflowResponseGate
     /// Whether the followed run is a queued run whose job was never written: the follower writes
     /// it before it follows (see <see cref="ReadStateAsync"/>).
     /// </param>
-    private readonly record struct Decision(Outcome Outcome, Guid RunId, Guid FollowRunId, bool Redrive, bool MissingJob);
+    /// <param name="RecordSourceRunId">
+    /// The waiting run the record that holds the request answered, set for <see cref="Outcome.Gone"/>: it is the run whose
+    /// answers an administrator releases, which is not always the run this answer names (a resume republishes a request).
+    /// Empty when the record claims nothing.
+    /// </param>
+    private readonly record struct Decision(
+        Outcome Outcome,
+        Guid RunId,
+        Guid FollowRunId,
+        bool Redrive,
+        bool MissingJob,
+        Guid RecordSourceRunId = default);
 
     /// <summary>What the waiting run recorded about the request being answered.</summary>
     /// <param name="Answer">The decision; <see langword="null"/> for a request that is not a tool approval.</param>
@@ -360,7 +379,10 @@ internal sealed partial class WorkflowResponseGate
 
     /// <summary>What a stored answer's run chain says about it.</summary>
     /// <param name="Gone">The record's run no longer exists.</param>
-    /// <param name="Stopped">The work stopped before it finished with the answer.</param>
+    /// <param name="Stopped">
+    /// The work stopped before it finished with the answer, so the same answer may start it again. For a removed run
+    /// (<paramref name="Gone"/>) it is true only when the answer is proven never to have reached the workflow.
+    /// </param>
     /// <param name="InFlight">The run a follower watches first.</param>
     /// <param name="MissingJob">The record's run is a queued run with no job.</param>
     private readonly record struct RecordState(bool Gone, bool Stopped, Guid InFlight, bool MissingJob);

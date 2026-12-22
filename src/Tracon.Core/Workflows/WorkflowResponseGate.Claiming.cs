@@ -118,9 +118,10 @@ internal sealed partial class WorkflowResponseGate
 
             var state = await ReadStateAsync(existing, answer.TenantId, cancellationToken).ConfigureAwait(false);
 
-            if (state.Gone)
+            // A run that no longer exists and that cannot be proven never to have reached the workflow.
+            if (state.Gone && !state.Stopped)
             {
-                return new Decision(Outcome.Gone, existing.ResponseRunId, Guid.Empty, Redrive: false, MissingJob: false);
+                return new Decision(Outcome.Gone, existing.ResponseRunId, Guid.Empty, Redrive: false, MissingJob: false, existing.SourceRunId);
             }
 
             if (!state.Stopped)
@@ -197,9 +198,12 @@ internal sealed partial class WorkflowResponseGate
     /// for good.
     /// </para>
     /// <para>
-    /// A record whose run no longer exists is <see cref="Outcome.Gone"/>: the row was opened before
-    /// the record (see the type's remarks), so a missing row was removed later, by a data subject
-    /// erasure.
+    /// <strong>A run that no longer exists</strong> was removed after its record was written (the row is opened before the
+    /// record, see the type's remarks), by a data subject erasure. It is <see cref="RecordState.Gone"/>, and the same answer
+    /// starts the work again only when all three hold (<see cref="NeverReachedTheWorkflowAsync"/>): the record is still
+    /// <see cref="WorkflowResponseStatus.Accepted"/>, no job with the run's id is still working, and no run continues it.
+    /// Otherwise the decision is <see cref="Outcome.Gone"/>, and an administrator can release the answer
+    /// (<see cref="WorkflowResponseRelease"/>).
     /// </para>
     /// </remarks>
     private async ValueTask<RecordState> ReadStateAsync(
@@ -213,7 +217,9 @@ internal sealed partial class WorkflowResponseGate
 
         if (chain.Count == 0)
         {
-            return new RecordState(Gone: true, Stopped: false, Guid.Empty, MissingJob: false);
+            var neverReached = await NeverReachedTheWorkflowAsync(existing, tenantId, cancellationToken).ConfigureAwait(false);
+
+            return new RecordState(Gone: true, neverReached, Guid.Empty, MissingJob: false);
         }
 
         var last = chain[^1];
@@ -270,6 +276,42 @@ internal sealed partial class WorkflowResponseGate
         }
 
         return new RecordState(Gone: false, Stopped: true, last.Id, MissingJob: false);
+    }
+
+    /// <summary>
+    /// Whether the answer of a record whose run was removed is proven never to have reached the workflow, so starting it
+    /// again cannot apply it twice.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <strong><see cref="WorkflowResponseStatus.Accepted"/> alone is not proof.</strong> A recovery continuation applies the
+    /// answer under its own run id. The engine marks the record delivered for it too, and a continuation's row survives the
+    /// erasure of the run it continues (no foreign key empties <see cref="RunRecord.ContinuedFromRunId"/>), so either one
+    /// keeps the answer closed: the mark when the continuation was erased with its head, the row when the mark was lost.
+    /// </para>
+    /// <para>A job that is still working on the run is its owner, as for a run that exists.</para>
+    /// </remarks>
+    private async ValueTask<bool> NeverReachedTheWorkflowAsync(
+        WorkflowResponseRecord existing,
+        string tenantId,
+        CancellationToken cancellationToken)
+    {
+        if (existing.Status != WorkflowResponseStatus.Accepted)
+        {
+            return false;
+        }
+
+        if (await _jobs.GetAsync(tenantId, existing.ResponseRunId, cancellationToken).ConfigureAwait(false)
+            is { Status: JobStatus.Pending or JobStatus.Leased or JobStatus.Running })
+        {
+            return false;
+        }
+
+        var continuations = await WorkflowContinuationChain
+            .ReadContinuationsAsync(_runs, existing.ResponseRunId, tenantId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return continuations.Count == 0;
     }
 
     /// <summary>Closes a queued row whose job ended without closing it. Best-effort, as <see cref="CloseAsync"/>.</summary>

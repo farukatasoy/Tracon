@@ -424,7 +424,10 @@ internal static partial class WorkflowEndpoints
                 "version do not count) starts nothing and follows the run the first one started - the same SSE " +
                 "frames read from the stored run, or the same 202 with 'Prefer: respond-async' - and a different " +
                 "answer is 409, which names neither the run nor the other answer. An answer whose run failed or " +
-                "was cancelled before the workflow received it can be given again and starts a new run. With " +
+                "was cancelled before the workflow received it can be given again and starts a new run; so can one " +
+                "whose run was removed by a data erasure, when nothing shows that the workflow received it, and " +
+                "otherwise it is 409 and an administrator can release it (POST .../responses/{responseRunId}/abandon). " +
+                "A request whose time limit passed takes no answer (400), even while the run waits on another one. With " +
                 "'Branch', the default, every answer opens a new run. A request whose 'form' is 'ToolApproval' is " +
                 "an agent's tool call that waits for approval: answer it with 'approved', a reason in 'text' that " +
                 "the model reads, and 'remember' to also save the approval as a rule for that agent and tool. " +
@@ -452,10 +455,37 @@ internal static partial class WorkflowEndpoints
                 "never the answer itself. The hash tells two answers apart; it does not hide an answer with " +
                 "few possible values, such as a yes or no. 'claimScope' is set when the workflow takes one " +
                 "answer per request; 'status' is Accepted until the workflow received the answer (Delivered), " +
-                "and Abandoned for an answer whose run stopped and was started again. A run belonging to " +
+                "and Abandoned for an answer whose run stopped and was started again, or that was released. A run belonging to " +
                 "another tenant, and a denial by a registered IRunAuthorizationHandler, both return the same 404.")
             .Produces<IReadOnlyList<WorkflowResponseRecord>>()
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        builder.MapPost("/api/workflows/runs/{runId:guid}/responses/{responseRunId:guid}/abandon", AbandonResponseAsync)
+            .RequireRole(roles.Admin)
+            .RequireApiKeyScope(ApiKeyScope.RunsWrite)
+            .WithName("TraconAbandonWorkflowResponse")
+            .WithTags("Tracon", "Workflows")
+            .WithSummary("Releases a locked answer, so its request can be answered again.")
+            .Accepts<WorkflowResponseAbandonHttpRequest>(true, "application/json")
+            .WithDescription(
+                "A workflow with responseMode 'SingleAnswer', and every tool approval, takes one answer per " +
+                "request. An answer whose run failed, was cancelled or was removed can keep the request closed: the " +
+                "same answer only follows it or cannot start it again, and a different answer is 409. This releases " +
+                "that answer: it becomes 'Abandoned', the request is listed as unanswered again and takes a new " +
+                "answer. The release is written to the audit trail as 'workflow.response.abandoned' before anything " +
+                "changes, with the optional 'reason'; when that entry cannot be written nothing changes (500). " +
+                "A new answer starts the workflow from the waiting run's checkpoint: side effects the stopped run " +
+                "already had are not undone and can happen again. 409: the answer's run, or a run that continues it, " +
+                "waits for another request, is running or queued, completed, or still has a job; the waiting run no " +
+                "longer waits for input; the answer is already abandoned; the workflow opens a branch for every answer; " +
+                "or the answer decided a tool call that the workflow received, or may have received through a " +
+                "recovery continuation, which would let the call run twice. A run belonging to another tenant, an " +
+                "answer that is not the run's, and a denial by a registered IRunAuthorizationHandler return 404.")
+            .Produces<WorkflowResponseRecord>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
     }
 
 }

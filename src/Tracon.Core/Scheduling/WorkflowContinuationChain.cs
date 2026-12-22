@@ -12,9 +12,10 @@ namespace Tracon;
 /// one is the work in flight.
 /// </para>
 /// <para>
-/// Recovery decides what an interrupted job does from the chain's last run, and the
+/// Recovery decides what an interrupted job does from the chain's last run, the
 /// workflow respond endpoint decides from it whether an answer's run stopped before it
-/// finished. Both read it here, so the two cannot walk the chain differently.
+/// finished, and the release of an answer whether its work is still going. All read it here,
+/// so they cannot walk the chain differently.
 /// </para>
 /// </remarks>
 internal static class WorkflowContinuationChain
@@ -49,7 +50,45 @@ internal static class WorkflowContinuationChain
         }
 
         var chain = new List<RunRecord> { head };
-        var seen = new HashSet<Guid> { head.Id };
+
+        await ExtendAsync(runStore, chain, head.Id, tenantId, cancellationToken).ConfigureAwait(false);
+
+        return chain;
+    }
+
+    /// <summary>
+    /// Reads the runs that continue one run, also when that run's own row no longer exists: a data subject erasure
+    /// removes rows and leaves the link of the runs that continue them.
+    /// </summary>
+    /// <param name="runStore">The run store.</param>
+    /// <param name="headRunId">The run the continuations started from.</param>
+    /// <param name="tenantId">The tenant the runs must belong to.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The continuations, first to last, without the head; empty when no run continues it.</returns>
+    public static async ValueTask<List<RunRecord>> ReadContinuationsAsync(
+        IRunStore runStore,
+        Guid headRunId,
+        string tenantId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(runStore);
+
+        var continuations = new List<RunRecord>();
+
+        await ExtendAsync(runStore, continuations, headRunId, tenantId, cancellationToken).ConfigureAwait(false);
+
+        return continuations;
+    }
+
+    private static async ValueTask ExtendAsync(
+        IRunStore runStore,
+        List<RunRecord> chain,
+        Guid headRunId,
+        string tenantId,
+        CancellationToken cancellationToken)
+    {
+        var seen = new HashSet<Guid> { headRunId };
+        var last = chain.Count > 0 ? chain[^1].Id : headRunId;
 
         while (chain.Count < MaxLength)
         {
@@ -58,7 +97,7 @@ internal static class WorkflowContinuationChain
                     new RunQuery
                     {
                         TenantId = tenantId,
-                        ContinuedFromRunId = chain[^1].Id,
+                        ContinuedFromRunId = last,
                         Kind = RunKind.Workflow,
                         Take = 1,
                     },
@@ -73,8 +112,7 @@ internal static class WorkflowContinuationChain
             }
 
             chain.Add(next);
+            last = next.Id;
         }
-
-        return chain;
     }
 }

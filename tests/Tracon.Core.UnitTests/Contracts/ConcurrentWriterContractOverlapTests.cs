@@ -46,6 +46,14 @@ public sealed class ConcurrentWriterContractOverlapTests
         => AssertOverlapAsync(new ResponseFixture(), static contract => contract.Concurrent_replacements_of_one_record_leave_exactly_one_claim());
 
     [Fact]
+    public Task The_workflow_response_release_case_has_calls_in_the_store_at_the_same_time()
+        => AssertOverlapAsync(new ResponseFixture(), static contract => contract.Concurrent_releases_of_one_record_let_exactly_one_abandon_it());
+
+    [Fact]
+    public Task The_workflow_response_release_against_replacement_case_has_calls_in_the_store_at_the_same_time()
+        => AssertOverlapAsync(new ResponseFixture(), static contract => contract.An_abandon_that_races_a_replacement_lets_exactly_one_of_them_take_the_record());
+
+    [Fact]
     public Task The_agent_definition_save_across_a_delete_case_has_calls_in_the_store_at_the_same_time()
         => AssertOverlapAsync(new AgentDefinitionFixture(), static contract => contract.Concurrent_saves_of_one_name_get_distinct_versions_across_a_delete());
 

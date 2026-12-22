@@ -143,12 +143,13 @@ public sealed class TenantCoverageTests
         ["SqlPendingApprovalStore"] = ["CreateAsync", "ListPendingAsync", "GetAsync", "DecideAsync", "ListByRunAsync", "CloseByRunAsync"],
         // WorkflowResponseStoreContract writes both tenants' claims (AddAsync), reads
         // them back per tenant (FindClaimAsync, GetAsync, ListBySourceRunAsync) and proves another
-        // tenant can neither abandon (ReplaceAsync) nor deliver (MarkDeliveredAsync) a record.
-        ["SqlWorkflowResponseStore"] = ["AddAsync", "FindClaimAsync", "ReplaceAsync", "MarkDeliveredAsync", "ListBySourceRunAsync", "GetAsync"],
+        // tenant can neither abandon (ReplaceAsync, AbandonAsync) nor deliver (MarkDeliveredAsync) a record.
+        ["SqlWorkflowResponseStore"] = ["AddAsync", "FindClaimAsync", "ReplaceAsync", "AbandonAsync", "MarkDeliveredAsync", "ListBySourceRunAsync", "GetAsync"],
         // WorkflowRequestStoreContract writes both tenants' rows (AddAsync), lists them per
         // tenant (ListAsync, ListByRunAsync) and proves another tenant's answer marks nothing
-        // (MarkAnsweredAsync) or close (CloseByRunAsync) a row of another tenant's run. ExpireAsync is [TenantAgnostic] maintenance work.
-        ["SqlWorkflowRequestStore"] = ["AddAsync", "ListAsync", "ListByRunAsync", "MarkAnsweredAsync", "CloseByRunAsync"],
+        // (MarkAnsweredAsync) or close (CloseByRunAsync) a row of another tenant's run, nor take back its mark
+        // (MarkUnansweredAsync). ExpireAsync is [TenantAgnostic] maintenance work.
+        ["SqlWorkflowRequestStore"] = ["AddAsync", "ListAsync", "ListByRunAsync", "MarkAnsweredAsync", "MarkUnansweredAsync", "CloseByRunAsync"],
         // Every method is [TenantAgnostic] by design: an upgrade
         // replaces the process for every tenant at once, so a tenant-filtered
         // preflight would under-report the risk.

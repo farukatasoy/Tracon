@@ -198,10 +198,10 @@ public sealed class RunAuthorizationCoverageTests
         ("src/Tracon.AspNetCore/Endpoints/AttachmentEndpoints.cs", ResourceMarker, 4),
         ("src/Tracon.AspNetCore/Endpoints/ApprovalEndpoints.cs", ResourceMarker, 3),
         ("src/Tracon.AspNetCore/Endpoints/SessionEndpoints.cs", ResourceMarker, 4),
-        // The third is GET /api/workflows/runs/{runId}/responses (read access,
-        // the same 404 as the request list). The fourth is GET /api/workflows/requests,
-        // the tenant-wide list (read access, a denial is a 403 and never filters the page).
-        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Execution.cs", ResourceMarker, 3),
+        // Two read checks: a run's pending requests and its answers (GET .../responses, the same 404 as the request list);
+        // the tenant-wide list has its own call shape. The release of a locked answer asks for Cancel: it voids an
+        // answer and starts no run.
+        ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Execution.cs", ResourceMarker, 4),
         ("src/Tracon.AspNetCore/Endpoints/WorkflowEndpoints.Streams.cs", ResourceMarker, 1),
         ("src/Tracon.AspNetCore/Endpoints/EvalEndpoints.cs", ResourceMarker, 2),
         // 🚨 moved the voice surface's gate calls into a SHARED helper so

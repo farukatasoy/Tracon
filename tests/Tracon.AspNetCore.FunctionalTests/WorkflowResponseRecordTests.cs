@@ -259,6 +259,9 @@ public sealed class WorkflowResponseRecordTests
         public ValueTask<bool> ReplaceAsync(Guid abandonedResponseRunId, WorkflowResponseRecord replacement, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("the answer store is unreachable");
 
+        public ValueTask<bool> AbandonAsync(Guid responseRunId, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("the answer store is unreachable");
+
         public ValueTask MarkDeliveredAsync(Guid responseRunId, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("the answer store is unreachable");
 

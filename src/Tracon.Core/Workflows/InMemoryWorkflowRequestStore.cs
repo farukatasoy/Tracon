@@ -165,6 +165,41 @@ internal sealed class InMemoryWorkflowRequestStore : IWorkflowRequestStore
     }
 
     /// <inheritdoc />
+    public ValueTask<int> MarkUnansweredAsync(
+        string sessionId,
+        string requestId,
+        Guid responseRunId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var tenantId = _tenantContext.TenantId;
+        var changed = 0;
+
+        lock (_records)
+        {
+            foreach (var (key, record) in _records.ToList())
+            {
+                if (record.Status != WorkflowRequestStatus.Open ||
+                    record.LastResponseRunId != responseRunId ||
+                    !string.Equals(record.TenantId, tenantId, StringComparison.Ordinal) ||
+                    !string.Equals(record.SessionId, sessionId, StringComparison.Ordinal) ||
+                    !string.Equals(record.RequestId, requestId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                _records[key] = record with { AnsweredAt = null, LastResponseRunId = null };
+                changed++;
+            }
+        }
+
+        return ValueTask.FromResult(changed);
+    }
+
+    /// <inheritdoc />
     public ValueTask<int> CloseByRunAsync(Guid runId, DateTimeOffset closedAt, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
