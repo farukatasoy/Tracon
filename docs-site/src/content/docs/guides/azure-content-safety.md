@@ -14,6 +14,8 @@ It adds three checks:
 - **Prompt Shields**: a user message, and a system or developer message of the request, is
   checked for a user prompt attack. A tool result, a document, an attached text file, context a
   provider retrieved and an earlier model turn in the history are checked for a document attack.
+  Context from a provider of your own counts as a document in the turn that adds it; when the
+  history replays it in a later turn, it is checked as a user message.
   The model's answer and the agent's instructions are not sent to Prompt Shields.
 - **Text moderation**: hate, self-harm, sexual and violent content, on input and output.
 - **Image moderation**: the same four categories, on every image whose bytes a model call
@@ -99,7 +101,8 @@ override it for one category. Each takes 1 to 6.
 Tracon itself blocks an attached text file that the guards cannot read the way the model reads it:
 a `text/*` file over 1 MiB, one that is not UTF-8 (or UTF-16 or UTF-32 with a byte order mark),
 declares another character set or holds NUL characters. The event names
-`Tracon.ContentGuard/text-file-not-inspectable`. This holds with any content guard registered.
+`Tracon.ContentGuard/text-file-not-inspectable`. This holds with any content guard registered. A
+session whose history already holds such a file is blocked on every later turn, so start a new one.
 
 A block ends the run with `content_blocked`, the same as any
 [content guard](/concepts/governance/#content-guards). The run event and the audit entry carry
@@ -161,7 +164,8 @@ Shields are not equally good in every language; test with your own content.
 - A file that is neither an image nor `text/*`, such as a PDF, audio or a JSON file.
 - Reasoning text, the arguments of a tool call, and what a user says in a
   [live voice](/guides/live-voice/) conversation.
-- The agent's instructions, and text a feature adds to them, such as [MCP resources](/guides/external-agents/#consume-a-remote-mcp-server).
+- The agent's instructions, the parameter values a caller puts into them, and text a feature adds
+  to them, such as [MCP resources](/guides/external-agents/#consume-a-remote-mcp-server).
 - A call answered from the [response cache](/guides/model-providers/#response-caching): neither the request nor the
   answer is inspected again.
 - The output of the `generate_image` tool, which does not pass through the model pipeline.

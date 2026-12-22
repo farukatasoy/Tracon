@@ -744,7 +744,9 @@ split across two frames is not matched.
 `ContentGuardContext` carries a `Source`: `UserMessage`, `ToolResult`, `Document`,
 `ModelOutput`, or `SkillResource`. A system or developer message of the request is
 `UserMessage`: a caller can write it. `Document` is a run's document, an attached text
-file and what a context provider retrieved. The agent's instructions are not inspected. A user message and a tool result used to enter a
+file and what a context provider retrieved. The agent's instructions are not inspected, although
+they carry text others wrote: the values a caller passes in `Parameters`, and text a feature adds,
+such as an MCP resource. A user message and a tool result used to enter a
 guard the same way — both are `Direction.Input` — even though the trust level is not
 the same. A user can only poison their own session; a tool result can carry text a
 different tenant's data wrote into a shared system, which is the most common

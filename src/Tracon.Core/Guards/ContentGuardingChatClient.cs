@@ -33,10 +33,12 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// <strong>An agent's instructions are not inspected.</strong> They travel in
-/// <see cref="ChatOptions.Instructions"/>, are written in code or through the
-/// management API and already enter the audit log. A system or developer message
-/// in the message list is another thing: a caller can put it there, so it is
-/// inspected like a user's text. The exceptions are the instructions of the model
+/// <see cref="ChatOptions.Instructions"/>. The definition's own text is written in
+/// code or through the management API and enters the audit log, but the channel
+/// also carries text others wrote: the values a caller passes as run parameters,
+/// and text a feature adds, such as an MCP resource. No guard reads those. A
+/// system or developer message in the message list is another thing: a caller can
+/// put it there, so it is inspected like a user's text. The exceptions are the instructions of the model
 /// calls Tracon or the framework makes for itself (the compaction summarizer, the
 /// loop judge, an evaluator), which are marked where those calls are made.
 /// </para>
@@ -119,10 +121,7 @@ internal sealed class ContentGuardingChatClient(
             buffered.Add(update);
         }
 
-        if (pipeline.HasMediaGuards)
-        {
-            await InspectBufferedMediaAsync(buffered, cancellationToken).ConfigureAwait(false);
-        }
+        await InspectBufferedContentAsync(buffered, cancellationToken).ConfigureAwait(false);
 
         ApplyMask(buffered, await InspectBufferAsync(buffered, cancellationToken).ConfigureAwait(false));
 
@@ -266,22 +265,49 @@ internal sealed class ContentGuardingChatClient(
         return clone;
     }
 
-    /// <summary>Gives the binary content of the buffered frames to the media guards; a block throws.</summary>
-    private async ValueTask InspectBufferedMediaAsync(
+    /// <summary>
+    /// Gives the files of the buffered frames to the text guards and their binary content to the media guards. A block
+    /// throws; a masked file replaces its content in the frame.
+    /// </summary>
+    private async ValueTask InspectBufferedContentAsync(
         List<ChatResponseUpdate> buffered,
         CancellationToken cancellationToken)
     {
-        foreach (var update in buffered)
+        for (var position = 0; position < buffered.Count; position++)
         {
-            foreach (var content in update.Contents)
+            var update = buffered[position];
+            List<AIContent>? contents = null;
+
+            for (var index = 0; index < update.Contents.Count; index++)
             {
-                // The text of a frame is inspected joined, below; this pass reads only the media.
-                await ContentGuardMessageMasker
+                var content = update.Contents[index];
+
+                // The text of the frames is inspected joined, below; this pass reads their files and their media.
+                var replacement = await ContentGuardMessageMasker
                     .RewriteContentAsync(
                         content, pipeline, ContentGuardDirection.Output, update.Role,
-                        callIdToToolName: null, modelId, recordDecision: true, inspectText: false, reference: false, cancellationToken)
+                        callIdToToolName: null, modelId, recordDecision: true,
+                        inspectText: TextFiles.Find(content) is not null, reference: false, cancellationToken)
                     .ConfigureAwait(false);
+
+                if (replacement is null)
+                {
+                    continue;
+                }
+
+                contents ??= [.. update.Contents];
+                contents[index] = replacement;
             }
+
+            if (contents is null)
+            {
+                continue;
+            }
+
+            var clone = update.Clone();
+            clone.Contents = contents;
+            clone.RawRepresentation = null;
+            buffered[position] = clone;
         }
     }
 

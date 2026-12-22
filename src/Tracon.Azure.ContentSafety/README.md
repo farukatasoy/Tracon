@@ -67,7 +67,7 @@ costs a request, and harmful text split over two frames can pass. Keep it on.
 - Any frame of an animated image after the first one.
 - A file that is neither an image nor `text/*`, such as a PDF, audio or a JSON file.
 - Reasoning text, tool call arguments, and the user's voice in live voice.
-- The agent's instructions, MCP resources included.
+- The agent's instructions: parameter values and MCP resources included.
 - A call answered from the response cache.
 
 Licence: MIT. The text ships in the package as LICENSE.md.

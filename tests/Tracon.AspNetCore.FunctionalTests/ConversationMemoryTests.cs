@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Agents.AI;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -107,6 +109,39 @@ public sealed class ConversationMemoryTests
             counts.GetValueOrDefault("AIContextProvider").ShouldBeGreaterThan(0, "the memory message must not count as the caller's own");
             counts["External"].ShouldBe(1, "only the question the caller sent");
             notice.Payload!.ShouldNotContain("teal", Case.Sensitive);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_memory_the_history_replays_is_still_a_document_to_the_content_guards(bool harness)
+    {
+        var guard = new SourceRecordingGuard();
+        var provider = new FakeModelProvider(ProviderName).ForModel("memory-1", static cfg => cfg.EchoesUserMessage());
+        var agent = MemoryAgent("memory-agent", new MemorySettings { EnableConversationMemory = true }) with
+        {
+            Harness = harness ? new HarnessSettings() : null,
+        };
+        var host = await StartHostAsync(
+            new InMemoryVectorStore(),
+            builder => builder.AddModelProvider(provider).AddAgent(agent).AddContentGuard(guard));
+
+        await using (host)
+        {
+            await RunAsync(host, "ada", "session-1", Colour);
+            await RunAsync(host, "ada", "session-2", ColourQuestion);
+            guard.Seen.Clear();
+
+            await RunAsync(host, "ada", "session-2", "Anything else?");
+
+            // The memory of the earlier turn is back from history, which rewrote its source stamp.
+            provider.Requests[^1].Messages.ShouldContain(static message => message.Text.Contains("## Memories", StringComparison.Ordinal)
+                && message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.ChatHistory);
+            // The echoed answer repeats the memory; only the memory message itself starts with its heading.
+            var memories = guard.Seen.Where(static seen => seen.Text.StartsWith("## Memories", StringComparison.Ordinal)).ToList();
+            memories.ShouldNotBeEmpty();
+            memories.ShouldAllBe(static seen => seen.Source == ContentGuardSource.Document);
         }
     }
 
@@ -1296,6 +1331,20 @@ public sealed class ConversationMemoryTests
     /// <summary>Everything the model was sent on its last call, as one text.</summary>
     private static string ModelSaw(FakeModelProvider provider)
         => string.Join("\n", provider.Requests[^1].Messages.Select(static message => message.Text));
+
+    private sealed class SourceRecordingGuard : IContentGuard
+    {
+        public ConcurrentQueue<(string Text, ContentGuardSource Source)> Seen { get; } = new();
+
+        public string Name => "source-recording";
+
+        public ValueTask<ContentGuardResult> InspectAsync(ContentGuardContext context, CancellationToken cancellationToken = default)
+        {
+            Seen.Enqueue((context.Text, context.Source));
+
+            return ValueTask.FromResult(ContentGuardResult.Allow);
+        }
+    }
 
     /// <summary>Rejects the arguments of every call and remembers which tool it was asked about.</summary>
     private sealed class RejectingMemoryValidator(string reason) : IToolArgumentsValidator

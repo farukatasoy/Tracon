@@ -492,30 +492,30 @@ internal static class ContentGuardMessageMasker
     {
         var readable = result;
 
-        if (result is DataContent or IReadOnlyList<AIContent>)
+        if (result is DataContent or UriContent or IReadOnlyList<AIContent>)
         {
-            var items = result is DataContent single ? [single] : (IReadOnlyList<AIContent>)result;
-            var replaced = new List<AIContent>(items.Count);
+            var items = result is AIContent single ? [single] : (IReadOnlyList<AIContent>)result;
+            List<AIContent>? replaced = null;
 
-            foreach (var item in items)
+            for (var index = 0; index < items.Count; index++)
             {
-                if (TextFiles.Find(item) is not { } file)
+                if (TextFiles.Find(items[index]) is not { } file)
                 {
-                    replaced.Add(item);
+                    continue;
                 }
-                else if (TextFiles.TryRead(file, out var fileText))
-                {
-                    replaced.Add(new TextContent(fileText));
-                }
-                else
+
+                if (!TextFiles.TryRead(file, out var fileText))
                 {
                     text = null;
 
                     return false;
                 }
+
+                replaced ??= [.. items];
+                replaced[index] = new TextContent(fileText);
             }
 
-            readable = replaced;
+            readable = replaced ?? result;
         }
 
         if (pipeline.HasMediaGuards && WithoutBinaryMedia(readable) is { } redacted)
