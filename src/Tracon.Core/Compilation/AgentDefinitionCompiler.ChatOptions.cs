@@ -60,11 +60,13 @@ public sealed partial class AgentDefinitionCompiler
     /// <summary>Builds the agent's own model client with the rings its extensions added.</summary>
     /// <exception cref="TraconCompilationException">A ring failed, or the pipeline cannot be built.</exception>
     /// <exception cref="TraconTenantProviderRefusedException">The provider does not take the tenant's own credential.</exception>
-    private static IChatClient BuildChatClient(AgentDefinition definition, PendingChatClient pending, ChatClientRings rings)
+    private static UnsupportedInputRequestChatClient BuildChatClient(AgentDefinition definition, PendingChatClient pending, ChatClientRings rings)
     {
         try
         {
-            return pending.Build(rings);
+            // Outside every ring of the pipeline: a request Tracon cannot carry fails the model call before the
+            // agent's history, loop or response validator reads the answer.
+            return new UnsupportedInputRequestChatClient(pending.Build(rings));
         }
         catch (TraconTenantProviderRefusedException ex)
         {

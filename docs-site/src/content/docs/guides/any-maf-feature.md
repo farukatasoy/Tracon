@@ -649,6 +649,13 @@ Microsoft 365 tenant. The fourth, a stdio MCP server, was tried on 2026-11-14 wi
 
 These losses have no door that removes them:
 
+- **An input request of your own.** A chat client, an agent wrapper or a framework feature that asks for
+  input with its own `InputRequestContent` subclass fails the run with
+  [`input_request_unsupported`](/concepts/run-errors/#input-requests-tracon-cannot-answer). Tracon has no
+  channel that would carry an answer back. The tool approval request is the one input request a run can wait
+  for. To ask the user for something else, let a tool's MCP server ask
+  ([a server asks the user for input](/concepts/tools/#a-server-asks-the-user-for-input)) or use a
+  workflow request port.
 - **A protected option on an agent defined as data.** An agent extension can set any
   framework option that the definition and the tenant do not own. The tool chain, the chat
   history provider, the approval settings, the file access and skill-scan options, and the model

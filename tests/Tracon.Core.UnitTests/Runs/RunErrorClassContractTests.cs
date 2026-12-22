@@ -44,6 +44,7 @@ public sealed class RunErrorClassContractTests
         ("LoopUnsatisfied", 15),
         ("OutputTruncated", 16),
         ("TenantProviderRefused", 17),
+        ("InputRequestUnsupported", 18),
     ];
 
     [Fact]

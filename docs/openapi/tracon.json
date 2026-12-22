@@ -17564,7 +17564,8 @@
           "StructuredResponseInvalid",
           "LoopUnsatisfied",
           "OutputTruncated",
-          "TenantProviderRefused"
+          "TenantProviderRefused",
+          "InputRequestUnsupported"
         ],
         "description": "The class of a run error: a small, stable set; Unknown means no rule matched."
       },

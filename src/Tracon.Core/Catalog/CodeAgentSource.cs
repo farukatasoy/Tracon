@@ -149,7 +149,7 @@ internal sealed partial class CodeAgentSource : IAgentSource, IDefinitionBackedS
         {
             // The tenant-aware path, as a definition agent gets: egress first, then the tenant's own key.
             var built = await registration
-                .BuildFactoryAgentAsync(_services, _models.CreateChatClientAsync, cancellationToken)
+                .BuildFactoryAgentAsync(_services, CreateFactoryClientAsync, cancellationToken)
                 .ConfigureAwait(false);
 
             if (built.Agent is { } agent)
@@ -164,6 +164,14 @@ internal sealed partial class CodeAgentSource : IAgentSource, IDefinitionBackedS
             .CompileCachedAsync(definition, _cache, _tenantContext.TenantId, culture, cancellationToken)
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The client a factory with a declared model receives: the tenant-aware one, which also refuses an answer that asks
+    /// for input Tracon cannot carry, as a definition agent's model client does.
+    /// </summary>
+    private async ValueTask<IChatClient> CreateFactoryClientAsync(ModelBinding binding, CancellationToken cancellationToken)
+        => new UnsupportedInputRequestChatClient(
+            await _models.CreateChatClientAsync(binding, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// Warns, once per agent name, when the model calls of a factory agent do not match what it declared.

@@ -182,6 +182,21 @@ public sealed class DefaultRunErrorClassifierTests
         result.Class.ShouldBe(RunErrorClass.TenantProviderRefused);
     }
 
+    /// <summary>
+    /// The refusal names the content type the provider or an extension chose, so only its identity may classify it.
+    /// </summary>
+    [Fact]
+    public void An_unsupported_input_request_is_classified_by_its_type_whatever_its_text_names()
+    {
+        var result = _classifier.Classify(new RunError
+        {
+            Type = TraconInputRequestException.InputRequestUnsupportedErrorType,
+            Message = "The response asked for input through 'RateLimitTimeoutRequest' (request 'quota-429').",
+        });
+
+        result.Class.ShouldBe(RunErrorClass.InputRequestUnsupported);
+    }
+
     [Fact]
     public void The_same_error_always_produces_the_same_fingerprint()
     {
