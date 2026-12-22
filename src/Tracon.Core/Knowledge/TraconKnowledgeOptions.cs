@@ -61,7 +61,8 @@ public sealed class TraconKnowledgeOptions
     /// </summary>
     /// <remarks>
     /// <see cref="KnowledgeSearchMode.Hybrid"/> needs a store that declares
-    /// <see cref="IVectorSearchStore.SupportsKeywordSearch"/> (the PostgreSQL store does). With a
+    /// <see cref="IVectorSearchStore.SupportsKeywordSearch"/> (the PostgreSQL store does, a
+    /// <c>VectorData</c> store when its connector offers hybrid search). With a
     /// store that does not, an agent with semantic search does not compile and a search request is
     /// answered with <c>501</c>; the host never falls back to vector search in silence. A search
     /// request may choose its own mode, which is meant for comparing the two.

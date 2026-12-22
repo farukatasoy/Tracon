@@ -29,7 +29,8 @@ internal static class KnowledgeEndpoints
             .Accepts<UploadDocumentRequest>("application/json")
             .WithDescription(
                 "The body carries either 'text' (the server chunks and embeds it) or 'chunks' " +
-                "(pre-chunked). PostgreSQL only: the Tracon.PostgreSql package, UsePostgreSql(), and an IEmbeddingGenerator must be registered. " +
+                "(pre-chunked). A vector search store (UsePostgreSql() with EnableKnowledge, UseVectorDataKnowledgeStore(), " +
+                "or your own IVectorSearchStore) and an IEmbeddingGenerator must be registered. " +
                 "Text that is embedded passes the tenant's provider checks first: a tenant whose egress policy " +
                 "does not name the embedding provider (Tracon:Knowledge:EmbeddingProvider), or that has its own " +
                 "credential for it, gets 403 and nothing is embedded.")
@@ -47,7 +48,7 @@ internal static class KnowledgeEndpoints
                 "The response is a flat list of source identifiers, not the chunks or their " +
                 "text: a source is the unit a document was uploaded and is deleted as. An " +
                 "unknown collection is not an error — it simply has no sources and returns an " +
-                "empty list. Knowledge storage requires PostgreSQL; without it the response " +
+                "empty list. Without a vector search store and an embedding generator the response " +
                 "is 501.")
             .ProducesProblem(StatusCodes.Status501NotImplemented);
 
@@ -61,8 +62,8 @@ internal static class KnowledgeEndpoints
                 "Every chunk and embedding produced from the source is removed; re-uploading " +
                 "the document is the only way back, and it costs a fresh round of embedding " +
                 "calls. The call is idempotent: an unknown source id still answers 204, because " +
-                "the requested end state — no such source — already holds. Knowledge storage " +
-                "requires PostgreSQL; without it the response is 501.")
+                "the requested end state — no such source — already holds. Without a vector search " +
+                "store and an embedding generator the response is 501.")
             .ProducesProblem(StatusCodes.Status501NotImplemented);
 
         builder.MapPost("/api/knowledge/{collection}/search", SearchAsync)
@@ -81,8 +82,8 @@ internal static class KnowledgeEndpoints
                 "ranking for this request (the host's Tracon:Knowledge:SearchMode when absent); " +
                 "a hybrid hit also carries a score, and hits are then ordered by it. A store " +
                 "without keyword search answers a hybrid request with 501. The query passes the " +
-                "tenant's provider checks before it is embedded, as an upload does (403). Knowledge " +
-                "storage requires PostgreSQL; without it the response is 501.")
+                "tenant's provider checks before it is embedded, as an upload does (403). Without a " +
+                "vector search store and an embedding generator the response is 501.")
             .Accepts<SearchKnowledgeRequest>("application/json")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status501NotImplemented);

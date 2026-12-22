@@ -8,8 +8,8 @@ This page lists values that the current option types define. It does not infer a
 default from provider behavior. `null`, empty, and off mean exactly that.
 
 The sections that a package of its own reads (`Tracon.PostgreSql`, `Tracon.SqlServer`,
-`Tracon.Sqlite`, the model provider packages, `Tracon.Mcp`, `Tracon.Workflows`, and
-`Tracon.Voice`) are on [Package configuration](/reference/configuration-packages/); the
+`Tracon.Sqlite`, the model provider packages, `Tracon.Azure.ContentSafety`, `Tracon.Mcp`,
+`Tracon.Workflows`, and `Tracon.Voice`) are on [Package configuration](/reference/configuration-packages/); the
 section index below lists all of them.
 
 ## Binding rules
@@ -128,6 +128,7 @@ dotnet user-secrets set "Tracon:PostgreSql:ConnectionString" "<value>"
 | `Tracon:AsyncRun` | `TraconAsyncRunOptions` | `AddTracon()` |
 | `Tracon:Canary` | `CanaryOptions` | `AddTracon()` |
 | `Tracon:ContentGuard` | `TraconContentGuardOptions` | Guard pipeline after a guard is registered |
+| `Tracon:ContentGuard:AzureContentSafety` | `AzureContentSafetyOptions` | `AddAzureContentSafetyGuard()`; keys on [Package configuration](/reference/configuration-packages/#content-guard) |
 | `Tracon:ContentGuard:Pattern` | `PatternContentGuardOptions` | Section presence or `AddPatternContentGuard()` |
 | `Tracon:ContentProtection` | `TraconContentProtectionOptions` | `AddTracon()` binds it; `AddContentProtection()` makes it apply |
 | `Tracon:Drain` | `TraconDrainOptions` | `AddTracon()` |

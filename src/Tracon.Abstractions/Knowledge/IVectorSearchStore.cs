@@ -5,26 +5,26 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <strong>There is NO default implementation</strong>. The only
-/// concrete implementation is in <c>Tracon.PostgreSql</c> and requires the
-/// <c>pgvector</c> extension. A SQL Server or SQLite consumer may register
-/// their own implementation; when none is registered, <c>EnableVectorSearch = true</c>
-/// throws an explicit error at startup instead of silently returning an empty result.
+/// <strong>There is NO default implementation</strong>. Two are shipped, each opt-in:
+/// the <c>pgvector</c> store of <c>Tracon.PostgreSql</c> (<c>EnableKnowledge</c>), and the
+/// store <c>UseVectorDataKnowledgeStore()</c> builds over the host's
+/// <c>Microsoft.Extensions.VectorData.VectorStore</c>. A host may also register its own.
+/// Without any of them, <c>EnableVectorSearch = true</c> throws an explicit error at startup
+/// instead of silently returning an empty result.
 /// </para>
 /// <para>
-/// This interface does NOT wrap <c>Microsoft.Extensions.VectorData.VectorStore</c>.
-/// Measured against <c>Microsoft.Extensions.VectorData.Abstractions</c> 10.8.2 —
-/// the version the restore graph resolves, because that package is transitive
-/// here and is named in no pin file:
-/// <c>VectorSearchOptions&lt;TRecord&gt;.Filter</c> is an
-/// <c>Expression&lt;Func&lt;TRecord,bool&gt;&gt;</c>. Translating an expression
-/// tree breaks the AOT stance, and <c>Tracon.PostgreSql</c> is AOT-compatible.
+/// The interface is not <c>VectorStore</c> itself: a vector store filters by an expression
+/// its connector translates, while a knowledge base must hold the tenant boundary on every
+/// read, rank by cosine distance and report a source's chunks as one unit. The store over a
+/// <c>VectorStore</c> does that on top of the connector. The PostgreSQL store writes vectors
+/// as text through Npgsql and takes no vector package, so it does not depend on a
+/// connector's translation.
 /// </para>
 /// <para>
 /// <strong>DI lifetime — singleton, optional.</strong> No default
 /// implementation is registered. Register your own as a singleton, before or
 /// after <c>AddTracon()</c> — a scoped registration would be a captive
-/// dependency — and it wins over the <c>Tracon.PostgreSql</c> store.
+/// dependency — and it wins over both shipped stores.
 /// </para>
 /// <para>
 /// <strong>The PostgreSQL store is not a container service.</strong>
@@ -65,7 +65,8 @@ public interface IVectorSearchStore
     /// <param name="chunks">The chunks to write.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <exception cref="ArgumentException">
-    /// A chunk's embedding length does not match <see cref="Dimensions"/>.
+    /// A chunk's embedding length does not match <see cref="Dimensions"/>, two chunks have the
+    /// same index, or the tenant, the collection or the source is blank. Nothing is written.
     /// </exception>
     ValueTask UpsertAsync(
         string tenantId,
@@ -82,6 +83,13 @@ public interface IVectorSearchStore
     /// <see cref="VectorSearchRequest.QueryText"/> is set, the results are ordered by
     /// descending <see cref="VectorSearchHit.Score"/>, ties by ascending distance.
     /// </returns>
+    /// <exception cref="ArgumentException">
+    /// The tenant or the collection is blank, or <see cref="VectorSearchRequest.Top"/> is below 1.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// The store cannot apply <see cref="VectorSearchRequest.MaxDistance"/> to the vector ranking
+    /// of a hybrid search.
+    /// </exception>
     ValueTask<IReadOnlyList<VectorSearchHit>> SearchAsync(
         VectorSearchRequest request,
         CancellationToken cancellationToken = default);

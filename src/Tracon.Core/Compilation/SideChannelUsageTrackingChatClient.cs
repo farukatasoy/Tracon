@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Compaction;
 using Microsoft.Extensions.AI;
 
@@ -111,7 +112,7 @@ internal sealed class SideChannelUsageTrackingChatClient : DelegatingChatClient
             ? ActivitySource.StartActivity(TraconDiagnostics.CompactHistoryActivityName)
             : null;
 
-        var response = await base.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
+        var response = await base.GetResponseAsync(Marked(messages), options, cancellationToken).ConfigureAwait(false);
 
         var (provider, model) = AnsweringModel(answeredBy);
         accumulator?.Add(response.Usage, provider, model);
@@ -138,7 +139,7 @@ internal sealed class SideChannelUsageTrackingChatClient : DelegatingChatClient
         var callScope = scope is null ? null : scope with { SideChannelFallback = answeredBy };
         UsageDetails? usage = null;
 
-        var enumerator = base.GetStreamingResponseAsync(messages, options, cancellationToken)
+        var enumerator = base.GetStreamingResponseAsync(Marked(messages), options, cancellationToken)
             .GetAsyncEnumerator(cancellationToken);
 
         try
@@ -190,6 +191,12 @@ internal sealed class SideChannelUsageTrackingChatClient : DelegatingChatClient
     /// Hands the model that answered a judge call to the criterion being evaluated, so the loop's
     /// audit trail names the model the call really used and not the binding it was configured with.
     /// </summary>
+    // Both calls are the framework's own, so their system messages are its instructions; a message of the conversation
+    // carries the source stamp the history or the compaction gave it.
+    private static IReadOnlyList<ChatMessage> Marked(IEnumerable<ChatMessage> messages)
+        => GuardInputMarks.MarkInstructions(
+            messages, static message => message.GetAgentRequestMessageSourceType() != AgentRequestMessageSourceType.External);
+
     private void RecordJudge(AgentRunScope? scope, string provider, string model)
     {
         if (!_tracesCompaction)

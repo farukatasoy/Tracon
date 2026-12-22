@@ -16,4 +16,9 @@ public sealed class StoreContractCoverageTests
     public void Every_contract_class_has_a_derived_test_in_this_project()
         => ContractCoverage.MissingDerivedTypes(
             Assembly.GetExecutingAssembly(), ContractCoverage.StorageContracts).ShouldBeEmpty();
+
+    [Fact]
+    public void Every_knowledge_contract_class_has_a_derived_test_in_this_project()
+        => ContractCoverage.MissingDerivedTypes(
+            Assembly.GetExecutingAssembly(), ContractCoverage.KnowledgeContracts).ShouldBeEmpty();
 }

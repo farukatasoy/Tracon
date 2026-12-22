@@ -32,13 +32,19 @@ public enum ContentGuardSource
     /// </summary>
     Unknown = 0,
 
-    /// <summary>Text a user typed.</summary>
+    /// <summary>
+    /// Text of the request that a caller wrote: a user message, and a system or developer message of the
+    /// message list. An agent's instructions are not inspected.
+    /// </summary>
     UserMessage = 1,
 
     /// <summary>The result of a tool call. See <see cref="ContentGuardContext.ToolName"/>.</summary>
     ToolResult = 2,
 
-    /// <summary>Text extracted from a document (for example, retrieved for RAG).</summary>
+    /// <summary>
+    /// Reference material: a run's document, an attached text file, and what a context provider retrieved
+    /// (for example, for RAG).
+    /// </summary>
     Document = 3,
 
     /// <summary>Text the model itself generated.</summary>

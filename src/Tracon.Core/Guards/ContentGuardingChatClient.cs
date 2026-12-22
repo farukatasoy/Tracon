@@ -6,7 +6,8 @@ namespace Tracon;
 
 /// <summary>
 /// Decorator that runs the messages going to the model and the response coming
-/// from the model through the registered <see cref="IContentGuard"/> implementations.
+/// from the model through the registered <see cref="IContentGuard"/> and
+/// <see cref="IMediaContentGuard"/> implementations.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -31,10 +32,16 @@ namespace Tracon;
 /// filtered response).
 /// </para>
 /// <para>
-/// <strong>The system instruction is not inspected.</strong> It is written in
-/// code or through the management API, already enters the audit log, and
-/// re-inspecting it on every call is a fixed cost that catches nothing. The names and descriptions of remote MCP
-/// skills are in it and another server writes them; the text a skill loads is a tool result and is inspected.
+/// <strong>An agent's instructions are not inspected.</strong> They travel in
+/// <see cref="ChatOptions.Instructions"/>. The definition's own text is written in
+/// code or through the management API and enters the audit log, but the channel
+/// also carries text others wrote: the values a caller passes as run parameters,
+/// and text a feature adds, such as an MCP resource or the name and description of a remote MCP skill. No guard
+/// reads those, though the text such a skill loads is a tool result and is inspected. A
+/// system or developer message in the message list is another thing: a caller can
+/// put it there, so it is inspected like a user's text. The exceptions are the instructions of the model
+/// calls Tracon or the framework makes for itself (the compaction summarizer, the
+/// loop judge, an evaluator), which are marked where those calls are made.
 /// </para>
 /// </remarks>
 internal sealed class ContentGuardingChatClient(
@@ -87,12 +94,14 @@ internal sealed class ContentGuardingChatClient(
             yield break;
         }
 
-        if (!settings.BufferStreamingOutput)
+        if (!settings.BufferStreamingOutput || !pipeline.HasTextGuards)
         {
             // Frame-by-frame inspection: a pattern may not match on a partial
             // piece of text, and a pattern that straddles a frame boundary
             // ESCAPES detection. This path is an explicit choice
             // (BufferStreamingOutput = false), not a hidden behavior.
+            // With media guards only there is no text to wait for: binary
+            // content arrives whole in its frame.
             await foreach (var update in base.GetStreamingResponseAsync(outbound, options, cancellationToken)
                 .ConfigureAwait(false))
             {
@@ -112,6 +121,8 @@ internal sealed class ContentGuardingChatClient(
         {
             buffered.Add(update);
         }
+
+        await InspectBufferedContentAsync(buffered, cancellationToken).ConfigureAwait(false);
 
         ApplyMask(buffered, await InspectBufferAsync(buffered, cancellationToken).ConfigureAwait(false));
 
@@ -192,7 +203,7 @@ internal sealed class ContentGuardingChatClient(
             var replacement = await ContentGuardMessageMasker
                 .RewriteContentAsync(
                     message.Contents[index], pipeline, ContentGuardDirection.Output, message.Role,
-                    callIdToToolName: null, modelId, recordDecision: true, cancellationToken)
+                    callIdToToolName: null, modelId, recordDecision: true, inspectText: true, reference: false, cancellationToken)
                 .ConfigureAwait(false);
 
             if (replacement is null)
@@ -231,7 +242,7 @@ internal sealed class ContentGuardingChatClient(
             var replacement = await ContentGuardMessageMasker
                 .RewriteContentAsync(
                     update.Contents[index], pipeline, ContentGuardDirection.Output, update.Role,
-                    callIdToToolName: null, modelId, recordDecision: true, cancellationToken)
+                    callIdToToolName: null, modelId, recordDecision: true, inspectText: true, reference: false, cancellationToken)
                 .ConfigureAwait(false);
 
             if (replacement is null)
@@ -253,6 +264,52 @@ internal sealed class ContentGuardingChatClient(
         clone.RawRepresentation = null;
 
         return clone;
+    }
+
+    /// <summary>
+    /// Gives the files of the buffered frames to the text guards and their binary content to the media guards. A block
+    /// throws; a masked file replaces its content in the frame.
+    /// </summary>
+    private async ValueTask InspectBufferedContentAsync(
+        List<ChatResponseUpdate> buffered,
+        CancellationToken cancellationToken)
+    {
+        for (var position = 0; position < buffered.Count; position++)
+        {
+            var update = buffered[position];
+            List<AIContent>? contents = null;
+
+            for (var index = 0; index < update.Contents.Count; index++)
+            {
+                var content = update.Contents[index];
+
+                // The text of the frames is inspected joined, below; this pass reads their files and their media.
+                var replacement = await ContentGuardMessageMasker
+                    .RewriteContentAsync(
+                        content, pipeline, ContentGuardDirection.Output, update.Role,
+                        callIdToToolName: null, modelId, recordDecision: true,
+                        inspectText: TextFiles.Find(content) is not null, reference: false, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (replacement is null)
+                {
+                    continue;
+                }
+
+                contents ??= [.. update.Contents];
+                contents[index] = replacement;
+            }
+
+            if (contents is null)
+            {
+                continue;
+            }
+
+            var clone = update.Clone();
+            clone.Contents = contents;
+            clone.RawRepresentation = null;
+            buffered[position] = clone;
+        }
     }
 
     /// <summary>

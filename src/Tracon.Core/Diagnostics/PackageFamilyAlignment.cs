@@ -41,6 +41,7 @@ internal static class PackageFamilyAlignment
         "Tracon.Anthropic",
         "Tracon.AspNetCore",
         "Tracon.Azure",
+        "Tracon.Azure.ContentSafety",
         "Tracon.Core",
         "Tracon.Google",
         "Tracon.Mcp",

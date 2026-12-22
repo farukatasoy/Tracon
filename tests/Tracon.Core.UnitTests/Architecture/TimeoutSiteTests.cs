@@ -28,6 +28,7 @@ public sealed partial class TimeoutSiteTests
 {
     private static readonly Dictionary<string, string> KnownSites = new(StringComparer.Ordinal)
     {
+        ["src/Tracon.Azure.ContentSafety/Internal/AzureContentSafetyClient.cs"] = "AzureContentSafetyOptions.RequestTimeout — AzureContentSafetyOptionsValidator (AzureContentSafetyOptionsValidatorTests)",
         ["src/Tracon.Cli/Commands/EvalCommand.cs"] = "--timeout — ParseOptionalSeconds (EvalCommandTests)",
         ["src/Tracon.Cli/Commands/ExportCommand.cs"] = "constant 5 min (DefinitionTransferHttp.Budget) that no operator sets",
         ["src/Tracon.Cli/Commands/HealthCommand.cs"] = "constant 10 s",

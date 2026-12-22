@@ -186,6 +186,7 @@ for production use."* Tracon does not replace DevUI — it continues where DevUI
 | `Tracon.Anthropic` | Anthropic (Claude) adapter — official SDK, prompt caching, extended thinking. **Not in the meta package** |
 | `Tracon.Google` | Google Gemini adapter — official SDK, safety thresholds, thinking budget. **Not in the meta package**; brings a transitive `Google.Apis.Auth` chain |
 | `Tracon.Azure` | Azure OpenAI adapter — deployment-based model resolution, API key or Entra identity. **Not in the meta package**; `Azure.Identity` is **not** a dependency — the credential factory comes from you |
+| `Tracon.Azure.ContentSafety` | Azure AI Content Safety guard — Prompt Shields, text and image moderation on the calls of any provider, fail-closed. REST, no Content Safety SDK. **Not in the meta package** |
 | `Tracon.Voice` | Speech tools: `speak`, `transcribe`, `list_voices`, measured into `tool_invocations`. Depends only on `Tracon.Core`, with no third-party NuGet dependency; not in the meta package. Live conversation is in `Core` (`UseVoiceConversation()`) |
 | `Tracon.Mcp` | Tool discovery from remote MCP servers — HTTP only, approval default |
 | `Tracon.Workflows` | Workflow execution — five patterns, checkpoints, resume, HITL |
@@ -210,7 +211,7 @@ Detail: [compatibility matrix](https://tracon.dev/reference/compatibility/).
 
 Six packages promise trimming and Native AOT compatibility:
 `Tracon.Abstractions`, `Core`, `PostgreSql`, `OpenAI`, `Azure`, and `Voice`. The other
-fifteen do not — including `Tracon.Anthropic` and `Tracon.Google`, whose SDKs use
+sixteen do not — including `Tracon.Anthropic` and `Tracon.Google`, whose SDKs use
 reflection-based JSON, and the **meta package `Tracon` itself**, which pulls in
 `Tracon.AspNetCore` and `Tracon.UI`. Reference the meta package expecting "the whole
 family is AOT-safe" and `PublishAot` fails on one of those two. Per-package reasons:

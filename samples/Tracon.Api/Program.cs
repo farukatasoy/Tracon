@@ -841,9 +841,9 @@ if (voiceEnabled && openAiEnabled)
 }
 
 // Knowledge base assistant. `EnableVectorSearch` only works when an
-// IVectorSearchStore (today only PostgreSQL: UsePostgreSql()) AND an
-// IEmbeddingGenerator are both registered; if either is missing, the build
-// stops with an explicit error. Document upload is an ADMIN operation
+// IVectorSearchStore (UsePostgreSql() with EnableKnowledge, or
+// UseVectorDataKnowledgeStore() below) AND an IEmbeddingGenerator are both
+// registered; if either is missing, the build stops with an explicit error. Document upload is an ADMIN operation
 // (POST /tracon/api/knowledge/{collection}/documents), not something the
 // agent does itself6.
 if (openAiEnabled)
@@ -888,6 +888,14 @@ if (openAiEnabled)
 if (openAiEnabled && builder.Configuration["Tracon:PostgreSql:ConnectionString"] is { Length: > 0 } memoryConnection)
 {
     tracon.UseConversationMemory(options => options.VectorDimensions = 1536);
+
+    // The knowledge base in the same vector store instead of the PostgreSQL knowledge tables. Off by default:
+    // Tracon:Demo:VectorDataKnowledge=true turns it on. It wins over the store of UsePostgreSql(), so
+    // search_knowledge and /api/knowledge/* then read and write the collection tracon_knowledge.
+    if (builder.Configuration.GetValue<bool>("Tracon:Demo:VectorDataKnowledge"))
+    {
+        tracon.UseVectorDataKnowledgeStore();
+    }
 
     builder.Services.AddSingleton<VectorStore>(provider => new PostgresVectorStore(
         memoryConnection,
@@ -1140,6 +1148,13 @@ if (!DemoSuppressedRegistrations(builder.Configuration).Contains("ContentGuard")
         options.MaskedPii = PiiPatterns.CreditCard | PiiPatterns.Email | PiiPatterns.ProviderApiKey;
         options.DeniedTerms.Add("confidential-project");
     });
+}
+
+// Azure AI Content Safety, on only when the host names a resource: nothing is registered without an endpoint. Put the
+// key in user-secrets or an environment variable, never in appsettings.json.
+if (!string.IsNullOrWhiteSpace(builder.Configuration[$"{AzureContentSafetyOptions.SectionName}:Endpoint"]))
+{
+    tracon.AddAzureContentSafetyGuard();
 }
 
 // Health checks and diagnostics. Connects to the standard .NET health check

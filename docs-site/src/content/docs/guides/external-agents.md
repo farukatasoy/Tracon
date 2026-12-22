@@ -98,7 +98,8 @@ and the model sees the new definition.
 An agent can also receive static MCP resources at run start through
 `AgentDefinition.McpResourceUris`. Each entry is `{server}:{uri}`. The limits are
 64 KB per resource and 256 KB total. `UseMcp()` is required. This field is currently
-code/HTTP-only; the console editor does not preserve it.
+code/HTTP-only; the console editor does not preserve it. The resource text joins the agent's
+instructions, so no [content guard](/concepts/governance/#content-guards) reads it.
 
 ### Call long tools as tasks
 
