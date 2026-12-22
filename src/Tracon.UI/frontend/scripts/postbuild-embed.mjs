@@ -2,7 +2,7 @@
 //
 // Deliberately a SEPARATE script from postbuild.mjs, not a shared code path
 // with a directory argument: the widget has its OWN, much smaller budget
-// (30 KB vs the console's 250 KB), and keeping the two independent means a
+// (30 KB vs the console's 300 KB), and keeping the two independent means a
 // change to one gate cannot silently affect the other.
 
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';

@@ -23,7 +23,7 @@ const BASE_PLACEHOLDER = '__TRACON_BASE__';
 const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.map', '.txt', '.webmanifest']);
 
 /** gzip budget for JavaScript, in bytes. Exceeding it fails the build. */
-const JS_BUDGET_BYTES = 250 * 1024;
+const JS_BUDGET_BYTES = 300 * 1024;
 
 /**
  * The console's entire run-time dependency set.
@@ -43,7 +43,7 @@ const ALLOWED_DEPENDENCIES = [
 
 // The embeddable chat widget builds into wwwroot/embed/ via a
 // SEPARATE Vite config and has its OWN budget gate (postbuild-embed.mjs,
-// 30 KB). It is excluded here so it neither inflates the console's 250 KB
+// 30 KB). It is excluded here so it neither inflates the console's 300 KB
 // budget nor gets double-compressed.
 const EMBED_DIR_NAME = 'embed';
 

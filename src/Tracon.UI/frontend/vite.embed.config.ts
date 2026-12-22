@@ -6,7 +6,7 @@ import { thirdPartyModules } from './scripts/third-party-notices.mjs';
  *
  * Deliberately its own config, not a second entry on the console's
  * `vite.config.ts`: the console and the widget have different budgets
- * (250 KB vs 30 KB gzip — `scripts/postbuild.mjs`), and mixing entries in
+ * (300 KB vs 30 KB gzip — `scripts/postbuild.mjs`), and mixing entries in
  * one Vite build would let console code leak into the widget's bundle
  * without either budget catching it.
  *
