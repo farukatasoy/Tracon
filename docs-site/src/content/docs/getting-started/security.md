@@ -350,7 +350,7 @@ app.MapTracon("/acme");       // the path prefix is a separate choice: rename it
 | Webhook `User-Agent` | `Tracon/1.0` | `Acme/1.0` |
 | New API keys | `ap_…` | `acme_…` |
 | Voice sub-protocols | `tracon.voice.v1`, `tracon.token.` | `acme.voice.v1`, `acme.token.` |
-| AG-UI `CUSTOM` events | `tracon.run`, `tracon.client_call_withheld` | `acme.run`, `acme.client_call_withheld` |
+| AG-UI `CUSTOM` events | `tracon.run`, `tracon.client_call_withheld`, `tracon.snapshot_unavailable` | `acme.run`, `acme.client_call_withheld`, `acme.snapshot_unavailable` |
 | AG-UI message ids Tracon fills in | `tracon-message-1` | `acme-message-1` |
 | Health check entry of `AddTraconHealthChecks()` | `tracon` | `acme` |
 | MCP server and client name, version | `tracon`, `1.0.0` | `acme`, `1.0.0` |

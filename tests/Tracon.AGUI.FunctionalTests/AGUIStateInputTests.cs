@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using AGUI.Abstractions;
 using Microsoft.Agents.AI;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.AI;
 using Tracon.AGUI.FunctionalTests.Infrastructure;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
@@ -201,9 +202,22 @@ public sealed class AGUIStateInputTests
         const string partial = "The answer so far";
         var model = new StreamThenHangModelProvider(Provider, partial);
 
+        var served = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
         await using var host = await AGUITestHost.StartAsync(
             builder => builder.AddModelProvider(model).AddAgent(TestAgents.Definition(Agent, Provider)),
             configureServices: static services => services.Configure<TraconSessionOptions>(static options => options.KeepCanceledTurns = true),
+            configureApp: app => app.Use(async (context, next) =>
+            {
+                try
+                {
+                    await next(context);
+                }
+                finally
+                {
+                    served.TrySetResult();
+                }
+            }),
             configureAGUI: static options => options.AcceptState = true);
 
         var body = JsonSerializer.Serialize(
@@ -219,11 +233,12 @@ public sealed class AGUIStateInputTests
         await model.ChunkSent.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
         response.Dispose();
 
-        var history = await WaitUntil.ValueAsync(
-            async () => await AGUIState.HistoryAsync(host, Agent, "t-cancel"),
-            static messages => messages.Count > 0,
-            "the canceled turn to be written");
+        // The turn is written while the server is still ending the request: everything it writes is there once it is over.
+        await served.Task.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
 
+        var history = await AGUIState.HistoryAsync(host, Agent, "t-cancel");
+
+        history.ShouldNotBeEmpty();
         history[0].Text.ShouldBe("keep me");
         history.ShouldAllBe(static message => !message.Text.Contains("-CANCELED", StringComparison.Ordinal));
     }

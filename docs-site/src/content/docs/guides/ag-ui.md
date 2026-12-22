@@ -167,7 +167,7 @@ flowchart LR
 | `messages` | The server keeps the conversation. Only the messages after the **last assistant message** are new input: the user's text, and the results of the client-side tool calls that message made. Earlier messages are already in the session and are not added again. System and developer messages are not read — the instructions are the agent's |
 | `tools` | Must name every client-side tool the agent carries. The schema is always the one in code |
 | `resume` | Answers a tool approval or a request for user input |
-| `context` | Becomes documents of this turn, kept apart from the instructions and never stored in the conversation. At most `MaxContextBytes` (262144 bytes of descriptions and values) |
+| `context` | Becomes documents of this turn, kept apart from the instructions and never stored in the conversation. At most `MaxContextBytes` (262144 bytes of descriptions and values) and 256 items |
 | `state` | With `AcceptState`, a document of this turn (see [Shared state](#shared-state)); otherwise not used |
 | `forwardedProps.parameters` | The run's [parameter values](#run-parameters), only when the host turned on `AcceptForwardedParameters`; or the host's `ResolveParameters` code reads it as untrusted input |
 | The rest of `forwardedProps` | Not used |
@@ -175,6 +175,10 @@ flowchart LR
 `context` and `state` are data the browser sends. A document is wrapped between two markers and the instructions are never
 changed by it, and a [content guard](/concepts/governance/) reads it like the user's message. The wrapping is a
 convention, not a security guarantee: a model can still be steered by text inside a document.
+
+The documents join the agent's own turns. A model call that something else makes during the run (a context provider, a
+content guard, a response validator, a loop evaluator, a tool) goes without them, unless it sends the turn's messages or
+the conversation through the agent's own chat client.
 
 Text is the only input kind read: image, audio, video and document parts of a message are ignored.
 
@@ -400,15 +404,24 @@ thread answers without the snapshot, and with a greeting resolver it is greeted 
   your users share. A `ChatRun` key can read the threads it can name.
 - **Only what a chat shows**: the user's and the assistant's text, the tool calls and their results. No system or
   developer message, no `context` or `state` document, no context provider's message (a memory, a search result), no
-  approval, reasoning, error or usage content, and no attachment. A pending approval is not offered again.
-- **Masked like the record.** Your content guards mask the snapshot, and with `Tracon:RunRecording:RecordToolPayloads`
-  off the arguments and the results of tools are empty.
+  approval, reasoning, error or usage content, and no attachment. A pending approval is not offered again: a message the
+  front end sends while one waits refuses that call, and the tool does not run.
+- **Masked like the record.** Your content guards mask what the snapshot holds, as the agent's guards, and with
+  `Tracon:RunRecording:RecordToolPayloads` off the arguments and the results of tools are empty.
 - **Cut at `MaxSnapshotMessages`** (200 by default, up to 1000): the last messages, starting at a user message when the
-  last ones hold one, and no tool result without its call. A message without a stored id is given `tracon-history-{position}`, the same on every
-  read.
+  last ones hold one, and no tool result without its call. The cut comes before the guards. A message without a stored id
+  is given `tracon-history-{position}`, the same on every read.
+- **Ends with the assistant.** The front end sends the list back with its next message, and only what follows the last
+  assistant message is new input. A turn whose answer is not shown ends the list with an empty assistant message.
 
-A history provider of your own has to keep each message's additional properties: they are how a document and a context
-provider's message are recognized and left out.
+**Some conversations are not returned.** A context provider's message is recognized by a mark that Tracon puts on it, so
+the history has to keep it. The request answers with a `CUSTOM` event named `tracon.snapshot_unavailable` (its value
+holds the `threadId`) instead of the snapshot, and the server logs a warning, when:
+
+- you registered a `ChatHistoryProvider` of your own instead of Tracon's in-memory or database provider;
+- the agent brings its own model client and does not use that history provider (a `ChatClientAgent` you build yourself
+  keeps the framework's own);
+- an earlier run of the thread came from such an agent.
 
 ## Front-end tools
 
@@ -517,7 +530,8 @@ id, which is how a front end finds the run in the console and in `GET /api/runs/
 
 The names of the `CUSTOM` events Tracon adds are wire names: they take the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire). With `Tracon:Identity:Name` set to
-`acme` the events are `acme.run`, `acme.client_call_withheld` and the [run signals](#run-signals), and a message id
+`acme` the events are `acme.run`, `acme.client_call_withheld`, `acme.snapshot_unavailable` and the
+[run signals](#run-signals), and a message id
 Tracon fills in for a provider that sends none reads `acme-message-1`. A front end that reads the run id matches the
 name its own installation uses.
 
