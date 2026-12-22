@@ -289,8 +289,13 @@ internal sealed class McpTenantTools
     /// </remarks>
     private static string DefinitionHash(AIFunctionDeclaration function)
     {
-        // The elicitation wrapper is not part of what the server said: hash the tool inside it.
+        // The elicitation and task wrappers are not part of what the server said: hash the tool inside them.
         var embedded = function is McpElicitingTool eliciting ? eliciting.Remote : function;
+
+        if (embedded is McpTaskTool task)
+        {
+            embedded = task.Remote;
+        }
 
         var definition = embedded is McpClientTool remote
             ? JsonSerializer.SerializeToUtf8Bytes(remote.ProtocolTool, McpJsonUtilities.DefaultOptions.GetTypeInfo(typeof(Tool)))

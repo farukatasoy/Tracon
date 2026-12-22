@@ -113,6 +113,8 @@ Tracon.McpServerRequest.Transport.init -> void
 Tracon.SearchKnowledgeRequest
 Tracon.SearchKnowledgeRequest.<Clone>$() -> Tracon.SearchKnowledgeRequest!
 Tracon.SearchKnowledgeRequest.Equals(Tracon.SearchKnowledgeRequest? other) -> bool
+Tracon.SearchKnowledgeRequest.Mode.get -> Tracon.KnowledgeSearchMode?
+Tracon.SearchKnowledgeRequest.Mode.init -> void
 Tracon.SearchKnowledgeRequest.Query.get -> string!
 Tracon.SearchKnowledgeRequest.Query.init -> void
 Tracon.SearchKnowledgeRequest.SearchKnowledgeRequest() -> void

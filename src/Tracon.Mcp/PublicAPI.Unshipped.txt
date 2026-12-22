@@ -9,6 +9,14 @@ Tracon.TraconMcpOptions.ConnectionTimeout.get -> System.TimeSpan
 Tracon.TraconMcpOptions.ConnectionTimeout.set -> void
 Tracon.TraconMcpOptions.Enabled.get -> bool
 Tracon.TraconMcpOptions.Enabled.set -> void
+Tracon.TraconMcpOptions.EnableTasks.get -> bool
+Tracon.TraconMcpOptions.EnableTasks.set -> void
+Tracon.TraconMcpOptions.TaskMaxPollInterval.get -> System.TimeSpan
+Tracon.TraconMcpOptions.TaskMaxPollInterval.set -> void
+Tracon.TraconMcpOptions.TaskMinPollInterval.get -> System.TimeSpan
+Tracon.TraconMcpOptions.TaskMinPollInterval.set -> void
+Tracon.TraconMcpOptions.TaskTimeout.get -> System.TimeSpan
+Tracon.TraconMcpOptions.TaskTimeout.set -> void
 Tracon.TraconMcpOptions.MaxResourceBytesPerResource.get -> int
 Tracon.TraconMcpOptions.MaxResourceBytesPerResource.set -> void
 Tracon.TraconMcpOptions.MaxResourceBytesTotal.get -> int

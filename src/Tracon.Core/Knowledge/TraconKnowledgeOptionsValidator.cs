@@ -24,6 +24,8 @@ internal sealed class TraconKnowledgeOptionsValidator : IValidateOptions<TraconK
         AddWhenBelowOne(options.Dimensions, nameof(TraconKnowledgeOptions.Dimensions), ref failures);
         AddWhenBelowOne(options.ChunkSize, nameof(TraconKnowledgeOptions.ChunkSize), ref failures);
         AddWhenBelowOne(options.MaxResults, nameof(TraconKnowledgeOptions.MaxResults), ref failures);
+        AddWhenUndefined(options.SearchMode, nameof(TraconKnowledgeOptions.SearchMode), ref failures);
+        AddWhenUndefined(options.ChunkUnit, nameof(TraconKnowledgeOptions.ChunkUnit), ref failures);
 
         // The name is looked up at the first embedding call, long after start; a name of blanks finds no provider.
         OptionText.AddWhenOnlyWhiteSpace(
@@ -52,6 +54,19 @@ internal sealed class TraconKnowledgeOptionsValidator : IValidateOptions<TraconK
         return failures is null
             ? ValidateOptionsResult.Success
             : ValidateOptionsResult.Fail(failures);
+    }
+
+    // Configuration text that names no member is refused by the binder; this catches a number cast in code, which
+    // would otherwise behave as the first member without a word.
+    private static void AddWhenUndefined<TEnum>(TEnum value, string memberName, ref List<string>? failures)
+        where TEnum : struct, Enum
+    {
+        if (!Enum.IsDefined(value))
+        {
+            (failures ??= []).Add(
+                $"{nameof(TraconKnowledgeOptions)}.{memberName} must be one of {string.Join(", ", Enum.GetNames<TEnum>())}. " +
+                $"Actual value: {value}.");
+        }
     }
 
     private static void AddWhenBelowOne(int value, string memberName, ref List<string>? failures)

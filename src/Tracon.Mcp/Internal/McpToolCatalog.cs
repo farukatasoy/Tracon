@@ -75,6 +75,9 @@ internal sealed class McpToolCatalog : IAsyncDisposable
     // this read raced a refresh.
     private readonly ConcurrentDictionary<McpTenantServerKey, McpConnection> _connections = new();
 
+    // What left _connections, until it has closed. A close can wait for a server that does not answer, so no pass waits for one.
+    private readonly McpRetiredConnections _retired;
+
     public McpToolCatalog(
         IMcpServerStore servers,
         ITenantStore tenants,
@@ -120,6 +123,7 @@ internal sealed class McpToolCatalog : IAsyncDisposable
         _egressGuard = egressGuard;
         _keySpace = McpKeySpace.From(securityOptions, coreOptions);
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _retired = new McpRetiredConnections(_logger);
     }
 
     /// <summary>Returns a tenant's discovered tools.</summary>
@@ -247,9 +251,13 @@ internal sealed class McpToolCatalog : IAsyncDisposable
                 }
             }
 
-            await CloseRemovedConnectionsAsync(live).ConfigureAwait(false);
+            RetireRemovedConnections(live);
 
             _byTenant = byTenant;
+
+            // After the swap, and without waiting: the published list holds no tool of a retired connection, and a close
+            // that a server holds up is that connection's wait, not the pass's.
+            _retired.CloseQueued();
 
             // After the swap: forgetting a token is cleanup, and a request that is cancelled while the
             // cache answers must not leave the list of this pass unpublished.
@@ -266,6 +274,8 @@ internal sealed class McpToolCatalog : IAsyncDisposable
         }
         finally
         {
+            // A pass that ended before publishing still closes what it let go.
+            _retired.CloseQueued();
             _refreshGate.Release();
         }
     }
@@ -282,11 +292,11 @@ internal sealed class McpToolCatalog : IAsyncDisposable
         // both close the same one.
         foreach (var key in _connections.Keys.ToArray())
         {
-            if (_connections.TryRemove(key, out var connection))
-            {
-                await connection.DisposeAsync().ConfigureAwait(false);
-            }
+            _retired.Retire(_connections, key);
         }
+
+        // Side by side: disposing costs the longest close, not their sum. Closes that earlier passes started are waited for too.
+        await _retired.DisposeAsync().ConfigureAwait(false);
 
         // _refreshGate is not disposed: a refresh that is inside the gate when the catalog is disposed still
         // releases it in its finally, and a closed gate would turn that Release into an ObjectDisposedException
@@ -392,8 +402,8 @@ internal sealed class McpToolCatalog : IAsyncDisposable
                 };
             }
 
-            await existing.DisposeAsync().ConfigureAwait(false);
-            _connections.TryRemove(key, out _);
+            // Closed after this pass has published the list: connecting the new definition does not wait for the old one.
+            _retired.Retire(_connections, key);
         }
 
         var tokenCache = _tokenCaches.GetOrCreate(tenantId, server);
@@ -408,6 +418,7 @@ internal sealed class McpToolCatalog : IAsyncDisposable
                 _logger,
                 _egressGuard,
                 _keySpace,
+                _coreOptions.Value.Tools.DefaultTimeout,
                 _timeProvider,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -463,21 +474,21 @@ internal sealed class McpToolCatalog : IAsyncDisposable
             {
                 // The binding of the snapshot goes with the key: a server of this name that was created and authorized
                 // after the list was read owns the entry now, and its token is not the deleted one's.
-                await _tokenCaches.RemoveAsync(key, binding, cancellationToken).ConfigureAwait(false);
+                // A call still open on the deleted server sends tasks/cancel with this token, so it is forgotten once
+                // that connection has closed.
+                if (!_retired.TryRunAfterClose(key, () => _tokenCaches.RemoveAsync(key, binding, CancellationToken.None).AsTask()))
+                {
+                    await _tokenCaches.RemoveAsync(key, binding, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
     }
 
-    private async ValueTask CloseRemovedConnectionsAsync(HashSet<McpTenantServerKey> live)
+    private void RetireRemovedConnections(HashSet<McpTenantServerKey> live)
     {
-        var removed = _connections.Keys.Where(key => !live.Contains(key)).ToList();
-
-        foreach (var key in removed)
+        foreach (var key in _connections.Keys.Where(key => !live.Contains(key)).ToList())
         {
-            if (_connections.TryRemove(key, out var connection))
-            {
-                await connection.DisposeAsync().ConfigureAwait(false);
-            }
+            _retired.Retire(_connections, key);
         }
     }
 }

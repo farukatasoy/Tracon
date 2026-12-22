@@ -252,6 +252,8 @@ The one case that does **not** repeat a completed call is a provider fallback: i
 already finished before the primary provider failed, the fallback model asking the same
 question again is answered from that result instead of running the tool's body a second
 time — see [Fall back to a secondary provider](/guides/reliability/#fall-back-to-a-secondary-provider).
+A tool that a `Turn` ring of an agent extension adds is the exception: it can run again on the
+fallback model.
 
 ### Per-tenant tool policy
 
@@ -649,6 +651,11 @@ Tracon is only a client. Five guards:
 Prompts fetched from an MCP server are a **snapshot** an administrator copies into the
 console — an agent never pulls one live. Resource access is limited to the URI set the
 server itself advertises; accepting arbitrary URIs would be an SSRF tool.
+
+A tool that runs longer than a proxy between you and its server allows can run as an MCP
+task instead: with `Tracon:Mcp:EnableTasks`, Tracon takes a task id and polls for the
+result inside the run. See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
 
 OAuth tokens are **never written to the database**. By default they are held in memory,
 per tenant and server, in the process that obtained them. With more than one instance, set

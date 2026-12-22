@@ -105,6 +105,25 @@ something else the second time, it gets `decline`.
 
 Details: <https://tracon.dev/concepts/tools/#a-server-asks-the-user-for-input>
 
+## Long tool calls as tasks
+
+A proxy that limits the time to the first response byte cuts a long `tools/call`. Turn
+tasks on and a server that offers the MCP Tasks extension hands back a task id at once;
+Tracon polls for the result inside the run, so every request stays short:
+
+```json
+{ "Tracon": { "Mcp": { "EnableTasks": true, "TaskTimeout": "00:30:00" } } }
+```
+
+`TaskTimeout` (10 minutes by default) bounds the whole call; the request that opens the
+task is still cut at `Tracon:Tools:DefaultTimeout`. A cancelled run and a timed-out call
+send `tasks/cancel`. A task that asks for input suspends the run as described above.
+
+Two limits. The process that runs the agent follows the task and stores nothing about it,
+so a task opened before a restart runs on the server until its own time-to-live ends. A
+server built with the MCP SDK cannot ask for input by ending the call inside a task; keep
+tasks off for such a server.
+
 ## Options
 
 | Option | Default | What it does |
@@ -113,6 +132,10 @@ Details: <https://tracon.dev/concepts/tools/#a-server-asks-the-user-for-input>
 | `RefreshInterval` | 5 min | How often the tool list is refreshed |
 | `ConnectionTimeout` | 30 sec | The upper bound for connecting and listing |
 | `MaxToolsPerServer` | 100 | The upper bound on tool count per server |
+| `EnableTasks` | `false` | Call a tool of a server that offers MCP Tasks as a task |
+| `TaskTimeout` | 10 min | The longest one tool call run as a task may take |
+| `TaskMinPollInterval` | 1 sec | The shortest wait between two `tasks/get` requests |
+| `TaskMaxPollInterval` | 30 sec | The longest wait, whatever the server suggests |
 
 Refresh normally happens in the background. To see a newly added server's
 tools right away, call `POST {prefix}/api/mcp-servers/refresh`.
