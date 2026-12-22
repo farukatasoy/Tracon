@@ -106,7 +106,8 @@ public sealed class ToolCallLogDecorator(ToolCallLog log) : IAgentDecorator
 ```
 
 Give the decorator an `Order` above `0`. Run recording sits at `0` and hands the agents
-inside it a plain `AgentRunOptions`. MAF function middleware accepts that type. A
+inside it the framework's own options: a plain `AgentRunOptions`, or `ChatClientAgentRunOptions`
+when the run adds instructions. MAF function middleware accepts both. A
 decorator outside run recording receives Tracon's own run options, and the middleware
 rejects them.
 
@@ -244,7 +245,10 @@ What follows from the order:
 - **The response cache keys on the request after the ring.** Two requests that the ring
   makes the same share one cache entry.
 - **The fallback chain gets the same ring.** When a fallback model answers in place of the
-  agent's model, the ring factory builds a ring for that model's pipeline too.
+  agent's model, the ring factory builds a ring for that model's pipeline too. A tool that a
+  `Turn` ring adds is not in the chain's ledger of completed calls: when the fallback model
+  asks for it again, its body runs again, and the run record lists one call. Give a tool with a
+  side effect through a context provider instead.
 - **A provider failure passes up through the ring.** The circuit breaker counts it, the
   fallback chain moves on, and normalization masks it as before. An exception that the ring
   throws by itself is your code's: it is not counted and not masked, the same as an exception
@@ -403,7 +407,7 @@ What to know about this door:
   turn parallel tool calls off (`AllowMultipleToolCalls = false`), which a handoff step does. A
   model id, a sampling setting, a tool mode, a response format, a chat client factory, or a tool
   that runs throws `ArgumentException` before the run starts. A typed run is different:
-  `RunAsync<T>` on a catalog agent sets the schema of `T` on the plain `AgentRunOptions`, so that
+  `RunAsync<T>` on a catalog agent sets the schema of `T` on `AgentRunOptions.ResponseFormat`, so that
   one run asks the model for `T` in place of the response format of the definition. No HTTP endpoint takes model options for one run. To change a run, change the
   definition, run an experiment, or declare a parameter.
 

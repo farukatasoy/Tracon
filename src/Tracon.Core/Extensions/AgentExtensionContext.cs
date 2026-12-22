@@ -117,7 +117,10 @@ public sealed class AgentExtensionContext
     /// With several rings in one slot the first one added is the innermost, as with
     /// <see cref="Use"/>. A ring is not checked. It sees what the model call sees and can
     /// change it. A tool that a <see cref="ChatClientSlot.Turn"/> ring adds to the request runs
-    /// through the tool chain (see <see cref="DescribeTool"/>). In a harness agent such a tool
+    /// through the tool chain (see <see cref="DescribeTool"/>). It is not in the fallback
+    /// chain's ledger of completed calls: when a fallback model asks for it again, its body runs
+    /// again, so give a tool with a side effect through a context provider or register it in
+    /// code. In a harness agent such a tool
     /// must not need approval: the harness loop does not know it, so the run fails before anyone
     /// is asked. The content guard still inspects
     /// the user, assistant and tool messages that it sends. The guard does not inspect a system

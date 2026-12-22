@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Agents.AI;
@@ -452,6 +453,11 @@ public sealed class FallbackToolSideEffectTests
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         calls.ShouldBe(1);
 
+        // One run of the body proves nothing on its own: a fallback link without the tool would not run it either. The
+        // fallback model's second request holds the result the primary's call computed, so its own call was answered.
+        var answered = fallback.Requests[1].SelectMany(static message => message.Contents).OfType<FunctionResultContent>().ShouldHaveSingleItem();
+        answered.Result?.ToString().ShouldNotBeNull().ShouldContain("ORD-1: charged", Case.Sensitive);
+
         var runId = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("runId").GetGuid();
         (await ReadEventsAsync(host, runId)).ShouldContain(static e => e.Type == RunEventType.ModelFallbackUsed);
     }
@@ -538,9 +544,13 @@ file static class Step
 /// </remarks>
 file sealed class StepModelProvider(string name, params Func<ChatResponse>[] steps) : IModelProvider
 {
+    private readonly ConcurrentQueue<IReadOnlyList<ChatMessage>> _requests = new();
     private int _index = -1;
 
     public string Name { get; } = name;
+
+    /// <summary>The messages of every call to this provider, oldest first.</summary>
+    public IReadOnlyList<IReadOnlyList<ChatMessage>> Requests => [.. _requests];
 
     public IReadOnlyList<ModelDescriptor> Models { get; } = [new ModelDescriptor { Name = name + "-model" }];
 
@@ -556,7 +566,11 @@ file sealed class StepModelProvider(string name, params Func<ChatResponse>[] ste
     {
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-            => Task.FromResult(owner.NextStep());
+        {
+            owner._requests.Enqueue([.. messages]);
+
+            return Task.FromResult(owner.NextStep());
+        }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)

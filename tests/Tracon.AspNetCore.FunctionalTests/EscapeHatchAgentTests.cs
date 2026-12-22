@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Agents.AI;
@@ -81,6 +80,8 @@ public sealed partial class EscapeHatchAgentTests
         var run = (await RunsAsync(host)).ShouldHaveSingleItem();
         run.Status.ShouldBe(RunStatus.Completed);
         run.ModelId.ShouldBe(Binding.Model);
+
+        SchemaProperties(model.Requests.ShouldHaveSingleItem().Options).ShouldBe(["number", "total"]);
     }
 
     [Fact]
@@ -244,12 +245,18 @@ public sealed partial class EscapeHatchAgentTests
     // --- The framework's ambient run context ---
 
     /// <summary>
-    /// Run recording hands the agents inside it the framework's plain options. So code that reads
-    /// <see cref="AIAgent.CurrentRunContext"/> finds Tracon's run options only in a decorator outside run recording;
-    /// a tool reads the run from <see cref="TraconRunContext"/>.
+    /// Run recording hands the agents inside it the framework's own option types, never <see cref="TraconRunOptions"/>:
+    /// a plain <see cref="AgentRunOptions"/>, or <see cref="ChatClientAgentRunOptions"/> when the run adds instructions.
+    /// Below the wrapper of an agent's extensions it is always <see cref="ChatClientAgentRunOptions"/>. So code that
+    /// reads <see cref="AIAgent.CurrentRunContext"/> finds Tracon's run options only in a decorator outside run
+    /// recording; a tool reads the run from <see cref="TraconRunContext"/>.
     /// </summary>
-    [Fact]
-    public async Task The_framework_context_carries_plain_options_inside_run_recording_and_the_tool_reads_TraconRunContext()
+    [Theory]
+    [InlineData(false, null, typeof(AgentRunOptions), typeof(AgentRunOptions))]
+    [InlineData(true, null, typeof(AgentRunOptions), typeof(ChatClientAgentRunOptions))]
+    [InlineData(false, "Be brief.", typeof(ChatClientAgentRunOptions), typeof(ChatClientAgentRunOptions))]
+    public async Task Inside_run_recording_the_framework_context_never_carries_TraconRunOptions(
+        bool withExtension, string? additionalInstructions, Type inDecorator, Type inTool)
     {
         var seen = new ContextSightings();
         var model = new FakeModelProvider(ProviderName).CallsTool("probe").RespondsWith("done");
@@ -261,26 +268,29 @@ public sealed partial class EscapeHatchAgentTests
                     (Func<string>)(() =>
                     {
                         seen.InTool = AIAgent.CurrentRunContext?.RunOptions?.GetType();
-                        seen.RunOptionsAsTraconInTool = AIAgent.CurrentRunContext?.RunOptions as TraconRunOptions;
                         seen.RunIdInTool = TraconRunContext.CurrentRunId;
                         return "ok";
                     }),
                     name: "probe")
-                .AddAgent(Definition() with { ToolNames = ["probe"] })
+                .AddAgentExtension("plain-extension", static _ => { })
+                .AddAgent(Definition() with { ToolNames = ["probe"], ExtensionNames = withExtension ? ["plain-extension"] : [] })
                 .AddAgentDecorator(new OptionsProbeDecorator(-1, type => seen.OutsideRecording = type))
                 .AddAgentDecorator(new OptionsProbeDecorator(100, type => seen.InsideRecording = type)));
 
-        using var response = await PostRunAsync(host, new AgentRunRequest { Message = "probe the context" });
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var agent = await ResolveAsync(host, AgentName);
+
+        await agent.RunAsync(
+            "Probe the context.",
+            options: new TraconRunOptions { AdditionalInstructions = additionalInstructions },
+            cancellationToken: TestContext.Current.CancellationToken);
 
         var run = (await RunsAsync(host)).ShouldHaveSingleItem();
         run.Status.ShouldBe(RunStatus.Completed);
 
-        seen.InTool.ShouldBe(typeof(AgentRunOptions));
-        seen.RunOptionsAsTraconInTool.ShouldBeNull();
-        seen.RunIdInTool.ShouldBe(run.Id);
-        seen.InsideRecording.ShouldBe(typeof(AgentRunOptions));
         seen.OutsideRecording.ShouldBe(typeof(TraconRunOptions));
+        seen.InsideRecording.ShouldBe(inDecorator);
+        seen.InTool.ShouldBe(inTool);
+        seen.RunIdInTool.ShouldBe(run.Id);
     }
 
     private static Task<TraconTestHost> StartAsync(
@@ -356,8 +366,6 @@ public sealed partial class EscapeHatchAgentTests
     private sealed class ContextSightings
     {
         public Type? InTool { get; set; }
-
-        public TraconRunOptions? RunOptionsAsTraconInTool { get; set; }
 
         public Guid? RunIdInTool { get; set; }
 
