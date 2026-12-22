@@ -108,10 +108,11 @@ your code. A call the policy refuses never reaches your handler. A tenant with n
 the first gate, so a host that saves none behaves as before.
 
 The chain does not stop at tools you register. The `file_access_*` tools of a session workspace
-and the two search tools Tracon adds itself, `search_knowledge` and the on-demand
-`search_conversation_memory`, run through it too, so the handler, the validator, the timeout and
-the budget check apply to them. The searches have the effect `External`, because the text of the
-query leaves the process. [Which tools reach the handler](/guides/embedding/#which-tools-reach-the-tool-authorization-handler)
+and the search tools Tracon adds itself, `search_knowledge` and the on-demand
+`search_conversation_memory` and `search_files`, run through it too, so the handler, the validator,
+the timeout and the budget check apply to them. The first two searches have the effect `External`,
+because the text of the query leaves the process; `search_files` reads the agent's own files and is
+`Read`. [Which tools reach the handler](/guides/embedding/#which-tools-reach-the-tool-authorization-handler)
 lists what is covered and what is not.
 
 Validation asks a narrower question, right after authorization: "are these specific
@@ -276,7 +277,7 @@ result and the run goes on, and the call is recorded with `authorizationDenied`.
 policy covers exactly the tools your handler is
 [asked about](/guides/embedding/#which-tools-reach-the-tool-authorization-handler): tools
 registered in code, MCP tools, the `file_access_*` tools of a session workspace,
-`search_knowledge`, `search_conversation_memory`, and the tools an agent extension brings. Hosted tools, agents called as tools,
+`search_knowledge`, `search_conversation_memory`, `search_files`, and the tools an agent extension brings. Hosted tools, agents called as tools,
 skill tools, the file memory, todo and harness tools are not covered. An MCP tool declares no
 permission, so only its name can allow it: list it as `{server}_{tool}`, the name `GET /api/tools`
 does not show. A name the server renames drops out of the list and the tool is refused, never
@@ -556,6 +557,21 @@ text before the model does. Turn it off only for skills that a tenant administra
 A workflow step treats a skill tool like any other tool: with the approval on, the step stops
 and waits for a person to answer ([a tool that asks for
 approval](/concepts/workflows/#a-tool-that-asks-for-approval)).
+
+### The instruction that lists the skills
+
+The framework writes an instruction that lists the skills by name and says how to load them.
+`Skills.InstructionPrompt` replaces it with your own text:
+
+```json
+"skills": {
+  "instructionPrompt": "Load a skill before you answer a question about our house style:\n{skills}"
+}
+```
+
+The text must contain `{skills}`, where the list goes; without it the definition is refused
+with `invalid_skill_instruction_prompt`. The instruction does not change which tools ask for
+approval: `run_skill_script` still asks.
 
 ### Skill scripts — the strict exception
 

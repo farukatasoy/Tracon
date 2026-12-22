@@ -95,6 +95,15 @@ public sealed class AgentDefinitionPayloadRoundTripTests(SqliteFixture fixture)
         // A definition that turned the read approval off must not come back asking for it.
         read.Skills.ShouldNotBeNull().DisableReadApproval.ShouldBeTrue();
 
+        // The framework provider settings travel inside the settings records.
+        read.Skills.InstructionPrompt.ShouldBe("Skills:\n{skills}");
+        read.Harness!.Modes.ShouldNotBeNull().ShouldBe([new AgentModeSettings { Name = "review", Instructions = "Point out problems." }]);
+        read.Harness.DefaultMode.ShouldBe("review");
+        read.Compaction!.ToolEvictionThreshold.ShouldBe(0.4);
+        read.Compaction.TruncationThreshold.ShouldBe(0.9);
+        read.Memory!.TextSearchTime.ShouldBe(TextSearchTime.OnDemand);
+        read.Memory.TextSearchCitationsPrompt.ShouldBe("Name the file.");
+
         // A workspace that is read-only and asks for no read approval must not come back writable and asking.
         read.Workspace.ShouldBe(new WorkspaceSettings { Enabled = true, ReadOnly = true, DisableReadApproval = true });
 
@@ -229,6 +238,31 @@ public sealed class AgentDefinitionPayloadRoundTripTests(SqliteFixture fixture)
 
         definition.Skills.ShouldBeNull();
         definition.SkillNames.ShouldBe(["echo-skill"]);
+    }
+
+    /// <summary>
+    /// A row written before the framework provider settings existed has the settings records without them. It
+    /// reads back with every one unset, which compiles to the framework behavior the row was written for.
+    /// </summary>
+    [Fact]
+    public void A_payload_written_before_the_provider_settings_existed_reads_back_with_them_unset()
+    {
+        const string legacy = """
+            {"model":{"provider":"echo","model":"echo-1"},"harness":{},"skills":{"disableReadApproval":true},
+             "compaction":{"strategy":"ContextWindow"},"memory":{"enableTextSearch":true}}
+            """;
+
+        var payload = JsonSerializer.Deserialize(legacy, TraconJsonContext.Default.AgentDefinitionPayload);
+
+        var definition = payload.ShouldNotBeNull().ToDefinition("legacy", 1, "default", DateTimeOffset.UtcNow);
+
+        definition.Harness.ShouldNotBeNull().Modes.ShouldBeNull();
+        definition.Harness.DefaultMode.ShouldBeNull();
+        definition.Skills.ShouldNotBeNull().InstructionPrompt.ShouldBeNull();
+        definition.Compaction.ShouldNotBeNull().ToolEvictionThreshold.ShouldBeNull();
+        definition.Compaction.TruncationThreshold.ShouldBeNull();
+        definition.Memory.ShouldNotBeNull().TextSearchTime.ShouldBe(TextSearchTime.BeforeEachTurn);
+        definition.Memory.TextSearchCitationsPrompt.ShouldBeNull();
     }
 
     /// <summary>
@@ -436,14 +470,23 @@ public sealed class AgentDefinitionPayloadRoundTripTests(SqliteFixture fixture)
             },
             ToolNames = ["echo-tool"],
             SkillNames = ["echo-skill"],
-            Skills = new SkillSettings { DisableReadApproval = true },
+            Skills = new SkillSettings { DisableReadApproval = true, InstructionPrompt = "Skills:\n{skills}" },
             Workspace = new WorkspaceSettings { Enabled = true, ReadOnly = true, DisableReadApproval = true },
             ExtensionNames = ["echo-extension", "second-extension"],
             CallableAgents = ["child-agent", new CallableAgentReference { Name = "pinned-child", Version = 2 }],
             SubAgents = new SubAgentSettings { WaitTimeout = TimeSpan.FromSeconds(30), CallMode = SubAgentCallMode.Tool },
             McpResourceUris = ["docs:file:///handbook.md"],
-            Harness = new HarnessSettings(),
-            Compaction = new CompactionSettings { Strategy = CompactionStrategyKind.Truncation },
+            Harness = new HarnessSettings
+            {
+                Modes = [new AgentModeSettings { Name = "review", Instructions = "Point out problems." }],
+                DefaultMode = "review",
+            },
+            Compaction = new CompactionSettings
+            {
+                Strategy = CompactionStrategyKind.ContextWindow,
+                ToolEvictionThreshold = 0.4,
+                TruncationThreshold = 0.9,
+            },
             Memory = new MemorySettings
             {
                 EnableVectorSearch = true,
@@ -451,6 +494,9 @@ public sealed class AgentDefinitionPayloadRoundTripTests(SqliteFixture fixture)
                 EnableConversationMemory = true,
                 ConversationMemorySearch = ConversationMemorySearch.OnDemand,
                 ConversationMemoryMaxResults = 4,
+                EnableTextSearch = true,
+                TextSearchTime = TextSearchTime.OnDemand,
+                TextSearchCitationsPrompt = "Name the file.",
             },
             Metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {

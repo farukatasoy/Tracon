@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentDefinition } from '../../lib/server-types';
-import { emptyForm, fromDefinition, isValidSeed, toRequest, withDefaultProvider } from './model';
+import { emptyForm, fromDefinition, isValidSeed, isValidThreshold, toRequest, withDefaultProvider, withModes } from './model';
 
 describe('withDefaultProvider', () => {
   it('defaults to the first catalog provider when the form has none', () => {
@@ -360,4 +360,67 @@ describe('seed', () => {
       version: 1,
     } as unknown as AgentDefinition;
   }
+});
+
+describe('framework provider settings', () => {
+  const base: AgentDefinition = {
+    name: 'tuned',
+    model: { provider: 'openai', model: 'configured-model' },
+    toolNames: [],
+    skillNames: [],
+    callableAgents: [],
+  } as unknown as AgentDefinition;
+
+  it('keeps the context-window thresholds through the form', () => {
+    const stored = {
+      ...base,
+      compaction: { strategy: 'ContextWindow', maxContextWindowTokens: 8000, toolEvictionThreshold: 0.4, truncationThreshold: null },
+    } as unknown as AgentDefinition;
+
+    expect(toRequest(fromDefinition(stored)).compaction).toStrictEqual(stored.compaction);
+  });
+
+  it('sends a typed threshold as a number, and none that was never set', () => {
+    const form = {
+      ...fromDefinition(base),
+      compaction: { strategy: 'ContextWindow' as const },
+      toolEvictionThreshold: '0.35',
+    };
+
+    expect(toRequest(form).compaction).toStrictEqual({ strategy: 'ContextWindow', toolEvictionThreshold: 0.35 });
+  });
+
+  it('sends no threshold with another strategy', () => {
+    const form = { ...fromDefinition(base), compaction: { strategy: 'Truncation' as const }, toolEvictionThreshold: '0.4' };
+
+    expect(toRequest(form).compaction).toStrictEqual({ strategy: 'Truncation' });
+  });
+
+  it('sends a threshold that is not a number as not set and flags it', () => {
+    expect(isValidThreshold('abc')).toBe(false);
+    expect(isValidThreshold('')).toBe(true);
+    expect(isValidThreshold('0.5')).toBe(true);
+  });
+
+  it('sends no modes and no default for a mode list with no rows', () => {
+    const form = { ...fromDefinition(base), harnessEnabled: true, harness: { modes: [], defaultMode: 'review' } };
+
+    expect(toRequest(form).harness).toStrictEqual({});
+  });
+
+  it('moves the default mode with a rename and drops it with a removal', () => {
+    const harness = { modes: [{ name: 'review', instructions: 'x' }], defaultMode: 'review' };
+
+    expect(withModes(harness, [{ name: 'check', instructions: 'x' }], { from: 'review', to: 'check' }).defaultMode).toBe('check');
+    expect(withModes(harness, []).defaultMode).toBeNull();
+  });
+
+  it('drops a memory block in which only the default search timings are written', () => {
+    const form = {
+      ...fromDefinition(base),
+      memory: { enableTextSearch: false, textSearchTime: 'BeforeEachTurn' as const, conversationMemorySearch: 'BeforeEachTurn' as const },
+    };
+
+    expect(toRequest(form).memory).toBeNull();
+  });
 });

@@ -604,6 +604,10 @@ public sealed partial class AgentDefinitionCompiler
             };
         }
 
+        // The validator reports these with a path; a definition written in code meets them here, before any
+        // framework provider could drop a setting or throw its own argument error.
+        ThrowOnOptionProblems(definition);
+
         var tools = ResolveTools(definition);
         AddVectorSearchTool(definition, tools);
 
@@ -640,7 +644,9 @@ public sealed partial class AgentDefinitionCompiler
 
         ThrowOnTooManyTools(definition, tools.Count);
         ThrowOnConversationMemoryToolConflict(definition, tools);
+        ThrowOnTextSearchToolConflict(definition, tools);
         ThrowOnWorkspaceToolConflict(definition, tools);
+        ThrowOnUnusableToolSearch(definition, tools, backgroundAgents is not null);
 
         var chatOptions = BuildChatOptions(definition, tools, culture, sharedInstructions);
 

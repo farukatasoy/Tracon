@@ -39,7 +39,6 @@ public sealed partial class ToolSourceGovernanceTests
     private static readonly string[] ChainEntries =
     [
         "src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs",
-        "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
         "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
         "src/Tracon.Core/Tools/ExtensionToolGovernance.cs",
         "src/Tracon.Core/Tools/ToolRegistry.cs",
@@ -65,8 +64,12 @@ public sealed partial class ToolSourceGovernanceTests
 
         // The tools Tracon adds to a run itself, composed by BuiltInToolGovernance.
         ["src/Tracon.Core/Knowledge/VectorSearchToolFactory.cs :: AIFunctionFactory.Create"] = "src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs",
-        ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: framework provider:ChatHistoryMemoryProvider"] = "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
-        ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: Tracon context provider:ConversationMemoryScopeProvider"] = "src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs",
+        ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: framework provider:ChatHistoryMemoryProvider"] = "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
+        ["src/Tracon.Core/Memory/ConversationMemoryScopeProvider.cs :: Tracon context provider:ConversationMemoryScopeProvider"] = "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
+
+        // The on-demand text search: the framework's tool goes through the chain before the model sees it.
+        ["src/Tracon.Core/Memory/GovernedTextSearchProvider.cs :: framework provider:TextSearchProvider"] = "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
+        ["src/Tracon.Core/Memory/GovernedTextSearchProvider.cs :: Tracon context provider:GovernedTextSearchProvider"] = "src/Tracon.Core/Tools/BuiltInToolGovernance.cs",
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: framework provider:FileAccessProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
         ["src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs :: Tracon context provider:SessionWorkspaceProvider"] = "src/Tracon.Core/Workspace/SessionWorkspaceProvider.cs",
 
@@ -101,7 +104,7 @@ public sealed partial class ToolSourceGovernanceTests
     private static readonly Dictionary<string, string> NoTools = new(StringComparer.Ordinal)
     {
         ["src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs :: framework provider:TextSearchProvider"] =
-            "Searches before each turn (the default) and adds messages; its on-demand mode, which has a tool, is not used.",
+            "Searches before each turn (the default) and adds messages; its on-demand mode, which has a tool, is GovernedTextSearchProvider.",
         ["src/Tracon.Mcp/Internal/McpResourceContextProvider.cs :: Tracon context provider:McpResourceContextProvider"] =
             "Adds the text of the declared resources to the instructions; no tool.",
     };

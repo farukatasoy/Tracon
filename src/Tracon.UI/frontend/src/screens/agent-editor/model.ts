@@ -1,5 +1,6 @@
 import type {
   AgentDefinitionRequest,
+  AgentModeSettings,
   AgentResponseFormat,
   CompactionSettings,
   CompactionStrategyKind,
@@ -67,6 +68,13 @@ export type SubAgentCallModeOption = (typeof SUB_AGENT_CALL_MODES)[number];
 /** When an agent searches its conversation memory: before every turn, or when the model asks. */
 export const CONVERSATION_MEMORY_SEARCHES = ['BeforeEachTurn', 'OnDemand'] as const;
 export type ConversationMemorySearchOption = (typeof CONVERSATION_MEMORY_SEARCHES)[number];
+
+/** When the agent searches its files: before every turn, or when the model asks. */
+export const TEXT_SEARCH_TIMES = ['BeforeEachTurn', 'OnDemand'] as const;
+export type TextSearchTimeOption = (typeof TEXT_SEARCH_TIMES)[number];
+
+/** The most operating modes a definition may name. */
+export const MAX_AGENT_MODES = 16;
 
 export const DEFAULT_SCHEMA_TEXT = '{\n  "type": "object",\n  "properties": {}\n}';
 
@@ -178,6 +186,9 @@ export interface FormState {
   harnessEnabled: boolean;
   harness: HarnessSettings;
   compaction: CompactionForm;
+  /** The context-window thresholds as typed; a number-bound input would drop the "." of "0." while typing. */
+  toolEvictionThreshold: string;
+  truncationThreshold: string;
   memory: MemorySettings;
   persistPartialMessagesOnCancellation: boolean;
   allowMessageInjection: boolean;
@@ -223,11 +234,18 @@ export const emptyForm: FormState = {
   harnessEnabled: false,
   harness: {},
   compaction: emptyCompaction,
+  toolEvictionThreshold: '',
+  truncationThreshold: '',
   memory: emptyMemory,
   persistPartialMessagesOnCancellation: false,
   allowMessageInjection: false,
   preserved: emptyPreserved,
 };
+
+/** True when a threshold text can be sent: empty (not set), or a finite number. */
+export function isValidThreshold(text: string): boolean {
+  return text.trim().length === 0 || toNumber(text) !== null;
+}
 
 export function toNumber(value: string): number | null {
   if (value.trim().length === 0) {
@@ -326,8 +344,8 @@ export function toRequest(form: FormState): AgentDefinitionRequest {
     workspace: anySettingOn(form.workspace) ? form.workspace : null,
     extensionNames: form.extensionNames,
     callableAgents: form.callableAgents,
-    harness: form.harnessEnabled ? form.harness : null,
-    compaction: form.compaction.strategy === 'None' ? null : form.compaction,
+    harness: form.harnessEnabled ? toHarness(form.harness) : null,
+    compaction: form.compaction.strategy === 'None' ? null : toCompaction(form),
     memory: memoryIsOn(form.memory) ? form.memory : null,
     subAgents: toSubAgents(form),
     mcpResourceUris: form.preserved.mcpResourceUris,
@@ -393,6 +411,8 @@ export function fromDefinition(definition: AgentDefinition): FormState {
     harnessEnabled: definition.harness !== null && definition.harness !== undefined,
     harness: definition.harness ?? {},
     compaction: definition.compaction ?? emptyCompaction,
+    toolEvictionThreshold: definition.compaction?.toolEvictionThreshold?.toString() ?? '',
+    truncationThreshold: definition.compaction?.truncationThreshold?.toString() ?? '',
     memory: definition.memory ?? emptyMemory,
     persistPartialMessagesOnCancellation: definition.persistPartialMessagesOnCancellation ?? false,
     allowMessageInjection: definition.allowMessageInjection ?? false,
@@ -406,6 +426,63 @@ export function fromDefinition(definition: AgentDefinition): FormState {
       responseCache: definition.model.responseCache ?? null,
     },
   };
+}
+
+/**
+ * The harness settings to send. A mode list with no rows means the framework's modes: the server refuses an
+ * empty list, and a default mode without a list.
+ */
+function toHarness(harness: HarnessSettings): HarnessSettings {
+  if (harness.modes?.length !== 0) {
+    return harness;
+  }
+
+  const rest: HarnessSettings = { ...harness };
+  delete rest.modes;
+  delete rest.defaultMode;
+
+  return rest;
+}
+
+/**
+ * The compaction settings to send. Only the context-window strategy reads the thresholds. A threshold the
+ * stored definition carries as `null` stays `null`, and one that was never set stays absent.
+ */
+function toCompaction(form: FormState): CompactionSettings {
+  const compaction: CompactionSettings = { ...form.compaction };
+
+  if (form.compaction.strategy !== 'ContextWindow') {
+    return compaction;
+  }
+
+  for (const key of ['toolEvictionThreshold', 'truncationThreshold'] as const) {
+    const value = toNumber(form[key]);
+
+    if (value !== null || key in compaction) {
+      compaction[key] = value;
+    }
+  }
+
+  return compaction;
+}
+
+/** A mode list after a row changed: the default stays on the same row, and goes with a removed one. */
+export function withModes(
+  harness: HarnessSettings,
+  modes: AgentModeSettings[],
+  renamed?: { from: string; to: string },
+): HarnessSettings {
+  let defaultMode = harness.defaultMode ?? null;
+
+  if (defaultMode !== null && renamed?.from === defaultMode) {
+    defaultMode = renamed.to;
+  }
+
+  if (defaultMode !== null && !modes.some((mode) => mode.name === defaultMode)) {
+    defaultMode = null;
+  }
+
+  return { ...harness, modes, defaultMode };
 }
 
 /**
@@ -462,15 +539,18 @@ function anySettingOn(settings: object): boolean {
 }
 
 /**
- * True when a memory block turns anything on. The search mode of conversation memory does not count
- * while it holds its default: the server writes it into every block it returns, so a block with
- * everything off would otherwise never be dropped.
+ * True when a memory block turns anything on. The two search timings do not count while they hold their
+ * default: the server writes them into every block it returns, so a block with everything off would
+ * otherwise never be dropped.
  */
 function memoryIsOn(memory: MemorySettings): boolean {
-  const { conversationMemorySearch, ...rest } = memory;
-
   return anySettingOn(
-    conversationMemorySearch === undefined || conversationMemorySearch === 'BeforeEachTurn' ? rest : memory,
+    Object.fromEntries(
+      Object.entries(memory).filter(
+        ([key, value]) =>
+          !((key === 'conversationMemorySearch' || key === 'textSearchTime') && value === 'BeforeEachTurn'),
+      ),
+    ),
   );
 }
 
