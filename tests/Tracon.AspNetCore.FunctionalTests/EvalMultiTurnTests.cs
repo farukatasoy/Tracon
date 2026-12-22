@@ -212,7 +212,20 @@ public sealed class EvalMultiTurnTests
             .CallsTool(ToolName, new { orderId = "A-1" })
             .RespondsWith("The order shipped.", "It arrives Friday.", "Replayed.");
         await using var host = await StartAsync(model, withTool: true);
-        await SaveSuiteAsync(host, """[{"kind":"nonEmpty"}]""");
+
+        // A replay recompiles the agent's stored definition.
+        using (var created = await host.Client.PostAsJsonAsync(
+                   "/tracon/api/agents",
+                   TestData.Request("stored-order-agent") with
+                   {
+                       Model = new ModelBinding { Provider = Provider, Model = ModelName },
+                       ToolNames = [ToolName],
+                   }))
+        {
+            created.IsSuccessStatusCode.ShouldBeTrue(await created.Content.ReadAsStringAsync());
+        }
+
+        await SaveSuiteAsync(host, """[{"kind":"nonEmpty"}]""", "stored-order-agent");
         await SaveCasesAsync(host, """[{"query":"Where is order A-1?","followUpTurns":[{"query":"When does it arrive?"}]}]""");
 
         var detail = await RunSuiteAsync(host);
@@ -316,11 +329,11 @@ public sealed class EvalMultiTurnTests
         });
     }
 
-    private static async Task SaveSuiteAsync(TraconTestHost host, string checks)
+    private static async Task SaveSuiteAsync(TraconTestHost host, string checks, string agentName = AgentName)
     {
         using var suite = await host.Client.PutAsJsonAsync(
             $"/tracon/api/evals/{Suite}",
-            new EvalSuiteSaveRequest { AgentName = AgentName, Checks = JsonDocument.Parse(checks).RootElement });
+            new EvalSuiteSaveRequest { AgentName = agentName, Checks = JsonDocument.Parse(checks).RootElement });
 
         suite.StatusCode.ShouldBe(HttpStatusCode.OK, await suite.Content.ReadAsStringAsync());
     }
