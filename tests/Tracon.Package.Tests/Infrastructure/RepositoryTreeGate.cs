@@ -16,6 +16,13 @@ namespace Tracon.Package.Tests.Infrastructure;
 /// there is not even inside a git work tree, so the gate does not apply) and
 /// does not need this collection.
 /// <para>
+/// A Native AOT publish is a member although its project is outside the
+/// repository: the path of the symbol file in a packed assembly points into
+/// this repository's <c>artifacts/obj</c>, and <c>ilc</c> reads that file.
+/// A pack that recompiles the project at the same time made the publish fail,
+/// once as a file in use and once as a crash of <c>ilc</c>.
+/// </para>
+/// <para>
 /// The collection owns the one <see cref="ReleaseArtifactFixture"/> pack.
 /// <see cref="ReleaseArtifactTests"/> reads its packages, and
 /// <see cref="MixedVersionGraphTests"/> restores its release stamp next to

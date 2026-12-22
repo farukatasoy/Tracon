@@ -13,6 +13,7 @@ namespace Tracon.Package.Tests;
 /// PUBLISHED, TRIMMED executable, exactly the way an external consumer would
 /// deploy one.
 /// </summary>
+[Collection(RepositoryTreeGate.Name)]
 public sealed class ObjectToolAotPackageTests(TemplateFixture fixture)
 {
     [Fact]

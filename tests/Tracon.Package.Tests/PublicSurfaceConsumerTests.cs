@@ -24,6 +24,7 @@ namespace Tracon.Package.Tests;
 /// the trimmer and the ahead-of-time compiler look at the bodies behind the whole surface and not only at the call sites.
 /// </para>
 /// </remarks>
+[Collection(RepositoryTreeGate.Name)]
 public sealed class PublicSurfaceConsumerTests(TemplateFixture fixture)
 {
     private static readonly TimeSpan BuildTimeout = TimeSpan.FromMinutes(10);

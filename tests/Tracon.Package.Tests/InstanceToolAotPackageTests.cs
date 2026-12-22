@@ -9,6 +9,7 @@ namespace Tracon.Package.Tests;
 /// never crosses the packed <c>analyzers/dotnet/cs/</c> boundary and never trims, so only a real
 /// <c>PackageReference</c> consumer shows that.
 /// </summary>
+[Collection(RepositoryTreeGate.Name)]
 public sealed class InstanceToolAotPackageTests(TemplateFixture fixture)
 {
     [Fact]
