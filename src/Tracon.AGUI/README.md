@@ -53,9 +53,10 @@ curl -N -X POST http://localhost:5081/tracon/agui/assistant \
 | `messages` | Only the messages after the last assistant message are new. A user message is the run's message; a tool message answers a pending client-side tool call. Everything before is already in the session. System and developer messages are not read. |
 | `tools` | Must name every client-side tool the agent carries. The schema is always the code's. A tool the agent does not carry is ignored. |
 | `resume` | Answers a tool approval (`{ "approved": true, "reason": "...", "remember": false }`) or a request for user input (the requested fields). |
-| `context` | Becomes run documents, kept apart from the instructions. |
+| `context` | Becomes documents of this turn, never stored in the conversation, at most `MaxContextBytes`. |
+| `state` | With `AcceptState`, a document of this turn, at most `MaxStateBytes`, never stored; otherwise not used. |
 | `forwardedProps.parameters` | The values of the agent's run parameters, an object of strings. Read only when the host turned on `AcceptForwardedParameters` or set `ResolveParameters`, which reads it as untrusted input (see below). |
-| `state`, the rest of `forwardedProps` | Not used. |
+| The rest of `forwardedProps` | Not used. |
 
 ## Run parameters
 
@@ -96,8 +97,28 @@ app.MapTraconAGUI("/tracon/agui", options =>
 A request with no new input (no message, no tool result and no answer) is then an opening request: after the gates, when the
 thread has no history, the text is written to the history as an assistant message and streamed back as `RUN_STARTED`, one text
 message and `RUN_FINISHED`, with no model call and no run. The greeting is said once; a thread that has a history is answered with
-`RUN_STARTED` and `RUN_FINISHED` alone. A resolver that throws ends the request with `500` and the error type
-`greeting_resolution_failed`. Without a resolver such a request is still a `400`.
+`RUN_STARTED` and `RUN_FINISHED` alone, or with its conversation when `SendMessagesSnapshot` is on. A resolver that
+throws ends the request with `500` and the error type `greeting_resolution_failed`. Without either setting such a request
+is still a `400`.
+
+## Shared state and reload
+
+```csharp
+app.MapTraconAGUI("/tracon/agui", options =>
+{
+    options.AcceptState = true;                     // the front end's state reaches the model for its turn
+    options.StateSnapshotTools.Add("add_to_cart");  // a code tool's JSON result becomes STATE_SNAPSHOT
+    options.SendMessagesSnapshot = true;            // a request with no input returns the conversation
+});
+```
+
+`StateDeltaTools` names tools that return a JSON Patch, sent as `STATE_DELTA`. A result that is not a state sends no event.
+An agent that brings its own model client, or a host with run recording off, cannot take a `state`: it is a `400`.
+
+With `SendMessagesSnapshot`, a request with no new input returns `RUN_STARTED`, `MESSAGES_SNAPSHOT` and `RUN_FINISHED`,
+after the same gates as a run and the session read authorization: the user's and the assistant's text, the tool calls and
+their results, masked by the content guards, at most `MaxSnapshotMessages`. Documents, context provider messages,
+approvals and reasoning are left out. With session ownership off, a caller who knows a thread's id reads it.
 
 ## Mapping more than one pattern
 

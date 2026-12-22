@@ -92,6 +92,12 @@ internal sealed class PreparedTurn(
     /// <summary>Gets the identity the run is recorded under.</summary>
     public Guid RunId => runId;
 
+    /// <summary>Gets whether a document can reach this agent's model for one turn without becoming an input message.</summary>
+    public bool CarriesTurnDocuments => agent.GetService<RunRecordingAgent>() is { CarriesTurnDocuments: true };
+
+    /// <summary>Gets the model the agent's runs are recorded with; <see langword="null"/> when unknown.</summary>
+    public string? RecordedModelId => agent.GetService<RunRecordingAgent>()?.ModelId;
+
     /// <summary>
     /// Opens the session the request names and builds the messages the run starts with.
     /// </summary>
@@ -415,6 +421,13 @@ internal sealed class PreparedTurn(
             messages.Add(DocumentChannelMessageBuilder.Build(document));
         }
 
+        // The same channel, marked: an agent that runs on Tracon's model pipeline receives these at the model call and keeps
+        // none of them in the conversation (TurnDocuments).
+        foreach (var turnOnly in request.TurnOnlyDocuments)
+        {
+            messages.Add(TurnDocuments.Mark(DocumentChannelMessageBuilder.Build(turnOnly.Document), turnOnly.Recorded));
+        }
+
         var contents = new List<AIContent>();
 
         if (!string.IsNullOrWhiteSpace(request.Message))
@@ -550,10 +563,12 @@ internal sealed class OpenedTurn
         // Only what the user typed. An approval answer, a tool input answer and a tool result are sent as user messages too,
         // but they answer a call of an earlier turn: written alone they would hand the next turn an answer without the call
         // and result it belongs to.
+        var carriesTurnDocuments = _turn.CarriesTurnDocuments;
         var asked = _messages
-            .Where(static message => message.Role == ChatRole.User
+            .Where(message => message.Role == ChatRole.User
                 && message.Contents.Count > 0
-                && message.Contents.All(static content => content is TextContent or DataContent or UriContent))
+                && message.Contents.All(static content => content is TextContent or DataContent or UriContent)
+                && !(carriesTurnDocuments && TurnDocuments.IsTurnDocument(message)))
             .ToList();
 
         if (asked.Count == 0)
@@ -596,3 +611,8 @@ internal sealed class OpenedTurn
                 _turn.RunId,
                 cancellationToken);
 }
+
+/// <summary>A document for one turn (<see cref="TurnDocuments"/>).</summary>
+/// <param name="Document">The document.</param>
+/// <param name="Recorded">Whether the run's recorded input keeps its content.</param>
+internal readonly record struct TurnOnlyDocument(AgentRunDocument Document, bool Recorded);

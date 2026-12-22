@@ -78,6 +78,27 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
     /// <remarks>The loop's reviewer trail reads it, so it names the version the reviewer's run recorded.</remarks>
     internal int? AgentVersion => _identity.Version;
 
+    /// <summary>Gets the model this wrapper records on the run rows it opens; <see langword="null"/> when unknown.</summary>
+    internal string? ModelId => _identity.ModelId;
+
+    /// <summary>
+    /// Gets whether a turn document (<see cref="TurnDocuments"/>) can join the agent's model calls without being one of its
+    /// input messages: the run is recorded, so it has a scope that carries it, and the calls go through Tracon's pipeline.
+    /// </summary>
+    internal bool CarriesTurnDocuments
+        => _services.Recording.Enabled
+            && InnerAgent.GetService<IChatClient>()?.GetService(typeof(TurnDocumentChatClient)) is not null;
+
+    /// <summary>Splits the input into what the agent takes and the turn documents only its model sees.</summary>
+    private (IReadOnlyList<ChatMessage> Input, IReadOnlyList<ChatMessage> Agent, TurnDocumentFrame? Frame) WithoutTurnDocuments(
+        IEnumerable<ChatMessage> messages)
+    {
+        var input = messages as IReadOnlyList<ChatMessage> ?? [.. messages];
+        var (kept, frame) = TurnDocuments.Split(input);
+
+        return frame is not null && CarriesTurnDocuments ? (input, kept, frame) : (input, input, null);
+    }
+
     /// <inheritdoc />
     protected override async Task<AgentResponse> RunCoreAsync(
         IEnumerable<ChatMessage> messages,
@@ -105,7 +126,8 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
         // an AsyncLocal; an assignment made inside an async helper method DOES NOT FLOW
         // BACK to the caller. Measured: when the span was opened in a helper method, the
         // inner spans (invoke_agent, chat) became siblings of the root span, not children.
-        var start = PrepareRun(session, options, lineage, isStreaming: false);
+        var (input, forAgent, turnDocuments) = WithoutTurnDocuments(messages);
+        var start = PrepareRun(session, options, lineage, isStreaming: false, turnDocuments);
 
         // The same AsyncLocal rule applies to the run scope as well: the skill script
         // runner and the child agent wrapper read the scope from here.
@@ -126,13 +148,13 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
 
         try
         {
-            await WriteRunStartAsync(start, messages, cancellationToken).ConfigureAwait(false);
+            await WriteRunStartAsync(start, input, cancellationToken).ConfigureAwait(false);
 
             // Calls an earlier run of the session left without a result (the loop stopped at a tool that
             // asked for user input) get theirs before anything else, whoever starts this run: a provider
             // refuses a history that holds a call with none.
             var response = await base.RunCoreAsync(
-                WithClosedSkippedCalls(messages, session),
+                WithClosedSkippedCalls(forAgent, session),
                 session,
                 ForInnerAgent(options),
                 cancellationSource.Token).ConfigureAwait(false);
@@ -295,7 +317,8 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
         var lineage = await VerifyNamedLineageAsync(options, cancellationToken).ConfigureAwait(false);
 
         // The root span starts here; for the reason see the note inside RunCoreAsync.
-        var start = PrepareRun(session, options, lineage, isStreaming: true);
+        var (input, forAgent, turnDocuments) = WithoutTurnDocuments(messages);
+        var start = PrepareRun(session, options, lineage, isStreaming: true, turnDocuments);
 
         TraconRunContext.SetCurrent(start.Scope);
 
@@ -331,7 +354,7 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
         var citations = new CitationTally();
 
         var enumerator = base.RunCoreStreamingAsync(
-                WithClosedSkippedCalls(messages, session),
+                WithClosedSkippedCalls(forAgent, session),
                 session,
                 ForInnerAgent(options),
                 cancellationSource.Token)
@@ -365,7 +388,7 @@ public sealed partial class RunRecordingAgent : DelegatingAIAgent
             // body and its catch already sees this step.
             try
             {
-                await WriteRunStartAsync(start, messages, cancellationToken).ConfigureAwait(false);
+                await WriteRunStartAsync(start, input, cancellationToken).ConfigureAwait(false);
             }
             catch (RunStartRefusedException)
             {

@@ -696,6 +696,10 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
             chatClient,
             _loggerFactory?.CreateLogger<MessageSourceRecordingChatClient>());
 
+        // The turn documents (a front end's context and state) are not input messages of the agent, so nothing above keeps
+        // them: they join each model request here, above the recorder, so every ring below sees them.
+        chatClient = new TurnDocumentChatClient(chatClient);
+
         // Message injection sits directly below the tool-call loop and above the message source
         // recorder and extension ModelCall rings: claimed messages enter the request so source
         // counting, extension rings, budget, cache, telemetry and content guards all see them,

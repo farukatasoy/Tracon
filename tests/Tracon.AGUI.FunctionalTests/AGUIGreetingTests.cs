@@ -394,6 +394,49 @@ public sealed class AGUIGreetingTests
     }
 
     [Fact]
+    public async Task With_the_snapshot_on_the_late_opening_returns_the_greeting_the_other_one_wrote()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+
+        await using var host = await AGUITestHost.StartAsync(
+            builder => builder
+                .AddModelProvider(new FakeModelProvider(Provider).RespondsWith("Hi."))
+                .AddAgent(TestAgents.Definition(Agent, Provider)),
+            configureAGUI: options =>
+            {
+                options.SendMessagesSnapshot = true;
+                options.ResolveGreeting = async (_, _) =>
+                {
+                    if (Interlocked.Increment(ref calls) == 1)
+                    {
+                        entered.TrySetResult();
+                        await release.Task.ConfigureAwait(false);
+
+                        return "first greeting";
+                    }
+
+                    return "second greeting";
+                };
+            });
+
+        var held = host.RunAsync(Agent, Opening("t-both", run: "run-held"));
+
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        (await host.RunAsync(Agent, Opening("t-both", run: "run-fast"))).Text.ShouldBe("second greeting");
+
+        release.TrySetResult();
+
+        var late = await held;
+
+        late.Types.ShouldBe(["RUN_STARTED", "MESSAGES_SNAPSHOT", "RUN_FINISHED"]);
+        late.Events.OfType<MessagesSnapshotEvent>().Single().Messages!.ShouldHaveSingleItem()
+            .ShouldBeOfType<AGUIAssistantMessage>().Content.ShouldBe("second greeting");
+    }
+
+    [Fact]
     public async Task A_history_that_cannot_be_written_answers_a_failure_and_no_run_and_no_greeting()
     {
         await using var host = await AGUITestHost.StartAsync(

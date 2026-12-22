@@ -65,9 +65,11 @@ public static class TraconAGUIEndpointRouteBuilderExtensions
     /// assistant message are new input, so a front end that sends the whole conversation every turn adds nothing twice.</description></item>
     /// <item><description><c>tools</c> must name every client-side tool the agent carries (<c>AddClientTool</c>); the schema comes from the
     /// code, never from the request. A declared tool the agent does not carry is ignored.</description></item>
-    /// <item><description><c>resume</c> answers a tool approval or a request for user input; <c>context</c> becomes run documents.
-    /// <c>state</c> is not used, and <c>forwardedProps</c> is not used unless the overload that takes
-    /// <see cref="TraconAGUIOptions"/> turns on <see cref="TraconAGUIOptions.AcceptForwardedParameters"/>.</description></item>
+    /// <item><description><c>resume</c> answers a tool approval or a request for user input; <c>context</c> becomes documents of
+    /// that turn, never messages of the conversation. <c>state</c> is not used unless
+    /// <see cref="TraconAGUIOptions.AcceptState"/> is on, and <c>forwardedProps</c> is not used unless
+    /// <see cref="TraconAGUIOptions.AcceptForwardedParameters"/> is; both need the overload that takes
+    /// <see cref="TraconAGUIOptions"/>.</description></item>
     /// <item><description>The event stream carries no <c>rawEvent</c>: the provider's raw update does not reach the browser.</description></item>
     /// </list>
     /// <example>
@@ -115,13 +117,12 @@ public static class TraconAGUIEndpointRouteBuilderExtensions
 
         configure(options);
 
-        // Read once, here: a flag changed after the endpoint is mapped must not loosen a running endpoint.
-        var acceptForwardedParameters = options.AcceptForwardedParameters;
-        var resolveParameters = options.ResolveParameters;
-        var resolveGreeting = options.ResolveGreeting;
-        var resolveRunError = options.ResolveRunError;
-
         var services = endpoints.ServiceProvider;
+
+        // Read once, here: a flag changed after the endpoint is mapped must not loosen a running endpoint. A setting that
+        // cannot work fails the start, before anything is mapped.
+        var settings = AGUIEndpointSettings.Create(options, services);
+
         var endpointOptions = TraconEndpointRouteBuilderExtensions.RequireSharedEndpointOptions(endpoints, "AG-UI");
         var normalizedPattern = '/' + pattern.Trim('/');
 
@@ -158,7 +159,7 @@ public static class TraconAGUIEndpointRouteBuilderExtensions
         group.MapPost(
                 "/{agentName}",
                 (string agentName, HttpContext httpContext, CancellationToken cancellationToken) =>
-                    AGUIRunEndpoint.HandleAsync(agentName, httpContext, acceptForwardedParameters, resolveParameters, resolveGreeting, resolveRunError, cancellationToken))
+                    AGUIRunEndpoint.HandleAsync(agentName, httpContext, settings, cancellationToken))
             .RequireRole(roles.Operator)
             .RequireAnyApiKeyScope(ApiKeyScope.ChatRun, ApiKeyScope.RunsWrite)
             .WithName("TraconAGUIRun" + nameSuffix)
@@ -168,9 +169,13 @@ public static class TraconAGUIEndpointRouteBuilderExtensions
                 "The run is a Tracon run: it is recorded, counted against the quota and priced like one started from the " +
                 "management API, and the same gates apply (role, session ownership, content guard, quota). " +
                 "The thread is the session. Only the messages after the last assistant message are read as new input, a " +
-                "tool message answers a pending client-side tool call, and 'context' becomes run documents; 'state' is " +
-                "not used, and 'forwardedProps' is not used unless the host turned on AcceptForwardedParameters, which " +
-                "reads 'forwardedProps.parameters' as the run's parameters. 'tools' must name every client-side tool the agent carries, otherwise the " +
+                "tool message answers a pending client-side tool call, and 'context' becomes documents of that turn (never " +
+                "messages of the conversation, limited to MaxContextBytes); 'state' is not used unless the host turned on " +
+                "AcceptState, which gives it to the model for that turn alone, and 'forwardedProps' is not used unless the " +
+                "host turned on AcceptForwardedParameters, which reads 'forwardedProps.parameters' as the run's parameters. " +
+                "The results of the tools the host named become STATE_SNAPSHOT or STATE_DELTA events. With " +
+                "SendMessagesSnapshot, a request with no new input returns the thread's conversation as MESSAGES_SNAPSHOT " +
+                "and starts no run. 'tools' must name every client-side tool the agent carries, otherwise the " +
                 "request is refused with 400 naming the missing ones; the schema of a tool always comes from the code. A " +
                 "tool the agent does not carry is ignored and the run records the names. A tool that waits for approval, " +
                 "and an MCP server that asks the user for input, end the run with an interrupt in RUN_FINISHED; the answer " +

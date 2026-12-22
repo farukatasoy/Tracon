@@ -353,6 +353,10 @@ public static partial class TraconServiceCollectionExtensions
                     // The Agent Framework's own options cannot write the source information its memory providers put
                     // on a message under Native AOT.
                     JsonSerializerOptions = SessionStateJson.Options,
+
+                    // The Agent Framework's default, plus the mark of a context provider's message (a read stamps every
+                    // message as history).
+                    StorageInputRequestMessageFilter = ContextMessageOrigin.Stored,
                 }));
 
         // File store for memory-backed AIContextProviders (FileMemoryProvider,

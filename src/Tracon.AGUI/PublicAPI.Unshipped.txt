@@ -58,3 +58,15 @@ Tracon.AGUIRunErrorContext.User.get -> System.Security.Claims.ClaimsPrincipal!
 Tracon.AGUIRunErrorContext.User.init -> void
 Tracon.TraconAGUIOptions.ResolveRunError.get -> System.Func<Tracon.AGUIRunErrorContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Tracon.AGUIRunError?>>?
 Tracon.TraconAGUIOptions.ResolveRunError.set -> void
+Tracon.TraconAGUIOptions.AcceptState.get -> bool
+Tracon.TraconAGUIOptions.AcceptState.set -> void
+Tracon.TraconAGUIOptions.MaxContextBytes.get -> int
+Tracon.TraconAGUIOptions.MaxContextBytes.set -> void
+Tracon.TraconAGUIOptions.MaxSnapshotMessages.get -> int
+Tracon.TraconAGUIOptions.MaxSnapshotMessages.set -> void
+Tracon.TraconAGUIOptions.MaxStateBytes.get -> int
+Tracon.TraconAGUIOptions.MaxStateBytes.set -> void
+Tracon.TraconAGUIOptions.SendMessagesSnapshot.get -> bool
+Tracon.TraconAGUIOptions.SendMessagesSnapshot.set -> void
+Tracon.TraconAGUIOptions.StateDeltaTools.get -> System.Collections.Generic.ISet<string!>!
+Tracon.TraconAGUIOptions.StateSnapshotTools.get -> System.Collections.Generic.ISet<string!>!

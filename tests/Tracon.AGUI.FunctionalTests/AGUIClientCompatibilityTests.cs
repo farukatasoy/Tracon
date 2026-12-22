@@ -148,6 +148,55 @@ public sealed class AGUIClientCompatibilityTests
         response.Text.ShouldContain("page at https://example.test", Case.Sensitive);
     }
 
+    [Fact]
+    public async Task The_official_client_reads_a_run_with_state_events_and_an_opening_request_with_the_conversation()
+    {
+        var model = new Tracon.Testing.FakeModelProvider("cart-model").CallsTool("add_to_cart").RespondsWith("Added.");
+
+        await using var host = await AGUITestHost.StartAsync(
+            builder => builder
+                .AddModelProvider(model)
+                .AddTool((Func<object>)(static () => new { cart = 3 }), name: "add_to_cart", description: "Adds.")
+                .AddAgent(TestAgents.Definition("cart-agent", "cart-model", "add_to_cart")),
+            configureAGUI: static options =>
+            {
+                options.AcceptState = true;
+                options.StateSnapshotTools.Add("add_to_cart");
+                options.SendMessagesSnapshot = true;
+            });
+        using var client = Client(host, "cart-agent");
+
+        var options = new ChatOptions { ConversationId = "t-official-state" };
+        var response = await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "add an apple")], options, TestContext.Current.CancellationToken);
+
+        response.Text.ShouldBe("Added.");
+        response.Messages.SelectMany(static message => message.Contents).OfType<FunctionResultContent>().ShouldNotBeEmpty();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"{AGUITestHost.Pattern}/cart-agent", UriKind.Relative))
+        {
+            Content = new StringContent(
+                System.Text.Json.JsonSerializer.Serialize(
+                    AGUIInputs.With("t-official-state", "open-1", []), AGUIJsonSerializerContext.Default.RunAgentInput),
+                Encoding.UTF8,
+                "application/json"),
+        };
+
+        using var opening = await host.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
+        var events = new List<BaseEvent>();
+
+        await foreach (var item in opening.ReadAGUIEventStreamAsync(TestContext.Current.CancellationToken))
+        {
+            events.Add(item);
+        }
+
+        var snapshot = events.OfType<MessagesSnapshotEvent>().ShouldHaveSingleItem();
+        var replayed = snapshot.Messages!.AsChatMessages().ToList();
+        replayed.ShouldContain(static message => message.Role == ChatRole.User && message.Text == "add an apple");
+        replayed.ShouldContain(static message => message.Role == ChatRole.Assistant && message.Text == "Added.");
+        replayed.SelectMany(static message => message.Contents).OfType<FunctionCallContent>().ShouldHaveSingleItem().Name.ShouldBe("add_to_cart");
+    }
+
     private static AGUIChatClient Client(AGUITestHost host, string agent)
         => new(new AGUIChatClientOptions(host.Client, new Uri(host.Client.BaseAddress!, $"{AGUITestHost.Pattern}/{agent}").ToString()));
 }

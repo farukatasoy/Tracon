@@ -26,6 +26,10 @@ namespace Tracon;
 /// The one way a request reaches the instructions is the host's choice: with <c>AcceptForwardedParameters</c> on,
 /// <c>forwardedProps.parameters</c> fills the placeholders the agent's own schema declares, and nothing else.
 /// </para>
+/// <para>
+/// <c>context</c> and, with <c>AcceptState</c>, <c>state</c> are untrusted data: they reach the model as documents of that
+/// turn alone, never as messages of the conversation (<see cref="TurnOnlyDocument"/>).
+/// </para>
 /// </remarks>
 internal static class AGUIInputMapper
 {
@@ -40,6 +44,9 @@ internal static class AGUIInputMapper
 
     /// <summary>The property of <c>forwardedProps</c> that carries the run parameters.</summary>
     internal const string ForwardedParametersProperty = "parameters";
+
+    /// <summary>The name of the document <c>state</c> becomes.</summary>
+    internal const string StateDocumentName = "state";
 
     /// <summary>Refuses a request whose thread cannot be a session or whose lists carry a null element.</summary>
     /// <param name="input">The request body.</param>
@@ -94,6 +101,105 @@ internal static class AGUIInputMapper
         }
 
         return null;
+    }
+
+    /// <summary>Refuses a <c>context</c> or a <c>state</c> the endpoint does not take.</summary>
+    /// <param name="input">The request body, already past <see cref="Validate"/>.</param>
+    /// <param name="settings">The endpoint's settings.</param>
+    /// <returns>The refusal, or <see langword="null"/>. No refusal quotes a value.</returns>
+    public static IResult? CheckLimits(RunAgentInput input, AGUIEndpointSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        long contextBytes = 0;
+
+        foreach (var item in input.Context ?? [])
+        {
+            // Both texts reach the model: the description is the document's name.
+            contextBytes += Encoding.UTF8.GetByteCount(item.Description ?? string.Empty)
+                + Encoding.UTF8.GetByteCount(item.Value ?? string.Empty);
+        }
+
+        if (contextBytes > settings.MaxContextBytes)
+        {
+            return Results.Problem(
+                title: "Context too large",
+                detail: $"The descriptions and values of 'context' cannot exceed {settings.MaxContextBytes} bytes together.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (!settings.AcceptState || !HasState(input, out var state))
+        {
+            return null;
+        }
+
+        if (Encoding.UTF8.GetByteCount(state.GetRawText()) > settings.MaxStateBytes)
+        {
+            return Results.Problem(
+                title: "State too large",
+                detail: $"'state' cannot exceed {settings.MaxStateBytes} bytes.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        return IsText(state)
+            ? null
+            : Results.Problem(
+                title: "Invalid state",
+                detail: "A name or a value in 'state' is not valid text.",
+                statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    /// <summary>Tells whether the request carries a <c>state</c> that is not <see langword="null"/>.</summary>
+    /// <param name="input">The request body.</param>
+    /// <param name="state">The state.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    public static bool HasState(RunAgentInput input, out JsonElement state)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        state = input.State ?? default;
+
+        return state.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null);
+    }
+
+    // A lone surrogate escape is legal JSON syntax but not text; a model must not be handed it. The depth of the walk is
+    // bounded by the deserializer's own limit.
+    private static bool IsText(JsonElement element)
+    {
+        try
+        {
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.String:
+                    _ = element.GetString();
+
+                    return true;
+
+                case JsonValueKind.Array:
+                    return element.EnumerateArray().All(IsText);
+
+                case JsonValueKind.Object:
+                    foreach (var property in element.EnumerateObject())
+                    {
+                        _ = property.Name;
+
+                        if (!IsText(property.Value))
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+
+                default:
+                    return true;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -189,9 +295,12 @@ internal static class AGUIInputMapper
 
     /// <summary>Reads the new input of the request: the message, the client-side tool results and the documents.</summary>
     /// <param name="input">The request body.</param>
+    /// <param name="settings">The endpoint's settings.</param>
     /// <returns>The run request without the answers to approvals and requests for input.</returns>
-    public static AgentRunRequest MapQueue(RunAgentInput input)
+    public static AgentRunRequest MapQueue(RunAgentInput input, AGUIEndpointSettings settings)
     {
+        ArgumentNullException.ThrowIfNull(settings);
+
         var messages = input.Messages ?? [];
 
         var tailStart = 0;
@@ -235,21 +344,32 @@ internal static class AGUIInputMapper
             }
         }
 
+        // The front end sends its context and state again with every request, so each is the model's for this turn alone.
         var documents = (input.Context ?? [])
             .Where(static context => !string.IsNullOrWhiteSpace(context.Value))
-            .Select(static context => new AgentRunDocument
-            {
-                Name = string.IsNullOrWhiteSpace(context.Description) ? "context" : context.Description,
-                Content = context.Value,
-            })
-            .ToArray();
+            .Select(static context => new TurnOnlyDocument(
+                new AgentRunDocument
+                {
+                    Name = string.IsNullOrWhiteSpace(context.Description) ? "context" : context.Description,
+                    Content = context.Value,
+                },
+                Recorded: true))
+            .ToList();
+
+        if (settings.AcceptState && HasState(input, out var state))
+        {
+            // The state is the front end's: it is not stored on the server, the run's recorded input included.
+            documents.Add(new TurnOnlyDocument(
+                new AgentRunDocument { Name = StateDocumentName, Content = state.GetRawText() },
+                Recorded: false));
+        }
 
         return new AgentRunRequest
         {
             SessionId = input.ThreadId,
             Message = texts.Count == 0 ? null : string.Join("\n\n", texts),
             ToolResults = results,
-            Documents = documents,
+            TurnOnlyDocuments = documents,
         };
     }
 
