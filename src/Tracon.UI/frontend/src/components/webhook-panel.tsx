@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client, unwrap } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -46,6 +46,12 @@ const EVENTS = [
   'run.score.low',
 ] as const;
 
+/**
+ * The key of every write of a subscription. A write is pending until the list has been read again; until then no form
+ * is opened and no row is switched, because both take their values from the list.
+ */
+const WRITE = ['webhook-write'] as const;
+
 /** The one place a subscription is written: the form and the row switch both save the whole record. */
 function saveSubscription(name: string, body: WebhookSaveRequest): Promise<WebhookSubscription> {
   return unwrap(client.PUT('/api/webhooks/{name}', { params: { path: { name } }, body })) as Promise<WebhookSubscription>;
@@ -75,17 +81,18 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
     enabled: canAdminister,
   });
 
-  const invalidate = (): void => {
-    void queryClient.invalidateQueries({ queryKey: ['webhooks'] });
-  };
+  const writing = useIsMutating({ mutationKey: WRITE }) > 0;
+  const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey: ['webhooks'] });
 
   const remove = useMutation({
+    mutationKey: WRITE,
     mutationFn: (name: string) =>
       unwrap(client.DELETE('/api/webhooks/{name}', { params: { path: { name } } })),
     onSuccess: (_, name) => {
       // Saving the form of a deleted subscription would create it again without its headers.
       setForm((current) => (current?.editing?.name === name ? null : current));
-      invalidate();
+
+      return invalidate();
     },
   });
 
@@ -95,7 +102,11 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
       className="lg:col-span-2"
       actions={
         canAdminister ? (
-          <Button tone="default" onClick={() => setForm((current) => (current === null ? { editing: null } : null))}>
+          <Button
+            tone="default"
+            disabled={writing}
+            onClick={() => setForm((current) => (current === null ? { editing: null } : null))}
+          >
             {form === null ? t('webhooks.add') : t('common.close')}
           </Button>
         ) : undefined
@@ -117,7 +128,8 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
           onClose={() => setForm(null)}
           onSaved={() => {
             setForm(null);
-            invalidate();
+
+            return invalidate();
           }}
         />
       )}
@@ -134,6 +146,7 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
                 subscription={subscription}
                 expanded={expanded === subscription.name}
                 editing={form?.editing?.id === subscription.id}
+                writing={writing}
                 onToggle={() =>
                   setExpanded((current) =>
                     current === subscription.name ? null : subscription.name,
@@ -159,6 +172,7 @@ function SubscriptionRow({
   subscription,
   expanded,
   editing,
+  writing,
   onToggle,
   onEdit,
   onChanged,
@@ -168,9 +182,11 @@ function SubscriptionRow({
   expanded: boolean;
   /** The form holds this subscription: the row switch would be undone by saving it. */
   editing: boolean;
+  /** A write is pending: the row may still show what it replaced. */
+  writing: boolean;
   onToggle: () => void;
   onEdit: () => void;
-  onChanged: () => void;
+  onChanged: () => Promise<void>;
   onDelete: () => void;
 }): ReactNode {
   const t = useT();
@@ -182,6 +198,7 @@ function SubscriptionRow({
   });
   // The record's own fields; neither header map is sent, so the server keeps both.
   const flip = useMutation({
+    mutationKey: WRITE,
     mutationFn: () =>
       saveSubscription(subscription.name, {
         url: subscription.url,
@@ -213,14 +230,14 @@ function SubscriptionRow({
             <Button
               tone="ghost"
               testId="webhook-switch"
-              disabled={editing}
+              disabled={editing || writing}
               busy={flip.isPending}
               onClick={() => flip.mutate()}
             >
               {subscription.enabled ? t('webhooks.disable') : t('webhooks.enable')}
             </Button>
           </Tooltip>
-          <Button tone="ghost" onClick={onEdit}>
+          <Button tone="ghost" disabled={writing} onClick={onEdit}>
             {t('common.edit')}
           </Button>
           <Button tone="ghost" testId="webhook-test" onClick={() => test.mutate()}>
@@ -350,7 +367,7 @@ function deliveryTone(status: WebhookDeliveryStatus): 'success' | 'danger' | 'wa
 }
 
 function WebhookForm({
-  editing,
+  editing: opened,
   subscriptions,
   onClose,
   onSaved,
@@ -360,9 +377,12 @@ function WebhookForm({
   /** The stored list; `undefined` until it has answered. */
   subscriptions: WebhookSubscription[] | undefined;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: () => Promise<void>;
 }): ReactNode {
   const t = useT();
+  // The record the form was opened on. The draft is made from it once, so everything the draft is compared with comes
+  // from it too: a later value of the prop (the list read again, Edit pressed again) is not what is being edited.
+  const [editing] = useState(opened);
   const stored: StoredHeaders = editing ?? NO_STORED_HEADERS;
   const [name, setName] = useState(editing?.name ?? '');
   const [url, setUrl] = useState(editing?.url ?? '');
@@ -386,6 +406,7 @@ function WebhookForm({
     headerDraftProblem(headers) === null;
 
   const save = useMutation({
+    mutationKey: WRITE,
     mutationFn: () =>
       saveSubscription(name, {
         url,

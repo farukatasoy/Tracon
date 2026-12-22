@@ -228,9 +228,9 @@ internal static class WebhookEndpoints
         var previous = await store.GetSubscriptionAsync(tenants.TenantId, name, cancellationToken)
             .ConfigureAwait(false);
 
-        // A save that leaves a header map out keeps the stored one: the admin
-        // panel sends neither map, and a read masks the plain values, so it
-        // could not send them back.
+        // A save that leaves a header map out keeps the stored one: a read masks
+        // the plain values, so a client cannot send back a map it did not change,
+        // and the console leaves such a map out.
         var headers = CredentialHeaderSaveRules.Effective(request.Headers, previous?.Headers, StringComparer.OrdinalIgnoreCase);
         var headerKeys = CredentialHeaderSaveRules.Effective(
             request.HeaderConfigurationKeys,

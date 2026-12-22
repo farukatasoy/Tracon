@@ -22,8 +22,8 @@ internal static class McpServerWriteRules
     /// <param name="previous">The stored server; <see langword="null"/> for a new one.</param>
     /// <returns>The plain header map and the credential header key map the saved record carries.</returns>
     /// <remarks>
-    /// A save that leaves a header map out keeps the stored one: the admin form sends neither map, and a read
-    /// masks the plain values, so it could not send them back.
+    /// A save that leaves a header map out keeps the stored one. A read masks the plain values, so a client cannot
+    /// send back a map it did not change; the console's forms leave such a map out.
     /// </remarks>
     public static (IReadOnlyDictionary<string, string> Headers, IReadOnlyDictionary<string, string> HeaderKeys) EffectiveHeaders(
         McpServerRequest request,
@@ -85,8 +85,8 @@ internal static class McpServerWriteRules
     /// <param name="request">The server to write.</param>
     /// <returns>The names, in the order the maps hold them; empty when the host does not change or nothing is kept.</returns>
     /// <remarks>
-    /// The admin form edits the address but never shows the maps, so the operator cannot see that the headers and
-    /// the credential values they resolve now go to the new host. Names only: a value is never reported.
+    /// A save can change the address alone: a map that nobody touched is not sent, so its headers and the credential
+    /// values they resolve go to the new host without being entered again. Names only: a value is never reported.
     /// </remarks>
     public static IReadOnlyList<string> HeaderNamesKeptAcrossHosts(McpServerDefinition? previous, Uri endpoint, McpServerRequest request)
     {

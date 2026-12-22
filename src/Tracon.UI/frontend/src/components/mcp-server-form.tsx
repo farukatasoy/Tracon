@@ -49,6 +49,12 @@ export function serverFields(server: McpServerDefinition): McpServerFields {
   };
 }
 
+/**
+ * The key of every write of a server. A write is pending until the list has been read again; until then no form is
+ * opened and no row is switched, because both take their values from the list.
+ */
+export const MCP_SERVER_WRITE = ['mcp-server-write'] as const;
+
 /** The one place a server is written: the form and the row switch both save the whole record. */
 export function saveMcpServer(name: string, body: McpServerRequest): Promise<unknown> {
   return unwrap(client.PUT('/api/mcp-servers/{name}', { params: { path: { name } }, body }));
@@ -109,7 +115,7 @@ function ClientDocumentAddress({ name }: { name: string }) {
  * configuration key that holds one.
  */
 export function McpServerForm({
-  editing,
+  editing: opened,
   servers,
   onSaved,
   onCancel,
@@ -118,10 +124,13 @@ export function McpServerForm({
   editing: McpServerDefinition | null;
   /** The stored list; `undefined` until it has answered. */
   servers: McpServerDefinition[] | undefined;
-  onSaved: () => void;
+  onSaved: () => Promise<unknown>;
   onCancel: () => void;
 }): ReactNode {
   const t = useT();
+  // The record the form was opened on. The draft is made from it once, so everything the draft is compared with comes
+  // from it too: a later value of the prop (the list read again, Edit pressed again) is not what is being edited.
+  const [editing] = useState(opened);
   const stored: StoredHeaders = editing ?? NO_STORED_HEADERS;
   const [name, setName] = useState(editing?.name ?? '');
   const [fields, setFields] = useState<McpServerFields>(() => (editing === null ? NEW_SERVER : serverFields(editing)));
@@ -134,6 +143,7 @@ export function McpServerForm({
   const canSave = servers !== undefined && !nameTaken && headerDraftProblem(headers, oauth) === null;
 
   const save = useMutation({
+    mutationKey: MCP_SERVER_WRITE,
     mutationFn: () => saveMcpServer(name, requestBody(fields, headers, stored)),
     onSuccess: onSaved,
   });

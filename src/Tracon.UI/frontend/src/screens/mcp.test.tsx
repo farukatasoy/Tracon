@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixture, installApiMock, testMeta, type FixtureRoute } from '../test/api-fixtures';
-import { renderScreen, screen, waitFor } from '../test/render';
+import { renderScreen, screen, waitFor, within } from '../test/render';
 import { McpScreen } from './mcp';
 
 /**
@@ -363,5 +363,277 @@ describe('McpScreen changing a stored server', () => {
     await screen.findByText('search');
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
+  });
+});
+
+describe('McpScreen with a form open while the list moves on', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  const stored = {
+    id: '01a14729-a429-7415-9d8c-0415a1de8dd8',
+    tenantId: 'default',
+    name: 'search',
+    description: 'before',
+    endpoint: 'https://mcp.example.com/mcp',
+    transport: 'StreamableHttp',
+    headers: { 'X-Team': '***' },
+    headerConfigurationKeys: { 'X-Api-Key': 'Tracon:McpSecrets:SearchKey' },
+    enabled: true,
+    oauthEnabled: false,
+    oauthClientId: null,
+    oauthClientRegistration: 'PreRegistered',
+    oauthClientSecretConfigurationKey: null,
+    oauthScopes: null,
+    oauthAuthorizationMode: 'AuthorizationCode',
+    requiresApproval: true,
+    createdAt: '2026-10-17T00:00:00Z',
+    updatedAt: '2026-10-17T00:00:00Z',
+  };
+
+  const other = { ...stored, id: '01a14729-a429-7415-9d8c-0415a1de8dd9', name: 'billing', description: 'other' };
+
+  /** A request the test answers when it chooses to. */
+  function held(): { wait: Promise<void>; release: () => void } {
+    let release: () => void = () => undefined;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    return { wait, release };
+  }
+
+  function row(name: string): ReturnType<typeof within> {
+    return within(screen.getByText(name, { exact: true }).closest('tr')!);
+  }
+
+  /** The stored record with header maps of any content, the empty one included. */
+  type Stored = Omit<typeof stored, 'headers' | 'headerConfigurationKeys'> & {
+    headers: Record<string, string>;
+    headerConfigurationKeys: Record<string, string>;
+  };
+
+  /**
+   * Opens the form of `before`, lets another session turn the stored record into `after`, refetches the list by
+   * switching another row and presses Edit again on the open form.
+   */
+  async function reopenAfter(before: Stored, after: Stored): Promise<unknown[]> {
+    const user = userEvent.setup();
+    let changed = false;
+    const saved: unknown[] = [];
+
+    restoreFetch = installApiMock([
+      { method: 'GET', pattern: 'api/mcp-servers', handler: () => [changed ? after : before, other] },
+      fixture('GET', 'api/approvals/rules', []),
+      {
+        method: 'PUT',
+        pattern: 'api/mcp-servers/:name',
+        handler: (params, _url, body) => {
+          if (params['name'] === other.name) {
+            changed = true;
+          } else {
+            saved.push(body);
+          }
+
+          return {};
+        },
+      },
+    ]);
+
+    renderScreen(<McpScreen meta={testMeta} />);
+
+    await screen.findByText(before.name, { exact: true });
+    await user.click(row(before.name).getByRole('button', { name: 'Edit' }));
+    await user.click(row(other.name).getByRole('button', { name: 'Disable' }));
+    await screen.findByText(after.description);
+
+    const again = row(before.name).getByRole('button', { name: 'Edit' });
+
+    await waitFor(() => expect(again).toHaveProperty('disabled', false));
+    await user.click(again);
+
+    return saved;
+  }
+
+  // 🚨 The draft is seeded once. When the stored maps it was compared with moved under it, a map nobody had touched
+  // read as emptied and the save sent `{}` for both: the headers were deleted.
+  it('keeps headers added elsewhere when Edit is pressed again and nothing is touched', async () => {
+    const saved = await reopenAfter(
+      { ...stored, headers: {}, headerConfigurationKeys: {} },
+      { ...stored, description: 'changed elsewhere' },
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+
+    expect(saved[0]).not.toHaveProperty('headers');
+    expect(saved[0]).not.toHaveProperty('headerConfigurationKeys');
+  });
+
+  it('does not report a host move nobody typed', async () => {
+    await reopenAfter(stored, {
+      ...stored,
+      endpoint: 'https://mcp.example.net/mcp',
+      description: 'changed elsewhere',
+    });
+
+    expect(screen.queryByTestId('header-host-warning')).toBeNull();
+  });
+
+  // Saving the form would undo a switch made from the row it was opened on.
+  it('keeps the row switch off for the server whose form is open, and only for it', async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/mcp-servers', [stored, other]),
+      fixture('GET', 'api/approvals/rules', []),
+      {
+        method: 'PUT',
+        pattern: 'api/mcp-servers/:name',
+        handler: (_params, _url, body) => {
+          saved.push(body);
+
+          return {};
+        },
+      },
+    ]);
+
+    renderScreen(<McpScreen meta={testMeta} />);
+
+    await screen.findByText(stored.name, { exact: true });
+    await user.click(row(stored.name).getByRole('button', { name: 'Edit' }));
+
+    expect(row(stored.name).getByRole('button', { name: 'Disable' })).toHaveProperty('disabled', true);
+    expect(row(other.name).getByRole('button', { name: 'Disable' })).toHaveProperty('disabled', false);
+    await user.click(row(stored.name).getByRole('button', { name: 'Disable' }));
+    expect(saved).toHaveLength(0);
+  });
+
+  // A save that finishes closes the form. A form opened meanwhile would be the one that is closed.
+  it('opens no other form while a save is on its way', async () => {
+    const user = userEvent.setup();
+    const answer = held();
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/mcp-servers', [stored, other]),
+      fixture('GET', 'api/approvals/rules', []),
+      {
+        method: 'PUT',
+        pattern: 'api/mcp-servers/:name',
+        handler: async () => {
+          await answer.wait;
+
+          return {};
+        },
+      },
+    ]);
+
+    renderScreen(<McpScreen meta={testMeta} />);
+
+    await screen.findByText(stored.name, { exact: true });
+    await user.click(row(stored.name).getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(row(other.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', true),
+    );
+    expect(screen.getByRole('button', { name: 'Add server' })).toHaveProperty('disabled', true);
+
+    answer.release();
+
+    await waitFor(() => expect(screen.queryByLabelText(/^Endpoint/)).toBeNull());
+    await waitFor(() =>
+      expect(row(other.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', false),
+    );
+  });
+
+  // A form and a row switch both take their values from the list, which shows the old ones until it is read again.
+  it('keeps Edit and the switch off until a switched row is read back', async () => {
+    const user = userEvent.setup();
+    const list = held();
+    let reads = 0;
+    let enabled = true;
+
+    restoreFetch = installApiMock([
+      {
+        method: 'GET',
+        pattern: 'api/mcp-servers',
+        handler: async () => {
+          reads += 1;
+
+          if (reads > 1) {
+            await list.wait;
+          }
+
+          return [{ ...stored, enabled }];
+        },
+      },
+      fixture('GET', 'api/approvals/rules', []),
+      {
+        method: 'PUT',
+        pattern: 'api/mcp-servers/:name',
+        handler: () => {
+          enabled = false;
+
+          return {};
+        },
+      },
+    ]);
+
+    renderScreen(<McpScreen meta={testMeta} />);
+
+    await screen.findByText(stored.name, { exact: true });
+    await user.click(row(stored.name).getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(reads).toBe(2));
+
+    expect(row(stored.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', true);
+
+    list.release();
+
+    const edit = row(stored.name).getByRole('button', { name: 'Edit' });
+
+    await waitFor(() => expect(edit).toHaveProperty('disabled', false));
+    await user.click(edit);
+
+    expect(screen.getByLabelText('Enabled')).toHaveProperty('checked', false);
+  });
+
+  // A form opened on a row that is being deleted would create the record again, without its headers.
+  it('opens no form while a delete is on its way', async () => {
+    const user = userEvent.setup();
+    const answer = held();
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/mcp-servers', [stored]),
+      fixture('GET', 'api/approvals/rules', []),
+      {
+        method: 'DELETE',
+        pattern: 'api/mcp-servers/:name',
+        status: 204,
+        handler: async () => {
+          await answer.wait;
+
+          return null;
+        },
+      },
+    ]);
+
+    renderScreen(<McpScreen meta={testMeta} />);
+
+    await screen.findByText(stored.name, { exact: true });
+    await user.click(screen.getByRole('button', { name: /Removes the registration/ }));
+
+    await waitFor(() =>
+      expect(row(stored.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', true),
+    );
+
+    answer.release();
+    await waitFor(() =>
+      expect(row(stored.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', false),
+    );
   });
 });

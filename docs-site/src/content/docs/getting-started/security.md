@@ -561,12 +561,14 @@ client that reads, edits and saves a record must send the real value of every he
 again.
 
 A save that leaves `headers` or `headerConfigurationKeys` out, or sends `null`, keeps
-the stored map; `{}` removes it. The admin forms send neither map, so saving a server
-or subscription from the UI keeps its headers. The side effect: changing only the
-address in the form keeps the headers, so the stored plain values and the credential
-values resolved from configuration go to the **new** address. The server logs a
-warning with the header names when that happens. Change the maps in the same save, or
-clear them with `{}`, when an address moves to a party that should not receive them.
+the stored map; `{}` removes it. The console's forms send a map only when you change it.
+A save that does not touch the headers keeps them; a row you remove, or a map you
+rewrite, is saved and replaces the stored map. The side effect: changing only the
+address keeps the headers, so the stored plain values and the credential values resolved
+from configuration go to the **new** address. The console names those headers when the
+host changes, and the server logs a warning with the names when the save left their map
+out. Change the maps in the same save, or clear them, when an address moves to a party
+that should not receive them.
 
 ## What is stored in the clear
 

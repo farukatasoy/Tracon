@@ -1,10 +1,10 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client, unwrap } from '../lib/api';
 import { absoluteTime, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { McpServerDetail } from '../components/mcp-server-detail';
-import { McpServerForm, saveMcpServer, serverFields } from '../components/mcp-server-form';
+import { MCP_SERVER_WRITE, McpServerForm, saveMcpServer, serverFields } from '../components/mcp-server-form';
 import {
   Badge,
   Button,
@@ -154,23 +154,28 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
     enabled: meta.roles.canAdminister,
   });
 
-  const invalidate = (): void => {
-    void queryClient.invalidateQueries({ queryKey: ['mcp-servers'] });
-    void queryClient.invalidateQueries({ queryKey: ['tools'] });
-  };
+  const writing = useIsMutating({ mutationKey: MCP_SERVER_WRITE }) > 0;
+  const invalidate = (): Promise<unknown> =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['mcp-servers'] }),
+      queryClient.invalidateQueries({ queryKey: ['tools'] }),
+    ]);
 
   const remove = useMutation({
+    mutationKey: MCP_SERVER_WRITE,
     mutationFn: (name: string) =>
       unwrap(client.DELETE('/api/mcp-servers/{name}', { params: { path: { name } } })),
     onSuccess: (_, name) => {
       // Saving the form of a deleted server would create it again without its headers.
       setForm((current) => (current?.editing?.name === name ? null : current));
-      invalidate();
+
+      return invalidate();
     },
   });
 
   // The server's own fields; neither header map is sent, so the server keeps both.
   const toggle = useMutation({
+    mutationKey: MCP_SERVER_WRITE,
     mutationFn: (server: McpServerDefinition) =>
       saveMcpServer(server.name, { ...serverFields(server), enabled: !server.enabled }),
     onSuccess: invalidate,
@@ -253,6 +258,7 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
               </Tooltip>
               <Button
                 tone="primary"
+                disabled={writing}
                 onClick={() => setForm((current) => (current?.editing === null ? null : { editing: null }))}
               >
                 <PlusIcon className="size-3.5" />
@@ -328,7 +334,8 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
             servers={servers.data}
             onSaved={() => {
               setForm(null);
-              invalidate();
+
+              return invalidate();
             }}
             onCancel={() => setForm(null)}
           />
@@ -357,7 +364,7 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
                   <Button onClick={() => setServerQuery('')}>{t('toolbar.reset')}</Button>
                 ) : (
                   meta.roles.canAdminister && (
-                    <Button tone="primary" onClick={() => setForm({ editing: null })}>
+                    <Button tone="primary" disabled={writing} onClick={() => setForm({ editing: null })}>
                       {t('mcp.empty.action')}
                     </Button>
                   )
@@ -439,13 +446,15 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
                             <>
                               <Button
                                 // The form of this server holds its own value of the switch and saving it would undo this.
-                                disabled={form?.editing?.id === server.id}
+                                disabled={writing || form?.editing?.id === server.id}
                                 busy={toggle.isPending && toggle.variables.id === server.id}
                                 onClick={() => toggle.mutate(server)}
                               >
                                 {server.enabled ? t('mcp.disable') : t('mcp.enable')}
                               </Button>
-                              <Button onClick={() => setForm({ editing: server })}>{t('common.edit')}</Button>
+                              <Button disabled={writing} onClick={() => setForm({ editing: server })}>
+                                {t('common.edit')}
+                              </Button>
                             </>
                           )}
                           {meta.roles.canAdminister && (

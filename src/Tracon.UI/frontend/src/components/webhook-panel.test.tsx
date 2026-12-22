@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixture, installApiMock, type FixtureRoute } from '../test/api-fixtures';
-import { renderScreen, screen, waitFor } from '../test/render';
+import { renderScreen, screen, waitFor, within } from '../test/render';
 import { WebhookPanel } from './webhook-panel';
 
 describe('WebhookPanel creating a subscription', () => {
@@ -46,7 +46,10 @@ describe('WebhookPanel creating a subscription', () => {
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ enabled: false });
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Add webhook' }));
+    const addAgain = await screen.findByRole('button', { name: 'Add webhook' });
+
+    await waitFor(() => expect(addAgain).toHaveProperty('disabled', false));
+    await userEvent.click(addAgain);
     await userEvent.click(screen.getByTestId('webhook-enabled'));
     await userEvent.type(screen.getByTestId('webhook-name'), 'billing');
     await userEvent.type(screen.getByTestId('webhook-url'), 'https://example.com/billing');
@@ -223,5 +226,243 @@ describe('WebhookPanel changing a stored subscription', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(screen.queryByTestId('webhook-save')).toBeNull());
+  });
+});
+
+/** A request the test answers when it chooses to. */
+function held(): { wait: Promise<void>; release: () => void } {
+  let release: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  return { wait, release };
+}
+
+/** A second stored subscription, whose row is not the one under test. */
+const other = { ...stored, id: '01a14729-a429-7415-9d8c-0415a1de8dda', name: 'billing', consecutiveFailures: 0 };
+
+function row(name: string): ReturnType<typeof within> {
+  return within(screen.getByText(name, { exact: true }).closest<HTMLElement>('[data-testid="webhook-row"]')!);
+}
+
+async function clickWhenEnabled(button: HTMLElement): Promise<void> {
+  await waitFor(() => expect(button).toHaveProperty('disabled', false));
+  await userEvent.click(button);
+}
+
+describe('WebhookPanel with a form open while the list moves on', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  /** The stored record with header maps of any content, the empty one included. */
+  type Stored = Omit<typeof stored, 'headers' | 'headerConfigurationKeys'> & {
+    headers: Record<string, string>;
+    headerConfigurationKeys: Record<string, string>;
+  };
+
+  /**
+   * Opens the form of `before`, lets another session turn the stored record into `after`, refetches the list by
+   * switching another row and presses Edit again on the open form.
+   */
+  async function reopenAfter(before: Stored, after: Stored): Promise<unknown[]> {
+    let changed = false;
+    const saved: unknown[] = [];
+
+    restoreFetch = installApiMock([
+      { method: 'GET', pattern: 'api/webhooks', handler: () => [changed ? after : before, other] },
+      {
+        method: 'PUT',
+        pattern: 'api/webhooks/:name',
+        handler: (params, _url, body) => {
+          if (params['name'] === other.name) {
+            changed = true;
+          } else {
+            saved.push(body);
+          }
+
+          return {};
+        },
+      },
+    ]);
+
+    renderScreen(<WebhookPanel canAdminister />);
+
+    await screen.findByText(before.name, { exact: true });
+    await userEvent.click(row(before.name).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(row(other.name).getByTestId('webhook-switch'));
+    await screen.findByText(`${after.consecutiveFailures} failing`);
+    await clickWhenEnabled(row(before.name).getByRole('button', { name: 'Edit' }));
+
+    return saved;
+  }
+
+  // 🚨 The draft is seeded once. When the stored maps it was compared with moved under it, a map nobody had touched
+  // read as emptied and the save sent `{}` for both: the headers were deleted.
+  it('keeps headers added elsewhere when Edit is pressed again and nothing is touched', async () => {
+    const saved = await reopenAfter(
+      { ...stored, headers: {}, headerConfigurationKeys: {}, consecutiveFailures: 0 },
+      { ...stored, consecutiveFailures: 3 },
+    );
+
+    await userEvent.click(screen.getByTestId('webhook-save'));
+    await waitFor(() => expect(saved).toHaveLength(1));
+
+    expect(saved[0]).not.toHaveProperty('headers');
+    expect(saved[0]).not.toHaveProperty('headerConfigurationKeys');
+  });
+
+  it('does not report a host move nobody typed', async () => {
+    await reopenAfter(
+      { ...stored, consecutiveFailures: 0 },
+      { ...stored, url: 'https://hooks.example.net/tracon', consecutiveFailures: 3 },
+    );
+
+    expect(screen.queryByTestId('header-host-warning')).toBeNull();
+  });
+
+  // Saving the form would undo a switch made from the row it was opened on.
+  it('keeps the row switch off for the subscription whose form is open, and only for it', async () => {
+    const saved: unknown[] = [];
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/webhooks', [stored, other]),
+      {
+        method: 'PUT',
+        pattern: 'api/webhooks/:name',
+        handler: (_params, _url, body) => {
+          saved.push(body);
+
+          return {};
+        },
+      },
+    ]);
+
+    renderScreen(<WebhookPanel canAdminister />);
+
+    await screen.findByText(stored.name, { exact: true });
+    await userEvent.click(row(stored.name).getByRole('button', { name: 'Edit' }));
+
+    expect(row(stored.name).getByTestId('webhook-switch')).toHaveProperty('disabled', true);
+    expect(row(other.name).getByTestId('webhook-switch')).toHaveProperty('disabled', false);
+    await userEvent.click(row(stored.name).getByTestId('webhook-switch'));
+    expect(saved).toHaveLength(0);
+  });
+
+  // A save that finishes closes the form. A form opened meanwhile would be the one that is closed.
+  it('opens no other form while a save is on its way', async () => {
+    const answer = held();
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/webhooks', [stored, other]),
+      {
+        method: 'PUT',
+        pattern: 'api/webhooks/:name',
+        handler: async () => {
+          await answer.wait;
+
+          return {};
+        },
+      },
+    ]);
+
+    renderScreen(<WebhookPanel canAdminister />);
+
+    await screen.findByText(stored.name, { exact: true });
+    await userEvent.click(row(stored.name).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByTestId('webhook-save'));
+
+    await waitFor(() =>
+      expect(row(other.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', true),
+    );
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveProperty('disabled', true);
+
+    answer.release();
+
+    await waitFor(() => expect(screen.queryByTestId('webhook-save')).toBeNull());
+    await waitFor(() =>
+      expect(row(other.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', false),
+    );
+  });
+
+  // A form and a row switch both take their values from the list, which shows the old ones until it is read again.
+  it('keeps Edit and the switch off until a switched row is read back', async () => {
+    const list = held();
+    let reads = 0;
+    let enabled = true;
+
+    restoreFetch = installApiMock([
+      {
+        method: 'GET',
+        pattern: 'api/webhooks',
+        handler: async () => {
+          reads += 1;
+
+          if (reads > 1) {
+            await list.wait;
+          }
+
+          return [{ ...stored, enabled }];
+        },
+      },
+      {
+        method: 'PUT',
+        pattern: 'api/webhooks/:name',
+        handler: () => {
+          enabled = false;
+
+          return {};
+        },
+      },
+    ]);
+
+    renderScreen(<WebhookPanel canAdminister />);
+
+    await screen.findByText(stored.name, { exact: true });
+    await userEvent.click(row(stored.name).getByTestId('webhook-switch'));
+    await waitFor(() => expect(reads).toBe(2));
+
+    expect(row(stored.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', true);
+    expect(row(stored.name).getByTestId('webhook-switch')).toHaveProperty('disabled', true);
+
+    list.release();
+    await clickWhenEnabled(row(stored.name).getByRole('button', { name: 'Edit' }));
+
+    expect(screen.getByTestId('webhook-enabled')).toHaveProperty('checked', false);
+  });
+
+  // A form opened on a row that is being deleted would create the record again, without its headers.
+  it('opens no form while a delete is on its way', async () => {
+    const answer = held();
+
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/webhooks', [stored]),
+      {
+        method: 'DELETE',
+        pattern: 'api/webhooks/:name',
+        status: 204,
+        handler: async () => {
+          await answer.wait;
+
+          return null;
+        },
+      },
+    ]);
+
+    renderScreen(<WebhookPanel canAdminister />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await waitFor(() =>
+      expect(row(stored.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', true),
+    );
+
+    answer.release();
+    await waitFor(() =>
+      expect(row(stored.name).getByRole('button', { name: 'Edit' })).toHaveProperty('disabled', false),
+    );
   });
 });
