@@ -197,6 +197,20 @@ public sealed class CitationRecordingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task A_content_that_only_carries_citations_is_not_unrecognized_content(bool streaming)
+    {
+        // A streamed citation arrives this way from the OpenAI Responses adapter: a bare content with the annotation.
+        var carrier = new AIContent { Annotations = [Notes()] };
+
+        var events = await RunAsync(streaming, [[new TextContent("the answer"), carrier]], new TraconRunRecordingOptions());
+
+        CitationEvents(events).ShouldHaveSingleItem();
+        ContentEvents(events).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task An_annotation_that_is_not_a_citation_records_nothing(bool streaming)
     {
         var events = await RunAsync(streaming, [[Cited("answer", new UnknownAnnotation())]], new TraconRunRecordingOptions());

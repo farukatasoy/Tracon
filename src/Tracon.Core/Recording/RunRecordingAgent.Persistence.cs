@@ -270,6 +270,12 @@ public sealed partial class RunRecordingAgent
                 case AlwaysApproveToolApprovalResponseContent:
                     break;
 
+                // A streamed citation arrives as a bare content that only carries its annotations (the OpenAI Responses
+                // adapter). The citations are recorded below; the carrier itself is nothing to record.
+                case { Annotations.Count: > 0 }
+                    when content.GetType() == typeof(AIContent) && content.Annotations.All(static a => a is CitationAnnotation):
+                    break;
+
                 default:
                     await WriteHostedOrUnrecognizedContentAsync(scope, content, cancellationToken).ConfigureAwait(false);
                     break;
