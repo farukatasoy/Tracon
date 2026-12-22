@@ -73,6 +73,42 @@ public sealed class McpClientTaskTests
     }
 
     [Fact]
+    public async Task An_agent_with_an_extension_runs_the_task_tool_through_the_chain_once()
+    {
+        // The tool rules of an agent that names extensions wrap what the extensions bring. A tool of an MCP server already
+        // carries the chain; a second one would ask for authorization twice and cut the task at DefaultTimeout.
+        using var held = new HeldTool();
+        await using var origin = await HeldOriginAsync(held);
+        var authorization = new CountingAuthorization();
+
+        var clock = new ManualClock();
+        await using var host = await StartAsync(
+            origin.Endpoint,
+            clock,
+            enableTasks: true,
+            extensionNames: ["probe"],
+            configureTracon: builder =>
+            {
+                builder.AddAgentExtension("probe", static _ => { });
+                builder.Services.AddSingleton<IToolAuthorizationHandler>(authorization);
+            });
+
+        var run = RunAsync(host, "extended");
+        await DriveAsync(clock, () => held.Entered, "the remote tool to start");
+
+        var started = clock.GetUtcNow();
+        await DriveAsync(clock, () => clock.GetUtcNow() - started > ToolTimeout + TimeSpan.FromSeconds(10), "the task to outlast the tool timeout");
+        held.Release();
+        await DriveAsync(clock, () => run.IsCompleted, "the run to end");
+        await run;
+
+        var call = await SingleInvocationAsync(host, "extended");
+        call.TimedOut.ShouldBeFalse();
+        call.Succeeded.ShouldBeTrue();
+        authorization.Asked.ShouldBe([RemoteTool]);
+    }
+
+    [Fact]
     public async Task With_tasks_off_the_same_call_is_cut_at_the_tool_timeout()
     {
         using var held = new HeldTool();
@@ -425,7 +461,8 @@ public sealed class McpClientTaskTests
         TimeSpan? taskTimeout = null,
         (string Agent, string Marker)[]? agents = null,
         string[]? tenants = null,
-        Action<ITraconBuilder>? configureTracon = null)
+        Action<ITraconBuilder>? configureTracon = null,
+        string[]? extensionNames = null)
     {
         var remoteTool = tool is null ? RemoteTool : $"{Server}_{tool}";
         var planned = tenants is null
@@ -500,6 +537,7 @@ public sealed class McpClientTaskTests
                         Instructions = "Call the remote tool.",
                         Model = new ModelBinding { Provider = $"{name}-model", Model = "local-1" },
                         ToolNames = [remoteTool],
+                        ExtensionNames = extensionNames ?? [],
                     }),
                 };
 
@@ -618,6 +656,21 @@ public sealed class McpClientTaskTests
         await WaitUntil.TrueAsync(
             async () => (await store.QueryRunsAsync(new RunQuery(), TestContext.Current.CancellationToken)).SingleOrDefault()?.Status == status,
             $"the remote run to be {status}");
+    }
+
+    /// <summary>Allows every tool call and notes the name of each it was asked about.</summary>
+    private sealed class CountingAuthorization : IToolAuthorizationHandler
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _asked = new();
+
+        public IReadOnlyList<string> Asked => [.. _asked];
+
+        public ValueTask<ToolAuthorizationResult> AuthorizeAsync(ToolAuthorizationRequest request, CancellationToken cancellationToken = default)
+        {
+            _asked.Enqueue(request.ToolName);
+
+            return new(ToolAuthorizationResult.Allow());
+        }
     }
 
     /// <summary>A remote tool that answers when the test lets it, and notes when it is cancelled.</summary>
