@@ -26,6 +26,8 @@
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
+    <!-- Not used here: raises the version Aspire brings to one without a known vulnerability. -->
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
 </Project>

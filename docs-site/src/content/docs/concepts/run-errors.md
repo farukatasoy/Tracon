@@ -31,7 +31,9 @@ harness loop that ran out of iterations unsatisfied (`LoopUnsatisfied`, see
 [failing the run](/concepts/agent-loops/#fail-the-run-when-the-loop-is-not-satisfied)), a
 provider the tenant's rules refused before any call (`TenantProviderRefused`, error type
 `tenant_provider_refused`: its egress policy does not allow the provider, or it has its
-own credential for a provider that cannot use one). A provider that answered `429` is
+own credential for a provider that cannot use one), a response that asked for input
+Tracon cannot answer (`InputRequestUnsupported`, see
+[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)). A provider that answered `429` is
 `RateLimited`, also when the provider SDK's failure was masked as `upstream_error`.
 Two of them are deliberately distinct — `ContentFiltered` means the *provider's*
 filter cut the response, while `ContentBlocked` means *your* guard refused it. The
@@ -211,6 +213,40 @@ the way it receives `tracon.output.truncated`, with the same data the run's even
 carry. No event, and no frame, is written while run recording is off
 (`Tracon:RunRecording:Enabled`). On `/v1/responses` the same answer is `incomplete`
 with the reason `content_filter` (see [OpenAI-compatible API](/guides/openai-api/)).
+
+### Input requests Tracon cannot answer
+
+Microsoft.Extensions.AI lets a chat client, an agent or a framework layer ask the caller for
+input with a subclass of `InputRequestContent`. Tracon carries one of them to the caller and brings
+the answer back: the tool approval request (`ToolApprovalRequestContent`). No other one has an
+answer Tracon could send, so the run fails instead of ending `Completed` with an open question:
+
+- The error type is `input_request_unsupported` and the class is `InputRequestUnsupported`. Code that
+  calls the agent catches `TraconInputRequestException`, which carries the request identifier and the
+  content's type name. The message names them, never what the request asks.
+- The run's events hold one `tracon.content` event with `type: input_request`, `clrType` and
+  `requestId`.
+- A streaming caller receives the updates before the request, then the error. It never receives the
+  request.
+- A model client that Tracon builds (for an agent defined as data, or for a factory that declares its
+  model) refuses the answer before the agent reads it, so the chat history keeps nothing of the turn and
+  an agent loop starts no other turn. A request that your own wrapper adds above the model client fails
+  the run too, but the history the agent already wrote for that turn stays.
+- A tool that the same model answer calls, and that needs no approval, has already run when a
+  non-streaming call fails. A streaming call stops before the tool runs.
+- A workflow step fails and stops the workflow. A step on your own agent in a code workflow is read from
+  the step's updates: a step the workflow has already started can still finish.
+- A sub-agent's run fails, and its caller is told that the sub-agent could not complete and why, like any
+  other failed sub-agent. The calling agent goes on, and its own run can end `Completed`.
+- A queued run is not attempted again.
+- When the same response also asks for a tool approval, the run fails: nothing is put in the approval
+  inbox.
+
+It is not a provider fault: the model fallback chain does not move to the next provider. The tokens the
+refused answer used still count. The fix is to change or remove the chat client, the agent extension or
+the framework feature that produces the request. One known producer is the AG-UI client: an
+`AGUIChatClient` that uses a remote AG-UI agent as its model reports the remote agent's interrupt as an
+`InterruptRequestContent`.
 
 ### The error message is safe to display, not safe to debug from
 

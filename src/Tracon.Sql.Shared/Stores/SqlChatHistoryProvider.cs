@@ -117,6 +117,13 @@ internal sealed class SqlChatHistoryProvider : ChatHistoryProvider
 
         if (context.ResponseMessages is { } responses)
         {
+            // A turn whose answer asks for input Tracon cannot carry is refused by the run: nothing of it is kept.
+            // Tracon's own model clients refuse it before this; an agent built on another client reaches here.
+            if (UnsupportedInputRequests.Find(responses) is not null)
+            {
+                return;
+            }
+
             messages.AddRange(responses);
         }
 

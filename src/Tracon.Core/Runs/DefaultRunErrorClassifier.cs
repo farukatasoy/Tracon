@@ -71,6 +71,10 @@ public sealed partial class DefaultRunErrorClassifier : IRunErrorClassifier
         // class an operator filters on is the same as the door's 429, the remedy is the tenant's.
         [TraconTenantQuotaExceededException.TenantQuotaExceededErrorType] = RunErrorClass.QuotaExceeded,
         [TraconStructuredResponseException.StructuredResponseInvalidErrorType] = RunErrorClass.StructuredResponseInvalid,
+
+        // A response asked for input Tracon cannot carry. Its text names the content type and the request, which the
+        // client or the extension chose, so only the identity may classify it.
+        [TraconInputRequestException.InputRequestUnsupportedErrorType] = RunErrorClass.InputRequestUnsupported,
         [TraconLoopUnsatisfiedException.LoopUnsatisfiedErrorType] = RunErrorClass.LoopUnsatisfied,
         [TraconOutputTruncatedException.OutputTruncatedErrorType] = RunErrorClass.OutputTruncated,
 

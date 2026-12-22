@@ -209,6 +209,14 @@ For queued work, confirm the scheduling worker runs, the approval has not expire
 and the tenant in the decision matches the request. A standing rule can prevent a
 future prompt, but it does not retroactively decide an existing request.
 
+### A run fails with `input_request_unsupported`
+
+The response asked for input with an `InputRequestContent` that is not a tool approval request.
+Tracon cannot send an answer back, so it does not report the run as completed. The run's events
+name the content type (`tracon.content`, `type: input_request`): find the chat client, the agent
+extension or the framework feature that produces it, and change or remove it. See
+[Input requests Tracon cannot answer](/concepts/run-errors/#input-requests-tracon-cannot-answer).
+
 ### An MCP server's request for input was declined
 
 The server asked the user for something and its tool received `decline`. Read the run

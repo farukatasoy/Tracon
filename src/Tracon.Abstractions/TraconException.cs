@@ -827,3 +827,79 @@ public sealed class TraconTenantProviderRefusedException : TraconException
     /// <inheritdoc />
     public override string ErrorType => TenantProviderRefusedErrorType;
 }
+
+/// <summary>
+/// Thrown when a response asks for input that Tracon cannot carry back to the caller.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Microsoft.Extensions.AI lets a chat client, an agent extension or a framework layer ask the caller for
+/// input with a subclass of <c>InputRequestContent</c>. Tracon carries one of them to the caller and brings
+/// the answer back: the tool approval request. Every other one stops the run, because no Tracon surface
+/// could answer it, and a run that ended <see cref="RunStatus.Completed"/> would report an open question as
+/// a finished answer.
+/// </para>
+/// <para>
+/// The run fails with error type <c>input_request_unsupported</c>, classified as
+/// <see cref="RunErrorClass.InputRequestUnsupported"/>. A streaming call stops before the update that carries
+/// the request. A workflow node retry and the job queue do not repeat the failure.
+/// </para>
+/// <para>
+/// The message names the content's type and the request identifier, never what the request asks.
+/// </para>
+/// </remarks>
+public sealed class TraconInputRequestException : TraconException
+{
+    /// <summary>
+    /// The stable value written to <see cref="TraconException.ErrorType"/>.
+    /// </summary>
+    public const string InputRequestUnsupportedErrorType = TraconErrorTypes.InputRequestUnsupported;
+
+    private const int MaxRequestIdLength = 256;
+
+    /// <summary>Creates a new error.</summary>
+    public TraconInputRequestException()
+    {
+    }
+
+    /// <summary>Creates a new error.</summary>
+    /// <param name="message">The error message. Must not carry what the request asks.</param>
+    public TraconInputRequestException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Creates a new error.</summary>
+    /// <param name="message">The error message. Must not carry what the request asks.</param>
+    /// <param name="innerException">The underlying error.</param>
+    public TraconInputRequestException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>Creates a new error for one input request.</summary>
+    /// <param name="message">The error message. Must not carry what the request asks.</param>
+    /// <param name="requestId">The request identifier; kept up to 256 characters.</param>
+    /// <param name="contentType">The full type name of the request content.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="requestId"/> or <paramref name="contentType"/> is <see langword="null"/>.
+    /// </exception>
+    public TraconInputRequestException(string message, string requestId, string contentType)
+        : base(message)
+    {
+        ArgumentNullException.ThrowIfNull(requestId);
+        ArgumentNullException.ThrowIfNull(contentType);
+
+        RequestId = SurrogateSafeText.Prefix(requestId, MaxRequestIdLength);
+        ContentType = contentType;
+    }
+
+    /// <summary>Gets the request identifier, at most 256 characters; empty when the error names no request.</summary>
+    public string RequestId { get; } = string.Empty;
+
+    /// <summary>Gets the full type name of the request content; empty when the error names no request.</summary>
+    public string ContentType { get; } = string.Empty;
+
+    /// <inheritdoc />
+    public override string ErrorType => InputRequestUnsupportedErrorType;
+}
