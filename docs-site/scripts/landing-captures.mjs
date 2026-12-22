@@ -16,18 +16,18 @@ import { join } from 'node:path';
 // here only after opening public/landing/<crop>*.avif and confirming the crop
 // still frames what CROPS says it frames.
 export const CAPTURE_PINS = {
-  'approvals.png': 'e10a0662c9890388c9ab91bf1bdad96f60e4cf27075fc9276607e352cfdd4f7f',
-  'approvals-light.png': '17141342a40ae9e93414fc21df49de8f7e8ce5c68257b64de47e39a655d9d1a4',
-  'run-detail.png': '1c709b860bea0e1c83842ce705853fbecf0b5a0fd66fb82f5b134a47f61ed913',
-  'run-detail-light.png': '4d3f784e93e2c01f0e020199059569cb45f46de3c9c2ceaa7768dcf32f27c2b0',
-  'runs.png': 'fb0d7f3bbe4aaa0ad1639c2d0af4187e04fced58cd5251b1dc374599ab7b0ead',
-  'runs-light.png': '27c7b722277bf2f1f139f2b3e14bbec95f7f690c653a0cff20038909dbcc73f6',
-  'agent-detail.png': '11a50703fc5583c9c27d4c6dfb74185ce3bbf7633ba62e249075d30b63957844',
-  'agent-detail-light.png': 'd31ccdbb41f328460307b6e3d8a68e05c1f1116621b1690f7974f2886f0b80af',
-  'workflows.png': 'c2874497b19521f66842fa2e1c4a452df3b4ef18ed3322ae93b18b68daf05626',
-  'workflows-light.png': '5f7632127ff6a2e7f831b4d1cebd6a567e44790a0e3a747dc3e6260606dff720',
-  'jobs.png': 'b8ef9777fc0953b29bf28684ec8302a531f107dc1c8be42f7e844b40ecc06c17',
-  'jobs-light.png': '2d0d051d326b4794bd3b9cdc50279a08388df44ffc47ff0c1cb2a65267dcfbef',
+  'approvals.png': 'e5d30e3cb933f79789a4fb63d622586da200a9405afd72210f7b1d3d0043cea1',
+  'approvals-light.png': '8c7158c90e18433c46c8c6bba1cfe1dd3f3200a9ae9ab4b3734179fe7f2b59a8',
+  'run-detail.png': 'affe9b06ff515946df801185d8d3dc4a26c38621eff874e78f7a153e0e894d14',
+  'run-detail-light.png': '7e121e771d6082c9f47fea1052198294afd0749bd205a34d688bc4bfe47e01a2',
+  'runs.png': '5aab3803b1b26bbb62c92b94f944d39403841abed958d74708e5b18e43878769',
+  'runs-light.png': '0bf747c8e3c4d6915e3a73afc09c41b0cf703635b4b4e241adc15a6faf8f7837',
+  'agent-detail.png': '8c8018dc526f497ff95045bba0402bb1926e9370d6d3975b04724d7b534b017b',
+  'agent-detail-light.png': '3f63d61eaedff929d64c17f323ece0e22fff5bddd1548edbfb4eac6ffa91a65c',
+  'workflows.png': 'bf3c06dfc1d87381c19c0768990e690bf86a7df30493c75a6bf972e25973d1ca',
+  'workflows-light.png': '4a239b89c65037696afeb292e93f306e2a39a3c375658207345d25485661e04e',
+  'jobs.png': 'dd260deca1548546a71c03a9af8962979bee33460f7ac4c7d80ab91e5533db0b',
+  'jobs-light.png': 'acc1ffdedd9b7218cdbb23245368a1b46177d8527d32d40625a0cce667f1fd6f',
 };
 
 // Regions in source pixels (the captures are 2x). They start below the console's

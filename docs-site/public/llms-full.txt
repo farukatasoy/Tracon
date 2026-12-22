@@ -157,7 +157,7 @@ claim to provide an operating-system sandbox.
 A run is the unit of evidence. What is recorded is recorded against a run id, and a
 store failure never gets permission to stop the run itself — which is also the limit
 of the guarantee: recording is best-effort, so a store failure costs the record, not
-the run. Eight operations invert that and refuse to proceed without their audit entry;
+the run. Nine operations invert that and refuse to proceed without their audit entry;
 [What is guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written)
 is the list.
 
@@ -168,7 +168,7 @@ is the list.
 | Multi-agent workflows | `Tracon.Workflows`, `UseWorkflows()`, and `AddWorkflow()` | Compiled graphs execute MAF workflow nodes and record a root run; a stored workflow keeps a version history that can be compared and rolled back, a step can pin a version of a stored agent, and a `Handoff` workflow names who may hand off to whom (`Handoffs`) with a per-run limit (`MaxHandoffs`, error type `handoff_limit_exceeded`) |
 | Tenant run cap | `MaxConcurrentRunsPerTenant`, `MaxLeasedPerTenant` | One tenant cannot take every workflow slot of a process or the front of the job queue: its run over the limit waits `Queued` for a tenant slot and holds no shared one, and a worker leases queued workflow jobs of a tenant under the limit first; across processes the count is read, not locked. Your own handlers get the same fairness in the queue from `Tracon:Scheduling:TenantCaps` (one entry for each set of handler keys with its own `MaxLeasedPerTenant`; soft, off by default; counted apart from the workflow cap, and the key sets must not overlap) |
 | Durable checkpoints | Workflow options and a SQL store | A workflow can resume after a restart instead of starting again; the resume compiles the definition version the run recorded, so an edit made while it waits changes nothing for it |
-| Human input | Workflow request and response endpoints, `WorkflowResponseMode` | A waiting workflow resumes from its checkpoint as a new execution step; an agent's tool call that needs approval is a request of the form `ToolApproval` (approve or refuse it, give a reason, optionally save a rule), where a pattern hosts the agent; every answer that starts a run is audited first, and a `SingleAnswer` workflow takes one answer per request (a repeat follows the first run, a different answer gets `409`); `GET /api/workflows/requests` lists the tenant's waiting requests, and a `RequestTimeout` closes a run nobody answered (`run.failed`) so retention can release what it kept |
+| Human input | Workflow request and response endpoints, `WorkflowResponseMode` | A waiting workflow resumes from its checkpoint as a new execution step; an agent's tool call that needs approval is a request of the form `ToolApproval` (approve or refuse it, give a reason, optionally save a rule), where a pattern hosts the agent; every answer that starts a run is audited first, and a `SingleAnswer` workflow takes one answer per request (a repeat follows the first run, a different answer gets `409`), and an administrator can release an answer whose run failed or was erased; a request past its time limit takes no answer; `GET /api/workflows/requests` lists the tenant's waiting requests, and a `RequestTimeout` closes a run nobody answered (`run.failed`) so retention can release what it kept |
 | Job queue | Registered by `AddTracon()` | Leases, retries (`RetryDelay` waits before the next attempt, off by default), items, status, cancellation, and handler dispatch |
 | Custom jobs | `AddJobHandler<THandler>(handlerKey)` | A string handler key adds a new job type without changing the core queue; dispatch is an exact key match, so registration order never decides the winner, and execution is at-least-once. `JobPermanentFailureException` fails a job on the attempt that threw; `JobInterruptedException` gives the attempt back when the host stops before the handler began; a handler that returns while the host stops completes its job; `JobContext.MaxAttempts` is the limit that applies. See [Write your own job handler](/guides/write-your-own-job-handler/) |
 | Queue work from code | `IJobDispatcher`, `IWorkflowRunQueue` | Queues a job for a handler key (refused if nobody serves it), or a recoverable workflow run, resume or answer; `Tracon:Workflows:LaneByWorkflow` gives a workflow its own lane |
@@ -225,7 +225,7 @@ experiment, and automatic rollback is off until you configure it.
 | Quotas | Run admission at the HTTP endpoints; a host that runs agents in process asks `RunAdmission`; an agent run code starts below a tree asks the tree's token and cost limits itself | Enabled with an empty rule set, so no run is rejected until a rule exists; every run of a call tree adds its own tokens and cost when it ends, a background child after its root included; a platform operator manages a tenant's rules at `/api/tenants/{tenantId}/quotas`; a crossed threshold can also be written into the triggering run's own event stream, off by default |
 | Rate limiting | HTTP requests | Off by default; partition by tenant or globally; counted per instance, or for the whole deployment with `Tracon:RateLimit:Scope = Deployment` |
 | Approvals | Tool execution and queued resume | Expiring requests, explicit decisions, and revocable standing rules |
-| Audit trail | Administrative writes | Actor, action, entity, before/after data, secret masking, and a per-tenant hash chain that an HMAC key from `Tracon:Audit:ChainKeyId` signs; best-effort except for [eight fail-closed operations](/concepts/governance/#what-is-guaranteed-to-be-written) |
+| Audit trail | Administrative writes | Actor, action, entity, before/after data, secret masking, and a per-tenant hash chain that an HMAC key from `Tracon:Audit:ChainKeyId` signs; best-effort except for [nine fail-closed operations](/concepts/governance/#what-is-guaranteed-to-be-written) |
 | Webhooks | Signed outbound events | HTTPS, SSRF checks, response limits, reserved-header rejection, credential headers by configuration key name, retry jobs, and failure disablement |
 | Outbound network guard | `Tracon:Egress` | One guard for webhook delivery, MCP connections, tenant provider endpoints, generated image URLs and live voice; private network targets refused by default, checked inside the socket connect callback. The endpoint of a `Use...()` call is not guarded |
 | Configuration key prefixes | Stored secret references | A record stores a key **name**, never a value, and each name must sit under an allowed prefix; a credential-looking plain header is refused |
@@ -282,7 +282,7 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-193-operation HTTP reference.
+194-operation HTTP reference.
 
 ## Embedding points
 
@@ -822,6 +822,12 @@ These ways to start a run carry values too:
   are checked like the `parameters` field, and the same rules apply; see
   [Run parameters](/guides/ag-ui/#run-parameters). With neither, as is the default, AG-UI carries no values and
   an agent with a required parameter cannot be started from it
+
+A registered [content guard](/concepts/governance/#text-that-goes-into-the-instructions) reads each
+value a caller supplies before it goes into the instructions, on every one of these paths and on a
+replay or a resume. A masked value is what the model, the run record and the tools get; a blocked
+value ends the run with `content_blocked` before the model is called. A workflow run reads its own
+values the same way, see [Workflow parameters](/concepts/workflow-parameters/).
 
 A tool of the run can read the values: `TraconRunContext.Current?.Parameters` holds the set the run was bound with
 (the supplied values with the defaults applied) and `ParameterSource` says who supplied them. **Read the two
@@ -2467,7 +2473,9 @@ Two different guarantees live in this system, and the difference decides what an
 audit trail can be used to prove.
 
 **Fail-closed — the operation does not happen unless the record does.** The entry is
-written *before* the change is applied, and a write failure aborts the change:
+written *before* the change is applied, and a write failure aborts the change. Such an entry
+records what was about to be done: it stays when the change then fails, or when another call
+made it first.
 
 | Operation | What a failed audit write refuses |
 |---|---|
@@ -2478,6 +2486,7 @@ written *before* the change is applied, and a write failure aborts the change:
 | An automatic canary rollback | The rollback is not applied |
 | A data subject erasure | The erasure does not commit |
 | An answer to a workflow's pending request that starts a run, [in either response mode](/concepts/workflow-answers/) | The answer is refused with `500`; no run starts and nothing is recorded |
+| [Releasing a locked workflow answer](/concepts/workflow-answers/#releasing-a-locked-answer) (`workflow.response.abandoned`) | The answer is not released |
 | An answer to a tool's request for user input ([MCP elicitation](/concepts/tools/#a-server-asks-the-user-for-input)) | The answer is refused; the tool call does not run again. The entry names the fields, never a value |
 
 **Best-effort — the operation continues and the record can be missing.** Every other
@@ -2632,7 +2641,7 @@ approval card.
 
 :::note[The audit entry is written before the decision is applied]
 An approval decision that cannot be recorded is not applied at all. This is one of the
-eight fail-closed operations listed in
+nine fail-closed operations listed in
 [What is guaranteed to be written](#what-is-guaranteed-to-be-written); every other
 audit write is best-effort and is swallowed on failure.
 :::
@@ -2913,10 +2922,8 @@ split across two frames is not matched.
 `ContentGuardContext` carries a `Source`: `UserMessage`, `ToolResult`, `Document`,
 `ModelOutput`, or `SkillResource`. A system or developer message of the request is
 `UserMessage`: a caller can write it. `Document` is a run's document, an attached text
-file and what a context provider retrieved. The agent's instructions are not inspected, although
-they carry text others wrote: the values a caller passes in `Parameters`, and text a feature adds,
-such as an MCP resource or the name and description of a
-[remote skill](/concepts/tools/#skills-from-an-mcp-server). A user message and a tool result used to enter a
+file and what a context provider retrieved, the content of an agent's
+[MCP resources](/guides/context-and-memory/#add-predictable-mcp-resources) among it. A user message and a tool result used to enter a
 guard the same way — both are `Direction.Input` — even though the trust level is not
 the same. A user can only poison their own session; a tool result can carry text a
 different tenant's data wrote into a shared system, which is the most common
@@ -2929,6 +2936,28 @@ resolved from the same message list — a many-turn conversation can drop the ea
 tool call from context, leaving `ToolName` `null` even though `Source` still reads
 `ToolResult`. A security decision keys off `Source`, never off whether `ToolName`
 happened to resolve.
+
+### Text that goes into the instructions
+
+The agent's instructions are not inspected: they are the author's own text. Two texts that
+others write go into them, and a guard reads each one before it gets there:
+
+- A value a caller passes in [`Parameters`](/concepts/agents/#parameters) is read as
+  `UserMessage`. A masked value is what the instructions, the run record and a tool of the run
+  get. A blocked value ends the run with `content_blocked` before the model is called, and the
+  record holds `[content_blocked]`. When a guard throws, the run fails and no value is recorded.
+  A value equal to the parameter's `DefaultValue` is the author's text and is not read.
+- A [workflow run](/concepts/workflow-parameters/) reads its own values on the workflow run
+  before any step, as `UserMessage`. A masked value is what the run record, the function nodes
+  and the steps get. A blocked value ends the workflow run with `content_blocked` before any
+  step, and its stream ends with the same `error` frame a blocked agent run sends. Each step
+  then reads the value again for its own agent.
+- The name and the description of a
+  [remote skill](/concepts/tools/#skills-from-an-mcp-server) are read as `Document`. When a
+  guard masks or blocks either one, the skill is not offered and the audit trail records
+  `mcp.skill.rejected`.
+
+`ContentGuard:InspectInput=false` turns both off with the rest of the input checks.
 
 `Source` defaults to `Unknown` for content a guard cannot classify. `Unknown` is
 never a reason to relax a check — a guard should treat it at least as strictly as
@@ -5955,9 +5984,10 @@ lists count toward the same limit per agent.
 **Treat the skill text as third-party input.**
 
 - The name and the description reach the model's instructions on every run, without an
-  approval, as the descriptions of an MCP server's tools do. A content guard does not see
-  them there, because it reads messages, not instructions; it does see the text `load_skill`
-  returns. Register only servers you trust that far.
+  approval. A registered [content guard](/concepts/governance/#text-that-goes-into-the-instructions)
+  reads both as `Document` when the skill is offered, pinned or not, and a skill it masks or
+  blocks is not offered; it also sees the text `load_skill` returns. It does not read the
+  descriptions of an MCP server's tools. Register only servers you trust that far.
 - `load_skill` and `read_skill_resource` of a remote skill always ask a person.
   `DisableReadApproval` cannot be combined with `McpSkills` (`400`), so such an agent cannot
   be exposed over A2A or MCP, and a run without a session ends at the first read. No
@@ -6275,6 +6305,12 @@ to a key under `Tracon:WebhookSecrets:`, and the value is read on every delivery
 subscription whose key name sits outside its tenant has the delivery dropped. The
 names of both header maps enter the audit trail; no header value does.
 
+A read returns a plain header's name and masks its value, and a save that sends the mask
+back is rejected. A save that leaves `headers` or `headerConfigurationKeys` out keeps the
+stored map, and `{}` removes it. Changing the address keeps the maps you do not send, so
+they go to the new address; [the console](/ui/#headers-of-a-webhook-or-an-mcp-server)
+names them before you save.
+
 ## Delivery
 
 Delivery goes through the job queue, so a `test` call reports that it was queued, not
@@ -6291,6 +6327,8 @@ on the `X-Tracon-Delivery` header, which carries the delivery id.
 
 A subscription is disabled after `Tracon:Webhooks:DisableAfterConsecutiveFailures`
 consecutive failed deliveries (20 by default); a success sets the count back to zero.
+Saving the subscription also sets it back to zero, so fix the address and turn it on again
+from [the console](/ui/#webhooks) or with a save.
 Each delivery counts once: when the write of a failure is repeated because its answer
 was lost, or the last attempt runs again because its result could not be recorded, the
 subscription does not reach the limit one delivery early.
@@ -6313,8 +6351,9 @@ Source: https://tracon.dev/concepts/workflow-answers/
 
 What happens when a person answers a workflow that waits for input, and what happens when
 the same request gets a second answer? This page covers the two response modes, the audit
-entry and the record every answer leaves, the cases where an answer can be given again, and
-the answer to an agent's tool call that waits for approval.
+entry and the record every answer leaves, the cases where an answer can be given again, how
+an administrator releases a locked answer, and the answer to an agent's tool call that waits
+for approval.
 How a workflow asks, and how an answer resumes it, is in
 [Asking a human](/concepts/workflows/#asking-a-human).
 
@@ -6348,9 +6387,10 @@ answer to a request that was answered under `SingleAnswer` is still refused with
 | The answer | `SingleAnswer` does |
 |---|---|
 | The first one | Starts the run, as in the default mode |
-| The same answer again | Follows the run the first one started: the same SSE frames, read from the stored run, or the same `202` with `Prefer: respond-async`. No second run starts |
+| The same answer again | Follows the run the first one started: the same SSE frames, read from the stored run, or the same `202` with `Prefer: respond-async`. No second run starts. A run whose [parameter value was blocked](/concepts/workflow-parameters/) ends with the same `error` frame on both streams |
 | A different answer | `409 Conflict`; the body names neither the run nor the other answer |
-| The same answer after its run stopped before it took the answer | Starts the work again in a new run |
+| The same answer after its run stopped before it took the answer | Starts the work again in a new run; a tool approval only when the run never started answering |
+| The same answer after its run was [erased](#when-the-answers-run-was-erased) | Starts it again only when nothing shows that the workflow received the answer; otherwise `409` |
 
 Two answers are the same when their `approved`, `text` and `data` are the same; the
 checkpoint and the definition version they name do not count. "Stopped before it took the
@@ -6363,6 +6403,14 @@ repeat writes the job and follows the run, and two repeats at the same time writ
 A queued answer whose job has ended while its run is still `Queued` (a close that failed)
 is stopped too: the repeat closes that run as `Failed` and starts the work again.
 
+The record that the workflow received an answer is best-effort. When it could not be written,
+or when no run of the answer has a checkpoint left, the same answer starts the work again, so
+it can be applied a second time. A tool approval does not take that risk. It starts again only
+when its run is there and its history shows that it never started answering. Otherwise the same
+answer follows the stopped run, or is `409` when the run was erased, and the request stays
+closed: cancel the waiting run with `POST /api/runs/{runId}/cancel` and start the workflow
+again.
+
 The run an answer starts has its row opened before the answer is recorded, so a recorded
 answer always names a run that exists. Two answers that arrive in the same moment can
 therefore both open a run before one of them claims the request. The other one closes its
@@ -6371,6 +6419,21 @@ webhook, metric or run event sink fires for it, but it is still a run: `GET /api
 lists it and `RunStatistics.CanceledRuns` counts it, so it is part of the error rate's
 denominator.
 
+### When the answer's run was erased
+
+A [data subject erasure](/concepts/governance/#data-subject-rights) can remove the run an answer started while the
+run that waits stays. The same answer then starts the work again only when all four hold:
+
+- the answer is not a tool approval;
+- the answer's record is still `Accepted`: no run reported that the workflow received it,
+  neither the answer's run nor a run that continued it after an interruption;
+- no queued job of the erased run is pending or running;
+- no run continues the erased run.
+
+Otherwise the answer is `409`: it may have reached the workflow, and starting it again could
+apply it twice. An administrator can [release it](#releasing-a-locked-answer), unless it is a
+tool approval.
+
 :::caution[A crash in the middle of a streamed answer locks the request]
 When a process stops while a streamed `SingleAnswer` run is going, that run stays
 `Running`, and a repeat of the answer follows it forever. Only run reconciliation
@@ -6378,6 +6441,49 @@ When a process stops while a streamed `SingleAnswer` run is going, that run stay
 `Running` run whose heartbeat stopped, and it reads no `Queued` run. Turn it on where a
 one-answer request must stay answerable after a crash.
 :::
+
+## Releasing a locked answer
+
+An answer can keep its request closed after its work is over: its run failed after the
+workflow received the answer and wrote a checkpoint, or its run was erased. The same answer
+only follows that run or is `409`, and a different answer is `409`. An administrator releases
+it, unless it is a tool approval that may have run:
+
+```bash
+curl -X POST "$TRACON/api/workflows/runs/$RUN/responses/$RESPONSE_RUN/abandon" \
+  -H "Content-Type: application/json" \
+  -d '{"reason": "the payment service was down"}'
+```
+
+`$RUN` is the run that was answered and `$RESPONSE_RUN` the `responseRunId` of the answer,
+both listed by `GET /api/workflows/runs/{runId}/responses`. `$RUN` can also be another run of
+the same session that waits on the same request, because a resume publishes it again. The call
+needs the `Admin` role and,
+for an API key, the `RunsWrite` scope. `reason` is optional, at most 256 characters, and is
+kept in the audit entry. The console offers the same action on the waiting run's request card
+as **Release answer**.
+
+The answer is recorded as `Abandoned`, the request is listed as unanswered again, and it
+takes any new answer. The new answer starts from the waiting run's checkpoint, so **side
+effects the stopped run already had are not undone and can happen again**. The release is
+written to the audit trail as `workflow.response.abandoned` before anything changes; when the
+entry cannot be written, nothing changes and the call is `500`. The entry records a release that
+passed its checks: a call that loses the answer to another one at the same moment keeps its entry
+and gets `409`.
+
+The release is refused with `409` when:
+
+- the answer's run, or a run that continues it, is running, queued, waiting for another
+  request or `Completed`, or a queued job is still working on it;
+- no run of the session waits on the request any more, so nobody could answer it again;
+- the answer is already `Abandoned`;
+- the workflow opens a branch for every answer, so there is nothing to release;
+- the answer approved or refused a tool call and the workflow may have received it: its record
+  says so, a recovery continuation carried it, its run started answering, or its run was erased.
+  Releasing it would let the same call run twice. Cancel the waiting run instead.
+
+A run of another tenant, an answer that the run does not hold, and a denial by a registered
+`IRunAuthorizationHandler` are `404`. The handler is asked for `RunAccess.Cancel` with `$RUN`.
 
 ## A tool that asks for approval
 
@@ -6456,7 +6562,9 @@ answer with `500`, and the run does not start.
   the answer. The hash tells two answers apart; it does not hide one. An answer with few
   possible values, such as `approved: true`, can be found by hashing each candidate.
 - **A record.** `GET /api/workflows/runs/{runId}/responses` lists the answers given to a
-  run's requests: who answered, when, the run each answer started and its state. A record
+  run's requests: who answered, when, the run each answer started and its state —
+  `Accepted`, `Delivered` once the workflow received it, `Abandoned` once it was replaced or
+  released. A record
   that cannot be written refuses the answer with `500`, and the run opened for it is closed
   `Failed` with the error type `answer_not_recorded`. Records live in the
   `workflow_responses` table and are removed only with their source run, by a data subject
@@ -7026,6 +7134,12 @@ curl -N -X POST http://localhost:5081/tracon/api/workflows/podcast/run \
   `400` before the stream opens, with the same body an agent run gives
   (`missingParameters`, `unknownParameters`, `tooLongParameters`). The runner checks
   again, so a caller that skips HTTP gets the same refusal.
+- **A content guard reads the values.** With a
+  [content guard](/concepts/governance/#text-that-goes-into-the-instructions) registered, the
+  workflow run reads each value that differs from its schema default, on its own row and before
+  any step, also on a resume or an answer. A masked value is what the run record, the function
+  nodes and the steps get. A blocked value ends the run `Failed` with `content_blocked` before any
+  step, records `[content_blocked]` in its place, and ends the stream with an `error` frame.
 - **A step receives the values its own schema names.** `podcast-writer` declares only
   `tone`, so it never sees `voice`; `podcast-editor` declares both. A name the step does
   not declare is dropped for that step, and a value the workflow supplies wins over the
@@ -7247,6 +7361,11 @@ published its own `run.completed` when it ended.
 
 An answer to a closed run is refused with `400`, as an answer to any run that is not
 `AwaitingInput` is, and opens no run. The closed run keeps its usage, cost and event count.
+
+A request whose time limit passed takes no new answer, also while the run still waits on
+another request: the answer is refused with `400` and the detail `This request expired.`, and
+opens no run. The repeat of an answer given in time, under a one-answer workflow or for a tool
+approval, still follows its run.
 The next retention round deletes its request event, checkpoints and input row by age, like
 those of any finished run; the `workflow_requests` retention target deletes the closed rows
 of the list after `Tracon:Retention:WorkflowRequests:MaxAgeDays` (30 days by default).
@@ -7278,7 +7397,8 @@ requests is open, and closes them the same way.
 The request and the run are two writes, so an answer can arrive between them.
 
 - An answer **before** the scan closes the request is taken and marks the request answered. At the limit the run closes `Completed`.
-- An answer **between** the two writes is taken too, and its work runs: the run still waits, so the check passes. The request is already closed and cannot be marked. The run you answered then closes `Failed` with `WorkflowRequestExpired`, and the run that carried out your answer is not affected.
+- An answer that arrives after the scan closed the request and before it closed the run is refused with `400` (`This request expired.`).
+- An answer whose checks passed **before** the scan closed the request is taken, and its work runs, even when the request closes before the answer is recorded. The request is then already closed and cannot be marked. The run you answered closes `Failed` with `WorkflowRequestExpired`, and the run that carried out your answer is not affected.
 - An answer **after** the run is closed is refused with `400`, as above. A queued answer (`Prefer: respond-async`) that was accepted before the limit but starts after it fails on its own run for the same reason.
 
 The window is the time between two writes, usually milliseconds.
@@ -8470,7 +8590,7 @@ pin the exact package version when reproducibility matters.
 |---|---|
 | **Definitions** | An agent as data: model, prompt, tools, skills, callable agents. Stored definitions are versioned, with rollback |
 | **Runs** | Default-on recording — status, timings, tokens, cost, tool calls, traces, and an ordered event stream |
-| **HTTP API** | 193 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
+| **HTTP API** | 194 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
 | **Console** | 31 screens embedded when you add `Tracon.UI` and call `UseUI()` |
 | **Workflows** | Multi-agent execution with checkpoints and human-in-the-loop |
 | **Evaluation** | Suites, cases, automatic judges, and A/B experiments between agent versions |
@@ -9021,8 +9141,12 @@ tracon migrate --provider postgres --connection "$TRACON_CONNECTION"
 ```
 
 Running it again applies nothing (`0 applied`) and exits `0`; `tracon migrate
-status` lists pending migration names without writing. See the [typed client and
-CLI guide](/guides/cli/) for setup and the rest of the commands.
+status` lists pending migration names without writing. The tool does not read the
+application's configuration, so repeat on the command line what differs from the
+defaults: `--schema` or `--table-prefix`, `--read-views`, and `--knowledge
+--dimensions <n>`. See the [typed client and CLI
+guide](/guides/cli/#storage-options-give-the-tool-what-your-application-has) for
+the options and the rest of the commands.
 
 A deployment step that already runs your own code can apply them in process
 instead: resolve `IMigrationApplier` and call `ApplyAsync()`. Every SQL provider
@@ -9808,12 +9932,14 @@ client that reads, edits and saves a record must send the real value of every he
 again.
 
 A save that leaves `headers` or `headerConfigurationKeys` out, or sends `null`, keeps
-the stored map; `{}` removes it. The admin forms send neither map, so saving a server
-or subscription from the UI keeps its headers. The side effect: changing only the
-address in the form keeps the headers, so the stored plain values and the credential
-values resolved from configuration go to the **new** address. The server logs a
-warning with the header names when that happens. Change the maps in the same save, or
-clear them with `{}`, when an address moves to a party that should not receive them.
+the stored map; `{}` removes it. The console's forms send a map only when you change it.
+A save that does not touch the headers keeps them; a row you remove, or a map you
+rewrite, is saved and replaces the stored map. The side effect: changing only the
+address keeps the headers, so the stored plain values and the credential values resolved
+from configuration go to the **new** address. The console names those headers when the
+host changes, and the server logs a warning with the names when the save left their map
+out. Change the maps in the same save, or clear them, when an address moves to a party
+that should not receive them.
 
 ## What is stored in the clear
 
@@ -9946,7 +10072,7 @@ policy](/reference/security-policy/) for what is in and out of scope.
 | Content guards | Input or output a configured guard rejects | [Content guards](/concepts/governance/#content-guards) |
 | Secret handling | A secret value reaching storage, a log, or a response. A tenant's own provider key is also replaced in a provider's error text; the shared startup key and a partial quote are not ([limits](/guides/provider-error-text/#provider-error-text-in-logs)) | [What is stored in the clear](#what-is-stored-in-the-clear) |
 | At-rest protection | Readable content in a database you do not fully trust | [At-rest content protection](#at-rest-content-protection) |
-| Audit trail | Eight operations proceeding without their record | [What is guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written) |
+| Audit trail | Nine operations proceeding without their record | [What is guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written) |
 | Quotas and rate limits | Spend and request volume above the configured ceiling | [Quotas and rate limits](/concepts/governance/#quotas-and-rate-limits) |
 | Production profile | A host starting with a security decision never made | [Requiring a production decision](/concepts/governance/#requiring-a-production-decision) |
 
@@ -10435,10 +10561,11 @@ Off, `forwardedProps` is not read at all: an agent with a required parameter can
 agent whose parameters all have defaults runs on the defaults.
 
 :::caution[A value is part of the instructions]
-The instructions are the trusted channel to the model, and the content guard does not read them: it inspects what
-users send and what the model answers. A browser that can set a parameter writes part of the instructions, within
-the length limit and the name the schema declares. Turn the option on only when the host accepts that for this
-front end. Keep the schema narrow: declare only the parameters the front end needs, keep `MaxParameterValueLength`
+The instructions are the trusted channel to the model. A browser that can set a parameter writes part of them,
+within the length limit and the name the schema declares. A
+[content guard](/concepts/governance/#text-that-goes-into-the-instructions) reads the value before it goes in,
+but a pattern guard does not stop an instruction written in plain words. Turn the option on only when the host
+accepts that for this front end. Keep the schema narrow: declare only the parameters the front end needs, keep `MaxParameterValueLength`
 low, and prefer a parameter whose value is a short identifier or a choice from a list your agent's instructions
 can name, not free text.
 :::
@@ -12068,8 +12195,10 @@ Shields are not equally good in every language; test with your own content.
 - A file that is neither an image nor `text/*`, such as a PDF, audio or a JSON file.
 - Reasoning text, the arguments of a tool call, and what a user says in a
   [live voice](/guides/live-voice/) conversation.
-- The agent's instructions, the parameter values a caller puts into them, and text a feature adds
-  to them, such as [MCP resources](/guides/external-agents/#consume-a-remote-mcp-server).
+- The agent's instructions and the schema defaults of its parameters. The guard does check a
+  [value a caller passes as a parameter](/concepts/governance/#text-that-goes-into-the-instructions),
+  as a user message, before it goes into the instructions, and the content of an
+  [MCP resource](/guides/external-agents/#consume-a-remote-mcp-server), as a document.
 - A call answered from the [response cache](/guides/model-providers/#response-caching): neither the request nor the
   answer is inspected again.
 - The output of the `generate_image` tool, which does not pass through the model pipeline.
@@ -13607,9 +13736,9 @@ tracon --help
 
 | Command | Reaches | What it does |
 |---|---|---|
-| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string>` | Database, directly | Applies pending migrations of the core set. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step. The optional sets (knowledge base, read views) are applied by a host that enables them |
-| `tracon migrate status --provider ... --connection ...` | Database, directly | Lists pending migration names. Writes nothing |
-| `tracon state-check --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--sample <n>] [--json]` | Database, directly | Reports whether this build can read the session and workflow checkpoint state already in the database. Writes nothing |
+| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--schema <name>] [--table-prefix <prefix>] [--read-views] [--knowledge --dimensions <n>]` | Database, directly | Applies pending migrations: the core set, plus the optional sets you name. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step |
+| `tracon migrate status --provider ... --connection ...` (the same options) | Database, directly | Lists pending migration names. Writes nothing |
+| `tracon state-check --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--schema <name>] [--table-prefix <prefix>] [--sample <n>] [--json]` | Database, directly | Reports whether this build can read the session and workflow checkpoint state already in the database. Writes nothing |
 | `tracon health --url <base-url> [--token <token>] [--json]` | HTTP, through the typed client | Reads model provider health |
 | `tracon eval --url <base-url> --suite <name> [--token <token>] [--agent-version <n>] [--min-pass-rate <0..1>] [--max-failures <n>] [--baseline <runId\|previous>] [--max-regressions <n>] [--timeout <seconds>] [--poll-interval <seconds>] [--json]` | HTTP, through the typed client | Triggers a suite, polls it to completion, applies an optional quality gate — absolute, relative to an earlier run, or both |
 | `tracon export --url <base-url> [--token <token>] [--agent <name>]... [--workflow <name>]... [--types agents,workflows,skills,mcp-servers] [--output <file>]` | HTTP, with the bytes unchanged | Writes the definitions an installation keeps in its database as one `tracon.definitions` file, to `--output` or to standard output |
@@ -13644,6 +13773,45 @@ point is to ask a question while the new build is *not* running. The tool bundle
 all three database provider packages so it works against whichever one you run;
 that weight lands on the tool's own installation, never on your application's
 dependency graph.
+
+### Storage options: give the tool what your application has
+
+`migrate`, `migrate status` and `state-check` never read your application's
+configuration. Without the options below they work on the defaults: the `tracon`
+schema, or `tracon_` tables on SQLite, and the core migration set.
+
+| Option | Setting it stands for | Providers |
+|---|---|---|
+| `--schema <name>` | `SchemaName` | PostgreSQL, SQL Server |
+| `--table-prefix <prefix>` | `TablePrefix` | SQLite |
+| `--read-views` | `EnableReadViews` (`migrate`, `migrate status`) | PostgreSQL, SQL Server, SQLite |
+| `--knowledge` | `EnableKnowledge` (`migrate`, `migrate status`) | PostgreSQL |
+| `--dimensions <n>` | `Tracon:Knowledge:Dimensions`; required with `--knowledge` | PostgreSQL |
+
+```bash
+tracon migrate --provider postgres --connection "$TRACON_CONNECTION" \
+    --schema acme --knowledge --dimensions 1536 --read-views
+```
+
+`--dimensions` has no default here on purpose. The vector column is created with
+it and no migration alters it later, so a wrong assumption would surface at the
+first upload. When the column already exists with another size, the command exits
+`2` and writes nothing. If another run creates the column while this one is in
+progress, the command finds that after its migrations and exits `2` as well.
+
+When the database already has an optional set the command was not given, one
+warning line on standard error names the set and the option that includes it; the
+exit code does not change.
+
+These three commands work on a database, so they refuse an argument they do not
+take instead of skipping it: an unknown option (`--json` on `migrate`), an option
+the provider does not have, a word that belongs to no option, an option given
+twice, a missing value, an invalid name, and a connection string the driver cannot
+read. Each is an argument error (`1`), reported before a connection is opened. The
+message names the option and does not repeat a value, so a secret that lands in
+the wrong place is not printed. A password that holds `;` goes in quotes inside the
+connection string. `--help` after any of the three prints the usage and does
+nothing else.
 
 ### `state-check`: asking the upgrade question before the upgrade
 
@@ -13761,7 +13929,7 @@ tools, and what happens when a write stops half way.
 |---:|---|
 | `0` | Ran and passed the gate (or no gate was given) |
 | `1` | Argument error (missing/invalid flag, unknown command) |
-| `2` | Could not run: connection failed, HTTP error, timed out, (`eval` only) the run itself ended `Failed`/`Cancelled`, or (`import` only) a store failed while writing, so running the same command again writes the rest |
+| `2` | Could not run: connection failed, HTTP error, timed out, (`migrate`) the database refused a migration, (`migrate`, `migrate status`) its vector column has another size than `--dimensions`, (`eval` only) the run itself ended `Failed`/`Cancelled`, or (`import` only) a store failed while writing, so running the same command again writes the rest |
 | `3` | Ran, but the answer is bad: (`eval`) missed the quality gate, (`state-check`) found state this build cannot read, or (`import`) the file is invalid or an item is `blocked` |
 | `4` | (`eval` only) Ran, but could not be compared against `--baseline` |
 
@@ -14153,7 +14321,7 @@ every page — three sizes for three questions, published on the documentation s
   what**: one line per hand-written page, with its title, address, and subject. At
   most 31 KiB; the build refuses a larger file.
 - [`llms-full.txt`](/llms-full.txt) — every guide, concept, and reference
-  page concatenated, about 2700 KB. The capability map states the same figure.
+  page concatenated, about 2800 KB. The capability map states the same figure.
 
 The middle layer is the one to use. The map names a capability but does not explain it;
 the index names the one page that does, and reading that page costs a fraction of the
@@ -15121,8 +15289,9 @@ tracon.AddAgent(new AgentDefinition
 });
 ```
 
-Call `UseMcp()` before compiling an agent that uses this field. Tracon reads these
-resources at the start of each run. The defaults are 64 KiB per resource and 256 KiB
+Call `UseMcp()` before compiling an agent that uses this field. Tracon adds these
+resources to every model call of the agent, and keeps a resource it has read until the
+server reports a change. The defaults are 64 KiB per resource and 256 KiB
 in total. Configure them with `TraconMcpOptions.MaxResourceBytesPerResource` and
 `MaxResourceBytesTotal`.
 
@@ -15131,8 +15300,16 @@ publish [skills](/concepts/tools/#skills-from-an-mcp-server) that an agent loads
 them, instead of adding them to every run.
 
 Only resources declared by the server are read. An invalid reference, unreachable
-server, or undeclared resource is skipped and logged. Content above the per-resource
+server, or undeclared resource is skipped and logged once for the run; the run does not
+ask for it again, and the next run does. Content above the per-resource
 budget is truncated; resources after the total budget is exhausted are skipped.
+
+The resources reach the model as one user-role message before the latest question, not as
+part of the system instructions. The message says that it holds reference material and not
+instructions, and a
+[content guard](/concepts/governance/#content-guards) reads it as `Document`. It joins every
+model call of the run just before the call leaves for the provider, so nothing keeps a copy:
+not the conversation history, not a compaction summary or index, and not the saved session.
 
 ## Validate before saving
 
@@ -15667,7 +15844,7 @@ and carries `request.RunId` so you can look that run up in your own records:
 |---|---|
 | `Start` | Start a run — including a replay, which carries the source run's `RunId` |
 | `Read` | Read the run: summary, tree, event stream, recorded input, span tree, tool calls, scores |
-| `Cancel` | Request cancellation of the run |
+| `Cancel` | Request cancellation of the run, or [release a locked workflow answer](/concepts/workflow-answers/#releasing-a-locked-answer) of it |
 | `Feedback` | Write or delete a score for the run |
 | `Attachment` | Upload, download, list, or delete an attachment |
 | `Approval` | List, read, or decide an approval request |
@@ -16225,11 +16402,14 @@ and the model sees the new definition.
   `Tracon:Mcp:OAuthTokenStore` set to `DistributedCache` they live, encrypted, in your `IDistributedCache` and
   survive a restart; see [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 
-An agent can also receive static MCP resources at run start through
-`AgentDefinition.McpResourceUris`. Each entry is `{server}:{uri}`. The limits are
+An agent can also receive static MCP resources through
+`AgentDefinition.McpResourceUris`. Tracon adds them to every model call of the agent.
+Each entry is `{server}:{uri}`. The limits are
 64 KB per resource and 256 KB total. `UseMcp()` is required. This field is currently
-code/HTTP-only; the console editor does not preserve it. The resource text joins the agent's
-instructions, so no [content guard](/concepts/governance/#content-guards) reads it.
+code/HTTP-only; the console editor does not preserve it. The resources reach the model as one
+reference message, not as instructions, and a
+[content guard](/concepts/governance/#content-guards) reads it as a document. See
+[predictable MCP resources](/guides/context-and-memory/#add-predictable-mcp-resources).
 
 ### Show the progress of a long tool
 
@@ -16919,7 +17099,7 @@ flowchart TD
 | Template variables such as `{{$customer}}` | `AgentDefinition.Parameters`, written `{{customer}}` | Value substitution only. See [variables](#template-variables-become-parameters). |
 | `IFunctionInvocationFilter` | MAF function middleware in an agent decorator; `IToolAuthorizationHandler` to allow or refuse | See [filters](#filters). |
 | `IAutoFunctionInvocationFilter` | The same function middleware; `context.Terminate = true` ends the tool loop | The run then ends without another model call, so it can end with no answer text. |
-| `IPromptRenderFilter` | A chat client ring for the instructions; [`IContentGuard`](/concepts/governance/#content-guards) for the messages | Not one to one. A content guard never sees the instructions, so it never sees a value from `Parameters`. See [the instructions](#a-filter-on-the-rendered-instructions). |
+| `IPromptRenderFilter` | A chat client ring for the instructions; [`IContentGuard`](/concepts/governance/#content-guards) for the messages and for the values of `Parameters` | Not one to one. A content guard does not see the instructions that the author wrote. See [the instructions](#a-filter-on-the-rendered-instructions). |
 | `AgentGroupChat` and the SK Process framework | `WorkflowKind.GroupChat`, or a workflow that you build in code with `AddWorkflow` | See [orchestration](#group-chat-and-processes). |
 | The OpenAI, Azure OpenAI, Google, and Mistral connectors | `UseOpenAI`, `UseAzureOpenAI`, `UseGoogle`, or `UseOpenAICompatible` | A provider is host configuration; an agent picks it by name. Tracon has no Mistral package: a Mistral endpoint that speaks the OpenAI API goes through `UseOpenAICompatible`. See [Model providers](/guides/model-providers/). |
 | Text search (`ITextSearch`) and Kernel Memory | [Knowledge](/guides/knowledge/) | Tracon keeps the collections and gives an agent a search tool over them. |
@@ -17053,11 +17233,12 @@ tools: see [which tools reach it](/guides/embedding/#which-tools-reach-the-tool-
 
 ### A filter on the rendered instructions
 
-An SK prompt render filter sees the final prompt, template values included. In Tracon the
-values of `Parameters` go into the agent's instructions, and a content guard does not inspect
-instructions: it sees the messages of the request and the answer. So a guard that masks e-mail
-addresses lets one in a parameter value reach the model. For a rule on the instructions, put a
-chat client ring in an [agent extension](/guides/any-maf-feature/):
+An SK prompt render filter sees the final prompt, template values included. In Tracon a
+[content guard](/concepts/governance/#text-that-goes-into-the-instructions) reads each value a
+caller passes in `Parameters` before it goes into the instructions, and can mask or block it.
+It does not read the rest of the instructions: the author's text and the schema defaults. For a
+rule on the whole rendered text, put a chat client ring in an
+[agent extension](/guides/any-maf-feature/):
 
 ```csharp
 using System.Text.RegularExpressions;
@@ -17092,9 +17273,9 @@ tracon.AddAgentExtension("redact-email", context =>
 ```
 
 A definition selects the ring with `ExtensionNames = ["redact-email"]`. The ring changes what
-the model receives. It does not change what is stored: the run records the parameter values
-as you passed them (`Tracon:RunRecording:RecordRunInput`), so redact a value before the run
-when it must not be kept.
+the model receives. It does not change what is stored: the run records the parameter values as
+the content guards left them (`Tracon:RunRecording:RecordRunInput`). Mask with a content guard,
+or redact a value before the run, when it must not be kept.
 
 ## Group chat and processes
 
@@ -17995,8 +18176,17 @@ HNSW cosine-distance index, and creates `document_embedding_terms`, a keyword ta
 GIN index that a trigger fills, for [hybrid search](#hybrid-search). The database role that applies migrations must be
 allowed to create the `vector` extension, or an operator must install it first —
 while the option stays off, none of this runs and no permission is needed. The host applies
-this set (`AutoApplyMigrations`, or `IMigrationApplier.ApplyAsync()`); `tracon migrate`
-applies the core set only. If you upgrade a database that already holds chunks, read
+this set (`AutoApplyMigrations`, or `IMigrationApplier.ApplyAsync()`), and so does a
+deployment step that names it:
+
+```bash
+tracon migrate --provider postgres --connection "$TRACON_CONNECTION" \
+    --knowledge --dimensions 1536
+```
+
+`--dimensions` is required and must equal `Dimensions`; add `--schema` when you set
+`SchemaName`. See the [CLI guide](/guides/cli/#storage-options-give-the-tool-what-your-application-has).
+If you upgrade a database that already holds chunks, read
 [the upgrade note](/guides/production-upgrades/#knowledge-base-keyword-index).
 
 ## Keep the knowledge base in a `VectorData` store
@@ -21205,7 +21395,7 @@ very different:
 
 - `swallowed` — the operation went ahead without its record. You have a gap in the
   audit trail and a working system.
-- `refused` — the operation did not happen. This is one of the eight fail-closed
+- `refused` — the operation did not happen. This is one of the nine fail-closed
   operations in [What is guaranteed to be
   written](/concepts/governance/#what-is-guaranteed-to-be-written), and your callers
   are seeing errors.
@@ -22521,10 +22711,11 @@ rewritten.
   until it commits, so that no chunk is missed.
 - **Old nodes keep working.** The trigger fills the table for an upload from an instance of
   the earlier version too.
-- **Apply it through your host, not through `tracon migrate`.** The tool applies the core
-  set only, so it neither creates nor reports the keyword table. Keep
-  `AutoApplyMigrations` on for the upgrade, or run `IMigrationApplier.ApplyAsync()` from a
-  host configured with `EnableKnowledge`.
+- **Name the set when `tracon migrate` is your schema step.** Run it with
+  `--knowledge --dimensions <n>` (your `Tracon:Knowledge:Dimensions`), and with `--schema`
+  if you set `SchemaName`. Without `--knowledge` the tool neither creates nor lists the
+  keyword table; it warns on standard error that the set exists. A host that applies its
+  own migrations needs nothing extra.
 - **Grant a restricted role before you upgrade.** If your application role gets
   table-by-table grants, the new table has none: from the moment the migration commits,
   every upload on every node fails with `permission denied for table
@@ -22828,10 +23019,11 @@ pending migration in a transaction. A migration failure stops startup.
 For a small service, automatic migration is simple and safe. For a fleet, set it to
 false and apply migrations from one controlled deployment step before new
 application instances become ready: run `tracon migrate`, or call `ApplyAsync()` on
-the registered `IMigrationApplier`. `tracon migrate` applies the core set only: the
-optional sets (the knowledge base with `EnableKnowledge`, the read views with
-`EnableReadViews`) are applied by a host that enables them, with
-`IMigrationApplier.ApplyAsync()` or `AutoApplyMigrations`. With automatic
+the registered `IMigrationApplier`. The tool does not read your configuration: it applies
+the core set to the `tracon` schema (`tracon_` tables on SQLite) unless you give it
+`--schema` or `--table-prefix`, and `--knowledge --dimensions <n>` or `--read-views` for the
+optional sets you enable ([storage options](/guides/cli/#storage-options-give-the-tool-what-your-application-has)).
+With automatic
 migration disabled, Tracon opens its schema-ready gate on the assumption that the
 external step completed, reads the migration ledger once at startup and logs a warning
 if migrations are pending. It also checks the tenant identifiers before the gate opens
@@ -30587,7 +30779,7 @@ public void All_tool_contracts_are_covered()
 
 Source: https://tracon.dev/http-api/
 
-193 operations across 152 paths. This page is the shape they all share; the groups in
+194 operations across 153 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as
@@ -31032,7 +31224,7 @@ Tracon instance, from a separate application or from a terminal.
 | Package | What it does |
 |---|---|
 | `Tracon.Client` | A typed HTTP client for the management API, generated from the OpenAPI document. Every endpoint that answers with Server-Sent Events also gets a `...StreamAsync` method yielding one frame at a time. Takes no Tracon package and no NuGet package beyond `Microsoft.Extensions.DependencyInjection.Abstractions` |
-| `Tracon.Cli` | The `tracon` global tool (`dotnet tool install -g Tracon.Cli`): `migrate` and `migrate status` apply pending migrations without starting the application; `state-check` reports read-only whether this build can still read the session and checkpoint state already stored; `health` reads model provider health over HTTP through `Tracon.Client`; `eval` triggers an eval suite, polls it to completion, and gates a build on the result; `agent-skill` writes the gate skill a coding agent's harness loads before it writes Tracon code; `export` and `import` move the agents, workflows, skills and MCP servers of an installation to another one as a file, with a dry run by default |
+| `Tracon.Cli` | The `tracon` global tool (`dotnet tool install -g Tracon.Cli`): `migrate` and `migrate status` apply pending migrations without starting the application, for the schema name, table prefix and optional migration sets given as options; `state-check` reports read-only whether this build can still read the session and checkpoint state already stored; `health` reads model provider health over HTTP through `Tracon.Client`; `eval` triggers an eval suite, polls it to completion, and gates a build on the result; `agent-skill` writes the gate skill a coding agent's harness loads before it writes Tracon code; `export` and `import` move the agents, workflows, skills and MCP servers of an installation to another one as a file, with a dry run by default |
 
 A request through `Tracon.Client` that sets only the required members is valid. A free-form
 member (a model's `ProviderSettings`, the `Metadata` of an agent or a skill) is an
@@ -31845,7 +32037,7 @@ method exists to prevent.
 
 ## HTTP surface compatibility
 
-The generated HTTP reference contains 193 management and OpenAI-compatible
+The generated HTTP reference contains 194 management and OpenAI-compatible
 operations grouped under 23 domain tags.
 
 Being in the reference and being live in your process are different questions.
@@ -33604,6 +33796,11 @@ The equivalent setting exists on `TraconSqlServerOptions.EnableReadViews` and
 `TraconSqliteOptions.EnableReadViews`. It defaults to `false`: a deployment
 that never turns it on pays nothing for it, and never sees a `runs_v1` object in
 its database.
+
+When the deployment applies the schema in its own step, name the set there too:
+`tracon migrate --provider <provider> --connection <connection-string> --read-views`,
+with `--schema` or `--table-prefix` when the application changes the default (see the
+[CLI guide](/guides/cli/#storage-options-give-the-tool-what-your-application-has)).
 
 | Provider | Object name |
 |---|---|
@@ -39615,7 +39812,7 @@ data, or unreviewed prompt and tool content.
 | Any path that writes a secret to storage, a log, or a response | |
 
 The audit trail is in scope as a security boundary, and that boundary has a documented
-shape: eight operations refuse to proceed without their audit entry, and every other
+shape: nine operations refuse to proceed without their audit entry, and every other
 audit write is best-effort. [What is guaranteed to be
 written](/concepts/governance/#what-is-guaranteed-to-be-written) is the division. A
 report that a best-effort record was lost on a store failure is expected behaviour, not
@@ -39737,7 +39934,7 @@ the complementary question — which boundaries exist, and what each one refuses
 | Content guards | Input or output a configured guard rejects |
 | Secret handling | A secret value reaching storage, a log, or a response. A provider's error text can still quote the shared startup key, or part of a tenant's key, into a log line ([limits](/guides/provider-error-text/#provider-error-text-in-logs)) |
 | At-rest protection | Readable content in a database you do not fully trust |
-| Audit trail | Eight operations proceeding without their record |
+| Audit trail | Nine operations proceeding without their record |
 | Quotas and rate limits | Spend and request volume above the configured ceiling |
 | Production profile | A host starting with a security decision never made |
 
@@ -39753,10 +39950,10 @@ defects; they are named so a deployment can make an informed call.
 :::caution[Prompt injection is only stopped where a guard is configured]
 Content that arrives through a tool result or an MCP server's own response is not
 inspected by default. [Content guards](/concepts/governance/#content-guards) close
-this, but they are opt-in — an unconfigured deployment has no boundary here. A guard reads
-messages, so it does not see the name and description of a [remote
-skill](/concepts/tools/#skills-from-an-mcp-server), which reach the model's instructions; it
-does see the text the model loads from it. This is listed as out of scope in the [security policy](/reference/security-policy/) for the
+this, but they are opt-in — an unconfigured deployment has no boundary here. A configured guard
+also reads the content of an agent's MCP resources, the parameter values a caller passes and the
+name and description of a [remote skill](/concepts/tools/#skills-from-an-mcp-server); it does not
+read the instructions an agent's author wrote. This is listed as out of scope in the [security policy](/reference/security-policy/) for the
 same reason: Tracon cannot promise a guard it was not asked to run.
 :::
 
@@ -39770,10 +39967,11 @@ state.
 :::
 
 :::caution[The audit trail's best-effort half can go silently thin under a storage outage]
-Eight operations — an approval decision, granting or revoking a skill script, running a
+Nine operations — an approval decision, granting or revoking a skill script, running a
 skill script, saving or deleting an inbound trigger, an automatic canary rollback, a data
-subject erasure, an answer to a workflow's pending request, and an answer to a tool's
-request for user input — refuse to proceed if their audit record fails to write. Every other audit write is
+subject erasure, an answer to a workflow's pending request, releasing a locked workflow
+answer, and an answer to a tool's request for user input — refuse to proceed if their audit
+record fails to write. Every other audit write is
 best-effort: the operation continues and the record can be missing. See [what is
 guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written) for
 the full split and how a failed write is surfaced in metrics.
@@ -41807,11 +42005,17 @@ A provider that implements no health check reports `Unknown`, which is not an er
 <a class="ui-shot" href="/screenshots/mcp.png"><img src="/screenshots/mcp.png" alt="Registered MCP servers and the tools discovered from them" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
 Remote MCP servers and the tools discovered from each. A server is a definition — an
-endpoint, a transport, and the name of the configuration key its `Authorization` header
-is read from (saved as `headerConfigurationKeys.Authorization`) — so the console never
+endpoint, a transport and its headers. A credential header holds the **name** of the
+configuration key its value is read from (`headerConfigurationKeys`), so the console never
 holds a credential. Discovered tools carry the same
 approval badges as code-defined ones, and refreshing a server re-reads its catalog
 without a restart.
+
+An administrator adds a server, edits it, and turns it on or off from its row. The name
+of a stored server does not change, and a new server under a name that exists is refused.
+[The header fields](#headers-of-a-webhook-or-an-mcp-server) work as they do for a webhook.
+Turning **Require approval** off with an API key needs the `SecurityAdmin` scope too; a
+refused save shows the server's own words.
 
 ## Governance
 
@@ -41888,6 +42092,27 @@ sign-in. When the server still does not report them, Settings shows the version 
 *not reported* and says the stores are reported only to a signed-in caller, and the top
 bar shows no version.
 
+### Webhooks
+
+An administrator adds a [webhook subscription](/concepts/webhooks/), edits it, and turns
+it on or off from its row. Turning it on or off saves the subscription as it is stored,
+with that one switch changed, so it also sets its failure count back to zero. The name of
+a stored subscription does not change, and a new one under a name that exists is refused.
+
+### Headers of a webhook or an MCP server
+
+Both forms edit the two header maps of the record:
+
+- **Headers read from configuration** show each header name with the name of its
+  configuration key. Add, change or remove rows. While OAuth is on for an MCP server,
+  `Authorization` is not saved, because OAuth writes that header.
+- **Plain headers** show their names only, because a read never returns a stored value.
+  A save keeps them. **Rewrite all** replaces the whole map with the rows you type; with
+  no row, the save removes every plain header.
+
+When the address moves to another host, the form names the stored headers that will be
+sent to the new host. Check the list before you save.
+
 ## Embeddable chat widget
 
 `Tracon.UI` also builds a second, much smaller bundle: a floating chat widget
@@ -41956,7 +42181,8 @@ for the full walkthrough, including how the widget runs a client-side tool.
 
 Every editor saves with a full replace, so each one sends back every field it
 loaded, including the fields it has no control for. Saving without a change leaves
-the record as it was.
+the record as it was. The header maps of a webhook or an MCP server are the one case
+where the console leaves a field out: the API keeps a map that a save does not send.
 
 - The agent editor supports structured output, harness settings including the
   loop and the operating modes, compaction, the text search timing, the skill instruction, and
