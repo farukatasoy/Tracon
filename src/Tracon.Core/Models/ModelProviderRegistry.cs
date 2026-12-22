@@ -62,9 +62,9 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
     /// </param>
     /// <param name="tenantContext">The tenant context used for attachment resolution.</param>
     /// <param name="contentGuards">
-    /// The content inspection pipeline. If <see langword="null"/> or no
-    /// <see cref="IContentGuard"/> is registered, the inspection wrapper is
-    /// <strong>never added</strong>.
+    /// The content inspection pipeline. If <see langword="null"/>, or no
+    /// <see cref="IContentGuard"/> and no <see cref="IMediaContentGuard"/> is
+    /// registered, the inspection wrapper is <strong>never added</strong>.
     /// </param>
     /// <param name="loggerFactory">
     /// The logger factory for <c>UseFunctionInvocation()</c> and

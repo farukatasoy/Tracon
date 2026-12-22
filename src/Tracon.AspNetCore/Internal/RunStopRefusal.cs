@@ -22,7 +22,8 @@ internal static class RunStopRefusal
     /// <param name="exception">What the run raised.</param>
     /// <returns><see langword="true"/> when the caller is answered <c>422</c> with the exception's error type.</returns>
     public static bool Matches(Exception exception)
-        => exception is TraconLoopUnsatisfiedException
+        => exception is TraconContentBlockedException
+            or TraconLoopUnsatisfiedException
             or TraconStructuredResponseException
             or TraconOutputTruncatedException
             or TraconContentFilteredException;
@@ -33,9 +34,21 @@ internal static class RunStopRefusal
     public static string Title(Exception exception)
         => exception switch
         {
+            TraconContentBlockedException => "Content blocked",
             TraconLoopUnsatisfiedException => "Loop not satisfied",
             TraconStructuredResponseException => "Structured response invalid",
             TraconOutputTruncatedException => "Output truncated",
             _ => "Content filtered",
         };
+
+    /// <summary>
+    /// Gets the error type a failed stream reports: a stop of Tracon's own (this one, or the run budget) keeps its type;
+    /// anything else is the upstream provider's failure.
+    /// </summary>
+    /// <param name="exception">What the run raised.</param>
+    /// <returns>The error type.</returns>
+    public static string StreamErrorType(Exception exception)
+        => exception is TraconException stop && (Matches(stop) || stop is TraconRunBudgetExceededException)
+            ? stop.ErrorType
+            : TraconErrorTypes.UpstreamError;
 }

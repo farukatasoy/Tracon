@@ -173,8 +173,9 @@ public static partial class TraconServiceCollectionExtensions
 
         // Content moderation pipeline. Always registered, but when
         // HasGuards is false, the registry never adds the moderation wrapper.
-        // Explicit factory: registration order does not matter, IContentGuard
-        // instances can also be added after this call (GetServices resolves lazily).
+        // Explicit factory: registration order does not matter, IContentGuard and
+        // IMediaContentGuard instances can also be added after this call
+        // (GetServices resolves lazily).
         services.TryAddSingleton(static provider => new ContentGuardPipeline(
             provider.GetServices<IContentGuard>(),
             provider.GetRequiredService<IOptionsMonitor<TraconContentGuardOptions>>(),
@@ -182,7 +183,8 @@ public static partial class TraconServiceCollectionExtensions
             provider.GetRequiredService<IAuditActorResolver>(),
             provider.GetRequiredService<ITenantContext>(),
             provider.GetRequiredService<ILoggerFactory>(),
-            provider.GetRequiredService<TraconMetrics>()));
+            provider.GetRequiredService<TraconMetrics>(),
+            provider.GetServices<IMediaContentGuard>()));
 
         // Tenant provider bindings / BYOK. The stores are always
         // registered (first-class); nothing changes for a tenant with

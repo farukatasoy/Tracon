@@ -29,6 +29,10 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Tracon.Workflows")]
 [assembly: InternalsVisibleTo("Tracon.Cli")]
 
+// The Azure AI Content Safety guard reads its section by hand with the same reader and the same start-up checks as the
+// other packages (an unreadable value, an unusable key, an impossible timeout).
+[assembly: InternalsVisibleTo("Tracon.Azure.ContentSafety")]
+
 // The default $(MSBuildProjectName).UnitTests/.IntegrationTests
 // pattern only covers a test project that shares Core's own project name
 // prefix. These seven test projects exercise Core in-memory stores through a

@@ -1,10 +1,10 @@
 ---
 title: Choosing packages
-description: What each of the 21 packages does, which come with the meta package, and what enters your dependency graph.
+description: What each of the 22 packages does, which come with the meta package, and what enters your dependency graph.
 slug: packages
 ---
 
-Twenty-one packages. Take the meta package for the common set, or pick individually
+Twenty-two packages. Take the meta package for the common set, or pick individually
 when you care about what enters your dependency graph.
 
 ## Licensing in one line
@@ -49,6 +49,7 @@ Add these when you need them.
 | `Tracon.Anthropic` | You call Claude models — with effort, adaptive thinking, prompt-cache TTL and placement settings, and priced cache writes |
 | `Tracon.Google` | You call Gemini models, or speak and voice a two-voice dialogue with a Gemini text-to-speech model |
 | `Tracon.Azure` | You call Azure OpenAI deployments |
+| `Tracon.Azure.ContentSafety` | You block prompt attacks, harmful text and harmful images with [Azure AI Content Safety](/guides/azure-content-safety/), on the calls of any provider |
 | `Tracon.Voice` | You need speech synthesis, transcription, or live conversation |
 | `Tracon.AGUI` | A front end that speaks the [AG-UI protocol](/guides/ag-ui/) — CopilotKit and others — runs your agents, under one pattern or several, and your code can decide an agent's run parameters and its first sentence on the server. It takes the AG-UI SDK, which the other packages never see |
 | `Tracon.Testing` | You write tests against agents — fakes, not mocks |
@@ -96,7 +97,7 @@ Same OpenAPI document, same version number as every package above — `@tracon/c
 and `Tracon.Client` are cut from the same `v*` git tag, so a matching pair always
 describes the identical set of operations. There is no separate npm version scheme.
 What differs is the ecosystem: it ships from a browser or Node.js process instead of
-a .NET one, and it is not part of the six AOT-compatible packages or the twenty-one
+a .NET one, and it is not part of the six AOT-compatible packages or the twenty-two
 NuGet packages counted above. See the [TypeScript client guide](/guides/typescript-client/)
 for setup, the error model, streaming, and what it deliberately does not cover.
 
@@ -170,6 +171,7 @@ or AOT warning and runs. The following do not:
 | Package | Why not |
 |---|---|
 | `Tracon.Anthropic` | The Anthropic SDK's `IChatClient` adapter uses reflection-based JSON; a Native AOT app fails on the first request. The promise returns when the SDK ships a source-generated adapter |
+| `Tracon.Azure.ContentSafety` | Its own code raises no trim or AOT warning, but no Native AOT application has been published and run against it |
 | `Tracon.Google` | The Gemini credential library (`Google.Apis.Auth`) uses reflection-based JSON; a Native AOT publish still emits trim and AOT warnings (five with `Google.GenAI` 2.1, about 100 before) |
 | `Tracon.AspNetCore` | Minimal API delegate routing uses reflection |
 | `Tracon.UI` | Embedded asset scanning |

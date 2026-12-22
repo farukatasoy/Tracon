@@ -9,6 +9,7 @@
       "tests/Tracon.Anthropic.UnitTests/Tracon.Anthropic.UnitTests.csproj",
       "tests/Tracon.Google.UnitTests/Tracon.Google.UnitTests.csproj",
       "tests/Tracon.Azure.UnitTests/Tracon.Azure.UnitTests.csproj",
+      "tests/Tracon.Azure.ContentSafety.UnitTests/Tracon.Azure.ContentSafety.UnitTests.csproj",
       "tests/Tracon.Voice.UnitTests/Tracon.Voice.UnitTests.csproj",
       "tests/Tracon.AGUI.FunctionalTests/Tracon.AGUI.FunctionalTests.csproj",
       "tests/Tracon.PackageOptions.UnitTests/Tracon.PackageOptions.UnitTests.csproj",

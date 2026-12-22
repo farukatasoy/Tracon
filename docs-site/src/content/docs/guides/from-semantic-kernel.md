@@ -175,7 +175,7 @@ tools: see [which tools reach it](/guides/embedding/#which-tools-reach-the-tool-
 
 An SK prompt render filter sees the final prompt, template values included. In Tracon the
 values of `Parameters` go into the agent's instructions, and a content guard does not inspect
-instructions: it sees user, assistant, and tool messages. So a guard that masks e-mail
+instructions: it sees the messages of the request and the answer. So a guard that masks e-mail
 addresses lets one in a parameter value reach the model. For a rule on the instructions, put a
 chat client ring in an [agent extension](/guides/any-maf-feature/):
 

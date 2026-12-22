@@ -131,23 +131,23 @@ public sealed class ContentGuardPipelineTests
     }
 
     [Fact]
-    public async Task System_instructions_are_not_inspected()
+    public async Task Instructions_are_not_inspected_and_a_system_message_is()
     {
-        // The system instruction is written in code or in the admin API and
-        // already enters the audit trail; re-inspecting it on every call is a
-        // fixed cost.
+        // The agent's instructions are written in code or in the admin API and already enter the audit trail. A system
+        // message in the list is text a caller can put there.
         var guard = StubContentGuard.Blocking("never-matches");
         using var chatClient = Guarded(new FakeChatClient(), guard);
 
         await chatClient.GetResponseAsync(
             [
-                new ChatMessage(ChatRole.System, "You are a test agent"),
+                new ChatMessage(ChatRole.System, "Answer in French"),
                 new ChatMessage(ChatRole.User, "hello"),
             ],
-            cancellationToken: TestContext.Current.CancellationToken);
+            new ChatOptions { Instructions = "You are a test agent" },
+            TestContext.Current.CancellationToken);
 
-        guard.SeenText.ShouldNotContain(
-            text => string.Equals(text, "You are a test agent", StringComparison.Ordinal));
+        guard.SeenText.ShouldContain("Answer in French", StringComparer.Ordinal);
+        guard.SeenText.ShouldNotContain("You are a test agent", StringComparer.Ordinal);
     }
 
     [Fact]

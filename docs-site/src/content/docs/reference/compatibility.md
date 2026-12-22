@@ -73,7 +73,7 @@ that carries them, and it stays on nuget.org. An application that
 targets `net8.0` or `net9.0` cannot restore a newer release (`NU1202`); move it
 to `net10.0` first.
 
-## The 21 packages
+## The 22 packages
 
 “Meta” shows whether `dotnet add package Tracon` brings the package into the
 dependency graph. `AOT` states the promise made by the package itself.
@@ -94,6 +94,7 @@ dependency graph. `AOT` states the promise made by the package itself.
 | `Tracon.Anthropic` | No | net10 | No | Claude provider; the Anthropic SDK's `IChatClient` adapter uses reflection-based JSON, so a Native AOT app fails on the first request |
 | `Tracon.Google` | No | net10 | No | Gemini provider; its credential library (`Google.Apis.Auth`) uses reflection-based JSON and a Native AOT publish still emits trim and AOT warnings (five with `Google.GenAI` 2.1, about 100 before) |
 | `Tracon.Azure` | No | net10 | Yes | Azure OpenAI provider (v1 API); managed identity stays consumer-selected. The Native AOT check runs the API-key path (chat, plain and streamed, and images); the Microsoft Entra path (`TokenCredential`) is not part of it |
+| `Tracon.Azure.ContentSafety` | No | net10 | No (not measured) | Azure AI Content Safety guard for text and images, over REST |
 | `Tracon.Voice` | No | net10 | Yes | ElevenLabs speech tools and reusable speech contracts. The Native AOT check runs synthesis, transcription and the voice list; dialogue is not part of it |
 | `Tracon.AGUI` | No | net10 | No | The AG-UI endpoint; it sits on `Tracon.AspNetCore`, whose minimal API routing uses reflection |
 | `Tracon.Testing` | No | net10 | No promise | Assertions use reflection and the test host uses runtime JSON serialization |

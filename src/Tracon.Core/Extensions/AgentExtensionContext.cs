@@ -123,8 +123,8 @@ public sealed class AgentExtensionContext
     /// code. In a harness agent such a tool
     /// must not need approval: the harness loop does not know it, so the run fails before anyone
     /// is asked. The content guard still inspects
-    /// the user, assistant and tool messages that it sends. The guard does not inspect a system
-    /// message or <c>ChatOptions.Instructions</c>, and the ring receives the response after the
+    /// the messages that it sends, a system message included. The guard does not inspect
+    /// <c>ChatOptions.Instructions</c>, and the ring receives the response after the
     /// guard has inspected it.
     /// </para>
     /// <para>

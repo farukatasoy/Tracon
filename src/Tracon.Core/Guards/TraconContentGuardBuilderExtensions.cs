@@ -100,6 +100,42 @@ public static class TraconContentGuardBuilderExtensions
         return builder;
     }
 
+    /// <summary>
+    /// Registers your own <see cref="IMediaContentGuard"/> implementation, which inspects the binary content of model
+    /// calls.
+    /// </summary>
+    /// <typeparam name="TGuard">The guard type.</typeparam>
+    /// <param name="builder">The configuration chain.</param>
+    /// <returns>The chain, for further configuration.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>
+    /// A media guard sees the bytes of every <c>DataContent</c> a model call carries, in the directions that content
+    /// inspection is on for. It is registered with <c>TryAddEnumerable</c>, so registering the same type twice adds it
+    /// once; every registered guard runs, and the first one that does not allow the content stops the run.
+    /// </para>
+    /// <para>
+    /// Registering a media guard does not inspect text: register an <see cref="IContentGuard"/> for that.
+    /// </para>
+    /// <example>
+    /// <code>
+    /// builder.AddTracon()
+    ///        .AddMediaContentGuard&lt;ImageSizeGuard&gt;();
+    /// </code>
+    /// </example>
+    /// </remarks>
+    public static ITraconBuilder AddMediaContentGuard<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TGuard>(
+        this ITraconBuilder builder)
+        where TGuard : class, IMediaContentGuard
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IMediaContentGuard, TGuard>());
+
+        return builder;
+    }
+
     /// <summary>Registers a configured <see cref="IContentGuard"/> instance.</summary>
     /// <param name="builder">The configuration chain.</param>
     /// <param name="guard">The guard instance.</param>

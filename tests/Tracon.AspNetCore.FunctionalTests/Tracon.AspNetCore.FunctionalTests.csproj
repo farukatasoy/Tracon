@@ -28,6 +28,7 @@
     <ProjectReference Include="../../src/Tracon.Anthropic/Tracon.Anthropic.csproj" />
     <ProjectReference Include="../../src/Tracon.Google/Tracon.Google.csproj" />
     <ProjectReference Include="../../src/Tracon.Azure/Tracon.Azure.csproj" />
+    <ProjectReference Include="../../src/Tracon.Azure.ContentSafety/Tracon.Azure.ContentSafety.csproj" />
     <!--
       The workflow endpoints show two different behaviors depending on whether
       the engine is registered (run returns 501, definition management works).

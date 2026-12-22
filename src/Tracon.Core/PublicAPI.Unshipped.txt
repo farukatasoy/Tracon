@@ -719,6 +719,7 @@ override Tracon.VoiceConnectionRequest.ToString() -> string!
 override Tracon.VoiceConnectionSettings.Equals(object? obj) -> bool
 override Tracon.VoiceConnectionSettings.GetHashCode() -> int
 override Tracon.VoiceConnectionSettings.ToString() -> string!
+static Tracon.TraconContentGuardBuilderExtensions.AddMediaContentGuard<TGuard>(this Tracon.ITraconBuilder! builder) -> Tracon.ITraconBuilder!
 static Tracon.VoiceConnectionRequest.operator !=(Tracon.VoiceConnectionRequest? left, Tracon.VoiceConnectionRequest? right) -> bool
 static Tracon.VoiceConnectionRequest.operator ==(Tracon.VoiceConnectionRequest? left, Tracon.VoiceConnectionRequest? right) -> bool
 static Tracon.VoiceConnectionSettings.operator !=(Tracon.VoiceConnectionSettings? left, Tracon.VoiceConnectionSettings? right) -> bool

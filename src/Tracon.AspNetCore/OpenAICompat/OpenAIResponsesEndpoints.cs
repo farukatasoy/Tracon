@@ -657,7 +657,7 @@ internal static class OpenAIResponsesEndpoints
                     .LogError(ex, "Streaming Responses run {ResponseId} failed. (ref: {CorrelationId})", responseId, correlationId);
 
                 var payload = JsonSerializer.Serialize(
-                    new ResponsesStreamError("error", SafeErrorText.ForPersistence(ex, correlationId)),
+                    new ResponsesStreamError("error", RunStopRefusal.StreamErrorType(ex), SafeErrorText.ForPersistence(ex, correlationId)),
                     OpenAICompatSupport.JsonOptions);
 
                 await writer.WriteRawAsync($"event: error\ndata: {payload}\n\n", CancellationToken.None)
@@ -665,7 +665,8 @@ internal static class OpenAIResponsesEndpoints
             }
         }
 
-        private sealed record ResponsesStreamError(string Type, string Message);
+        // OpenAI's stream error event: 'code' is what a client switches on.
+        private sealed record ResponsesStreamError(string Type, string Code, string Message);
     }
 }
 #pragma warning restore MAAI001

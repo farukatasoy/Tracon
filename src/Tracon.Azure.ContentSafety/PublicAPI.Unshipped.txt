@@ -1,0 +1,53 @@
+#nullable enable
+Tracon.AzureContentSafetyBuilderExtensions
+Tracon.AzureContentSafetyOptions
+Tracon.AzureContentSafetyOptions.ApiKey.get -> string?
+Tracon.AzureContentSafetyOptions.ApiKey.set -> void
+Tracon.AzureContentSafetyOptions.ApiKeyConfigurationName.get -> string?
+Tracon.AzureContentSafetyOptions.ApiKeyConfigurationName.set -> void
+Tracon.AzureContentSafetyOptions.AzureContentSafetyOptions() -> void
+Tracon.AzureContentSafetyOptions.CredentialFactory.get -> System.Func<Azure.Core.TokenCredential!>?
+Tracon.AzureContentSafetyOptions.CredentialFactory.set -> void
+Tracon.AzureContentSafetyOptions.Endpoint.get -> System.Uri?
+Tracon.AzureContentSafetyOptions.Endpoint.set -> void
+Tracon.AzureContentSafetyOptions.HateThreshold.get -> int?
+Tracon.AzureContentSafetyOptions.HateThreshold.set -> void
+Tracon.AzureContentSafetyOptions.ImageModeration.get -> bool
+Tracon.AzureContentSafetyOptions.ImageModeration.set -> void
+Tracon.AzureContentSafetyOptions.MaxRetries.get -> int
+Tracon.AzureContentSafetyOptions.MaxRetries.set -> void
+Tracon.AzureContentSafetyOptions.MaxSegmentsPerText.get -> int
+Tracon.AzureContentSafetyOptions.MaxSegmentsPerText.set -> void
+Tracon.AzureContentSafetyOptions.PromptShields.get -> bool
+Tracon.AzureContentSafetyOptions.PromptShields.set -> void
+Tracon.AzureContentSafetyOptions.RequestTimeout.get -> System.TimeSpan
+Tracon.AzureContentSafetyOptions.RequestTimeout.set -> void
+Tracon.AzureContentSafetyOptions.SelfHarmThreshold.get -> int?
+Tracon.AzureContentSafetyOptions.SelfHarmThreshold.set -> void
+Tracon.AzureContentSafetyOptions.SeverityThreshold.get -> int
+Tracon.AzureContentSafetyOptions.SeverityThreshold.set -> void
+Tracon.AzureContentSafetyOptions.SexualThreshold.get -> int?
+Tracon.AzureContentSafetyOptions.SexualThreshold.set -> void
+Tracon.AzureContentSafetyOptions.TextModeration.get -> bool
+Tracon.AzureContentSafetyOptions.TextModeration.set -> void
+Tracon.AzureContentSafetyOptions.VerdictCacheDuration.get -> System.TimeSpan
+Tracon.AzureContentSafetyOptions.VerdictCacheDuration.set -> void
+Tracon.AzureContentSafetyOptions.VerdictCacheSize.get -> int
+Tracon.AzureContentSafetyOptions.VerdictCacheSize.set -> void
+Tracon.AzureContentSafetyOptions.ViolenceThreshold.get -> int?
+Tracon.AzureContentSafetyOptions.ViolenceThreshold.set -> void
+Tracon.AzureContentSafetyRuleNames
+const Tracon.AzureContentSafetyOptions.SectionName = "Tracon:ContentGuard:AzureContentSafety" -> string!
+const Tracon.AzureContentSafetyRuleNames.DocumentAttack = "prompt-shield/document-attack" -> string!
+const Tracon.AzureContentSafetyRuleNames.ImageHate = "image/hate" -> string!
+const Tracon.AzureContentSafetyRuleNames.ImageNotInspectable = "image/not-inspectable" -> string!
+const Tracon.AzureContentSafetyRuleNames.ImageSelfHarm = "image/self-harm" -> string!
+const Tracon.AzureContentSafetyRuleNames.ImageSexual = "image/sexual" -> string!
+const Tracon.AzureContentSafetyRuleNames.ImageViolence = "image/violence" -> string!
+const Tracon.AzureContentSafetyRuleNames.TextHate = "text/hate" -> string!
+const Tracon.AzureContentSafetyRuleNames.TextSelfHarm = "text/self-harm" -> string!
+const Tracon.AzureContentSafetyRuleNames.TextSexual = "text/sexual" -> string!
+const Tracon.AzureContentSafetyRuleNames.TextTooLarge = "text/too-large" -> string!
+const Tracon.AzureContentSafetyRuleNames.TextViolence = "text/violence" -> string!
+const Tracon.AzureContentSafetyRuleNames.UserPromptAttack = "prompt-shield/user-attack" -> string!
+static Tracon.AzureContentSafetyBuilderExtensions.AddAzureContentSafetyGuard(this Tracon.ITraconBuilder! builder, System.Action<Tracon.AzureContentSafetyOptions!>? configure = null) -> Tracon.ITraconBuilder!

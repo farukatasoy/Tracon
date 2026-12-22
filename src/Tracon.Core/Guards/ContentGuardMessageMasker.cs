@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Extensions.AI;
 
 namespace Tracon;
@@ -27,9 +28,15 @@ internal static class ContentGuardMessageMasker
     /// </summary>
     internal const string UninspectableToolResultText = "[Tool result could not be inspected]";
 
+    /// <summary>What the recorded input holds in place of content a guard did not allow.</summary>
+    internal const string ContentBlockedText = "[content_blocked]";
+
+    /// <summary>The OpenAI Responses name of the system role, which arrives as written.</summary>
+    private static readonly ChatRole DeveloperRole = new("developer");
+
     /// <summary>
-    /// Inspects every message EXCEPT the system instruction in the given
-    /// direction and RECORDS A DECISION (<see cref="ContentGuardPipeline.InspectAsync"/>).
+    /// Inspects every message in the given direction and RECORDS A DECISION
+    /// (<see cref="ContentGuardPipeline.InspectAsync"/>).
     /// </summary>
     /// <returns>The caller's OWN list if nothing changed (allocation-free path).</returns>
     public static ValueTask<IReadOnlyList<ChatMessage>> MaskAsync(
@@ -43,13 +50,13 @@ internal static class ContentGuardMessageMasker
 
         return RewriteAsync(
             messages,
+            pipeline,
             message => RewriteMessageAsync(
                 pipeline, direction, message, modelId, callIdToToolName, recordDecision: true, cancellationToken));
     }
 
     /// <summary>
-    /// Inspects every message EXCEPT the system instruction in the given
-    /// direction but does NOT RECORD A DECISION
+    /// Inspects every message in the given direction but does NOT RECORD A DECISION
     /// (<see cref="ContentGuardPipeline.PreviewAsync"/>) — see that method's
     /// docs: this is the only way <c>RunRecordingAgent.BeginRunAsync</c> can
     /// call it safely before the run row exists yet.
@@ -66,6 +73,7 @@ internal static class ContentGuardMessageMasker
 
         return RewriteAsync(
             messages,
+            pipeline,
             message => RewriteMessageAsync(
                 pipeline, direction, message, modelId, callIdToToolName, recordDecision: false, cancellationToken));
     }
@@ -132,6 +140,7 @@ internal static class ContentGuardMessageMasker
 
     private static async ValueTask<IReadOnlyList<ChatMessage>> RewriteAsync(
         IReadOnlyList<ChatMessage> messages,
+        ContentGuardPipeline pipeline,
         Func<ChatMessage, ValueTask<ChatMessage?>> rewriteAsync)
     {
         List<ChatMessage>? rebuilt = null;
@@ -140,10 +149,7 @@ internal static class ContentGuardMessageMasker
         {
             var message = messages[index];
 
-            // The system instruction is deliberately skipped (see ContentGuardingChatClient).
-            var replacement = message.Role == ChatRole.System
-                ? null
-                : await rewriteAsync(message).ConfigureAwait(false);
+            var replacement = await rewriteAsync(message).ConfigureAwait(false);
 
             if (replacement is null)
             {
@@ -178,11 +184,16 @@ internal static class ContentGuardMessageMasker
     {
         List<AIContent>? contents = null;
 
+        // The text of an instruction Tracon or the framework wrote for its own model call is not read (see
+        // ContentGuardingChatClient); binary content in it is nobody's instruction, so the media guards still see it.
+        var inspectText = !GuardInputMarks.IsAuthoredInstruction(message);
+        var reference = GuardInputMarks.IsRetrievedContext(message);
+
         for (var index = 0; index < message.Contents.Count; index++)
         {
             var replacement = await RewriteContentAsync(
                 message.Contents[index], pipeline, direction, message.Role, callIdToToolName, modelId,
-                recordDecision, cancellationToken)
+                recordDecision, inspectText, reference, cancellationToken)
                 .ConfigureAwait(false);
 
             if (replacement is null)
@@ -250,6 +261,11 @@ internal static class ContentGuardMessageMasker
     /// </param>
     /// <param name="modelId">The identity of the model being called.</param>
     /// <param name="recordDecision">Whether the decision should be recorded.</param>
+    /// <param name="inspectText">
+    /// Whether the text guards read this content. <see langword="false"/> for an instruction of Tracon's or the
+    /// framework's own model call, whose binary content the media guards still inspect.
+    /// </param>
+    /// <param name="reference">Whether the message is reference material a context provider retrieved.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The replacement content, or <see langword="null"/> if unchanged.</returns>
     public static async ValueTask<AIContent?> RewriteContentAsync(
@@ -260,9 +276,30 @@ internal static class ContentGuardMessageMasker
         IReadOnlyDictionary<string, string>? callIdToToolName,
         string? modelId,
         bool recordDecision,
+        bool inspectText,
+        bool reference,
         CancellationToken cancellationToken)
     {
-        if (content is FunctionResultContent { Result: var result } && !ToolResultText.TryGetText(result, out _))
+        inspectText &= pipeline.HasTextGuards;
+
+        AIContent? materialized = null;
+
+        // A one-shot content sequence in a tool result can be read once. With a media guard it is read here, and the
+        // model receives the very items the guard inspected.
+        if (pipeline.HasMediaGuards &&
+            content is FunctionResultContent { Result: IEnumerable<AIContent> sequence } lazy &&
+            sequence is not IReadOnlyList<AIContent>)
+        {
+            materialized = content = new FunctionResultContent(lazy.CallId, sequence.ToList())
+            {
+                Exception = lazy.Exception,
+                AdditionalProperties = lazy.AdditionalProperties,
+            };
+        }
+
+        if (inspectText &&
+            content is FunctionResultContent { Result: var result } &&
+            !TryReadToolResult(result, pipeline, out _))
         {
             if (recordDecision)
             {
@@ -272,19 +309,235 @@ internal static class ContentGuardMessageMasker
             return WriteText(content, UninspectableToolResultText);
         }
 
-        if (ReadText(content) is not { Length: > 0 } text)
+        var (source, toolName) = ClassifySource(content, role, reference, callIdToToolName);
+
+        if (pipeline.HasMediaGuards &&
+            !await InspectMediaAsync(content, pipeline, direction, source, toolName, modelId, recordDecision, cancellationToken)
+                .ConfigureAwait(false))
         {
-            return null;
+            return WriteText(content, ContentBlockedText);
         }
 
-        var (source, toolName) = ClassifySource(content, role, callIdToToolName);
+        if (inspectText && TextFiles.Find(content) is { } file)
+        {
+            return await RewriteTextFileAsync(file, pipeline, direction, source, modelId, recordDecision, cancellationToken)
+                .ConfigureAwait(false) ?? materialized;
+        }
+
+        if (!inspectText || ReadInspectableText(content, pipeline) is not { Length: > 0 } text)
+        {
+            return materialized;
+        }
 
         var rewritten = recordDecision
             ? await pipeline.InspectAsync(direction, text, source, toolName, modelId, cancellationToken).ConfigureAwait(false)
             : await pipeline.PreviewAsync(direction, text, source, toolName, modelId, cancellationToken).ConfigureAwait(false);
 
-        return rewritten is null ? null : WriteText(content, rewritten);
+        return rewritten is null ? materialized : WriteText(content, rewritten);
     }
+
+    /// <summary>
+    /// Gives a text file to the text guards: a file a model reads is text. A file that cannot be read the way the model
+    /// reads it is not let through.
+    /// </summary>
+    /// <returns>The replacement content, or <see langword="null"/> if unchanged.</returns>
+    private static async ValueTask<AIContent?> RewriteTextFileAsync(
+        DataContent file,
+        ContentGuardPipeline pipeline,
+        ContentGuardDirection direction,
+        ContentGuardSource source,
+        string? modelId,
+        bool recordDecision,
+        CancellationToken cancellationToken)
+    {
+        if (!TextFiles.TryRead(file, out var text))
+        {
+            if (!recordDecision)
+            {
+                return new TextContent(ContentBlockedText);
+            }
+
+            await pipeline.BlockUninspectableTextFileAsync(direction, cancellationToken).ConfigureAwait(false);
+        }
+
+        // An attached file is reference material; a file the model wrote stays the model's.
+        var fileSource = source == ContentGuardSource.ModelOutput ? source : ContentGuardSource.Document;
+
+        var rewritten = recordDecision
+            ? await pipeline.InspectAsync(direction, text, fileSource, toolName: null, modelId, cancellationToken).ConfigureAwait(false)
+            : await pipeline.PreviewAsync(direction, text, fileSource, toolName: null, modelId, cancellationToken).ConfigureAwait(false);
+
+        if (rewritten is null)
+        {
+            return null;
+        }
+
+        var mediaType = file.MediaType.Split(';', 2)[0].Trim();
+
+        return new DataContent(Encoding.UTF8.GetBytes(rewritten), mediaType)
+        {
+            Name = file.Name,
+            AdditionalProperties = file.AdditionalProperties,
+        };
+    }
+
+    /// <summary>Gives every piece of binary content a content item carries to the media guards.</summary>
+    /// <returns>
+    /// <see langword="false"/> only when <paramref name="recordDecision"/> is off and a guard does not allow an item; a
+    /// recording inspection throws instead.
+    /// </returns>
+    private static async ValueTask<bool> InspectMediaAsync(
+        AIContent content,
+        ContentGuardPipeline pipeline,
+        ContentGuardDirection direction,
+        ContentGuardSource source,
+        string? toolName,
+        string? modelId,
+        bool recordDecision,
+        CancellationToken cancellationToken)
+    {
+        if (CollectMedia(content) is not { } media)
+        {
+            return true;
+        }
+
+        foreach (var item in media)
+        {
+            if (recordDecision)
+            {
+                await pipeline
+                    .InspectMediaAsync(direction, item.Data, item.MediaType, source, toolName, modelId, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else if (await pipeline
+                .PreviewMediaAsync(direction, item.Data, item.MediaType, source, toolName, modelId, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The binary content a content item carries: inline bytes, a <c>data:</c> address, and the same inside a tool result
+    /// or a hosted tool's outputs. An external address and a provider file id carry no bytes.
+    /// </summary>
+    private static List<DataContent>? CollectMedia(AIContent content)
+    {
+        List<DataContent>? media = null;
+
+        Collect(content);
+
+        return media;
+
+        void Collect(object? value)
+        {
+            switch (value)
+            {
+                case DataContent data:
+                    (media ??= []).Add(data);
+                    break;
+
+                // An attachment reference is a relative address, and a relative address has no scheme to read.
+                case UriContent { Uri: { IsAbsoluteUri: true, Scheme: "data" } } uri:
+                    (media ??= []).Add(new DataContent(uri.Uri.OriginalString, uri.MediaType));
+                    break;
+
+                case FunctionResultContent function:
+                    Collect(function.Result);
+                    break;
+
+                case CodeInterpreterToolResultContent code:
+                    Collect(code.Outputs);
+                    break;
+
+                case ImageGenerationToolResultContent image:
+                    Collect(image.Outputs);
+                    break;
+
+                case McpServerToolResultContent mcp:
+                    Collect(mcp.Outputs);
+                    break;
+
+                case WebSearchToolResultContent search:
+                    Collect(search.Outputs);
+                    break;
+
+                case IEnumerable<AIContent> items:
+                    foreach (var item in items)
+                    {
+                        Collect(item);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>The text the text guards read.</summary>
+    private static string? ReadInspectableText(AIContent content, ContentGuardPipeline pipeline)
+        => content is FunctionResultContent { Result: var result } && TryReadToolResult(result, pipeline, out var text)
+            ? text
+            : ReadText(content);
+
+    /// <summary>
+    /// Reads a tool result as the text guards see it: a text file in it as its text, not as base64. With a media guard
+    /// registered, its image, audio and video bytes are left to that guard: the text guards read a short mark in their
+    /// place.
+    /// </summary>
+    /// <returns><see langword="false"/> when the result, or a text file in it, cannot be read.</returns>
+    private static bool TryReadToolResult(object? result, ContentGuardPipeline pipeline, out string? text)
+    {
+        var readable = result;
+
+        if (result is DataContent or UriContent or IReadOnlyList<AIContent>)
+        {
+            var items = result is AIContent single ? [single] : (IReadOnlyList<AIContent>)result;
+            List<AIContent>? replaced = null;
+
+            for (var index = 0; index < items.Count; index++)
+            {
+                if (TextFiles.Find(items[index]) is not { } file)
+                {
+                    continue;
+                }
+
+                if (!TextFiles.TryRead(file, out var fileText))
+                {
+                    text = null;
+
+                    return false;
+                }
+
+                replaced ??= [.. items];
+                replaced[index] = new TextContent(fileText);
+            }
+
+            readable = replaced ?? result;
+        }
+
+        if (pipeline.HasMediaGuards && WithoutBinaryMedia(readable) is { } redacted)
+        {
+            readable = redacted;
+        }
+
+        return ToolResultText.TryGetText(readable, out text);
+    }
+
+    private static object? WithoutBinaryMedia(object? result) => result switch
+    {
+        DataContent data when IsBinaryMedia(data) => Mark(data),
+        IReadOnlyList<AIContent> items when items.Any(static item => item is DataContent data && IsBinaryMedia(data))
+            => items.Select(static item => item is DataContent data && IsBinaryMedia(data) ? (AIContent)Mark(data) : item).ToList(),
+        _ => null,
+    };
+
+    private static bool IsBinaryMedia(DataContent data)
+        => data.HasTopLevelMediaType("image") || data.HasTopLevelMediaType("audio") || data.HasTopLevelMediaType("video");
+
+    private static TextContent Mark(DataContent data) => new($"[binary content: {data.MediaType}]");
 
     /// <summary>
     /// Classifies where a piece of inspectable text came from.
@@ -293,15 +546,17 @@ internal static class ContentGuardMessageMasker
     /// A <see cref="FunctionResultContent"/> is always <see cref="ContentGuardSource.ToolResult"/>
     /// regardless of the message's role — this is deliberate: the source
     /// classification must not depend on tool-name resolution succeeding
-    /// (see <see cref="ContentGuardContext.ToolName"/>). Everything else is
-    /// classified by the message's role: a previous turn's assistant text
+    /// (see <see cref="ContentGuardContext.ToolName"/>). Reference material — a run's document, and what a context
+    /// provider retrieved — is <see cref="ContentGuardSource.Document"/> although a user message carries it. A system or
+    /// developer message of the request is untrusted text like a user's: an agent's instructions do not travel in the
+    /// message list. Everything else is classified by the message's role: a previous turn's assistant text
     /// replayed as history is still <see cref="ContentGuardSource.ModelOutput"/>
     /// even though it is being sent to the model again (direction
     /// <see cref="ContentGuardDirection.Input"/>) — the classification tracks
     /// where the text originated, not which way it is currently travelling.
     /// </remarks>
     private static (ContentGuardSource Source, string? ToolName) ClassifySource(
-        AIContent content, ChatRole? role, IReadOnlyDictionary<string, string>? callIdToToolName)
+        AIContent content, ChatRole? role, bool reference, IReadOnlyDictionary<string, string>? callIdToToolName)
     {
         if (content is FunctionResultContent { CallId: var callId })
         {
@@ -312,7 +567,12 @@ internal static class ContentGuardMessageMasker
             return (ContentGuardSource.ToolResult, toolName);
         }
 
-        if (role == ChatRole.User)
+        if (reference || DocumentChannelMessageBuilder.TryGetSummary(content, out _))
+        {
+            return (ContentGuardSource.Document, null);
+        }
+
+        if (role == ChatRole.User || role == ChatRole.System || role == DeveloperRole)
         {
             return (ContentGuardSource.UserMessage, null);
         }

@@ -73,6 +73,9 @@ TEST_PROJECTS: dict[str, tuple[str, ...]] = {
     "Tracon.Anthropic": ("Tracon.Anthropic.UnitTests", "Tracon.PackageOptions.UnitTests"),
     "Tracon.Google": ("Tracon.Google.UnitTests", "Tracon.PackageOptions.UnitTests"),
     "Tracon.Azure": ("Tracon.Azure.UnitTests", "Tracon.PackageOptions.UnitTests"),
+    # The guard runs inside the model pipeline of a real host: the functional project proves the seam.
+    "Tracon.Azure.ContentSafety": (
+        "Tracon.Azure.ContentSafety.UnitTests", "Tracon.AspNetCore.FunctionalTests", "Tracon.PackageOptions.UnitTests"),
     # NOT a package: shared source compiled into the four provider packages.
     # Without an entry here it would fall back to the full run; but the full blast radius is these
     # four projects and the PackageOptions project, which drives the provider option sections

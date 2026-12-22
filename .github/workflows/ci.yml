@@ -938,6 +938,10 @@ jobs:
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         run: dotnet test --project tests/Tracon.Azure.UnitTests/Tracon.Azure.UnitTests.csproj -c Release --no-build --report-trx --results-directory artifacts/test-results --results-directory-layout per-module
 
+      - name: Run tests (Tracon.Azure.ContentSafety.UnitTests)
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        run: dotnet test --project tests/Tracon.Azure.ContentSafety.UnitTests/Tracon.Azure.ContentSafety.UnitTests.csproj -c Release --no-build --report-trx --results-directory artifacts/test-results --results-directory-layout per-module
+
       - name: Run tests (Tracon.Voice.UnitTests)
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         run: dotnet test --project tests/Tracon.Voice.UnitTests/Tracon.Voice.UnitTests.csproj -c Release --no-build --report-trx --results-directory artifacts/test-results --results-directory-layout per-module
@@ -1292,6 +1296,10 @@ jobs:
       - name: Run tests (Tracon.Azure.UnitTests)
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         run: dotnet test --project tests/Tracon.Azure.UnitTests/Tracon.Azure.UnitTests.csproj -c Release --no-build --report-trx --results-directory artifacts/test-results --results-directory-layout per-module
+
+      - name: Run tests (Tracon.Azure.ContentSafety.UnitTests)
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        run: dotnet test --project tests/Tracon.Azure.ContentSafety.UnitTests/Tracon.Azure.ContentSafety.UnitTests.csproj -c Release --no-build --report-trx --results-directory artifacts/test-results --results-directory-layout per-module
 
       - name: Run tests (Tracon.Voice.UnitTests)
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}

@@ -19,9 +19,9 @@ internal static class ContextMessageOrigin
 {
     /// <summary>
     /// The <see cref="ChatMessage.AdditionalProperties"/> key of a message a context provider added: reference material the
-    /// agent retrieved, whatever role carries it.
+    /// agent retrieved, whatever role carries it. It is the content guards' mark: a message carries it once.
     /// </summary>
-    public const string Property = "tracon.retrievedContext";
+    public const string Property = GuardInputMarks.RetrievedContextProperty;
 
     /// <summary>Marks a message when a context provider added it.</summary>
     /// <param name="message">The message.</param>
