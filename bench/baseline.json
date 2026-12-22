@@ -2,7 +2,7 @@
   "measuredAt": "2026-12-21T18:35:17Z",
   "benchmarks": {
     "Tracon.Benchmarks.AgentDefinitionLookupBenchmarks.ScanOfAListingBuiltEachCall": {
-      "allocatedBytes": 200024,
+      "allocatedBytes": 208024,
       "meanNanoseconds": 32165.270099346453
     },
     "Tracon.Benchmarks.AgentDefinitionLookupBenchmarks.ScanOfAListingBuiltOnce": {
