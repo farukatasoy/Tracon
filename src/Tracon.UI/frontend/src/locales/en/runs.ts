@@ -257,6 +257,7 @@ export const enRuns = {
   "dashboard.errorClass.LoopUnsatisfied": 'Loop unsatisfied',
   "dashboard.errorClass.OutputTruncated": 'Output truncated',
   "dashboard.errorClass.TenantProviderRefused": 'Refused by tenant provider rules',
+  "dashboard.errorClass.InputRequestUnsupported": 'Unsupported input request',
   "transcript.reasoning": 'Reasoning',
   "transcript.approved": 'approved',
   "transcript.rejected": 'rejected',

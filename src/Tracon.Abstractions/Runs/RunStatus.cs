@@ -19,6 +19,11 @@ public enum RunStatus
     Running = 0,
 
     /// <summary>The run finished successfully.</summary>
+    /// <remarks>
+    /// The response holds no input request that waits for an answer. A tool approval request closes a root run
+    /// <see cref="AwaitingApproval"/>; any other input request content fails the run
+    /// (<see cref="RunErrorClass.InputRequestUnsupported"/>), because Tracon cannot carry an answer back.
+    /// </remarks>
     Completed = 1,
 
     /// <summary>The run ended with an error.</summary>

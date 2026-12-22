@@ -120,7 +120,7 @@ decisions can be overridden or composed with your own rules — see
 | Skills | `AddSkill()` or database/file skill sources | Markdown instructions and resources are bounded and validated; `GET /api/skills` and the console list all three sources with `origin` |
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
-| Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
+| Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), progress reports of running calls (`Tracon:Mcp:ToolProgress`, on by default, bounded), OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
 | MCP resources | `AgentDefinition.McpResourceUris` | A bounded snapshot of selected server resources enters agent context |
 | Knowledge search | PostgreSQL, `IEmbeddingGenerator`, and memory settings | Character or token chunking with optional Markdown heading cuts, embedding, HNSW cosine search, optional hybrid keyword and vector search (reciprocal rank fusion), tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota |
 
@@ -133,9 +133,9 @@ claim to provide an operating-system sandbox.
 
 | Capability | Surface | Important behavior |
 |---|---|---|
-| Streaming runs | .NET or `POST /api/agents/{name}/run` | Text and tool activity stream as SSE events; a plain-text answer cut off at the output limit or the context window, or one a provider's content filter stopped after it wrote text, ends with a `custom` frame (`tracon.output.truncated` or `tracon.output.filtered`) before `done`; `/v1/responses` reports both as `incomplete` |
+| Streaming runs | .NET or `POST /api/agents/{name}/run` | Text and tool activity stream as SSE events; a plain-text answer cut off at the output limit or the context window, or one a provider's content filter stopped after it wrote text, ends with a `custom` frame (`tracon.output.truncated` or `tracon.output.filtered`) before `done`; `/v1/responses` reports both as `incomplete`; citations, hosted content, the context breakdown and MCP tool progress arrive as `custom` frames while the run goes on, and the AG-UI endpoint sends them as `CUSTOM` events ([how](/concepts/runs/#what-a-live-stream-shows-while-the-run-goes-on)) |
 | Non-streaming runs | .NET or an idempotent HTTP request | A completed response can be stored and replayed safely |
-| Run recording | Core decorator pipeline | Default-on summaries, events, tool calls, usage, cost, errors, and optional input; content and workflow events Tracon has no type for are recorded as `tracon.content` and `tracon.workflow.event` (metadata only); the citations of a model answer are recorded as `tracon.citation` (host only unless you opt in) and the message sources of its request as `tracon.context` (counts only); it can be disabled and store failure never breaks the run |
+| Run recording | Core decorator pipeline | Default-on summaries, events, tool calls, usage, cost, errors, and optional input; content and workflow events Tracon has no type for are recorded as `tracon.content` and `tracon.workflow.event` (metadata only); the citations of a model answer are recorded as `tracon.citation` (host only unless you opt in) and the message sources of its request as `tracon.context` (counts only); an MCP server's progress reports are recorded as `tracon.tool.progress` (bounded per call); it can be disabled and store failure never breaks the run |
 | Custom run events | `RunEventType.Custom` and `AgentRunScope.Writer` | A tool writes its own named event into the stream a consumer already carries; the console draws it with a generic card, no code change required; `IRunStore.ReadEventsOfRunsAsync` reads them for a page of up to 100 runs in one call |
 | Custom agent decorator | `AddAgentDecorator<T>()`, instance, or factory | Joins the built-in decorators; `Order` decides where |
 | Cancellation | `IRunCancellationService` | A caller cancels a run by id, one that waits for a person included; the final state stays recorded. A tool call that began runs until it reads its cancellation token |
@@ -3382,7 +3382,9 @@ harness loop that ran out of iterations unsatisfied (`LoopUnsatisfied`, see
 [failing the run](/concepts/agent-loops/#fail-the-run-when-the-loop-is-not-satisfied)), a
 provider the tenant's rules refused before any call (`TenantProviderRefused`, error type
 `tenant_provider_refused`: its egress policy does not allow the provider, or it has its
-own credential for a provider that cannot use one). A provider that answered `429` is
+own credential for a provider that cannot use one), a response that asked for input
+Tracon cannot answer (`InputRequestUnsupported`, see
+[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)). A provider that answered `429` is
 `RateLimited`, also when the provider SDK's failure was masked as `upstream_error`.
 Two of them are deliberately distinct — `ContentFiltered` means the *provider's*
 filter cut the response, while `ContentBlocked` means *your* guard refused it. The
@@ -3562,6 +3564,40 @@ the way it receives `tracon.output.truncated`, with the same data the run's even
 carry. No event, and no frame, is written while run recording is off
 (`Tracon:RunRecording:Enabled`). On `/v1/responses` the same answer is `incomplete`
 with the reason `content_filter` (see [OpenAI-compatible API](/guides/openai-api/)).
+
+### Input requests Tracon cannot answer
+
+Microsoft.Extensions.AI lets a chat client, an agent or a framework layer ask the caller for
+input with a subclass of `InputRequestContent`. Tracon carries one of them to the caller and brings
+the answer back: the tool approval request (`ToolApprovalRequestContent`). No other one has an
+answer Tracon could send, so the run fails instead of ending `Completed` with an open question:
+
+- The error type is `input_request_unsupported` and the class is `InputRequestUnsupported`. Code that
+  calls the agent catches `TraconInputRequestException`, which carries the request identifier and the
+  content's type name. The message names them, never what the request asks.
+- The run's events hold one `tracon.content` event with `type: input_request`, `clrType` and
+  `requestId`.
+- A streaming caller receives the updates before the request, then the error. It never receives the
+  request.
+- A model client that Tracon builds (for an agent defined as data, or for a factory that declares its
+  model) refuses the answer before the agent reads it, so the chat history keeps nothing of the turn and
+  an agent loop starts no other turn. A request that your own wrapper adds above the model client fails
+  the run too, but the history the agent already wrote for that turn stays.
+- A tool that the same model answer calls, and that needs no approval, has already run when a
+  non-streaming call fails. A streaming call stops before the tool runs.
+- A workflow step fails and stops the workflow. A step on your own agent in a code workflow is read from
+  the step's updates: a step the workflow has already started can still finish.
+- A sub-agent's run fails, and its caller is told that the sub-agent could not complete and why, like any
+  other failed sub-agent. The calling agent goes on, and its own run can end `Completed`.
+- A queued run is not attempted again.
+- When the same response also asks for a tool approval, the run fails: nothing is put in the approval
+  inbox.
+
+It is not a provider fault: the model fallback chain does not move to the next provider. The tokens the
+refused answer used still count. The fix is to change or remove the chat client, the agent extension or
+the framework feature that produces the request. One known producer is the AG-UI client: an
+`AGUIChatClient` that uses a remote AG-UI agent as its model reports the remote agent's interrupt as an
+`InterruptRequestContent`.
 
 ### The error message is safe to display, not safe to debug from
 
@@ -3814,6 +3850,12 @@ holds the time of a request that came through the run's row). A model call that 
 timeout as a `TaskCanceledException`. The distinction matters when you alert on
 these: cancellations are user behaviour, timeouts are an outage.
 
+`Completed` also means that nothing is left to answer. A response that waits for a tool approval closes
+`AwaitingApproval`, and a tool that waits for the user's input closes `AwaitingInput`. A response that asks for
+any other input fails the run with
+[`InputRequestUnsupported`](/concepts/run-errors/#input-requests-tracon-cannot-answer): Tracon has no way to
+carry the answer back, so it never reports the question as a finished answer.
+
 A cancelled run is still a **recorded** run: the record and the events written
 before the stop stay readable, and the ending is `Canceled` rather than a gap.
 What cancellation does prevent is a half-written row after it. Every store
@@ -3883,11 +3925,13 @@ text/event-stream`, so the `event:` name is the only way to tell them apart:
 The workflow run stream has a third set (`run` · `event` · `done` · `error`), and the
 OpenAI-compatible endpoints use the OpenAI wire format.
 
-The live stream's `custom` frames are the one place the two contracts meet. Right
-before `done`, the stream sends the run's own recorded notices from a fixed list —
+The live stream's `custom` frames are the one place the two contracts meet, and each
+frame's data is the same recorded event `/events` serves, byte for byte. A
+`tracon.citation`, `tracon.content`, `tracon.context` or `tracon.tool.progress` event is
+sent the moment the run records it, between `update` frames. Right before `done`, the
+stream sends the run's own recorded notices from a fixed list —
 `tracon.output.truncated` and `tracon.output.filtered` always, `tracon.quota.threshold`
-when it is published to the run stream — and each frame's data is the same recorded
-event `/events` serves, byte for byte. The [HTTP API](/http-api/#streaming) page lists the rules. The
+when it is published to the run stream. The [HTTP API](/http-api/#streaming) page lists the rules. The
 `loop.iteration-completed` frame of an agent with a loop is the other: it has the name
 and the data of the recorded `LoopIterationCompleted` event, and it arrives between two
 iterations, not before `done`.
@@ -3896,7 +3940,7 @@ A client written against one contract will not decode the other; pick the endpoi
 that matches what you are building — a live turn, or a run's full recorded history.
 
 The `id:` of a live frame counts the frames of that one response (`0` is `run`, then
-`update`, then `done`). It is not a sequence number of the recorded log, so do not send
+the `update` and `custom` frames, then `done`). It is not a sequence number of the recorded log, so do not send
 it as `Last-Event-ID` to `GET /api/runs/{runId}/events`: that header takes a sequence
 number from the `/events` stream itself. To pick up a run after a dropped live
 connection, read `/events` from the beginning (or from the last sequence you read there).
@@ -4026,6 +4070,7 @@ custom type can never collide with your own. Tracon writes these:
 `tracon.content` and `tracon.workflow.event` (see
 [Content and events the run has no type for](#content-and-events-the-run-has-no-type-for)),
 `tracon.citation` and `tracon.context` (see [Citations and message sources](#citations-and-message-sources)),
+`tracon.tool.progress` (see [Tool progress](#tool-progress)),
 `tracon.tool.input.declined` (a [server's request for input](/concepts/tools/#a-server-asks-the-user-for-input)
 that Tracon answered with `decline`), `tracon.agui.tools.ignored` (tools an
 [AG-UI front end](/guides/ag-ui/#front-end-tools) declared that the agent does not carry) and
@@ -4056,6 +4101,7 @@ carries the content itself, only metadata and, where noted, one bounded text.
 | `tracon.content` | Generated or attached data | `data: <media type>` | `type` (`data`), `mediaType`, `length` in bytes — never the bytes |
 | `tracon.content` | A `UriContent` | `uri: <media type>` | `type` (`uri`), `mediaType` — never the address, because a signed URL can carry a credential |
 | `tracon.content` | A hosted file or vector store | `hosted file`, `hosted vector store` | `type`, `id` |
+| `tracon.content` | An [input request Tracon cannot answer](/concepts/run-errors/#input-requests-tracon-cannot-answer), which fails the run | `unsupported input request: <type>` | `type` (`input_request`), `clrType`, `requestId` |
 | `tracon.content` | Any content type Tracon does not know yet | `unrecognized content: <type>` | `type` (`unrecognized`), `clrType` |
 | `tracon.workflow.event` | A `WorkflowEvent` that is not one of the types the workflow stream already maps | The event's type name | `eventType` (full name), `executorId` when the event derives from `ExecutorEvent`, `data` (cut at 2 048 characters) |
 
@@ -4068,9 +4114,10 @@ event's `data` is the text of a string or chat message, and only the type name o
 else — never the object's `ToString()`.
 
 Both types follow `RecordToolPayloads`: with it off the event and its `Text` stay and the
-payload is `null`. Unlike the [quota and truncation notices](/http-api/#streaming),
-`tracon.content` does not reach the live `POST /api/agents/{name}/run` stream; read it from
-`GET /api/runs/{runId}/events`. A workflow run only ever writes `tracon.workflow.event`, and
+payload is `null`. A `tracon.content` event of a hosted call also names the call in
+`toolCallId`, also with payloads off, and the live stream of an agent run sends it as it is
+recorded (see [What a live stream shows while the run goes on](#what-a-live-stream-shows-while-the-run-goes-on)).
+A workflow run only ever writes `tracon.workflow.event`, and
 its stream (`POST /api/workflows/{name}/run`) sends it as an `event` frame like every
 other recorded event.
 
@@ -4096,7 +4143,43 @@ call; the later calls of the tool loop, the context summarizer and a loop judge 
 own. A message with no source counts as `External`. Because it holds counts only it is written with `RecordToolPayloads`
 off.
 
-Neither event reaches the live `POST /api/agents/{name}/run` stream; read them from `GET /api/runs/{runId}/events`.
+### Tool progress
+
+An MCP server can report how far a long tool call has come. Tracon asks for it with a
+`progressToken` and records each report it keeps as a `tracon.tool.progress` event, with the
+tool's name in `toolName`, the call's identity in `toolCallId` and `progress: <n>/<total>` in
+`text`. The payload holds `type` (`tool_progress`), `progress`, `total` when the server gave
+one and `message` when it sent one (cut at 2 048 characters).
+
+The server is not trusted. One call writes at most `MaxEventsPerCall` events (default 100),
+no two closer than `MinInterval` (default 1 second); of the values that arrive in between,
+the last one is written. A value that is not a finite number of zero or more, or that does not
+increase, is dropped. With `RecordToolPayloads` off the numbers are still recorded and the
+message is not.
+
+```csharp
+builder.AddTracon()
+       .UseMcp(o =>
+       {
+           o.ToolProgress.MaxEventsPerCall = 40;
+           o.ToolProgress.MinInterval = TimeSpan.FromSeconds(2);
+       });
+```
+
+<!-- claim:option McpToolProgressOptions.Enabled=true -->
+Progress is on by default; set `Tracon:Mcp:ToolProgress:Enabled` to `false` to send no
+`progressToken` at all. A tool that runs [as a task](/guides/external-agents/) reports none:
+the MCP Tasks extension does not support progress notifications for tasks.
+
+## What a live stream shows while the run goes on
+
+`POST /api/agents/{name}/run` sends four reserved events as `custom` frames the moment the run
+records them, and the [AG-UI endpoint](/guides/ag-ui/#run-signals) sends them as `CUSTOM`
+events: `tracon.citation`, `tracon.content`, `tracon.context` and `tracon.tool.progress`.
+The frame is the recorded event, so what a client sees live is redacted exactly as the record
+is. Only the run the request started sends them; a sub-agent's events stay in its own run. A
+client that reads the stream slower than the recording's `SinkTimeout` allows gets no more of
+them for that run, and the record keeps every one.
 
 ## Place a run in a tree
 
@@ -6652,7 +6735,8 @@ non-idempotent call can repeat its side effect. Tracon reads the status from
 `HttpRequestException.StatusCode` or from `HTTP nnn` text in the exception chain,
 and a registered `IRunErrorClassifier` cannot make such a failure retry. Neither can
 a failure whose stable error type says the next attempt gets the same answer: a
-provider the tenant's rules refuse (`tenant_provider_refused`), or a structured
+provider the tenant's rules refuse (`tenant_provider_refused`), a response that asks for input
+Tracon cannot answer (`input_request_unsupported`), or a structured
 answer cut off at the output limit. The type decides, not the message, which names
 the tenant and its providers. A definition that does not compile keeps its retries:
 it can fail because a loop criterion or a provider client could not be created for
@@ -8816,6 +8900,10 @@ all become usable, since they depend on state outliving a request. A resolved
 [approval presentation](/concepts/governance/#approvals) is persisted next to the
 raw call arguments, so it survives a restart the same way the arguments do.
 
+The history holds only turns that can be answered. A model answer that asks for
+[input Tracon cannot answer](/concepts/run-errors/#input-requests-tracon-cannot-answer) fails its run, and
+neither that answer nor the message that led to it is written.
+
 A run's row belongs to the tenant that opened it and never changes hands: starting a run with an id
 that a run of another tenant holds writes nothing and throws, in all four stores, and the stores of
 your own (`IRunStore`) are held to it by the contract suite.
@@ -10442,10 +10530,33 @@ the rule covers every call of the tool:
 The first event after `RUN_STARTED` is a `CUSTOM` event named `tracon.run`. Its value carries the Tracon run
 id, which is how a front end finds the run in the console and in `GET /api/runs/{id}`.
 
-The names of the two `CUSTOM` events Tracon adds are wire names: they take the installation's
+The names of the `CUSTOM` events Tracon adds are wire names: they take the installation's
 [wire identity](/getting-started/security/#the-names-tracon-shows-on-the-wire). With `Tracon:Identity:Name` set to
-`acme` the events are `acme.run` and `acme.client_call_withheld`, and a message id Tracon fills in for a provider that
-sends none reads `acme-message-1`. A front end that reads the run id matches the name its own installation uses.
+`acme` the events are `acme.run`, `acme.client_call_withheld` and the [run signals](#run-signals), and a message id
+Tracon fills in for a provider that sends none reads `acme-message-1`. A front end that reads the run id matches the
+name its own installation uses.
+
+### Run signals
+
+While the run goes on, the stream also carries what the run records about its answer and its tools:
+
+| `name` | Sent for |
+|---|---|
+| `tracon.citation` | A source the model cited. `payload.url` holds the scheme and host unless the host records full addresses |
+| `tracon.content` | A hosted tool call or result (web search, code interpreter, hosted MCP), an error, attached data or a file reference |
+| `tracon.context` | How many messages of the first model request came from each source |
+| `tracon.tool.progress` | An MCP server's report about a tool call that is still running, sent before the call ends |
+
+```json
+{ "type": "CUSTOM", "name": "tracon.tool.progress",
+  "value": { "toolName": "docs_index", "toolCallId": "call_1", "text": "progress: 4/8",
+             "payload": { "type": "tool_progress", "progress": 4, "total": 8, "message": "indexing" } } }
+```
+
+`value` is the recorded event's own fields. `payload` is the recorded payload, or `null` when the run does not record
+payloads (`RunRecording:RecordToolPayloads` off), in which case a progress event still carries its numbers but no
+message. They never come before `RUN_STARTED`. Only the run the request started sends them; a sub-agent's signals stay
+in its own run. See [the event types](/concepts/runs/#citations-and-message-sources) for each payload.
 
 A failure after the stream began is a `RUN_ERROR` event: its `code` is an error code and its message says
 what failed. The code is the stable error type of a failure Tracon knows (`content_blocked`, `upstream_error`
@@ -11200,6 +11311,14 @@ Microsoft 365 tenant. The fourth, a stdio MCP server, was tried on 2026-11-14 wi
 
 These losses have no door that removes them:
 
+- **An input request of your own.** A chat client, an agent wrapper or a framework feature that asks for
+  input with its own `InputRequestContent` subclass, a remote AG-UI agent's interrupt through
+  `AGUIChatClient` included, fails the run with
+  [`input_request_unsupported`](/concepts/run-errors/#input-requests-tracon-cannot-answer). Tracon has no
+  channel that would carry an answer back. The tool approval request is the one input request a run can wait
+  for. To ask the user for something else, let a tool's MCP server ask
+  ([a server asks the user for input](/concepts/tools/#a-server-asks-the-user-for-input)) or use a
+  workflow request port.
 - **A protected option on an agent defined as data.** An agent extension can set any
   framework option that the definition and the tenant do not own. The tool chain, the chat
   history provider, the approval settings, the file access and skill-scan options, and the model
@@ -12253,7 +12372,8 @@ whose status is no longer `Pending`; see
 - A failure that the next attempt would get again fails the job on that attempt,
   whatever attempts are left: a structured answer cut off at the output limit
   (`output_truncated`), a provider the tenant's rules refuse
-  (`tenant_provider_refused`), and a model provider
+  (`tenant_provider_refused`), a response that asks for input Tracon cannot answer
+  (`input_request_unsupported`), and a model provider
   that answered with a permanent `4xx` (any `4xx` except `408` and `429`). An eval whose
   judge was cut off no longer runs its unfinished case and pays for it again on every
   attempt. Tracon reads the error's stable type, never its message, and it judges only
@@ -15524,6 +15644,20 @@ An agent can also receive static MCP resources at run start through
 64 KB per resource and 256 KB total. `UseMcp()` is required. This field is currently
 code/HTTP-only; the console editor does not preserve it.
 
+### Show the progress of a long tool
+
+When a tool of a remote server runs for a while, its server can report progress. Inside a
+run, Tracon sends a `progressToken` with the call and records each report as a
+`tracon.tool.progress` event: the console draws it on the tool's card while the call runs,
+and the [run stream](/concepts/runs/#what-a-live-stream-shows-while-the-run-goes-on) and the
+[AG-UI endpoint](/guides/ag-ui/#run-signals) send it live.
+
+It is on by default and bounded, because the server is not trusted: at most
+`Tracon:Mcp:ToolProgress:MaxEventsPerCall` events (100) for one call, no two closer than
+`Tracon:Mcp:ToolProgress:MinInterval` (1 second). Set `Tracon:Mcp:ToolProgress:Enabled` to
+`false` to send no token at all. A tool that runs as a task reports nothing: the MCP Tasks
+extension does not support progress notifications for tasks.
+
 ### Call long tools as tasks
 
 A `tools/call` holds its request open until the tool answers. A client that speaks the
@@ -15610,8 +15744,10 @@ A task that asks for input suspends the run as `AwaitingInput`, the same way a d
 does ([a server asks the user for input](/concepts/tools/#a-server-asks-the-user-for-input)).
 Tracon cancels that task, and the answered turn calls the tool again, which opens a new one.
 
-Two limits:
+Three limits:
 
+- A tool that runs as a task reports no [progress](#show-the-progress-of-a-long-tool). A server
+  that answers a call directly, without a task, is heard as usual.
 - The process that runs the agent follows the task and stores nothing about it. If it stops,
   the remote task keeps running until its own time-to-live ends, and the run is closed only
   where [orphaned run recovery](/guides/background-work/#singleton-services-and-orphaned-run-recovery)
@@ -29669,6 +29805,20 @@ before the stream ends — the pending request's id and tool name, plus whatever
 [Approvals](/concepts/governance/#approvals) for the queued-run mailbox shape, which
 answers the same request differently.
 
+While the run goes on, the stream sends a `custom` frame the moment the run records one of
+these, between two `update` frames:
+
+| `customType` | Recorded for |
+|---|---|
+| `tracon.citation` | A source the model cited |
+| `tracon.content` | A hosted tool call or result, an error, attached data or a file reference |
+| `tracon.context` | How many messages of the first model request came from each source |
+| `tracon.tool.progress` | An MCP server's report about a tool call that is still running |
+
+Each frame's data is the recorded event, byte for byte the same as
+`GET /api/runs/{runId}/events` serves it, so what is not recorded is not sent either. See
+[What a live stream shows while the run goes on](/concepts/runs/#what-a-live-stream-shows-while-the-run-goes-on).
+
 Right before `done`, the stream sends a `custom` frame for each notice the run
 recorded from a fixed list. The frame's data is the recorded event, byte for byte
 the same as `GET /api/runs/{runId}/events` serves it, in the order it was recorded:
@@ -29680,7 +29830,7 @@ the same as `GET /api/runs/{runId}/events` serves it, in the order it was record
 | `tracon.quota.threshold` | Only with `Quotas:PublishThresholdToRunStream` turned on (off by default): the run crossed a [quota threshold](/concepts/governance/#quotas-and-rate-limits) |
 
 No other custom event reaches this stream; a tool's own `Custom` event stays on
-`/events`, and so do `tracon.content` and `tracon.workflow.event`
+`/events`, and so does `tracon.workflow.event`
 (see [Content and events the run has no type for](/concepts/runs/#content-and-events-the-run-has-no-type-for)). A client that reads frames by name and ignores an unknown `customType`
 needs no change. If the run store cannot be read at that point, the stream still
 ends with `done`, without the notices, and the server logs a warning; the run's
@@ -31836,6 +31986,19 @@ list replaces the default; an empty one keeps every column.
 
 The last three are checked at startup only while `EnableTasks` is on. See
 [Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
+
+### MCP tool progress
+
+<p class="reads-this">Read by <code>Tracon.Mcp</code> through the configuration overload of <code>UseMcp()</code>. Needs the <code>Tracon.Mcp</code> package.</p>
+
+| Key | Default | What it does |
+|---|---:|---|
+| `Mcp:ToolProgress:Enabled` | `true`<!-- claim:option McpToolProgressOptions.Enabled=true --> | Ask an MCP server for the progress of a tool call made inside a run, and record it |
+| `Mcp:ToolProgress:MaxEventsPerCall` | `100`<!-- claim:option McpToolProgressOptions.MaxEventsPerCall=100 --> | The most `tracon.tool.progress` events one call writes; at least 1 |
+| `Mcp:ToolProgress:MinInterval` | `00:00:01`<!-- claim:option McpToolProgressOptions.MinInterval=00:00:01 --> | The shortest time between two of them; zero writes each report as it arrives |
+
+The last two are checked at startup only while progress is on. See
+[Show the progress of a long tool](/guides/external-agents/#show-the-progress-of-a-long-tool).
 
 ## Retention defaults
 
@@ -39657,6 +39820,14 @@ For queued work, confirm the scheduling worker runs, the approval has not expire
 and the tenant in the decision matches the request. A standing rule can prevent a
 future prompt, but it does not retroactively decide an existing request.
 
+### A run fails with `input_request_unsupported`
+
+The response asked for input with an `InputRequestContent` that is not a tool approval request.
+Tracon cannot send an answer back, so it does not report the run as completed. The run's events
+name the content type (`tracon.content`, `type: input_request`): find the chat client, the agent
+extension or the framework feature that produces it, and change or remove it. See
+[Input requests Tracon cannot answer](/concepts/run-errors/#input-requests-tracon-cannot-answer).
+
 ### An MCP server's request for input was declined
 
 The server asked the user for something and its tool received `decline`. Read the run
@@ -40334,6 +40505,24 @@ A tool call that needs a human decision stops the stream and renders as an appro
 card instead of a result — the entity name and message from a registered
 [approval presenter](/concepts/governance/#approvals) when there is one, the raw
 call arguments otherwise. Approving or rejecting resumes the run as a new turn.
+
+The transcript, in the playground and on a recorded run, also shows what the run records about an answer:
+
+<a class="ui-shot" href="/screenshots/run-sources.png"><img src="/screenshots/run-sources.png" alt="A recorded run with cards for a web search, its two sources and the context the model saw" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+
+- **Sources.** Each citation is a card with its title, its host, the cited passage and the tool that found it. The
+  address is a link only when it is an absolute `http` or `https` address; it opens in a new tab and sends no
+  referrer. A run keeps the host alone unless `RunRecording:RecordCitationUrls` is on.
+- **Hosted tools.** A web search, code interpreter or hosted MCP call shows as its own card. A live turn also shows
+  the queries, the code and the arguments; the record keeps the kind of call and whether a result came.
+- **Context.** A note says how many messages the model saw and where they came from.
+- **Progress.** A running MCP tool shows its server's last report on the tool card, as a bar when the server gave a
+  total.
+- **Notices.** An answer cut off at the output limit or the context window, one a content filter stopped, and a
+  crossed quota threshold show as badges.
+
+With `RunRecording:RecordToolPayloads` off, a recorded citation or hosted call keeps its summary and says that the
+payload is not recorded.
 
 An MCP server can also ask the user for information in the middle of a tool call. The
 stream stops and the playground renders an input card: the server's question, one field

@@ -118,7 +118,9 @@ public static partial class RunEventCustomTypes
     /// <c>mcp_server</c>) and <c>callId</c>; <c>error</c> carries <c>errorCode</c> and
     /// <c>message</c>; <c>data</c> carries <c>mediaType</c> and <c>length</c> in bytes;
     /// <c>uri</c> carries <c>mediaType</c>; <c>hosted_file</c> and
-    /// <c>hosted_vector_store</c> carry <c>id</c>; <c>unrecognized</c> carries
+    /// <c>hosted_vector_store</c> carry <c>id</c>; <c>input_request</c>, the input request that failed
+    /// the run (<see cref="RunErrorClass.InputRequestUnsupported"/>), carries <c>clrType</c> and
+    /// <c>requestId</c> (at most 256 characters); <c>unrecognized</c> carries
     /// <c>clrType</c>. It never carries the content itself: no data bytes, no address of
     /// a <c>uri</c> (a signed URL can hold a credential), no tool inputs or outputs. The one
     /// free text is the provider's <c>message</c> of an <c>error</c>, cut at 2 048 characters
