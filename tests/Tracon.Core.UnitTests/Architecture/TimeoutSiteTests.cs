@@ -55,6 +55,7 @@ public sealed partial class TimeoutSiteTests
         ["src/Tracon.Mcp/Internal/McpConnection.cs"] = "TraconMcpOptions.ConnectionTimeout — TraconMcpOptionsValidator",
         ["src/Tracon.Mcp/Internal/McpDiscoveryService.cs"] = "TraconMcpOptions.RefreshInterval — TraconMcpOptionsValidator (TimerPeriod.IsValid); the value is read again after every pass and checked with TimerPeriod.IsValid before it is armed (McpDiscoveryLoopTests)",
         ["src/Tracon.Mcp/Internal/McpOAuthPoll.cs"] = "constant intervals and limits (McpOAuthDistributedTiming) that no operator sets",
+        ["src/Tracon.Mcp/Internal/McpToolProgressPump.cs"] = "McpToolProgressOptions.MinInterval, the pause between two progress events — TraconMcpOptionsValidator (zero or TimerPeriod.IsValid, McpToolProgressOptionsValidationTests)",
         ["src/Tracon.Mcp/Internal/McpShortLivedConnection.cs"] = "TraconMcpOptions.ConnectionTimeout — TraconMcpOptionsValidator",
         ["src/Tracon.Mcp/Internal/McpTaskTool.cs"] = "TraconToolOptions.DefaultTimeout (the request that opens a task) — TraconOptionsValidator; TraconMcpOptions.ConnectionTimeout (each request about a task) and the wait between two polls, held between TaskMinPollInterval and TaskMaxPollInterval — TraconMcpOptionsValidator (McpTaskOptionsValidationTests); the constant 5 s AbandonedCreationGrace",
         ["src/Tracon.Mcp/McpOAuthAuthorizationCoordinator.cs"] = "TraconMcpOptions.ConnectionTimeout — TraconMcpOptionsValidator",

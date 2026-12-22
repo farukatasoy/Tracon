@@ -45,6 +45,7 @@ public sealed class DocumentedPolicyTests
         [nameof(TraconImageOptions)] = typeof(TraconImageOptions),
         [nameof(TraconEgressOptions)] = typeof(TraconEgressOptions),
         [nameof(TraconMcpOptions)] = typeof(TraconMcpOptions),
+        [nameof(McpToolProgressOptions)] = typeof(McpToolProgressOptions),
     };
 
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);

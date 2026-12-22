@@ -149,15 +149,15 @@ public sealed class ContextSourceRecordingTests
     }
 
     [Fact]
-    public async Task The_live_stream_does_not_carry_the_context_event()
+    public async Task The_live_stream_carries_the_context_event_of_the_first_request_once()
     {
-        // The live run stream mirrors a closed list of notices. The context event is read from the
-        // record, not pushed to every caller of the stream.
+        // The run stream sends the context event as the run records it, counts only, and only for the first model
+        // request of the run: the tool loop's second request adds no frame.
         await using var host = await StartAsync(ToolProvider(), memory: 1);
 
         var body = await RunAsync(host, "look it up");
 
-        body.ShouldNotContain(RunEventCustomTypes.Context, Case.Sensitive);
+        body.Split("\"customType\":\"" + RunEventCustomTypes.Context + "\"").Length.ShouldBe(2);
     }
 
     private static async Task<string> RunAsync(TraconTestHost host, string message, string? sessionId = null)

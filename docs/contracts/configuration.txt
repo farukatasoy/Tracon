@@ -95,6 +95,9 @@ Tracon:Mcp:StaleToolRetention
 Tracon:Mcp:TaskMaxPollInterval
 Tracon:Mcp:TaskMinPollInterval
 Tracon:Mcp:TaskTimeout
+Tracon:Mcp:ToolProgress:Enabled
+Tracon:Mcp:ToolProgress:MaxEventsPerCall
+Tracon:Mcp:ToolProgress:MinInterval
 Tracon:ModelConcurrency:MaxConcurrentCallsPerProvider
 Tracon:Observability:AlwaysPersistFailures
 Tracon:Observability:EnableJobQueueDepthGauge

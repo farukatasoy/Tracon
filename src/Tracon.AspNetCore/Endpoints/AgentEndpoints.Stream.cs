@@ -66,7 +66,8 @@ internal static partial class AgentEndpoints
             // A live signal is written from inside the run, and a tool's progress from a task of its own, while this
             // method writes the updates: the frame id is taken under the same gate as the frame, so the ids follow
             // the order on the wire.
-            using var frames = new FrameSequence(writer);
+            var frames = new FrameSequence((id, name, data, token) => writer.WriteEventAsync(id, name, data, token));
+            await using var framesScope = frames.ConfigureAwait(false);
 
             // What a canceled turn keeps (Tracon:Sessions:KeepCanceledTurns): the model must have started to answer, and the text
             // that streamed so far is the partial answer.
