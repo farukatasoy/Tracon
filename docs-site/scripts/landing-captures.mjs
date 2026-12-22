@@ -18,8 +18,8 @@ import { join } from 'node:path';
 export const CAPTURE_PINS = {
   'approvals.png': 'e10a0662c9890388c9ab91bf1bdad96f60e4cf27075fc9276607e352cfdd4f7f',
   'approvals-light.png': '17141342a40ae9e93414fc21df49de8f7e8ce5c68257b64de47e39a655d9d1a4',
-  'run-detail.png': '31a3d56fbe5d622778c85f8495fb446940b39816dfcbadd60852a62e6861e673',
-  'run-detail-light.png': 'fdc69119f8e429245361fa2def2af6fff68faed77eb3a4d818ec70baf4df5294',
+  'run-detail.png': '1c709b860bea0e1c83842ce705853fbecf0b5a0fd66fb82f5b134a47f61ed913',
+  'run-detail-light.png': '4d3f784e93e2c01f0e020199059569cb45f46de3c9c2ceaa7768dcf32f27c2b0',
   'runs.png': 'fb0d7f3bbe4aaa0ad1639c2d0af4187e04fced58cd5251b1dc374599ab7b0ead',
   'runs-light.png': '27c7b722277bf2f1f139f2b3e14bbec95f7f690c653a0cff20038909dbcc73f6',
   'agent-detail.png': '11a50703fc5583c9c27d4c6dfb74185ce3bbf7633ba62e249075d30b63957844',
@@ -55,7 +55,7 @@ export const CROPS = [
     name: 'run-transcript-wide',
     source: 'run-detail',
     frames: 'the transcript with reserve_stock marked failed and its argument orderId=ORD-9',
-    region: { left: 548, top: 1490, width: 1086, height: 310 },
+    region: { left: 548, top: 566, width: 1086, height: 310 },
     widths: [543, 1086],
     fallback: true,
   },
@@ -63,7 +63,7 @@ export const CROPS = [
     name: 'run-transcript-narrow',
     source: 'run-detail',
     frames: 'the same failed reserve_stock call, narrower',
-    region: { left: 548, top: 1490, width: 872, height: 310 },
+    region: { left: 548, top: 566, width: 872, height: 310 },
     widths: [436, 872],
   },
   // The four console strip crops are about 1000 source pixels wide: 500 to 520 px

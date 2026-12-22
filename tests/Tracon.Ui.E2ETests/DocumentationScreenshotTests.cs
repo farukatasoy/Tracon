@@ -77,7 +77,7 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
     /// Screens whose subject starts at the foot of the first viewport, where "scroll if needed" does nothing: the
     /// landmark is put in the middle of the page instead, so the subject is on the picture and not under its edge.
     /// </summary>
-    private static readonly HashSet<string> CenteredOnLandmark = new(StringComparer.Ordinal) { "workflow-handoff-editor", "run-sources" };
+    private static readonly HashSet<string> CenteredOnLandmark = new(StringComparer.Ordinal) { "workflow-handoff-editor", "run-detail", "run-sources" };
 
     /// <summary>
     /// The failure text the run-detail capture is recognised by.

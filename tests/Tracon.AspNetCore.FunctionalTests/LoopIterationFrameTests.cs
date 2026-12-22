@@ -209,7 +209,11 @@ public sealed class LoopIterationFrameTests
         var frames = await PostStreamingAsync(host, AgentName);
 
         frames.ShouldNotContain(static frame => string.Equals(frame.Event, Frame, StringComparison.Ordinal));
-        frames.Select(static frame => frame.Event).Distinct(StringComparer.Ordinal).ShouldBe(["run", "update", "done"]);
+        frames.Select(static frame => frame.Event).Distinct(StringComparer.Ordinal).ShouldBe(["run", "custom", "update", "done"]);
+
+        // The one custom frame is the run's context breakdown, which every run sends.
+        frames.Single(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal))
+            .Data.ShouldContain(RunEventCustomTypes.Context, Case.Sensitive);
     }
 
     [Fact]

@@ -89,15 +89,19 @@ public sealed class UnrecognizedContentRecordingTests
     }
 
     [Fact]
-    public async Task The_live_stream_does_not_carry_the_content_events()
+    public async Task The_live_stream_carries_each_content_event_once()
     {
-        // The live run stream mirrors a closed list of notices. A content event is read
-        // from the record, not pushed to every caller of the stream.
+        // A content event is a live signal of the run stream, sent as it is recorded.
         await using var host = await StartAsync(Scripted());
 
         var frames = await OutputTruncationTests.PostStreamingAsync(host);
 
-        frames.ShouldNotContain(static frame => frame.Data.Contains(RunEventCustomTypes.Content, StringComparison.Ordinal));
+        var run = await OutputTruncationTests.SingleRunAsync(host);
+        var recorded = ContentEvents(await OutputTruncationTests.EventsAsync(host, run.Id));
+        recorded.ShouldNotBeEmpty();
+        frames.Count(static frame => string.Equals(frame.Event, "custom", StringComparison.Ordinal)
+                && frame.Data.Contains(RunEventCustomTypes.Content, StringComparison.Ordinal))
+            .ShouldBe(recorded.Count);
         frames.ShouldContain(static frame => string.Equals(frame.Event, "done", StringComparison.Ordinal));
     }
 

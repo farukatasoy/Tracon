@@ -104,18 +104,34 @@ instructions, so no [content guard](/concepts/governance/#content-guards) reads 
 ### Show the progress of a long tool
 
 When a tool of a remote server runs for a while, its server can report progress. Inside a
-run, Tracon sends a `progressToken` with the call and records each report as a
+run, Tracon sends a `progressToken` with the call and records each report it keeps as a
 `tracon.tool.progress` event: the console draws it on the tool's card while the call runs,
 and the [run stream](/concepts/runs/#what-a-live-stream-shows-while-the-run-goes-on) and the
-[AG-UI endpoint](/guides/ag-ui/#run-signals) send it live.
+[AG-UI endpoint](/guides/ag-ui/#run-signals) send it live. The event carries the tool's name in
+`toolName`, the call's identity in `toolCallId` and `progress: <n>/<total>` in `text`; its
+payload holds `type` (`tool_progress`), `progress`, `total` when the server gave one and
+`message` when it sent one (cut at 2 048 characters).
 
-It is on by default and bounded, because the server is not trusted: at most
-`Tracon:Mcp:ToolProgress:MaxEventsPerCall` events (100) for one call, no two closer than
-`Tracon:Mcp:ToolProgress:MinInterval` (1 second). Set `Tracon:Mcp:ToolProgress:Enabled` to
-`false` to send no token at all. With `Tracon:Mcp:EnableTasks` on, a server that offers the MCP
-Tasks extension gets no token either, and its calls report nothing: the extension has no
-progress notifications for a task, and a server that sends one from inside a task can fail the
-call.
+The server is not trusted. One call writes at most `MaxEventsPerCall` events (default 100), no
+two closer than `MinInterval` (default 1 second); of the values that arrive in between, the last
+one is written. A value that is not a finite number of zero or more, or that does not increase,
+is dropped. With `RunRecording:RecordToolPayloads` off the numbers are recorded and the message
+is not.
+
+```csharp
+builder.AddTracon()
+       .UseMcp(o =>
+       {
+           o.ToolProgress.MaxEventsPerCall = 40;
+           o.ToolProgress.MinInterval = TimeSpan.FromSeconds(2);
+       });
+```
+
+Progress is on by default (`true`)<!-- claim:option McpToolProgressOptions.Enabled=true -->; set
+`Tracon:Mcp:ToolProgress:Enabled` to `false` to send no token at all. With `Tracon:Mcp:EnableTasks`
+on, a server that offers the MCP Tasks extension gets no token either, and its calls report
+nothing: the extension has no progress notifications for a task, and a server that sends one from
+inside a task can fail the call.
 
 ### Call long tools as tasks
 

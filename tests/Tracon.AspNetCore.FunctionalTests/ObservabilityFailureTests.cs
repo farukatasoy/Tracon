@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 using Tracon.Tests.Common;
@@ -316,7 +317,8 @@ public sealed class ObservabilityFailureTests
             // A stream: the frames are compared as text.
         }
 
-        return text;
+        // A live signal of the run stream carries the time its event was recorded.
+        return Regex.Replace(text, "\"timestamp\":\"[^\"]*\"", "\"timestamp\":\"<time>\"", RegexOptions.None, TimeSpan.FromSeconds(1));
     }
 
     public enum SinkFault

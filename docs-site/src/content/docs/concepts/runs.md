@@ -477,32 +477,9 @@ off.
 
 ### Tool progress
 
-An MCP server can report how far a long tool call has come. Tracon asks for it with a
-`progressToken` and records each report it keeps as a `tracon.tool.progress` event, with the
-tool's name in `toolName`, the call's identity in `toolCallId` and `progress: <n>/<total>` in
-`text`. The payload holds `type` (`tool_progress`), `progress`, `total` when the server gave
-one and `message` when it sent one (cut at 2 048 characters).
-
-The server is not trusted. One call writes at most `MaxEventsPerCall` events (default 100),
-no two closer than `MinInterval` (default 1 second); of the values that arrive in between,
-the last one is written. A value that is not a finite number of zero or more, or that does not
-increase, is dropped. With `RecordToolPayloads` off the numbers are still recorded and the
-message is not.
-
-```csharp
-builder.AddTracon()
-       .UseMcp(o =>
-       {
-           o.ToolProgress.MaxEventsPerCall = 40;
-           o.ToolProgress.MinInterval = TimeSpan.FromSeconds(2);
-       });
-```
-
-<!-- claim:option McpToolProgressOptions.Enabled=true -->
-Progress is on by default; set `Tracon:Mcp:ToolProgress:Enabled` to `false` to send no
-`progressToken` at all. With `Tracon:Mcp:EnableTasks` on, a server that offers the MCP Tasks
-extension gets no token either: its calls may run
-[as tasks](/guides/external-agents/#call-long-tools-as-tasks), and a task reports no progress.
+A tool call that is still running can report how far it has come. An MCP server's reports become
+`tracon.tool.progress` events: [show the progress of a long tool](/guides/external-agents/#show-the-progress-of-a-long-tool)
+says what they hold and how they are bounded.
 
 ## What a live stream shows while the run goes on
 
