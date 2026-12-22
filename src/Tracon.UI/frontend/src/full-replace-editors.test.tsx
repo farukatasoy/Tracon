@@ -9,22 +9,26 @@ import type {
   ExperimentSaveRequest,
   InboundTriggerSaveRequest,
   JobScheduleSaveRequest,
+  McpServerRequest,
   QuotaSaveRequest,
   RetentionPolicySaveRequest,
   TenantEgressPolicyRequest,
   TenantToolPolicyRequest,
+  WebhookSaveRequest,
   WorkflowSaveRequest,
 } from '@tracon/client';
 import { fixture, installApiMock, testMeta, type FixtureRoute } from './test/api-fixtures';
 import { renderScreen, screen, waitFor } from './test/render';
 import { QuotaPanel, TenantQuotaSection } from './components/quota-panel';
 import { RetentionPanel } from './components/retention-panel';
+import { WebhookPanel } from './components/webhook-panel';
 import { TenantProviderPanel } from './components/tenant-provider-panel';
 import { AgentEditorScreen } from './screens/agent-editor';
 import { EvalSuiteDetailScreen } from './screens/eval-detail';
 import { EvalsScreen } from './screens/evals';
 import { ExperimentsScreen } from './screens/experiments';
 import { JobsScreen } from './screens/jobs';
+import { McpScreen } from './screens/mcp';
 import { SkillEditorScreen } from './screens/skills/skill-editor';
 import { TriggerEditorScreen } from './screens/triggers';
 import { WorkflowEditorScreen } from './screens/workflow-editor';
@@ -811,6 +815,90 @@ const ROUND_TRIPS: RoundTrip[] = [
     save: async (user) => clickWhenEnabled(user, await screen.findByTestId('tenant-tool-save')),
     expected: { allowedTools: ['get_order', 'srv_lookup'], grantedPermissions: ['orders.refund'] },
   }),
+  // The two header maps are left out of both bodies below on purpose: a read masks every plain header value, so the
+  // console cannot send them back, and the server keeps a map the request leaves out. The stored records carry both.
+  roundTrip<Omit<WebhookSaveRequest, 'headers' | 'headerConfigurationKeys'>>({
+    source: 'components/webhook-panel.tsx',
+    path: '/api/webhooks/{name}',
+    title: 'paused webhook with stored headers',
+    routes: [
+      fixture('GET', 'api/webhooks', [
+        {
+          id: '01a12790-0000-7000-8000-000000000007',
+          tenantId: 'default',
+          name: 'order-service',
+          url: 'https://example.com/hooks/tracon',
+          // `test.ping` has no chip of its own among the built-in events: an edit must not drop it.
+          events: ['job.failed', 'test.ping'],
+          secretConfigurationKey: 'Tracon:WebhookSecrets:order-service',
+          headers: { 'X-Team': '***' },
+          headerConfigurationKeys: { 'X-Api-Key': 'Tracon:WebhookSecrets:ApiKey' },
+          enabled: false,
+          consecutiveFailures: 4,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      ]),
+    ],
+    render: () => <WebhookPanel canAdminister />,
+    save: async (user) => {
+      await user.click(await screen.findByRole('button', { name: 'Edit' }));
+      await clickWhenEnabled(user, screen.getByTestId('webhook-save'));
+    },
+    expected: {
+      url: 'https://example.com/hooks/tracon',
+      events: ['job.failed', 'test.ping'],
+      secretConfigurationKey: 'Tracon:WebhookSecrets:order-service',
+      enabled: false,
+    },
+  }),
+  roundTrip<Omit<McpServerRequest, 'headers' | 'headerConfigurationKeys'>>({
+    source: 'components/mcp-server-form.tsx',
+    path: '/api/mcp-servers/{name}',
+    title: 'disabled MCP server without approval',
+    routes: [
+      fixture('GET', 'api/mcp-servers', [
+        {
+          id: '01a12790-0000-7000-8000-000000000008',
+          tenantId: 'default',
+          name: 'search',
+          description: 'Searches the handbook.',
+          endpoint: 'https://mcp.example.com/mcp',
+          transport: 'Sse',
+          headers: { 'X-Team': '***' },
+          headerConfigurationKeys: { 'X-Api-Key': 'Tracon:McpSecrets:SearchKey' },
+          enabled: false,
+          requiresApproval: false,
+          oauthEnabled: true,
+          oauthClientId: 'tracon-client',
+          oauthClientRegistration: 'PreRegistered',
+          oauthClientSecretConfigurationKey: 'Tracon:McpSecrets:ClientSecret',
+          oauthScopes: 'repo read:user',
+          oauthAuthorizationMode: 'AuthorizationCode',
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      ]),
+    ],
+    render: () => <McpScreen meta={testMeta} />,
+    save: async (user) => {
+      await user.click(await screen.findByRole('button', { name: 'Edit' }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: 'Save' }));
+    },
+    expected: {
+      description: 'Searches the handbook.',
+      endpoint: 'https://mcp.example.com/mcp',
+      transport: 'Sse',
+      enabled: false,
+      requiresApproval: false,
+      oauthEnabled: true,
+      oauthClientId: 'tracon-client',
+      oauthClientRegistration: 'PreRegistered',
+      oauthClientSecretConfigurationKey: 'Tracon:McpSecrets:ClientSecret',
+      oauthScopes: 'repo read:user',
+      oauthAuthorizationMode: 'AuthorizationCode',
+    },
+  }),
 ];
 
 /**
@@ -818,11 +906,6 @@ const ROUND_TRIPS: RoundTrip[] = [
  * drop. Each entry says why; "it is fine" is not a reason.
  */
 const CREATE_ONLY: Record<string, string> = {
-  'screens/mcp.tsx::/api/mcp-servers/{name}':
-    'The form only adds a server and starts empty; an absent `headers` keeps the stored value, and a filled ' +
-    '`headerConfigurationKeys` carries the stored key names of a server saved under the same name (mcp.test.tsx).',
-  'components/webhook-panel.tsx::/api/webhooks/{name}':
-    'The form only adds a subscription and starts empty; an absent `headers` keeps the stored value.',
   'components/tenant-provider-panel.tsx::/api/tenants/{tenantId}/providers/{provider}':
     'The form only adds a binding and starts empty.',
   'screens/experiment-detail.tsx::/api/experiments/{name}/canary':

@@ -9,17 +9,17 @@ namespace Tracon.AspNetCore.FunctionalTests;
 /// A save that leaves a header map out keeps the stored one.
 /// </summary>
 /// <remarks>
-/// The admin forms send neither <c>headers</c> nor
-/// <c>headerConfigurationKeys</c>, and a read masks the plain values, so a
-/// form save used to wipe every stored header — including the credential
-/// the server needed. <c>{}</c> is the explicit way to clear a map.
+/// A console form leaves a header map it did not change out of the save, and a
+/// read masks the plain values. A save without the maps used to wipe every
+/// stored header — including the credential the server needed. <c>{}</c> is the
+/// explicit way to clear a map.
 /// </remarks>
 public sealed class HeaderPreservationTests
 {
     private static readonly Uri Mcp = new("/tracon/api/mcp-servers/m1", UriKind.Relative);
     private static readonly Uri Webhook = new("/tracon/api/webhooks/w1", UriKind.Relative);
 
-    /// <summary>The exact body the MCP form sends (<c>mcp.tsx</c>): no header map at all.</summary>
+    /// <summary>An MCP server save from the console that changes no header: neither map is in it.</summary>
     private static object McpFormBody(string endpoint = "https://mcp.example.com/mcp") => new
     {
         endpoint,
@@ -29,7 +29,7 @@ public sealed class HeaderPreservationTests
         oauthEnabled = false,
     };
 
-    /// <summary>The exact body the webhook panel sends (<c>webhook-panel.tsx</c>): no header map at all.</summary>
+    /// <summary>A webhook save from the console that changes no header: neither map is in it.</summary>
     private static object WebhookFormBody(string url = "https://example.com/hook") => new
     {
         url,

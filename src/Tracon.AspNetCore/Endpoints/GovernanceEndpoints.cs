@@ -1034,11 +1034,11 @@ internal static partial class GovernanceEndpoints
     /// header maps without the request sending them.
     /// </summary>
     /// <remarks>
-    /// The admin form edits the address but never shows the maps, so the
-    /// operator cannot see that the headers and the resolved credential values
-    /// go to the new host. The tenant key space rule keeps the key names inside the
-    /// tenant, so this is not an escalation; the log makes it visible. Names
-    /// only — a value is never logged.
+    /// A save can change the address alone: a map that nobody touched is not
+    /// sent, so its headers and the resolved credential values go to the new
+    /// host. The tenant key space rule keeps the key names inside the tenant, so
+    /// this is not an escalation; the log makes it visible. Names only — a value
+    /// is never logged.
     /// </remarks>
     private static void WarnWhenPreservedHeadersMove(
         ILogger logger,

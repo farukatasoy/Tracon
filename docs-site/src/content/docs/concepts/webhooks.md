@@ -62,6 +62,12 @@ to a key under `Tracon:WebhookSecrets:`, and the value is read on every delivery
 subscription whose key name sits outside its tenant has the delivery dropped. The
 names of both header maps enter the audit trail; no header value does.
 
+A read returns a plain header's name and masks its value, and a save that sends the mask
+back is rejected. A save that leaves `headers` or `headerConfigurationKeys` out keeps the
+stored map, and `{}` removes it. Changing the address keeps the maps you do not send, so
+they go to the new address; [the console](/ui/#headers-of-a-webhook-or-an-mcp-server)
+names them before you save.
+
 ## Delivery
 
 Delivery goes through the job queue, so a `test` call reports that it was queued, not
@@ -78,6 +84,8 @@ on the `X-Tracon-Delivery` header, which carries the delivery id.
 
 A subscription is disabled after `Tracon:Webhooks:DisableAfterConsecutiveFailures`
 consecutive failed deliveries (20 by default); a success sets the count back to zero.
+Saving the subscription also sets it back to zero, so fix the address and turn it on again
+from [the console](/ui/#webhooks) or with a save.
 Each delivery counts once: when the write of a failure is repeated because its answer
 was lost, or the last attempt runs again because its result could not be recorded, the
 subscription does not reach the limit one delivery early.

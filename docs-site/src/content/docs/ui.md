@@ -548,11 +548,17 @@ A provider that implements no health check reports `Unknown`, which is not an er
 <a class="ui-shot" href="/screenshots/mcp.png"><img src="/screenshots/mcp.png" alt="Registered MCP servers and the tools discovered from them" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
 Remote MCP servers and the tools discovered from each. A server is a definition — an
-endpoint, a transport, and the name of the configuration key its `Authorization` header
-is read from (saved as `headerConfigurationKeys.Authorization`) — so the console never
+endpoint, a transport and its headers. A credential header holds the **name** of the
+configuration key its value is read from (`headerConfigurationKeys`), so the console never
 holds a credential. Discovered tools carry the same
 approval badges as code-defined ones, and refreshing a server re-reads its catalog
 without a restart.
+
+An administrator adds a server, edits it, and turns it on or off from its row. The name
+of a stored server does not change, and a new server under a name that exists is refused.
+[The header fields](#headers-of-a-webhook-or-an-mcp-server) work as they do for a webhook.
+Turning **Require approval** off with an API key needs the `SecurityAdmin` scope too; a
+refused save shows the server's own words.
 
 ## Governance
 
@@ -629,6 +635,27 @@ sign-in. When the server still does not report them, Settings shows the version 
 *not reported* and says the stores are reported only to a signed-in caller, and the top
 bar shows no version.
 
+### Webhooks
+
+An administrator adds a [webhook subscription](/concepts/webhooks/), edits it, and turns
+it on or off from its row. Turning it on or off saves the subscription as it is stored,
+with that one switch changed, so it also sets its failure count back to zero. The name of
+a stored subscription does not change, and a new one under a name that exists is refused.
+
+### Headers of a webhook or an MCP server
+
+Both forms edit the two header maps of the record:
+
+- **Headers read from configuration** show each header name with the name of its
+  configuration key. Add, change or remove rows. While OAuth is on for an MCP server,
+  `Authorization` is not saved, because OAuth writes that header.
+- **Plain headers** show their names only, because a read never returns a stored value.
+  A save keeps them. **Rewrite all** replaces the whole map with the rows you type; with
+  no row, the save removes every plain header.
+
+When the address moves to another host, the form names the stored headers that will be
+sent to the new host. Check the list before you save.
+
 ## Embeddable chat widget
 
 `Tracon.UI` also builds a second, much smaller bundle: a floating chat widget
@@ -697,7 +724,8 @@ for the full walkthrough, including how the widget runs a client-side tool.
 
 Every editor saves with a full replace, so each one sends back every field it
 loaded, including the fields it has no control for. Saving without a change leaves
-the record as it was.
+the record as it was. The header maps of a webhook or an MCP server are the one case
+where the console leaves a field out: the API keeps a map that a save does not send.
 
 - The agent editor supports structured output, harness settings including the
   loop and the operating modes, compaction, the text search timing, the skill instruction, and

@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - **If you enable the knowledge base or the read views, add `--knowledge --dimensions <n>` or `--read-views` to the step.** Without them the tool warns on standard error when the database already has the set.
   - **Breaking: if a script passes these three commands an argument they do not take (`migrate --json`, for example), remove it.** `state-check` still takes `--json`.
 
+- **The console edits a webhook subscription and an MCP server, and turns each one on and off from its row.** Both forms only added records before: turning a paused subscription on or changing an address meant typing the record again under its name, and extra headers could not be entered. Both forms now edit the headers. A header read from configuration shows its key name; a plain header shows its name only, and a save keeps the stored values unless you rewrite them all. A new record under a name that exists is refused in the form instead of replacing the stored one.
+  What to do:
+  - Nothing. The HTTP API did not change.
+
 - **Breaking: an error that an OpenAI, Azure OpenAI or compatible server puts inside a `200` answer fails the call.** The OpenAI client skipped an `error` event of a stream and an `error` object in a buffered body, so a generation that broke in the middle was recorded `Completed` with a partial or empty answer, and no fallback, circuit breaker or `run.failed` webhook reacted. The call now fails with the server's error, on Chat Completions and on the Responses API. An error that names a status or a known kind (`invalid_request_error`, `rate_limit_exceeded`) is judged by that status; any other one is transient. A stream that ends with neither a finish reason nor `[DONE]`, an empty one included, is an unreadable answer and transient too.
   What to do:
   - **Breaking: if you run a compatible server that ends its streams with neither a `finish_reason` nor `data: [DONE]`, its runs now fail. Make the server send one of the two.**

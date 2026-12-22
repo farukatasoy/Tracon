@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Tracon.Ui.E2ETests.Infrastructure;
 using static Microsoft.Playwright.Assertions;
@@ -317,6 +318,64 @@ public sealed class SettingsTests(BrowserFixture browsers)
 
         await session.Page.GetByTestId("webhook-test").First.ClickAsync();
         await Expect(session.Page.GetByTestId("webhook-test-result")).ToBeVisibleAsync();
+    }
+
+    /// <summary>
+    /// A subscription is paused, resumed and saved from the console, and keeps its headers: a read masks their
+    /// values, so the console has nothing it could send back and leaves both maps out.
+    /// </summary>
+    [Fact]
+    public async Task A_webhook_paused_resumed_and_edited_in_the_console_keeps_its_headers()
+    {
+        IServiceProvider? services = null;
+        await using var host = await UiHost.StartAsync(configureApp: app => services = app.Services);
+        await using var session = await Session.OpenAsync(browsers, host);
+        using var api = new HttpClient { BaseAddress = new Uri(host.UiAddress + "/") };
+
+        using (var created = await api.PutAsJsonAsync(
+            "api/webhooks/order-service",
+            new
+            {
+                url = "https://example.com/hooks/tracon",
+                events = new[] { "run.failed" },
+                headers = new Dictionary<string, string>(StringComparer.Ordinal) { ["X-Team"] = "orders" },
+                headerConfigurationKeys = new Dictionary<string, string>(StringComparer.Ordinal) { ["X-Api-Key"] = "Tracon:WebhookSecrets:OrdersApi" },
+                enabled = true,
+            }))
+        {
+            created.EnsureSuccessStatusCode();
+        }
+
+        await session.Page.GotoAsync($"{host.UiAddress}/settings");
+
+        var row = session.Page.GetByTestId("webhook-row");
+        var toggle = row.GetByTestId("webhook-switch");
+
+        await Expect(toggle).ToHaveTextAsync("Disable");
+        await toggle.ClickAsync();
+        await Expect(toggle).ToHaveTextAsync("Enable");
+        await toggle.ClickAsync();
+        await Expect(toggle).ToHaveTextAsync("Disable");
+
+        await session.Page.ReloadAsync();
+        await Expect(row.GetByText("Enabled", new() { Exact = true })).ToBeVisibleAsync();
+
+        // The form shows the plain header by name only, and saving it unchanged keeps both maps.
+        await row.GetByRole(AriaRole.Button, new() { Name = "Edit", Exact = true }).ClickAsync();
+        await Expect(session.Page.GetByTestId("header-plain-rewrite")).ToBeVisibleAsync();
+        await Expect(session.Page.GetByTestId("header-key-name-0")).ToHaveValueAsync("X-Api-Key");
+        await session.Page.GetByTestId("webhook-save").ClickAsync();
+        await Expect(session.Page.GetByTestId("webhook-save")).ToBeHiddenAsync();
+
+        var saved = await services!.GetRequiredService<IWebhookStore>()
+            .GetSubscriptionAsync("default", "order-service");
+
+        saved.ShouldNotBeNull();
+        saved.Enabled.ShouldBeTrue();
+        saved.Url.ShouldBe("https://example.com/hooks/tracon");
+        saved.Events.ShouldBe(["run.failed"]);
+        saved.Headers["X-Team"].ShouldBe("orders");
+        saved.HeaderConfigurationKeys["X-Api-Key"].ShouldBe("Tracon:WebhookSecrets:OrdersApi");
     }
 
     [Fact]
