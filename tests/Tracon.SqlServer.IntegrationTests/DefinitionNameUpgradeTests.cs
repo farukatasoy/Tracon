@@ -299,16 +299,6 @@ public sealed class DefinitionNameUpgradeTests(SqlServerFixture fixture)
             Scripts = [new AgentSkillScriptDefinition { Name = "Run-It", Extension = ".py", Content = "print(1)" }],
         });
 
-        await context.McpServers.SaveAsync(new McpServerDefinition
-        {
-            Id = Guid.NewGuid(),
-            TenantId = Tenant,
-            Name = "Github-Mcp",
-            Description = "Sample server.",
-            Endpoint = new Uri("https://example.test/mcp"),
-            Enabled = true,
-        });
-
         await context.Webhooks.SaveSubscriptionAsync(new WebhookSubscription
         {
             Id = Guid.NewGuid(),
@@ -403,7 +393,10 @@ public sealed class DefinitionNameUpgradeTests(SqlServerFixture fixture)
 
         string[] statements =
         [
-            // A schedule row of plain SQL: the store of this release writes a column the older schema did not have yet.
+            // Schedule and MCP server rows of plain SQL: the stores of this release write columns the older schema did
+            // not have yet.
+            $"INSERT INTO {schema}.mcp_servers (id, tenant_id, name, description, endpoint, created_at, updated_at) " +
+            $"VALUES (NEWID(), N'{Tenant}', N'Github-Mcp', N'Sample server.', N'https://example.test/mcp', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET());",
             $"INSERT INTO {schema}.job_schedules (id, tenant_id, name, handler_key, target_name, time_zone, payload, enabled, created_at, updated_at) " +
             $"VALUES (NEWID(), N'{Tenant}', N'Night-Report', N'tracon.agent-batch', N'Writer', N'UTC', N'[]', 1, SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET());",
             $"INSERT INTO {schema}.agent_files (id, tenant_id, agent_name, path, content, created_at, updated_at) " +
