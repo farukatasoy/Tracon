@@ -12947,7 +12947,7 @@ tracon --help
 
 | Command | Reaches | What it does |
 |---|---|---|
-| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string>` | Database, directly | Applies pending migrations. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step |
+| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string>` | Database, directly | Applies pending migrations of the core set. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step. The optional sets (knowledge base, read views) are applied by a host that enables them |
 | `tracon migrate status --provider ... --connection ...` | Database, directly | Lists pending migration names. Writes nothing |
 | `tracon state-check --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--sample <n>] [--json]` | Database, directly | Reports whether this build can read the session and workflow checkpoint state already in the database. Writes nothing |
 | `tracon health --url <base-url> [--token <token>] [--json]` | HTTP, through the typed client | Reads model provider health |
@@ -17010,8 +17010,9 @@ Turning `EnableKnowledge` on applies one additional migration set: it runs
 HNSW cosine-distance index, and creates `document_embedding_terms`, a keyword table with a
 GIN index that a trigger fills, for [hybrid search](#hybrid-search). The database role that applies migrations must be
 allowed to create the `vector` extension, or an operator must install it first —
-while the option stays off, none of this runs and no permission is needed. If you upgrade
-a database that already holds chunks, read
+while the option stays off, none of this runs and no permission is needed. The host applies
+this set (`AutoApplyMigrations`, or `IMigrationApplier.ApplyAsync()`); `tracon migrate`
+applies the core set only. If you upgrade a database that already holds chunks, read
 [the upgrade note](/guides/production-upgrades/#knowledge-base-keyword-index).
 
 ## Give an agent access to one collection
@@ -17119,8 +17120,9 @@ documents uploaded after the change; chunks you send yourself are never re-cut.
   needs two UTF-16 units, and every chunk is an exact slice of the text you sent.
 - `SplitOnMarkdownHeadings` cuts the text at Markdown headings (`#` to `######`) before
   it splits, so no chunk spans two sections. A `#` inside a fenced code block is not a
-  heading. The heading line stays in the first chunk of its section; later chunks of the
-  section do not repeat it, and the overlap never reaches into another section.
+  heading, also when the block opens on a list item or in a block quote. The heading line
+  stays in the first chunk of its section; later chunks of the section do not repeat it,
+  and the overlap never reaches into another section.
 
 For a pre-chunked pipeline, send `chunks`:
 
@@ -17214,7 +17216,8 @@ How the PostgreSQL store ranks:
   without such words searches every word, common words included (there are no stop words),
   so hybrid mode helps most when the query carries a code or a number. A word that
   PostgreSQL reads as several tokens (`ERR-9042` is `err` followed by `-9042`) must match
-  them next to each other.
+  them next to each other, so a query of only the digits does not find the code: `9042`
+  does not match `ERR-9042`, whose number the parser reads as `-9042`.
 - **No stemming and no stop words** (the `simple` configuration), because one database
   often holds documents in several languages. Case is folded by the database's locale:
   on a UTF-8 locale such as `en_US.UTF-8` it folds non-ASCII letters too — the dotted
@@ -17224,6 +17227,9 @@ How the PostgreSQL store ranks:
   word, so `ERR-1/ERR-2` is not found by `ERR-2`.
 - Only the first 65,536 characters of a chunk are indexed for keywords, because
   PostgreSQL limits the size of the index value. The vector ranking still sees the chunk.
+- **A query of common words is slower**, because every matching chunk is ranked: on 20,000
+  chunks of about 1,000 characters in a test container, such a hybrid search took about
+  170 ms, and one for a code about 5 ms.
 
 ## Manage sources
 
@@ -17313,7 +17319,8 @@ on and the store does not support keyword search. Use the PostgreSQL store, impl
 
 **Hybrid search does not find a code.** Check that the code is in the chunk text exactly
 as written, within its first 65,536 characters, and that the query writes it the same way.
-The keyword index does not know that `ERR 9042` and `ERR-9042` are the same code.
+The keyword index does not know that `ERR 9042` and `ERR-9042` are the same code, and a
+query of only the digits (`9042`) does not find `ERR-9042`.
 
 **Search returns irrelevant chunks.** Run the diagnostic endpoint. Check collection,
 source content, chunk boundaries, embedding consistency, and distance distribution.
@@ -21312,9 +21319,23 @@ rewritten.
   until it commits, so that no chunk is missed.
 - **Old nodes keep working.** The trigger fills the table for an upload from an instance of
   the earlier version too.
-- **Grant a restricted role the new table.** If your application role gets table-by-table
-  grants, give it `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `document_embedding_terms`;
-  without them every upload fails.
+- **Apply it through your host, not through `tracon migrate`.** The tool applies the core
+  set only, so it neither creates nor reports the keyword table. Keep
+  `AutoApplyMigrations` on for the upgrade, or run `IMigrationApplier.ApplyAsync()` from a
+  host configured with `EnableKnowledge`.
+- **Grant a restricted role before you upgrade.** If your application role gets
+  table-by-table grants, the new table has none: from the moment the migration commits,
+  every upload on every node fails with `permission denied for table
+  document_embedding_terms`, in vector mode too, until you grant it. Close that window
+  first, by running this as the role that applies the migrations (with your `SchemaName`):
+
+  ```sql
+  ALTER DEFAULT PRIVILEGES IN SCHEMA tracon
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO your_application_role;
+  ```
+
+  It covers tables that role creates later, this one included. A role that owns the
+  schema and applies the migrations itself needs nothing.
 
 ## When the state preflight comes back red
 
@@ -21584,7 +21605,10 @@ pending migration in a transaction. A migration failure stops startup.
 For a small service, automatic migration is simple and safe. For a fleet, set it to
 false and apply migrations from one controlled deployment step before new
 application instances become ready: run `tracon migrate`, or call `ApplyAsync()` on
-the registered `IMigrationApplier`. With automatic
+the registered `IMigrationApplier`. `tracon migrate` applies the core set only: the
+optional sets (the knowledge base with `EnableKnowledge`, the read views with
+`EnableReadViews`) are applied by a host that enables them, with
+`IMigrationApplier.ApplyAsync()` or `AutoApplyMigrations`. With automatic
 migration disabled, Tracon opens its schema-ready gate on the assumption that the
 external step completed, reads the migration ledger once at startup and logs a warning
 if migrations are pending. It also checks the tenant identifiers before the gate opens
