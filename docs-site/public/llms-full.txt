@@ -282,7 +282,7 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-192-operation HTTP reference.
+193-operation HTTP reference.
 
 ## Embedding points
 
@@ -8500,7 +8500,7 @@ pin the exact package version when reproducibility matters.
 |---|---|
 | **Definitions** | An agent as data: model, prompt, tools, skills, callable agents. Stored definitions are versioned, with rollback |
 | **Runs** | Default-on recording — status, timings, tokens, cost, tool calls, traces, and an ordered event stream |
-| **HTTP API** | 192 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
+| **HTTP API** | 193 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
 | **Console** | 31 screens embedded when you add `Tracon.UI` and call `UseUI()` |
 | **Workflows** | Multi-agent execution with checkpoints and human-in-the-loop |
 | **Evaluation** | Suites, cases, automatic judges, and A/B experiments between agent versions |
@@ -30574,7 +30574,7 @@ public void All_tool_contracts_are_covered()
 
 Source: https://tracon.dev/http-api/
 
-192 operations across 151 paths. This page is the shape they all share; the groups in
+193 operations across 152 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as
@@ -31832,7 +31832,7 @@ method exists to prevent.
 
 ## HTTP surface compatibility
 
-The generated HTTP reference contains 192 management and OpenAI-compatible
+The generated HTTP reference contains 193 management and OpenAI-compatible
 operations grouped under 23 domain tags.
 
 Being in the reference and being live in your process are different questions.
