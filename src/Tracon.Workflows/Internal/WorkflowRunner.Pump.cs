@@ -423,9 +423,12 @@ internal sealed partial class WorkflowRunner
                 // functional tests; a one-millisecond await between the send and this read lost 98 % of
                 // them). A reopened enumerator drains that channel, so the output comes back.
                 //
-                // Idle after events WERE read since the answer is the end of the work the enumerator watched,
-                // so that case still stops, and so does a run the framework reports as ended (the Magentic
-                // case above). Pending requests and a running graph reopen as before.
+                // The framework reports the run ENDED instead when a step of that work failed, and the failure is then
+                // what is left unread: it is drained the same way, so the run is not recorded completed.
+                //
+                // Idle or ended after events WERE read since the answer is the end of the work the enumerator
+                // watched, so that case still stops (the Magentic case above). Pending requests and a running graph
+                // reopen as before.
                 if (!StreamReopenRule.ReadAgain(statusBeforeReopen, turnUnread, responded, readSinceResponse))
                 {
                     break;

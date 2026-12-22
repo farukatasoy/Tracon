@@ -336,6 +336,7 @@ public static partial class TraconServiceCollectionExtensions
         services.TryAddScoped<WorkflowResponseRelease>(static provider => new WorkflowResponseRelease(
             provider.GetRequiredService<IWorkflowResponseStore>(),
             provider.GetService<IWorkflowRequestStore>(),
+            provider.GetRequiredService<IWorkflowCheckpointStore>(),
             provider.GetRequiredService<IRunStore>(),
             provider.GetRequiredService<IJobStore>(),
             new WorkflowAnswerAuditTrail(

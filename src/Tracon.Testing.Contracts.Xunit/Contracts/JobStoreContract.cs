@@ -130,6 +130,12 @@ public abstract partial class JobStoreContract : TenantIsolationContract<IJobSto
         leased.Status.ShouldBe(JobStatus.Leased);
         leased.LeaseOwner.ShouldBe(owner);
         leased.Attempt.ShouldBe(1);
+
+        // Stored by the lease itself, before the worker has run anything: a later reader learns that the job was taken.
+        var stored = (await Store.GetAsync(job.TenantId, job.Id)).ShouldNotBeNull();
+
+        stored.Attempt.ShouldBe(1);
+        stored.StartedAt.ShouldNotBeNull();
     }
 
     [Fact]

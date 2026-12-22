@@ -45,7 +45,7 @@ answer to a request that was answered under `SingleAnswer` is still refused with
 | The first one | Starts the run, as in the default mode |
 | The same answer again | Follows the run the first one started: the same SSE frames, read from the stored run, or the same `202` with `Prefer: respond-async`. No second run starts. A run whose [parameter value was blocked](/concepts/workflow-parameters/) ends with the same `error` frame on both streams |
 | A different answer | `409 Conflict`; the body names neither the run nor the other answer |
-| The same answer after its run stopped before it took the answer | Starts the work again in a new run; a tool approval only when the run never started answering |
+| The same answer after its run stopped before it took the answer | Starts the work again in a new run; a tool approval only when no worker ever took its queued job |
 | The same answer after its run was [erased](#when-the-answers-run-was-erased) | Starts it again only when nothing shows that the workflow received the answer; otherwise `409` |
 
 Two answers are the same when their `approved`, `text` and `data` are the same; the
@@ -61,11 +61,16 @@ is stopped too: the repeat closes that run as `Failed` and starts the work again
 
 The record that the workflow received an answer is best-effort. When it could not be written,
 or when no run of the answer has a checkpoint left, the same answer starts the work again, so
-it can be applied a second time. A tool approval does not take that risk. It starts again only
-when its run is there and its history shows that it never started answering. Otherwise the same
-answer follows the stopped run, or is `409` when the run was erased, and the request stays
-closed: cancel the waiting run with `POST /api/runs/{runId}/cancel` and start the workflow
-again.
+it can be applied a second time.
+
+A repeated answer or a release never starts a tool approval a second time. It is started again
+only when it was queued, its job is still there and no worker ever took it; a streamed approval
+never is. Otherwise the same answer follows the stopped run. It is `409` when the run was
+erased, or when a queued approval's job is missing, which is then not written. The request
+stays closed: cancel the waiting run with `POST /api/runs/{runId}/cancel` and start the
+workflow again. This is not about recovery: an interrupted run that
+[recovery](/concepts/workflows/#resume-an-interrupted-run-automatically) continues runs its
+step in progress again, the tool call included.
 
 The run an answer starts has its row opened before the answer is recorded, so a recorded
 answer always names a run that exists. Two answers that arrive in the same moment can
@@ -103,7 +108,7 @@ one-answer request must stay answerable after a crash.
 An answer can keep its request closed after its work is over: its run failed after the
 workflow received the answer and wrote a checkpoint, or its run was erased. The same answer
 only follows that run or is `409`, and a different answer is `409`. An administrator releases
-it, unless it is a tool approval that may have run:
+it. A tool approval is released only when no worker ever took its queued job:
 
 ```bash
 curl -X POST "$TRACON/api/workflows/runs/$RUN/responses/$RESPONSE_RUN/abandon" \
@@ -113,9 +118,8 @@ curl -X POST "$TRACON/api/workflows/runs/$RUN/responses/$RESPONSE_RUN/abandon" \
 
 `$RUN` is the run that was answered and `$RESPONSE_RUN` the `responseRunId` of the answer,
 both listed by `GET /api/workflows/runs/{runId}/responses`. `$RUN` can also be another run of
-the same session that waits on the same request, because a resume publishes it again. The call
-needs the `Admin` role and,
-for an API key, the `RunsWrite` scope. `reason` is optional, at most 256 characters, and is
+the same session that holds the same request, because a resume publishes it again. The call
+needs the `Admin` role and, for an API key, the `RunsWrite` scope. `reason` is optional, at most 256 characters, and is
 kept in the audit entry. The console offers the same action on the waiting run's request card
 as **Release answer**.
 
@@ -131,12 +135,15 @@ The release is refused with `409` when:
 
 - the answer's run, or a run that continues it, is running, queued, waiting for another
   request or `Completed`, or a queued job is still working on it;
-- no run of the session waits on the request any more, so nobody could answer it again;
+- no run can take a new answer to the request, so releasing the answer would reopen nothing. A
+  run takes one when it waits for input, wrote a checkpoint of its own and the request has not
+  expired. A run that a [resume](/concepts/workflows/#checkpoints) started has no checkpoint
+  until it makes progress;
 - the answer is already `Abandoned`;
 - the workflow opens a branch for every answer, so there is nothing to release;
-- the answer approved or refused a tool call and the workflow may have received it: its record
-  says so, a recovery continuation carried it, its run started answering, or its run was erased.
-  Releasing it would let the same call run twice. Cancel the waiting run instead.
+- the answer approved or refused a tool call and nothing shows that it did not run: only a
+  queued answer whose job no worker ever took can be released. Releasing another would let the
+  same call be approved, and run, a second time. Cancel the waiting run instead.
 
 A run of another tenant, an answer that the run does not hold, and a denial by a registered
 `IRunAuthorizationHandler` are `404`. The handler is asked for `RunAccess.Cancel` with `$RUN`.
@@ -193,7 +200,9 @@ for the agent that asked and the tool; a request that cannot name its agent (an 
 Tracon did not wrap) cannot be remembered.
 
 The tool runs once, in the new run the answer opens, and it runs in whatever process takes
-the answer: the call is in the checkpoint, so a restart in between loses nothing. With
+the answer: the call is in the checkpoint, so a restart in between loses nothing. A run that
+[recovery](/concepts/workflows/#resume-an-interrupted-run-automatically) continues after an
+interruption runs its step again, the call included. With
 `Concurrent`, two agents can ask at once: each approval is a request of its own, answered on
 its own, and the run that carries the first answer waits on the second. A request nobody
 answers runs out like any other ([Workflow requests and time

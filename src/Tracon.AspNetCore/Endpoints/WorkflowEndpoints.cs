@@ -427,8 +427,11 @@ internal static partial class WorkflowEndpoints
                 "was cancelled before the workflow received it can be given again and starts a new run; so can one " +
                 "whose run was removed by a data erasure, when nothing shows that the workflow received it, and " +
                 "otherwise it is 409 and an administrator can release it (POST .../responses/{responseRunId}/abandon). " +
-                "A tool approval is started again only when its run is there and never started answering, so that " +
-                "the call does not run twice. The record of a delivery is best-effort: when it could not be written, " +
+                "A tool approval is started again only when it was queued, its job is still there and no worker ever " +
+                "took it, so that a repeated answer never starts the call a second time; otherwise the repeat follows " +
+                "the stopped run, or is 409 when there is no run to follow or no job to write. The recovery of an " +
+                "interrupted run is separate: it runs the step in progress again. " +
+                "The record of a delivery is best-effort: when it could not be written, " +
                 "an answer that is no tool approval can be applied a second time. A request whose time limit passed " +
                 "starts no run (400), even while the run waits on another one; the repeat of an answer given in time " +
                 "still follows its run. With " +
@@ -476,18 +479,19 @@ internal static partial class WorkflowEndpoints
                 "request. An answer whose run failed, was cancelled or was removed can keep the request closed: the " +
                 "same answer only follows it or cannot start it again, and a different answer is 409. This releases " +
                 "that answer: it becomes 'Abandoned', the request is listed as unanswered again and takes a new " +
-                "answer. 'runId' is the run the answer was given to, or another run of the same session that waits on " +
+                "answer. 'runId' is the run the answer was given to, or another run of the same session that holds " +
                 "the same request (a resume publishes it again). The release is written to the audit trail as " +
                 "'workflow.response.abandoned' before anything changes, with the optional 'reason'; when that entry " +
                 "cannot be written nothing changes (500). The entry records a release that passed its checks: one that " +
                 "loses the answer to another call at the same moment keeps its entry and gets 409. " +
                 "A new answer starts the workflow from the waiting run's checkpoint: side effects the stopped run " +
                 "already had are not undone and can happen again. 409: the answer's run, or a run that continues it, " +
-                "waits for another request, is running or queued, completed, or still has a job; no run of the session " +
-                "waits on the request any more; the answer is already abandoned; the workflow opens a branch for every " +
-                "answer; or the answer decided a tool call that the workflow may have received (its record says so, a " +
-                "recovery continuation carried it, its run started answering, or its run was removed), which would let " +
-                "the call run twice. A run belonging to another tenant, an answer the run does not hold, and a denial by " +
+                "waits for another request, is running or queued, completed, or still has a job; no run can take a new " +
+                "answer to the request (one takes it when it waits for input, wrote a checkpoint of its own and the " +
+                "request has not expired; a run a resume started has no checkpoint until it makes progress); the answer " +
+                "is already abandoned; the workflow opens a branch for every answer; or the answer decided a tool call " +
+                "and nothing shows that it did not run: only a queued answer whose job no worker ever took is released. " +
+                "A run belonging to another tenant, an answer the run does not hold, and a denial by " +
                 "a registered IRunAuthorizationHandler return 404.")
             .Produces<WorkflowResponseRecord>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

@@ -1,43 +1,57 @@
 namespace Tracon;
 
-/// <summary>What a run's own history can prove about an answer it may have given a workflow.</summary>
+/// <summary>
+/// The one rule that says a tool approval was never used. The answer gate asks it before it starts the approval again, and
+/// the release of an answer before it lets the call be approved a second time.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <strong>The proof is a record that is there, never one that is missing:</strong> the job of the queued answer, which
+/// carries the run's id, still exists and no worker ever leased it. A worker runs only a job its lease returned, and that
+/// lease writes the job's attempt and start time in the same write.
+/// </para>
+/// <para>
+/// A run's history cannot carry the proof: recording is best-effort, so a run that made the call can hold no event at all,
+/// and whoever closes it from outside then writes the first one.
+/// </para>
+/// <para>
+/// <strong>Everything else leaves the request locked.</strong> A streamed answer has no job. A job that was removed
+/// (retention, a data subject erasure) or never written leaves nothing to read. <see cref="JobRecord.Attempt"/> alone does
+/// not say that a job was never leased: a stopping host gives the attempt back
+/// (<see cref="IJobStore.ReleaseInterruptedAsync"/>), and the start time stays.
+/// </para>
+/// </remarks>
 internal static class WorkflowAnswerEvidence
 {
     /// <summary>
-    /// Whether the history of a run proves that its engine never started it, so the run cannot have given the workflow an
-    /// answer.
+    /// Whether a tool approval is proven never to have been used: its record is still
+    /// <see cref="WorkflowResponseStatus.Accepted"/>, the run of the answer is there, no run continues it, and its job
+    /// is there and was never leased.
     /// </summary>
     /// <param name="runs">The run store.</param>
-    /// <param name="runId">The run.</param>
+    /// <param name="jobs">The job store.</param>
+    /// <param name="answer">The record of the answer.</param>
+    /// <param name="tenantId">The tenant of the answer.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns><see langword="true"/> only when the history proves it.</returns>
-    /// <remarks>
-    /// <para>
-    /// The proof is positive. The history is there from its first event on, and it holds neither
-    /// <see cref="RunEventType.RunStarted"/>, which the engine writes first, nor
-    /// <see cref="RunEventType.WorkflowResponseApplied"/>, which it writes before it delivers an answer. A run closed before
-    /// it started holds its closing event alone.
-    /// </para>
-    /// <para>
-    /// A run with no history, or one whose first events were removed, proves nothing: recording is best-effort, a run whose
-    /// recording failed goes on and can deliver, and retention removes events by their age.
-    /// </para>
-    /// </remarks>
-    public static async ValueTask<bool> ProvesNeverStartedAsync(IRunStore runs, Guid runId, CancellationToken cancellationToken)
+    /// <returns><see langword="true"/> only when what is stored proves it.</returns>
+    public static async ValueTask<bool> ProvesToolApprovalUnusedAsync(
+        IRunStore runs,
+        IJobStore jobs,
+        WorkflowResponseRecord answer,
+        string tenantId,
+        CancellationToken cancellationToken)
     {
-        var seen = false;
-
-        await foreach (var runEvent in runs.ReadEventsAsync(runId, 0, cancellationToken).ConfigureAwait(false))
+        if (answer.Status != WorkflowResponseStatus.Accepted)
         {
-            if ((!seen && runEvent.Sequence != 0) ||
-                runEvent.Type is RunEventType.RunStarted or RunEventType.WorkflowResponseApplied)
-            {
-                return false;
-            }
-
-            seen = true;
+            return false;
         }
 
-        return seen;
+        var chain = await WorkflowContinuationChain
+            .ReadAsync(runs, answer.ResponseRunId, tenantId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return chain.Count == 1 &&
+               await jobs.GetAsync(tenantId, answer.ResponseRunId, cancellationToken).ConfigureAwait(false)
+                   is { Attempt: 0, StartedAt: null };
     }
 }
