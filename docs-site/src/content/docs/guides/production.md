@@ -201,7 +201,10 @@ pending migration in a transaction. A migration failure stops startup.
 For a small service, automatic migration is simple and safe. For a fleet, set it to
 false and apply migrations from one controlled deployment step before new
 application instances become ready: run `tracon migrate`, or call `ApplyAsync()` on
-the registered `IMigrationApplier`. With automatic
+the registered `IMigrationApplier`. `tracon migrate` applies the core set only: the
+optional sets (the knowledge base with `EnableKnowledge`, the read views with
+`EnableReadViews`) are applied by a host that enables them, with
+`IMigrationApplier.ApplyAsync()` or `AutoApplyMigrations`. With automatic
 migration disabled, Tracon opens its schema-ready gate on the assumption that the
 external step completed, reads the migration ledger once at startup and logs a warning
 if migrations are pending. It also checks the tenant identifiers before the gate opens

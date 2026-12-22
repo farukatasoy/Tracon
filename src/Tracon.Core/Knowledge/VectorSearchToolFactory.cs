@@ -26,6 +26,10 @@ internal static class VectorSearchToolFactory
     /// </param>
     /// <param name="collection">The collection name to search.</param>
     /// <param name="maxResults">The maximum number of results to return.</param>
+    /// <param name="mode">
+    /// How the search ranks. <see cref="KnowledgeSearchMode.Hybrid"/> passes the query text to the store, which the
+    /// compiler has checked can use it.
+    /// </param>
     /// <param name="access">The tenant's provider checks the query passes before it is embedded.</param>
     /// <param name="usageMeter">Counts the tokens the query embeds into the run that made the call.</param>
     /// <returns>The tool the model can call.</returns>
@@ -35,13 +39,14 @@ internal static class VectorSearchToolFactory
         string tenantId,
         string collection,
         int maxResults,
+        KnowledgeSearchMode mode,
         EmbeddingProviderAccess access,
         EmbeddingUsageMeter usageMeter)
     {
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(usageMeter);
 
-        var body = new VectorSearchToolBody(store, embeddings, tenantId, collection, maxResults, access, usageMeter);
+        var body = new VectorSearchToolBody(store, embeddings, tenantId, collection, maxResults, mode, access, usageMeter);
 
         return AIFunctionFactory.Create(
             body.SearchKnowledgeAsync,
@@ -56,6 +61,7 @@ internal static class VectorSearchToolFactory
         string tenantId,
         string collection,
         int maxResults,
+        KnowledgeSearchMode mode,
         EmbeddingProviderAccess access,
         EmbeddingUsageMeter usageMeter)
     {
@@ -84,6 +90,7 @@ internal static class VectorSearchToolFactory
                     TenantId = tenantId,
                     Collection = collection,
                     QueryEmbedding = generated[0].Vector,
+                    QueryText = mode == KnowledgeSearchMode.Hybrid ? query : null,
                     Top = maxResults,
                 },
                 cancellationToken).ConfigureAwait(false);

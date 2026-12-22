@@ -137,6 +137,30 @@ public sealed class KnowledgeIngestionServiceTests
         request.Top.ShouldBe(7);
     }
 
+    [Fact]
+    public async Task The_chunk_unit_and_the_heading_rule_apply_to_uploaded_text()
+    {
+        var store = new FakeVectorSearchStore();
+        var embeddings = new FakeEmbeddingGenerator();
+        var service = new KnowledgeIngestionService(
+            new FixedTenantContext("default"),
+            Options.Create(new TraconKnowledgeOptions
+            {
+                Dimensions = 3,
+                ChunkSize = 6,
+                ChunkOverlap = 0,
+                ChunkUnit = KnowledgeChunkUnit.Tokens,
+                SplitOnMarkdownHeadings = true,
+            }),
+            store,
+            embeddings);
+
+        await service.IngestAsync("kb", "source", "# One\nalpha beta\n# Two\ngamma", chunks: null);
+
+        // Characters of six would cut the text into pieces of six letters; six tokens hold each short section whole.
+        embeddings.Requested.ShouldBe(["# One\nalpha beta\n", "# Two\ngamma"]);
+    }
+
     private static KnowledgeIngestionService CreateService(bool withStore, bool withEmbeddings)
         => new(
             new FixedTenantContext("default"),

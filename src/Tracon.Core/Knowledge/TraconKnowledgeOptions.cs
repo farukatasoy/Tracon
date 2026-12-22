@@ -18,11 +18,55 @@ public sealed class TraconKnowledgeOptions
     /// </summary>
     public int Dimensions { get; set; } = 1536;
 
-    /// <summary>The chunk length in characters.</summary>
+    /// <summary>
+    /// The longest chunk the server cuts uploaded text into, in the unit
+    /// <see cref="ChunkUnit"/> selects. The default is 1000 (characters, unless
+    /// <see cref="ChunkUnit"/> says otherwise; with <see cref="KnowledgeChunkUnit.Tokens"/>
+    /// it means 1000 tokens).
+    /// </summary>
     public int ChunkSize { get; set; } = 1000;
 
-    /// <summary>The overlap length between consecutive chunks, in characters.</summary>
+    /// <summary>
+    /// The overlap between consecutive chunks, in the unit <see cref="ChunkUnit"/> selects.
+    /// The default is 100. It must be less than <see cref="ChunkSize"/>.
+    /// </summary>
     public int ChunkOverlap { get; set; } = 100;
+
+    /// <summary>
+    /// The unit of <see cref="ChunkSize"/> and <see cref="ChunkOverlap"/>. The default is
+    /// <see cref="KnowledgeChunkUnit.Characters"/>.
+    /// </summary>
+    /// <remarks>
+    /// Token counts are estimates made with the <c>o200k_base</c> encoding, so
+    /// <see cref="ChunkSize"/> is a target for the embedding provider's limit, not a guarantee.
+    /// A change applies to documents uploaded after it.
+    /// </remarks>
+    public KnowledgeChunkUnit ChunkUnit { get; set; }
+
+    /// <summary>
+    /// Whether uploaded text is first cut at Markdown headings, so that no chunk spans two
+    /// sections. The default is <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// A heading is a line that starts with one to six <c>#</c> characters followed by a space
+    /// (up to three leading spaces are allowed), outside a fenced code block. Each section is then
+    /// split by <see cref="ChunkUnit"/>: the heading line stays in the first chunk of its section,
+    /// and the overlap never reaches into another section.
+    /// </remarks>
+    public bool SplitOnMarkdownHeadings { get; set; }
+
+    /// <summary>
+    /// How a knowledge search ranks chunks. The default is
+    /// <see cref="KnowledgeSearchMode.Vector"/>.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="KnowledgeSearchMode.Hybrid"/> needs a store that declares
+    /// <see cref="IVectorSearchStore.SupportsKeywordSearch"/> (the PostgreSQL store does). With a
+    /// store that does not, an agent with semantic search does not compile and a search request is
+    /// answered with <c>501</c>; the host never falls back to vector search in silence. A search
+    /// request may choose its own mode, which is meant for comparing the two.
+    /// </remarks>
+    public KnowledgeSearchMode SearchMode { get; set; }
 
     /// <summary>The maximum number of results returned by the <c>search_knowledge</c> tool.</summary>
     public int MaxResults { get; set; } = 5;

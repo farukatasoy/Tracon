@@ -91,6 +91,9 @@ internal class CountingKnowledgeStore : IVectorSearchStore
     /// <summary>Gets the hits every search returns.</summary>
     public IReadOnlyList<VectorSearchHit> Hits { get; init; } = [];
 
+    /// <summary>Gets whether the store declares keyword search, as a hybrid-capable store does.</summary>
+    public bool SupportsKeywordSearch { get; init; }
+
     /// <inheritdoc />
     public int Dimensions => 3;
 

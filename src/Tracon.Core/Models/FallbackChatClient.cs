@@ -40,7 +40,10 @@ namespace Tracon;
 /// every link it tries — whichever link the model asks the same question on
 /// again is answered from the ledger instead of running the tool's body a
 /// second time. Only the non-streaming path does this; see the remarks on
-/// <see cref="GetStreamingResponseAsync"/> for why.
+/// <see cref="GetStreamingResponseAsync"/> for why. The ledger wraps only the
+/// tools that the options carry when this client sees them: a tool that a
+/// <see cref="ChatClientSlot.Turn"/> ring adds below it is not wrapped, and it
+/// can run again on the next link.
 /// </para>
 /// <para>
 /// A fallback link carries only <see cref="ModelFallback.Provider"/> and

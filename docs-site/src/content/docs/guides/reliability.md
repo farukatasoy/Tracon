@@ -187,6 +187,14 @@ already made in this turn. This only applies to a non-streaming run: a
 streaming response can only fall back before its first chunk, at which point
 no tool has been called yet.
 
+:::caution[A tool that a `Turn` ring adds is not in the ledger]
+The ledger does not hold a tool that a
+[`ChatClientSlot.Turn` ring](/guides/any-maf-feature/#add-a-chat-client-ring) adds to the
+request. When a fallback model asks the same question again, the body of such a tool runs a
+second time, and the run record lists one call. Give a tool with a side effect through a
+context provider of an agent extension, or register it in code and name it in the definition.
+:::
+
 | Setting | Default | Effect |
 |---|---:|---|
 | `ModelBinding.Fallbacks` | `[]` | Empty preserves today's behavior: an unavailable primary throws |

@@ -60,6 +60,7 @@ public sealed partial class AgentDefinitionCompiler
     private readonly IVectorSearchStore? _vectorSearchStore;
     private readonly IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
     private readonly int _knowledgeMaxResults;
+    private readonly KnowledgeSearchMode _knowledgeSearchMode;
     private readonly IAgentDefinitionStore? _definitionStore;
     private readonly TraconAgentGraphOptions _agentGraph;
     private readonly TimeProvider? _timeProvider;
@@ -113,6 +114,7 @@ public sealed partial class AgentDefinitionCompiler
         _vectorSearchStore = context.VectorSearchStore;
         _embeddingGenerator = context.EmbeddingGenerator;
         _knowledgeMaxResults = context.KnowledgeMaxResults;
+        _knowledgeSearchMode = context.KnowledgeSearchMode;
         _definitionStore = context.DefinitionStore;
         _agentGraph = context.AgentGraph;
         _timeProvider = context.TimeProvider;
