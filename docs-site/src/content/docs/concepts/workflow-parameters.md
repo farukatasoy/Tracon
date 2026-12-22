@@ -46,6 +46,12 @@ curl -N -X POST http://localhost:5081/tracon/api/workflows/podcast/run \
   `400` before the stream opens, with the same body an agent run gives
   (`missingParameters`, `unknownParameters`, `tooLongParameters`). The runner checks
   again, so a caller that skips HTTP gets the same refusal.
+- **A content guard reads the values.** With a
+  [content guard](/concepts/governance/#text-that-goes-into-the-instructions) registered, the
+  workflow run reads each value that differs from its schema default, on its own row and before
+  any step, also on a resume or an answer. A masked value is what the run record, the function
+  nodes and the steps get. A blocked value ends the run `Failed` with `content_blocked` before any
+  step, records `[content_blocked]` in its place, and ends the stream with an `error` frame.
 - **A step receives the values its own schema names.** `podcast-writer` declares only
   `tone`, so it never sees `voice`; `podcast-editor` declares both. A name the step does
   not declare is dropped for that step, and a value the workflow supplies wins over the

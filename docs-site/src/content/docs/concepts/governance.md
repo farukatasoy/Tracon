@@ -756,10 +756,8 @@ split across two frames is not matched.
 `ContentGuardContext` carries a `Source`: `UserMessage`, `ToolResult`, `Document`,
 `ModelOutput`, or `SkillResource`. A system or developer message of the request is
 `UserMessage`: a caller can write it. `Document` is a run's document, an attached text
-file and what a context provider retrieved. The agent's instructions are not inspected, although
-they carry text others wrote: the values a caller passes in `Parameters`, and text a feature adds,
-such as an MCP resource or the name and description of a
-[remote skill](/concepts/tools/#skills-from-an-mcp-server). A user message and a tool result used to enter a
+file and what a context provider retrieved, the content of an agent's
+[MCP resources](/guides/context-and-memory/#add-predictable-mcp-resources) among it. A user message and a tool result used to enter a
 guard the same way — both are `Direction.Input` — even though the trust level is not
 the same. A user can only poison their own session; a tool result can carry text a
 different tenant's data wrote into a shared system, which is the most common
@@ -772,6 +770,28 @@ resolved from the same message list — a many-turn conversation can drop the ea
 tool call from context, leaving `ToolName` `null` even though `Source` still reads
 `ToolResult`. A security decision keys off `Source`, never off whether `ToolName`
 happened to resolve.
+
+### Text that goes into the instructions
+
+The agent's instructions are not inspected: they are the author's own text. Two texts that
+others write go into them, and a guard reads each one before it gets there:
+
+- A value a caller passes in [`Parameters`](/concepts/agents/#parameters) is read as
+  `UserMessage`. A masked value is what the instructions, the run record and a tool of the run
+  get. A blocked value ends the run with `content_blocked` before the model is called, and the
+  record holds `[content_blocked]`. When a guard throws, the run fails and no value is recorded.
+  A value equal to the parameter's `DefaultValue` is the author's text and is not read.
+- A [workflow run](/concepts/workflow-parameters/) reads its own values on the workflow run
+  before any step, as `UserMessage`. A masked value is what the run record, the function nodes
+  and the steps get. A blocked value ends the workflow run with `content_blocked` before any
+  step, and its stream ends with the same `error` frame a blocked agent run sends. Each step
+  then reads the value again for its own agent.
+- The name and the description of a
+  [remote skill](/concepts/tools/#skills-from-an-mcp-server) are read as `Document`. When a
+  guard masks or blocks either one, the skill is not offered and the audit trail records
+  `mcp.skill.rejected`.
+
+`ContentGuard:InspectInput=false` turns both off with the rest of the input checks.
 
 `Source` defaults to `Unknown` for content a guard cannot classify. `Unknown` is
 never a reason to relax a check — a guard should treat it at least as strictly as

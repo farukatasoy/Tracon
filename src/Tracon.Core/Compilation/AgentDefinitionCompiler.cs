@@ -56,7 +56,7 @@ public sealed partial class AgentDefinitionCompiler
     private readonly CallableAgentResolver? _callableAgents;
     private readonly ITenantContext? _tenantContext;
     private readonly ModelBinding? _utilityModel;
-    private readonly IMcpResourceContextProviderFactory? _mcpResources;
+    private readonly IMcpResourceMessageFactory? _mcpResources;
     private readonly IMcpSkillsSourceFactory? _mcpSkills;
     private readonly IVectorSearchStore? _vectorSearchStore;
     private readonly IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
@@ -415,6 +415,11 @@ public sealed partial class AgentDefinitionCompiler
     /// <see cref="IAgentCatalog.ResolveAsync"/>, which does all four.
     /// </para>
     /// <para>
+    /// A registered <see cref="IContentGuard"/> reads each value that differs from its parameter's default before it is
+    /// written into the instructions. A masked value is bound masked; a run of an agent bound to a blocked value throws
+    /// <see cref="TraconContentBlockedException"/> before the model is called.
+    /// </para>
+    /// <para>
     /// The bound text is written into a definition <em>copy</em>:
     /// <see cref="AgentDefinition.InstructionsByCulture"/> is cleared (culture
     /// resolution already happened, once, right here) and
@@ -459,10 +464,19 @@ public sealed partial class AgentDefinitionCompiler
     {
         ArgumentNullException.ThrowIfNull(definition);
 
+        // A value becomes part of the instructions, which no guard reads afterwards: the guards read it here, and the
+        // agent returned below carries their verdict into its run.
+        var guards = _context.ContentGuards;
+        var verdict = await ParameterValueGuard
+            .InspectAsync(
+                guards, definition.Parameters, values, definition.Name, definition.Model.Model, runId: null, tenantId: null,
+                cancellationToken)
+            .ConfigureAwait(false);
+
         var boundInstructions = InstructionParameterBinder.Bind(
             InstructionCultureResolver.Resolve(definition, culture),
             definition.Parameters,
-            values);
+            verdict?.Bound ?? values);
 
         var boundDefinition = definition with
         {
@@ -473,8 +487,10 @@ public sealed partial class AgentDefinitionCompiler
 
         var callable = await ResolveCallableAgentsAsync(boundDefinition, cancellationToken).ConfigureAwait(false);
 
-        return await CompileAsync(boundDefinition, callable, toolTransform, culture: null, cancellationToken)
+        var compiled = await CompileAsync(boundDefinition, callable, toolTransform, culture: null, cancellationToken)
             .ConfigureAwait(false);
+
+        return verdict is null ? compiled : new GuardedParameterAgent(compiled, guards!, verdict);
     }
 
     /// <summary>

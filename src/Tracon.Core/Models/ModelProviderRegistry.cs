@@ -714,6 +714,11 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
             chatClient,
             _loggerFactory?.CreateLogger<MessageSourceRecordingChatClient>());
 
+        // The reference material an agent reads on every call (its MCP resources) joins the request here: under the loop
+        // and under every compaction above this pipeline, so neither the history nor a compaction index keeps it, and
+        // above the source recorder, the extension rings, the cache and the content guard, which all see it.
+        chatClient = rings.WrapRequestContext(chatClient);
+
         // Message injection sits directly below the tool-call loop and above the message source
         // recorder and extension ModelCall rings: claimed messages enter the request so source
         // counting, extension rings, budget, cache, telemetry and content guards all see them,

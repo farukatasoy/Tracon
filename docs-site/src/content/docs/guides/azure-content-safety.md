@@ -164,8 +164,10 @@ Shields are not equally good in every language; test with your own content.
 - A file that is neither an image nor `text/*`, such as a PDF, audio or a JSON file.
 - Reasoning text, the arguments of a tool call, and what a user says in a
   [live voice](/guides/live-voice/) conversation.
-- The agent's instructions, the parameter values a caller puts into them, and text a feature adds
-  to them, such as [MCP resources](/guides/external-agents/#consume-a-remote-mcp-server).
+- The agent's instructions and the schema defaults of its parameters. The guard does check a
+  [value a caller passes as a parameter](/concepts/governance/#text-that-goes-into-the-instructions),
+  as a user message, before it goes into the instructions, and the content of an
+  [MCP resource](/guides/external-agents/#consume-a-remote-mcp-server), as a document.
 - A call answered from the [response cache](/guides/model-providers/#response-caching): neither the request nor the
   answer is inspected again.
 - The output of the `generate_image` tool, which does not pass through the model pipeline.

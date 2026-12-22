@@ -460,11 +460,12 @@ public sealed class AgentDefinitionCompilerTests
     }
 
     [Fact]
-    public void Mcp_resources_are_added_to_the_context_when_the_factory_is_registered()
+    public async Task Mcp_resources_reach_the_model_when_the_factory_is_registered()
     {
-        var factory = new FakeMcpResourceContextProviderFactory();
+        var factory = new FakeMcpResourceMessageFactory();
+        var client = new FakeChatClient();
         var compiler = new AgentDefinitionCompiler(
-            TestData.Providers(new FakeModelProvider()),
+            TestData.Providers(new FakeModelProvider(client)),
             TestData.Registry(),
             new AgentCompilationServices
             {
@@ -477,9 +478,11 @@ public sealed class AgentDefinitionCompilerTests
         };
 
         var agent = compiler.Compile(definition);
-        var options = agent.GetService<ChatClientAgentOptions>();
+        await agent.RunAsync("question", cancellationToken: TestContext.Current.CancellationToken);
 
-        options!.AIContextProviders!.Count().ShouldBe(1);
+        // Not a context provider: the model pipeline adds the material to the call, before the question.
+        agent.GetService<ChatClientAgentOptions>()!.AIContextProviders.ShouldBeNull();
+        client.LastRequest.Select(static message => message.Text).ShouldBe([FakeMcpResourceMessageFactory.Material, "question"]);
         factory.LastResourceReferences.ShouldBe(["github:https://example.com/readme"]);
         factory.LastTenantId.ShouldBe("acme");
     }

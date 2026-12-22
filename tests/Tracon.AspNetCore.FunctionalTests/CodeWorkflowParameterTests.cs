@@ -136,6 +136,53 @@ public sealed class CodeWorkflowParameterTests
     }
 
     [Fact]
+    public async Task A_masked_value_is_what_the_record_the_nodes_and_the_answer_run_get()
+    {
+        var probe = new Probe();
+        await using var host = await StartAsync(probe, configure: static builder => builder.AddContentGuard(new ScriptedContentGuard()));
+        const string Masked = ScriptedContentGuard.Mask;
+
+        var (runId, requestId) = await RunToAwaitAsync(host, $"production-id={ScriptedContentGuard.MaskedTerm}");
+
+        probe.Loaded.ShouldBe([$"{Masked}/tr"]);
+        var inputs = host.Services.GetRequiredService<IRunInputStore>();
+        var tenant = host.Services.GetRequiredService<ITenantContext>().TenantId;
+        (await inputs.GetAsync(tenant, runId)).ShouldNotBeNull().Parameters.ShouldNotBeNull()
+            .ShouldContainKeyAndValue("productionId", Masked);
+
+        using var response = await RespondAsync(host, runId, new { requestId, approved = true });
+        var answerRun = RunIdOf(await FramesAsync(response));
+
+        (await host.WaitForTerminalRunAsync(answerRun)).Status.ShouldBe(RunStatus.Completed);
+        probe.Published.ShouldBe([$"{Masked}/tr"]);
+        (await inputs.GetAsync(tenant, answerRun)).ShouldNotBeNull().Parameters.ShouldNotBeNull()
+            .ShouldContainKeyAndValue("productionId", Masked);
+    }
+
+    [Fact]
+    public async Task A_value_blocked_by_the_time_a_request_is_answered_stops_the_answer_run()
+    {
+        var probe = new Probe();
+        var guard = new ScriptedContentGuard();
+        await using var host = await StartAsync(probe, configure: builder => builder.AddContentGuard(guard));
+
+        var (runId, requestId) = await RunToAwaitAsync(host, "production-id=p-9");
+
+        // The answer carries the recorded values and the guard reads them again.
+        guard.AlsoBlocked = "p-9";
+
+        using var response = await RespondAsync(host, runId, new { requestId, approved = true });
+        var frames = await FramesAsync(response);
+
+        frames[^1].Event.ShouldBe("error");
+        frames[^1].Data.ShouldContain(TraconErrorTypes.ContentBlocked, Case.Sensitive);
+        var answer = await host.WaitForTerminalRunAsync(RunIdOf(frames));
+        answer.Status.ShouldBe(RunStatus.Failed);
+        answer.Error.ShouldNotBeNull().Class.ShouldBe(RunErrorClass.ContentBlocked);
+        probe.Published.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task An_agent_step_receives_only_the_values_its_own_agent_declares()
     {
         var provider = new FakeModelProvider("tone-provider").WithModel(new ModelDescriptor { Name = "tone-model" }).EchoesUserMessage();

@@ -39,7 +39,7 @@ flowchart TD
 | Template variables such as `{{$customer}}` | `AgentDefinition.Parameters`, written `{{customer}}` | Value substitution only. See [variables](#template-variables-become-parameters). |
 | `IFunctionInvocationFilter` | MAF function middleware in an agent decorator; `IToolAuthorizationHandler` to allow or refuse | See [filters](#filters). |
 | `IAutoFunctionInvocationFilter` | The same function middleware; `context.Terminate = true` ends the tool loop | The run then ends without another model call, so it can end with no answer text. |
-| `IPromptRenderFilter` | A chat client ring for the instructions; [`IContentGuard`](/concepts/governance/#content-guards) for the messages | Not one to one. A content guard never sees the instructions, so it never sees a value from `Parameters`. See [the instructions](#a-filter-on-the-rendered-instructions). |
+| `IPromptRenderFilter` | A chat client ring for the instructions; [`IContentGuard`](/concepts/governance/#content-guards) for the messages and for the values of `Parameters` | Not one to one. A content guard does not see the instructions that the author wrote. See [the instructions](#a-filter-on-the-rendered-instructions). |
 | `AgentGroupChat` and the SK Process framework | `WorkflowKind.GroupChat`, or a workflow that you build in code with `AddWorkflow` | See [orchestration](#group-chat-and-processes). |
 | The OpenAI, Azure OpenAI, Google, and Mistral connectors | `UseOpenAI`, `UseAzureOpenAI`, `UseGoogle`, or `UseOpenAICompatible` | A provider is host configuration; an agent picks it by name. Tracon has no Mistral package: a Mistral endpoint that speaks the OpenAI API goes through `UseOpenAICompatible`. See [Model providers](/guides/model-providers/). |
 | Text search (`ITextSearch`) and Kernel Memory | [Knowledge](/guides/knowledge/) | Tracon keeps the collections and gives an agent a search tool over them. |
@@ -173,11 +173,12 @@ tools: see [which tools reach it](/guides/embedding/#which-tools-reach-the-tool-
 
 ### A filter on the rendered instructions
 
-An SK prompt render filter sees the final prompt, template values included. In Tracon the
-values of `Parameters` go into the agent's instructions, and a content guard does not inspect
-instructions: it sees the messages of the request and the answer. So a guard that masks e-mail
-addresses lets one in a parameter value reach the model. For a rule on the instructions, put a
-chat client ring in an [agent extension](/guides/any-maf-feature/):
+An SK prompt render filter sees the final prompt, template values included. In Tracon a
+[content guard](/concepts/governance/#text-that-goes-into-the-instructions) reads each value a
+caller passes in `Parameters` before it goes into the instructions, and can mask or block it.
+It does not read the rest of the instructions: the author's text and the schema defaults. For a
+rule on the whole rendered text, put a chat client ring in an
+[agent extension](/guides/any-maf-feature/):
 
 ```csharp
 using System.Text.RegularExpressions;
@@ -212,9 +213,9 @@ tracon.AddAgentExtension("redact-email", context =>
 ```
 
 A definition selects the ring with `ExtensionNames = ["redact-email"]`. The ring changes what
-the model receives. It does not change what is stored: the run records the parameter values
-as you passed them (`Tracon:RunRecording:RecordRunInput`), so redact a value before the run
-when it must not be kept.
+the model receives. It does not change what is stored: the run records the parameter values as
+the content guards left them (`Tracon:RunRecording:RecordRunInput`). Mask with a content guard,
+or redact a value before the run, when it must not be kept.
 
 ## Group chat and processes
 

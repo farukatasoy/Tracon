@@ -407,7 +407,7 @@ public static partial class TraconServiceCollectionExtensions
 
                 // When not registered, a definition using McpResourceUris gets a
                 // compilation error. Tracon.Mcp's UseMcp() call registers this.
-                McpResources = provider.GetService<IMcpResourceContextProviderFactory>(),
+                McpResources = provider.GetService<IMcpResourceMessageFactory>(),
 
                 // When not registered, a definition naming McpSkills gets a
                 // compilation error. Tracon.Mcp's UseMcp() call registers this.

@@ -278,9 +278,17 @@ public sealed partial class RunRecordingAgent
         // The record of what the caller bound; see TraconRunOptions.ParameterValues. An agent the catalog
         // compiled for resolve-time values carries the same record as a marker (BoundParameterValues);
         // the run option wins when both exist. The run records it and a tool of the root run reads it from the
-        // scope: one value, read once, here, in this synchronous body.
+        // scope: one value, read once, here, in this synchronous body. Where a content guard masked or withheld a
+        // value, the record and the tool get what the guard left of it, as the model does.
         var markedValues = InnerAgent.GetService<BoundParameterValues>();
-        var parameterValues = ParameterValueSet.AsReadOnly(runOptions?.ParameterValues ?? markedValues?.Values);
+        var suppliedValues = runOptions?.ParameterValues ?? markedValues?.Values;
+
+        if (InnerAgent.GetService<GuardedParameterAgent>() is { } guarded)
+        {
+            suppliedValues = guarded.Verdict.Recorded(suppliedValues);
+        }
+
+        var parameterValues = ParameterValueSet.AsReadOnly(suppliedValues);
 
         var scope = new AgentRunScope
         {

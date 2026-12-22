@@ -4,6 +4,23 @@ using Microsoft.Extensions.Options;
 
 namespace Tracon;
 
+/// <summary>One guard's decision about a text: a mask or a block.</summary>
+/// <param name="GuardName">The guard that decided.</param>
+/// <param name="Result">What it decided.</param>
+internal sealed record ContentGuardDecision(string GuardName, ContentGuardResult Result);
+
+/// <summary>What the guard chain decided about a text, before anything is recorded.</summary>
+/// <param name="Masked">The text the masks left; <see langword="null"/> when no guard masked.</param>
+/// <param name="Decisions">The decisions in the order the guards made them.</param>
+internal sealed record ContentGuardEvaluation(string? Masked, IReadOnlyList<ContentGuardDecision> Decisions)
+{
+    /// <summary>Every guard let the text through unchanged.</summary>
+    public static ContentGuardEvaluation Allowed { get; } = new(null, []);
+
+    /// <summary>Gets whether a guard blocked the text.</summary>
+    public bool Blocked => Decisions is [.., { Result.Action: ContentGuardAction.Block }];
+}
+
 /// <summary>
 /// Pipeline that runs the registered <see cref="IContentGuard"/> and <see cref="IMediaContentGuard"/>
 /// implementations in sequence and records their decisions.
@@ -231,14 +248,52 @@ internal sealed class ContentGuardPipeline
         string? modelId,
         CancellationToken cancellationToken = default)
     {
+        var scope = TraconRunContext.Current;
+        var evaluation = await EvaluateAsync(
+                direction, text, source, toolName, modelId, scope?.RunId, tenantId: null, scope?.AgentName ?? _agentName,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        // The blocked text is deliberately not recorded (in the spirit of the secrets rule, same rationale as
+        // InspectAsync's exception message).
+        return evaluation.Blocked ? ContentGuardMessageMasker.ContentBlockedText : evaluation.Masked;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="text"/> through every guard, records nothing and returns the decisions with the verdict, so a
+    /// caller that reads a text before its run has a record can record them once it does
+    /// (<see cref="RecordDecisionAsync"/>).
+    /// </summary>
+    /// <param name="direction">The direction of the inspection.</param>
+    /// <param name="text">The text to inspect.</param>
+    /// <param name="source">The source of the inspected text.</param>
+    /// <param name="toolName">The tool name when <paramref name="source"/> is a tool result.</param>
+    /// <param name="modelId">The identity of the model being called.</param>
+    /// <param name="runId">The run the text belongs to; <see langword="null"/> before there is one.</param>
+    /// <param name="tenantId">The run's tenant; <see langword="null"/> reads the ambient one.</param>
+    /// <param name="agentName">The agent the text is read for.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The masked text and the decisions; a block is the last decision and ends the chain.</returns>
+    public async ValueTask<ContentGuardEvaluation> EvaluateAsync(
+        ContentGuardDirection direction,
+        string text,
+        ContentGuardSource source,
+        string? toolName,
+        string? modelId,
+        Guid? runId,
+        string? tenantId,
+        string? agentName,
+        CancellationToken cancellationToken = default)
+    {
         if (string.IsNullOrEmpty(text))
         {
-            return null;
+            return ContentGuardEvaluation.Allowed;
         }
 
         var scope = TraconRunContext.Current;
         var current = text;
-        var changed = false;
+        string? masked = null;
+        List<ContentGuardDecision>? decisions = null;
 
         foreach (var guard in _guards)
         {
@@ -246,9 +301,9 @@ internal sealed class ContentGuardPipeline
             {
                 Direction = direction,
                 Text = current,
-                RunId = scope?.RunId,
-                TenantId = scope?.TenantId ?? _tenantContext.TenantId,
-                AgentName = scope?.AgentName ?? _agentName,
+                RunId = runId,
+                TenantId = tenantId ?? scope?.TenantId ?? _tenantContext.TenantId,
+                AgentName = agentName,
                 ModelId = modelId,
                 Source = source,
                 ToolName = toolName,
@@ -256,26 +311,43 @@ internal sealed class ContentGuardPipeline
 
             var result = await guard.InspectAsync(context, cancellationToken).ConfigureAwait(false);
 
-            switch (result.Action)
+            if (result.Action == ContentGuardAction.Block)
             {
-                case ContentGuardAction.Block:
-                    // The blocked text is deliberately not recorded (in the
-                    // spirit of the secrets rule, same rationale as InspectAsync's
-                    // exception message).
-                    return "[content_blocked]";
+                (decisions ??= []).Add(new ContentGuardDecision(guard.Name, result));
 
-                case ContentGuardAction.Mask when result.MaskedText is { } replacement:
-                    current = replacement;
-                    changed = true;
-                    break;
+                return new ContentGuardEvaluation(masked, decisions);
+            }
 
-                default:
-                    break;
+            if (result is { Action: ContentGuardAction.Mask, MaskedText: { } replacement })
+            {
+                (decisions ??= []).Add(new ContentGuardDecision(guard.Name, result));
+                current = replacement;
+                masked = replacement;
             }
         }
 
-        return changed ? current : null;
+        return decisions is null ? ContentGuardEvaluation.Allowed : new ContentGuardEvaluation(masked, decisions);
     }
+
+    /// <summary>Records a decision <see cref="EvaluateAsync"/> returned: the run event, and a block in the audit trail.</summary>
+    /// <param name="decision">The decision.</param>
+    /// <param name="direction">The direction of the inspection.</param>
+    /// <param name="scope">The run it is recorded on; <see langword="null"/> outside a run.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The run event written; <see langword="null"/> outside a run.</returns>
+    public ValueTask<RunEvent?> RecordDecisionAsync(
+        ContentGuardDecision decision,
+        ContentGuardDirection direction,
+        AgentRunScope? scope,
+        CancellationToken cancellationToken)
+        => RecordAsync(decision.GuardName, decision.Result, direction, scope, cancellationToken);
+
+    /// <summary>The exception a blocking decision ends a run with.</summary>
+    /// <param name="decision">The blocking decision.</param>
+    /// <param name="direction">The direction of the inspection.</param>
+    /// <returns>The exception.</returns>
+    public static TraconContentBlockedException Refusal(ContentGuardDecision decision, ContentGuardDirection direction)
+        => Blocked(decision.GuardName, decision.Result, direction, "text");
 
     /// <summary>Runs a piece of binary content through every media guard.</summary>
     /// <param name="direction">The direction of the inspection.</param>
@@ -455,7 +527,7 @@ internal sealed class ContentGuardPipeline
     /// writing it to a log would make the problem permanent (in the spirit of
     /// the same direction as <c>AuditSecretFilter</c>).
     /// </remarks>
-    private async ValueTask RecordAsync(
+    private async ValueTask<RunEvent?> RecordAsync(
         string guardName,
         ContentGuardResult result,
         ContentGuardDirection direction,
@@ -467,9 +539,11 @@ internal sealed class ContentGuardPipeline
             CultureInfo.InvariantCulture,
             $"{guardName}/{result.RuleName ?? "unknown"} ({direction})");
 
+        RunEvent? recorded = null;
+
         if (scope?.Writer is { } writer)
         {
-            await writer.AppendAsync(
+            recorded = await writer.AppendAsync(
                 new RunEventDraft(blocked ? RunEventType.ContentBlocked : RunEventType.ContentMasked)
                 {
                     Text = summary,
@@ -480,7 +554,7 @@ internal sealed class ContentGuardPipeline
 
         if (!blocked)
         {
-            return;
+            return recorded;
         }
 
         await AuditRecorder.WriteAsync(
@@ -496,6 +570,8 @@ internal sealed class ContentGuardPipeline
             before: null,
             after: Describe(guardName, result, direction),
             cancellationToken).ConfigureAwait(false);
+
+        return recorded;
     }
 
     /// <summary>Describes the decision as JSON. Carries no content.</summary>

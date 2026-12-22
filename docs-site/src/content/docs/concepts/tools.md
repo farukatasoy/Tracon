@@ -597,9 +597,10 @@ lists count toward the same limit per agent.
 **Treat the skill text as third-party input.**
 
 - The name and the description reach the model's instructions on every run, without an
-  approval, as the descriptions of an MCP server's tools do. A content guard does not see
-  them there, because it reads messages, not instructions; it does see the text `load_skill`
-  returns. Register only servers you trust that far.
+  approval. A registered [content guard](/concepts/governance/#text-that-goes-into-the-instructions)
+  reads both as `Document` when the skill is offered, pinned or not, and a skill it masks or
+  blocks is not offered; it also sees the text `load_skill` returns. It does not read the
+  descriptions of an MCP server's tools. Register only servers you trust that far.
 - `load_skill` and `read_skill_resource` of a remote skill always ask a person.
   `DisableReadApproval` cannot be combined with `McpSkills` (`400`), so such an agent cannot
   be exposed over A2A or MCP, and a run without a session ends at the first read. No

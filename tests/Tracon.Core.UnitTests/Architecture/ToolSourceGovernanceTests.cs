@@ -108,8 +108,6 @@ public sealed partial class ToolSourceGovernanceTests
     {
         ["src/Tracon.Core/Compilation/AgentDefinitionCompiler.Memory.cs :: framework provider:TextSearchProvider"] =
             "Searches before each turn (the default) and adds messages; its on-demand mode, which has a tool, is GovernedTextSearchProvider.",
-        ["src/Tracon.Mcp/Internal/McpResourceContextProvider.cs :: Tracon context provider:McpResourceContextProvider"] =
-            "Adds the text of the declared resources to the instructions; no tool.",
         ["src/Tracon.Core/Memory/RetrievedContextProvider.cs :: Tracon context provider:RetrievedContextProvider"] =
             "Wraps the text search above and marks the messages it added; it adds no tool of its own.",
     };
