@@ -392,7 +392,8 @@ targets on outbound connections, the prefix and tenant segment of a configuratio
 anonymous remote access, and credential headers of MCP servers and webhooks.
 [Upgrading a production deployment](/guides/production-upgrades/) says what each one now
 refuses and what to change. Read it before you upgrade an installation set up on an earlier
-preview.
+preview. It also says what holds [while two versions are up](/guides/production-upgrades/#two-versions-are-up-during-a-rolling-upgrade)
+during a rolling upgrade.
 
 ## When the state preflight comes back red
 
@@ -402,125 +403,16 @@ with `3` when it finds stored state the new build cannot read. What to do then i
 
 ## What a failure actually does
 
-The behaviours below are measured, not inferred. Each one has a failure manifest
-in the test suite that runs on every build, and each is stated as what was
-observed rather than as a guarantee.
+Each of these was measured, and is described with the subject it belongs to:
 
-:::caution[Measured, not promised]
-These observations describe how one Tracon version behaves against one SQL
-store, and they set no service level. Two instances on one PostgreSQL or SQL
-Server database are supported ([Run more than one
-instance](/guides/multiple-instances/)); more than two are not measured.
-SQLite remains a single-process store; run the scenarios below on PostgreSQL or
-SQL Server.
-:::
-
-### A worker process dies mid-job
-
-The job stays leased to the dead worker until its lease expires. No other worker
-touches it before then — the lease is a database row, so a process that dies
-without releasing anything still holds it for the remainder of the term. Once
-`LeaseDuration` elapses, another worker leases the job, `Attempt` increments, and
-the job runs again from the start. The term is measured on the database server's
-clock (PostgreSQL and SQL Server), so the clocks of the machines the workers run on
-do not move its end.
-
-Two consequences follow, and both are yours to design for:
-
-- **Recovery is not instant.** A job's worst-case stall after a crash is one full
-  `LeaseDuration`. That value is the trade: shorter recovers faster, longer
-  tolerates more pause, garbage collection, and network wobble before a live
-  worker's own job is stolen from underneath it.
-- **Execution is at-least-once, never exactly-once.** The crashed attempt's
-  side effects already happened. Item progress is idempotent — a re-reported item
-  does not double the job's counters — but nothing outside the database is.
-  Application-level idempotency for irreversible actions is not optional.
-
-What does **not** happen is two workers inside the same job at once. That is the
-guarantee the lease actually provides.
-
-### The database is unreachable
-
-Three different behaviours, deliberately:
-
-- **Reads and queue operations fail loudly.** A store call raises the provider's
-  exception. It never degrades into an empty list, because an empty answer is
-  indistinguishable from "no data" and would be read as success.
-- **Run recording fails quietly.** The recorder disables itself for that run,
-  logs, and the run continues. Observability must not break functionality.
-- **Worker processes stay up.** A failed queue tick is logged and the next tick
-  runs, and the process resumes when the database returns. Work in flight when
-  the database went away is lost the same way a crash loses it — the job is not
-  completed, and it becomes leasable again once its lease expires.
-
-### The provider times out
-
-A timeout moves to the next link of the model fallback chain, and the client sees
-an ordinary answer. Without a fallback the run is recorded as `Failed` with the
-`Timeout` error class and the endpoint answers `502`.
-
-:::note[Fixed in a recent version]
-Earlier versions recorded a provider timeout as a **cancelled** run and answered
-`200` with an empty body, because .NET reports an `HttpClient` timeout as a
-`TaskCanceledException`. If you have dashboards or alerts keyed on cancelled runs,
-expect timeouts to move out of that bucket and into `Timeout` after upgrading.
-:::
-
-### A run event sink is slow
-
-Sink dispatch is **inline** on the recording path. A failing sink is isolated —
-it is disabled for that run after its first failure and the run finishes normally
-— but a *slow* sink is not: its latency is added to every event the run produces.
-"Observability must not break functionality" means it cannot break a run; it does
-not mean it cannot slow one. A sink that talks to a network target must buffer
-internally and return immediately.
-
-### A retention pass deletes at volume
-
-A delete of the rows a retention pass targets takes row locks, not a table lock.
-Reads of the same table, and writes of rows the delete does not match, both run
-to completion while one is in flight — verified against PostgreSQL with the
-delete deliberately left uncommitted. Batch size is your lock-duration control:
-a pass deletes exactly its batch and leaves the rest for the next call, which is
-why cleanup never becomes one unbounded statement.
-
-### Many subscribers read one run's stream
-
-Every subscriber reads the same complete sequence from the store, from the
-beginning — a late subscriber has not missed anything, and an abandoned reader
-changes nothing for the others. The cost model to size for is therefore
-*subscribers x events* of database reads, not one read shared between them.
-(What is measured is the recorded stream of a finished run, which is the case
-where every subscriber must agree exactly; a live run's tail adds polling on top
-of the same per-subscriber reads.)
-
-### Two versions are up during a rolling upgrade
-
-Migrations are additive, so a process running the older version keeps reading and
-writing the tables it knows while the newer schema is already applied, and both
-lease from the same queue without collision. Verify the window before you open it
-with `tracon state-check`, which reads and writes nothing. Keep the window
-short and planned; an indefinite dual-version deployment is not a supported shape.
-
-Unlike the other behaviours on this page, this one is measured with **one** build
-standing in for both sides — a process that enabled fewer optional migration sets
-than the schema has. Two released Tracon versions running side by side is not
-something we have measured, which is another reason to keep the window short.
-
-A version that reads leases on the database server's clock still has to read the leases
-an older version wrote with its own machine's clock. While both run, a lease written by
-an older node whose clock is an hour ahead stays live for that hour on the newer
-nodes, and one written by a node an hour behind reads as over at once. Check the clocks
-of your nodes (NTP) before you start rolling, then roll.
-
-### A node's clock is ahead of the database's
-
-A job is stamped with the time of the node that queues it, and the lease statement
-compares that time with the database server's clock. A node whose clock runs ahead
-therefore delays every run and webhook it queues by that much, even when it is the only
-node: a job stamped 90 seconds ahead stayed unleased in the PostgreSQL 18 and SQL Server
-2022 tests. Keep your application clocks within the lease duration of the database's
-(NTP). Stamping the time on the database's clock is not done yet.
+- <span id="a-worker-process-dies-mid-job"></span>[A worker process dies mid-job](/guides/background-work/#a-worker-process-dies-mid-job)
+- <span id="the-database-is-unreachable"></span>[The database is unreachable](/guides/reliability/#the-database-is-unreachable)
+- <span id="the-provider-times-out"></span>[The provider times out](/guides/reliability/#the-provider-times-out)
+- <span id="a-run-event-sink-is-slow"></span>[A run event sink is slow](/guides/reliability/#a-run-event-sink-is-slow)
+- <span id="a-retention-pass-deletes-at-volume"></span>[A retention pass deletes at volume](/guides/reliability/#a-retention-pass-deletes-at-volume)
+- <span id="many-subscribers-read-one-runs-stream"></span>[Many subscribers read one run's stream](/guides/reliability/#many-subscribers-read-one-runs-stream)
+- <span id="two-versions-are-up-during-a-rolling-upgrade"></span>[Two versions are up during a rolling upgrade](/guides/production-upgrades/#two-versions-are-up-during-a-rolling-upgrade)
+- <span id="a-nodes-clock-is-ahead-of-the-databases"></span>[A node's clock is ahead of the database's](/guides/background-work/#a-nodes-clock-is-ahead-of-the-databases)
 
 ## What one environment measured
 

@@ -773,6 +773,42 @@ normal operation between cancellation checks, and make all external side effects
 idempotent.
 :::
 
+The next two behaviours are measured, not inferred: they were observed in the PostgreSQL and
+SQL Server tests, and they set no service level.
+
+### A worker process dies mid-job
+
+The job stays leased to the dead worker until its lease expires. No other worker
+touches it before then — the lease is a database row, so a process that dies
+without releasing anything still holds it for the remainder of the term. Once
+`LeaseDuration` elapses, another worker leases the job, `Attempt` increments, and
+the job runs again from the start. The term is measured on the database server's
+clock (PostgreSQL and SQL Server), so the clocks of the machines the workers run on
+do not move its end.
+
+Two consequences follow, and both are yours to design for:
+
+- **Recovery is not instant.** A job's worst-case stall after a crash is one full
+  `LeaseDuration`. That value is the trade: shorter recovers faster, longer
+  tolerates more pause, garbage collection, and network wobble before a live
+  worker's own job is stolen from underneath it.
+- **Execution is at-least-once, never exactly-once.** The crashed attempt's
+  side effects already happened. Item progress is idempotent — a re-reported item
+  does not double the job's counters — but nothing outside the database is.
+  Application-level idempotency for irreversible actions is not optional.
+
+What does **not** happen is two workers inside the same job at once. That is the
+guarantee the lease actually provides.
+
+### A node's clock is ahead of the database's
+
+A job is stamped with the time of the node that queues it, and the lease statement
+compares that time with the database server's clock. A node whose clock runs ahead
+therefore delays every run and webhook it queues by that much, even when it is the only
+node: a job stamped 90 seconds ahead stayed unleased in the PostgreSQL 18 and SQL Server
+2022 tests. Keep your application clocks within the lease duration of the database's
+(NTP). Stamping the time on the database's clock is not done yet.
+
 ### Wait between attempts
 
 A failed attempt that asks for no delay lets its job be leased again at the worker's next
@@ -835,5 +871,5 @@ an attempt. A job on its last attempt fails and is not released.
 ## Read next
 
 - [Write your own job handler](/guides/write-your-own-job-handler/) — the `IJobHandler` at-least-once contract, and the reusable test suite that verifies it
-- [Reliable runs](/guides/reliability/) — what happens to a queued run when a worker dies during execution
+- [Reliable runs](/guides/reliability/) — what was observed when the database, a provider or a run event sink fails
 - [Production deployment](/guides/production/) — where the worker process lives and how many of them you run

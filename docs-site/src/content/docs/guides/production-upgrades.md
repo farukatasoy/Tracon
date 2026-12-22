@@ -3,9 +3,11 @@ title: Upgrading a production deployment
 description: The boundaries that tightened between releases, from outbound targets and key prefixes to tenant key space, anonymous access, and credential headers, and what to change.
 ---
 
-Some releases tighten a boundary that a running deployment relied on. Each section
-below says what is now refused, how the refusal reads, and what to change. Read it
-before you upgrade an installation that was set up on an earlier preview.
+Some releases tighten a boundary that a running deployment relied on. The sections
+below say what is now refused, how the refusal reads, and what to change. Read them
+before you upgrade an installation that was set up on an earlier preview. The last two
+are about the upgrade itself: [the rolling window](#two-versions-are-up-during-a-rolling-upgrade)
+and [a red state preflight](#when-the-state-preflight-comes-back-red).
 
 ```mermaid
 flowchart LR
@@ -259,6 +261,27 @@ rewritten.
 
   It covers tables that role creates later, this one included. A role that owns the
   schema and applies the migrations itself needs nothing.
+
+## Two versions are up during a rolling upgrade
+
+Migrations are additive, so a process running the older version keeps reading and
+writing the tables it knows while the newer schema is already applied, and both
+lease from the same queue without collision. One exception is on this page: an older node's
+[trace writes](#stored-traces-belong-to-one-run). Verify the window before you open it
+with `tracon state-check`, which reads and writes nothing. Keep the window
+short and planned; an indefinite dual-version deployment is not a supported shape.
+
+This behaviour is measured, not promised, and sets no service level. Unlike the
+[other measured failures](/guides/reliability/#what-a-failure-actually-does), it is measured with **one** build
+standing in for both sides — a process that enabled fewer optional migration sets
+than the schema has. Two released Tracon versions running side by side is not
+something we have measured, which is another reason to keep the window short.
+
+A version that reads leases on the database server's clock still has to read the leases
+an older version wrote with its own machine's clock. While both run, a lease written by
+an older node whose clock is an hour ahead stays live for that hour on the newer
+nodes, and one written by a node an hour behind reads as over at once. Check the clocks
+of your nodes (NTP) before you start rolling, then roll.
 
 ## When the state preflight comes back red
 
