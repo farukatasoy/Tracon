@@ -5,8 +5,8 @@ using Tracon.PostgreSql.IntegrationTests.Infrastructure;
 namespace Tracon.PostgreSql.IntegrationTests;
 
 /// <summary>
-/// The hybrid search of <see cref="PgVectorSearchStore"/>: a keyword leg over the generated
-/// <c>tsvector</c> column next to the vector leg, fused by reciprocal rank.
+/// The hybrid search of <see cref="PgVectorSearchStore"/>: a keyword leg over the
+/// <c>document_embedding_terms</c> table next to the vector leg, fused by reciprocal rank.
 /// </summary>
 /// <remarks>
 /// Embeddings are written by hand (three dimensions), so "far" and "near" are facts of the test
@@ -136,10 +136,15 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
     {
         await SeedCorpusAsync();
 
+        // Cosine distance about 0.71 from the query.
+        await UpsertAsync("default", "beyond", "General information.", [0.3f, 1f, 0f]);
+
         var hybrid = await SearchAsync(Code, top: 30, maxDistance: 0.5);
 
-        // The target is at distance 1: the vector leg drops it, the keyword leg brings it back.
+        // The target is at distance 1: the vector leg drops it, the keyword leg brings it back. A chunk beyond the
+        // limit that holds no searched word has no way in.
         Sources(hybrid).ShouldContain("target", StringComparer.Ordinal);
+        Sources(hybrid).ShouldNotContain("beyond", StringComparer.Ordinal);
         hybrid.Where(static hit => !IsSource(hit, "target")).ShouldAllBe(static hit => hit.Distance <= 0.5);
     }
 
@@ -159,27 +164,48 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
     }
 
     [Fact]
-    public async Task Another_tenants_matches_do_not_take_the_keyword_candidates()
+    public async Task Another_tenants_rows_do_not_take_the_candidates()
     {
-        // Each leg takes a small multiple of Top. If the keyword leg did not filter the tenant itself, tenant B's
-        // forty better-ranked matches would fill it and tenant A's own chunk would fall out, although the final
-        // join still hides B's rows.
-        for (var index = 0; index < 40; index++)
+        // Each leg takes four times Top candidates. If a leg did not filter the tenant itself, tenant B's thirty nearer
+        // and better-ranked rows would fill it, and tenant A's own chunk would fall out, although the final join still
+        // hides B's rows. Thirty stays under the HNSW default of forty candidates, whatever plan the server picks.
+        for (var index = 0; index < 30; index++)
         {
             await UpsertAsync("tenant-b", $"b-{index}", $"{Code} {Code} {Code}", [1f, 0f, 0f]);
         }
 
         for (var index = 0; index < 10; index++)
         {
-            await UpsertAsync("tenant-a", $"a-{index}", "General information.", [1f, 0.01f * index, 0f]);
+            await UpsertAsync("tenant-a", $"a-{index}", "General information.", [1f, 0.01f * (index + 1), 0f]);
         }
 
         await UpsertAsync("tenant-a", "a-code", $"Tenant A's note on {Code}.", [0f, 0f, 1f]);
 
         var asA = await SearchAsync(Code, top: 2, tenant: "tenant-a");
 
-        Sources(asA).ShouldContain("a-code", StringComparer.Ordinal);
-        asA.ShouldAllBe(static hit => hit.SourceId.StartsWith("a-", StringComparison.Ordinal));
+        // a-0 comes from the vector leg, a-code from the keyword leg.
+        Sources(asA).ShouldBe(["a-0", "a-code"]);
+    }
+
+    [Fact]
+    public async Task Another_collections_rows_do_not_take_the_candidates()
+    {
+        for (var index = 0; index < 30; index++)
+        {
+            await _context.Vectors.UpsertAsync(
+                "default", "other", $"o-{index}", [Chunk($"{Code} {Code} {Code}", [1f, 0f, 0f])]);
+        }
+
+        for (var index = 0; index < 10; index++)
+        {
+            await UpsertAsync("default", $"k-{index}", "General information.", [1f, 0.01f * (index + 1), 0f]);
+        }
+
+        await UpsertAsync("default", "k-code", $"A note on {Code}.", [0f, 0f, 1f]);
+
+        var hybrid = await SearchAsync(Code, top: 2);
+
+        Sources(hybrid).ShouldBe(["k-0", "k-code"]);
     }
 
     [Fact]
@@ -340,8 +366,12 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
             () => _context.Vectors.SearchAsync(Request(Code, top: 3), cancellation.Token).AsTask());
     }
 
+    /// <summary>
+    /// A search that runs while a source is being uploaded sees that source as one whole upload or not at all: both
+    /// legs and the final read are one statement.
+    /// </summary>
     [Fact]
-    public async Task A_search_during_uploads_of_the_same_source_sees_one_upload_of_it()
+    public async Task A_search_while_a_source_is_uploaded_sees_a_whole_upload_or_none()
     {
         const int rounds = 10;
         const int uploaders = 4;
@@ -350,9 +380,9 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
         for (var round = 0; round < rounds; round++)
         {
             var source = $"document-{round}";
-            using var start = new Barrier(uploaders + 1);
+            using var start = new Barrier(uploaders);
 
-            var uploads = Enumerable.Range(0, uploaders)
+            var uploads = Task.WhenAll(Enumerable.Range(0, uploaders)
                 .Select(uploader => Task.Run(
                     async () =>
                     {
@@ -372,28 +402,29 @@ public sealed class PgVectorSearchStoreHybridTests(PostgresFixture fixture) : IA
                                 .ToArray(),
                             TestContext.Current.CancellationToken);
                     },
-                    TestContext.Current.CancellationToken))
-                .ToArray();
+                    TestContext.Current.CancellationToken)));
 
-            var search = Task.Run(
-                async () =>
+            IReadOnlyList<VectorSearchHit> hits;
+
+            do
+            {
+                var uploaded = uploads.IsCompleted;
+                hits = await SearchAsync(Code, top: 100);
+                var ofSource = hits.Where(hit => IsSource(hit, source)).Select(static hit => hit.Content).ToList();
+
+                ofSource.Count.ShouldBeOneOf(0, chunkCount);
+                ofSource.Select(static content => content.Split("-chunk-")[0]).Distinct(StringComparer.Ordinal).Count()
+                    .ShouldBeLessThanOrEqualTo(1, $"round {round}: one statement reads one upload of the source");
+
+                if (uploaded)
                 {
-                    start.SignalAndWait();
+                    ofSource.Count.ShouldBe(chunkCount, $"round {round}: the uploads have finished");
+                    break;
+                }
+            }
+            while (true);
 
-                    return await _context.Vectors.SearchAsync(Request(Code, top: 100), TestContext.Current.CancellationToken);
-                },
-                TestContext.Current.CancellationToken);
-
-            await Task.WhenAll(uploads);
-            var hits = await search;
-
-            var uploaderTags = hits
-                .Where(hit => string.Equals(hit.SourceId, source, StringComparison.Ordinal))
-                .Select(static hit => hit.Content.Split("-chunk-")[0])
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-
-            uploaderTags.Count.ShouldBeLessThanOrEqualTo(1, $"round {round}: one statement reads one upload of the source");
+            await uploads;
         }
     }
 

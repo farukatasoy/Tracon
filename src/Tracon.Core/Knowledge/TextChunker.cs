@@ -222,10 +222,15 @@ internal static class TextChunker
     /// The sections an ATX heading outside a fenced code block starts. Text before the first heading is a section of
     /// its own, unless it is blank.
     /// </summary>
+    /// <remarks>
+    /// A heading counts at the start of its line (up to three spaces), not inside a list item or a block quote. A fence
+    /// may open on a list item or a quoted line; such a fence, and one on a line indented four or more, ends where its
+    /// list item, block quote or indented block ends, even unclosed.
+    /// </remarks>
     private static List<(int Start, int Length)> MarkdownSections(string text)
     {
         var headings = new List<int>();
-        var fence = default((char Mark, int Length));
+        var fence = default(Fence);
         var position = 0;
 
         while (position < text.Length)
@@ -234,29 +239,13 @@ internal static class TextChunker
             var lineEnd = newline < 0 ? text.Length : position + newline;
             var line = text.AsSpan(position, lineEnd - position);
 
-            var indent = 0;
-
-            while (indent < line.Length && indent <= 3 && line[indent] == ' ')
+            if (fence.Length == 0 || !ReadsInside(line, ref fence))
             {
-                indent++;
-            }
-
-            if (indent <= 3)
-            {
-                var rest = line[indent..];
-
-                if (fence.Length > 0)
-                {
-                    if (ClosesFence(rest, fence))
-                    {
-                        fence = default;
-                    }
-                }
-                else if (TryOpenFence(rest, out var opened))
+                if (TryReadFenceOpening(line, out var opened))
                 {
                     fence = opened;
                 }
-                else if (IsHeading(rest))
+                else if (Indentation(line, out var content) <= 3 && IsHeading(content))
                 {
                     headings.Add(position);
                 }
@@ -293,6 +282,162 @@ internal static class TextChunker
         return sections;
     }
 
+    /// <summary>Reads a line while a fence is open.</summary>
+    /// <returns><see langword="false"/> when the fence's block quote or list item ended before this line.</returns>
+    private static bool ReadsInside(ReadOnlySpan<char> line, ref Fence fence)
+    {
+        var body = line;
+
+        for (var level = 0; level < fence.Quotes; level++)
+        {
+            if (!TryStripQuote(ref body))
+            {
+                fence = default;
+                return false;
+            }
+        }
+
+        var indent = Indentation(body, out var content);
+
+        if (fence.Column > 0 && !content.IsEmpty && indent < fence.Column)
+        {
+            fence = default;
+            return false;
+        }
+
+        if (indent <= fence.Column + 3 && ClosesFence(content, fence))
+        {
+            fence = default;
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether a line opens a fence, after any block quote markers and list markers it starts with.</summary>
+    private static bool TryReadFenceOpening(ReadOnlySpan<char> line, out Fence fence)
+    {
+        var body = line;
+        var quotes = 0;
+        var column = 0;
+        var listItem = false;
+
+        while (true)
+        {
+            if (TryStripQuote(ref body))
+            {
+                quotes++;
+                column = 0;
+                listItem = false;
+                continue;
+            }
+
+            var indent = Indentation(body, out var content);
+
+            if (TryStripListMarker(ref content, out var width))
+            {
+                column += indent + width;
+                listItem = true;
+                body = content;
+                continue;
+            }
+
+            column += indent;
+            fence = default;
+
+            if (content.IsEmpty || content[0] is not ('`' or '~'))
+            {
+                return false;
+            }
+
+            var run = MarkRun(content, content[0]);
+
+            // A backtick fence cannot carry a backtick in its info string: that line is inline code.
+            if (run < 3 || (content[0] == '`' && content[run..].Contains('`')))
+            {
+                return false;
+            }
+
+            fence = new Fence(content[0], run, quotes, listItem || indent > 3 ? column : 0);
+            return true;
+        }
+    }
+
+    /// <summary>A block quote marker after at most three spaces, with the one space that may follow it.</summary>
+    private static bool TryStripQuote(ref ReadOnlySpan<char> line)
+    {
+        var spaces = 0;
+
+        while (spaces < line.Length && spaces < 3 && line[spaces] == ' ')
+        {
+            spaces++;
+        }
+
+        if (spaces >= line.Length || line[spaces] != '>')
+        {
+            return false;
+        }
+
+        line = line[(spaces + 1)..];
+
+        if (!line.IsEmpty && line[0] is ' ' or '\t')
+        {
+            line = line[1..];
+        }
+
+        return true;
+    }
+
+    /// <summary>A bullet or ordered list marker followed by white space; <paramref name="width"/> is the columns it takes.</summary>
+    private static bool TryStripListMarker(ref ReadOnlySpan<char> line, out int width)
+    {
+        width = 0;
+        var marker = 0;
+
+        if (!line.IsEmpty && line[0] is '-' or '*' or '+')
+        {
+            marker = 1;
+        }
+        else
+        {
+            var digits = 0;
+
+            while (digits < line.Length && digits < 9 && char.IsAsciiDigit(line[digits]))
+            {
+                digits++;
+            }
+
+            if (digits > 0 && digits < line.Length && line[digits] is '.' or ')')
+            {
+                marker = digits + 1;
+            }
+        }
+
+        if (marker == 0 || marker >= line.Length || line[marker] is not (' ' or '\t'))
+        {
+            return false;
+        }
+
+        width = marker + Indentation(line[marker..], out var content);
+        line = content;
+        return true;
+    }
+
+    /// <summary>The columns of white space a line starts with (a tab goes to the next multiple of four), and the rest.</summary>
+    private static int Indentation(ReadOnlySpan<char> line, out ReadOnlySpan<char> content)
+    {
+        var columns = 0;
+        var index = 0;
+
+        while (index < line.Length && line[index] is ' ' or '\t')
+        {
+            columns = line[index] == '\t' ? ((columns / 4) + 1) * 4 : columns + 1;
+            index++;
+        }
+
+        content = line[index..];
+        return columns;
+    }
+
     private static int MarkRun(ReadOnlySpan<char> line, char mark)
     {
         var count = 0;
@@ -305,28 +450,7 @@ internal static class TextChunker
         return count;
     }
 
-    private static bool TryOpenFence(ReadOnlySpan<char> line, out (char Mark, int Length) fence)
-    {
-        fence = default;
-
-        if (line.IsEmpty || line[0] is not ('`' or '~'))
-        {
-            return false;
-        }
-
-        var run = MarkRun(line, line[0]);
-
-        // A backtick fence cannot carry a backtick in its info string: that line is inline code.
-        if (run < 3 || (line[0] == '`' && line[run..].Contains('`')))
-        {
-            return false;
-        }
-
-        fence = (line[0], run);
-        return true;
-    }
-
-    private static bool ClosesFence(ReadOnlySpan<char> line, (char Mark, int Length) fence)
+    private static bool ClosesFence(ReadOnlySpan<char> line, Fence fence)
     {
         var run = MarkRun(line, fence.Mark);
         return run >= fence.Length && line[run..].IsWhiteSpace();
@@ -337,4 +461,11 @@ internal static class TextChunker
         var run = MarkRun(line, '#');
         return run is >= 1 and <= 6 && (run == line.Length || line[run] is ' ' or '\t');
     }
+
+    /// <summary>An open fenced code block.</summary>
+    /// <param name="Mark">The fence character.</param>
+    /// <param name="Length">How many of it opened the block; zero means none is open.</param>
+    /// <param name="Quotes">How many block quote markers its opening line had.</param>
+    /// <param name="Column">Its column inside a list item or an indented line; zero for a top-level fence.</param>
+    private readonly record struct Fence(char Mark, int Length, int Quotes, int Column);
 }

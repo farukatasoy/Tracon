@@ -119,8 +119,9 @@ Turning `EnableKnowledge` on applies one additional migration set: it runs
 HNSW cosine-distance index, and creates `document_embedding_terms`, a keyword table with a
 GIN index that a trigger fills, for [hybrid search](#hybrid-search). The database role that applies migrations must be
 allowed to create the `vector` extension, or an operator must install it first —
-while the option stays off, none of this runs and no permission is needed. If you upgrade
-a database that already holds chunks, read
+while the option stays off, none of this runs and no permission is needed. The host applies
+this set (`AutoApplyMigrations`, or `IMigrationApplier.ApplyAsync()`); `tracon migrate`
+applies the core set only. If you upgrade a database that already holds chunks, read
 [the upgrade note](/guides/production-upgrades/#knowledge-base-keyword-index).
 
 ## Keep the knowledge base in a `VectorData` store
@@ -292,8 +293,9 @@ documents uploaded after the change; chunks you send yourself are never re-cut.
   needs two UTF-16 units, and every chunk is an exact slice of the text you sent.
 - `SplitOnMarkdownHeadings` cuts the text at Markdown headings (`#` to `######`) before
   it splits, so no chunk spans two sections. A `#` inside a fenced code block is not a
-  heading. The heading line stays in the first chunk of its section; later chunks of the
-  section do not repeat it, and the overlap never reaches into another section.
+  heading, also when the block opens on a list item or in a block quote. The heading line
+  stays in the first chunk of its section; later chunks of the section do not repeat it,
+  and the overlap never reaches into another section.
 
 For a pre-chunked pipeline, send `chunks`:
 
@@ -387,7 +389,8 @@ How the PostgreSQL store ranks:
   without such words searches every word, common words included (there are no stop words),
   so hybrid mode helps most when the query carries a code or a number. A word that
   PostgreSQL reads as several tokens (`ERR-9042` is `err` followed by `-9042`) must match
-  them next to each other.
+  them next to each other, so a query of only the digits does not find the code: `9042`
+  does not match `ERR-9042`, whose number the parser reads as `-9042`.
 - **No stemming and no stop words** (the `simple` configuration), because one database
   often holds documents in several languages. Case is folded by the database's locale:
   on a UTF-8 locale such as `en_US.UTF-8` it folds non-ASCII letters too — the dotted
@@ -397,6 +400,9 @@ How the PostgreSQL store ranks:
   word, so `ERR-1/ERR-2` is not found by `ERR-2`.
 - Only the first 65,536 characters of a chunk are indexed for keywords, because
   PostgreSQL limits the size of the index value. The vector ranking still sees the chunk.
+- **A query of common words is slower**, because every matching chunk is ranked: on 20,000
+  chunks of about 1,000 characters in a test container, such a hybrid search took about
+  170 ms, and one for a code about 5 ms.
 
 ## Manage sources
 
@@ -493,7 +499,8 @@ hybrid search, implement `SupportsKeywordSearch` in yours, or set the mode to `V
 
 **Hybrid search does not find a code.** Check that the code is in the chunk text exactly
 as written, within its first 65,536 characters, and that the query writes it the same way.
-The keyword index does not know that `ERR 9042` and `ERR-9042` are the same code.
+The keyword index does not know that `ERR 9042` and `ERR-9042` are the same code, and a
+query of only the digits (`9042`) does not find `ERR-9042`.
 
 **Search returns irrelevant chunks.** Run the diagnostic endpoint. Check collection,
 source content, chunk boundaries, embedding consistency, and distance distribution.

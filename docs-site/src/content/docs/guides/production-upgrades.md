@@ -242,9 +242,23 @@ rewritten.
   until it commits, so that no chunk is missed.
 - **Old nodes keep working.** The trigger fills the table for an upload from an instance of
   the earlier version too.
-- **Grant a restricted role the new table.** If your application role gets table-by-table
-  grants, give it `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `document_embedding_terms`;
-  without them every upload fails.
+- **Apply it through your host, not through `tracon migrate`.** The tool applies the core
+  set only, so it neither creates nor reports the keyword table. Keep
+  `AutoApplyMigrations` on for the upgrade, or run `IMigrationApplier.ApplyAsync()` from a
+  host configured with `EnableKnowledge`.
+- **Grant a restricted role before you upgrade.** If your application role gets
+  table-by-table grants, the new table has none: from the moment the migration commits,
+  every upload on every node fails with `permission denied for table
+  document_embedding_terms`, in vector mode too, until you grant it. Close that window
+  first, by running this as the role that applies the migrations (with your `SchemaName`):
+
+  ```sql
+  ALTER DEFAULT PRIVILEGES IN SCHEMA tracon
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO your_application_role;
+  ```
+
+  It covers tables that role creates later, this one included. A role that owns the
+  schema and applies the migrations itself needs nothing.
 
 ## When the state preflight comes back red
 

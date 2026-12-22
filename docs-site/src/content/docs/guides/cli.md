@@ -92,7 +92,7 @@ tracon --help
 
 | Command | Reaches | What it does |
 |---|---|---|
-| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string>` | Database, directly | Applies pending migrations. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step |
+| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string>` | Database, directly | Applies pending migrations of the core set. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step. The optional sets (knowledge base, read views) are applied by a host that enables them |
 | `tracon migrate status --provider ... --connection ...` | Database, directly | Lists pending migration names. Writes nothing |
 | `tracon state-check --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--sample <n>] [--json]` | Database, directly | Reports whether this build can read the session and workflow checkpoint state already in the database. Writes nothing |
 | `tracon health --url <base-url> [--token <token>] [--json]` | HTTP, through the typed client | Reads model provider health |

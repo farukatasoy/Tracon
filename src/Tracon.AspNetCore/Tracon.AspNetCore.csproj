@@ -95,8 +95,9 @@
   </ItemGroup>
 
   <!--
-    MCP server. GA package; NOT in the pre-release group. Lives
-    only here — Tracon.Mcp (client) stays in `.Core`.
+    MCP server. GA package; NOT in the pre-release group. The server
+    package lives only here; Tracon.Mcp (client) takes .Core and the
+    Tasks extension, never .AspNetCore.
   -->
   <ItemGroup Label="Model Context Protocol - server">
     <PackageReference Include="ModelContextProtocol.AspNetCore" />

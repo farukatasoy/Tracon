@@ -120,7 +120,7 @@ decisions can be overridden or composed with your own rules — see
 | Skills | `AddSkill()` or database/file skill sources | Markdown instructions and resources are bounded and validated; `GET /api/skills` and the console list all three sources with `origin` |
 | Skill scripts | `UseSkillScripts()` | Explicit enablement, platform-isolation acknowledgement, interpreter allowlist, a content-pinned tenant grant (platform authority for a stored script in a multi-tenant host), one content size limit for stored and file scripts, timeout, output limit, and concurrency limits |
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
-| Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
+| Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), OAuth coordination (token in memory or in the distributed cache), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
 | MCP resources | `AgentDefinition.McpResourceUris` | A bounded snapshot of selected server resources enters agent context |
 | Knowledge search | `IEmbeddingGenerator`, memory settings, and PostgreSQL or `UseVectorDataKnowledgeStore()` over a registered `VectorStore` | Character or token chunking with optional Markdown heading cuts, embedding, cosine search (HNSW in PostgreSQL), optional hybrid keyword and vector search (reciprocal rank fusion), tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota |
 
@@ -3977,7 +3977,8 @@ the rows its messages hold; when it does not stream, each row takes its duration
 time from what the chain noted. A call that the chain noted and the answer does not hold
 gets no row of its own: a model link
 ran it, the provider failed over, and the next link was answered from its result, so the
-call is not listed twice. When a run fails or is cancelled, the events of its calls carry
+call is not listed twice. A tool that a `Turn` ring of an agent extension adds is the
+exception: the next link can run it again, and the run still lists one call. When a run fails or is cancelled, the events of its calls carry
 the times the calls really ran.
 
 Some tools are outside the chain, among them a hosted tool, an agent called as a tool and
@@ -5442,6 +5443,8 @@ The one case that does **not** repeat a completed call is a provider fallback: i
 already finished before the primary provider failed, the fallback model asking the same
 question again is answered from that result instead of running the tool's body a second
 time — see [Fall back to a secondary provider](/guides/reliability/#fall-back-to-a-secondary-provider).
+A tool that a `Turn` ring of an agent extension adds is the exception: it can run again on the
+fallback model.
 
 ### Per-tenant tool policy
 
@@ -5839,6 +5842,11 @@ Tracon is only a client. Five guards:
 Prompts fetched from an MCP server are a **snapshot** an administrator copies into the
 console — an agent never pulls one live. Resource access is limited to the URI set the
 server itself advertises; accepting arbitrary URIs would be an SSRF tool.
+
+A tool that runs longer than a proxy between you and its server allows can run as an MCP
+task instead: with `Tracon:Mcp:EnableTasks`, Tracon takes a task id and polls for the
+result inside the run. See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
 
 OAuth tokens are **never written to the database**. By default they are held in memory,
 per tenant and server, in the process that obtained them. With more than one instance, set
@@ -10560,7 +10568,8 @@ public sealed class ToolCallLogDecorator(ToolCallLog log) : IAgentDecorator
 ```
 
 Give the decorator an `Order` above `0`. Run recording sits at `0` and hands the agents
-inside it a plain `AgentRunOptions`. MAF function middleware accepts that type. A
+inside it the framework's own options: a plain `AgentRunOptions`, or `ChatClientAgentRunOptions`
+when the run adds instructions. MAF function middleware accepts both. A
 decorator outside run recording receives Tracon's own run options, and the middleware
 rejects them.
 
@@ -10698,7 +10707,10 @@ What follows from the order:
 - **The response cache keys on the request after the ring.** Two requests that the ring
   makes the same share one cache entry.
 - **The fallback chain gets the same ring.** When a fallback model answers in place of the
-  agent's model, the ring factory builds a ring for that model's pipeline too.
+  agent's model, the ring factory builds a ring for that model's pipeline too. A tool that a
+  `Turn` ring adds is not in the chain's ledger of completed calls: when the fallback model
+  asks for it again, its body runs again, and the run record lists one call. Give a tool with a
+  side effect through a context provider instead.
 - **A provider failure passes up through the ring.** The circuit breaker counts it, the
   fallback chain moves on, and normalization masks it as before. An exception that the ring
   throws by itself is your code's: it is not counted and not masked, the same as an exception
@@ -10856,7 +10868,9 @@ What to know about this door:
   `ChatClientAgentRunOptions`, which carries no identifier. The run may add instructions and tool declarations, and it may
   turn parallel tool calls off (`AllowMultipleToolCalls = false`), which a handoff step does. A
   model id, a sampling setting, a tool mode, a response format, a chat client factory, or a tool
-  that runs throws `ArgumentException` before the run starts. No HTTP endpoint takes model options for one run. To change a run, change the
+  that runs throws `ArgumentException` before the run starts. A typed run is different:
+  `RunAsync<T>` on a catalog agent sets the schema of `T` on `AgentRunOptions.ResponseFormat`, so that
+  one run asks the model for `T` in place of the response format of the definition. No HTTP endpoint takes model options for one run. To change a run, change the
   definition, run an experiment, or declare a parameter.
 
 ## Build the agent in a factory
@@ -11037,7 +11051,7 @@ console.
 
 If you write executors with MAF source-generated handlers (`[MessageHandler]`), add the
 `Microsoft.Agents.AI.Workflows.Generators` analyzer package to your own project.
-Tracon does not reference it for you.
+Tracon does not reference it for you, and Tracon's tests do not run such an executor.
 
 See [Workflows](/concepts/workflows/) for the registration key, the helpers that give a
 code graph the time limit, retry, and budget of a stored one, and the full recording
@@ -12949,7 +12963,7 @@ tracon --help
 
 | Command | Reaches | What it does |
 |---|---|---|
-| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string>` | Database, directly | Applies pending migrations. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step |
+| `tracon migrate --provider <postgres\|sqlserver\|sqlite> --connection <connection-string>` | Database, directly | Applies pending migrations of the core set. Runs before the application ever starts, so a deployment pipeline can prepare the schema as its own step. The optional sets (knowledge base, read views) are applied by a host that enables them |
 | `tracon migrate status --provider ... --connection ...` | Database, directly | Lists pending migration names. Writes nothing |
 | `tracon state-check --provider <postgres\|sqlserver\|sqlite> --connection <connection-string> [--sample <n>] [--json]` | Database, directly | Reports whether this build can read the session and workflow checkpoint state already in the database. Writes nothing |
 | `tracon health --url <base-url> [--token <token>] [--json]` | HTTP, through the typed client | Reads model provider health |
@@ -15422,6 +15436,100 @@ An agent can also receive static MCP resources at run start through
 64 KB per resource and 256 KB total. `UseMcp()` is required. This field is currently
 code/HTTP-only; the console editor does not preserve it.
 
+### Call long tools as tasks
+
+A `tools/call` holds its request open until the tool answers. A client that speaks the
+`2026-07-28` revision gets the response headers together with the result, so a proxy that
+limits the time to the first byte cuts a long call, even one your own timeouts would allow.
+The MCP Tasks extension removes the long request: the server answers at once with a task
+id, and the client asks for the result with short `tasks/get` requests.
+
+Turn it on for the client. It is off by default:
+
+```csharp
+builder.AddTracon()
+    .UseMcp(options =>
+    {
+        options.EnableTasks = true;
+        options.TaskTimeout = TimeSpan.FromMinutes(30);
+    });
+```
+
+`Tracon:Mcp:EnableTasks` and the other `Tracon:Mcp` keys bind the same settings when you
+pass the section to `UseMcp`. A server gets task calls only when it declares the
+`io.modelcontextprotocol/tasks` extension and the connection speaks `2026-07-28` or later;
+every other server is called as before. A server decides for each call whether to open a
+task, so a tool that answers at once still answers at once.
+
+While tasks are on, Tracon waits half of `ConnectionTimeout`, at most 30 seconds (and never
+less than 5), for the server's answer to the connection's first request. A server that answers
+later is spoken to with the older handshake, which cannot run tasks: its tools are then called
+directly, with no error. `GET {prefix}/api/tools` shows which way a tool goes: the timeout of a
+tool that runs as a task is `TaskTimeout`, and a direct tool has none of its own.
+
+```mermaid
+sequenceDiagram
+    accTitle: A tool call run as an MCP task
+    accDescr: Tracon calls the tool, the server answers with a task id, Tracon asks for the task's state until it completes, and the model receives the result as the tool's result.
+    participant Model
+    participant Tracon
+    participant Server as MCP server
+
+    Model->>Tracon: tool call
+    Tracon->>Server: tools/call
+    Server-->>Tracon: task id, pollIntervalMs
+    loop until the task ends
+        Tracon->>Server: tasks/get
+        Server-->>Tracon: working
+    end
+    Tracon->>Server: tasks/get
+    Server-->>Tracon: completed, with the result
+    Tracon-->>Model: the tool result
+```
+
+The run waits for the task inside the tool call, and the model receives the same result a
+direct call gives. Approval, authorization, argument validation and output limits apply as
+they do to any tool. The remote server is not trusted to set how long Tracon waits:
+
+| Bound | Setting | Default |
+|---|---|---:|
+| The whole tool call | `TaskTimeout`. Past it, the call ends with a tool timeout | 10 minutes |
+| The request that opens the task | `Tracon:Tools:DefaultTimeout`, as for any tool | 30 seconds |
+| Wait between two polls | the server's `pollIntervalMs`, held between `TaskMinPollInterval` and `TaskMaxPollInterval` | 1 to 30 seconds |
+| One `tasks/get`, `tasks/update` or `tasks/cancel` | `ConnectionTimeout` | 30 seconds |
+| Failed `tasks/get` requests in a row | fixed | 3 |
+| Requests for input from one task | fixed | 10 |
+
+The polls go through the same connection as every other request, with the same egress
+guard, headers and response limit.
+
+Tracon sends `tasks/cancel` when the run is cancelled, when the call reaches `TaskTimeout`,
+and whenever it stops following a task before the task ended. The request does not hold up
+the run. It also goes out when the connection the task was opened on closes: a changed,
+disabled or deleted server, or a stopping host. Closing waits for it, no longer than
+`ConnectionTimeout`, and the call then fails with a message that names the closed connection.
+
+A run cancelled while the server is still opening the task keeps the request for 5 more
+seconds, so the task the answer names can be cancelled. Only then is the request cancelled,
+so a tool that answers directly hears of the cancellation up to 5 seconds later, and a task
+named after that runs until its time-to-live ends. The protocol's cancellation is a request,
+not a guarantee: a server may finish a task anyway.
+
+A task that asks for input suspends the run as `AwaitingInput`, the same way a direct call
+does ([a server asks the user for input](/concepts/tools/#a-server-asks-the-user-for-input)).
+Tracon cancels that task, and the answered turn calls the tool again, which opens a new one.
+
+Two limits:
+
+- The process that runs the agent follows the task and stores nothing about it. If it stops,
+  the remote task keeps running until its own time-to-live ends, and the run is closed only
+  where [orphaned run recovery](/guides/background-work/#singleton-services-and-orphaned-run-recovery)
+  is on (`Tracon:RunReconciliation:Enabled`), as for any interrupted run. The task id is
+  written to the log.
+- A server built with the MCP C# SDK cannot ask for input by ending the call with
+  `input_required` inside a task: it fails the task with `MRTR and tasks cannot be composed`.
+  Keep `EnableTasks` off for such a server.
+
 ## Publish agents as MCP tools
 
 Choose the allowlist before the application is built, then map the management API
@@ -15507,7 +15615,8 @@ headers together with the result, not before it, so a proxy that times out while
 waits for the first byte cuts a long call. Set `EnableTasks` to serve long-running calls
 as MCP tasks instead: a task-aware client gets an immediate task id back, closes the connection, and polls
 `tasks/get` for the result — useful when an agent's response can take longer than a
-client is willing to keep a connection open.
+client is willing to keep a connection open. Another Tracon instance calls your agents
+this way when it [turns tasks on](#call-long-tools-as-tasks) for its MCP client.
 
 ```csharp
 .UseMcpServer(options =>
@@ -17014,8 +17123,9 @@ Turning `EnableKnowledge` on applies one additional migration set: it runs
 HNSW cosine-distance index, and creates `document_embedding_terms`, a keyword table with a
 GIN index that a trigger fills, for [hybrid search](#hybrid-search). The database role that applies migrations must be
 allowed to create the `vector` extension, or an operator must install it first —
-while the option stays off, none of this runs and no permission is needed. If you upgrade
-a database that already holds chunks, read
+while the option stays off, none of this runs and no permission is needed. The host applies
+this set (`AutoApplyMigrations`, or `IMigrationApplier.ApplyAsync()`); `tracon migrate`
+applies the core set only. If you upgrade a database that already holds chunks, read
 [the upgrade note](/guides/production-upgrades/#knowledge-base-keyword-index).
 
 ## Keep the knowledge base in a `VectorData` store
@@ -17187,8 +17297,9 @@ documents uploaded after the change; chunks you send yourself are never re-cut.
   needs two UTF-16 units, and every chunk is an exact slice of the text you sent.
 - `SplitOnMarkdownHeadings` cuts the text at Markdown headings (`#` to `######`) before
   it splits, so no chunk spans two sections. A `#` inside a fenced code block is not a
-  heading. The heading line stays in the first chunk of its section; later chunks of the
-  section do not repeat it, and the overlap never reaches into another section.
+  heading, also when the block opens on a list item or in a block quote. The heading line
+  stays in the first chunk of its section; later chunks of the section do not repeat it,
+  and the overlap never reaches into another section.
 
 For a pre-chunked pipeline, send `chunks`:
 
@@ -17282,7 +17393,8 @@ How the PostgreSQL store ranks:
   without such words searches every word, common words included (there are no stop words),
   so hybrid mode helps most when the query carries a code or a number. A word that
   PostgreSQL reads as several tokens (`ERR-9042` is `err` followed by `-9042`) must match
-  them next to each other.
+  them next to each other, so a query of only the digits does not find the code: `9042`
+  does not match `ERR-9042`, whose number the parser reads as `-9042`.
 - **No stemming and no stop words** (the `simple` configuration), because one database
   often holds documents in several languages. Case is folded by the database's locale:
   on a UTF-8 locale such as `en_US.UTF-8` it folds non-ASCII letters too — the dotted
@@ -17292,6 +17404,9 @@ How the PostgreSQL store ranks:
   word, so `ERR-1/ERR-2` is not found by `ERR-2`.
 - Only the first 65,536 characters of a chunk are indexed for keywords, because
   PostgreSQL limits the size of the index value. The vector ranking still sees the chunk.
+- **A query of common words is slower**, because every matching chunk is ranked: on 20,000
+  chunks of about 1,000 characters in a test container, such a hybrid search took about
+  170 ms, and one for a code about 5 ms.
 
 ## Manage sources
 
@@ -17388,7 +17503,8 @@ hybrid search, implement `SupportsKeywordSearch` in yours, or set the mode to `V
 
 **Hybrid search does not find a code.** Check that the code is in the chunk text exactly
 as written, within its first 65,536 characters, and that the query writes it the same way.
-The keyword index does not know that `ERR 9042` and `ERR-9042` are the same code.
+The keyword index does not know that `ERR 9042` and `ERR-9042` are the same code, and a
+query of only the digits (`9042`) does not find `ERR-9042`.
 
 **Search returns irrelevant chunks.** Run the diagnostic endpoint. Check collection,
 source content, chunk boundaries, embedding consistency, and distance distribution.
@@ -21389,9 +21505,23 @@ rewritten.
   until it commits, so that no chunk is missed.
 - **Old nodes keep working.** The trigger fills the table for an upload from an instance of
   the earlier version too.
-- **Grant a restricted role the new table.** If your application role gets table-by-table
-  grants, give it `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `document_embedding_terms`;
-  without them every upload fails.
+- **Apply it through your host, not through `tracon migrate`.** The tool applies the core
+  set only, so it neither creates nor reports the keyword table. Keep
+  `AutoApplyMigrations` on for the upgrade, or run `IMigrationApplier.ApplyAsync()` from a
+  host configured with `EnableKnowledge`.
+- **Grant a restricted role before you upgrade.** If your application role gets
+  table-by-table grants, the new table has none: from the moment the migration commits,
+  every upload on every node fails with `permission denied for table
+  document_embedding_terms`, in vector mode too, until you grant it. Close that window
+  first, by running this as the role that applies the migrations (with your `SchemaName`):
+
+  ```sql
+  ALTER DEFAULT PRIVILEGES IN SCHEMA tracon
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO your_application_role;
+  ```
+
+  It covers tables that role creates later, this one included. A role that owns the
+  schema and applies the migrations itself needs nothing.
 
 ## When the state preflight comes back red
 
@@ -21661,7 +21791,10 @@ pending migration in a transaction. A migration failure stops startup.
 For a small service, automatic migration is simple and safe. For a fleet, set it to
 false and apply migrations from one controlled deployment step before new
 application instances become ready: run `tracon migrate`, or call `ApplyAsync()` on
-the registered `IMigrationApplier`. With automatic
+the registered `IMigrationApplier`. `tracon migrate` applies the core set only: the
+optional sets (the knowledge base with `EnableKnowledge`, the read views with
+`EnableReadViews`) are applied by a host that enables them, with
+`IMigrationApplier.ApplyAsync()` or `AutoApplyMigrations`. With automatic
 migration disabled, Tracon opens its schema-ready gate on the assumption that the
 external step completed, reads the migration ledger once at startup and logs a warning
 if migrations are pending. It also checks the tenant identifiers before the gate opens
@@ -22621,6 +22754,14 @@ rule does not special-case tool effects, only whether the exact same call was
 already made in this turn. This only applies to a non-streaming run: a
 streaming response can only fall back before its first chunk, at which point
 no tool has been called yet.
+
+:::caution[A tool that a `Turn` ring adds is not in the ledger]
+The ledger does not hold a tool that a
+[`ChatClientSlot.Turn` ring](/guides/any-maf-feature/#add-a-chat-client-ring) adds to the
+request. When a fallback model asks the same question again, the body of such a tool runs a
+second time, and the run record lists one call. Give a tool with a side effect through a
+context provider of an agent extension, or register it in code and name it in the definition.
+:::
 
 | Setting | Default | Effect |
 |---|---:|---|
@@ -31672,6 +31813,20 @@ The `Keys` and `Columns` checks run while `Enabled` is `false` too: rows encrypt
 earlier are still read through `Keys` after protection is turned off. A `Columns`
 list replaces the default; an empty one keeps every column.
 
+### MCP client tasks
+
+<p class="reads-this">Read by <code>Tracon.Mcp</code> through the configuration overload of <code>UseMcp()</code>. Needs the <code>Tracon.Mcp</code> package.</p>
+
+| Key | Default | What it does |
+|---|---:|---|
+| `Mcp:EnableTasks` | `false`<!-- claim:option TraconMcpOptions.EnableTasks=false --> | Call a tool of a server that offers MCP Tasks as a task |
+| `Mcp:TaskTimeout` | `00:10:00`<!-- claim:option TraconMcpOptions.TaskTimeout=00:10:00 --> | The longest one tool call run as a task may take; at least `Tools:DefaultTimeout` |
+| `Mcp:TaskMinPollInterval` | `00:00:01`<!-- claim:option TraconMcpOptions.TaskMinPollInterval=00:00:01 --> | The shortest wait between two polls; at least 100 milliseconds |
+| `Mcp:TaskMaxPollInterval` | `00:00:30`<!-- claim:option TraconMcpOptions.TaskMaxPollInterval=00:00:30 --> | The longest wait between two polls, whatever the server suggests |
+
+The last three are checked at startup only while `EnableTasks` is on. See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
+
 ## Retention defaults
 
 <p class="reads-this">Read by <code>Tracon.Core</code>. Deletion needs a persistence package; the in-memory stores have nothing to retain across a restart.</p>
@@ -39794,6 +39949,21 @@ response whole before it can trim it, so a 20 MB tool result cost about 500 MB o
 the tool return less, or raise the limit; the result is still trimmed to
 `Tools:DefaultMaxOutputBytes` (1 MiB) afterwards. A stream of events is counted per event, not in
 total. The limit applies when a connection is opened.
+
+### A long MCP tool call is cut, though the tool timeout is longer
+
+A proxy between Tracon and the server limits how long it waits for the first byte, and a
+Streamable HTTP server sends the headers together with the result. If the server offers the
+MCP Tasks extension, set `Tracon:Mcp:EnableTasks` to `true`: the call then answers with a
+task id at once and Tracon polls for the result. A call longer than `Tracon:Tools:DefaultTimeout`
+is then bounded by `Tracon:Mcp:TaskTimeout` (10 minutes). See
+[Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
+
+### A task fails with "MRTR and tasks cannot be composed"
+
+The server asked for user input by ending the call with `input_required`, which the MCP C#
+SDK does not support inside a task. Turn `Tracon:Mcp:EnableTasks` off for that application,
+or have the server ask with an elicitation request of its own while the task runs.
 
 ### MCP OAuth says "not found or has expired" after consent
 
