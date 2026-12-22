@@ -94,9 +94,9 @@ const VALUE_FORMATS = {
 /**
  * Below this many samples a p95 is indicative rather than a measurement.
  * `LatencyStatistics.P95SampleFloor` in the capacity driver; the two must
- * agree, so the constant is named here rather than inlined.
+ * agree, and a test of this gate reads both files and compares them.
  */
-const P95_SAMPLE_FLOOR = 100;
+export const P95_SAMPLE_FLOOR = 100;
 
 /** Environment fields the page states and a manifest can confirm.
  *
@@ -335,7 +335,7 @@ function checkHostsRow(errors, where, cells, attributes, summary) {
   return thin;
 }
 
-function checkStorageRow(errors, where, cells, attributes, summary) {
+function checkStorageRow(errors, where, cells, attributes, summary, header) {
   const cell = findCell(summary, attributes);
 
   if (!cell) {
@@ -355,6 +355,10 @@ function checkStorageRow(errors, where, cells, attributes, summary) {
 
   checkPathLabel(errors, where, cells[0], attributes.scenario);
   compare(errors, where, 'Rows per run', cells[1], formatRows(cell.rowsPerRun));
+
+  // The header states how many windows the row counts come from. The schema fixes its words, so a re-measurement
+  // with another number of repeats would keep the old number on the page and stay green.
+  compare(errors, where, 'the header', header[1], `Rows per run (${cell.completeRepeats} repeats)`);
 
   // 🚨 the fourth finding: one clean window published as though it were
   // an average of three. The repeat count is part of the published cell, so a
@@ -551,7 +555,7 @@ export function checkCapacityStamp(docsRoot, measurementsRoot, expectedRows = EX
       if (kind === 'latency') {
         anyThin = checkLatencyRow(errors, where, cells, attributes, summary) || anyThin;
       } else if (kind === 'storage') {
-        checkStorageRow(errors, where, cells, attributes, summary);
+        checkStorageRow(errors, where, cells, attributes, summary, splitCells(lines[table.start]));
       } else if (kind === 'hosts') {
         anyThin = checkHostsRow(errors, where, cells, attributes, summary) || anyThin;
       } else {

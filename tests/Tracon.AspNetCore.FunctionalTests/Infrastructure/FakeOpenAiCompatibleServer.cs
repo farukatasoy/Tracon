@@ -112,6 +112,23 @@ internal sealed class FakeOpenAiCompatibleServer : IAsyncDisposable
     /// </summary>
     public int ModelsStatusCode { get; set; } = StatusCodes.Status200OK;
 
+    /// <summary>
+    /// The buffered answer of <c>/v1/chat/completions</c> as a stream. A server that answers a stream request with
+    /// anything else gives the client no answer at all, and the run fails.
+    /// </summary>
+    private const string StreamedChatCompletion =
+        """
+        data: {"id":"chatcmpl-fake","object":"chat.completion.chunk","created":1,"model":"fake-local-model","choices":[{"index":0,"delta":{"role":"assistant","content":"hello from local"},"finish_reason":null}]}
+
+        data: {"id":"chatcmpl-fake","object":"chat.completion.chunk","created":1,"model":"fake-local-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+        data: {"id":"chatcmpl-fake","object":"chat.completion.chunk","created":1,"model":"fake-local-model","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}
+
+        data: [DONE]
+
+
+        """;
+
     /// <summary>Starts the server and binds it to a random loopback port.</summary>
     public static async Task<FakeOpenAiCompatibleServer> StartAsync()
     {
@@ -154,6 +171,11 @@ internal sealed class FakeOpenAiCompatibleServer : IAsyncDisposable
                         new { error = new { message = "The request was rejected.", type = "invalid_request_error", param = (string?)null, code = "fake_error" } },
                         statusCode: server.ChatCompletionStatusCode)
                     : Results.StatusCode(server.ChatCompletionStatusCode);
+            }
+
+            if (server.ChatCompletionBodies[^1]["stream"]?.GetValue<bool>() == true)
+            {
+                return Results.Text(StreamedChatCompletion, "text/event-stream");
             }
 
             return Results.Json(new

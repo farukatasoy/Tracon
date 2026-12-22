@@ -44,7 +44,7 @@ library default.
 | `Tracon:Providers:OpenAICompatible:{name}` | Same shape as OpenAI; `EnableResponsesSurface=false` |
 | `Tracon:Providers:Anthropic` | `ApiKey=null`, `ApiKeyConfigurationName=null`, `EndpointConfigurationName=null`, `DefaultModel=null`, `Endpoint=null` for Anthropic, `DefaultMaxOutputTokens=4096`, `Timeout=null`, `MaxRetries=null`, `Models=[]` |
 | `Tracon:Providers:Google` | `ApiKey=null`, `ApiKeyConfigurationName=null`, `EndpointConfigurationName=null`, `DefaultModel=null`, `Endpoint=null` for Google, `ApiVersion=null`, `Timeout=null`, `Models=[]` |
-| `Tracon:Providers:AzureOpenAI` | `Endpoint=null` but required, `EndpointConfigurationName=null`, `ApiKey=null`, `ApiKeyConfigurationName=null`, `CredentialFactory=null`, `DefaultDeployment=null`, `Audience=null` for public cloud, `Timeout=null`, `Models=[]` |
+| `Tracon:Providers:AzureOpenAI` | `Endpoint=null` but required, `EndpointConfigurationName=null`, `ApiKey=null`, `ApiKeyConfigurationName=null`, `CredentialFactory=null`, `DefaultDeployment=null`, `Audience=null` for public cloud, `Timeout=null`, `MaxRetries=null` (three), `Models=[]` |
 
 `ApiKeyConfigurationName` and `EndpointConfigurationName` name the configuration keys the key
 and the address are read from on every call

@@ -280,7 +280,7 @@ public sealed partial class RunRecordingAgent
         // the run option wins when both exist. The run records it and a tool of the root run reads it from the
         // scope: one value, read once, here, in this synchronous body.
         var markedValues = InnerAgent.GetService<BoundParameterValues>();
-        var parameterValues = runOptions?.ParameterValues ?? markedValues?.Values;
+        var parameterValues = ParameterValueSet.AsReadOnly(runOptions?.ParameterValues ?? markedValues?.Values);
 
         var scope = new AgentRunScope
         {

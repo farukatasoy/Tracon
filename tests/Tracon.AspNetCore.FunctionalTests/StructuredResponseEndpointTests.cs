@@ -280,11 +280,62 @@ public sealed class StructuredResponseEndpointTests
         (await EventTypesAsync(host, run.Id)).ShouldNotContain("StructuredResponseRejected");
     }
 
+    /// <summary>
+    /// <c>RunAsync&lt;T&gt;</c> puts the schema of <c>T</c> into the run's options and the model answers to that schema. The validator was handed
+    /// the definition's schema instead, so one that checks conformance refused a correct answer.
+    /// </summary>
+    [Fact]
+    public async Task The_validator_gets_the_schema_the_run_asked_for_and_not_the_definitions()
+    {
+        var validator = new RecordingValidator();
+        await using var host = await StartAsync(
+            "{\"first\":\"a\"}", configureServices: services => services.AddSingleton<IStructuredResponseValidator>(validator));
+        var agent = (await host.Services.GetRequiredService<IAgentCatalog>()
+            .ResolveAsync("structured-agent", cancellationToken: TestContext.Current.CancellationToken)).ShouldNotBeNull();
+
+        await agent.RunAsync<Dictionary<string, string>>("answer", cancellationToken: TestContext.Current.CancellationToken);
+        await agent.RunAsync("answer", cancellationToken: TestContext.Current.CancellationToken);
+
+        validator.Seen.Count.ShouldBe(2);
+        validator.Seen[0].Kind.ShouldBe(AgentResponseFormatKind.JsonSchema);
+        string.Equals(validator.Seen[0].SchemaName, "answer", StringComparison.Ordinal).ShouldBeFalse();
+        validator.Seen[0].Schema.ShouldNotBeNull().GetRawText().ShouldContain("additionalProperties");
+        validator.Seen[1].SchemaName.ShouldBe("answer", "a run with no format of its own is judged by the definition's");
+    }
+
+    [Fact]
+    public async Task A_run_that_asks_for_text_is_not_judged_as_the_definitions_json()
+    {
+        await using var host = await StartAsync("plain words");
+        var agent = (await host.Services.GetRequiredService<IAgentCatalog>()
+            .ResolveAsync("structured-agent", cancellationToken: TestContext.Current.CancellationToken)).ShouldNotBeNull();
+
+        var response = await agent.RunAsync(
+            "answer",
+            options: new TraconRunOptions { ResponseFormat = Microsoft.Extensions.AI.ChatResponseFormat.Text },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        response.Text.ShouldBe("plain words");
+    }
+
+    private sealed class RecordingValidator : IStructuredResponseValidator
+    {
+        public List<StructuredResponseValidationContext> Seen { get; } = [];
+
+        public ValueTask<StructuredResponseValidationResult> ValidateAsync(
+            StructuredResponseValidationContext context, CancellationToken cancellationToken = default)
+        {
+            Seen.Add(context);
+
+            return new(StructuredResponseValidationResult.Valid);
+        }
+    }
+
     private static Task<TraconTestHost> StartAsync(
         string modelResponse, bool enabled = true, Action<IServiceCollection>? configureServices = null)
         => TraconTestHost.StartAsync(
             builder => builder
-                .AddModelProvider(new FakeModelProvider("structured").RespondsWith(modelResponse))
+                .AddModelProvider(new FakeModelProvider("structured").RespondsWith(modelResponse, modelResponse))
                 .AddAgent(JsonSchemaAgent()),
             configureServices: services =>
             {

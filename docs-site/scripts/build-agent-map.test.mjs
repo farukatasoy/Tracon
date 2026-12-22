@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { win32 } from 'node:path';
 
-import { packageName, splitRow } from './build-agent-map.mjs';
+import { packageName, splitRow, withoutMarkers } from './build-agent-map.mjs';
 
 test('package names are extracted from Windows paths', () => {
   assert.equal(
@@ -23,4 +23,14 @@ test('an escaped pipe stays inside its cell', () => {
 
 test('the separator row is still recognised', () => {
   assert.equal(splitRow('|---|---|---|'), null);
+});
+
+test('the markers of the site gates do not reach the full text', () => {
+  assert.equal(
+    withoutMarkers(
+      'Defaults to `false`<!-- claim:option X.Y=false -->. | 7.47 <!-- capacity: kind=latency --> |\n' +
+        '<!-- capacity-environment: profiles=nodes -->\nKept: <!-- a comment of the page -->',
+    ),
+    'Defaults to `false`. | 7.47 |\n\nKept: <!-- a comment of the page -->',
+  );
 });

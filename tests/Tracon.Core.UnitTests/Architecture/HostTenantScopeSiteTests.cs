@@ -51,6 +51,8 @@ public sealed class HostTenantScopeSiteTests
             (null, "closes a run row in the store; no application code runs"),
         ["src/Tracon.Core/Quotas/InterruptedRunQuotaWriter.cs::InterruptedRunQuotaWriter.RecordAsync"] =
             (null, "writes quota entries to the store"),
+        ["src/Tracon.Core/Recording/RunClosure.cs::RunClosure.CountAsync"] =
+            (null, "reads the closed row from the store for the agent tag of a metric; no application code runs"),
         ["src/Tracon.Core/Recording/RunReconciliationService.cs::RunReconciliationService.TryContinueAsync"] =
             (null, "closes orphaned run rows in the store"),
         ["src/Tracon.Core/Approvals/ApprovalExpirationService.cs::ApprovalExpirationService.FailRunAsync"] =

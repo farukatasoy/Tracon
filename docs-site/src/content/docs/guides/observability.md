@@ -64,8 +64,8 @@ variables, and the span tree that the Aspire dashboard shows for one run.
 
 | Instrument | Meaning |
 |---|---|
-| `tracon.runs` | Completed run count by status |
-| `tracon.run.duration` | Run duration in seconds |
+| `tracon.runs` | Ended run count by status. It counts a run that something else ended too: an approval or a request that expired, a run whose process stopped, a queued run that was canceled |
+| `tracon.run.duration` | Run duration in seconds, for the runs their own runner ended |
 | `tracon.tokens` | Reported input and output token count |
 | `tracon.tool.invocations` | Tool invocation count |
 | `tracon.tool.duration` | Tool duration in seconds |
@@ -586,7 +586,7 @@ the agent, chat and tool spans, it holds the calls that used to be invisible:
 | `workflow.session`, `invoke_workflow <workflow name>`, `executor.process <step>` | A workflow made from a stored definition that lists its `nodes`: one `executor.process` per step | |
 
 The span name is the operation followed by the model, for example `embeddings text-embedding-3-small`
-or `generate_content gpt-image-1-mini`; `gen_ai.operation.name` holds the operation alone. A speech provider
+or `generate_content gpt-image-2.5-flare`; `gen_ai.operation.name` holds the operation alone. A speech provider
 that is not a Microsoft.Extensions.AI client (the Google and ElevenLabs providers, or an
 `ISpeechSynthesizer` you wrote) writes no span of its own.
 

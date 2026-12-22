@@ -69,6 +69,7 @@ What this does **not** cover:
 | A key a custom provider holds and does not report | Tracon replaces only the values it is told of. `SetupApiKeys` is empty by default, so a provider written before it existed keeps working and keeps quoting. | Override `SetupApiKeys` and return the key as you send it. |
 | A token a provider fetches while it runs, such as the Entra token of Azure OpenAI `CredentialFactory` | It is short-lived, it is not a configured key, and `SetupApiKeys` names static keys. | Nothing: the token expires. |
 | A part of the key that the provider quotes itself | The match is exact. It is not a pattern of keys. At the time of writing, OpenAI quotes the first eight and the last four characters of a refused key, and the Anthropic and Google answers quote no part of it. | Nothing: the provider chose to show that part. |
+| Your organization identifier (`org-…`) | OpenAI names it in the text of a rate-limit answer (`429`). It is not a credential. | Nothing, or keep `RecordProviderErrorText` off when the identifier must not be in a run record. |
 | A key shorter than eight characters | A value that short is also ordinary text. | Use the key the provider issued. |
 | The error of a live voice provider | This call does not pass through the model pipeline, and this replacement was not measured on it. | Treat the log line of a failed live voice call as readable by anyone who reads the log. |
 

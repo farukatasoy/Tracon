@@ -20,7 +20,7 @@ public static partial class TraconBuilderExtensions
     /// <code>
     /// builder.AddTracon()
     ///        .UseOpenAI(builder.Configuration.GetSection(OpenAIProviderOptions.SectionName))
-    ///        .UseOpenAIImages(provider =&gt; provider.Model = "gpt-image-1")
+    ///        .UseOpenAIImages(provider =&gt; provider.Model = "gpt-image-2.5-flare")
     ///        .ConfigureImages(images =&gt; images.Enabled = true);
     /// </code>
     /// </example>

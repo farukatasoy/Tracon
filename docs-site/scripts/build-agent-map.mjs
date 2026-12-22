@@ -511,6 +511,16 @@ function renderIndex(pages) {
   return `${lines.join('\n')}\n`;
 }
 
+/**
+ * The page without the comments the site's own gates read.
+ *
+ * `<!-- claim:… -->` and `<!-- capacity:… -->` tie a sentence to the code or the measurement behind it. A browser
+ * never shows them; this file is plain text, where a reader and a model see them in the middle of a sentence.
+ */
+export function withoutMarkers(body) {
+  return body.replace(/[ \t]*<!--\s*(?:claim|capacity|capacity-environment):[^>]*-->/g, '');
+}
+
 function renderFullText(pages) {
   const parts = [
     '# Tracon — full documentation',
@@ -535,7 +545,7 @@ function renderFullText(pages) {
     // page of everything that identified it: a reader that answers out of this
     // file from the "Sessions and conversations" section had no way to say where
     // the answer came from, and a reader cannot cite what it cannot name.
-    parts.push('---', '', `# ${page.title}`, '', `Source: ${siteUrl}${page.slug}${page.slug ? '/' : ''}`, '', page.body, '');
+    parts.push('---', '', `# ${page.title}`, '', `Source: ${siteUrl}${page.slug}${page.slug ? '/' : ''}`, '', withoutMarkers(page.body), '');
   }
 
   return `${parts.join('\n')}\n`;

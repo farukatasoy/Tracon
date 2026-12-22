@@ -215,17 +215,63 @@ public sealed class RunReplayParameterTests
         (await replay.Content.ReadAsStringAsync()).ShouldContain("workflow run", Case.Sensitive);
     }
 
+    /// <summary>
+    /// The tools of a parameterized agent are wrapped on a path of their own (the agent is compiled for the values). A replay that
+    /// plays back tool results must bind the source run's values and must not run the tool.
+    /// </summary>
+    [Fact]
+    public async Task A_replay_that_plays_back_tools_repeats_the_values_and_runs_no_tool_body()
+    {
+        var lookups = 0;
+        var provider = new FakeModelProvider("replay-provider")
+            .WithModel(new ModelDescriptor { Name = ModelName, SupportsTools = true })
+            .CallsTool("lookup_order", new { id = "442" })
+            .RespondsWith("shipped, the source run says")
+            .CallsTool("lookup_order", new { id = "442" })
+            .EchoesLastToolResult("replayed: ");
+
+        await using var host = await StartAsync(
+            provider,
+            recordRunInput: true,
+            configureTracon: builder => builder.AddTool(
+                (Func<string, string>)(id =>
+                {
+                    Interlocked.Increment(ref lookups);
+                    return $"order {id} shipped";
+                }),
+                name: "lookup_order"),
+            toolNames: ["lookup_order"]);
+
+        var sourceId = await RunAsync(host, ("customer", "Acme"), ("tone", "formal"));
+        lookups.ShouldBe(1);
+
+        var replay = await ReplayAsync(host, sourceId, new { toolMode = "ReplayTools" });
+        var body = await replay.Content.ReadAsStringAsync();
+
+        replay.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        lookups.ShouldBe(1, "the result comes from the source run's record");
+        provider.Requests[^1].Options!.Instructions.ShouldBe("Hello Acme, answer in a formal tone.");
+        body.ShouldContain("replayed: ");
+        body.ShouldContain("order 442 shipped");
+    }
+
     private static FakeModelProvider Provider()
         => new FakeModelProvider("replay-provider")
             .WithModel(new ModelDescriptor { Name = ModelName })
             .EchoesUserMessage();
 
-    private static async Task<TraconTestHost> StartAsync(FakeModelProvider provider, bool recordRunInput, bool withWorkflows = false)
+    private static async Task<TraconTestHost> StartAsync(
+        FakeModelProvider provider,
+        bool recordRunInput,
+        bool withWorkflows = false,
+        Action<ITraconBuilder>? configureTracon = null,
+        IReadOnlyList<string>? toolNames = null)
     {
         var host = await TraconTestHost.StartAsync(
             builder =>
             {
                 builder.AddModelProvider(provider);
+                configureTracon?.Invoke(builder);
 
                 if (withWorkflows)
                 {
@@ -249,6 +295,7 @@ public sealed class RunReplayParameterTests
                            new AgentParameter { Name = "tone", Kind = AgentParameterKind.Text, DefaultValue = "plain" },
                        ],
                        Model = binding,
+                       ToolNames = toolNames ?? [],
                    }))
         {
             created.EnsureSuccessStatusCode();

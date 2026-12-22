@@ -127,6 +127,11 @@ internal sealed class LiveVoiceSessionLauncher
     /// </summary>
     public IHostTenantScope? HostScopes { get; init; }
 
+    /// <summary>
+    /// Gets the quota door each delegated run is asked at, or <see langword="null"/> when the host has none.
+    /// </summary>
+    public QuotaEnforcer? Quota { get; init; }
+
     /// <summary>Gets the session registry.</summary>
     public LiveVoiceSessionRegistry Registry { get; }
 
@@ -220,6 +225,7 @@ internal sealed class LiveVoiceSessionLauncher
             _timeProvider)
         {
             HostScopes = HostScopes,
+            Quota = Quota,
         };
 
         // 🚨 The slot is reserved BEFORE the provider call, and reserving it IS the

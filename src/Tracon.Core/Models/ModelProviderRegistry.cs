@@ -830,7 +830,13 @@ public sealed class ModelProviderRegistry : IModelProviderRegistry
         // nothing, and today's "an open circuit throws" behavior is unchanged.
         if (binding.Fallbacks.Count > 0)
         {
-            chatClient = new FallbackChatClient(binding, chatClient, resolveFallback, _retryClassifier, _loggerFactory);
+            chatClient = new FallbackChatClient(
+                binding,
+                chatClient,
+                resolveFallback,
+                _retryClassifier,
+                _loggerFactory,
+                ringsAddTools: rings.ToolGovernance is not null);
         }
 
         // Finish-reason detection (content filter, output truncation) sits

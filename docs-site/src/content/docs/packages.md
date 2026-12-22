@@ -172,7 +172,7 @@ or AOT warning and runs. The following do not:
 |---|---|
 | `Tracon.Anthropic` | The Anthropic SDK's `IChatClient` adapter uses reflection-based JSON; a Native AOT app fails on the first request. The promise returns when the SDK ships a source-generated adapter |
 | `Tracon.Azure.ContentSafety` | Its own code raises no trim or AOT warning, but no Native AOT application has been published and run against it |
-| `Tracon.Google` | The Gemini credential library (`Google.Apis.Auth`) uses reflection-based JSON; a Native AOT publish still emits trim and AOT warnings (five with `Google.GenAI` 2.1, about 100 before) |
+| `Tracon.Google` | The Gemini credential library (`Google.Apis.Auth`) uses reflection-based JSON; a Native AOT publish still emits trim and AOT warnings (three lines with `Google.GenAI` 2.7, one for each kind of warning of an assembly) |
 | `Tracon.AspNetCore` | Minimal API delegate routing uses reflection |
 | `Tracon.UI` | Embedded asset scanning |
 | `Tracon.Sqlite` | `SQLitePCLRaw` carries a native library |

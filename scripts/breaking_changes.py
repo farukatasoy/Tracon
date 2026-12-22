@@ -1147,17 +1147,46 @@ def check(
     return 0
 
 
+def check_contract_test_names(root: pathlib.Path, changelog: pathlib.Path) -> int:
+    """The part of `check` that needs no pack: every contract test added since the last release stands in the
+    unreleased notes. The release rehearsal alone asked it, so a change that forgot a name closed green and the
+    rehearsal was red days later."""
+    try:
+        baseline = resolve_baseline(root)
+        tests = surface_delta(root, baseline).contract_tests
+    except (BaselineError, SurfaceError) as exception:
+        print(f"❌ {exception}")
+        return 1
+    notes, heading = release_notes_for(changelog, UNRELEASED, baseline)
+    missing = unnamed_contract_tests(tests, notes)
+    if missing:
+        print(f"❌ The '{heading or 'none'}' notes do not name the added contract test (baseline v{baseline}):")
+        for test in missing:
+            print(f"  {test}")
+        print("   Name each test as `Class.Method` in one code span.")
+        return 1
+    print(f"✅ Contract tests added since v{baseline}: {len(tests)}, all named in the '{heading or 'none'}' notes")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Checks the breaking-change report against the release notes.")
-    parser.add_argument("--report-directory", required=True, type=pathlib.Path, help="directory of the <package>.xml suppression reports")
-    parser.add_argument("--base", required=True, help="released version to compare with, without the 'v'")
+    parser.add_argument("--report-directory", type=pathlib.Path, help="directory of the <package>.xml suppression reports")
+    parser.add_argument("--base", help="released version to compare with, without the 'v'")
     parser.add_argument("--package-version", help="version whose notes are read; without it the '## [Unreleased]' notes are used (a frozen line needs a version)")
     parser.add_argument("--changelog", type=pathlib.Path, default=ROOT / "CHANGELOG.md")
     parser.add_argument(
         "--repository", type=pathlib.Path,
         help="when given, the PublicAPI files, the required snapshot and the contract tests are compared with the baseline tag of this repository")
+    parser.add_argument(
+        "--contract-tests-only", action="store_true",
+        help="only check that the unreleased notes name every contract test added since the last release; needs no pack and no report")
     args = parser.parse_args(argv)
 
+    if args.contract_tests_only:
+        return check_contract_test_names(args.repository or ROOT, args.changelog)
+    if args.report_directory is None or args.base is None:
+        parser.error("--report-directory and --base are required without --contract-tests-only")
     if not args.report_directory.is_dir():
         print(f"❌ The report directory does not exist: {args.report_directory}")
         return 1

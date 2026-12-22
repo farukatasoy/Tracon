@@ -20,6 +20,8 @@ Tracon.AzureOpenAIProviderOptions.Endpoint.get -> System.Uri?
 Tracon.AzureOpenAIProviderOptions.Endpoint.set -> void
 Tracon.AzureOpenAIProviderOptions.EndpointConfigurationName.get -> string?
 Tracon.AzureOpenAIProviderOptions.EndpointConfigurationName.set -> void
+Tracon.AzureOpenAIProviderOptions.MaxRetries.get -> int?
+Tracon.AzureOpenAIProviderOptions.MaxRetries.set -> void
 Tracon.AzureOpenAIProviderOptions.Models.get -> System.Collections.Generic.IList<Tracon.ModelDescriptor!>!
 Tracon.AzureOpenAIProviderOptions.Timeout.get -> System.TimeSpan?
 Tracon.AzureOpenAIProviderOptions.Timeout.set -> void

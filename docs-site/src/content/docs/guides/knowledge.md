@@ -187,7 +187,8 @@ What `UseVectorDataKnowledgeStore()` does:
 Moving from the PostgreSQL knowledge base does not move its chunks: a search then finds nothing,
 and a `DELETE` answers `204` while the chunks stay in `document_embeddings`. Upload the
 documents to the new store, and delete the old ones before you switch. Two more limits: the
-retention of knowledge documents applies to the PostgreSQL tables, not to this collection, and a
+retention of knowledge documents applies to the PostgreSQL tables, not to this collection (the
+host logs a warning at startup when a retention rule for `document_embeddings` exists), and a
 database that compares text without case sensitivity fails the searches of two collections whose
 names differ only by case.
 

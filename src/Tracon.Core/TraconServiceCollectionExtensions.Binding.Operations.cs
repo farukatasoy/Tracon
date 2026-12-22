@@ -97,9 +97,6 @@ public static partial class TraconServiceCollectionExtensions
         BindTenantCaps(section, options);
     }
 
-    /// <summary>The two <c>Tracon:Scheduling</c> keys the <c>TenantCaps</c> list replaced; neither is bound.</summary>
-    private static readonly string[] RemovedTenantCapKeys = ["MaxLeasedPerTenant", "TenantCapHandlerKeys"];
-
     /// <summary>Binds the <c>Tracon:Scheduling:TenantCaps</c> list: one entry for each ceiling.</summary>
     /// <remarks>
     /// <para>
@@ -120,23 +117,7 @@ public static partial class TraconServiceCollectionExtensions
 
         // The two keys the list replaced are no longer read. A host that still sets one would lose its ceiling without a
         // word, so the key is named at startup together with the one that takes its place.
-        foreach (var removed in RemovedTenantCapKeys)
-        {
-            var removedPath = ConfigurationValueReader.PathOf(section, removed);
-            var removedSection = section.GetSection(removed);
-
-            report.Clear(removedPath);
-
-            if (removedSection.Exists() && (!string.IsNullOrWhiteSpace(removedSection.Value) || removedSection.GetChildren().Any()))
-            {
-                report.RecordMessage(
-                    removedPath,
-                    $"{removedPath} is no longer read. Write each per-tenant lease ceiling as an entry of {path}: " +
-                    $"{path}{ConfigurationPath.KeyDelimiter}0{ConfigurationPath.KeyDelimiter}HandlerKeys{ConfigurationPath.KeyDelimiter}0 and " +
-                    $"{path}{ConfigurationPath.KeyDelimiter}0{ConfigurationPath.KeyDelimiter}MaxLeasedPerTenant.",
-                    static () => true);
-            }
-        }
+        RemovedConfigurationKeys.Report(TraconSchedulingOptions.SectionName, section, options);
 
         var entries = capsSection.GetChildren().ToList();
 

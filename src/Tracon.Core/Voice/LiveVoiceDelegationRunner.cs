@@ -15,6 +15,10 @@ namespace Tracon;
 /// recording chain is special-cased for voice.
 /// </para>
 /// <para>
+/// The quota is the one part of it that is asked here. The run recorder writes what a run spent; whether a root run may
+/// start is asked in front of it, and for a delegation there is no HTTP request to ask it at.
+/// </para>
+/// <para>
 /// The delegation event <strong>cannot choose the agent</strong>. It arrives
 /// from the provider, across the tenant boundary, and is untrusted input; letting it
 /// name an agent would let a prompt injection pick a privileged one. The agent's
@@ -77,6 +81,15 @@ internal sealed class LiveVoiceDelegationRunner
         _logger = logger;
     }
 
+    /// <summary>
+    /// Gets the question asked before a delegated run opens: does the tenant still have quota for the agent.
+    /// <see langword="null"/> asks nothing.
+    /// </summary>
+    /// <remarks>
+    /// Asked for every delegation and not for the session: a conversation lasts, and the limit can be reached while it does.
+    /// </remarks>
+    public Func<CancellationToken, ValueTask<QuotaDecision>>? CheckQuota { get; init; }
+
     /// <summary>Runs one delegation and speaks its result back into the conversation.</summary>
     /// <param name="delegationId">The provider's delegation identifier.</param>
     /// <param name="offsetMilliseconds">Where in the conversation the delegation was cut.</param>
@@ -97,6 +110,27 @@ internal sealed class LiveVoiceDelegationRunner
                 delegationId,
                 LiveVoiceAppendChannel.Thinking,
                 "There is no conversation context for this request yet.",
+                new LiveVoiceAppendBudget(_maxAppendCharacters, 1),
+                cancellationToken).ConfigureAwait(false);
+
+            return null;
+        }
+
+        if (CheckQuota is { } check
+            && await check(cancellationToken).ConfigureAwait(false) is { IsAllowed: false } refusal)
+        {
+            // No run is opened: a refused start leaves no run anywhere else either. The reason names a metric and a limit, which
+            // is the operator's business, so it goes to the log and the caller hears a plain sentence.
+            _logger.LogWarning(
+                "The quota refused a delegated run of agent '{AgentName}' on live voice session {SessionId}: {Reason}",
+                _agentName,
+                _sessionId,
+                refusal.Reason ?? RunAdmissionRules.QuotaExceededDetail);
+
+            await AppendAsync(
+                delegationId,
+                LiveVoiceAppendChannel.Thinking,
+                "The usage limit is reached, so that request cannot be handled right now.",
                 new LiveVoiceAppendBudget(_maxAppendCharacters, 1),
                 cancellationToken).ConfigureAwait(false);
 

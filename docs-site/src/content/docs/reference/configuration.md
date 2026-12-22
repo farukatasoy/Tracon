@@ -431,9 +431,9 @@ provider it names with that provider's model.
 
 `Timeout` bounds one `generate_image` call and defaults to `00:02:00`,<!-- claim:option TraconImageOptions.Timeout=00:02:00 -->
 **not** the 30 second `Tracon:Tools:DefaultTimeout` every other tool inherits. Image
-generation is slower than the tool the generic default was chosen for: a measured
-`gpt-image-1` request routinely needs 30 to 35 seconds, so the generic bound cut off
-a call that was about to succeed. Shorten it if you would rather fail fast — a call
+generation is slower than the tool the generic default was chosen for: a
+measured request took 30 to 35 seconds, so the generic bound cut off a call that was about
+to succeed. Shorten it if you would rather fail fast — a call
 that outlives it is cancelled, and if the provider finishes anyway the spend is still
 recorded against the original call.
 
@@ -444,7 +444,7 @@ recorded against the original call.
       "Enabled": true,
       "Provider": "openai",
       "Providers": {
-        "openai": { "Model": "gpt-image-1" },
+        "openai": { "Model": "gpt-image-2.5-flare" },
         "google": { "Model": "gemini-3-pro-image-preview" }
       },
       "MaxImagesPerRequest": 1,
@@ -454,10 +454,7 @@ recorded against the original call.
       "Currency": "USD",
       "Images": {
         "openai": {
-          "gpt-image-1": {
-            "PerImage": 0.04,
-            "SizeMultipliers": { "1024x1024": 2.0 }
-          }
+          "gpt-image-2.5-flare": { "OutputCostPerMillionTokens": 30 }
         }
       }
     }
@@ -471,7 +468,7 @@ without it) or a custom generator that no extension registered. `ProviderSetting
 are code only and are not bound from configuration.
 
 `Providers:{name}:MaxRetries` is a ceiling on how often the provider's client sends one failing image call again, from
-`0` (send once) to `10`. Left out, the client's own count applies: three, or `OpenAIProviderOptions.MaxRetries` for OpenAI.
+`0` (send once) to `10`. Left out, the client's own count applies: three, or the `MaxRetries` of the OpenAI or Azure OpenAI provider.
 It only lowers the count, it does not change chat calls on the same client, and a value above the client's count changes
 nothing. Only `openai` and `azure-openai` take it; a value on any other provider, `google` included (Tracon does not retry
 Google image calls and offers no ceiling for them), or one outside the range stops the host at start. You can set the model
@@ -719,6 +716,7 @@ only after retention is enabled. A database policy for a target takes precedence
 | `Conversations` | Disabled, `null`; removes every conversation older than its age, including those of runs without a session | `false` |
 | `IdempotencyKeys` | 1 day | `false` |
 | `RunInputs` | 30 days; a waiting workflow's row is kept | `false` |
+| `RunInjections` | 30 days; the messages sent into a run while it was running | `false` |
 | `VoiceSessions` | 30 days | `false` |
 | `RunScores` | 180 days | `false` |
 | `DocumentEmbeddings` | Disabled, `null` | `false` |

@@ -18,7 +18,8 @@ Tracon stands in exactly two places on that path:
    tools — Tracon turns that delegation into an **ordinary run**, with the same
    tool registry, content guard, quota, cost accounting and audit trail as
    `POST /api/agents/{name}/run`. The run belongs to the user your
-   `IRunAttributionContext` named when the session started.
+   `IRunAttributionContext` named when the session started. The quota is asked for each delegation:
+   when it is spent, no run starts and the caller hears that the usage limit is reached.
 
 The provider runs the conversation; your agents do the work.
 

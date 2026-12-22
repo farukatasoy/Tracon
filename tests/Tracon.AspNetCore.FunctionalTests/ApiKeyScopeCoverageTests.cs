@@ -137,7 +137,7 @@ public sealed class ApiKeyScopeCoverageTests
         missing.ShouldBeEmpty();
     }
 
-    private static IEnumerable<string> GetHttpMethods(RouteEndpoint endpoint)
+    internal static IEnumerable<string> GetHttpMethods(RouteEndpoint endpoint)
         => endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods
            ?? ["?"];
 }

@@ -165,8 +165,10 @@ Schema features they accept. Test the exact provider, model, and API surface you
 ## Validate the response
 
 `Tracon:StructuredResponse:Enabled` (default `false`) turns on a check that runs
-after the model answers and before the run closes, for any agent whose
-`ResponseFormat.Kind` is `Json` or `JsonSchema`:
+after the model answers and before the run closes, for any run that asks for `Json` or
+`JsonSchema`: through the `ResponseFormat` of the agent's definition, or through the run's
+own options, as `agent.RunAsync<T>(…)` does. When both name a format, the run's own wins, for
+the model and for your validator's `Kind`, `Schema` and `SchemaName`:
 
 ```json
 {

@@ -1301,6 +1301,54 @@ public sealed class ProductionProfileStartupTests
         }
     }
 
+    /// <summary>The audit log here is the one <c>UseSqlite</c> registers; the tests above put a stand-in in its place.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_host_on_a_SQLite_file_is_asked_for_an_audit_chain_key(bool withKey)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"profile-audit-{Guid.NewGuid():N}.db");
+
+        async Task StartAndStopAsync()
+        {
+            await using var host = await TraconTestHost.StartAsync(
+                configureTracon: builder =>
+                {
+                    AnswerAllExceptThese(builder, withKey ? [] : [TraconProductionRisk.UnkeyedAuditChain]);
+                    AnswerRestartReconciliation(builder);
+                    builder.UseSqlite(options => options.ConnectionString = $"Data Source={path}");
+                    builder.RequireProductionProfile();
+                });
+
+            host.Logs.Entries.ShouldContain(
+                entry => entry.Contains($"{nameof(TraconProductionRisk.UnkeyedAuditChain)} is satisfied", StringComparison.Ordinal));
+        }
+
+        try
+        {
+            if (withKey)
+            {
+                await StartAndStopAsync();
+
+                return;
+            }
+
+            var exception = await Should.ThrowAsync<InvalidOperationException>(StartAndStopAsync);
+
+            exception.Message.ShouldContain($"  {nameof(TraconProductionRisk.UnkeyedAuditChain)}");
+            exception.Message.ShouldContain("Tracon:Audit:ChainKeyId");
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
+            foreach (var file in new[] { path, path + "-wal", path + "-shm" })
+            {
+                File.Delete(file);
+            }
+        }
+    }
+
     [Fact]
     public async Task A_host_that_declares_two_instances_is_asked_the_instance_decision_and_not_the_restart_one()
     {

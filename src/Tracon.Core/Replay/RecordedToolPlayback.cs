@@ -28,8 +28,7 @@ namespace Tracon;
 /// <see cref="FallbackChatClient"/> shares one ledger across every link of a
 /// fallback chain — the first link to actually run a tool records it, and
 /// the next link to ask the same question is answered from here instead of
-/// running the tool's body a second time (only for the tools this ledger
-/// wraps). Such a ledger starts empty and only
+/// running the tool's body a second time. Such a ledger starts empty and only
 /// ever holds calls written by this process, so it compares the arguments by
 /// name and value in any order: two models rarely list the arguments of the
 /// same call in the same order, and a charge must not run twice for that.
@@ -37,7 +36,8 @@ namespace Tracon;
 /// <para>
 /// <strong>A wrapper never reads back its own write.</strong> Each call to
 /// <see cref="Wrap"/> produces one <see cref="PlaybackFunction"/> instance,
-/// and that instance's identity is stamped on every entry it live-records
+/// and that instance's identity (or the one given to <see cref="WrapFor"/>, which stands
+/// for a whole link of a fallback chain) is stamped on every entry it live-records
 /// (<see cref="LedgerEntry.Owner"/>). <see cref="Take"/> only matches an
 /// entry whose owner is a DIFFERENT instance (or an entry with no owner —
 /// the historical, database-sourced case). Without this, a single link's own
@@ -117,6 +117,12 @@ internal sealed class RecordedToolPlayback
     /// <param name="function">The tool to wrap.</param>
     /// <returns>The player.</returns>
     public AIFunction Wrap(AIFunction function) => new PlaybackFunction(function, this);
+
+    /// <summary>Wraps a tool with a player whose own live calls belong to <paramref name="owner"/>.</summary>
+    /// <param name="function">The tool to wrap.</param>
+    /// <param name="owner">Who the live calls belong to. Players of one owner never answer each other.</param>
+    /// <returns>The player.</returns>
+    public AIFunction WrapFor(AIFunction function, object owner) => new PlaybackFunction(function, this, owner);
 
     /// <summary>
     /// Tells whether the source run recorded a call with this tool name and these arguments, without taking it.
@@ -314,9 +320,12 @@ internal sealed class RecordedToolPlayback
     /// <see cref="DelegatingAIFunction"/> carries the name, description, and
     /// JSON schema through unchanged; the model does not see the tool as changed.
     /// </remarks>
-    internal sealed class PlaybackFunction(AIFunction inner, RecordedToolPlayback playback)
+    internal sealed class PlaybackFunction(AIFunction inner, RecordedToolPlayback playback, object? owner = null)
         : DelegatingAIFunction(inner)
     {
+        /// <summary>Gets who this wrapper's live calls belong to.</summary>
+        internal object Owner => owner ?? this;
+
         /// <summary>Returns the ledger to a caller that asks for it, and every other service from the wrapped tool.</summary>
         /// <param name="serviceType">The type of the service.</param>
         /// <param name="serviceKey">The key of the service.</param>
@@ -349,7 +358,7 @@ internal sealed class RecordedToolPlayback
             ArgumentNullException.ThrowIfNull(arguments);
 
             var formatted = FormatArguments(arguments, anyOrder: playback._recordLiveCalls);
-            var record = playback.Take(Name, formatted, asker: this);
+            var record = playback.Take(Name, formatted, asker: Owner);
 
             if (record is null)
             {
@@ -416,11 +425,11 @@ internal sealed class RecordedToolPlayback
                 // outcome, and the caller (FallbackChatClient) never tries a
                 // next link after one — there is nothing for a future link to
                 // reuse.
-                playback.RecordLiveResult(Name, formattedArguments, result: null, error: ToolFailureText.Get(exception), owner: this);
+                playback.RecordLiveResult(Name, formattedArguments, result: null, error: ToolFailureText.Get(exception), owner: Owner);
                 throw;
             }
 
-            playback.RecordLiveResult(Name, formattedArguments, result, error: null, owner: this);
+            playback.RecordLiveResult(Name, formattedArguments, result, error: null, owner: Owner);
             return result;
         }
     }

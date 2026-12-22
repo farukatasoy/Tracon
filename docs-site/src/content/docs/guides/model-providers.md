@@ -148,9 +148,10 @@ retries on top multiplies the two.
 
 `OpenAIProviderOptions.MaxRetries` sets the count, from `0` (send once) to `10`. Left
 empty it is three, the count the client library made when this was measured. It applies to the setup key and to a tenant's own
-key alike, and it is bound from `Tracon:Providers:OpenAI:MaxRetries` as well. The Anthropic
-provider has an option of the same name. Azure OpenAI uses the OpenAI default and has no
-option for it yet.
+key alike, and it is bound from `Tracon:Providers:OpenAI:MaxRetries` as well. The Azure
+OpenAI provider has the same option with the same bounds and default
+(`Tracon:Providers:AzureOpenAI:MaxRetries`), and the Anthropic provider has one of the same name.
+The Gemini client sends a failed call once (measured with `429`, `500` and `503`), so there is nothing to set.
 
 Image generation shares this client, so a billed image call is sent again by the same count. To send images fewer
 times than chat, set `Tracon:Images:Providers:openai:MaxRetries` (or `azure-openai`): it is a ceiling for image calls
@@ -794,7 +795,7 @@ To refuse a prompt that does not fit the model before any provider is called, se
 | Health cache | 60 seconds |
 | Background health checks | Off; checks run on request unless an interval is configured |
 | Circuit breaker | On; 5 consecutive failures; one half-open attempt after 30 seconds |
-| OpenAI client retries | Three, before Tracon sees the failure; `MaxRetries` changes it, and `Tracon:Images:Providers:{name}:MaxRetries` lowers it for image calls alone |
+| OpenAI and Azure OpenAI client retries | Three, before Tracon sees the failure; `MaxRetries` changes it, and `Tracon:Images:Providers:{name}:MaxRetries` lowers it for image calls alone |
 | Model catalog | Empty until the host supplies entries |
 | Pre-flight context-window check | Off; `POST /api/agents/{name}/estimate` still works when off |
 | Fallback chain | Empty; an unavailable primary throws |

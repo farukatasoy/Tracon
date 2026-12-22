@@ -16,7 +16,7 @@ not safely inferred from an agent's chat model.
 
 ```csharp title="Program.cs"
 tracon
-    .UseOpenAIImages(provider => provider.Model = "gpt-image-1")
+    .UseOpenAIImages(provider => provider.Model = "gpt-image-2.5-flare")
     .ConfigureImages(images => images.Enabled = true);
 
 // Azure uses an image deployment name.

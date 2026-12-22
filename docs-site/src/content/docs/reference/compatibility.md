@@ -92,7 +92,7 @@ dependency graph. `AOT` states the promise made by the package itself.
 | `Tracon.SqlServer` | No | net10 | No promise | Measured clean, but no live-query AOT guarantee is made |
 | `Tracon.Sqlite` | No | net10 | No | `SQLitePCLRaw` carries a native library |
 | `Tracon.Anthropic` | No | net10 | No | Claude provider; the Anthropic SDK's `IChatClient` adapter uses reflection-based JSON, so a Native AOT app fails on the first request |
-| `Tracon.Google` | No | net10 | No | Gemini provider; its credential library (`Google.Apis.Auth`) uses reflection-based JSON and a Native AOT publish still emits trim and AOT warnings (five with `Google.GenAI` 2.1, about 100 before) |
+| `Tracon.Google` | No | net10 | No | Gemini provider; its credential library (`Google.Apis.Auth`) uses reflection-based JSON and a Native AOT publish still emits trim and AOT warnings (three lines with `Google.GenAI` 2.7, one for each kind of warning of an assembly) |
 | `Tracon.Azure` | No | net10 | Yes | Azure OpenAI provider (v1 API); managed identity stays consumer-selected. The Native AOT check runs the API-key path (chat, plain and streamed, and images); the Microsoft Entra path (`TokenCredential`) is not part of it |
 | `Tracon.Azure.ContentSafety` | No | net10 | No (not measured) | Azure AI Content Safety guard for text and images, over REST |
 | `Tracon.Voice` | No | net10 | Yes | ElevenLabs speech tools and reusable speech contracts. The Native AOT check runs synthesis, transcription and the voice list; dialogue is not part of it |
@@ -484,22 +484,22 @@ authority is `role ∩ scopes`.
 
 | Scope | Opens |
 |---|---|
-| `RunsRead` | Run summaries, event streams, statistics, traces, and other run reads |
-| `RunsWrite` | Starting and cancelling runs and deciding approvals; it also opens the AG-UI endpoint |
-| `AgentsRead` | Agent, skill, tool, and model catalog reads, and exporting definitions |
+| `RunsRead` | Runs with their event streams, traces, tool calls and statistics; approvals, jobs, sessions, attachments, conversations, voice sessions, and the requests and answers of workflow runs; the cost estimate of an agent run |
+| `RunsWrite` | Starting, cancelling and replaying a run of an agent, a workflow or an evaluation, on demand and from a schedule; deciding approvals and deleting an approval rule; writing feedback; cancelling a job; branching and deleting sessions; attachments, conversations and speech; it also opens the OpenAI-compatible and AG-UI endpoints |
+| `AgentsRead` | Agent, skill, tool, model, voice, MCP server, agent-extension and loop-criterion catalog reads, and exporting definitions |
 | `AgentsAdmin` | Agent, skill and MCP server definition writes, version rollback, and importing definitions (a file with workflows also needs `WorkflowsAdmin`) |
 | `ExternalInvoke` | Explicitly exposed MCP-server and A2A invocation surfaces |
 | `KnowledgeRead` | Knowledge collection listing and semantic search |
 | `KnowledgeAdmin` | Knowledge document upload and deletion |
 | `WorkflowsRead` | Workflow definitions, version history, graphs, checkpoints, and pending requests |
 | `WorkflowsAdmin` | Workflow definition writes, version rollback and deletion; running still needs `RunsWrite` |
-| `EvalsRead` | Eval suites, cases, runs, and online-evaluation summaries |
+| `EvalsRead` | Eval suites, cases, runs, and online-evaluation and score summaries (`/evals`, `/evaluation`) |
 | `EvalsAdmin` | Eval suite and case writes; triggering a run still needs `RunsWrite` |
 | `ExperimentsRead` | Experiments, results, and canary status |
 | `ExperimentsAdmin` | Experiment writes, start and stop, and canary policy |
-| `PlatformRead` | Tenant, quota, retention, scheduling, webhook, diagnostics, and provider-health reads |
-| `PlatformAdmin` | Platform configuration writes and retention execution; with `SecurityAdmin`, granting a stored skill script in a multi-tenant host |
-| `SecurityAdmin` | API keys, skill-script grants (reading the content hash to grant needs `AgentsRead` too), and MCP OAuth start |
+| `PlatformRead` | Tenant quota, quota, retention, schedule, trigger, webhook, diagnostics, and model- and voice-provider health reads |
+| `PlatformAdmin` | Tenant, quota, retention, schedule, trigger and webhook writes, and retention execution; with `SecurityAdmin`, granting a stored skill script in a multi-tenant host |
+| `SecurityAdmin` | API keys, skill-script grants (reading the content hash to grant needs `AgentsRead` too), MCP server OAuth start, a tenant's tool policy, provider keys and egress policy, tool approval rules, and the export and erasure of a data subject; with `AgentsAdmin`, saving an MCP server whose tools need no approval |
 | `AuditRead` | Audit-trail reads |
 | `ChatRun` | Starting a run through the AG-UI endpoint, and nothing else; a key made for a chat front end holds only this |
 

@@ -22,7 +22,11 @@ internal sealed record McpSkillManifest(string Uri, string? Name, string? Descri
 /// <summary>One page of a server's skill list.</summary>
 /// <param name="Skills">The skills of the page.</param>
 /// <param name="NextCursor">The cursor of the next page; <see langword="null"/> at the end.</param>
-internal sealed record McpSkillPage(IReadOnlyList<McpSkillManifest> Skills, string? NextCursor);
+internal sealed record McpSkillPage(IReadOnlyList<McpSkillManifest> Skills, string? NextCursor)
+{
+    /// <summary>Gets what was wrong with each entry of the page that could not be read; those entries are not in <see cref="Skills"/>.</summary>
+    public IReadOnlyList<string> Unreadable { get; init; } = [];
+}
 
 /// <summary>
 /// The requests of the MCP Skills extension against one server, with nothing cached, limited or checked.

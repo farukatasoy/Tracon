@@ -20,6 +20,10 @@ namespace Tracon;
 /// marks the exception, and the classifier reads the mark from the graph. A JSON failure that happened while WRITING a
 /// request has no line number (only a failure of the reader sets one), so the check separates the two directions.
 /// </para>
+/// <para>
+/// A stream that ends before the provider said it was complete, or with an error that names no status, is the same
+/// failure in another form (<see cref="BrokenProviderAnswerException"/>).
+/// </para>
 /// </remarks>
 internal static class UnreadableProviderResponse
 {
@@ -60,7 +64,7 @@ internal static class UnreadableProviderResponse
     {
         foreach (var frame in ProviderFailureGraph.Frames(exception))
         {
-            if (frame is JsonException { LineNumber: not null })
+            if (frame is JsonException { LineNumber: not null } or BrokenProviderAnswerException { StatusCode: null })
             {
                 return true;
             }

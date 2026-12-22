@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statS
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkCapacityStamp } from './check-capacity-stamp.mjs';
+import { checkCapacityStamp, P95_SAMPLE_FLOOR } from './check-capacity-stamp.mjs';
 
 const here = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const realDocs = join(here, '../src/content/docs');
@@ -412,6 +412,16 @@ const wideRun = (f) => run(f, { storage: 1, arrival: 1 });
 test('a storage row that mistypes its row count is a finding', (t) => {
   const f = wide(t, { storage: '| Buffered | 99.9 | ~8.6 KiB (1 clean repeat) | `run_events` ' });
   assert.match(wideRun(f), /Rows per run publishes '99\.9', measured '10\.5'/);
+});
+
+test('a storage header that keeps the repeat count of an earlier measurement is a finding', (t) => {
+  const f = wide(t, { cellOverrides: { completeRepeats: 5 } });
+  assert.match(wideRun(f), /the header publishes 'Rows per run \(3 repeats\)', measured 'Rows per run \(5 repeats\)'/);
+});
+
+test('the sample floor is the one the capacity driver uses', () => {
+  const source = readFileSync(join(here, '../../bench/capacity/Tracon.CapacityDriver/LatencyStatistics.cs'), 'utf8');
+  assert.equal(Number(/const int P95SampleFloor = (\d+);/.exec(source)?.[1]), P95_SAMPLE_FLOOR);
 });
 
 test('a storage row that presents one window as an average is a finding', (t) => {

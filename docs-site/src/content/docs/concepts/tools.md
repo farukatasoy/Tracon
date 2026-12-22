@@ -253,8 +253,6 @@ The one case that does **not** repeat a completed call is a provider fallback: i
 already finished before the primary provider failed, the fallback model asking the same
 question again is answered from that result instead of running the tool's body a second
 time — see [Fall back to a secondary provider](/guides/reliability/#fall-back-to-a-secondary-provider).
-A tool that a `Turn` ring of an agent extension adds is the exception: it can run again on the
-fallback model.
 
 ### Per-tenant tool policy
 

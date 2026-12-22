@@ -246,15 +246,27 @@ internal sealed class McpSkillServer
     private async ValueTask<IReadOnlyList<McpSkillManifest>> ReadListAsync(int limit, CancellationToken cancellationToken)
     {
         var skills = new List<McpSkillManifest>();
+        var unreadable = 0;
         string? cursor = null;
 
         do
         {
             var page = await _transport.ListPageAsync(cursor, cancellationToken).ConfigureAwait(false);
 
+            // One entry that breaks the specification costs that entry and not the server's other skills. It counts against the
+            // limit, so a server that lists only broken entries does not keep the read going.
+            foreach (var problem in page.Unreadable)
+            {
+                unreadable++;
+                _logger.LogWarning(
+                    "MCP server '{ServerName}' lists a skill that cannot be read, so it is not offered: {Problem}",
+                    Name,
+                    problem);
+            }
+
             foreach (var skill in page.Skills)
             {
-                if (skills.Count >= limit)
+                if (skills.Count + unreadable >= limit)
                 {
                     _logger.LogWarning(
                         "MCP server '{ServerName}' publishes more than {Limit} skills; the excess is being dropped. " +
@@ -270,7 +282,7 @@ internal sealed class McpSkillServer
 
             cursor = page.NextCursor;
         }
-        while (cursor is not null);
+        while (cursor is not null && skills.Count + unreadable <= limit);
 
         return skills;
     }

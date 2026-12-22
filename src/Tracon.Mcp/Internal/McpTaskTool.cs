@@ -384,9 +384,16 @@ internal sealed class McpTaskTool : DelegatingAIFunction
 
             GetTaskResult? state = null;
 
+            // Opened here, in the loop's own body: the client sends its requests in this flow.
+            using var poll = McpTaskPoll.Begin();
+
             try
             {
                 state = await SendAsync(token => _client.GetTaskAsync(taskId, token), stopping).ConfigureAwait(false);
+            }
+            catch (Exception) when (poll.Repeated)
+            {
+                // Thrown below, without the cause, as for a result that cannot be read.
             }
             catch (Exception exception) when (OperationCancellation.IsFailure(exception, stopping))
             {
@@ -400,6 +407,14 @@ internal sealed class McpTaskTool : DelegatingAIFunction
                     failures,
                     MaxConsecutiveFailedPolls,
                     Brief(exception));
+            }
+
+            if (poll.Repeated)
+            {
+                // The next poll would get the same answer: the server speaks another protocol than the one it declared.
+                throw new TraconException(
+                    $"MCP server '{_context.ServerName}' answered tasks/get for '{Name}' with a request for input instead of the " +
+                    "state of the task. A task that waits for input says so in its status.");
             }
 
             if (state is null)

@@ -62,7 +62,7 @@ builder.AddTracon().Configure(options =>
     PricesOf(pricing.Providers, "openai")["gpt-5.4-mini"] =
         new ModelPriceOverride { InputCostPerMillionTokens = 0.25m, OutputCostPerMillionTokens = 2.00m };
     PricesOf(pricing.Voice, "elevenlabs")["eleven_flash_v2_5"] = new VoicePriceOverride { PerMillionCharacters = 50m };
-    PricesOf(pricing.Images, "openai")["gpt-image-1"] = new ImagePriceOverride { PerImage = 0.04m };
+    PricesOf(pricing.Images, "openai")["gpt-image-2.5-flare"] = new ImagePriceOverride { OutputCostPerMillionTokens = 30m };
     PricesOf(pricing.HostedTools, "openai-responses")["WebSearch"] = new HostedToolPriceOverride { PerCall = 0.01m };
 
     // The provider's prices that configuration already bound, or a new, empty list when it bound none.

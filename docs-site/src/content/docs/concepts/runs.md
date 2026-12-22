@@ -328,9 +328,10 @@ A tool call that goes through the tool chain is noted in memory when it starts a
 ends, inside the run. The chain holds the layers every such tool passes: the budget check,
 the authorization handler, argument validation, the timeout, the approval and the output
 limit. Code tools, MCP tools, the session workspace, the knowledge search and the
-conversation memory search go through it. The run writes the rows when it closes. Nothing
-is stored before that, so a process that stops while a run is open leaves no row for these
-calls.
+conversation memory search go through it. The run writes the rows when it closes. The
+exception is a call that reported usage of its own, such as a paid image: its row is stored
+when the call ends. For every other call, a process that stops while a run is open leaves no
+row.
 
 That keeps the trail when a run does not end well. A queued run, a run that continues an
 answer, an agent step of a workflow and the non-streaming form of the `/v1/*` endpoints do
@@ -353,8 +354,7 @@ the rows its messages hold; when it does not stream, each row takes its duration
 time from what the chain noted. A call that the chain noted and the answer does not hold
 gets no row of its own: a model link
 ran it, the provider failed over, and the next link was answered from its result, so the
-call is not listed twice. A tool that a `Turn` ring of an agent extension adds is the
-exception: the next link can run it again, and the run still lists one call. When a run fails or is cancelled, the events of its calls carry
+call is not listed twice. When a run fails or is cancelled, the events of its calls carry
 the times the calls really ran.
 
 Some tools are outside the chain, among them a hosted tool, an agent called as a tool and

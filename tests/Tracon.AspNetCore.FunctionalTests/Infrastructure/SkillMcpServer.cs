@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
@@ -58,6 +59,13 @@ internal sealed class SkillMcpServer : IAsyncDisposable
         return markdown;
     }
 
+    /// <summary>
+    /// Puts entries that break the specification next to the published skills in every later list, which the SDK's own
+    /// server cannot write.
+    /// </summary>
+    /// <param name="entries">The JSON of each entry.</param>
+    public void ListAlso(params string[] entries) => _store.Broken = entries;
+
     /// <summary>Serves another text for a file, without changing what the manifest declares.</summary>
     public void Corrupt(string uri, string text) => _store.Served[uri] = text;
 
@@ -112,6 +120,7 @@ internal sealed class SkillMcpServer : IAsyncDisposable
 
         var app = builder.Build();
         app.Urls.Add("http://127.0.0.1:0");
+        app.Use((context, next) => AddBrokenEntriesAsync(context, next, store));
         app.MapMcp("/mcp");
         await app.StartAsync();
 
@@ -125,6 +134,29 @@ internal sealed class SkillMcpServer : IAsyncDisposable
         await _app.DisposeAsync();
     }
 
+    // The list is answered by the SDK and rewritten on its way out: the marker is the start of the list's own array.
+    private static async Task AddBrokenEntriesAsync(HttpContext context, RequestDelegate next, Store store)
+    {
+        if (store.Broken is not { Length: > 0 } broken)
+        {
+            await next(context);
+
+            return;
+        }
+
+        var original = context.Response.Body;
+        using var buffer = new MemoryStream();
+        context.Response.Body = buffer;
+
+        await next(context);
+
+        context.Response.Body = original;
+        context.Response.ContentLength = null;
+        var text = Encoding.UTF8.GetString(buffer.ToArray())
+            .Replace("\"skills\":[", $"\"skills\":[{string.Join(',', broken)},", StringComparison.Ordinal);
+        await context.Response.WriteAsync(text);
+    }
+
     private static SkillResource Entry(string uri, string text)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
@@ -135,6 +167,8 @@ internal sealed class SkillMcpServer : IAsyncDisposable
     private sealed class Store
     {
         public ConcurrentDictionary<string, Skill> Skills { get; } = new(StringComparer.Ordinal);
+
+        public string[] Broken { get; set; } = [];
 
         public ConcurrentDictionary<string, string> Served { get; } = new(StringComparer.Ordinal);
 

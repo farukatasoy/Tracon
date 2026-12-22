@@ -129,6 +129,7 @@ internal sealed class AzureOpenAIModelProvider : ITenantCredentialModelProvider,
             CredentialFactory = options.CredentialFactory,
             Audience = options.Audience,
             Timeout = options.Timeout,
+            MaxRetries = options.MaxRetries,
         };
     }
 
@@ -260,6 +261,7 @@ internal sealed class AzureOpenAIModelProvider : ITenantCredentialModelProvider,
             DefaultDeployment = _baseOptions?.DefaultDeployment,
             Audience = _baseOptions?.Audience,
             Timeout = _baseOptions?.Timeout,
+            MaxRetries = _baseOptions?.MaxRetries,
         };
 
         var overrideEndpoint = ModelProviderCore.TenantEndpoint(credential);

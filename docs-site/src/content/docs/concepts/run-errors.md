@@ -54,8 +54,9 @@ replace or compose with your own rules — see
 ### Decide a retry from the failure, not from its text
 
 A model call that fails throws `ProviderInvocationException`, a `TraconException` with
-error type `upstream_error`. The built-in speech client and the image generators throw the same
-type, so one `catch` covers every provider call. Four properties answer what a job or a pipeline
+error type `upstream_error`. The built-in ElevenLabs speech client and the image generators throw the
+same type. A speech call through OpenAI or Gemini throws a plain `TraconException`, so catch that
+too where you call a transcriber or a synthesizer yourself. Four properties answer what a job or a pipeline
 step asks: `Provider`, `StatusCode` (the HTTP status the provider answered with, `null` when the
 failure carried none), `IsTransient` and `ProviderErrorCode`. A failure with no status is one of
 three things: the provider answered nothing, it answered with a body the client could not read, or
@@ -100,9 +101,15 @@ other `4xx` is not, and neither is a failure that happened before a request was 
 `401` or `403` is not transient: a key the provider refuses stays refused until it is
 replaced.
 
-Two stream shapes are not recognized as an unreadable answer: an OpenAI stream whose body is empty or not an event
-stream ends with no update and no error, and a Google stream that ends inside a segment raises an error with no
-line number; both keep their old answer.
+A server can answer `200` and fail afterwards. OpenAI, Azure OpenAI and compatible servers then put the error inside
+the answer: an `error` event of a stream, or an `error` object in a buffered body. Tracon treats it as a failed call.
+An error that names a status or a known kind (`invalid_request_error`, `rate_limit_exceeded`) is judged by that
+status; any other one, and a stream that ends with neither a finish reason nor `[DONE]`, is an answer the client
+could not read, so it is transient. What the model wrote before the error has already reached the caller of a streamed
+run, and the run ends `Failed`.
+
+One stream shape is not recognized as an unreadable answer: a Google stream that ends inside a segment raises an error
+with no line number.
 
 Two differences from the chain are worth knowing. The chain asks a registered
 `IProviderRetryClassifier` first; `IsTransient` does not. And a streamed call that already

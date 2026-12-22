@@ -157,7 +157,7 @@ and records image or token usage in the normal tool invocation row.
 ```csharp
 builder.AddTracon()
        .UseOpenAI(apiKey)
-       .UseOpenAIImages(provider => provider.Model = "gpt-image-1")
+       .UseOpenAIImages(provider => provider.Model = "gpt-image-2.5-flare")
        .ConfigureImages(images => images.Enabled = true);
 ```
 

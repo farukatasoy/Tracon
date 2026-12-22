@@ -1314,6 +1314,21 @@ class SurfaceGateTests(unittest.TestCase):
         self.assertIn("RunStoreContract.New_test", output)
         self.assertNotIn("A patch release cannot grow the public surface", output)
 
+    def test_the_check_without_a_pack_asks_for_the_name_of_an_added_contract_test(self):
+        """`--contract-tests-only`: the closing gate asks this, so a missing name is not first seen by the release rehearsal."""
+        for notes, expected in (("- Added `RunStoreContract.New_test`.", 0), ("- Other.", 1)):
+            with self.subTest(notes=notes), tempfile.TemporaryDirectory() as directory:
+                repo = _baseline_repo(directory)
+                self._add_test(repo)
+                _write(repo, "CHANGELOG.md", f"# Changelog\n\n## [Unreleased]\n\n{notes}\n\n## [1.0.0] - 2026-01-01\n\n- First.\n")
+                _git(repo, "add", "-A")
+                _git(repo, "commit", "-q", "-m", "a contract test")
+                code, output = _quiet(lambda: bc.main(
+                    ["--contract-tests-only", "--repository", str(repo), "--changelog", str(repo / "CHANGELOG.md")]))
+
+                self.assertEqual(code, expected, output)
+                self.assertIn("RunStoreContract.New_test" if expected else "Contract tests added since v1.0.0: 1", output)
+
     def test_a_contract_test_plus_another_member_in_a_patch_release_is_red(self):
         def edit(repo):
             self._add_test(repo)

@@ -264,6 +264,8 @@ public static partial class TraconServiceCollectionExtensions
             return;
         }
 
+        RemovedConfigurationKeys.Report(TraconImageOptions.SectionName, section, options);
+
         var read = ConfigurationValueReader.For(section, options);
 
         read.Boolean(

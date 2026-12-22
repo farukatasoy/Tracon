@@ -57,6 +57,7 @@ internal static partial class ProviderFailureNormalizer
             nameof(TimeoutException) or nameof(TaskCanceledException) or nameof(OperationCanceledException) => "timeout",
             nameof(HttpRequestException) or nameof(System.Net.Sockets.SocketException) or nameof(IOException) => "network",
             nameof(System.Text.Json.JsonException) or "JsonReaderException" => "protocol",
+            nameof(BrokenProviderAnswerException) when status is null => "protocol",
             _ when status is not null => "http",
             _ => "error",
         };

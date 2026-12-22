@@ -13,8 +13,10 @@ namespace Tracon;
 /// edit made while it waits does not change how it is answered.
 /// </para>
 /// <para>
-/// Every answer that starts a run is written to the audit trail before the run starts,
-/// whatever the mode, and refused when it cannot be written.
+/// Every answer that starts a run through the HTTP endpoint or through
+/// <see cref="IWorkflowRunQueue"/> is written to the audit trail before the run starts,
+/// whatever the mode, and refused when it cannot be written. A direct call of
+/// <see cref="IWorkflowRunner.RespondStreamingAsync"/> writes no such entry and does not apply the mode.
 /// </para>
 /// <para>
 /// Written as a <strong>name</strong> in JSON (<c>"SingleAnswer"</c>), not a number.

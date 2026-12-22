@@ -199,6 +199,11 @@ public static class AzureOpenAIProviderExtensions
             static o => o.Timeout,
             static (o, v) => o.Timeout = v);
 
+        read.Int32(
+            nameof(AzureOpenAIProviderOptions.MaxRetries),
+            static o => o.MaxRetries,
+            static (o, v) => o.MaxRetries = v);
+
         read.Boolean(
             nameof(AzureOpenAIProviderOptions.StrictJsonSchema),
             static o => o.StrictJsonSchema,

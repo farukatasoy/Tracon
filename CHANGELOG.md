@@ -6,6 +6,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Breaking: an error that an OpenAI, Azure OpenAI or compatible server puts inside a `200` answer fails the call.** The OpenAI client skipped an `error` event of a stream and an `error` object in a buffered body, so a generation that broke in the middle was recorded `Completed` with a partial or empty answer, and no fallback, circuit breaker or `run.failed` webhook reacted. The call now fails with the server's error, on Chat Completions and on the Responses API. An error that names a status or a known kind (`invalid_request_error`, `rate_limit_exceeded`) is judged by that status; any other one is transient. A stream that ends with neither a finish reason nor `[DONE]`, an empty one included, is an unreadable answer and transient too.
+  What to do:
+  - **Breaking: if you run a compatible server that ends its streams with neither a `finish_reason` nor `data: [DONE]`, its runs now fail. Make the server send one of the two.**
+  - **Expect failed runs, fallbacks and `run.failed` webhooks where a broken answer used to count as a success.**
+
+- **A text file reaches a model behind OpenAI, Azure OpenAI or a compatible server.** The adapter has no part for a `text/*` file and left it out without an error, so the model answered a question about a file it never saw. Its text is now part of the message, with the file name in front, below the content guards: a guard still reads it as a file.
+  What to do:
+  - Nothing. The text counts as input tokens, so a question about a large text file costs more than before.
+
+- **A tool that a `ChatClientSlot.Turn` ring adds is not run a second time when the model falls back.** The fallback chain kept its list of completed calls above the ring, so a call the first model had made ran again when the next model asked for it with the same arguments. The recorded result is now given back, as for every other tool.
+  What to do:
+  - Nothing.
+
+- **A delegation of a provider-hosted live voice session asks the tenant's quota.** The run it starts was opened without the question `POST /api/agents/{name}/run` asks. When the quota is spent, no run starts and the caller hears that the usage limit is reached.
+  What to do:
+  - **If a tenant with a spent quota used live voice, its delegations now stop. Raise the quota if they should go on.**
+
+- **Breaking: a structured response is checked against the format the run asked for.** `agent.RunAsync<T>(…)` and any run whose own options carry a `ResponseFormat` sent that format to the model, but `IStructuredResponseValidator` got the definition's schema and could refuse a correct answer. `StructuredResponseValidationContext` now carries the run's own `Kind`, `Schema` and `SchemaName`.
+  What to do:
+  - **Breaking: with `Tracon:StructuredResponse:Enabled` on, a run that asks for JSON only in its own options is now checked too. If your validator knows schemas by name, let it accept the ones your code asks for.**
+
+- **`tracon.runs` counts a run that something other than its runner ended.** An approval or a request that expired, a run whose process stopped and a queued run that was canceled closed without being counted. `tracon.run.duration` still holds only the runs their own runner ended.
+  What to do:
+  - **If an alert compares the counts of `tracon.runs` and `tracon.run.duration`, they can differ now.**
+
+- **Breaking: `Tracon:Images:Model` stops the host at start instead of being ignored.** The key moved to the provider in this version; a host that still set it started without a model and failed at its first image call. The message names the new key, as it does for the two removed scheduling keys.
+  What to do:
+  - **Breaking: write the model as `Tracon:Images:Providers:{name}:Model` and delete the old key.**
+
+- **`AzureOpenAIProviderOptions.MaxRetries` (`Tracon:Providers:AzureOpenAI:MaxRetries`) sets how often the client sends a failed call again, from `0` to `10`.** Left out, the client's own three apply. It works like the option of the OpenAI provider. Google needs none: its client sends a failed call once.
+  What to do:
+  - Nothing unless you want another count.
+
+- **The parameter dictionaries a tool or a workflow step reads are read-only.** `AgentRunScope.Parameters` and the parameters of a workflow context were the run's live dictionary, so a cast let one tool change what the next one saw. A write through a cast now throws `NotSupportedException`.
+  What to do:
+  - **If your tool wrote to the dictionary through a cast, copy it first.**
+
+- **An open MCP task is asked once for each poll.** A server that answered `tasks/get` with an `input_required` result was asked eleven times in a row, whatever `TaskMinPollInterval` said, because the MCP client repeats such a request at once. The call now fails at the first such answer, with a message that says what the server did.
+  What to do:
+  - Nothing.
+
+- **One unreadable entry no longer hides an MCP server's other skills.** A `null` or incomplete entry in a server's skill list failed the whole list with a `502` that gave no reason. The entry is left out and logged, and the other skills are listed.
+  What to do:
+  - Nothing.
+
+- **A retention rule for `document_embeddings` that cannot work is named at start.** The rule covers the PostgreSQL knowledge tables; with `UseVectorDataKnowledgeStore()` the chunks live in your own collection and the rule deletes nothing. The host now logs a warning.
+  What to do:
+  - **If you see the warning, delete old chunks in your vector store yourself, or remove the rule.**
+
 - **Breaking: the agent run stream sends citations, hosted content, context and tool progress while the run goes on.** `POST /api/agents/{name}/run` writes a `custom` frame for `tracon.citation`, `tracon.content`, `tracon.context` and `tracon.tool.progress` the moment the run records it, with the same data `GET /api/runs/{id}/events` serves, so with `RecordToolPayloads` off the frame holds no payload either. Before, a `custom` frame came only right before `done`. Every run that calls a model now sends at least the `tracon.context` frame. Only the run the request started sends these. The AG-UI endpoint sends the same four as `CUSTOM` events named `<prefix>.citation`, `.content`, `.context` and `.tool.progress`, also while a tool call is still running, and a `tracon.content` event of a hosted call now carries its `toolCallId`.
   What to do:
   - **Breaking: if your client reads every `custom` frame of the run stream as a notice about the finished answer, select by `customType`.**
@@ -473,7 +522,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - **If a startup warning lists your voice or image model, add its rate under `Tracon:Pricing:Voice` (`PerMillionCharacters`, `PerMinute`) or `Tracon:Pricing:Images` (`PerImage`, `OutputCostPerMillionTokens`).**
   - **If a warning names an unread key under a model, rename it to `CachedInput`, `CacheWrite` or `CacheWriteLong`.**
 
-- **An image call can now ask for its own quality, and a billed image call can be sent fewer times than chat.** `TraconImageRequest.ProviderSettings` lays a call's `openai.quality` or `azure-openai.quality` over the registered one for that call only, and an unsupported key or a value of the wrong type is refused before anything is sent. `Tracon:Images:Providers:{name}:MaxRetries` (`0` to `10`) caps how often the shared OpenAI client sends one failing image call again; chat calls on the same client keep their count, and Azure OpenAI, which has no retry option of its own, gets one this way. The `generate_image` tool and the operator endpoint take neither setting. A flat `PerImage` rate is one price for every quality: price a token-billed image model by tokens if you vary quality per call.
+- **An image call can now ask for its own quality, and a billed image call can be sent fewer times than chat.** `TraconImageRequest.ProviderSettings` lays a call's `openai.quality` or `azure-openai.quality` over the registered one for that call only, and an unsupported key or a value of the wrong type is refused before anything is sent. `Tracon:Images:Providers:{name}:MaxRetries` (`0` to `10`) caps how often the shared OpenAI client sends one failing image call again; chat calls on the same client keep their count, and on Azure OpenAI too. The `generate_image` tool and the operator endpoint take neither setting. A flat `PerImage` rate is one price for every quality: price a token-billed image model by tokens if you vary quality per call.
   What to do:
   - **If images are billed per call and your chat retries are high, set `Tracon:Images:Providers:openai:MaxRetries` (or `azure-openai`).**
   - **Do not set `MaxRetries` on `google` or a custom image provider: the host now refuses to start with it.**

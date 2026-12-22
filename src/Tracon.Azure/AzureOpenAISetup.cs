@@ -68,6 +68,7 @@ internal sealed class AzureOpenAISetup(AzureOpenAIChatClientFactory initial, Liv
                     DefaultDeployment = options.DefaultDeployment,
                     Audience = options.Audience,
                     Timeout = options.Timeout,
+                    MaxRetries = options.MaxRetries,
                 },
                 loggerFactory,
                 timeProvider);

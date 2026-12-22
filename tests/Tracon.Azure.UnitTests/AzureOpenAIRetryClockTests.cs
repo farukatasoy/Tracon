@@ -74,6 +74,35 @@ public sealed class AzureOpenAIRetryClockTests
         await AssertWaitsOnAsync(clock, chat);
     }
 
+    /// <summary>The option sets the count for the host's own key and for the client built from a tenant's key.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MaxRetries_sets_how_often_a_failed_call_is_sent_again(bool tenantKey)
+    {
+        var clock = new ManualClock();
+        var options = TestData.Options(o =>
+        {
+            o.Endpoint = ClosedEndpoint();
+            o.MaxRetries = 1;
+        });
+        var provider = new AzureOpenAIModelProvider(
+            AzureOpenAIProviderNames.AzureOpenAI,
+            new AzureOpenAIChatClientFactory(options, timeProvider: clock),
+            [],
+            healthCheckOptions: options,
+            timeProvider: clock);
+
+        using var chat = tenantKey
+            ? provider.CreateChatClient(TestData.Binding(), new ModelProviderCredential { ApiKey = "tenant-key" })
+            : provider.CreateChatClient(TestData.Binding());
+
+        var call = chat.GetResponseAsync("hello", cancellationToken: TestContext.Current.CancellationToken);
+        await Should.ThrowAsync<Exception>(() => clock.AdvanceUntilAsync(call));
+
+        clock.Steps.ShouldBe([TimeSpan.FromSeconds(0.8)], "one wait: the call was sent twice");
+    }
+
     private static async Task AssertWaitsOnAsync(ManualClock clock, IChatClient chat)
     {
         var call = chat.GetResponseAsync("hello", cancellationToken: TestContext.Current.CancellationToken);

@@ -35,6 +35,11 @@ namespace Tracon;
 /// run without colliding with its events.
 /// </para>
 /// <para>
+/// <strong>The close is counted.</strong> The runner adds a run to <c>tracon.runs</c> when it ends one; a run closed here
+/// never reaches that line, so a crashed or expired run was missing from the count of failed runs. Only a close this type
+/// really made is counted.
+/// </para>
+/// <para>
 /// <strong>A failed closing write is thrown</strong> and nothing else happened, so a caller keeps the handling it had for a
 /// store that refuses (log and go on, try again on the next scan, answer <c>503</c>) and a try that follows starts clean.
 /// </para>
@@ -167,11 +172,50 @@ internal sealed class RunClosure
             ExceptionDispatchInfo.Capture(failure).Throw();
         }
 
-        return !writer.ClosingRefused;
+        if (writer.ClosingRefused)
+        {
+            return false;
+        }
+
+        await CountAsync(request, cancellationToken).ConfigureAwait(false);
+
+        return true;
+    }
+
+    // The row is closed: a name that cannot be read must not undo that, and the count is worth more than its agent tag.
+    private async ValueTask CountAsync(RunClosureRequest request, CancellationToken cancellationToken)
+    {
+        if (_metrics is null)
+        {
+            return;
+        }
+
+        var agentName = request.Row?.AgentName;
+
+        if (agentName is null)
+        {
+            try
+            {
+                // 🚨 The tenant of the run, opened in this method's own body: the read answers for the ambient tenant, and a
+                // background closer has none of its own.
+                using var scope = request.TenantId is { } tenant ? AmbientTenantScope.Begin(tenant) : null;
+
+                agentName = (await Store.GetRunAsync(request.RunId, cancellationToken).ConfigureAwait(false))?.AgentName;
+            }
+            catch (Exception exception)
+            {
+                if (_logger.IsEnabled(LogLevel.Debug))
+                {
+                    _logger.LogDebug(exception, "The agent name of closed run {RunId} could not be read for the run metric.", request.RunId);
+                }
+            }
+        }
+
+        _metrics.RecordRunClosedFromOutside(agentName ?? "unknown", request.Status, request.TenantId ?? "unknown");
     }
 
     /// <summary>
-    /// Hands the sinks the closing event of a run the store closed itself
+    /// Counts a run the store closed itself and hands the sinks its closing event
     /// (<see cref="IRunStore.ClaimOrphanedRunsAsync"/>).
     /// </summary>
     /// <param name="closed">The run the store returned, already closed as <see cref="RunStatus.Failed"/>.</param>
@@ -184,6 +228,8 @@ internal sealed class RunClosure
     public async ValueTask AnnounceClosedAsync(RunRecord closed, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(closed);
+
+        _metrics?.RecordRunClosedFromOutside(closed.AgentName, RunStatus.Failed, closed.TenantId ?? "unknown");
 
         if (_sinks.Count == 0)
         {

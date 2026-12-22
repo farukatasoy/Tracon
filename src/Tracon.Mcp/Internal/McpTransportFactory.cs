@@ -61,7 +61,10 @@ internal static class McpTransportFactory
         => new(
             transportOptions,
             new HttpClient(
-                new McpResponseLimitHandler(maxResponseBytes) { InnerHandler = (guard ?? StrictGuard).CreateHandler() },
+                new McpTaskPollHandler
+                {
+                    InnerHandler = new McpResponseLimitHandler(maxResponseBytes) { InnerHandler = (guard ?? StrictGuard).CreateHandler() },
+                },
                 disposeHandler: true)
             {
                 Timeout = ResponseTimeout,

@@ -108,7 +108,9 @@ public interface IWorkflowRunner
     /// <remarks>
     /// Resuming opens a <strong>new run record</strong>; the same rule as
     /// <see cref="ResumeStreamingAsync"/>. The response is matched to the
-    /// request republished from the checkpoint by identifier.
+    /// request republished from the checkpoint by identifier. This call writes no audit entry for the
+    /// answer and does not apply <see cref="WorkflowResponseMode"/>: the HTTP endpoint and
+    /// <see cref="IWorkflowRunQueue"/> do both.
     /// </remarks>
     IAsyncEnumerable<RunEvent> RespondStreamingAsync(
         WorkflowRespondRequest request,

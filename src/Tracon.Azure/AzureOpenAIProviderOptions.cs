@@ -142,6 +142,31 @@ public sealed class AzureOpenAIProviderOptions
     public TimeSpan? Timeout { get; set; }
 
     /// <summary>
+    /// Gets or sets how many times the client sends a call again after a failure it considers worth repeating.
+    /// When <see langword="null"/>, three.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The client repeats the call itself, before Tracon sees a failure: with the default, a single call that the resource
+    /// answers with <c>429</c>, <c>500</c> or <c>503</c> reaches it four times (measured), and a <c>400</c> or
+    /// <c>401</c> once. The wait between two tries follows the <c>Retry-After</c> header when there is one, up to a
+    /// minute. Tracon's own circuit breaker and fallback models see only the failure of the last try.
+    /// </para>
+    /// <para>
+    /// Image generation shares this client, so an image call, which is billed, is sent again by the same count. A ceiling for
+    /// image calls alone (<see cref="TraconImageProviderOptions.MaxRetries"/>,
+    /// <c>Tracon:Images:Providers:azure-openai:MaxRetries</c>) lowers it for them and leaves chat as it is; a ceiling above
+    /// this count changes nothing.
+    /// </para>
+    /// <para>
+    /// Lower it (<c>0</c> sends the call once) when something above Tracon already retries, a job queue for example: the
+    /// two multiply. Must be from <c>0</c> to <c>10</c> when set; any other value fails at startup. It applies to the
+    /// credential the host started with and to a tenant's own key alike.
+    /// </para>
+    /// </remarks>
+    public int? MaxRetries { get; set; }
+
+    /// <summary>
     /// The model catalog shown to the UI. Each entry's <c>Name</c> field is the
     /// <strong>deployment name</strong>.
     /// </summary>

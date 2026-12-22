@@ -38,7 +38,7 @@ public static class TraconBuilderVectorDataKnowledgeExtensions
     /// <c>IKeywordHybridSearchable</c>; such a search takes no <see cref="VectorSearchRequest.MaxDistance"/>. A vector
     /// store has no transaction: an upload writes the new chunks first and then removes the old ones, and two processes
     /// that upload one source at the same moment can leave a mix of both. The retention of knowledge documents covers
-    /// the PostgreSQL tables only, not this collection.
+    /// the PostgreSQL tables only, not this collection; the host logs a warning at startup when a rule for them exists.
     /// </para>
     /// <example>
     /// <code>
@@ -67,6 +67,10 @@ public static class TraconBuilderVectorDataKnowledgeExtensions
 
         // Never a null factory result: a container other than Microsoft's refuses one.
         builder.Services.TryAddSingleton<IVectorSearchStore>(static provider => VectorDataKnowledgeStore.Create(provider));
+
+        // A retention rule for knowledge documents reaches the PostgreSQL table only; a host that wrote one hears so at start.
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<ITraconStartupCheck, KnowledgeRetentionGapWarningService>());
 
         return builder;
     }

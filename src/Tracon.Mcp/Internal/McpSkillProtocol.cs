@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Extensions.Skills;
 using ModelContextProtocol.Protocol;
@@ -19,12 +21,109 @@ internal sealed class McpSkillProtocol(McpClient client) : IMcpSkillTransport
     /// <inheritdoc />
     public async ValueTask<McpSkillPage> ListPageAsync(string? cursor, CancellationToken cancellationToken)
     {
-        var page = await client
-            .ListSkillsAsync(new ListSkillsRequestParams { Cursor = cursor }, cancellationToken)
+        // Not the extension's ListSkillsAsync: it refuses the whole page for one entry it cannot read, and a server's other skills
+        // went with it. The list is only a directory: before a skill is used it is read again with skills/get, which
+        // the extension validates, and its file is checked against the digest declared there.
+        var parameters = cursor is null ? new JsonObject() : new JsonObject { ["cursor"] = cursor };
+        var response = await client
+            .SendRequestAsync(new JsonRpcRequest { Method = "skills/list", Params = parameters }, cancellationToken)
             .ConfigureAwait(false);
 
-        return new McpSkillPage([.. page.Skills.Select(ToManifest)], page.NextCursor);
+        return ReadPage(response.Result);
     }
+
+    /// <summary>Reads one page of <c>skills/list</c>, entry by entry.</summary>
+    /// <param name="result">The JSON-RPC result.</param>
+    /// <returns>The entries that could be read, and what was wrong with the others.</returns>
+    /// <exception cref="InvalidDataException">The result has no list of skills.</exception>
+    internal static McpSkillPage ReadPage(JsonNode? result)
+    {
+        if (result is not JsonObject page || page["skills"] is not JsonArray entries)
+        {
+            throw new InvalidDataException("The server answered 'skills/list' without a 'skills' array.");
+        }
+
+        var skills = new List<McpSkillManifest>(entries.Count);
+        List<string>? unreadable = null;
+
+        for (var index = 0; index < entries.Count; index++)
+        {
+            if (ReadEntry(entries[index], out var problem) is { } skill)
+            {
+                skills.Add(skill);
+            }
+            else
+            {
+                (unreadable ??= []).Add(string.Create(CultureInfo.InvariantCulture, $"entry {index} {problem}"));
+            }
+        }
+
+        return new McpSkillPage(skills, TextOf(page["nextCursor"])) { Unreadable = unreadable ?? [] };
+    }
+
+    // What is said about a bad entry never quotes it: the text goes to the log and the entry is the server's.
+    private static McpSkillManifest? ReadEntry(JsonNode? node, out string problem)
+    {
+        problem = string.Empty;
+
+        if (node is not JsonObject entry)
+        {
+            problem = "is not an object";
+        }
+        else if (TextOf(entry["uri"]) is not { } uri || !uri.EndsWith("/SKILL.md", StringComparison.Ordinal))
+        {
+            problem = "has no 'uri' of a SKILL.md";
+        }
+        else if (entry["frontmatter"] is not JsonObject frontmatter)
+        {
+            problem = "has no 'frontmatter' object";
+        }
+        else if (!TryReadFiles(entry["resources"], out var files))
+        {
+            problem = "has 'resources' that are neither a list of files with a digest and a size nor \"dynamic\"";
+        }
+        else
+        {
+            return new McpSkillManifest(uri, TextOf(frontmatter["name"]), TextOf(frontmatter["description"]), files);
+        }
+
+        return null;
+    }
+
+    private static bool TryReadFiles(JsonNode? resources, out IReadOnlyList<McpSkillFile>? files)
+    {
+        files = null;
+
+        if (resources is not JsonArray entries)
+        {
+            return string.Equals(TextOf(resources), "dynamic", StringComparison.Ordinal);
+        }
+
+        var read = new List<McpSkillFile>(entries.Count);
+
+        foreach (var node in entries)
+        {
+            if (node is not JsonObject entry
+                || TextOf(entry["uri"]) is not { } uri
+                || TextOf(entry["digest"]) is not { } digest
+                || McpRemoteSkill.HexDigest(digest) is null
+                || entry["size"] is not JsonValue number
+                || !number.TryGetValue<long>(out var size)
+                || size < 0)
+            {
+                return false;
+            }
+
+            read.Add(new McpSkillFile(uri, digest, size));
+        }
+
+        files = read;
+
+        return true;
+    }
+
+    private static string? TextOf(JsonNode? node)
+        => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     /// <inheritdoc />
     public async ValueTask<McpSkillManifest> GetAsync(string uri, CancellationToken cancellationToken)

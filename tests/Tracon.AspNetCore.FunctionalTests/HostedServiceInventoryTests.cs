@@ -70,6 +70,7 @@ public sealed class HostedServiceInventoryTests
         ["Tracon.UnrecognizedPricingKeyWarningService"] = (Kind.StartupAdvisory, null),
         ["Tracon.NonPersistentStorageWarningService"] = (Kind.StartupAdvisory, null),
         ["Tracon.SilentGapWarningService"] = (Kind.StartupAdvisory, null),
+        ["Tracon.KnowledgeRetentionGapWarningService"] = (Kind.StartupAdvisory, null),
         ["Tracon.PreservedStoreRegistrationWarningService"] = (Kind.StartupAdvisory, null),
         ["Tracon.OpenAISpeechDefaultWarning"] = (Kind.StartupAdvisory, null),
         ["Tracon.WorkflowLaneCoverageWarningService"] = (Kind.StartupAdvisory, null),

@@ -15,6 +15,10 @@ namespace Tracon;
 /// <see cref="ToolOfferChatClient"/> and the loop.
 /// </para>
 /// <para>
+/// In the pipeline it also puts what a ring added into the ledger of completed calls when a fallback chain sent the
+/// request (<see cref="LinkToolLedger"/>).
+/// </para>
+/// <para>
 /// The pipeline of an agent without extensions has no such ring. The caller's <see cref="ChatOptions"/> are never
 /// changed: a change is made on a copy.
 /// </para>
@@ -40,5 +44,17 @@ internal sealed class ToolGovernanceChatClient(IChatClient innerClient, Extensio
         => base.GetStreamingResponseAsync(messages, Governed(options), cancellationToken);
 
     private ChatOptions? Governed(ChatOptions? options)
-        => aboveFramework ? governance.ApplyAboveFramework(options) : governance.ApplyInPipeline(options);
+    {
+        if (aboveFramework)
+        {
+            return governance.ApplyAboveFramework(options);
+        }
+
+        // The ledger wraps last, outside the tool chain, as the fallback chain wraps the tools it sees itself: a call that is
+        // answered from the ledger is not budgeted, authorized or recorded a second time.
+        var ledger = LinkToolLedger.Take(ref options);
+        var governed = governance.ApplyInPipeline(options);
+
+        return ledger is null ? governed : ledger.Apply(governed);
+    }
 }

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Microsoft.Agents.AI.Workflows;
 
 namespace Tracon;
@@ -8,8 +9,7 @@ namespace Tracon;
 /// </summary>
 public static class TraconWorkflowContextExtensions
 {
-    private static readonly IReadOnlyDictionary<string, string> NoValues =
-        new Dictionary<string, string>(0, StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<string, string> NoValues = ReadOnlyDictionary<string, string>.Empty;
 
     /// <summary>
     /// Returns the running workflow's final parameter values.

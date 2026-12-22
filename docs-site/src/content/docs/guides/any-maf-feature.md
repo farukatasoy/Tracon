@@ -245,10 +245,11 @@ What follows from the order:
 - **The response cache keys on the request after the ring.** Two requests that the ring
   makes the same share one cache entry.
 - **The fallback chain gets the same ring.** When a fallback model answers in place of the
-  agent's model, the ring factory builds a ring for that model's pipeline too. A tool that a
-  `Turn` ring adds is not in the chain's ledger of completed calls: when the fallback model
-  asks for it again, its body runs again, and the run record lists one call. Give a tool with a
-  side effect through a context provider instead.
+  agent's model, the ring factory builds a ring for that model's pipeline too. A call
+  of a tool that a `Turn` ring adds is answered from its first result when the fallback model
+  asks for it again, like a call of any other tool. For that, change a copy of the options
+  (`options.Clone()`): a ring that sends a new `ChatOptions` drops the ledger the chain put
+  into the request.
 - **A provider failure passes up through the ring.** The circuit breaker counts it, the
   fallback chain moves on, and normalization masks it as before. An exception that the ring
   throws by itself is your code's: it is not counted and not masked, the same as an exception

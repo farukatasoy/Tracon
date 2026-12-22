@@ -26,6 +26,31 @@ public sealed class McpSkillsListEndpointTests
         skill.GetProperty("contentSha256").GetString().ShouldBe(SkillMcpServer.Sha256(markdown));
     }
 
+    /// <summary>
+    /// The SDK refuses the whole page for one entry it cannot read, so one broken skill took the server's other skills with it
+    /// and the endpoint answered <c>502</c> without a reason.
+    /// </summary>
+    [Fact]
+    public async Task One_entry_that_cannot_be_read_does_not_take_the_other_skills_with_it()
+    {
+        await using var server = await SkillMcpServer.StartAsync();
+        server.Publish("refunds", "Rules.");
+        server.ListAlso(
+            "null",
+            "{\"uri\":null,\"frontmatter\":{\"name\":\"a\",\"description\":\"b\"},\"resources\":\"dynamic\"}",
+            "{\"uri\":\"skill://remote/x/SKILL.md\",\"frontmatter\":null,\"resources\":\"dynamic\"}",
+            "{\"uri\":\"skill://remote/y/SKILL.md\",\"frontmatter\":{\"name\":\"y\",\"description\":\"b\"},\"resources\":null}",
+            "{\"uri\":\"skill://remote/z/SKILL.md\",\"frontmatter\":{\"name\":\"z\",\"description\":\"b\"},\"resources\":[{\"uri\":\"skill://remote/z/SKILL.md\",\"digest\":7,\"size\":1}]}");
+        await using var host = await McpSkillClientHost.StartAsync([("default", server.Endpoint)], static _ => { });
+
+        var (status, body) = await ListAsync(host, McpSkillClientHost.Server);
+
+        status.ShouldBe(HttpStatusCode.OK, body);
+        using var document = JsonDocument.Parse(body);
+        document.RootElement.EnumerateArray().ShouldHaveSingleItem().GetProperty("name").GetString().ShouldBe("refunds");
+        host.Logs.Entries.Count(static entry => entry.Contains("lists a skill that cannot be read", StringComparison.Ordinal)).ShouldBe(5);
+    }
+
     [Fact]
     public async Task An_unknown_server_is_not_found_and_another_tenants_server_is_unknown()
     {

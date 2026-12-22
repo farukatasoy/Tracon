@@ -254,6 +254,74 @@ public sealed class PlaygroundTests(BrowserFixture browsers)
         await Expect(session.Page.GetByTestId("voice-recording-notice")).ToHaveCountAsync(0);
     }
 
+    /// <summary>
+    /// The caller stops the agent while it speaks: the button is there only then, the turn is marked as interrupted, and the panel
+    /// listens again, so a new turn can start at once.
+    /// </summary>
+    [Fact]
+    public async Task Playground_voice_interrupt_stops_the_answer_and_the_panel_listens_again()
+    {
+        // A synthesizer that sends the first bytes and then waits for the cancellation holds the panel in its speaking state
+        // for as long as the test needs; an answer that ends on its own would race the click.
+        await using var host = await UiHost.StartAsync(
+            configureTracon: static builder => builder.Services.AddSingleton<ISpeechSynthesizer>(new EndlessSynthesizer()));
+        await using var session = await Session.OpenAsync(browsers, host);
+
+        var audioFramesSent = 0;
+        session.Page.WebSocket += (_, socket) => socket.FrameSent += (_, frame) =>
+        {
+            if (frame.Binary is { Length: > 0 })
+            {
+                Interlocked.Increment(ref audioFramesSent);
+            }
+        };
+
+        await session.Page.GotoAsync($"{host.UiAddress}/playground/support");
+        await session.Page.GetByTestId("voice-mode").ClickAsync();
+        await session.Page.GetByTestId("voice-toggle").ClickAsync();
+
+        // The bounds are as generous as in the test above, and for the same reason.
+        var commit = session.Page.GetByTestId("voice-commit");
+        await Expect(commit).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        await Expect(session.Page.GetByTestId("voice-interrupt")).ToHaveCountAsync(0);
+        await WaitUntil.TrueAsync(
+            () => Volatile.Read(ref audioFramesSent) > 0,
+            "the recorder to send its first audio chunk",
+            TimeSpan.FromSeconds(60));
+        await commit.ClickAsync();
+
+        var interrupt = session.Page.GetByTestId("voice-interrupt");
+        await Expect(interrupt).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        await interrupt.ClickAsync();
+
+        await Expect(session.Page.GetByTestId("voice-transcript").GetByText("(interrupted)", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        await Expect(interrupt).ToHaveCountAsync(0);
+        await Expect(commit).ToBeVisibleAsync(new() { Timeout = 60_000 });
+    }
+
+    /// <summary>Speaks until it is cancelled.</summary>
+    private sealed class EndlessSynthesizer : ISpeechSynthesizer
+    {
+        public string ProviderName => "endless-speech";
+
+        public int MaxCharactersPerRequest => 5000;
+
+        public ValueTask<SpeechAudio> SynthesizeAsync(SpeechRequest request, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ReadOnlyMemory<byte>> SynthesizeStreamingAsync(
+            SpeechRequest request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            yield return new byte[] { 0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00 };
+
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); // delay: simulated
+        }
+
+        public ValueTask<IReadOnlyList<VoiceDescriptor>> ListVoicesAsync(CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<IReadOnlyList<VoiceDescriptor>>([]);
+    }
+
     [Fact]
     public async Task Playground_stream_arrives_and_tool_card_fills_in()
     {

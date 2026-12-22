@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Tracon;
 
 /// <summary>
-/// Checks a run's response against the agent's requested
+/// Checks a run's response against its requested
 /// <see cref="AgentResponseFormat"/> before letting it through.
 /// </summary>
 /// <remarks>
@@ -20,8 +20,9 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// Runs only when all three hold: <see cref="TraconStructuredResponseOptions.Enabled"/>
-/// is <see langword="true"/>, the agent asked for <see cref="AgentResponseFormatKind.Json"/>
-/// or <see cref="AgentResponseFormatKind.JsonSchema"/>, and the run actually
+/// is <see langword="true"/>, the run asked for <see cref="AgentResponseFormatKind.Json"/>
+/// or <see cref="AgentResponseFormatKind.JsonSchema"/> (in its own options, as <c>RunAsync&lt;T&gt;</c> does,
+/// or else through the agent's definition), and the run actually
 /// produced a response (it did not already end in error or cancellation). With
 /// any of the three missing, this wrapper calls straight through and today's
 /// behaviour does not change at all.
@@ -135,10 +136,29 @@ internal sealed class StructuredResponseValidatingAgent : DelegatingAIAgent
     internal const string TruncatedReason =
         "The model stopped at its output token limit before the response was complete.";
 
-    private AgentResponseFormat? RequestedFormat => _descriptor.Model?.ResponseFormat;
+    // The format the model was asked for in THIS run. RunAsync<T>, and any caller that sets the run options, replaces the
+    // definition's format for its run; the framework reads the two places in this order (measured, MAF 1.29).
+    private AgentResponseFormat? RequestedFormat(AgentRunOptions? options)
+        => (options?.ResponseFormat ?? (options as ChatClientAgentRunOptions)?.ChatOptions?.ResponseFormat) switch
+        {
+            null => _descriptor.Model?.ResponseFormat,
+            ChatResponseFormatJson { Schema: { } schema } json => new AgentResponseFormat
+            {
+                Kind = AgentResponseFormatKind.JsonSchema,
+                Schema = schema,
+                SchemaName = json.SchemaName,
+                SchemaDescription = json.SchemaDescription,
+            },
+            ChatResponseFormatJson => new AgentResponseFormat { Kind = AgentResponseFormatKind.Json },
+            _ => new AgentResponseFormat { Kind = AgentResponseFormatKind.Text },
+        };
 
-    private bool ShouldValidate
-        => _options.Enabled && RequestedFormat?.Kind is AgentResponseFormatKind.Json or AgentResponseFormatKind.JsonSchema;
+    // Null when this run is not checked.
+    private AgentResponseFormat? FormatToCheck(AgentRunOptions? options)
+        => _options.Enabled
+            && RequestedFormat(options) is { Kind: AgentResponseFormatKind.Json or AgentResponseFormatKind.JsonSchema } format
+                ? format
+                : null;
 
     /// <inheritdoc />
     protected override async Task<AgentResponse> RunCoreAsync(
@@ -147,7 +167,7 @@ internal sealed class StructuredResponseValidatingAgent : DelegatingAIAgent
         AgentRunOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        if (!ShouldValidate)
+        if (FormatToCheck(options) is not { } format)
         {
             return await base.RunCoreAsync(messages, session, options, cancellationToken).ConfigureAwait(false);
         }
@@ -156,7 +176,6 @@ internal sealed class StructuredResponseValidatingAgent : DelegatingAIAgent
         // repair turn's message list, and an IEnumerable<ChatMessage> a caller
         // passed in is not guaranteed to be safely re-enumerable.
         var originalMessages = messages as IReadOnlyList<ChatMessage> ?? [.. messages];
-        var format = RequestedFormat!;
 
         // "Attempt" counts every MODEL CALL this run makes for this response,
         // 1-based: 1 is the original turn, 2.. are repairs. maxAttempts is the
@@ -285,7 +304,7 @@ internal sealed class StructuredResponseValidatingAgent : DelegatingAIAgent
         AgentRunOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (!ShouldValidate)
+        if (FormatToCheck(options) is not { } format)
         {
             await foreach (var passthrough in base.RunCoreStreamingAsync(messages, session, options, cancellationToken)
                 .ConfigureAwait(false))
@@ -297,7 +316,6 @@ internal sealed class StructuredResponseValidatingAgent : DelegatingAIAgent
         }
 
         var updates = new List<AgentResponseUpdate>();
-        var format = RequestedFormat!;
 
         var enumerator = base.RunCoreStreamingAsync(messages, session, options, cancellationToken)
             .GetAsyncEnumerator(cancellationToken);

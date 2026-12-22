@@ -121,7 +121,7 @@ A cost appears when a price is configured; without one the amount is `null`, nev
       "Currency": "USD",
       "Images": {
         "openai": {
-          "gpt-image-1": { "PerImage": 0.04 }
+          "gpt-image-2.5-flare": { "OutputCostPerMillionTokens": 30 }
         }
       },
       "Voice": {

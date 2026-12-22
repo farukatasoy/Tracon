@@ -105,11 +105,9 @@ dependencies.
 **Not Native AOT-compatible.** The package's own code is analyzer-clean
 (`IsAotCompatible=true`), but the SDK's credential library (`Google.Apis.Auth`)
 uses reflection-based JSON (`Newtonsoft.Json`): a Native AOT publish of an app that
-calls the provider emitted about 100 trim and AOT warnings (measured 2026-10-17 with
-`Google.GenAI` 1.26.1). Measured again on 2026-11-14 with `Google.GenAI` 2.1.0: the same program publishes
-with five warnings (a trim warning in the SDK's own code, and four assembly-level ones: trim
-for `Google.Apis.Core` and `Newtonsoft.Json`, AOT for `Google.GenAI` and `Newtonsoft.Json`) and its request ran, so the
-SDK moved a long way, but the package still promises nothing until the publish is clean.
+calls the provider prints three warning lines by default with `Google.GenAI` 2.7 (145
+when the publish asks for each warning on its own line). The published program's request
+to the provider ran, but the package promises nothing until the publish is clean.
 
 ## Provider-specific settings
 

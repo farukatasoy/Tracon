@@ -173,7 +173,7 @@ internal sealed class AzureOpenAIChatClientFactory
             AzureOpenAIProviderNames.SettingsPrefix,
             AzureOpenAIProviderNames.SupportedSettings);
 
-        var client = _client.GetChatClient(deployment).AsIChatClient();
+        var client = new OpenAITextFileChatClient(_client.GetChatClient(deployment).AsIChatClient());
 
         return ModelProviderSettings.ReadBoolean(binding, AzureOpenAIProviderNames.StrictJsonSchemaSetting) is true
             ? new OpenAIStrictResponseSchemaChatClient(client)
@@ -266,8 +266,11 @@ internal sealed class AzureOpenAIChatClientFactory
         var clientOptions = new OpenAIClientOptions
         {
             Endpoint = V1Endpoint(options.Endpoint),
-            RetryPolicy = new OpenAIBoundedRetryPolicy(timeProvider),
+            RetryPolicy = new OpenAIBoundedRetryPolicy(timeProvider, options.MaxRetries),
         };
+
+        // A failure inside a 200 answer (an error event of a stream) is a failure of the call. Outside the retry loop.
+        clientOptions.AddPolicy(OpenAIAnswerErrorPolicy.Instance, PipelinePosition.PerCall);
 
         // 🚨 Same family as OpenAIClientOptions: the hook is
         // ClientPipelineOptions.Transport, not an HttpClient property.

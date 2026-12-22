@@ -132,6 +132,7 @@ public static class LiveVoiceBuilderExtensions
             provider.GetService<IOptions<TraconTenantProviderOptions>>())
         {
             HostScopes = provider.GetService<IHostTenantScope>(),
+            Quota = provider.GetService<QuotaEnforcer>(),
         });
 
         services.TryAddEnumerable(

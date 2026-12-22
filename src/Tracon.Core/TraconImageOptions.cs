@@ -56,8 +56,8 @@ public sealed class TraconImageOptions
     /// <para>
     /// The installation-wide <c>Tracon:Tools:DefaultTimeout</c> is 30 seconds,
     /// which suits a tool that reads a database or calls an API. Image
-    /// generation does not belong in that class: a measured <c>gpt-image-1</c>
-    /// request routinely needs 30 to 35 seconds, so the generic default cut off
+    /// generation does not belong in that class: a measured OpenAI
+    /// request took 30 to 35 seconds, so the generic default cut off
     /// a call that was about to succeed and the model was told it had failed.
     /// </para>
     /// <para>

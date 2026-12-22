@@ -298,6 +298,9 @@ internal sealed class OpenAIChatClientFactory
         // day and threw out of its retry loop for a value past ~49 days (OpenAIBoundedRetryPolicy).
         var clientOptions = new OpenAIClientOptions { RetryPolicy = new OpenAIBoundedRetryPolicy(timeProvider, options.MaxRetries) };
 
+        // A failure inside a 200 answer (an error event of a stream) is a failure of the call. Outside the retry loop.
+        clientOptions.AddPolicy(OpenAIAnswerErrorPolicy.Instance, PipelinePosition.PerCall);
+
         if (options.Endpoint is not null)
         {
             clientOptions.Endpoint = options.Endpoint;
@@ -328,11 +331,11 @@ internal sealed class OpenAIChatClientFactory
         return new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);
     }
 
-    private IChatClient CreateInnerChatClient(string model, OpenAIApiSurface apiSurface)
+    private OpenAITextFileChatClient CreateInnerChatClient(string model, OpenAIApiSurface apiSurface)
     {
         if (apiSurface is OpenAIApiSurface.ChatCompletions)
         {
-            return _client.GetChatClient(model).AsIChatClient();
+            return new OpenAITextFileChatClient(_client.GetChatClient(model).AsIChatClient());
         }
 
         // Server side storage is DELIBERATELY off. When it stays on, OpenAI returns a
@@ -347,7 +350,8 @@ internal sealed class OpenAIChatClientFactory
         // usage lives on these two lines only, so a single place changes if the API moves.
 #pragma warning disable OPENAI001, MAAI001
         // The wrapper keeps the namespace of a call a hosted tool search loaded (see its remarks).
-        return new OpenAIToolSearchReplayChatClient(_client.GetResponsesClient().AsIChatClientWithStoredOutputDisabled(model));
+        return new OpenAITextFileChatClient(
+            new OpenAIToolSearchReplayChatClient(_client.GetResponsesClient().AsIChatClientWithStoredOutputDisabled(model)));
 #pragma warning restore OPENAI001, MAAI001
     }
 

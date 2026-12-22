@@ -20,7 +20,11 @@ public sealed record StructuredResponseValidationContext
     /// <summary>Gets the model that produced the response, or <see langword="null"/> when unknown.</summary>
     public string? Model { get; init; }
 
-    /// <summary>Gets the requested response format.</summary>
+    /// <summary>Gets the response format this run asked the model for.</summary>
+    /// <remarks>
+    /// The run's own format when its options carry one, as <c>RunAsync&lt;T&gt;</c> does, and the format of the agent's
+    /// definition otherwise. <see cref="Schema"/> and <see cref="SchemaName"/> come from the same place.
+    /// </remarks>
     public required AgentResponseFormatKind Kind { get; init; }
 
     /// <summary>
@@ -29,7 +33,7 @@ public sealed record StructuredResponseValidationContext
     /// </summary>
     public JsonElement? Schema { get; init; }
 
-    /// <summary>Gets the name of the schema, if the agent's definition supplied one.</summary>
+    /// <summary>Gets the name of the requested schema, if one was given.</summary>
     public string? SchemaName { get; init; }
 
     /// <summary>

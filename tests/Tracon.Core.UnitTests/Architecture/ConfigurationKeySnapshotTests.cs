@@ -72,6 +72,17 @@ public sealed class ConfigurationKeySnapshotTests
         "Tracon:UtilityModel:TopP",
     ];
 
+    /// <summary>
+    /// The keys of a model's price. The options tree has them under <c>Pricing:Providers</c> with the property names of
+    /// <see cref="ModelPriceOverride"/>, and the binder (<c>BindPricing</c>) reads neither: a provider is a direct child
+    /// of <c>Tracon:Pricing</c> and the keys are short. A host that copied the path of the tree out of the snapshot stopped at
+    /// startup. <see cref="A_model_price_is_read_from_the_keys_in_the_snapshot"/> proves the list with the container.
+    /// </summary>
+    private static readonly string[] ModelPriceBoundKeys =
+        [.. PricingKeys.Known.Select(static key => $"Tracon:Pricing:*:*:{key}")];
+
+    private const string ModelPriceTreePrefix = "Tracon:Pricing:Providers:";
+
     private static readonly HashSet<string> ScalarTypes = new(StringComparer.Ordinal)
     {
         "bool", "byte", "short", "int", "long", "float", "double", "decimal", "string", "char",
@@ -140,7 +151,8 @@ public sealed class ConfigurationKeySnapshotTests
         keys.Contains("Tracon:Observability:IncludeAgentVersionTag").ShouldBeTrue("Tracon:Observability:IncludeAgentVersionTag is missing from the key tree");
         keys.Contains("Tracon:Observability:IncludeTenantTag").ShouldBeTrue("Tracon:Observability:IncludeTenantTag is missing from the key tree");
         keys.Contains("Tracon:Quotas:ThresholdPercents:*").ShouldBeTrue("Tracon:Quotas:ThresholdPercents:* is missing from the key tree");
-        keys.Contains("Tracon:Pricing:Providers:*:*:InputCostPerMillionTokens").ShouldBeTrue("Tracon:Pricing:Providers:*:*:InputCostPerMillionTokens is missing from the key tree");
+        keys.Contains("Tracon:Pricing:*:*:Input").ShouldBeTrue("Tracon:Pricing:*:*:Input is missing from the key tree");
+        keys.Contains("Tracon:Pricing:Voice:*:*:PerMinute").ShouldBeTrue("Tracon:Pricing:Voice:*:*:PerMinute is missing from the key tree");
         keys.Contains("Tracon:Providers:OpenAI:Models:*:ContextWindowTokens").ShouldBeTrue("Tracon:Providers:OpenAI:Models:*:ContextWindowTokens is missing from the key tree");
         keys.Contains("Tracon:Skills:Scripts:EnvironmentAllowList:*").ShouldBeTrue("Tracon:Skills:Scripts:EnvironmentAllowList:* is bound and must be in the key tree");
         keys.Contains("Tracon:SqlServer:ConnectionString").ShouldBeTrue("Tracon:SqlServer:ConnectionString is missing from the key tree");
@@ -239,6 +251,24 @@ public sealed class ConfigurationKeySnapshotTests
     }
 
     [Fact]
+    public void A_model_price_is_read_from_the_keys_in_the_snapshot()
+    {
+        var values = ModelPriceBoundKeys
+            .Select(static (key, index) => KeyValuePair.Create(
+                key.Replace("*:*", "openai:probe-model", StringComparison.Ordinal),
+                (string?)(index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)))
+            .ToDictionary(StringComparer.Ordinal);
+
+        var price = SectionBinding.Bind<TraconOptions>(values).Pricing.Providers["openai"]["probe-model"];
+
+        price.InputCostPerMillionTokens.ShouldBe(1);
+        price.OutputCostPerMillionTokens.ShouldBe(2);
+        price.CachedInputCostPerMillionTokens.ShouldBe(3);
+        price.CacheWriteCostPerMillionTokens.ShouldBe(4);
+        price.CacheWriteLongCostPerMillionTokens.ShouldBe(5);
+    }
+
+    [Fact]
     public void Generic_arguments_split_at_the_top_level_comma()
     {
         SplitArguments("string!, System.Collections.Generic.IDictionary<string!, Tracon.ModelPriceOverride!>!")
@@ -260,6 +290,10 @@ public sealed class ConfigurationKeySnapshotTests
         keys.ExceptWith(NotBoundByDesign);
         keys.RemoveWhere(static key => key.StartsWith("Tracon:UtilityModel:", StringComparison.Ordinal)
             && !UtilityModelBoundKeys.Contains(key, StringComparer.Ordinal));
+
+        // The tree must still have them, or the replacement below describes options that are gone.
+        keys.RemoveWhere(static key => key.StartsWith(ModelPriceTreePrefix, StringComparison.Ordinal)).ShouldBe(ModelPriceBoundKeys.Length);
+        keys.UnionWith(ModelPriceBoundKeys);
 
         return [.. keys];
     }

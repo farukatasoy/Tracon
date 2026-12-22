@@ -92,6 +92,15 @@ internal sealed class AzureOpenAIProviderOptionsValidator(IConfiguration? config
                 timeout));
         }
 
+        // The same bounds as the OpenAI package: a count past ten turns one failed call into a long wait that the circuit
+        // breaker and the fallback chain above never see the end of.
+        if (options.MaxRetries is { } maxRetries && maxRetries is < 0 or > OpenAIBoundedRetryPolicy.MaximumMaxRetries)
+        {
+            (failures ??= []).Add(
+                $"{nameof(AzureOpenAIProviderOptions)}.{nameof(AzureOpenAIProviderOptions.MaxRetries)} must be from 0 to " +
+                $"{OpenAIBoundedRetryPolicy.MaximumMaxRetries}. Received value: {maxRetries}.");
+        }
+
         // A text of blanks is a typing mistake: the host would call a model called "   ". The check is on the value
         // the options hold, so a value that code assigns is refused too.
         // The messages carry the member name and the length, never the value: the audience and the deployment are

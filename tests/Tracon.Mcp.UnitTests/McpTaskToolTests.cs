@@ -116,6 +116,22 @@ public sealed class McpTaskToolTests
         script.Cancels.ShouldBe(0, "a task that has ended is not cancelled");
     }
 
+    /// <summary>
+    /// The MCP client repeats a request whose result is <c>input_required</c> at once, up to ten times. For the state of a task that
+    /// was eleven requests for each poll and thirty-three before the call failed, whatever the poll interval said.
+    /// </summary>
+    [Fact]
+    public async Task A_server_that_answers_a_poll_with_a_request_for_input_is_asked_once_and_the_call_fails()
+    {
+        var script = new TaskScript { Poll = _ => "{\"resultType\":\"input_required\",\"requestState\":\"s-1\"}" };
+        await using var rig = await Rig.StartAsync(script);
+
+        var failure = await Should.ThrowAsync<TraconException>(() => rig.RunAsync(rig.Inner));
+
+        failure.Message.ShouldContain("instead of the state of the task", Case.Sensitive);
+        script.Polls.ShouldBe(1);
+    }
+
     [Fact]
     public async Task A_task_the_server_cancelled_is_a_tool_error()
     {

@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Tracon.Core.UnitTests.Fakes;
 using Tracon.Tests.Common;
 
 namespace Tracon.Core.UnitTests.Recording;
@@ -117,6 +118,34 @@ public sealed class RunClosureSinkTests
         run.Error.ShouldNotBeNull().Type.ShouldBe(TraconErrorTypes.ApprovalExpired);
         run.Usage.ShouldNotBeNull().TotalTokens.ShouldBe(300);
         await world.ShouldHaveToldTheSinkOnceAsync(runId, RunEventType.RunFailed, sequence: 2);
+    }
+
+    /// <summary>
+    /// <c>tracon.runs</c> was written by the runner alone, so an expired, a crashed or a refused run was missing from the count of
+    /// failed runs. Only the count: the time to such a close is the time the run waited, not the time it ran.
+    /// </summary>
+    [Fact]
+    public async Task A_run_closed_from_outside_is_counted_once_and_its_duration_is_not()
+    {
+        using var meters = new TestMeterFactory();
+        using var collector = new MetricCollector(meters.Meter);
+        using var metrics = new TraconMetrics(meters, TenantTaggedMetricsOptions.Create());
+        var world = new World(metrics: metrics);
+        var queued = await world.OpenQueuedAsync();
+        var paused = await world.OpenPausedAsync();
+        var row = (await world.Runs.GetRunAsync(paused)).ShouldNotBeNull();
+
+        // No row is handed over: the closer reads the agent's name itself.
+        (await world.Closure.CloseAsync(new RunClosureRequest { RunId = queued, TenantId = "default", Status = RunStatus.Canceled })).ShouldBeTrue();
+        (await world.Closure.CloseAsync(new RunClosureRequest { RunId = paused, TenantId = "default", Status = RunStatus.Failed, Row = row })).ShouldBeTrue();
+        (await world.Closure.CloseAsync(new RunClosureRequest { RunId = paused, TenantId = "default", Status = RunStatus.Failed, Row = row }))
+            .ShouldBeFalse("the row is closed already");
+        await world.Closure.AnnounceClosedAsync(row with { Id = Guid.NewGuid(), Status = RunStatus.Failed });
+
+        var counted = collector.Tags(TraconDiagnostics.RunCounterName);
+        counted.Select(static tags => (string?)tags[TraconDiagnostics.Tags.Status]).ShouldBe(["Canceled", "Failed", "Failed"]);
+        counted.ShouldAllBe(static tags => Equals(tags[TraconDiagnostics.Tags.AgentName], "support") && Equals(tags[TraconDiagnostics.Tags.TenantId], "default"));
+        collector.Tags(TraconDiagnostics.RunDurationName).ShouldBeEmpty();
     }
 
     [Fact]
@@ -663,7 +692,8 @@ public sealed class RunClosureSinkTests
             bool tenanted = false,
             ManualClock? timeProvider = null,
             IRunEventSink? extraSinks = null,
-            TimeSpan? sinkTimeout = null)
+            TimeSpan? sinkTimeout = null,
+            TraconMetrics? metrics = null)
         {
             Clock = timeProvider ?? new ManualClock(Now);
             Runs = tenanted
@@ -679,7 +709,7 @@ public sealed class RunClosureSinkTests
                 new TraconRunRecordingOptions { SinkTimeout = sinkTimeout ?? TimeSpan.FromSeconds(30) },
                 Clock,
                 NullLogger.Instance,
-                metrics: null);
+                metrics);
         }
 
         public ManualClock Clock { get; }

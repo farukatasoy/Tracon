@@ -40,10 +40,10 @@ namespace Tracon;
 /// every link it tries — whichever link the model asks the same question on
 /// again is answered from the ledger instead of running the tool's body a
 /// second time. Only the non-streaming path does this; see the remarks on
-/// <see cref="GetStreamingResponseAsync"/> for why. The ledger wraps only the
-/// tools that the options carry when this client sees them: a tool that a
-/// <see cref="ChatClientSlot.Turn"/> ring adds below it is not wrapped, and it
-/// can run again on the next link.
+/// <see cref="GetStreamingResponseAsync"/> for why. A tool that a
+/// <see cref="ChatClientSlot.Turn"/> ring adds below this client is wrapped
+/// further down, by the ring right above the loop, which finds the ledger in
+/// the request (<see cref="LinkToolLedger"/>).
 /// </para>
 /// <para>
 /// A fallback link carries only <see cref="ModelFallback.Provider"/> and
@@ -60,6 +60,7 @@ internal sealed class FallbackChatClient : DelegatingChatClient
     private readonly Func<ModelBinding, CancellationToken, ValueTask<IChatClient>> _buildClient;
     private readonly IProviderRetryClassifier? _retryClassifier;
     private readonly ILoggerFactory? _loggerFactory;
+    private readonly bool _ringsAddTools;
     private readonly IChatClient?[] _fallbackClients;
 
     // Never disposed, on purpose. The gate is a binary lock whose wait handle is never read, so it holds
@@ -88,6 +89,11 @@ internal sealed class FallbackChatClient : DelegatingChatClient
     /// call still falls back to the built-in rules (an observability
     /// function must not break the model-call path).
     /// </param>
+    /// <param name="ringsAddTools">
+    /// Whether the links' pipelines hold rings of an agent extension, and so the
+    /// ring that takes the ledger out of the request again. An agent without
+    /// extensions has neither, and its requests carry nothing extra.
+    /// </param>
     /// <remarks>
     /// <para>
     /// <c>DelegatingChatClient</c> keeps its wrapped client in a PRIVATE
@@ -112,7 +118,8 @@ internal sealed class FallbackChatClient : DelegatingChatClient
         IChatClient primaryClient,
         Func<ModelBinding, CancellationToken, ValueTask<IChatClient>> buildClient,
         IProviderRetryClassifier? retryClassifier = null,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        bool ringsAddTools = false)
         : base(primaryClient)
     {
         _primaryBinding = primaryBinding;
@@ -122,6 +129,7 @@ internal sealed class FallbackChatClient : DelegatingChatClient
         _buildClient = buildClient;
         _retryClassifier = retryClassifier;
         _loggerFactory = loggerFactory;
+        _ringsAddTools = ringsAddTools;
     }
 
     /// <inheritdoc />
@@ -156,9 +164,10 @@ internal sealed class FallbackChatClient : DelegatingChatClient
             var client = index == 0
                 ? _primaryClient
                 : await ResolveFallbackClientAsync(index - 1, cancellationToken).ConfigureAwait(false);
-            var callOptions = index == 0
-                ? OptionsForLink(options, modelId: null, toolLedger)
-                : OptionsForLink(options, _fallbacks[index - 1].Model, toolLedger);
+            var callOptions = OptionsForLink(
+                options,
+                index == 0 ? null : _fallbacks[index - 1].Model,
+                new LinkToolLedger(toolLedger));
 
             // Set by the exception filter below, read by the catch body that
             // follows it. The filter is the only place the failure is
@@ -453,28 +462,29 @@ internal sealed class FallbackChatClient : DelegatingChatClient
     /// unrelated run.
     /// </para>
     /// </remarks>
-    private static ChatOptions? OptionsForLink(ChatOptions? options, string? modelId, RecordedToolPlayback? toolLedger)
+    private ChatOptions? OptionsForLink(ChatOptions? options, string? modelId, LinkToolLedger? toolLedger)
     {
-        var toolsToWrap = toolLedger is not null ? options?.Tools : null;
+        // Only AIFunction carries a body to gate; a client-side tool
+        // declaration (AddClientTool) has none and is passed through
+        // unchanged.
+        var wrapped = toolLedger is null ? options : toolLedger.Apply(options);
+        var carriesLedger = toolLedger is not null && _ringsAddTools;
 
-        if (modelId is null && toolsToWrap is not { Count: > 0 })
+        if (modelId is null && !carriesLedger)
         {
-            return options;
+            return wrapped;
         }
 
-        var linkOptions = options?.Clone() ?? new ChatOptions();
+        var linkOptions = wrapped?.Clone() ?? new ChatOptions();
 
         if (modelId is not null)
         {
             linkOptions.ModelId = modelId;
         }
 
-        if (toolsToWrap is { Count: > 0 })
+        if (carriesLedger)
         {
-            // Only AIFunction carries a body to gate; a client-side tool
-            // declaration (AddClientTool) has none and is passed through
-            // unchanged.
-            linkOptions.Tools = [.. toolsToWrap.Select(tool => tool is AIFunction function ? (AITool)toolLedger!.Wrap(function) : tool)];
+            toolLedger!.Attach(linkOptions);
         }
 
         return linkOptions;

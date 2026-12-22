@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace Tracon;
 
 /// <summary>
@@ -19,8 +21,17 @@ namespace Tracon;
 /// </remarks>
 internal static class ParameterValueSet
 {
-    private static readonly IReadOnlyDictionary<string, string> Empty =
-        new Dictionary<string, string>(0, StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<string, string> Empty = ReadOnlyDictionary<string, string>.Empty;
+
+    /// <summary>Gives code of the host a view of a value set that a cast cannot write through.</summary>
+    /// <param name="values">The set a run holds, or <see langword="null"/>.</param>
+    /// <returns>A read-only view of the same values.</returns>
+    /// <remarks>
+    /// One set serves the whole run: its record, its tools and its workflow nodes. A tool that cast the dictionary and
+    /// wrote to it changed what the next one read.
+    /// </remarks>
+    public static IReadOnlyDictionary<string, string>? AsReadOnly(IReadOnlyDictionary<string, string>? values)
+        => values is Dictionary<string, string> writable ? writable.AsReadOnly() : values;
 
     /// <summary>
     /// Resolves the final value set for a schema.
@@ -58,7 +69,7 @@ internal static class ParameterValueSet
             }
         }
 
-        return final;
+        return final.AsReadOnly();
     }
 
     /// <summary>
@@ -92,7 +103,7 @@ internal static class ParameterValueSet
             }
         }
 
-        return selected;
+        return selected.AsReadOnly();
     }
 
     /// <summary>

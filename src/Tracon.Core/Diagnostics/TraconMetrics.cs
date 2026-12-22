@@ -277,6 +277,29 @@ internal sealed class TraconMetrics : IDisposable
         }
     }
 
+    /// <summary>
+    /// Counts a run that something other than its own runner closed: an approval or a request that expired, a run whose
+    /// process stopped, a queued run that was canceled or refused.
+    /// </summary>
+    /// <param name="agentName">Agent name.</param>
+    /// <param name="status">Final status.</param>
+    /// <param name="tenantId">Tenant identifier.</param>
+    /// <remarks>
+    /// Only the count. The time between the start and such a close is the time the run waited or lay dead, not the time it
+    /// ran, so it would bend the duration histogram; its tokens were measured where they were spent.
+    /// </remarks>
+    public void RecordRunClosedFromOutside(string agentName, RunStatus status, string tenantId)
+    {
+        var tags = new TagList
+        {
+            { TraconDiagnostics.Tags.AgentName, agentName },
+            { TraconDiagnostics.Tags.Status, status.ToString() },
+        };
+
+        AddTenantTag(ref tags, tenantId);
+        Runs.Add(1, tags);
+    }
+
     /// <summary>Records a run's own cost (when a price is defined).</summary>
     /// <param name="agentName">Agent name.</param>
     /// <param name="modelId">Model used. When <see langword="null"/>, <c>"unknown"</c> is written.</param>

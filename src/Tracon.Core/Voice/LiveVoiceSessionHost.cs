@@ -129,6 +129,11 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
     /// </summary>
     public IHostTenantScope? HostScopes { get; init; }
 
+    /// <summary>
+    /// Gets the quota door each delegated run is asked at, or <see langword="null"/> when the host has none.
+    /// </summary>
+    public QuotaEnforcer? Quota { get; init; }
+
     /// <summary>Gets the tenant that owns the session.</summary>
     public string TenantId => _request.TenantId;
 
@@ -535,7 +540,12 @@ internal sealed class LiveVoiceSessionHost : IAsyncDisposable
             _provider.MaxAppendCharacters,
             _guard,
             _request.SessionId,
-            _logger);
+            _logger)
+        {
+            CheckQuota = Quota is { } quota
+                ? token => quota.CheckAsync(_request.TenantId, _request.AgentName, token)
+                : null,
+        };
 
         // 🚨 The application's own tenant scope is opened HERE, in the body that awaits the delegated run, for each
         // delegation. The pump outlives the request that created the session, so an application that keeps the request's

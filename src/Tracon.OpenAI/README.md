@@ -11,7 +11,7 @@ set an image model.
 ```csharp
 tracon.UseOpenAIImages(provider =>
       {
-          provider.Model = "gpt-image-1";
+          provider.Model = "gpt-image-2.5-flare";
           provider.ProviderSettings["openai.quality"] = JsonSerializer.SerializeToElement("medium");
       })
       .ConfigureImages(images => images.Enabled = true);

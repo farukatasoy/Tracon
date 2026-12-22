@@ -142,7 +142,7 @@ claim to provide an operating-system sandbox.
 | Replay | `POST /api/runs/{id}/replay` from recorded input | Re-run against the current or selected definition, with tool replay modes and mismatch protection |
 | Compare and score | HTTP API, console, or a custom `IRunJudge` | Compare two runs, attach human scores, or score completed runs automatically; a score carries a name, so one reviewer can rate the same run on several criteria; an online judge uses its provider setup credential and still obeys tenant egress policy |
 | Sessions | `AgentSessionManager` and session endpoints | Durable conversation identity and readable history when the store supports it |
-| Session ownership | `Tracon:SessionOwnership` | Off by default (`false`)<!-- claim:option TraconSessionOwnershipOptions.Enabled=false -->; records which user opened a session, narrows the session list to that user **before** paging, and answers `404` for another user's session — sessions written before it was turned on stay unowned and appear only in the management listing, and `RefuseUnownedSessions` refuses those too once they no longer matter |
+| Session ownership | `Tracon:SessionOwnership` | Off by default (`false`); records which user opened a session, narrows the session list to that user **before** paging, and answers `404` for another user's session — sessions written before it was turned on stay unowned and appear only in the management listing, and `RefuseUnownedSessions` refuses those too once they no longer matter |
 | Branching | Session branch API | Fork a durable conversation from an addressable item; SQL storage is required |
 | Attachments | `IAttachmentStore`, attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation; with `Tracon:Attachments:ProviderFiles` (off by default) a large one is uploaded once to OpenAI or Anthropic and named in later calls, and deleted there with the attachment |
 | Document channel | A run's `documents` field | Reference text kept apart from instructions in the message list and the run record; a convention and an audit trail, not a security guarantee |
@@ -221,7 +221,7 @@ experiment, and automatic rollback is off until you configure it.
 | Reader, Operator, Admin roles | Endpoint groups | Optional policy names; production can require all three at startup; `UseProblemDetailsOnDenial()` gives a refused role a problem body |
 | API keys | HTTP API and stores | Hashed, revocable, expiring, tenant-bound, and narrowed by a closed scope enum |
 | Multi-tenancy | `UseTenancy()` | Single tenant by default; a verified key outranks a claim or header |
-| Session ownership | `Tracon:SessionOwnership` | A second boundary drawn under the tenant; off by default (`false`)<!-- claim:option TraconSessionOwnershipOptions.Enabled=false -->, and while off nothing changes. The owner comes from `IRunAttributionContext` and is never read from a request body. `RefuseUnownedSessions` extends it to the rows that predate it, while a session that does not exist yet is still opened by its first turn |
+| Session ownership | `Tracon:SessionOwnership` | A second boundary drawn under the tenant; off by default (`false`), and while off nothing changes. The owner comes from `IRunAttributionContext` and is never read from a request body. `RefuseUnownedSessions` extends it to the rows that predate it, while a session that does not exist yet is still opened by its first turn |
 | Quotas | Run admission at the HTTP endpoints; a host that runs agents in process asks `RunAdmission`; an agent run code starts below a tree asks the tree's token and cost limits itself | Enabled with an empty rule set, so no run is rejected until a rule exists; every run of a call tree adds its own tokens and cost when it ends, a background child after its root included; a platform operator manages a tenant's rules at `/api/tenants/{tenantId}/quotas`; a crossed threshold can also be written into the triggering run's own event stream, off by default |
 | Rate limiting | HTTP requests | Off by default; partition by tenant or globally; counted per instance, or for the whole deployment with `Tracon:RateLimit:Scope = Deployment` |
 | Approvals | Tool execution and queued resume | Expiring requests, explicit decisions, and revocable standing rules |
@@ -230,7 +230,7 @@ experiment, and automatic rollback is off until you configure it.
 | Outbound network guard | `Tracon:Egress` | One guard for webhook delivery, MCP connections, tenant provider endpoints, generated image URLs and live voice; private network targets refused by default, checked inside the socket connect callback. The endpoint of a `Use...()` call is not guarded |
 | Configuration key prefixes | Stored secret references | A record stores a key **name**, never a value, and each name must sit under an allowed prefix; a credential-looking plain header is refused |
 | At-rest content protection | `AddContentProtection(...)` | Off by default; AES-256-GCM encrypts session state, chat history, run inputs and events, tool arguments/results, agent files, and attachments before they reach the database or your own attachment storage |
-| Retention and archive | Stored operational data | Deletion defaults are off (`false`)<!-- claim:option TraconRetentionOptions.Enabled=false -->; preview and jobs make cleanup explicit. A retention job cleans one tenant; `tracon.retention.fanout` in the default tenant queues one for every tenant (`IRetentionTenantSource`) |
+| Retention and archive | Stored operational data | Deletion defaults are off (`false`); preview and jobs make cleanup explicit. A retention job cleans one tenant; `tracon.retention.fanout` in the default tenant queues one for every tenant (`IRetentionTenantSource`) |
 | Content inspection | Model input and output | No guard cost until a guard is registered |
 | External surface guard | MCP server and A2A | Requires the `ExternalInvoke` scope and refuses an unsafe remote-access combination |
 | Cross-origin access | `TraconEndpointOptions.AllowedOrigins` | Empty by default; no `Access-Control-Allow-Origin` header is ever sent until an exact origin is added — there is no wildcard option |
@@ -3503,8 +3503,9 @@ replace or compose with your own rules — see
 ### Decide a retry from the failure, not from its text
 
 A model call that fails throws `ProviderInvocationException`, a `TraconException` with
-error type `upstream_error`. The built-in speech client and the image generators throw the same
-type, so one `catch` covers every provider call. Four properties answer what a job or a pipeline
+error type `upstream_error`. The built-in ElevenLabs speech client and the image generators throw the
+same type. A speech call through OpenAI or Gemini throws a plain `TraconException`, so catch that
+too where you call a transcriber or a synthesizer yourself. Four properties answer what a job or a pipeline
 step asks: `Provider`, `StatusCode` (the HTTP status the provider answered with, `null` when the
 failure carried none), `IsTransient` and `ProviderErrorCode`. A failure with no status is one of
 three things: the provider answered nothing, it answered with a body the client could not read, or
@@ -3549,9 +3550,15 @@ other `4xx` is not, and neither is a failure that happened before a request was 
 `401` or `403` is not transient: a key the provider refuses stays refused until it is
 replaced.
 
-Two stream shapes are not recognized as an unreadable answer: an OpenAI stream whose body is empty or not an event
-stream ends with no update and no error, and a Google stream that ends inside a segment raises an error with no
-line number; both keep their old answer.
+A server can answer `200` and fail afterwards. OpenAI, Azure OpenAI and compatible servers then put the error inside
+the answer: an `error` event of a stream, or an `error` object in a buffered body. Tracon treats it as a failed call.
+An error that names a status or a known kind (`invalid_request_error`, `rate_limit_exceeded`) is judged by that
+status; any other one, and a stream that ends with neither a finish reason nor `[DONE]`, is an answer the client
+could not read, so it is transient. What the model wrote before the error has already reached the caller of a streamed
+run, and the run ends `Failed`.
+
+One stream shape is not recognized as an unreadable answer: a Google stream that ends inside a segment raises an error
+with no line number.
 
 Two differences from the chain are worth knowing. The chain asks a registered
 `IProviderRetryClassifier` first; `IsTransient` does not. And a streamed call that already
@@ -4094,9 +4101,10 @@ A tool call that goes through the tool chain is noted in memory when it starts a
 ends, inside the run. The chain holds the layers every such tool passes: the budget check,
 the authorization handler, argument validation, the timeout, the approval and the output
 limit. Code tools, MCP tools, the session workspace, the knowledge search and the
-conversation memory search go through it. The run writes the rows when it closes. Nothing
-is stored before that, so a process that stops while a run is open leaves no row for these
-calls.
+conversation memory search go through it. The run writes the rows when it closes. The
+exception is a call that reported usage of its own, such as a paid image: its row is stored
+when the call ends. For every other call, a process that stops while a run is open leaves no
+row.
 
 That keeps the trail when a run does not end well. A queued run, a run that continues an
 answer, an agent step of a workflow and the non-streaming form of the `/v1/*` endpoints do
@@ -4119,8 +4127,7 @@ the rows its messages hold; when it does not stream, each row takes its duration
 time from what the chain noted. A call that the chain noted and the answer does not hold
 gets no row of its own: a model link
 ran it, the provider failed over, and the next link was answered from its result, so the
-call is not listed twice. A tool that a `Turn` ring of an agent extension adds is the
-exception: the next link can run it again, and the run still lists one call. When a run fails or is cancelled, the events of its calls carry
+call is not listed twice. When a run fails or is cancelled, the events of its calls carry
 the times the calls really ran.
 
 Some tools are outside the chain, among them a hosted tool, an agent called as a tool and
@@ -5604,8 +5611,6 @@ The one case that does **not** repeat a completed call is a provider fallback: i
 already finished before the primary provider failed, the fallback model asking the same
 question again is answered from that result instead of running the tool's body a second
 time — see [Fall back to a secondary provider](/guides/reliability/#fall-back-to-a-secondary-provider).
-A tool that a `Turn` ring of an agent extension adds is the exception: it can run again on the
-fallback model.
 
 ### Per-tenant tool policy
 
@@ -11113,10 +11118,11 @@ What follows from the order:
 - **The response cache keys on the request after the ring.** Two requests that the ring
   makes the same share one cache entry.
 - **The fallback chain gets the same ring.** When a fallback model answers in place of the
-  agent's model, the ring factory builds a ring for that model's pipeline too. A tool that a
-  `Turn` ring adds is not in the chain's ledger of completed calls: when the fallback model
-  asks for it again, its body runs again, and the run record lists one call. Give a tool with a
-  side effect through a context provider instead.
+  agent's model, the ring factory builds a ring for that model's pipeline too. A call
+  of a tool that a `Turn` ring adds is answered from its first result when the fallback model
+  asks for it again, like a call of any other tool. For that, change a copy of the options
+  (`options.Clone()`): a ring that sends a new `ChatOptions` drops the ledger the chain put
+  into the request.
 - **A provider failure passes up through the ring.** The circuit breaker counts it, the
   fallback chain moves on, and normalization masks it as before. An exception that the ring
   throws by itself is your code's: it is not counted and not masked, the same as an exception
@@ -16251,7 +16257,7 @@ builder.AddTracon()
        });
 ```
 
-Progress is on by default (`true`)<!-- claim:option McpToolProgressOptions.Enabled=true -->; set
+Progress is on by default (`true`); set
 `Tracon:Mcp:ToolProgress:Enabled` to `false` to send no token at all. With `Tracon:Mcp:EnableTasks`
 on, a server that offers the MCP Tasks extension gets no token either, and its calls report
 nothing: the extension has no progress notifications for a task, and a server that sends one from
@@ -17600,7 +17606,7 @@ not safely inferred from an agent's chat model.
 
 ```csharp title="Program.cs"
 tracon
-    .UseOpenAIImages(provider => provider.Model = "gpt-image-1")
+    .UseOpenAIImages(provider => provider.Model = "gpt-image-2.5-flare")
     .ConfigureImages(images => images.Enabled = true);
 
 // Azure uses an image deployment name.
@@ -18056,7 +18062,8 @@ What `UseVectorDataKnowledgeStore()` does:
 Moving from the PostgreSQL knowledge base does not move its chunks: a search then finds nothing,
 and a `DELETE` answers `204` while the chunks stay in `document_embeddings`. Upload the
 documents to the new store, and delete the old ones before you switch. Two more limits: the
-retention of knowledge documents applies to the PostgreSQL tables, not to this collection, and a
+retention of knowledge documents applies to the PostgreSQL tables, not to this collection (the
+host logs a warning at startup when a retention rule for `document_embeddings` exists), and a
 database that compares text without case sensitivity fails the searches of two collections whose
 names differ only by case.
 
@@ -18464,7 +18471,8 @@ Tracon stands in exactly two places on that path:
    tools — Tracon turns that delegation into an **ordinary run**, with the same
    tool registry, content guard, quota, cost accounting and audit trail as
    `POST /api/agents/{name}/run`. The run belongs to the user your
-   `IRunAttributionContext` named when the session started.
+   `IRunAttributionContext` named when the session started. The quota is asked for each delegation:
+   when it is spent, no run starts and the caller hears that the usage limit is reached.
 
 The provider runs the conversation; your agents do the work.
 
@@ -19231,9 +19239,10 @@ retries on top multiplies the two.
 
 `OpenAIProviderOptions.MaxRetries` sets the count, from `0` (send once) to `10`. Left
 empty it is three, the count the client library made when this was measured. It applies to the setup key and to a tenant's own
-key alike, and it is bound from `Tracon:Providers:OpenAI:MaxRetries` as well. The Anthropic
-provider has an option of the same name. Azure OpenAI uses the OpenAI default and has no
-option for it yet.
+key alike, and it is bound from `Tracon:Providers:OpenAI:MaxRetries` as well. The Azure
+OpenAI provider has the same option with the same bounds and default
+(`Tracon:Providers:AzureOpenAI:MaxRetries`), and the Anthropic provider has one of the same name.
+The Gemini client sends a failed call once (measured with `429`, `500` and `503`), so there is nothing to set.
 
 Image generation shares this client, so a billed image call is sent again by the same count. To send images fewer
 times than chat, set `Tracon:Images:Providers:openai:MaxRetries` (or `azure-openai`): it is a ceiling for image calls
@@ -19877,7 +19886,7 @@ To refuse a prompt that does not fit the model before any provider is called, se
 | Health cache | 60 seconds |
 | Background health checks | Off; checks run on request unless an interval is configured |
 | Circuit breaker | On; 5 consecutive failures; one half-open attempt after 30 seconds |
-| OpenAI client retries | Three, before Tracon sees the failure; `MaxRetries` changes it, and `Tracon:Images:Providers:{name}:MaxRetries` lowers it for image calls alone |
+| OpenAI and Azure OpenAI client retries | Three, before Tracon sees the failure; `MaxRetries` changes it, and `Tracon:Images:Providers:{name}:MaxRetries` lowers it for image calls alone |
 | Model catalog | Empty until the host supplies entries |
 | Pre-flight context-window check | Off; `POST /api/agents/{name}/estimate` still works when off |
 | Fallback chain | Empty; an unavailable primary throws |
@@ -20427,7 +20436,8 @@ One attachment is limited to 20 MiB by default. The default allow list is:
 
 - `image/png`, `image/jpeg`, `image/webp`, and `image/gif`
 - `application/pdf`
-- UTF-8 `text/plain`
+- UTF-8 `text/plain`; a model behind OpenAI, Azure OpenAI or a compatible server gets the text of the file as part of the
+  message, with the file name in front, because those APIs take no text file
 - `audio/*`; the built-in detector recognizes WAV, Ogg, and MP3
 
 The client-provided `Content-Type` and file extension are not trusted. Tracon
@@ -20537,7 +20547,7 @@ var tracon = builder.AddTracon()
     .UseOpenAI(builder.Configuration.GetSection(OpenAIProviderOptions.SectionName))
     .UseOpenAIImages(provider =>
     {
-        provider.Model = "gpt-image-1";
+        provider.Model = "gpt-image-2.5-flare";
 
         // The one provider setting: the image quality (low, medium, high or auto).
         provider.ProviderSettings["openai.quality"] = JsonSerializer.SerializeToElement("medium");
@@ -21046,8 +21056,8 @@ variables, and the span tree that the Aspire dashboard shows for one run.
 
 | Instrument | Meaning |
 |---|---|
-| `tracon.runs` | Completed run count by status |
-| `tracon.run.duration` | Run duration in seconds |
+| `tracon.runs` | Ended run count by status. It counts a run that something else ended too: an approval or a request that expired, a run whose process stopped, a queued run that was canceled |
+| `tracon.run.duration` | Run duration in seconds, for the runs their own runner ended |
 | `tracon.tokens` | Reported input and output token count |
 | `tracon.tool.invocations` | Tool invocation count |
 | `tracon.tool.duration` | Tool duration in seconds |
@@ -21568,7 +21578,7 @@ the agent, chat and tool spans, it holds the calls that used to be invisible:
 | `workflow.session`, `invoke_workflow <workflow name>`, `executor.process <step>` | A workflow made from a stored definition that lists its `nodes`: one `executor.process` per step | |
 
 The span name is the operation followed by the model, for example `embeddings text-embedding-3-small`
-or `generate_content gpt-image-1-mini`; `gen_ai.operation.name` holds the operation alone. A speech provider
+or `generate_content gpt-image-2.5-flare`; `gen_ai.operation.name` holds the operation alone. A speech provider
 that is not a Microsoft.Extensions.AI client (the Google and ElevenLabs providers, or an
 `ISpeechSynthesizer` you wrote) writes no span of its own.
 
@@ -22227,7 +22237,7 @@ is forwarded to the agent's provider. The server-side definition is authoritativ
 ## Authentication and authorization
 
 Use the bearer token configured on `MapTracon`, or a tenant-bound Tracon API
-key with `RunsWrite`<!-- claim:policy POST /tracon/v1/chat/completions scope=RunsWrite --> — these routes start runs, so they take the same scope the
+key with `RunsWrite` — these routes start runs, so they take the same scope the
 management run endpoints take. `GET /v1/conversations/{id}` and its items route
 take `RunsRead` instead. `ExternalInvoke` is the scope for the MCP and A2A
 surfaces and does **not** authorize these routes: a key issued with only
@@ -23062,30 +23072,30 @@ percentile once, after a 15-second warm-up, against an empty database.
 
 | Path | Concurrency | n | p50 | p95 | Completed/s |
 |---|---|---|---|---|---|
-| Buffered (`Idempotency-Key`) | 1 | 174 | 1044 ms | 1057 ms | 0.94 <!-- capacity: kind=latency profile=sweep seed=empty scenario=buffered concurrency=1 indicative=p95 --> |
-| Buffered | 8 | 1 384 | 1048 ms | 1084 ms | 7.47 <!-- capacity: kind=latency profile=sweep seed=empty scenario=buffered concurrency=8 --> |
-| Buffered | 32 | 5 472 | 1060 ms | 1108 ms | 29.5 <!-- capacity: kind=latency profile=sweep seed=empty scenario=buffered concurrency=32 --> |
-| Buffered | 64 | 10 944 | 1055 ms | 1120 ms | 59.1 <!-- capacity: kind=latency profile=sweep seed=empty scenario=buffered concurrency=64 --> |
-| Streaming (SSE) | 1 | 153 | 1185 ms | 1226 ms | 0.83 <!-- capacity: kind=latency profile=sweep seed=empty scenario=streaming concurrency=1 indicative=p95 --> |
-| Streaming | 8 | 1 192 | 1215 ms | 1277 ms | 6.44 <!-- capacity: kind=latency profile=sweep seed=empty scenario=streaming concurrency=8 --> |
-| Streaming | 32 | 5 226 | 1104 ms | 1189 ms | 28.1 <!-- capacity: kind=latency profile=sweep seed=empty scenario=streaming concurrency=32 --> |
-| Streaming | 64 | 10 718 | 1074 ms | 1136 ms | 57.4 <!-- capacity: kind=latency profile=sweep seed=empty scenario=streaming concurrency=64 --> |
-| Queued (`Prefer: respond-async`) | 1 | 140 | 1309 ms | 1330 ms | 0.75 <!-- capacity: kind=latency profile=sweep seed=empty scenario=queued concurrency=1 indicative=p95 --> |
-| Queued | 8 | 1 104 | 1318 ms | 1336 ms | 5.93 <!-- capacity: kind=latency profile=sweep seed=empty scenario=queued concurrency=8 --> |
-| Queued | 32 | 1 392 | 4457 ms | 4494 ms | 6.75 <!-- capacity: kind=latency profile=sweep seed=empty scenario=queued concurrency=32 --> |
-| Queued | 64 | 1 488 | 8773 ms | 8946 ms | 6.31 <!-- capacity: kind=latency profile=sweep seed=empty scenario=queued concurrency=64 --> |
+| Buffered (`Idempotency-Key`) | 1 | 174 | 1044 ms | 1057 ms | 0.94 |
+| Buffered | 8 | 1 384 | 1048 ms | 1084 ms | 7.47 |
+| Buffered | 32 | 5 472 | 1060 ms | 1108 ms | 29.5 |
+| Buffered | 64 | 10 944 | 1055 ms | 1120 ms | 59.1 |
+| Streaming (SSE) | 1 | 153 | 1185 ms | 1226 ms | 0.83 |
+| Streaming | 8 | 1 192 | 1215 ms | 1277 ms | 6.44 |
+| Streaming | 32 | 5 226 | 1104 ms | 1189 ms | 28.1 |
+| Streaming | 64 | 10 718 | 1074 ms | 1136 ms | 57.4 |
+| Queued (`Prefer: respond-async`) | 1 | 140 | 1309 ms | 1330 ms | 0.75 |
+| Queued | 8 | 1 104 | 1318 ms | 1336 ms | 5.93 |
+| Queued | 32 | 1 392 | 4457 ms | 4494 ms | 6.75 |
+| Queued | 64 | 1 488 | 8773 ms | 8946 ms | 6.31 |
 
 At concurrency 1 each repeat contributed only about 50 samples, so those three
 p95 values rest on a merged count that no single window supported. Treat the
 concurrency-1 rows as indicative.
 
 Median latency against the 10,000-run database matched the empty one to within
-about 2%<!-- capacity: kind=value profile=sweep field=p50-spread --> at every step, so those rows are not repeated here. **The tails
+about 2% at every step, so those rows are not repeated here. **The tails
 did not match**: buffered at concurrency 1 reached a p99 of
-1721 ms<!-- capacity: kind=value profile=sweep scenario=buffered seed=full concurrency=1 field=latency.p99 --> against the full database versus
-1073 ms<!-- capacity: kind=value profile=sweep scenario=buffered seed=empty concurrency=1 field=latency.p99 --> against the empty one, and queued at
-concurrency 64 reached 10429 ms<!-- capacity: kind=value profile=sweep scenario=queued seed=full concurrency=64 field=latency.p99 --> versus
-9003 ms<!-- capacity: kind=value profile=sweep scenario=queued seed=empty concurrency=64 field=latency.p99 -->. Existing data moved the outliers, not the
+1721 ms against the full database versus
+1073 ms against the empty one, and queued at
+concurrency 64 reached 10429 ms versus
+9003 ms. Existing data moved the outliers, not the
 median.
 
 **The queued path has a ceiling and the synchronous paths did not reach one.**
@@ -23103,10 +23113,10 @@ three repeats:
 
 | Planned/s | Sent | Never sent | Completed | Queue wait p95 |
 |---|---|---|---|---|
-| 1 | 180 of 180 | 0 | 180 | 0.05–0.11 s <!-- capacity: kind=arrival profile=arrival rate=1 --> |
-| 4 | 720 of 720 | 0 | 720 | 0.08–0.10 s <!-- capacity: kind=arrival profile=arrival rate=4 --> |
-| 8 | 1 440 of 1 440 | 0 | 1 440 | 5.69–5.70 s <!-- capacity: kind=arrival profile=arrival rate=8 --> |
-| 16 | 1 672 of 2 880 | 1 208 | 1 668 | 16.5–16.7 s <!-- capacity: kind=arrival profile=arrival rate=16 --> |
+| 1 | 180 of 180 | 0 | 180 | 0.05–0.11 s |
+| 4 | 720 of 720 | 0 | 720 | 0.08–0.10 s |
+| 8 | 1 440 of 1 440 | 0 | 1 440 | 5.69–5.70 s |
+| 16 | 1 672 of 2 880 | 1 208 | 1 668 | 16.5–16.7 s |
 
 At 16 requests per second the driver's own in-flight cap bound before the
 server's did, so the "never sent" column is a limit of the measurement, not of
@@ -23123,9 +23133,9 @@ row count is immune to it and stays.
 
 | Path | Rows per run (3 repeats) | Bytes per run | Largest contributor |
 |---|---|---|---|
-| Buffered | 10.5 | ~8.6 KiB (1 clean repeat) | `run_events` (6 rows) <!-- capacity: kind=storage profile=sweep seed=empty concurrency=1 scenario=buffered --> |
-| Queued | 10.9 | ~10.3 KiB (1 clean repeat) | `run_events` (6 rows), plus one `jobs` row <!-- capacity: kind=storage profile=sweep seed=empty concurrency=1 scenario=queued --> |
-| Streaming | 27.8 | ~14.0 KiB (1 clean repeat) | `run_events` (24 rows) <!-- capacity: kind=storage profile=sweep seed=empty concurrency=1 scenario=streaming --> |
+| Buffered | 10.5 | ~8.6 KiB (1 clean repeat) | `run_events` (6 rows) |
+| Queued | 10.9 | ~10.3 KiB (1 clean repeat) | `run_events` (6 rows), plus one `jobs` row |
+| Streaming | 27.8 | ~14.0 KiB (1 clean repeat) | `run_events` (24 rows) |
 
 All three rows describe the same cell — one concurrent request against an empty
 database — so they can be read against each other. Each byte figure comes from
@@ -23163,15 +23173,15 @@ The same synthetic workload was measured against one and two HTTP hosts on the s
 leasing worker and `MaxConcurrentJobs` of 8, at a constant 16 requests in flight. The driver sent each call to the next
 host in turn, so the read that followed a request usually reached the other host.
 
-<!-- capacity-environment: profiles=nodes -->
+
 This run was measured on 2026-10-29, at commit `d52f458c`, in another environment than the runs above: Darwin 27.0.0 (Apple Silicon), 10 logical processors, 16 GiB, .NET 10.0.402 and PostgreSQL 18.4 in the `pgvector/pgvector:pg18` image. Each cell ran three repeats of 60 seconds after a 10-second warm-up.
 
 | Path | Hosts | n | p50 | p95 | Completed/s | Queue wait p95 |
 |---|---:|---:|---:|---:|---:|---:|
-| Buffered | 1 | 2 736 | 1053 ms | 1076 ms | 14.9 | — <!-- capacity: kind=hosts profile=nodes scenario=buffered hosts=1 --> |
-| Buffered | 2 | 2 736 | 1057 ms | 1081 ms | 14.8 | — <!-- capacity: kind=hosts profile=nodes scenario=buffered hosts=2 --> |
-| Queued | 1 | 1 344 | 2109 ms | 2357 ms | 6.98 | 1.13-1.14 s <!-- capacity: kind=hosts profile=nodes scenario=queued hosts=1 --> |
-| Queued | 2 | 2 208 | 1320 ms | 1333 ms | 11.8 | 0.10 s <!-- capacity: kind=hosts profile=nodes scenario=queued hosts=2 --> |
+| Buffered | 1 | 2 736 | 1053 ms | 1076 ms | 14.9 | — |
+| Buffered | 2 | 2 736 | 1057 ms | 1081 ms | 14.8 | — |
+| Queued | 1 | 1 344 | 2109 ms | 2357 ms | 6.98 | 1.13-1.14 s |
+| Queued | 2 | 2 208 | 1320 ms | 1333 ms | 11.8 | 0.10 s |
 
 A second host did not slow a request that runs inside the request: the buffered path is the same within noise, and
 that path is limited by the 16 requests in flight and the one second of model time, not by the host. The queued path
@@ -23387,6 +23397,7 @@ What this does **not** cover:
 | A key a custom provider holds and does not report | Tracon replaces only the values it is told of. `SetupApiKeys` is empty by default, so a provider written before it existed keeps working and keeps quoting. | Override `SetupApiKeys` and return the key as you send it. |
 | A token a provider fetches while it runs, such as the Entra token of Azure OpenAI `CredentialFactory` | It is short-lived, it is not a configured key, and `SetupApiKeys` names static keys. | Nothing: the token expires. |
 | A part of the key that the provider quotes itself | The match is exact. It is not a pattern of keys. At the time of writing, OpenAI quotes the first eight and the last four characters of a refused key, and the Anthropic and Google answers quote no part of it. | Nothing: the provider chose to show that part. |
+| Your organization identifier (`org-…`) | OpenAI names it in the text of a rate-limit answer (`429`). It is not a credential. | Nothing, or keep `RecordProviderErrorText` off when the identifier must not be in a run record. |
 | A key shorter than eight characters | A value that short is also ordinary text. | Use the key the provider issued. |
 | The error of a live voice provider | This call does not pass through the model pipeline, and this replacement was not measured on it. | Treat the log line of a failed live voice call as readable by anyone who reads the log. |
 
@@ -23673,14 +23684,6 @@ rule does not special-case tool effects, only whether the exact same call was
 already made in this turn. This only applies to a non-streaming run: a
 streaming response can only fall back before its first chunk, at which point
 no tool has been called yet.
-
-:::caution[A tool that a `Turn` ring adds is not in the ledger]
-The ledger does not hold a tool that a
-[`ChatClientSlot.Turn` ring](/guides/any-maf-feature/#add-a-chat-client-ring) adds to the
-request. When a fallback model asks the same question again, the body of such a tool runs a
-second time, and the run record lists one call. Give a tool with a side effect through a
-context provider of an agent extension, or register it in code and name it in the definition.
-:::
 
 | Setting | Default | Effect |
 |---|---:|---|
@@ -25415,7 +25418,7 @@ A cost appears when a price is configured; without one the amount is `null`, nev
       "Currency": "USD",
       "Images": {
         "openai": {
-          "gpt-image-1": { "PerImage": 0.04 }
+          "gpt-image-2.5-flare": { "OutputCostPerMillionTokens": 30 }
         }
       },
       "Voice": {
@@ -25677,8 +25680,10 @@ Schema features they accept. Test the exact provider, model, and API surface you
 ## Validate the response
 
 `Tracon:StructuredResponse:Enabled` (default `false`) turns on a check that runs
-after the model answers and before the run closes, for any agent whose
-`ResponseFormat.Kind` is `Json` or `JsonSchema`:
+after the model answers and before the run closes, for any run that asks for `Json` or
+`JsonSchema`: through the `ResponseFormat` of the agent's definition, or through the run's
+own options, as `agent.RunAsync<T>(…)` does. When both name a format, the run's own wins, for
+the model and for your validator's `Kind`, `Schema` and `SchemaName`:
 
 ```json
 {
@@ -31130,7 +31135,7 @@ or AOT warning and runs. The following do not:
 |---|---|
 | `Tracon.Anthropic` | The Anthropic SDK's `IChatClient` adapter uses reflection-based JSON; a Native AOT app fails on the first request. The promise returns when the SDK ships a source-generated adapter |
 | `Tracon.Azure.ContentSafety` | Its own code raises no trim or AOT warning, but no Native AOT application has been published and run against it |
-| `Tracon.Google` | The Gemini credential library (`Google.Apis.Auth`) uses reflection-based JSON; a Native AOT publish still emits trim and AOT warnings (five with `Google.GenAI` 2.1, about 100 before) |
+| `Tracon.Google` | The Gemini credential library (`Google.Apis.Auth`) uses reflection-based JSON; a Native AOT publish still emits trim and AOT warnings (three lines with `Google.GenAI` 2.7, one for each kind of warning of an assembly) |
 | `Tracon.AspNetCore` | Minimal API delegate routing uses reflection |
 | `Tracon.UI` | Embedded asset scanning |
 | `Tracon.Sqlite` | `SQLitePCLRaw` carries a native library |
@@ -31478,7 +31483,7 @@ dependency graph. `AOT` states the promise made by the package itself.
 | `Tracon.SqlServer` | No | net10 | No promise | Measured clean, but no live-query AOT guarantee is made |
 | `Tracon.Sqlite` | No | net10 | No | `SQLitePCLRaw` carries a native library |
 | `Tracon.Anthropic` | No | net10 | No | Claude provider; the Anthropic SDK's `IChatClient` adapter uses reflection-based JSON, so a Native AOT app fails on the first request |
-| `Tracon.Google` | No | net10 | No | Gemini provider; its credential library (`Google.Apis.Auth`) uses reflection-based JSON and a Native AOT publish still emits trim and AOT warnings (five with `Google.GenAI` 2.1, about 100 before) |
+| `Tracon.Google` | No | net10 | No | Gemini provider; its credential library (`Google.Apis.Auth`) uses reflection-based JSON and a Native AOT publish still emits trim and AOT warnings (three lines with `Google.GenAI` 2.7, one for each kind of warning of an assembly) |
 | `Tracon.Azure` | No | net10 | Yes | Azure OpenAI provider (v1 API); managed identity stays consumer-selected. The Native AOT check runs the API-key path (chat, plain and streamed, and images); the Microsoft Entra path (`TokenCredential`) is not part of it |
 | `Tracon.Azure.ContentSafety` | No | net10 | No (not measured) | Azure AI Content Safety guard for text and images, over REST |
 | `Tracon.Voice` | No | net10 | Yes | ElevenLabs speech tools and reusable speech contracts. The Native AOT check runs synthesis, transcription and the voice list; dialogue is not part of it |
@@ -31870,22 +31875,22 @@ authority is `role ∩ scopes`.
 
 | Scope | Opens |
 |---|---|
-| `RunsRead` | Run summaries, event streams, statistics, traces, and other run reads |
-| `RunsWrite` | Starting and cancelling runs and deciding approvals; it also opens the AG-UI endpoint |
-| `AgentsRead` | Agent, skill, tool, and model catalog reads, and exporting definitions |
+| `RunsRead` | Runs with their event streams, traces, tool calls and statistics; approvals, jobs, sessions, attachments, conversations, voice sessions, and the requests and answers of workflow runs; the cost estimate of an agent run |
+| `RunsWrite` | Starting, cancelling and replaying a run of an agent, a workflow or an evaluation, on demand and from a schedule; deciding approvals and deleting an approval rule; writing feedback; cancelling a job; branching and deleting sessions; attachments, conversations and speech; it also opens the OpenAI-compatible and AG-UI endpoints |
+| `AgentsRead` | Agent, skill, tool, model, voice, MCP server, agent-extension and loop-criterion catalog reads, and exporting definitions |
 | `AgentsAdmin` | Agent, skill and MCP server definition writes, version rollback, and importing definitions (a file with workflows also needs `WorkflowsAdmin`) |
 | `ExternalInvoke` | Explicitly exposed MCP-server and A2A invocation surfaces |
 | `KnowledgeRead` | Knowledge collection listing and semantic search |
 | `KnowledgeAdmin` | Knowledge document upload and deletion |
 | `WorkflowsRead` | Workflow definitions, version history, graphs, checkpoints, and pending requests |
 | `WorkflowsAdmin` | Workflow definition writes, version rollback and deletion; running still needs `RunsWrite` |
-| `EvalsRead` | Eval suites, cases, runs, and online-evaluation summaries |
+| `EvalsRead` | Eval suites, cases, runs, and online-evaluation and score summaries (`/evals`, `/evaluation`) |
 | `EvalsAdmin` | Eval suite and case writes; triggering a run still needs `RunsWrite` |
 | `ExperimentsRead` | Experiments, results, and canary status |
 | `ExperimentsAdmin` | Experiment writes, start and stop, and canary policy |
-| `PlatformRead` | Tenant, quota, retention, scheduling, webhook, diagnostics, and provider-health reads |
-| `PlatformAdmin` | Platform configuration writes and retention execution; with `SecurityAdmin`, granting a stored skill script in a multi-tenant host |
-| `SecurityAdmin` | API keys, skill-script grants (reading the content hash to grant needs `AgentsRead` too), and MCP OAuth start |
+| `PlatformRead` | Tenant quota, quota, retention, schedule, trigger, webhook, diagnostics, and model- and voice-provider health reads |
+| `PlatformAdmin` | Tenant, quota, retention, schedule, trigger and webhook writes, and retention execution; with `SecurityAdmin`, granting a stored skill script in a multi-tenant host |
+| `SecurityAdmin` | API keys, skill-script grants (reading the content hash to grant needs `AgentsRead` too), MCP server OAuth start, a tenant's tool policy, provider keys and egress policy, tool approval rules, and the export and erasure of a data subject; with `AgentsAdmin`, saving an MCP server whose tools need no approval |
 | `AuditRead` | Audit-trail reads |
 | `ChatRun` | Starting a run through the AG-UI endpoint, and nothing else; a key made for a chat front end holds only this |
 
@@ -31944,7 +31949,7 @@ library default.
 | `Tracon:Providers:OpenAICompatible:{name}` | Same shape as OpenAI; `EnableResponsesSurface=false` |
 | `Tracon:Providers:Anthropic` | `ApiKey=null`, `ApiKeyConfigurationName=null`, `EndpointConfigurationName=null`, `DefaultModel=null`, `Endpoint=null` for Anthropic, `DefaultMaxOutputTokens=4096`, `Timeout=null`, `MaxRetries=null`, `Models=[]` |
 | `Tracon:Providers:Google` | `ApiKey=null`, `ApiKeyConfigurationName=null`, `EndpointConfigurationName=null`, `DefaultModel=null`, `Endpoint=null` for Google, `ApiVersion=null`, `Timeout=null`, `Models=[]` |
-| `Tracon:Providers:AzureOpenAI` | `Endpoint=null` but required, `EndpointConfigurationName=null`, `ApiKey=null`, `ApiKeyConfigurationName=null`, `CredentialFactory=null`, `DefaultDeployment=null`, `Audience=null` for public cloud, `Timeout=null`, `Models=[]` |
+| `Tracon:Providers:AzureOpenAI` | `Endpoint=null` but required, `EndpointConfigurationName=null`, `ApiKey=null`, `ApiKeyConfigurationName=null`, `CredentialFactory=null`, `DefaultDeployment=null`, `Audience=null` for public cloud, `Timeout=null`, `MaxRetries=null` (three), `Models=[]` |
 
 `ApiKeyConfigurationName` and `EndpointConfigurationName` name the configuration keys the key
 and the address are read from on every call
@@ -32452,8 +32457,8 @@ still runs as the same operating-system user and reads what that user can read.
 |---|---|
 | `Attachments:MaxBytes` | `20971520` bytes, or 20 MiB |
 | `Attachments:AllowedMediaTypes` | `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `application/pdf`, `text/plain`, `audio/*` |
-| `Attachments:ProviderFiles:Enabled` | `false`<!-- claim:option TraconProviderFileOptions.Enabled=false -->; with it on, a large attachment is uploaded to the provider's Files API once and named in later calls. See [Keep large attachments at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider) |
-| `Attachments:ProviderFiles:MinimumBytes` | `1048576`<!-- claim:option TraconProviderFileOptions.MinimumBytes=1048576 -->, or 1 MiB. A smaller attachment is sent with the call |
+| `Attachments:ProviderFiles:Enabled` | `false`; with it on, a large attachment is uploaded to the provider's Files API once and named in later calls. See [Keep large attachments at the provider](/guides/multimodal/#keep-large-attachments-at-the-provider) |
+| `Attachments:ProviderFiles:MinimumBytes` | `1048576`, or 1 MiB. A smaller attachment is sent with the call |
 | `Attachments:ProviderFiles:Providers` | empty: every provider that keeps files |
 | `Attachments:ProviderFiles:MaxDeleteAttempts` | `10`, about four hours. Then the copy is left for an operator and written to the audit trail |
 | `Attachments:ProviderFiles:ReapInterval` | 5 minutes. How often copies of deleted attachments are looked for; a delete through the API looks at once |
@@ -32611,17 +32616,17 @@ in code are on [Pricing](/reference/pricing/).
 
 ### Images
 
-`Tracon:Images` is off by default (`false`).<!-- claim:option TraconImageOptions.Enabled=false --> When `Enabled` is `true`, the default
+`Tracon:Images` is off by default (`false`). When `Enabled` is `true`, the default
 provider must be known (`Provider`, or the only registered provider) and `Providers:{name}:Model` must be set for it;
 `MaxImagesPerRequest` must be at least one. Enabling it adds the `generate_image` tool and maps `POST /api/images/generate`.
 Every image provider keeps its own model under `Providers:{name}`, so a host with two providers sends each request to the
 provider it names with that provider's model.
 
-`Timeout` bounds one `generate_image` call and defaults to `00:02:00`,<!-- claim:option TraconImageOptions.Timeout=00:02:00 -->
+`Timeout` bounds one `generate_image` call and defaults to `00:02:00`,
 **not** the 30 second `Tracon:Tools:DefaultTimeout` every other tool inherits. Image
-generation is slower than the tool the generic default was chosen for: a measured
-`gpt-image-1` request routinely needs 30 to 35 seconds, so the generic bound cut off
-a call that was about to succeed. Shorten it if you would rather fail fast — a call
+generation is slower than the tool the generic default was chosen for: a
+measured request took 30 to 35 seconds, so the generic bound cut off a call that was about
+to succeed. Shorten it if you would rather fail fast — a call
 that outlives it is cancelled, and if the provider finishes anyway the spend is still
 recorded against the original call.
 
@@ -32632,7 +32637,7 @@ recorded against the original call.
       "Enabled": true,
       "Provider": "openai",
       "Providers": {
-        "openai": { "Model": "gpt-image-1" },
+        "openai": { "Model": "gpt-image-2.5-flare" },
         "google": { "Model": "gemini-3-pro-image-preview" }
       },
       "MaxImagesPerRequest": 1,
@@ -32642,10 +32647,7 @@ recorded against the original call.
       "Currency": "USD",
       "Images": {
         "openai": {
-          "gpt-image-1": {
-            "PerImage": 0.04,
-            "SizeMultipliers": { "1024x1024": 2.0 }
-          }
+          "gpt-image-2.5-flare": { "OutputCostPerMillionTokens": 30 }
         }
       }
     }
@@ -32659,7 +32661,7 @@ without it) or a custom generator that no extension registered. `ProviderSetting
 are code only and are not bound from configuration.
 
 `Providers:{name}:MaxRetries` is a ceiling on how often the provider's client sends one failing image call again, from
-`0` (send once) to `10`. Left out, the client's own count applies: three, or `OpenAIProviderOptions.MaxRetries` for OpenAI.
+`0` (send once) to `10`. Left out, the client's own count applies: three, or the `MaxRetries` of the OpenAI or Azure OpenAI provider.
 It only lowers the count, it does not change chat calls on the same client, and a value above the client's count changes
 nothing. Only `openai` and `azure-openai` take it; a value on any other provider, `google` included (Tracon does not retry
 Google image calls and offers no ceiling for them), or one outside the range stops the host at start. You can set the model
@@ -32674,7 +32676,7 @@ in code and this key in configuration for the same provider.
 | Section and key | Default |
 |---|---:|
 | `Scheduling:Enabled` | `true` |
-| `Scheduling:RunWorker` | `true`<!-- claim:option TraconSchedulingOptions.RunWorker=true --> |
+| `Scheduling:RunWorker` | `true` |
 | `Scheduling:MaxConcurrentJobs` | `2` |
 | `Scheduling:PollInterval` | 10 seconds |
 | `Scheduling:LeaseDuration` | 5 minutes |
@@ -32796,7 +32798,7 @@ embedding generator exist.
 
 | Key relative to `Tracon:Egress` | Default |
 |---|---:|
-| `AllowPrivateNetworkTargets` | `false`<!-- claim:option TraconEgressOptions.AllowPrivateNetworkTargets=false --> |
+| `AllowPrivateNetworkTargets` | `false` |
 
 Covers the surfaces that reach the network with an address a user or a remote service
 supplied: webhook delivery, MCP server connections, per-tenant model provider endpoints,
@@ -32863,10 +32865,10 @@ list replaces the default; an empty one keeps every column.
 
 | Key | Default | What it does |
 |---|---:|---|
-| `Mcp:EnableTasks` | `false`<!-- claim:option TraconMcpOptions.EnableTasks=false --> | Call a tool of a server that offers MCP Tasks as a task |
-| `Mcp:TaskTimeout` | `00:10:00`<!-- claim:option TraconMcpOptions.TaskTimeout=00:10:00 --> | The longest one tool call run as a task may take; at least `Tools:DefaultTimeout` |
-| `Mcp:TaskMinPollInterval` | `00:00:01`<!-- claim:option TraconMcpOptions.TaskMinPollInterval=00:00:01 --> | The shortest wait between two polls; at least 100 milliseconds |
-| `Mcp:TaskMaxPollInterval` | `00:00:30`<!-- claim:option TraconMcpOptions.TaskMaxPollInterval=00:00:30 --> | The longest wait between two polls, whatever the server suggests |
+| `Mcp:EnableTasks` | `false` | Call a tool of a server that offers MCP Tasks as a task |
+| `Mcp:TaskTimeout` | `00:10:00` | The longest one tool call run as a task may take; at least `Tools:DefaultTimeout` |
+| `Mcp:TaskMinPollInterval` | `00:00:01` | The shortest wait between two polls; at least 100 milliseconds |
+| `Mcp:TaskMaxPollInterval` | `00:00:30` | The longest wait between two polls, whatever the server suggests |
 
 The last three are checked at startup only while `EnableTasks` is on. See
 [Call long tools as tasks](/guides/external-agents/#call-long-tools-as-tasks).
@@ -32877,9 +32879,9 @@ The last three are checked at startup only while `EnableTasks` is on. See
 
 | Key | Default | What it does |
 |---|---:|---|
-| `Mcp:ToolProgress:Enabled` | `true`<!-- claim:option McpToolProgressOptions.Enabled=true --> | Ask an MCP server for the progress of a tool call made inside a run, and record it |
-| `Mcp:ToolProgress:MaxEventsPerCall` | `100`<!-- claim:option McpToolProgressOptions.MaxEventsPerCall=100 --> | The most `tracon.tool.progress` events one call writes; at least 1 |
-| `Mcp:ToolProgress:MinInterval` | `00:00:01`<!-- claim:option McpToolProgressOptions.MinInterval=00:00:01 --> | The shortest time between two of them; zero writes each report as it arrives |
+| `Mcp:ToolProgress:Enabled` | `true` | Ask an MCP server for the progress of a tool call made inside a run, and record it |
+| `Mcp:ToolProgress:MaxEventsPerCall` | `100` | The most `tracon.tool.progress` events one call writes; at least 1 |
+| `Mcp:ToolProgress:MinInterval` | `00:00:01` | The shortest time between two of them; zero writes each report as it arrives |
 
 The last two are checked at startup only while progress is on. See
 [Show the progress of a long tool](/guides/external-agents/#show-the-progress-of-a-long-tool).
@@ -32888,7 +32890,7 @@ The last two are checked at startup only while progress is on. See
 
 <p class="reads-this">Read by <code>Tracon.Core</code>. Deletion needs a persistence package; the in-memory stores have nothing to retain across a restart.</p>
 
-`Tracon:Retention:Enabled` defaults to `false`<!-- claim:option TraconRetentionOptions.Enabled=false -->. `BatchSize` defaults to `5000`
+`Tracon:Retention:Enabled` defaults to `false`. `BatchSize` defaults to `5000`
 and `BatchDelay` to 100 ms. The following ages become configuration-based defaults
 only after retention is enabled. A database policy for a target takes precedence.
 
@@ -32907,6 +32909,7 @@ only after retention is enabled. A database policy for a target takes precedence
 | `Conversations` | Disabled, `null`; removes every conversation older than its age, including those of runs without a session | `false` |
 | `IdempotencyKeys` | 1 day | `false` |
 | `RunInputs` | 30 days; a waiting workflow's row is kept | `false` |
+| `RunInjections` | 30 days; the messages sent into a run while it was running | `false` |
 | `VoiceSessions` | 30 days | `false` |
 | `RunScores` | 180 days | `false` |
 | `DocumentEmbeddings` | Disabled, `null` | `false` |
@@ -32961,7 +32964,7 @@ freeze an exposure allowlist at registration, or define request-resolution polic
   | `AllowHeaderResolution` | `false` | Whether the tenant header (`HeaderName`) may name the tenant. **Leave this off in production** unless a trusted gateway sets the header and strips any client copy |
   | `HeaderName` | `X-Tracon-Tenant`, or the [wire identity](#wire-identity)'s tenant header (`X-Acme-Tenant` for the name `acme`) | The header consulted when header resolution is on. A value set here wins over the identity |
   | `AllowedTenants` | empty | When populated, an allowlist: a resolved tenant outside it is rejected rather than served. An API key is judged by the tenant it is bound to, so taking a tenant off the list stops its keys too |
-- `UseMcpServer(TraconMcpServerOptions)` exposes no agent by default (`false`).<!-- claim:option TraconMcpServerOptions.ExposeAllAgents=false -->
+- `UseMcpServer(TraconMcpServerOptions)` exposes no agent by default (`false`).
 - `UseA2A(TraconA2AOptions)` exposes no agent by default.
 - `AddModelRunJudge(ModelRunJudgeOptions)` defines the judge model and its
   `Criteria`: the plain-language standard the judge scores a run against.
@@ -33024,7 +33027,7 @@ app.MapTracon("/tracon", options =>
 });
 ```
 
-Four options start on. `MapOpenAIConversations` is `true`.<!-- claim:option TraconEndpointOptions.MapOpenAIConversations=true --> `MapInboundTriggers` is `true`.<!-- claim:option TraconEndpointOptions.MapInboundTriggers=true --> `MapMcpOAuthCallback` is `true`.<!-- claim:option TraconEndpointOptions.MapMcpOAuthCallback=true --> `MapMetaEndpoint` is `true`.<!-- claim:option TraconEndpointOptions.MapMetaEndpoint=true --> Setting `MapOpenAIConversations` to `false`
+Four options start on. `MapOpenAIConversations` is `true`. `MapInboundTriggers` is `true`. `MapMcpOAuthCallback` is `true`. `MapMetaEndpoint` is `true`. Setting `MapOpenAIConversations` to `false`
 leaves the four `/v1/conversations` routes unmapped: they answer `404` and
 disappear from the OpenAPI document, while `/v1/responses` and
 `/v1/chat/completions` are unaffected. It shrinks the surface a deployment that
@@ -33052,7 +33055,7 @@ and disappear from the OpenAPI document. With `MapInboundTriggers` off, a trigge
 you define can no longer be fired from outside; with `MapMcpOAuthCallback` off, an
 MCP server that needs the authorization code flow cannot finish its sign-in.
 
-A third anonymous address is off until you ask for it. `MapMcpOAuthClientMetadata` is `false`.<!-- claim:option TraconEndpointOptions.MapMcpOAuthClientMetadata=false --> Set it to `true` when an MCP server is saved with `oauthClientRegistration: "ClientMetadataDocument"`:
+A third anonymous address is off until you ask for it. `MapMcpOAuthClientMetadata` is `false`. Set it to `true` when an MCP server is saved with `oauthClientRegistration: "ClientMetadataDocument"`:
 `GET /api/mcp-servers/{name}/oauth/client-metadata` then publishes the client's description, which the server's
 authorization server reads without any credential of yours. It takes neither the loopback restriction nor your
 authorization policy, reads no store, and holds no secret; see
@@ -33063,7 +33066,7 @@ the other endpoints would not let in reads `null` for its `version` and `storage
 that serves no console sets it to `false`: the route answers `404` and leaves the OpenAPI
 document, and the console cannot start.
 
-`IgnoreChatCompletionsTuningSettings` is `false`.<!-- claim:option TraconEndpointOptions.IgnoreChatCompletionsTuningSettings=false --> A `/v1/chat/completions` request that sets `temperature`,
+`IgnoreChatCompletionsTuningSettings` is `false`. A `/v1/chat/completions` request that sets `temperature`,
 `max_tokens` or another generation tuning field is refused with `400`, because the agent
 definition owns them. Set the option to `true` for a host that serves a client that sends those
 fields with every request (a voice platform that uses your agent as its language model): the
@@ -33459,7 +33462,7 @@ builder.AddTracon().Configure(options =>
     PricesOf(pricing.Providers, "openai")["gpt-5.4-mini"] =
         new ModelPriceOverride { InputCostPerMillionTokens = 0.25m, OutputCostPerMillionTokens = 2.00m };
     PricesOf(pricing.Voice, "elevenlabs")["eleven_flash_v2_5"] = new VoicePriceOverride { PerMillionCharacters = 50m };
-    PricesOf(pricing.Images, "openai")["gpt-image-1"] = new ImagePriceOverride { PerImage = 0.04m };
+    PricesOf(pricing.Images, "openai")["gpt-image-2.5-flare"] = new ImagePriceOverride { OutputCostPerMillionTokens = 30m };
     PricesOf(pricing.HostedTools, "openai-responses")["WebSearch"] = new HostedToolPriceOverride { PerCall = 0.01m };
 
     // The provider's prices that configuration already bound, or a new, empty list when it bound none.
@@ -33598,7 +33601,7 @@ builder.AddTracon()
 `UsePostgreSql` comes from the `Tracon.PostgreSql` package, which the `Tracon` meta package does not include: `dotnet add package Tracon.PostgreSql --prerelease`.
 
 The equivalent setting exists on `TraconSqlServerOptions.EnableReadViews` and
-`TraconSqliteOptions.EnableReadViews`. It defaults to `false`<!-- claim:option TraconSqliteOptions.EnableReadViews=false -->: a deployment
+`TraconSqliteOptions.EnableReadViews`. It defaults to `false`: a deployment
 that never turns it on pays nothing for it, and never sees a `runs_v1` object in
 its database.
 

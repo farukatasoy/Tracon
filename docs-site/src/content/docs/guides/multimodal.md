@@ -161,7 +161,8 @@ One attachment is limited to 20 MiB by default. The default allow list is:
 
 - `image/png`, `image/jpeg`, `image/webp`, and `image/gif`
 - `application/pdf`
-- UTF-8 `text/plain`
+- UTF-8 `text/plain`; a model behind OpenAI, Azure OpenAI or a compatible server gets the text of the file as part of the
+  message, with the file name in front, because those APIs take no text file
 - `audio/*`; the built-in detector recognizes WAV, Ogg, and MP3
 
 The client-provided `Content-Type` and file extension are not trusted. Tracon
@@ -271,7 +272,7 @@ var tracon = builder.AddTracon()
     .UseOpenAI(builder.Configuration.GetSection(OpenAIProviderOptions.SectionName))
     .UseOpenAIImages(provider =>
     {
-        provider.Model = "gpt-image-1";
+        provider.Model = "gpt-image-2.5-flare";
 
         // The one provider setting: the image quality (low, medium, high or auto).
         provider.ProviderSettings["openai.quality"] = JsonSerializer.SerializeToElement("medium");

@@ -23,6 +23,8 @@ client library (`OpenAIClient.Pipeline`), which only two packages reference.
 |---|---|
 | `OpenAIPipelineImageGenerator.cs` | The `IImageGenerator` both packages register, written over the client's pipeline instead of `ImageClient`, so a host publishes with Native AOT |
 | `OpenAIResponseSchema.cs` | The response schema as the Microsoft.Extensions.AI OpenAI client sends it: a copy of the library's `internal` rewrite, plus the lists that `IResponseSchemaSupport` returns. `StrictResponseSchemaWireTests` compares the copy with the real request body |
+| `OpenAIAnswerErrorPolicy.cs`, `OpenAIAnswerErrorStream.cs`, `OpenAIAnswerError.cs` | The pipeline policy that turns an error inside a `200` answer, or a stream that ends early, into a failure of the call |
+| `OpenAITextFileChatClient.cs` | The decorator that sends a text file as text: the adapter has no part for it and drops it |
 | `OpenAIStrictResponseSchemaChatClient.cs` | The decorator behind `openai.strictJsonSchema` and `azure-openai.strictJsonSchema`: `strict: true` on the response format, `strict: false` on each function declaration |
 
 ## Rules
