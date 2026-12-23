@@ -48,6 +48,9 @@ public sealed class AuditContentPolicyTests
         // administrator authored; the line names none of them (the trail is not protected at rest).
         "src/Tracon.AspNetCore/Endpoints/DefinitionTransferEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/EvalEndpoints.cs",
+        // Reviewed: mcp.oauth.authorization-server-changed names the server, the previous and the new authorization
+        // server address (without user information, query or fragment) and whether the flow went on. It carries
+        // no token and no client secret.
         "src/Tracon.AspNetCore/Endpoints/GovernanceEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/QuotaEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/RetentionEndpoints.cs",

@@ -620,8 +620,14 @@ changes the file, the skill is no longer offered or loaded. A pinned skill's adv
 description must also be the one in that file. The pin covers `SKILL.md` only: a resource file
 is checked against the digest the server declares when it is read, so the server can change it
 and the agent reads the new text. Each read still asks. `GET /api/mcp-servers/{name}/skills` lists a
-server's skills with their current digest. Every refusal of a named skill is in the audit trail
-as `mcp.skill.rejected`, with the reason.
+server's skills with their current digest.
+
+A pin that no longer matches refuses the skill on every run. Every refusal of a named skill writes
+a warning and counts on [`tracon.mcp.skill.rejections`](/guides/observability/), and the audit
+trail records it as `mcp.skill.rejected`, with the reason. The audit entry is written once an hour
+for the same tenant, server, skill and reason, so a stale pin does not fill the trail. Each
+instance keeps its own hour, so two instances can write an entry each. Put an alert on the counter:
+it has every refusal.
 
 The list of a server's skills, at most `Tracon:Mcp:MaxSkillsPerServer` (100) of them, is kept
 until the next tool refresh of the connection (`Tracon:Mcp:RefreshInterval`, or

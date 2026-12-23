@@ -286,6 +286,9 @@ Runs do **not** — the run history already holds the full record. The one excep
 a content guard's block decision, which is a governance decision rather than a run
 detail and must stay traceable after retention deletes the run.
 
+MCP adds two events: a refused [remote skill](/concepts/tools/#skills-from-an-mcp-server) and a
+[changed authorization server](/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
+
 Most writes happen in store **decorators** rather than in endpoints, so no code path
 can change one of those entities without an entry. The rest are written by the
 endpoint itself, where the audited unit is the operation and not the row it touches —

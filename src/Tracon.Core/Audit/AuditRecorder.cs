@@ -44,7 +44,8 @@ internal static class AuditRecorder
     /// <param name="before">The previous state as JSON text.</param>
     /// <param name="after">The next state as JSON text.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    public static async ValueTask WriteAsync(
+    /// <returns><see langword="true"/> when the entry was written; <see langword="false"/> when the store rejected it.</returns>
+    public static async ValueTask<bool> WriteAsync(
         IAuditLog auditLog,
         IAuditActorResolver actorResolver,
         ILogger logger,
@@ -65,6 +66,8 @@ internal static class AuditRecorder
             await auditLog.WriteAsync(
                 Entry(tenantId, actorResolver.Resolve(), action, entity, before, after, DateTimeOffset.UtcNow),
                 cancellationToken).ConfigureAwait(false);
+
+            return true;
         }
         catch (Exception ex) when (OperationCancellation.IsFailure(ex, cancellationToken))
         {
@@ -75,6 +78,8 @@ internal static class AuditRecorder
                 entity);
 
             metrics?.RecordAuditWriteFailure(tenantId, action, SwallowedOutcome);
+
+            return false;
         }
     }
 

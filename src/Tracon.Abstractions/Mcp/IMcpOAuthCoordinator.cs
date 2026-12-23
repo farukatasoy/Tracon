@@ -26,6 +26,35 @@ internal enum McpOAuthOperationStatus
 
     /// <summary>The provider rejected the code exchange, or the user cancelled authorization.</summary>
     AuthorizationFailed = 5,
+
+    /// <summary>
+    /// The server names another authorization server than the one the stored token came from, and the
+    /// registration holds a client secret; nothing was sent to the new server.
+    /// </summary>
+    AuthorizationServerChanged = 6,
+}
+
+/// <summary>An MCP server's authorization server is no longer the one its stored token came from.</summary>
+/// <param name="Previous">The authorization server the stored token was issued by.</param>
+/// <param name="Current">The authorization server the MCP server names now.</param>
+/// <param name="Followed">Whether this flow goes on with the new server; <see langword="false"/> when it stops.</param>
+internal sealed record McpAuthorizationServerChange(string Previous, string Current, bool Followed)
+{
+    // The addresses come from the MCP server's own metadata, so they are shown without user
+    // information, query or fragment, and no longer than this.
+    private const int LongestAddress = 256;
+
+    /// <summary>Gets an authorization server address in the form a message, a log line or the audit trail shows.</summary>
+    /// <param name="address">The address as the metadata states it.</param>
+    /// <returns>The scheme, host, port and path, cut to a readable length.</returns>
+    public static string Describe(string address)
+    {
+        var text = Uri.TryCreate(address, UriKind.Absolute, out var uri)
+            ? uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped)
+            : "an address that cannot be read";
+
+        return SurrogateSafeText.Prefix(text, LongestAddress);
+    }
 }
 
 /// <summary>The result of an OAuth start request.</summary>
@@ -42,6 +71,17 @@ internal sealed record McpOAuthStartResult
 
     /// <summary>The single-use state value generated for CSRF protection.</summary>
     public string? State { get; init; }
+
+    /// <summary>
+    /// What the administrator can do, for <see cref="McpOAuthOperationStatus.AuthorizationServerChanged"/> (safe to
+    /// show, carries no secret).
+    /// </summary>
+    public string? Error { get; init; }
+
+    /// <summary>
+    /// The change of authorization server the flow saw, whatever its outcome; <see langword="null"/> when it saw none.
+    /// </summary>
+    public McpAuthorizationServerChange? AuthorizationServerChange { get; init; }
 }
 
 /// <summary>The result of the OAuth callback.</summary>

@@ -546,6 +546,18 @@ and content protection; see
 [MCP tools and OAuth across instances](/guides/mcp-across-instances/). With one instance,
 the session ended after 10 minutes: start the authorization again.
 
+### MCP OAuth says the authorization server changed
+
+The MCP server now names another authorization server than the one its stored token came from. Its tools are gone
+from the list and the log says `The authorization server of MCP server ... changed`. Select **Authorize** on the
+server:
+
+- A registration without a client secret is authorized again at the new server.
+- A registration with a client secret answers `409` with both addresses, and nothing is sent to the new server.
+  Check the new server, then delete the MCP server and add it again with a client id and secret registered there.
+
+See [When a server names another authorization server](/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
+
 ### An MCP server's tools appear on one instance only
 
 Before this release, discovery ran under the singleton-execution lease and only the instance that held it listed the

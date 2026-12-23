@@ -163,6 +163,37 @@ Tracon **never registers a client dynamically** (RFC 7591), with either kind. A 
 client secret, and Tracon creates and stores none. Changing the kind, or the callback base of a document client,
 makes another client: the token of the previous one is not used, and you authorize the server again.
 
+## When a server names another authorization server
+
+A token comes from one authorization server. When an MCP server starts to name another one in its metadata, the
+stored token is not used with the new one, and nothing moves by itself:
+
+```mermaid
+flowchart TD
+    accTitle: What happens when an MCP server names another authorization server
+    accDescr: The background connection never follows the change; its connection fails and a warning names both servers. When an administrator selects Authorize, a registration without a client secret starts a new authorization while the old token stays stored, and a registration with a client secret stops with status 409 and sends nothing to the new server.
+    M["The server names another authorization server"] --> W{"Who connects?"}
+    W -->|"background connection"| B["Fails, and a warning names both servers"]
+    W -->|"administrator: Authorize"| S{"Client secret on the registration?"}
+    S -->|no| N["New authorization at the new server"]
+    S -->|yes| X["409: nothing is sent to the new server"]
+```
+
+- **The background connection never follows the change.** The server's tools drop out after
+  `Tracon:Mcp:StaleToolRetention`, and the log names the old and the new server and asks you to authorize again.
+- **Without a client secret** (a public client, or a client ID metadata document), **Authorize** starts a new
+  authorization at the new server. The old token is set aside for that flow only and is replaced when the new one
+  arrives; if you close the tab, it is still there.
+- **With a client secret**, the secret was registered with the old server, so **Authorize** answers `409` and sends
+  nothing to the new one. Check that the new authorization server is the one you expect, then delete the MCP server
+  and add it again with a client id and secret registered there.
+
+Both outcomes of **Authorize** write `mcp.oauth.authorization-server-changed` to the audit trail.
+
+The check compares with the server of the token Tracon holds. With no token — a new registration, a restart with the
+`Memory` store, or a cache entry that ended — there is nothing to compare, and the authorization goes to whichever
+server the MCP server names. Register only MCP servers you trust with that choice.
+
 ## Read next
 
 - [Production deployment](/guides/production/#design-the-process-topology) — the other things that differ with more than one instance

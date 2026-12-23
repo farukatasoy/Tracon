@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Authorize works again after an MCP server moves to another authorization server, and a client secret is never sent to the new one.** The server's **Authorize** answered `502` "Could not connect to server", because the MCP SDK refuses a changed authorization server for a configured client id. For a registration without a client secret (a public client, or a client ID metadata document), **Authorize** now starts a new authorization at the new server; the old token stays stored until the new one arrives. A registration with a client secret gets `409` with both server addresses and nothing is sent to the new server. Both write `mcp.oauth.authorization-server-changed` to the audit trail. The background connection does not follow the change: it fails as before, and the log names both servers. See [When a server names another authorization server](https://tracon.dev/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
+  What to do:
+  - **If a server with a client secret answers `409`, check the new authorization server, then delete the MCP server and add it again with a client id and secret registered there.**
+
+- **The same refusal of a remote MCP skill is written to the audit trail once an hour, and every refusal is counted.** A content pin that no longer matched wrote one `mcp.skill.rejected` entry on every run of the agent. The entry is now written once an hour for the same tenant, server, skill and reason, by each instance; an entry whose write failed does not start the hour. The warning in the log is written for every refusal, and the new counter `tracon.mcp.skill.rejections` (`TraconDiagnostics.McpSkillRejectionCounterName`, tagged `tracon.mcp.server.name`) counts every one.
+  What to do:
+  - **If you count `mcp.skill.rejected` audit entries to notice a stale pin, alert on `tracon.mcp.skill.rejections` instead.**
+
 - **A workflow that ends while an agent step waits for a tool approval closes that step again with tool payloads off or cut.** When the request expired unanswered, or the run was canceled, the workflow run closed and the step's run stayed `AwaitingApproval`: with `RecordToolPayloads` off its closing event named no request, and a payload that an approval presenter's text took past `MaxPayloadLength` could not be read. With the option off, the step's `run.awaiting-input` event now holds the `requestId` of each call and nothing else; the tool's name and the presenter's text stay out.
   What to do:
   - Nothing for new runs. A step that is already stuck stays `AwaitingApproval`; cancel its run to close it.

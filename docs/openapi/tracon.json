@@ -8492,7 +8492,7 @@
           "Governance"
         ],
         "summary": "Starts the OAuth authorization flow for an MCP server.",
-        "description": "The administrator is redirected to the returned \u0027authorizationUri\u0027. After approval, the provider redirects back to the \u0027/oauth/callback\u0027 endpoint; that endpoint uses the \u0027state\u0027 value for CSRF protection.",
+        "description": "The administrator is redirected to the returned \u0027authorizationUri\u0027. After approval, the provider redirects back to the \u0027/oauth/callback\u0027 endpoint; that endpoint uses the \u0027state\u0027 value for CSRF protection. When the server now names another authorization server than the one its stored token came from, a registration without a client secret is authorized again at the new one; a registration with a client secret answers 409 and nothing is sent to the new server. Both are written to the audit trail as \u0027mcp.oauth.authorization-server-changed\u0027.",
         "operationId": "TraconStartMcpOAuth",
         "parameters": [
           {

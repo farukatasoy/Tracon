@@ -137,6 +137,16 @@ public static class TraconDiagnostics
     /// </remarks>
     public const string ProviderFileCounterName = "tracon.provider_file.operations";
 
+    /// <summary>Gets the counter name for refusals of a remote MCP skill.</summary>
+    /// <remarks>
+    /// One measurement is one refusal of a skill an agent names: a pin that no longer matches, a dynamic manifest, a
+    /// file that does not match its declared digest, a name or description that is not a valid skill's, or a content
+    /// guard that did not allow it. Separated by <see cref="Tags.McpServerName"/>. The audit trail holds one
+    /// <c>mcp.skill.rejected</c> entry an hour for the same refusal; this counter counts every one, so an alert belongs
+    /// on it.
+    /// </remarks>
+    public const string McpSkillRejectionCounterName = "tracon.mcp.skill.rejections";
+
     /// <summary>Defines span and metric tag names. Changing them breaks dashboards.</summary>
     public static class Tags
     {
@@ -243,6 +253,9 @@ public static class TraconDiagnostics
 
         /// <summary>Gets the agent-source operation tag.</summary>
         public const string AgentSourceOperation = "tracon.agent_source.operation";
+
+        /// <summary>Gets the tag name for the MCP server a measurement is about: the name it is registered under.</summary>
+        public const string McpServerName = "tracon.mcp.server.name";
 
         /// <summary>Gets the job lane tag name. See <see cref="JobLanes"/>.</summary>
         /// <remarks>
