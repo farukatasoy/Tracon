@@ -22,7 +22,7 @@
       "meanNanoseconds": 3709787.1311383927
     },
     "Tracon.Benchmarks.InMemoryRunStoreQueryBenchmarks.QueryRuns": {
-      "allocatedBytes": 50008,
+      "allocatedBytes": 50408,
       "meanNanoseconds": 441818.6002478966
     },
     "Tracon.Benchmarks.JobLeaseBenchmarks.LeaseWithNoCeiling": {
