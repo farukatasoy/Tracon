@@ -12,7 +12,7 @@ const collections = [
   { name: 'policies', sourceCount: 2 },
 ];
 
-const readerMeta = { ...testMeta, roles: { canRead: true, canOperate: false, canAdminister: false } };
+const readerMeta = { ...testMeta, roles: { canRead: true, canOperate: false, canAdminister: false, canAdministerPlatform: false } };
 
 function problem(status: number, title: string, detail: string): Response {
   return new Response(JSON.stringify({ title, detail, status }), {
