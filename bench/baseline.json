@@ -42,19 +42,19 @@
       "meanNanoseconds": 519.0699812571207
     },
     "Tracon.Benchmarks.RunEventWriterStoreBenchmarks.AllChunksAsOneGroup": {
-      "allocatedBytes": 268080,
+      "allocatedBytes": 268744,
       "meanNanoseconds": 1407716.9760366587
     },
     "Tracon.Benchmarks.RunEventWriterStoreBenchmarks.BuildOnly": {
-      "allocatedBytes": 41232,
+      "allocatedBytes": 41896,
       "meanNanoseconds": 266114.57588289224
     },
     "Tracon.Benchmarks.RunEventWriterStoreBenchmarks.EachChunkOnItsOwn": {
-      "allocatedBytes": 1481232,
+      "allocatedBytes": 1481896,
       "meanNanoseconds": 13915967.988116197
     },
     "Tracon.Benchmarks.RunStoreQueryBenchmarks.QueryRuns": {
-      "allocatedBytes": 58952,
+      "allocatedBytes": 59360,
       "meanNanoseconds": 1219954.6290457589
     },
     "Tracon.Benchmarks.SqliteConnectionOpenBenchmarks.PooledOpen": {
