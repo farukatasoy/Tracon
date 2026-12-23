@@ -418,6 +418,9 @@ internal abstract partial class SqlQueriesBase
     /// <summary>Gets the query that writes the outcome of a delivery attempt.</summary>
     public string UpdateWebhookDeliveryResult { get; protected set; } = string.Empty;
 
+    /// <summary>Gets the query that makes a failed or dropped delivery of a tenant pending again.</summary>
+    public string ReopenWebhookDelivery { get; protected set; } = string.Empty;
+
     /// <summary>Gets the query that lists the delivery history with a filter.</summary>
     public string SelectWebhookDeliveries { get; protected set; } = string.Empty;
 

@@ -5700,6 +5700,88 @@
         }
       }
     },
+    "/tracon/api/webhooks/{name}/deliveries/{id}/redeliver": {
+      "post": {
+        "tags": [
+          "Tracon",
+          "Webhooks"
+        ],
+        "summary": "Sends a failed or dropped delivery again.",
+        "description": "The same delivery is made Pending and queued again: its id, sent in the X-Tracon-Delivery header, and its body are unchanged, so a recipient that already processed it can ignore it. The address, headers and signing key are read and checked again at delivery time, and the signature carries the new time. The response is the delivery as queued, not its outcome; read that from the delivery history. Only a Failed or Dropped delivery can be sent again: 409 otherwise, also when another request reopened it first and when publishing is disabled on the server. A disabled subscription is 400, and a delivery that is not the named subscription\u0027s is 404. When the job cannot be queued, the delivery keeps the status it had and the answer is 500.",
+        "operationId": "TraconRedeliverWebhook",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDelivery"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tracon/api/api-keys": {
       "get": {
         "tags": [

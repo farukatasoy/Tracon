@@ -303,6 +303,13 @@ internal abstract partial class SqlQueriesBase
              WHERE id = @id;
             """;
 
+        // 0 = Pending, 2 = Failed, 3 = Dropped. The status test is part of the write, so a delivery is reopened once.
+        ReopenWebhookDelivery = $"""
+            UPDATE {Table("webhook_deliveries")}
+               SET status = 0
+             WHERE id = @id AND {TenantPredicate("tenant_id")} AND status IN (2, 3);
+            """;
+
         SelectApiKeys = $"""
             SELECT {ApiKeyColumns}
             FROM {Table("api_keys")}

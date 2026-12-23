@@ -187,6 +187,7 @@ namespace Tracon.Client.Generated;
 [JsonSerializable(typeof(UploadDocumentRequest))]
 [JsonSerializable(typeof(UploadDocumentResponse))]
 [JsonSerializable(typeof(VoiceHealth))]
+[JsonSerializable(typeof(WebhookDelivery))]
 [JsonSerializable(typeof(WebhookSaveRequest))]
 [JsonSerializable(typeof(WebhookSubscription))]
 [JsonSerializable(typeof(WebhookTestResponse))]

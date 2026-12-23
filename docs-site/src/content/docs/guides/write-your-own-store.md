@@ -347,6 +347,11 @@ checks it:
   delivery; `SaveSubscriptionAsync` keeps it too, and reads do not report it. Reject
   `Guid.Empty`. Read and write the remembered delivery in the same atomic step as the counter,
   or two concurrent repeats both count.
+- **`TryReopenDeliveryAsync` is one conditional write.** It makes a `Failed` or `Dropped`
+  delivery of the given tenant `Pending`, changes nothing else, and answers `true` to exactly one
+  of several concurrent callers; any other status, another tenant's delivery and an unknown id
+  answer `false`. In SQL it is one `UPDATE` whose `WHERE` names the tenant and both statuses. A
+  store that reads the status and then writes it lets two requests each queue the delivery.
 
 Two more rules carry the
 [per-tenant workflow limit](/guides/background-work/#limit-workflow-runs-per-tenant):

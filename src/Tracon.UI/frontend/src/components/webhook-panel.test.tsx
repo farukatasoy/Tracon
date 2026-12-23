@@ -466,3 +466,121 @@ describe('WebhookPanel with a form open while the list moves on', () => {
     );
   });
 });
+
+/** A delivery the way the history returns it. */
+function delivery(id: string, status: string, error: string | null = null) {
+  return {
+    id,
+    subscriptionId: stored.id,
+    tenantId: 'default',
+    eventType: 'run.failed',
+    payload: '{}',
+    status,
+    attempt: 5,
+    responseCode: status === 'Delivered' ? 204 : 500,
+    error,
+    createdAt: '2026-10-17T00:00:00Z',
+    deliveredAt: null,
+  };
+}
+
+describe('WebhookPanel delivery history', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  async function openDeliveries(routes: FixtureRoute[]): Promise<void> {
+    restoreFetch = installApiMock([fixture('GET', 'api/webhooks', [stored]), ...routes]);
+
+    renderScreen(<WebhookPanel canAdminister />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Deliveries' }));
+  }
+
+  it('shows the error of a delivery and offers to send again only one that ended without success', async () => {
+    await openDeliveries([
+      fixture('GET', 'api/webhooks/:name/deliveries', [
+        delivery('failed', 'Failed', 'HTTP 500'),
+        delivery('dropped', 'Dropped', 'The subscription was not found or is disabled.'),
+        delivery('pending', 'Pending', 'HTTP 503'),
+        delivery('delivered', 'Delivered'),
+      ]),
+    ]);
+
+    expect(await screen.findByText('HTTP 500')).toBeDefined();
+    expect(screen.getByText('The subscription was not found or is disabled.')).toBeDefined();
+    expect(screen.getByText('HTTP 503')).toBeDefined();
+    expect(screen.getAllByRole('button', { name: 'Redeliver' })).toHaveLength(2);
+  });
+
+  it('sends a delivery again and reads the history back', async () => {
+    const sent: string[] = [];
+    let status = 'Failed';
+
+    await openDeliveries([
+      { method: 'GET', pattern: 'api/webhooks/:name/deliveries', handler: () => [delivery('d1', status, 'HTTP 500')] },
+      {
+        method: 'POST',
+        pattern: 'api/webhooks/:name/deliveries/:id/redeliver',
+        status: 202,
+        handler: (params) => {
+          sent.push(`${params['name']}/${params['id']}`);
+          status = 'Pending';
+
+          return delivery('d1', status, 'HTTP 500');
+        },
+      },
+    ]);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Redeliver' }));
+
+    await screen.findByText('pending', { selector: 'span' });
+    expect(sent).toEqual(['order-service/d1']);
+    expect(screen.queryByRole('button', { name: 'Redeliver' })).toBeNull();
+  });
+
+  it('shows the server sentence when a delivery cannot be sent again', async () => {
+    await openDeliveries([
+      fixture('GET', 'api/webhooks/:name/deliveries', [delivery('d1', 'Dropped')]),
+      fixture(
+        'POST',
+        'api/webhooks/:name/deliveries/:id/redeliver',
+        { title: 'Subscription invalid', detail: "Subscription 'order-service' is disabled; enable it first." },
+        400,
+      ),
+    ]);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Redeliver' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('enable it first');
+  });
+
+  it('asks the server for one status and says when that status has no delivery', async () => {
+    const asked: (string | null)[] = [];
+
+    await openDeliveries([
+      {
+        method: 'GET',
+        pattern: 'api/webhooks/:name/deliveries',
+        handler: (_params, url) => {
+          const status = url.searchParams.get('status');
+          asked.push(status);
+
+          return status === 'Failed' ? [] : [delivery('d1', 'Delivered')];
+        },
+      },
+    ]);
+
+    // The filter's options hold the same words, so the badge is looked up as a span.
+    await screen.findByText('delivered', { selector: 'span' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by status' }), 'Failed');
+
+    expect(await screen.findByText('No delivery with this status.')).toBeDefined();
+    expect(asked).toEqual([null, 'Failed']);
+    // The filter stays on an empty result, so it can be changed back.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by status' }), '');
+    expect(await screen.findByText('delivered', { selector: 'span' })).toBeDefined();
+  });
+});

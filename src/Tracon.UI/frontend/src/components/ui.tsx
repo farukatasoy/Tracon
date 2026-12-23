@@ -965,13 +965,15 @@ export function Td({
   children,
   className,
   title,
+  colSpan,
 }: {
   children?: ReactNode;
   className?: string;
   title?: string;
+  colSpan?: number;
 }): ReactNode {
   return (
-    <td title={title} className={cx('border-b border-line px-3 py-1.5 align-middle', className)}>
+    <td title={title} colSpan={colSpan} className={cx('border-b border-line px-3 py-1.5 align-middle', className)}>
       {children}
     </td>
   );

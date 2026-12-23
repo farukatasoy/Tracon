@@ -258,6 +258,26 @@ internal sealed class InMemoryWebhookStore : IWebhookStore
     }
 
     /// <inheritdoc />
+    public ValueTask<bool> TryReopenDeliveryAsync(
+        string tenantId,
+        Guid deliveryId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        tenantId = AmbientTenantScope.Normalize(tenantId);
+
+        // Checked and changed in one compare-and-swap: of two callers, the second reads the first's Pending and declines.
+        return new ValueTask<bool>(_deliveries.TryReplace(
+            deliveryId,
+            delivery => string.Equals(delivery.TenantId, tenantId, StringComparison.Ordinal)
+                && delivery.Status is WebhookDeliveryStatus.Failed or WebhookDeliveryStatus.Dropped
+                    ? delivery with { Status = WebhookDeliveryStatus.Pending }
+                    : null));
+    }
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyList<WebhookDelivery>> QueryDeliveriesAsync(
         WebhookDeliveryQuery query,
         CancellationToken cancellationToken = default)

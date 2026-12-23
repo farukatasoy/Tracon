@@ -46,6 +46,7 @@ public sealed class DeclaredRequestBodyTests
         ["POST /tracon/api/experiments/{name}/stop"] = "Action route: a state transition; no body.",
         ["POST /tracon/api/stats/recalculate-costs"] = "Action route: recomputes for the whole tenant; no body.",
         ["POST /tracon/api/webhooks/{name}/test"] = "Action route: sends a probe to the registered target; no body.",
+        ["POST /tracon/api/webhooks/{name}/deliveries/{id}/redeliver"] = "Action route: the path names the delivery to send again; no body.",
         ["POST /tracon/api/retention/run"] = "Action route: runs the configured policy; no body.",
         ["POST /tracon/api/mcp-servers/{name}/oauth/start"] = "Action route: starts authorization; no body.",
         ["POST /tracon/api/mcp-servers/refresh"] = "Action route: refreshes every registered server's tool list; no body. The leaked `IMcpToolRefresher` body schema used to hide this.",

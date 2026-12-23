@@ -647,7 +647,9 @@ loopback even when `AllowInsecureHttp` is true.
 Subscriptions disable after 20 consecutive failures by default; each failed delivery
 counts once, however many attempts it took. Inspect delivery
 attempts and the final response or transport error, fix the receiver, then re-enable
-the subscription.
+the subscription. A delivery that was already queued stays in the history as `Failed` or
+`Dropped`, and you can [send it again](/concepts/webhooks/#send-a-delivery-again). An event
+raised while the subscription was off has no delivery, so it cannot be sent.
 
 ### Retention preview shows nothing
 

@@ -66,6 +66,9 @@ internal sealed record GetDeliveryStep(int Delivery) : WebhookStep;
 /// <summary>The record of the result of a delivery attempt.</summary>
 internal sealed record RecordResultStep(int Delivery, WebhookDeliveryStatus Status, int Attempt, int? Code, int? Error, int Recorded) : WebhookStep;
 
+/// <summary>The reopening of an ended delivery.</summary>
+internal sealed record ReopenDeliveryStep(int Tenant, int Delivery) : WebhookStep;
+
 /// <summary>The listing of deliveries.</summary>
 internal sealed record QueryDeliveriesStep(int Tenant, int? Subscription, WebhookDeliveryStatus? Status, int Skip, int Take) : WebhookStep;
 
@@ -115,7 +118,7 @@ internal sealed class WebhookStateMachine : StateMachine<WebhookPlan, WebhookSte
             .Select(index => (WebhookStep)new SaveSubscriptionStep(0, index, 0, [0, 1], null, [], [], true, 0, 0, 0, false, -1))
             .ToList();
 
-        return [.. setup, .. plan.Steps.Where(static step => step is not (CreateDeliveryStep or GetDeliveryStep or RecordResultStep or QueryDeliveriesStep))];
+        return [.. setup, .. plan.Steps.Where(static step => step is not (CreateDeliveryStep or GetDeliveryStep or RecordResultStep or ReopenDeliveryStep or QueryDeliveriesStep))];
     }
 
     /// <inheritdoc />
@@ -144,6 +147,7 @@ internal sealed class WebhookStateMachine : StateMachine<WebhookPlan, WebhookSte
         CreateDeliveryStep s => $"CreateDelivery subscription={s.Subscription} tenant={s.Tenant} event={s.Event} payload={s.Payload} created={s.Created} slot={s.DeliverySlot}",
         GetDeliveryStep s => $"GetDelivery delivery={s.Delivery}",
         RecordResultStep s => $"RecordResult delivery={s.Delivery} status={s.Status} attempt={s.Attempt} code={s.Code?.ToString(CultureInfo.InvariantCulture) ?? "-"} error={s.Error?.ToString(CultureInfo.InvariantCulture) ?? "-"} recorded={s.Recorded}",
+        ReopenDeliveryStep s => $"ReopenDelivery tenant={s.Tenant} delivery={s.Delivery}",
         QueryDeliveriesStep s => $"QueryDeliveries tenant={s.Tenant} subscription={s.Subscription?.ToString(CultureInfo.InvariantCulture) ?? "-"} status={s.Status?.ToString() ?? "-"} skip={s.Skip} take={s.Take}",
         _ => step.ToString() ?? string.Empty,
     };
@@ -233,6 +237,7 @@ internal sealed class WebhookStateMachine : StateMachine<WebhookPlan, WebhookSte
             (10, delivery),
             (6, Gen.Int[0, 7].Select(static d => (WebhookStep)new GetDeliveryStep(d))),
             (10, result),
+            (8, tenant.SelectMany(t => Gen.Int[0, 7].Select(d => (WebhookStep)new ReopenDeliveryStep(t, d)))),
             (8, query));
     }
 }
@@ -283,6 +288,8 @@ internal sealed class WebhookModel(WebhookUniverse universe, ProviderTraits trai
             case RecordResultStep result:
                 // A result for one of the deliveries created so far (a delivery that is gone is a no-op for the store).
                 return result with { Delivery = _nextDelivery == 0 ? 0 : result.Delivery % _nextDelivery };
+            case ReopenDeliveryStep reopen:
+                return reopen with { Delivery = _nextDelivery == 0 ? 0 : reopen.Delivery % _nextDelivery };
             default:
                 return step;
         }
@@ -304,6 +311,7 @@ internal sealed class WebhookModel(WebhookUniverse universe, ProviderTraits trai
                 CreateDeliveryStep s => Create(s),
                 GetDeliveryStep s => GetDelivery(s),
                 RecordResultStep s => Record(s),
+                ReopenDeliveryStep s => Reopen(s),
                 QueryDeliveriesStep s => Query(s),
                 _ => throw new InvalidOperationException(step.GetType().Name),
             };
@@ -472,6 +480,23 @@ internal sealed class WebhookModel(WebhookUniverse universe, ProviderTraits trai
         return Observation.Of("ok");
     }
 
+    private Observation Reopen(ReopenDeliveryStep s)
+    {
+        var tenant = Canonical(s.Tenant);
+
+        // Only the tenant's own delivery that ended without success is reopened; nothing but its status changes.
+        if (_deliveries.FirstOrDefault(delivery => delivery.Slot == s.Delivery) is not { } delivery
+            || !string.Equals(delivery.Tenant, tenant, StringComparison.Ordinal)
+            || delivery.Status is not (WebhookDeliveryStatus.Failed or WebhookDeliveryStatus.Dropped))
+        {
+            return Observation.Of("false");
+        }
+
+        delivery.Status = WebhookDeliveryStatus.Pending;
+
+        return Observation.Of("true");
+    }
+
     private Observation Query(QueryDeliveriesStep s)
     {
         var tenant = Canonical(s.Tenant);
@@ -631,6 +656,8 @@ internal sealed class WebhookDriver(IWebhookStore store, DifferentialScope scope
                 });
 
                 return Observation.Of("ok");
+            case ReopenDeliveryStep s:
+                return Observation.Of(await store.TryReopenDeliveryAsync(scope.Wrap(universe.Tenants[s.Tenant]), DeliveryId(s.Delivery)) ? "true" : "false");
             case QueryDeliveriesStep s:
                 var page = await store.QueryDeliveriesAsync(new WebhookDeliveryQuery
                 {

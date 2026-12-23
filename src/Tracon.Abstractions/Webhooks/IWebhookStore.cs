@@ -10,7 +10,8 @@ namespace Tracon;
 /// recorded with its own <see cref="RecordDeliveryResultAsync"/> call rather
 /// than overwriting the last one. This store neither deduplicates nor
 /// collapses those attempts — it is the recipient's job to do so. Every
-/// attempt, the original and every retry, carries the SAME delivery id in the
+/// attempt, the original, every retry and every redelivery (see
+/// <see cref="TryReopenDeliveryAsync"/>), carries the SAME delivery id in the
 /// <c>X-Tracon-Delivery</c> header; a recipient that wants exactly-once
 /// processing MUST deduplicate on that header's value.
 /// </remarks>
@@ -119,6 +120,10 @@ public interface IWebhookStore
     /// <param name="deliveryId">The delivery identifier.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The record; <see langword="null"/> if it does not exist.</returns>
+    /// <remarks>
+    /// The read takes no tenant. Code that takes the identifier from a caller must compare the record's
+    /// <see cref="WebhookDelivery.TenantId"/> with the caller's tenant before it shows or changes anything.
+    /// </remarks>
     ValueTask<WebhookDelivery?> GetDeliveryAsync(
         Guid deliveryId,
         CancellationToken cancellationToken = default);
@@ -129,6 +134,34 @@ public interface IWebhookStore
     /// <returns>The completion task.</returns>
     ValueTask RecordDeliveryResultAsync(
         WebhookDeliveryResult result,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Makes a delivery that failed or was dropped pending again, so that it can be sent again.</summary>
+    /// <param name="tenantId">The tenant identifier. A delivery of another tenant is not changed.</param>
+    /// <param name="deliveryId">The delivery identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// <see langword="true"/> if this call made the delivery <see cref="WebhookDeliveryStatus.Pending"/>;
+    /// <see langword="false"/> if it does not exist, belongs to another tenant, or is neither
+    /// <see cref="WebhookDeliveryStatus.Failed"/> nor <see cref="WebhookDeliveryStatus.Dropped"/>. Of several concurrent
+    /// calls for one delivery, exactly one answers <see langword="true"/>.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// Only the status changes. The identifier and the payload stay as they are, so the recipient sees the delivery it
+    /// was sent before; the attempt count, response code and error keep the last attempt's values until the next one
+    /// records its own.
+    /// </para>
+    /// <para>
+    /// The check and the change are one conditional step (in SQL, one <c>UPDATE</c> whose <c>WHERE</c> names the tenant
+    /// and the two statuses): a store that reads the status and writes it afterwards lets two callers each queue the
+    /// delivery, and the recipient receives it twice. The method writes no job; the caller queues the delivery, and
+    /// records the previous status with <see cref="RecordDeliveryResultAsync"/> if it cannot.
+    /// </para>
+    /// </remarks>
+    ValueTask<bool> TryReopenDeliveryAsync(
+        string tenantId,
+        Guid deliveryId,
         CancellationToken cancellationToken = default);
 
     /// <summary>Lists delivery history. The newest record is returned first.</summary>

@@ -727,6 +727,10 @@ it on or off from its row. Turning it on or off saves the subscription as it is 
 with that one switch changed, so it also sets its failure count back to zero. The name of
 a stored subscription does not change, and a new one under a name that exists is refused.
 
+**Deliveries** on a row lists the latest 20 deliveries with their status, response code,
+attempt count and last error, and filters them by status. A `Failed` or `Dropped` delivery
+has a **Redeliver** button, which [sends the same delivery again](/concepts/webhooks/#send-a-delivery-again).
+
 ### Headers of a webhook or an MCP server
 
 Both forms edit the two header maps of the record:

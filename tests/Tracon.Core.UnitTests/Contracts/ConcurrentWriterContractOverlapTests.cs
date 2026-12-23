@@ -138,6 +138,10 @@ public sealed class ConcurrentWriterContractOverlapTests
         => AssertOverlapAsync(new WebhookFixture(), static contract => contract.Concurrent_failures_of_the_same_delivery_are_counted_once());
 
     [Fact]
+    public Task The_webhook_reopen_case_has_calls_in_the_store_at_the_same_time()
+        => AssertOverlapAsync(new WebhookFixture(), static contract => contract.Concurrent_reopens_of_one_delivery_let_exactly_one_win());
+
+    [Fact]
     public Task The_workflow_definition_save_case_has_calls_in_the_store_at_the_same_time()
         => AssertOverlapAsync(new WorkflowDefinitionFixture(), static contract => contract.Concurrent_saves_of_one_name_get_distinct_versions_and_each_keeps_its_own_content());
 

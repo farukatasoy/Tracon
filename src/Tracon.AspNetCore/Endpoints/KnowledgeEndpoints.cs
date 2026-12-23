@@ -242,7 +242,7 @@ internal static class KnowledgeEndpoints
         return TypedResults.NoContent();
     }
 
-    private static ValueTask WriteAuditAsync(
+    private static ValueTask<bool> WriteAuditAsync(
         string action,
         string collection,
         string sourceId,
