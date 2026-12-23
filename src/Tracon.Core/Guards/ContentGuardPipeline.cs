@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -38,6 +39,9 @@ internal sealed record ContentGuardEvaluation(string? Masked, IReadOnlyList<Cont
 /// <strong>If a guard throws, the run fails.</strong> The "observability does
 /// not break functionality" rule does not apply here: a guard is a control, not
 /// an observation tool, and content that cannot be inspected is not let through.
+/// Every guard is asked through one method, which turns what a guard throws into
+/// <see cref="TraconContentGuardException"/>, so a guard's outage is never taken
+/// for a failure of the model provider.
 /// </para>
 /// <para>
 /// The <em>recording</em> of the decision, however, is subject to that rule: if
@@ -166,7 +170,7 @@ internal sealed class ContentGuardPipeline
                 ToolName = toolName,
             };
 
-            var result = await guard.InspectAsync(context, cancellationToken).ConfigureAwait(false);
+            var result = await AskAsync(guard, context, cancellationToken).ConfigureAwait(false);
 
             switch (result.Action)
             {
@@ -309,7 +313,7 @@ internal sealed class ContentGuardPipeline
                 ToolName = toolName,
             };
 
-            var result = await guard.InspectAsync(context, cancellationToken).ConfigureAwait(false);
+            var result = await AskAsync(guard, context, cancellationToken).ConfigureAwait(false);
 
             if (result.Action == ContentGuardAction.Block)
             {
@@ -372,8 +376,8 @@ internal sealed class ContentGuardPipeline
 
         foreach (var guard in _mediaGuards)
         {
-            var result = await guard
-                .InspectAsync(MediaContext(direction, data, mediaType, source, toolName, modelId, scope), cancellationToken)
+            var result = await AskAsync(
+                    guard, MediaContext(direction, data, mediaType, source, toolName, modelId, scope), cancellationToken)
                 .ConfigureAwait(false);
 
             if (result.Action == ContentGuardAction.Allow)
@@ -413,8 +417,8 @@ internal sealed class ContentGuardPipeline
 
         foreach (var guard in _mediaGuards)
         {
-            var result = await guard
-                .InspectAsync(MediaContext(direction, data, mediaType, source, toolName, modelId, scope), cancellationToken)
+            var result = await AskAsync(
+                    guard, MediaContext(direction, data, mediaType, source, toolName, modelId, scope), cancellationToken)
                 .ConfigureAwait(false);
 
             if (result.Action != ContentGuardAction.Allow)
@@ -424,6 +428,79 @@ internal sealed class ContentGuardPipeline
         }
 
         return false;
+    }
+
+    private static async ValueTask<ContentGuardResult> AskAsync(
+        IContentGuard guard,
+        ContentGuardContext context,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await guard.InspectAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (IsGuardFailure(exception, cancellationToken))
+        {
+            throw Failed(guard.Name, exception);
+        }
+    }
+
+    private static async ValueTask<ContentGuardResult> AskAsync(
+        IMediaContentGuard guard,
+        MediaGuardContext context,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await guard.InspectAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (IsGuardFailure(exception, cancellationToken))
+        {
+            throw Failed(guard.Name, exception);
+        }
+    }
+
+    // A block is a decision, and the caller's own cancellation is not a failure. Every other exception is: a
+    // cancellation nobody asked for is the guard's own deadline.
+    private static bool IsGuardFailure(Exception exception, CancellationToken cancellationToken)
+        => exception is not TraconContentBlockedException
+            && OperationCancellation.IsFailure(exception, cancellationToken);
+
+    // Only Tracon's own exception text goes on: a guard's or a service's text can quote what it was reading.
+    private static TraconContentGuardException Failed(string guardName, Exception exception)
+    {
+        var message = exception switch
+        {
+            TraconException own when own.Message.Contains($"'{guardName}'", StringComparison.Ordinal) => own.Message,
+            TraconException own => $"The '{guardName}' content guard could not inspect the content: {own.Message}",
+            _ => $"The '{guardName}' content guard could not inspect the content. The content is not let through.",
+        };
+
+        return new TraconContentGuardException(message, WithoutText(exception)) { GuardName = guardName, Original = exception };
+    }
+
+    // What a logger, an error tracker or a span reaches through InnerException: the types and the stacks of the chain,
+    // and no message and no data of any frame. The decisions read the original (ProviderFailureGraph).
+    private static MaskedFailureView WithoutText(Exception exception)
+    {
+        var typeName = exception.GetType().FullName ?? exception.GetType().Name;
+        var message = $"The text of this {typeName} is withheld: it can quote the content the guard was reading.";
+        var text = new StringBuilder($"{typeName}: {message}");
+
+        foreach (var frame in ProviderFailureGraph.Frames(exception))
+        {
+            if (!ReferenceEquals(frame, exception))
+            {
+                text.AppendLine().Append(" ---> ").Append(frame.GetType().FullName);
+            }
+
+            if (frame.StackTrace is { } stack)
+            {
+                text.AppendLine().Append(stack);
+            }
+        }
+
+        return new MaskedFailureView(typeName, message, text.ToString());
     }
 
     private MediaGuardContext MediaContext(

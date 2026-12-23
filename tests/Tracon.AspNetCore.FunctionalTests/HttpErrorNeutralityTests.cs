@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 
 namespace Tracon.AspNetCore.FunctionalTests;
@@ -127,7 +129,7 @@ public sealed partial class HttpErrorNeutralityTests
     {
         await using var host = await TraconTestHost.StartAsync(static builder => builder
             .AddAgent(TestData.Definition())
-            .AddContentGuard(new FailingGuard()));
+            .AddAgentDecorator(new FailingDecorator()));
 
         using var response = await host.Client.PostAsJsonAsync(
             new Uri("/tracon/api/agents/kod-agent/run", UriKind.Relative),
@@ -153,7 +155,7 @@ public sealed partial class HttpErrorNeutralityTests
         // A plain Tracon exception reports its type's full name as its error type; the caller is told the fixed code.
         await using var host = await TraconTestHost.StartAsync(static builder => builder
             .AddAgent(TestData.Definition())
-            .AddContentGuard(new FailingGuard(static () => new TraconException("The guard could not decide."))));
+            .AddAgentDecorator(new FailingDecorator(static () => new TraconException("The step could not decide."))));
 
         using var response = await host.Client.PostAsJsonAsync(
             new Uri("/tracon/api/agents/kod-agent/run", UriKind.Relative),
@@ -162,7 +164,26 @@ public sealed partial class HttpErrorNeutralityTests
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
         body.ShouldContain($"\"type\":\"{TraconErrorTypes.InternalError}\"", Case.Sensitive);
-        body.ShouldContain("The guard could not decide.", Case.Sensitive);
+        body.ShouldContain("The step could not decide.", Case.Sensitive);
+        ShouldBeNeutral(body);
+    }
+
+    [Fact]
+    public async Task A_stream_whose_content_guard_fails_reads_its_code_and_none_of_the_guards_words()
+    {
+        await using var host = await TraconTestHost.StartAsync(static builder => builder
+            .AddAgent(TestData.Definition())
+            .AddContentGuard(new FailingGuard()));
+
+        using var response = await host.Client.PostAsJsonAsync(
+            new Uri("/tracon/api/agents/kod-agent/run", UriKind.Relative),
+            new AgentRunRequest { Message = "hello" },
+            TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        body.ShouldContain($"\"type\":\"{TraconErrorTypes.ContentGuardFailed}\"", Case.Sensitive);
+        body.ShouldNotContain("Npgsql", Case.Insensitive);
+        body.ShouldNotContain("duplicate key", Case.Insensitive);
         ShouldBeNeutral(body);
     }
 
@@ -267,12 +288,30 @@ public sealed partial class HttpErrorNeutralityTests
     private static partial Regex UsePackageCall();
 
     /// <summary>A guard that fails the way a database driver does, with its own type and a message that quotes data.</summary>
-    private sealed class FailingGuard(Func<Exception>? failure = null) : IContentGuard
+    private sealed class FailingGuard : IContentGuard
     {
         public string Name => "failing";
 
         public ValueTask<ContentGuardResult> InspectAsync(ContentGuardContext context, CancellationToken cancellationToken = default)
-            => throw (failure?.Invoke() ?? new NpgsqlLikeException());
+            => throw new NpgsqlLikeException();
+    }
+
+    /// <summary>A part of the agent that fails the same way, outside every part of Tracon that gives a failure a code.</summary>
+    private sealed class FailingDecorator(Func<Exception>? failure = null) : IAgentDecorator
+    {
+        public int Order => 100;
+
+        public AIAgent Decorate(AIAgent agent, AgentDescriptor descriptor) => new Failing(agent, failure);
+
+        private sealed class Failing(AIAgent inner, Func<Exception>? failure) : DelegatingAIAgent(inner)
+        {
+            protected override IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
+                IEnumerable<ChatMessage> messages,
+                AgentSession? session = null,
+                AgentRunOptions? options = null,
+                CancellationToken cancellationToken = default)
+                => throw (failure?.Invoke() ?? new NpgsqlLikeException());
+        }
     }
 
     private sealed class NpgsqlLikeException() : Exception("23505: duplicate key value violates unique constraint \"pk_runs\"");

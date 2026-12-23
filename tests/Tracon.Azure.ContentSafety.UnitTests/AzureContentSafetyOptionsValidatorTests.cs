@@ -49,6 +49,15 @@ public sealed class AzureContentSafetyOptionsValidatorTests
     }
 
     [Fact]
+    public void An_audience_of_white_space_fails()
+    {
+        var options = Valid();
+        options.Audience = "  ";
+
+        Validate(options).FailureMessage.ShouldNotBeNull().ShouldContain("AzureContentSafetyOptions.Audience");
+    }
+
+    [Fact]
     public void A_credential_factory_needs_https_and_refuses_a_key_name()
     {
         var options = Valid();

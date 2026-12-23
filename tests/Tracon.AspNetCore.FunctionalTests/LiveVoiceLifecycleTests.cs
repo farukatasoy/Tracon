@@ -159,6 +159,45 @@ public sealed class LiveVoiceLifecycleTests
         }
     }
 
+    [Theory]
+    [InlineData(false, RunStatus.Completed)]
+    [InlineData(true, RunStatus.Failed)]
+    public async Task An_append_no_guard_could_inspect_is_not_sent_and_the_delegated_run_keeps_its_own_end(
+        bool inspectOutput,
+        RunStatus expected)
+    {
+        // With output inspection off the append is the only place the answer is read: the run ended well and only
+        // its speech is withheld. With it on the run itself fails as a guard failure, and so does the notice about it.
+        await using var provider = await FakeGptLiveServer.StartAsync();
+        await using var host = await LiveVoiceTests.StartAsync(
+            provider,
+            configureServices: services =>
+            {
+                services.AddSingleton<IContentGuard, OutputFailingContentGuard>();
+                services.Configure<TraconContentGuardOptions>(options => options.InspectOutput = inspectOutput);
+            });
+
+        var voiceSessionId = await OpenAsync(host, provider, "session-guard-failed");
+
+        await provider.SendInputTranscriptAsync(" Look up order 442", 3800, 4200);
+        await provider.SendDelegationAsync("item_1", 3800);
+
+        // A turn is counted once the delegation returns, so every append it made has been decided.
+        await WaitForAsync(async () => await TurnsAsync(host, voiceSessionId) >= 1);
+        await CloseAsync(host, voiceSessionId);
+        await provider.SidebandClosed.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        var run = (await host.Client.GetFromJsonAsync<List<RunRecord>>(
+            new Uri("/tracon/api/runs", UriKind.Relative), TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
+        run.Status.ShouldBe(expected, run.Error?.Message);
+        run.Error?.Class.ShouldBe(RunErrorClass.ContentGuardFailed);
+
+        foreach (var channel in new[] { "session.thinking.append", "session.commentary.append", "session.instructions.append" })
+        {
+            provider.AppendsOf(channel).ShouldBeEmpty(channel);
+        }
+    }
+
     [Fact]
     public async Task A_delegation_over_the_ceiling_opens_NO_run_and_is_told_the_session_is_busy()
     {
@@ -424,6 +463,19 @@ public sealed class LiveVoiceLifecycleTests
                     StringComparison.Ordinal);
             },
             $"live voice session {voiceSessionId} to become active");
+
+    /// <summary>A guard whose service cannot answer for text that leaves the model.</summary>
+    private sealed class OutputFailingContentGuard : IContentGuard
+    {
+        public string Name => "output-failing";
+
+        public ValueTask<ContentGuardResult> InspectAsync(
+            ContentGuardContext context,
+            CancellationToken cancellationToken = default)
+            => context.Direction == ContentGuardDirection.Output
+                ? throw new HttpRequestException("The moderation service is unreachable.")
+                : ValueTask.FromResult(ContentGuardResult.Allow);
+    }
 
     /// <summary>A guard that records what it saw and can refuse everything.</summary>
     private sealed class RecordingContentGuard : IContentGuard

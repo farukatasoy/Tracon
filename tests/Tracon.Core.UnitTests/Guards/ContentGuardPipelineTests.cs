@@ -209,11 +209,12 @@ public sealed class ContentGuardPipelineTests
             inner,
             new StubContentGuard(_ => throw new InvalidOperationException("guard is broken")));
 
-        await Should.ThrowAsync<InvalidOperationException>(
+        var failure = await Should.ThrowAsync<TraconContentGuardException>(
             () => chatClient.GetResponseAsync(
                 [new ChatMessage(ChatRole.User, "hello")],
                 cancellationToken: TestContext.Current.CancellationToken));
 
+        ProviderFailureGraph.Children(failure).ShouldHaveSingleItem().ShouldBeOfType<InvalidOperationException>();
         inner.CallCount.ShouldBe(0);
     }
 

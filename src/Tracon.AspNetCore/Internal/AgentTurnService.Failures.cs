@@ -153,6 +153,20 @@ internal static partial class AgentTurnService
                         ["direction"] = blocked.Direction.ToString(),
                     });
 
+            case TraconContentGuardException guard:
+                // The content could not be inspected, so nothing went further. 503, not 502: the model provider is not
+                // the broken part, and the same request can succeed once the guard's service answers again.
+                return Results.Problem(
+                    title: "Content guard failed",
+                    detail: guard.Message,
+                    statusCode: StatusCodes.Status503ServiceUnavailable,
+                    extensions: new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["errorType"] = guard.ErrorType,
+                        ["guard"] = guard.GuardName,
+                        ["runId"] = runId,
+                    });
+
             case TraconRunBudgetExceededException budget:
                 // The run budget is Tracon's own policy: the request was understood and the run stopped at the
                 // limit the deployment set. A 502 would say "upstream is broken" and steer the caller to the provider;

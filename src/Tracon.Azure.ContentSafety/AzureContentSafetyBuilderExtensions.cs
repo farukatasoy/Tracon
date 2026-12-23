@@ -125,6 +125,11 @@ public static class AzureContentSafetyBuilderExtensions
             options.ApiKeyConfigurationName = apiKeyConfigurationName;
         }
 
+        if (section[nameof(AzureContentSafetyOptions.Audience)] is { Length: > 0 } audience)
+        {
+            options.Audience = audience;
+        }
+
         read.Boolean(nameof(AzureContentSafetyOptions.PromptShields), static o => o.PromptShields, static (o, v) => o.PromptShields = v);
         read.Boolean(nameof(AzureContentSafetyOptions.TextModeration), static o => o.TextModeration, static (o, v) => o.TextModeration = v);
         read.Boolean(nameof(AzureContentSafetyOptions.ImageModeration), static o => o.ImageModeration, static (o, v) => o.ImageModeration = v);

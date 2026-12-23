@@ -122,7 +122,8 @@ internal static class OpenAIChatCompletionsEndpoints
                 "streaming and the non-streaming path. A tool that needs approval ends the request: " +
                 "this endpoint carries no session, so the approval can never be answered. The run " +
                 "closes as Failed and the answer is 409 with the error type 'approval_required', or, " +
-                "on a stream, an error frame of that type and no [DONE].")
+                "on a stream, an error frame of that type and no [DONE]. A content guard that cannot inspect " +
+                "the content answers 503 with the error type 'content_guard_failed', or an error frame of that type.")
             // One of two shapes, depending on the 'stream' flag in the body.
             // For the same status code, a SECOND .Produces call OVERWRITES the
             // FIRST (measured); the two must be written in a single call using
@@ -347,6 +348,15 @@ internal static class OpenAIChatCompletionsEndpoints
             // message names the setting to raise.
             return OpenAICompatSupport.Error(
                 StatusCodes.Status422UnprocessableEntity,
+                ex.Message,
+                type: ex.ErrorType);
+        }
+        catch (TraconContentGuardException ex)
+        {
+            // The content could not be inspected. The guard's service is the broken part, not the model provider, so
+            // not a 502; the same request can succeed once the guard answers again.
+            return OpenAICompatSupport.Error(
+                StatusCodes.Status503ServiceUnavailable,
                 ex.Message,
                 type: ex.ErrorType);
         }

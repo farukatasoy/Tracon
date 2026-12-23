@@ -249,6 +249,7 @@ export const trRuns: Pick<Messages, keyof typeof enRuns> = {
   "dashboard.errorClass.OutputTruncated": 'Çıktı kesildi',
   "dashboard.errorClass.TenantProviderRefused": 'Kiracının sağlayıcı kuralı reddetti',
   "dashboard.errorClass.InputRequestUnsupported": 'Desteklenmeyen girdi isteği',
+  "dashboard.errorClass.ContentGuardFailed": 'İçerik denetlenemedi',
   "transcript.reasoning": 'Akıl yürütme',
   "transcript.approved": 'onaylandı',
   "transcript.rejected": 'reddedildi',

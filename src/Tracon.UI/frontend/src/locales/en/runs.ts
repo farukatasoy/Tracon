@@ -244,6 +244,7 @@ export const enRuns = {
   "dashboard.errorClass.OutputTruncated": 'Output truncated',
   "dashboard.errorClass.TenantProviderRefused": 'Refused by tenant provider rules',
   "dashboard.errorClass.InputRequestUnsupported": 'Unsupported input request',
+  "dashboard.errorClass.ContentGuardFailed": 'Content guard failed',
   "transcript.reasoning": 'Reasoning',
   "transcript.approved": 'approved',
   "transcript.rejected": 'rejected',

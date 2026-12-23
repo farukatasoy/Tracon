@@ -40,12 +40,20 @@ public sealed class AzureContentSafetyOptions
     /// </remarks>
     public string? ApiKeyConfigurationName { get; set; }
 
+    /// <summary>The Microsoft Entra scope the credential's token is requested for.</summary>
+    /// <remarks>
+    /// <see langword="null"/> or empty asks for the public cloud's <c>https://cognitiveservices.azure.com/.default</c>. A
+    /// resource in a sovereign cloud needs its cloud's scope: <c>https://cognitiveservices.azure.us/.default</c> in Azure
+    /// Government, <c>https://cognitiveservices.azure.cn/.default</c> in Azure operated by 21Vianet. Used only with
+    /// <see cref="CredentialFactory"/>; an API key needs none.
+    /// </remarks>
+    public string? Audience { get; set; }
+
     /// <summary>Produces the Microsoft Entra credential used instead of an API key.</summary>
     /// <remarks>
     /// <para>
-    /// The token is requested for <c>https://cognitiveservices.azure.com/.default</c>. It requires an <c>https</c>
-    /// <see cref="Endpoint"/>. The factory is called once; the credential's tokens are reused until shortly before they
-    /// expire.
+    /// The token is requested for <see cref="Audience"/>. It requires an <c>https</c> <see cref="Endpoint"/>. The factory is
+    /// called once; the credential's tokens are reused until shortly before they expire.
     /// </para>
     /// <para>
     /// A managed credential such as <c>DefaultAzureCredential</c> lives in <c>Azure.Identity</c>, which this package does

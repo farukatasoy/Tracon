@@ -31,7 +31,7 @@ public sealed class RunStartGuardFailureTests
         var store = new InMemoryRunStore(tenantContext: new FixedTenantContext());
         var agent = CreateAgent(store);
 
-        await Should.ThrowAsync<InvalidOperationException>(
+        await Should.ThrowAsync<TraconContentGuardException>(
             async () => await agent.RunAsync("hello", cancellationToken: TestContext.Current.CancellationToken));
 
         var run = (await store.QueryRunsAsync(new RunQuery())).ShouldHaveSingleItem();
@@ -46,7 +46,7 @@ public sealed class RunStartGuardFailureTests
         var store = new InMemoryRunStore(tenantContext: new FixedTenantContext());
         var agent = CreateAgent(store);
 
-        await Should.ThrowAsync<InvalidOperationException>(async () =>
+        await Should.ThrowAsync<TraconContentGuardException>(async () =>
         {
             await foreach (var _ in agent.RunStreamingAsync(
                 "hello", cancellationToken: TestContext.Current.CancellationToken))
@@ -73,7 +73,7 @@ public sealed class RunStartGuardFailureTests
         var store = new InMemoryRunStore(tenantContext: new FixedTenantContext());
         var agent = CreateAgent(store);
 
-        await Should.ThrowAsync<InvalidOperationException>(
+        await Should.ThrowAsync<TraconContentGuardException>(
             async () => await agent.RunAsync(
                 "my card number is 4111111111111111",
                 cancellationToken: TestContext.Current.CancellationToken));
@@ -102,7 +102,7 @@ public sealed class RunStartGuardFailureTests
                 ? throw new InvalidOperationException("guard is broken")
                 : ContentGuardResult.Allow));
 
-        await Should.ThrowAsync<InvalidOperationException>(
+        await Should.ThrowAsync<TraconContentGuardException>(
             async () => await agent.RunAsync("hello", cancellationToken: TestContext.Current.CancellationToken));
 
         var run = (await store.QueryRunsAsync(new RunQuery())).ShouldHaveSingleItem();

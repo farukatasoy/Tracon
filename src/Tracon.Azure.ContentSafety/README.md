@@ -24,7 +24,9 @@ builder.AddTracon()
 The same settings are read from the `Tracon:ContentGuard:AzureContentSafety` section; a value set in code wins. Keep the
 key in `dotnet user-secrets`, an environment variable or a secret manager. With an Entra credential, set
 `CredentialFactory` instead of a key (for example `() => new DefaultAzureCredential()` from `Azure.Identity`, which this
-package does not reference).
+package does not reference). Its token is requested for `https://cognitiveservices.azure.com/.default`; a resource in a
+sovereign cloud needs `Audience` set to that cloud's scope (`https://cognitiveservices.azure.us/.default` in Azure
+Government).
 
 ## What it blocks
 
@@ -47,8 +49,9 @@ or UTF-32 with a byte order mark).
 ## It fails closed
 
 A throttled, timed out or failed request is repeated up to `MaxRetries` times. When the last try fails, or an answer is
-incomplete, the run fails: content that was not inspected is not sent. The error names the operation and the HTTP status,
-never the content, the key or the address. There is no fail-open mode.
+incomplete, the run fails: content that was not inspected is not sent. The run ends with `content_guard_failed` and no
+model fallback link is tried. The error names the operation and the HTTP status, never the content, the key or the
+address. There is no fail-open mode.
 
 ## Cost and latency
 

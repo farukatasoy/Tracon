@@ -26,14 +26,14 @@ It calls the service's REST API, version `2024-09-01`, and takes no Azure AI Con
 ```mermaid
 flowchart LR
     accTitle: Azure AI Content Safety checks on a model call
-    accDescr: Text goes to Prompt Shields and text moderation, images go to image moderation. A detected attack or a rating at the threshold blocks the run, a check with no answer fails it, and allowed content reaches the model.
+    accDescr: Text goes to Prompt Shields and text moderation, images go to image moderation. A detected attack or a rating at the threshold blocks the run, a check with no answer fails it as a guard failure, and allowed content reaches the model.
     C["Model call"] --> T["Prompt Shields<br/>text moderation"]
     C --> I["Image moderation"]
     T --> D{"Verdict"}
     I --> D
     D -->|"allowed"| M["Model"]
     D -->|"attack or harm"| B["content_blocked"]
-    D -->|"no answer"| F["Run fails"]
+    D -->|"no answer"| F["content_guard_failed"]
 ```
 
 The answer of the model goes through the same checks, without Prompt Shields.
@@ -79,7 +79,9 @@ The same settings can come from configuration instead; a value set in code wins.
 With a named key, the next request uses a rotated value from a reloading configuration source.
 To use Microsoft Entra instead of a key, add `Azure.Identity` to your project and set
 `CredentialFactory` in code, for example to `() => new DefaultAzureCredential()`. The endpoint
-must then use `https`.
+must then use `https`. The token is requested for `https://cognitiveservices.azure.com/.default`;
+a resource in a sovereign cloud needs `Audience` set to its cloud's scope, such as
+`https://cognitiveservices.azure.us/.default` for Azure Government.
 
 A missing endpoint or credential, or a setting out of range, stops the host at start.
 
@@ -128,6 +130,11 @@ A throttled (`429`), timed out or failed (`5xx`, no connection) request is sent 
 try fails, or the answer is incomplete or names a category that was not asked for, the run
 fails: content that was not inspected is never sent to the model or back to the caller. The
 error names the operation and the HTTP status, not the content, the key or the address.
+
+The run ends with `content_guard_failed` (class `ContentGuardFailed`), a non-streaming call
+answers `503`, and no model fallback link is tried, so an outage of the service is not reported
+as an outage of your model provider. See
+[A content guard that cannot inspect](/concepts/run-errors/#a-content-guard-that-cannot-inspect).
 
 There is no fail-open mode. Plan the service's availability and request rate limits into the
 availability of your agents.

@@ -126,6 +126,46 @@ public sealed class WorkflowNodeRetryTests
         attempts.ShouldBe(3);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, 3)]
+    [InlineData(HttpStatusCode.Unauthorized, 1)]
+    public async Task A_content_guard_outage_is_retried_unless_its_service_refuses_the_request_for_good(
+        HttpStatusCode status,
+        int expected)
+    {
+        var attempts = 0;
+
+        Func<string, Microsoft.Agents.AI.Workflows.IWorkflowContext, CancellationToken, ValueTask<string>> handler =
+            (input, _, _) =>
+            {
+                attempts++;
+
+                return attempts < 3
+                    ? throw new TraconContentGuardException(
+                        "The 'moderation' content guard could not inspect the content.",
+                        new HttpRequestException("moderation failed", inner: null, status))
+                    : ValueTask.FromResult(input);
+            };
+
+        var wrapped = WorkflowNodeRetry.Wrap(
+            handler,
+            new WorkflowNodeRetryPolicy { MaxAttempts = 5, InitialDelay = TimeSpan.FromMilliseconds(1) },
+            new DefaultRunErrorClassifier(),
+            TimeProvider.System);
+
+        if (expected == 1)
+        {
+            await Should.ThrowAsync<TraconContentGuardException>(
+                () => wrapped("hello", null!, TestContext.Current.CancellationToken).AsTask());
+        }
+        else
+        {
+            await wrapped("hello", null!, TestContext.Current.CancellationToken);
+        }
+
+        attempts.ShouldBe(expected);
+    }
+
     [Fact]
     public async Task A_permanent_error_is_never_retried()
     {

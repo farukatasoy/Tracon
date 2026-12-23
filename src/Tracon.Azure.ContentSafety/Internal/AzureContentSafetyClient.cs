@@ -28,7 +28,7 @@ namespace Tracon;
 internal sealed class AzureContentSafetyClient : IDisposable
 {
     internal const string ApiVersion = "2024-09-01";
-    internal const string TokenScope = "https://cognitiveservices.azure.com/.default";
+    internal const string DefaultTokenScope = "https://cognitiveservices.azure.com/.default";
     internal const string ShieldPromptOperation = "text:shieldPrompt";
     internal const string AnalyzeTextOperation = "text:analyze";
     internal const string AnalyzeImageOperation = "image:analyze";
@@ -286,11 +286,12 @@ internal sealed class AzureContentSafetyClient : IDisposable
             }
 
             AccessToken token;
+            var scope = string.IsNullOrWhiteSpace(_options.Audience) ? DefaultTokenScope : _options.Audience;
 
             try
             {
                 token = await _credential!
-                    .GetTokenAsync(new TokenRequestContext([TokenScope]), cancellationToken)
+                    .GetTokenAsync(new TokenRequestContext([scope]), cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)

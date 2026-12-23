@@ -231,6 +231,19 @@ public sealed class CircuitBreakerFailureClassificationTests
         Should.NotThrow(() => breaker.EnsureRequestAllowed(Provider));
     }
 
+    [Fact]
+    public void A_content_guard_failure_does_not_count_against_the_provider()
+    {
+        // A guard that moderates with a model of its own can carry that model's failure inside its own. The rings it
+        // runs in belong to this provider, which answered.
+        var guardsModel = new ForeignProviderInvocationException(new HttpRequestException("HTTP 503"), ProviderSecretMask.Empty);
+        var failure = new TraconContentGuardException(
+            "The 'llm-moderation' content guard could not inspect the content.",
+            new TraconProviderUnavailableException("circuit open", guardsModel));
+
+        CircuitBreakingChatClient.CountsAgainstProvider(failure).ShouldBeFalse();
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static ChatMessage User() => new(ChatRole.User, "hello");

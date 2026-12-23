@@ -52,7 +52,8 @@ internal static class ProviderFailureGraph
     /// <param name="frame">One exception of a graph.</param>
     /// <returns>
     /// The branches of an <see cref="AggregateException"/>; for a frame Tracon tagged or normalized, the exception the
-    /// provider client threw; for any other frame, its inner exception.
+    /// provider client threw; for a content guard failure, what the guard threw; for any other frame, its inner
+    /// exception.
     /// </returns>
     internal static IReadOnlyList<Exception> Children(Exception frame)
     {
@@ -63,6 +64,7 @@ internal static class ProviderFailureGraph
             AggregateException aggregate => aggregate.InnerExceptions,
             ForeignProviderInvocationException foreign => [foreign.Original],
             ProviderInvocationException invocation => [invocation.Original],
+            TraconContentGuardException { Original: { } original } => [original],
             _ => frame.InnerException is { } inner ? [inner] : [],
         };
     }

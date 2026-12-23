@@ -283,7 +283,10 @@ internal sealed class ProviderSecretMask
     }
 }
 
-/// <summary>A failure as an operator reads it, with the call's credential replaced and no graph behind it.</summary>
+/// <summary>
+/// A failure as an operator reads it, with what must not be written (a call's credential, or the text of a content
+/// guard's exception) left out, and no graph behind it.
+/// </summary>
 internal sealed class MaskedFailureView : Exception
 {
     private readonly string _text;

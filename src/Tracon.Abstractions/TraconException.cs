@@ -175,6 +175,71 @@ public sealed class TraconContentBlockedException : TraconException
 }
 
 /// <summary>
+/// Thrown when a content guard could not inspect content: its service failed or did not answer, or the guard
+/// itself threw.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Content that no guard finished reading is not let through, so the call fails. This is not a block
+/// (<see cref="TraconContentBlockedException"/>): no guard decided anything about the content. It is also not a
+/// failure of the model provider, so the fallback chain of the model binding does not try its next link: every
+/// link asks the same guard.
+/// </para>
+/// <para>
+/// The run fails with error type <c>content_guard_failed</c>, classified as
+/// <see cref="RunErrorClass.ContentGuardFailed"/>. A workflow node retry and the job queue treat it as
+/// transient. A non-streaming run endpoint answers <c>503</c>.
+/// </para>
+/// <para>
+/// The message names the guard. It carries the message of the guard's own exception only when that exception is
+/// a <see cref="TraconException"/>, whose message is written for a run record. Any other exception can quote the
+/// content the guard was reading, so its message is left out. On an error Tracon raises,
+/// <see cref="Exception.InnerException"/> stands in for what the guard threw: it names its type and keeps its
+/// stack trace, and has none of its text, because an error tracker or a structured logger writes the message of
+/// every inner exception. A guard that needs that text writes it to its own log.
+/// </para>
+/// </remarks>
+public sealed class TraconContentGuardException : TraconException
+{
+    /// <summary>
+    /// The stable value written to <see cref="TraconException.ErrorType"/>.
+    /// </summary>
+    public const string ContentGuardFailedErrorType = TraconErrorTypes.ContentGuardFailed;
+
+    /// <summary>Creates a new error.</summary>
+    public TraconContentGuardException()
+    {
+    }
+
+    /// <summary>Creates a new error.</summary>
+    /// <param name="message">The error message. Must not carry the content the guard was reading.</param>
+    public TraconContentGuardException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Creates a new error.</summary>
+    /// <param name="message">The error message. Must not carry the content the guard was reading.</param>
+    /// <param name="innerException">The underlying error. Must not carry that content either.</param>
+    public TraconContentGuardException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>Gets the name of the guard that could not inspect the content.</summary>
+    public string? GuardName { get; init; }
+
+    /// <summary>
+    /// The exception the guard threw, for Tracon's own retry decisions. <see cref="Exception.InnerException"/> is
+    /// a stand-in without its text, and nothing outside Tracon reaches the original.
+    /// </summary>
+    internal Exception? Original { get; init; }
+
+    /// <inheritdoc />
+    public override string ErrorType => ContentGuardFailedErrorType;
+}
+
+/// <summary>
 /// Thrown when an agent definition cannot be turned into a runnable agent.
 /// </summary>
 /// <remarks>

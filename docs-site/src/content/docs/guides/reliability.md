@@ -84,8 +84,8 @@ tenants share, one tenant's bad requests therefore cannot open the circuit for t
 others. A call that uses a tenant's own key (BYOK) is counted on a circuit of its own,
 per provider and tenant: a key that tenant lets expire, or a quota it exhausts, stops
 that tenant's calls and no other tenant's. A failure that starts inside Tracon does not count either: caller
-cancellation, `TraconContentBlockedException`, an exhausted run budget, a missing
-attachment, or a tool failure. The status is read from
+cancellation, `TraconContentBlockedException`, a content guard that could not inspect
+the content, an exhausted run budget, a missing attachment, or a tool failure. The status is read from
 `HttpRequestException.StatusCode` or from an `HTTP nnn` exception message, the same
 rule the fallback chain uses; a failure whose status cannot be read counts as a
 connection failure does, and so does an answer the client could not read (a `200` with an
@@ -208,6 +208,7 @@ belongs to .NET itself. What that means when you write a provider:
 | `OperationCanceledException` with no timeout signal, while the caller's token is cancelled | No — the caller asked to stop |
 | Message carries `HTTP 401` or `HTTP 403` | No — switching providers would hide a configuration mistake |
 | Any other permanent `4xx` (every `4xx` except `408` and `429`), in an `HTTP nnn` message or in `HttpRequestException.StatusCode` | No — the next provider gets the same request, so a bad body or an unknown model name fails there too |
+| A content guard that could not inspect the content (`TraconContentGuardException`), whatever status its service answered | No — every link asks the same guard. A registered `IProviderRetryClassifier` is not asked |
 | Message carries `429`, `too many requests`, or `rate limit` | Yes |
 | Message carries `HTTP 5xx` | Yes |
 | A transport/SDK-client type with no permanent `4xx` (usually no status at all) | Yes — treated as a connection failure |

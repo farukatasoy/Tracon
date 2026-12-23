@@ -437,7 +437,8 @@ internal static partial class RunEndpoints
                 "The input is preserved, the conditions change: 'agentVersion', 'modelId', and " +
                 "'toolMode'. The default 'toolMode' value is 'ReplayTools', and NO tool actually runs — " +
                 "recorded results are replayed. Replaying a call with no recorded result STOPS the " +
-                "replay and returns 422; so does a replay the run budget stops. 'LiveTools' ACTUALLY runs tools, produces side effects, " +
+                "replay and returns 422; so does a replay the run budget stops. A content guard that cannot inspect " +
+                "the content returns 503 with 'errorType' 'content_guard_failed'. 'LiveTools' ACTUALLY runs tools, produces side effects, " +
                 "requires the Admin role, and returns 409 if a tool requires approval. An agent carrying " +
                 "a client-side tool (AddClientTool) cannot be replayed in ANY tool mode and also returns " +
                 "409 — its body runs in the caller's browser and no call to it was recorded. " +

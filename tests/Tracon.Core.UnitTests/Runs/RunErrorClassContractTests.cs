@@ -45,6 +45,7 @@ public sealed class RunErrorClassContractTests
         ("OutputTruncated", 16),
         ("TenantProviderRefused", 17),
         ("InputRequestUnsupported", 18),
+        ("ContentGuardFailed", 19),
     ];
 
     [Fact]

@@ -30,6 +30,18 @@ internal sealed class FakeContentSafetyServer : IAsyncDisposable
     /// <summary>The HTTP status every operation answers with; 200 answers a verdict.</summary>
     public int StatusCode { get; set; } = StatusCodes.Status200OK;
 
+    /// <summary>A body answered with 200 instead of a verdict, so a test can answer what is not the documented JSON.</summary>
+    public string? RawAnswer { get; set; }
+
+    /// <summary>
+    /// When set, <see cref="StatusCode"/> and <see cref="RawAnswer"/> apply only to a request whose operation or body
+    /// carries this text; every other request gets a verdict.
+    /// </summary>
+    public string? FailWhen { get; set; }
+
+    /// <summary>The first request, counted from 1, that may fail: every earlier one gets a verdict.</summary>
+    public int FailFromRequest { get; set; } = 1;
+
     /// <summary>Whether a request is held open instead of answered.</summary>
     public bool Hang { get; set; }
 
@@ -67,9 +79,12 @@ internal sealed class FakeContentSafetyServer : IAsyncDisposable
         using var reader = new StreamReader(context.Request.Body);
         var body = await reader.ReadToEndAsync(context.RequestAborted);
 
+        int number;
+
         lock (_requests)
         {
             _requests.Add((operation, body));
+            number = _requests.Count;
         }
 
         if (Hang)
@@ -77,15 +92,21 @@ internal sealed class FakeContentSafetyServer : IAsyncDisposable
             await Task.Delay(Timeout.Infinite, context.RequestAborted); // delay: simulated
         }
 
-        context.Response.StatusCode = StatusCode;
+        var fails = number >= FailFromRequest
+            && (FailWhen is null
+                || string.Equals(operation, FailWhen, StringComparison.Ordinal)
+                || body.Contains(FailWhen, StringComparison.Ordinal));
 
-        if (StatusCode != StatusCodes.Status200OK)
+        context.Response.StatusCode = fails ? StatusCode : StatusCodes.Status200OK;
+
+        if (context.Response.StatusCode != StatusCodes.Status200OK)
         {
             return;
         }
 
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsync(Answer(operation, body), context.RequestAborted);
+        await context.Response.WriteAsync(
+            fails && RawAnswer is { } raw ? raw : Answer(operation, body), context.RequestAborted);
     }
 
     private static string Answer(string operation, string body)

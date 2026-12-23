@@ -109,6 +109,7 @@ resolved. See
 | `Endpoint` | `null`; required |
 | `ApiKey` / `ApiKeyConfigurationName` | `null`; a key or `CredentialFactory` is required |
 | `CredentialFactory` | `null`; code only |
+| `Audience` | `null`; the public cloud's `https://cognitiveservices.azure.com/.default`. Set it for a sovereign cloud. Used only with `CredentialFactory` |
 | `PromptShields` / `TextModeration` / `ImageModeration` | `true` |
 | `SeverityThreshold` | `4` (1 to 6) |
 | `HateThreshold` / `SelfHarmThreshold` / `SexualThreshold` / `ViolenceThreshold` | `null`, use `SeverityThreshold` |

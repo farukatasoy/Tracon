@@ -190,4 +190,17 @@ public enum RunErrorClass
     /// workflow node retry and the job queue do not repeat it.
     /// </remarks>
     InputRequestUnsupported = 18,
+
+    /// <summary>
+    /// A content guard could not inspect the content (<see cref="TraconContentGuardException"/>): its
+    /// service answered with an error or did not answer, or the guard itself threw. The content was not let
+    /// through.
+    /// </summary>
+    /// <remarks>
+    /// Separate from <see cref="ProviderError"/> and <see cref="ContentBlocked"/>: the model provider is not
+    /// at fault, and no guard decided anything about the content. The model fallback chain does not move to
+    /// its next link, because every link asks the same guard. A workflow node retry and the job queue treat it
+    /// as transient. The action is to check the guard's service.
+    /// </remarks>
+    ContentGuardFailed = 19,
 }

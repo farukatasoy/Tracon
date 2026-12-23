@@ -34,6 +34,7 @@ Tracon:CircuitBreaker:Enabled
 Tracon:CircuitBreaker:FailureThreshold
 Tracon:ContentGuard:AzureContentSafety:ApiKey
 Tracon:ContentGuard:AzureContentSafety:ApiKeyConfigurationName
+Tracon:ContentGuard:AzureContentSafety:Audience
 Tracon:ContentGuard:AzureContentSafety:Endpoint
 Tracon:ContentGuard:AzureContentSafety:HateThreshold
 Tracon:ContentGuard:AzureContentSafety:ImageModeration

@@ -42,6 +42,10 @@ public sealed partial class DefaultRunErrorClassifier : IRunErrorClassifier
     {
         [TraconContentFilteredException.ContentFilteredErrorType] = RunErrorClass.ContentFiltered,
         [TraconContentBlockedException.ContentBlockedErrorType] = RunErrorClass.ContentBlocked,
+
+        // A guard that could not inspect the content. Its message can name the status its service answered with,
+        // which the patterns below would read as a model provider's.
+        [TraconContentGuardException.ContentGuardFailedErrorType] = RunErrorClass.ContentGuardFailed,
         [TraconCompilationException.CompilationFailedErrorType] = RunErrorClass.CompilationFailed,
         ["Tracon.TraconCompilationException"] = RunErrorClass.CompilationFailed,
         [TraconProviderUnavailableException.ProviderUnavailableErrorType] = RunErrorClass.ProviderUnavailable,

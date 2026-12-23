@@ -14,6 +14,7 @@ child_run_timeout
 compilation_failed
 content_blocked
 content_filtered
+content_guard_failed
 eval_run_diff_unavailable
 external_call_rejected
 greeting_resolution_failed

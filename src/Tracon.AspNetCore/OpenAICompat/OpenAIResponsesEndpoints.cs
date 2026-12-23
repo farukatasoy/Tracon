@@ -120,7 +120,9 @@ internal static class OpenAIResponsesEndpoints
                 "'response.incomplete' in place of 'response.completed' and its 'response' is the truth: a " +
                 "message item that was already closed before the stream ended keeps 'completed' in its own " +
                 "'response.output_item.done' event. Only the final model call of the " +
-                "answer decides: a tool turn that hit the limit before the answer does not count.")
+                "answer decides: a tool turn that hit the limit before the answer does not count. A content " +
+                "guard that cannot inspect the content answers 503 with the error type 'content_guard_failed', or, " +
+                "on a stream, an 'error' event of that type.")
             // One of two shapes, depending on the 'stream' flag in the body:
             // a JSON body (raw JsonElement, the schema comes from MAF's
             // OpenAIResponses.WriteResponse and is not typed at compile time)
@@ -404,6 +406,15 @@ internal static class OpenAIResponsesEndpoints
             // message names the setting to raise.
             return OpenAICompatSupport.Error(
                 StatusCodes.Status422UnprocessableEntity,
+                ex.Message,
+                type: ex.ErrorType);
+        }
+        catch (TraconContentGuardException ex)
+        {
+            // The content could not be inspected. The guard's service is the broken part, not the model provider, so
+            // not a 502; the same request can succeed once the guard answers again.
+            return OpenAICompatSupport.Error(
+                StatusCodes.Status503ServiceUnavailable,
                 ex.Message,
                 type: ex.ErrorType);
         }

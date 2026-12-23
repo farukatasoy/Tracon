@@ -12,10 +12,11 @@ namespace Tracon;
 /// <see cref="TraconWorkflowFunctionExtensions.AddWorkflowFunction{TInput,TOutput}(ITraconBuilder,string,Func{IServiceProvider,Func{TInput,IWorkflowContext,CancellationToken,ValueTask{TOutput}}},Action{WorkflowFunctionOptions})"/>.
 /// Whether an error is transient is read from the registered
 /// <c>IRunErrorClassifier</c> (the same taxonomy <c>runs.error_class</c>
-/// uses) — a provider error, an open circuit breaker, a rate limit, or a
-/// timeout is retried; every other class (a compilation failure, a blocked
-/// tool, a budget being exceeded, cancellation, …) is not, since retrying
-/// those cannot change the outcome.
+/// uses) — a provider error, an open circuit breaker, a rate limit, a
+/// timeout, or a content guard that could not inspect the content is retried;
+/// every other class (a compilation failure, a blocked tool, a budget being
+/// exceeded, cancellation, …) is not, since retrying those cannot change the
+/// outcome.
 /// </para>
 /// <para>
 /// A failure that carries a permanent HTTP status — any 4xx except 408

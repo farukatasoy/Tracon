@@ -6786,3 +6786,13 @@ Tracon.TraconAttachmentUnsupportedException.TraconAttachmentUnsupportedException
 const Tracon.TraconAttachmentUnsupportedException.AttachmentUnsupportedErrorType = "attachment_unsupported" -> string!
 const Tracon.TraconErrorTypes.AttachmentUnsupported = "attachment_unsupported" -> string!
 override Tracon.TraconAttachmentUnsupportedException.ErrorType.get -> string!
+Tracon.RunErrorClass.ContentGuardFailed = 19 -> Tracon.RunErrorClass
+const Tracon.TraconErrorTypes.ContentGuardFailed = "content_guard_failed" -> string!
+const Tracon.TraconContentGuardException.ContentGuardFailedErrorType = "content_guard_failed" -> string!
+Tracon.TraconContentGuardException
+Tracon.TraconContentGuardException.GuardName.get -> string?
+Tracon.TraconContentGuardException.GuardName.init -> void
+Tracon.TraconContentGuardException.TraconContentGuardException() -> void
+Tracon.TraconContentGuardException.TraconContentGuardException(string! message) -> void
+Tracon.TraconContentGuardException.TraconContentGuardException(string! message, System.Exception! innerException) -> void
+override Tracon.TraconContentGuardException.ErrorType.get -> string!

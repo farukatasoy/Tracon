@@ -33,7 +33,9 @@ provider the tenant's rules refused before any call (`TenantProviderRefused`, er
 `tenant_provider_refused`: its egress policy does not allow the provider, or it has its
 own credential for a provider that cannot use one), a response that asked for input
 Tracon cannot answer (`InputRequestUnsupported`, see
-[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)). A file of
+[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)), a content guard
+that could not inspect the content (`ContentGuardFailed`, see
+[A content guard that cannot inspect](#a-content-guard-that-cannot-inspect)). A file of
 the turn that the model's API cannot send fails with error type `attachment_unsupported`
 and class `Unknown`, since it is the caller's input (see
 [what the OpenAI providers send](/guides/multimodal/#what-the-openai-providers-send)).
@@ -224,6 +226,31 @@ the way it receives `tracon.output.truncated`, with the same data the run's even
 carry. No event, and no frame, is written while run recording is off
 (`Tracon:RunRecording:Enabled`). On `/v1/responses` the same answer is `incomplete`
 with the reason `content_filter` (see [OpenAI-compatible API](/guides/openai-api/)).
+
+### A content guard that cannot inspect
+
+A [content guard](/concepts/governance/#content-guards) fails closed. When its service answers
+with an error, does not answer in time or returns something it cannot read, or when the guard's
+own code throws, the content goes no further and the run fails:
+
+- The error type is `content_guard_failed` and the class is `ContentGuardFailed`. Code that
+  calls the agent catches `TraconContentGuardException`; `GuardName` names the guard.
+- It is neither a provider failure nor a block. No fallback link is tried, because every link
+  asks the same guard, and the circuit breaker does not count it.
+- A non-streaming run answers `503` with `errorType` `content_guard_failed`. The `/v1` endpoints
+  answer `503` with that `error.type`, and a stream ends with an `error` frame of that type.
+- The job queue and a workflow node retry treat it as transient and try again. A workflow node
+  still does not repeat a permanent `4xx` from the guard's service, such as a `401`.
+- The guard's own cancellation, a timeout of its HTTP client for example, is this failure too.
+  Only the caller's cancellation ends the run `Canceled`.
+
+The message names the guard. It adds the text of what the guard threw only when that is a
+`TraconException`, as the [Azure AI Content Safety guard](/guides/azure-content-safety/) throws:
+any other exception can quote the content it was reading, so its text stays out of the run
+record, the response, the run's span and the log. `InnerException` is a stand-in for it that
+names its type and keeps its stack trace without any message, because an error tracker writes
+the message of every inner exception. Code cannot test it for your own exception type. If you
+need the text, write it to your own log inside the guard.
 
 ### Input requests Tracon cannot answer
 

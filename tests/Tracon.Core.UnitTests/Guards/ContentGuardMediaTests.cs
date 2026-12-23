@@ -66,9 +66,10 @@ public sealed class ContentGuardMediaTests
         var guard = new StubMediaGuard(static _ => throw new InvalidOperationException("guard failed"));
         using var chatClient = Guarded(inner, media: [guard]);
 
-        await Should.ThrowAsync<InvalidOperationException>(() => chatClient.GetResponseAsync(
+        var failure = await Should.ThrowAsync<TraconContentGuardException>(() => chatClient.GetResponseAsync(
             [UserImage()], cancellationToken: TestContext.Current.CancellationToken));
 
+        ProviderFailureGraph.Children(failure).ShouldHaveSingleItem().ShouldBeOfType<InvalidOperationException>();
         inner.CallCount.ShouldBe(0);
     }
 

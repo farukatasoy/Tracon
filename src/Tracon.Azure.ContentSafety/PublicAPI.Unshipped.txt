@@ -51,3 +51,5 @@ const Tracon.AzureContentSafetyRuleNames.TextTooLarge = "text/too-large" -> stri
 const Tracon.AzureContentSafetyRuleNames.TextViolence = "text/violence" -> string!
 const Tracon.AzureContentSafetyRuleNames.UserPromptAttack = "prompt-shield/user-attack" -> string!
 static Tracon.AzureContentSafetyBuilderExtensions.AddAzureContentSafetyGuard(this Tracon.ITraconBuilder! builder, System.Action<Tracon.AzureContentSafetyOptions!>? configure = null) -> Tracon.ITraconBuilder!
+Tracon.AzureContentSafetyOptions.Audience.get -> string?
+Tracon.AzureContentSafetyOptions.Audience.set -> void

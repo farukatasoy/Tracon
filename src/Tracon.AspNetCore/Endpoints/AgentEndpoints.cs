@@ -290,6 +290,9 @@ internal static partial class AgentEndpoints
                 "'content_filtered' and the id of the failed run in 'runId'; sending the same request " +
                 "again ends the same way. An attachment of the turn that the model's API cannot send " +
                 "also returns '422' with 'errorType' 'attachment_unsupported'; no call reaches the provider. " +
+                "A content guard that cannot inspect the content (its service fails or does not answer, or the " +
+                "guard throws) returns '503' (non-streaming) with 'errorType' 'content_guard_failed' and the id " +
+                "of the failed run in 'runId'; in the streaming response it arrives as an SSE 'error' event. " +
                 "Any other failure of the run returns '502'. " +
                 "If a registered IRunAuthorizationHandler denies the caller, " +
                 "the run does not start and a 403 is returned; this check runs before the quota " +

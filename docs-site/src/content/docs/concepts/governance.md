@@ -735,6 +735,9 @@ cost is zero.
 The guard sits **inside** the tool-call loop, above the raw client. A tool result
 re-enters the model on a second call, and a guard outside the loop would never see it.
 
+[A guard that throws](/concepts/run-errors/#a-content-guard-that-cannot-inspect) fails the run as
+`content_guard_failed`; there is no fail-open mode.
+
 Blocked content never reaches the provider network and does not trip the circuit
 breaker. Recording stores the placeholder `[content_blocked]`, while the audit entry
 records the guard, rule, and direction without the blocked text. With a guard

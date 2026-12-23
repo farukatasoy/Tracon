@@ -32,6 +32,12 @@ namespace Tracon;
 /// caches decisions keys them by it. <strong>No delivery guarantee applies</strong>: the same bytes can be inspected again
 /// on every model call that carries them, so a guard that calls a remote service should cache what it allowed.
 /// </para>
+/// <para>
+/// An exception the guard throws fails the run: it reaches the caller as <see cref="TraconContentGuardException"/>
+/// (error type <c>content_guard_failed</c>), and no model fallback link is tried. The run record and the response
+/// carry the exception's message only when it is a <see cref="TraconException"/>, so write no content into such a
+/// message. Any other message is left out of them and out of the log; write it to your own log if you need it.
+/// </para>
 /// </remarks>
 public interface IMediaContentGuard
 {

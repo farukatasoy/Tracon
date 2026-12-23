@@ -24,6 +24,7 @@ internal static class WorkflowNodeRetry
         RunErrorClass.ProviderUnavailable,
         RunErrorClass.RateLimited,
         RunErrorClass.Timeout,
+        RunErrorClass.ContentGuardFailed,
     ];
 
     /// <summary>Checks a policy when its node is registered.</summary>
@@ -83,7 +84,7 @@ internal static class WorkflowNodeRetry
                 }
                 // 🚨 `!cancellationToken.IsCancellationRequested`, not
                 // `is not OperationCanceledException`. Timeout is in
-                // TransientClasses above - it is one of the four things a retry
+                // TransientClasses above - it is one of the things a retry
                 // can plausibly fix - but HttpClient reports its own request
                 // timeout as a TaskCanceledException, so the old filter threw
                 // away exactly the failure this policy exists for. The node ran

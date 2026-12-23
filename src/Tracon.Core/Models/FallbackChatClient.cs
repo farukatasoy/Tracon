@@ -407,7 +407,9 @@ internal sealed class FallbackChatClient : DelegatingChatClient
     /// </remarks>
     private FallbackSkipReason ClassifyFailure(Exception exception)
     {
-        if (FallbackRetryClassifier.IsCancellation(exception))
+        // Neither is the consumer's classifier asked: every link asks the same content guard, so there is no link
+        // that could answer a guard's own failure.
+        if (FallbackRetryClassifier.IsCancellation(exception) || FallbackRetryClassifier.IsContentGuardFailure(exception))
         {
             return FallbackSkipReason.None;
         }
@@ -834,7 +836,8 @@ internal static partial class FallbackRetryClassifier
     /// </remarks>
     public static FallbackSkipReason Classify(Exception exception)
     {
-        if (IsCancellation(exception))
+        // A guard that failed carries its service's own status in its graph; the model provider answered fine.
+        if (IsCancellation(exception) || IsContentGuardFailure(exception))
         {
             return FallbackSkipReason.None;
         }
@@ -980,6 +983,12 @@ internal static partial class FallbackRetryClassifier
 
         return false;
     }
+
+    /// <summary>Determines whether a content guard's own failure is anywhere in <paramref name="exception"/>'s graph.</summary>
+    /// <param name="exception">The failure.</param>
+    /// <returns><see langword="true"/> when a frame is a <see cref="TraconContentGuardException"/>.</returns>
+    internal static bool IsContentGuardFailure(Exception exception)
+        => ProviderFailureGraph.Frames(exception).Any(static frame => frame is TraconContentGuardException);
 
     /// <summary>
     /// Determines whether a timeout is buried anywhere in

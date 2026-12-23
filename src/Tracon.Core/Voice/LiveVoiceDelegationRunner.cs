@@ -316,6 +316,17 @@ internal sealed class LiveVoiceDelegationRunner
 
                 return;
             }
+            catch (TraconContentGuardException exception)
+            {
+                // Text no guard finished reading is not spoken. Thrown on, it would end the delegated run's stream
+                // half read and record the run as cancelled, or escape from the notice about a run that failed.
+                _logger.LogWarning(
+                    exception,
+                    "A content guard could not inspect an append on live voice session {SessionId}; it was not sent.",
+                    _sessionId);
+
+                return;
+            }
         }
 
         foreach (var piece in budget.Take(inspected))

@@ -144,6 +144,13 @@ internal sealed class CircuitBreakingChatClient(
     {
         ArgumentNullException.ThrowIfNull(exception);
 
+        // A content guard runs above the provider client, but one that calls a model of its own can carry that
+        // model's failure in its graph. It says nothing about this provider.
+        if (exception is TraconContentGuardException)
+        {
+            return false;
+        }
+
         // A cancellation nobody requested counted whatever raised it. A
         // tool's own timeout, rethrown by the function loop inside this ring,
         // opened the circuit every tenant shares. Only the provider client's own

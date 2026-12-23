@@ -426,6 +426,20 @@ internal static partial class RunEndpoints
                     ["runId"] = newRunId,
                 });
         }
+        catch (TraconContentGuardException ex)
+        {
+            // The guard's service is the broken part, not the model provider, and the replay can succeed once it answers.
+            return Results.Problem(
+                title: "Content guard failed",
+                detail: ex.Message,
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                extensions: new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["errorType"] = ex.ErrorType,
+                    ["guard"] = ex.GuardName,
+                    ["runId"] = newRunId,
+                });
+        }
         catch (TraconException ex) when (RunStopRefusal.Matches(ex))
         {
             // The replayed run ended at a stop of its own (a loop criterion, a structured answer, the output limit, the

@@ -2898,6 +2898,9 @@ cost is zero.
 The guard sits **inside** the tool-call loop, above the raw client. A tool result
 re-enters the model on a second call, and a guard outside the loop would never see it.
 
+[A guard that throws](/concepts/run-errors/#a-content-guard-that-cannot-inspect) fails the run as
+`content_guard_failed`; there is no fail-open mode.
+
 Blocked content never reaches the provider network and does not trip the circuit
 breaker. Recording stores the placeholder `[content_blocked]`, while the audit entry
 records the guard, rule, and direction without the blocked text. With a guard
@@ -3511,7 +3514,9 @@ provider the tenant's rules refused before any call (`TenantProviderRefused`, er
 `tenant_provider_refused`: its egress policy does not allow the provider, or it has its
 own credential for a provider that cannot use one), a response that asked for input
 Tracon cannot answer (`InputRequestUnsupported`, see
-[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)). A file of
+[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)), a content guard
+that could not inspect the content (`ContentGuardFailed`, see
+[A content guard that cannot inspect](#a-content-guard-that-cannot-inspect)). A file of
 the turn that the model's API cannot send fails with error type `attachment_unsupported`
 and class `Unknown`, since it is the caller's input (see
 [what the OpenAI providers send](/guides/multimodal/#what-the-openai-providers-send)).
@@ -3702,6 +3707,31 @@ the way it receives `tracon.output.truncated`, with the same data the run's even
 carry. No event, and no frame, is written while run recording is off
 (`Tracon:RunRecording:Enabled`). On `/v1/responses` the same answer is `incomplete`
 with the reason `content_filter` (see [OpenAI-compatible API](/guides/openai-api/)).
+
+### A content guard that cannot inspect
+
+A [content guard](/concepts/governance/#content-guards) fails closed. When its service answers
+with an error, does not answer in time or returns something it cannot read, or when the guard's
+own code throws, the content goes no further and the run fails:
+
+- The error type is `content_guard_failed` and the class is `ContentGuardFailed`. Code that
+  calls the agent catches `TraconContentGuardException`; `GuardName` names the guard.
+- It is neither a provider failure nor a block. No fallback link is tried, because every link
+  asks the same guard, and the circuit breaker does not count it.
+- A non-streaming run answers `503` with `errorType` `content_guard_failed`. The `/v1` endpoints
+  answer `503` with that `error.type`, and a stream ends with an `error` frame of that type.
+- The job queue and a workflow node retry treat it as transient and try again. A workflow node
+  still does not repeat a permanent `4xx` from the guard's service, such as a `401`.
+- The guard's own cancellation, a timeout of its HTTP client for example, is this failure too.
+  Only the caller's cancellation ends the run `Canceled`.
+
+The message names the guard. It adds the text of what the guard threw only when that is a
+`TraconException`, as the [Azure AI Content Safety guard](/guides/azure-content-safety/) throws:
+any other exception can quote the content it was reading, so its text stays out of the run
+record, the response, the run's span and the log. `InnerException` is a stand-in for it that
+names its type and keeps its stack trace without any message, because an error tracker writes
+the message of every inner exception. Code cannot test it for your own exception type. If you
+need the text, write it to your own log inside the guard.
 
 ### Input requests Tracon cannot answer
 
@@ -7009,7 +7039,8 @@ tracon.AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>(
 ```
 
 Only a transient failure is retried — a provider error, an open circuit breaker, a
-rate limit, or a timeout. Anything else (a bad argument, a permanent downstream
+rate limit, a timeout, or a [content guard that could not inspect](/concepts/run-errors/#a-content-guard-that-cannot-inspect)
+the content. Anything else (a bad argument, a permanent downstream
 error) is thrown on the first attempt, exactly as without a policy. A failure that
 carries a permanent HTTP status — any `4xx` except `408` and `429`, such as a `401`
 from `EnsureSuccessStatusCode()` or a `404` from a model provider — is also thrown on
@@ -12072,14 +12103,14 @@ It calls the service's REST API, version `2024-09-01`, and takes no Azure AI Con
 ```mermaid
 flowchart LR
     accTitle: Azure AI Content Safety checks on a model call
-    accDescr: Text goes to Prompt Shields and text moderation, images go to image moderation. A detected attack or a rating at the threshold blocks the run, a check with no answer fails it, and allowed content reaches the model.
+    accDescr: Text goes to Prompt Shields and text moderation, images go to image moderation. A detected attack or a rating at the threshold blocks the run, a check with no answer fails it as a guard failure, and allowed content reaches the model.
     C["Model call"] --> T["Prompt Shields<br/>text moderation"]
     C --> I["Image moderation"]
     T --> D{"Verdict"}
     I --> D
     D -->|"allowed"| M["Model"]
     D -->|"attack or harm"| B["content_blocked"]
-    D -->|"no answer"| F["Run fails"]
+    D -->|"no answer"| F["content_guard_failed"]
 ```
 
 The answer of the model goes through the same checks, without Prompt Shields.
@@ -12125,7 +12156,9 @@ The same settings can come from configuration instead; a value set in code wins.
 With a named key, the next request uses a rotated value from a reloading configuration source.
 To use Microsoft Entra instead of a key, add `Azure.Identity` to your project and set
 `CredentialFactory` in code, for example to `() => new DefaultAzureCredential()`. The endpoint
-must then use `https`.
+must then use `https`. The token is requested for `https://cognitiveservices.azure.com/.default`;
+a resource in a sovereign cloud needs `Audience` set to its cloud's scope, such as
+`https://cognitiveservices.azure.us/.default` for Azure Government.
 
 A missing endpoint or credential, or a setting out of range, stops the host at start.
 
@@ -12174,6 +12207,11 @@ A throttled (`429`), timed out or failed (`5xx`, no connection) request is sent 
 try fails, or the answer is incomplete or names a category that was not asked for, the run
 fails: content that was not inspected is never sent to the model or back to the caller. The
 error names the operation and the HTTP status, not the content, the key or the address.
+
+The run ends with `content_guard_failed` (class `ContentGuardFailed`), a non-streaming call
+answers `503`, and no model fallback link is tried, so an outage of the service is not reported
+as an outage of your model provider. See
+[A content guard that cannot inspect](/concepts/run-errors/#a-content-guard-that-cannot-inspect).
 
 There is no fail-open mode. Plan the service's availability and request rate limits into the
 availability of your agents.
@@ -23842,8 +23880,8 @@ tenants share, one tenant's bad requests therefore cannot open the circuit for t
 others. A call that uses a tenant's own key (BYOK) is counted on a circuit of its own,
 per provider and tenant: a key that tenant lets expire, or a quota it exhausts, stops
 that tenant's calls and no other tenant's. A failure that starts inside Tracon does not count either: caller
-cancellation, `TraconContentBlockedException`, an exhausted run budget, a missing
-attachment, or a tool failure. The status is read from
+cancellation, `TraconContentBlockedException`, a content guard that could not inspect
+the content, an exhausted run budget, a missing attachment, or a tool failure. The status is read from
 `HttpRequestException.StatusCode` or from an `HTTP nnn` exception message, the same
 rule the fallback chain uses; a failure whose status cannot be read counts as a
 connection failure does, and so does an answer the client could not read (a `200` with an
@@ -23966,6 +24004,7 @@ belongs to .NET itself. What that means when you write a provider:
 | `OperationCanceledException` with no timeout signal, while the caller's token is cancelled | No — the caller asked to stop |
 | Message carries `HTTP 401` or `HTTP 403` | No — switching providers would hide a configuration mistake |
 | Any other permanent `4xx` (every `4xx` except `408` and `429`), in an `HTTP nnn` message or in `HttpRequestException.StatusCode` | No — the next provider gets the same request, so a bad body or an unknown model name fails there too |
+| A content guard that could not inspect the content (`TraconContentGuardException`), whatever status its service answered | No — every link asks the same guard. A registered `IProviderRetryClassifier` is not asked |
 | Message carries `429`, `too many requests`, or `rate limit` | Yes |
 | Message carries `HTTP 5xx` | Yes |
 | A transport/SDK-client type with no permanent `4xx` (usually no status at all) | Yes — treated as a connection failure |
@@ -32277,6 +32316,7 @@ resolved. See
 | `Endpoint` | `null`; required |
 | `ApiKey` / `ApiKeyConfigurationName` | `null`; a key or `CredentialFactory` is required |
 | `CredentialFactory` | `null`; code only |
+| `Audience` | `null`; the public cloud's `https://cognitiveservices.azure.com/.default`. Set it for a sovereign cloud. Used only with `CredentialFactory` |
 | `PromptShields` / `TextModeration` / `ImageModeration` | `true` |
 | `SeverityThreshold` | `4` (1 to 6) |
 | `HateThreshold` / `SelfHarmThreshold` / `SexualThreshold` / `ViolenceThreshold` | `null`, use `SeverityThreshold` |

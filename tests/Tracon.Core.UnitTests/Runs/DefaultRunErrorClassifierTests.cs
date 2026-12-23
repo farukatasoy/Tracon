@@ -69,6 +69,9 @@ public sealed class DefaultRunErrorClassifierTests
     // or "timeout", so the rows prove the identity decides, not the message pattern.
     [InlineData("workflow_function_timeout", "Function node 'render' did not return within 00:00:02 and was cancelled.", RunErrorClass.Timeout)]
     [InlineData("job_max_duration_exceeded", "Workflow run was stopped: the job running it reached its limit (00:00:05).", RunErrorClass.Timeout)]
+    [InlineData("content_guard_failed", "The 'azure-content-safety' content guard could not inspect the content: text:analyze returned HTTP 503 after 3 attempt(s). The content is not let through.", RunErrorClass.ContentGuardFailed)]
+    [InlineData("content_guard_failed", "The 'azure-content-safety' content guard could not inspect the content: text:analyze returned HTTP 429 (TooManyRequests) after 3 attempt(s). The content is not let through.", RunErrorClass.ContentGuardFailed)]
+    [InlineData("content_guard_failed", "The 'azure-content-safety' content guard could not inspect the content: text:analyze returned no answer within the request timeout after 3 attempt(s). The content is not let through.", RunErrorClass.ContentGuardFailed)]
     public void Every_class_lands_in_the_right_bucket_with_at_least_one_example(string type, string message, RunErrorClass expected)
     {
         var result = _classifier.Classify(new RunError { Type = type, Message = message });

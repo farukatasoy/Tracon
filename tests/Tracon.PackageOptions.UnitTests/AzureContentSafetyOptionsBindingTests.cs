@@ -16,6 +16,7 @@ public sealed class AzureContentSafetyOptionsBindingTests
             ["Tracon:ContentGuard:AzureContentSafety:Endpoint"] = "https://binding-probe.cognitiveservices.azure.com/",
             ["Tracon:ContentGuard:AzureContentSafety:ApiKey"] = "placeholder-not-a-credential",
             ["Tracon:ContentGuard:AzureContentSafety:ApiKeyConfigurationName"] = "Platform:Probe:Key",
+            ["Tracon:ContentGuard:AzureContentSafety:Audience"] = "https://cognitiveservices.azure.us/.default",
             ["Tracon:ContentGuard:AzureContentSafety:PromptShields"] = "false",
             ["Tracon:ContentGuard:AzureContentSafety:TextModeration"] = "false",
             ["Tracon:ContentGuard:AzureContentSafety:ImageModeration"] = "false",
@@ -37,6 +38,7 @@ public sealed class AzureContentSafetyOptionsBindingTests
         options.Endpoint.ShouldBe(new Uri("https://binding-probe.cognitiveservices.azure.com/"));
         options.ApiKey.ShouldBe("placeholder-not-a-credential");
         options.ApiKeyConfigurationName.ShouldBe("Platform:Probe:Key");
+        options.Audience.ShouldBe("https://cognitiveservices.azure.us/.default");
         options.PromptShields.ShouldBeFalse();
         options.TextModeration.ShouldBeFalse();
         options.ImageModeration.ShouldBeFalse();

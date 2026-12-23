@@ -342,7 +342,8 @@ tracon.AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>>(
 ```
 
 Only a transient failure is retried — a provider error, an open circuit breaker, a
-rate limit, or a timeout. Anything else (a bad argument, a permanent downstream
+rate limit, a timeout, or a [content guard that could not inspect](/concepts/run-errors/#a-content-guard-that-cannot-inspect)
+the content. Anything else (a bad argument, a permanent downstream
 error) is thrown on the first attempt, exactly as without a policy. A failure that
 carries a permanent HTTP status — any `4xx` except `408` and `429`, such as a `401`
 from `EnsureSuccessStatusCode()` or a `404` from a model provider — is also thrown on

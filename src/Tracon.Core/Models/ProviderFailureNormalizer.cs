@@ -199,6 +199,7 @@ internal static partial class ProviderFailureNormalizer
         => exception is TraconContentFilteredException
             or TraconOutputTruncatedException
             or TraconContentBlockedException
+            or TraconContentGuardException
             or TraconCompilationException
             or TraconProviderUnavailableException
             or TraconToolTimeoutException

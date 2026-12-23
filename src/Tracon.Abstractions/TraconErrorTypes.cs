@@ -32,6 +32,9 @@ public static class TraconErrorTypes
     /// <summary>A content guard blocked the content (<see cref="TraconContentBlockedException"/>).</summary>
     public const string ContentBlocked = "content_blocked";
 
+    /// <summary>A content guard could not inspect the content, so it was not let through (<see cref="TraconContentGuardException"/>).</summary>
+    public const string ContentGuardFailed = "content_guard_failed";
+
     /// <summary>An agent definition did not compile (<see cref="TraconCompilationException"/>).</summary>
     public const string CompilationFailed = "compilation_failed";
 

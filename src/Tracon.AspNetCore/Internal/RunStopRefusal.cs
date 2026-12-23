@@ -44,13 +44,14 @@ internal static class RunStopRefusal
         };
 
     /// <summary>
-    /// Gets the error type a failed stream reports: a stop of Tracon's own (this one, or the run budget) keeps its type;
-    /// anything else is the upstream provider's failure.
+    /// Gets the error type a failed stream reports: a stop of Tracon's own (this one, or the run budget) and a content
+    /// guard that could not inspect the content keep their type; anything else is the upstream provider's failure.
     /// </summary>
     /// <param name="exception">What the run raised.</param>
     /// <returns>The error type.</returns>
     public static string StreamErrorType(Exception exception)
-        => exception is TraconException stop && (Matches(stop) || stop is TraconRunBudgetExceededException)
+        => exception is TraconException stop
+            && (Matches(stop) || stop is TraconRunBudgetExceededException or TraconContentGuardException)
             ? stop.ErrorType
             : TraconErrorTypes.UpstreamError;
 }

@@ -13,6 +13,17 @@ namespace Tracon.Core.UnitTests.Runs;
 public sealed class FinalFailureTests
 {
     [Fact]
+    public void A_content_guard_that_could_not_inspect_is_not_final()
+    {
+        // The guard's service answers again: the job runs the work once more.
+        var failure = new TraconContentGuardException(
+            "The 'azure-content-safety' content guard could not inspect the content: text:analyze returned HTTP 503.",
+            new TraconException("text:analyze returned HTTP 503"));
+
+        FinalFailure.IsFinal(failure).ShouldBeFalse();
+    }
+
+    [Fact]
     public void An_output_cut_off_at_its_limit_is_final()
     {
         FinalFailure.IsFinal(new TraconOutputTruncatedException("cut off")).ShouldBeTrue();

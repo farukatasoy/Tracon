@@ -66,7 +66,8 @@ public sealed class ParameterValueGuardTests
 
         var verdict = (await InspectAsync(guard, values)).ShouldNotBeNull();
 
-        verdict.Failure.ShouldNotBeNull().SourceException.ShouldBeOfType<InvalidOperationException>();
+        var failure = verdict.Failure.ShouldNotBeNull().SourceException.ShouldBeOfType<TraconContentGuardException>();
+        ProviderFailureGraph.Children(failure).ShouldHaveSingleItem().ShouldBeOfType<InvalidOperationException>();
         verdict.Bound.Values.ShouldAllBe(static value => value == "[content_blocked]");
         verdict.Recorded(values).ShouldBeNull();
     }

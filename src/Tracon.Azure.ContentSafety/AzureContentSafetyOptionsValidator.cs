@@ -97,6 +97,11 @@ internal sealed class AzureContentSafetyOptionsValidator(IConfiguration? configu
             nameof(AzureContentSafetyOptions),
             nameof(AzureContentSafetyOptions.ApiKeyConfigurationName),
             ref failures);
+        OptionText.AddWhenOnlyWhiteSpace(
+            options.Audience,
+            nameof(AzureContentSafetyOptions),
+            nameof(AzureContentSafetyOptions.Audience),
+            ref failures);
 
         if (options.CredentialFactory is not null)
         {

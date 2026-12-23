@@ -52,6 +52,27 @@ public sealed class AzureContentSafetyCredentialTests
         handler.Requests[^1].Authorization.ShouldBe("Bearer token-2");
     }
 
+    [Theory]
+    [InlineData("https://cognitiveservices.azure.us/.default", "https://cognitiveservices.azure.us/.default")]
+    [InlineData("", "https://cognitiveservices.azure.com/.default")]
+    public async Task The_audience_is_the_scope_the_token_is_requested_for(string audience, string expected)
+    {
+        var clock = new ManualClock();
+        var credential = new CountingCredential(clock);
+        using var harness = new GuardHarness(
+            ScriptedHandler.Clean(),
+            options =>
+            {
+                options.CredentialFactory = () => credential;
+                options.Audience = audience;
+            },
+            clock: clock);
+
+        await harness.Client.AnalyzeTextAsync("a", TestContext.Current.CancellationToken);
+
+        credential.Scopes.ShouldBe([expected]);
+    }
+
     [Fact]
     public async Task A_credential_that_gives_no_token_fails_without_a_request()
     {

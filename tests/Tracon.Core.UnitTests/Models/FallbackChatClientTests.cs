@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tracon.Core.UnitTests.Fakes;
@@ -199,6 +200,45 @@ public sealed class FallbackChatClientTests
             () => chatClient.GetResponseAsync(Messages, cancellationToken: TestContext.Current.CancellationToken));
 
         fallbackClient.CallCount.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_content_guard_failure_moves_to_no_link_and_the_hosts_classifier_is_not_asked(bool streaming)
+    {
+        // Its service's status is in the graph: a text rule would read it as the model provider's 503.
+        var failure = new TraconContentGuardException(
+            "The 'moderation' content guard could not inspect the content.",
+            new HttpRequestException("HTTP 503 (service_unavailable)", inner: null, HttpStatusCode.ServiceUnavailable));
+        var classifier = new RetryingClassifier();
+        var fallbackClient = new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "fallback answer")));
+        using var chatClient = new ModelProviderRegistry(
+            [
+                new FakeModelProvider(new ThrowingChatClient(failure), name: "primary"),
+                new FakeModelProvider(fallbackClient, name: "fallback"),
+            ],
+            retryClassifier: classifier)
+            .CreateChatClient(Binding(primary: "primary", fallbackProvider: "fallback", fallbackModel: "fallback-model"));
+
+        var thrown = await Should.ThrowAsync<TraconContentGuardException>(() => Call(chatClient, streaming));
+
+        thrown.ShouldBeSameAs(failure);
+        fallbackClient.CallCount.ShouldBe(0);
+        classifier.Asked.ShouldBe(0);
+        FallbackRetryClassifier.IsRetryable(failure).ShouldBeFalse();
+    }
+
+    private sealed class RetryingClassifier : IProviderRetryClassifier
+    {
+        public int Asked { get; private set; }
+
+        public ProviderRetryDecision Classify(Exception exception)
+        {
+            Asked++;
+
+            return ProviderRetryDecision.Retry;
+        }
     }
 
     [Fact]
