@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import type { SessionWorkspaceFile, SessionWorkspaceResponse } from '../lib/server-types';
 import { absoluteTime, bytes, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -49,11 +49,11 @@ export function SessionWorkspaceTab({ sessionId }: { sessionId: string }): React
   const workspace = useQuery({
     queryKey: ['session', sessionId, 'workspace', page],
     queryFn: () =>
-      unwrap(
+      unwrapAs<SessionWorkspaceResponse>()(
         client.GET('/api/sessions/{sessionId}/workspace', {
           params: { path: { sessionId }, query: { skip: page * PAGE_SIZE, take: PAGE_SIZE } },
         }),
-      ) as Promise<SessionWorkspaceResponse>,
+      ),
   });
 
   if (workspace.isPending) {

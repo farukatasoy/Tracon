@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { client, unwrap } from '../../lib/api';
+import { client, unwrapAs } from '../../lib/api';
 import { useT } from '../../lib/i18n';
 import type { AttachmentDescriptor } from '../../lib/server-types';
 import { CrossIcon, PaperclipIcon } from '../../components/icons';
@@ -23,7 +23,7 @@ function useAttachmentPreview(id: string, enabled: boolean): string | null {
     let objectUrl: string | null = null;
     let cancelled = false;
 
-    void (unwrap(client.GET('/api/attachments/{id}', { params: { path: { id } }, parseAs: 'blob' })) as Promise<Blob>)
+    void unwrapAs<Blob>()(client.GET('/api/attachments/{id}', { params: { path: { id } }, parseAs: 'blob' }))
       .then((blob) => {
         if (!cancelled) {
           objectUrl = URL.createObjectURL(blob);

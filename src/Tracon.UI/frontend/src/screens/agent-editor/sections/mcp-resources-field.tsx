@@ -1,6 +1,6 @@
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
-import { client, unwrap } from '../../../lib/api';
+import { client, unwrapAs } from '../../../lib/api';
 import { useT } from '../../../lib/i18n';
 import { Button, Select, TextInput } from '../../../components/ui';
 import type { McpServerDefinition } from '../../../lib/server-types';
@@ -34,7 +34,7 @@ export function McpResourcesField({
     queries: asked.map((name) => ({
       queryKey: ['mcp-resources', name],
       queryFn: () =>
-        unwrap(client.GET('/api/mcp-servers/{name}/resources', { params: { path: { name } } })) as Promise<ListedResource[]>,
+        unwrapAs<ListedResource[]>()(client.GET('/api/mcp-servers/{name}/resources', { params: { path: { name } } })),
       retry: false,
     })),
   });

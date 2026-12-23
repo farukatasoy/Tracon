@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { count, money, percent, relativeTime } from '../lib/format';
 import { usePlural, useT } from '../lib/i18n';
 import {
@@ -50,9 +50,9 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
     queryKey: ['stats', 'window', range],
     queryFn: async () => {
       const startedAfter = windowStart(config.hours);
-      const statistics = (await unwrap(
+      const statistics = await unwrapAs<RunStatistics>()(
         client.GET('/api/stats', { params: { query: { maxAgents: 10, startedAfter } } }),
-      )) as RunStatistics;
+      );
 
       return { startedAfter, statistics };
     },
@@ -62,7 +62,7 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
   const alertStats = useQuery({
     queryKey: ['stats', 10],
     queryFn: () =>
-      unwrap(client.GET('/api/stats', { params: { query: { maxAgents: 10 } } })) as Promise<RunStatistics>,
+      unwrapAs<RunStatistics>()(client.GET('/api/stats', { params: { query: { maxAgents: 10 } } })),
   });
 
   const timeseries = useQuery({
@@ -71,11 +71,11 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
       const to = new Date();
       const from = new Date(to.getTime() - config.hours * 3_600_000);
 
-      return unwrap(
+      return unwrapAs<TimeSeriesPoint[]>()(
         client.GET('/api/stats/timeseries', {
           params: { query: { from: from.toISOString(), to: to.toISOString(), bucket: config.bucket } },
         }),
-      ) as Promise<TimeSeriesPoint[]>;
+      );
     },
   });
 
@@ -85,20 +85,20 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
       const to = new Date();
       const from = startOfDay(new Date(to.getTime() - 24 * 3_600_000));
 
-      return unwrap(
+      return unwrapAs<TimeSeriesPoint[]>()(
         client.GET('/api/stats/timeseries', {
           params: { query: { from: from.toISOString(), to: to.toISOString(), bucket: 'Day' } },
         }),
-      ) as Promise<TimeSeriesPoint[]>;
+      );
     },
   });
 
   const health = useQuery({
     queryKey: ['models-health-summary'],
     queryFn: () =>
-      unwrap(
+      unwrapAs<ModelProviderHealth[]>()(
         client.GET('/api/models/health', { params: { query: { refresh: false } } }),
-      ) as Promise<ModelProviderHealth[]>,
+      ),
   });
 
   return (
@@ -273,7 +273,7 @@ function OnlineEvaluationSummaryPanel(): ReactNode {
   const t = useT();
   const summary = useQuery({
     queryKey: ['online-evaluation-summary'],
-    queryFn: () => unwrap(client.GET('/api/evaluation/online')) as Promise<OnlineEvaluationSummary>,
+    queryFn: () => unwrapAs<OnlineEvaluationSummary>()(client.GET('/api/evaluation/online')),
     refetchInterval: 30_000,
   });
 
@@ -332,9 +332,9 @@ function PersistentScoreTrendPanel(): ReactNode {
   const summary = useQuery({
     queryKey: ['score-summary-trend'],
     queryFn: () =>
-      unwrap(
+      unwrapAs<RunScoreSummary>()(
         client.GET('/api/evaluation/scores/summary', { params: { query: { bucket: 'Day' } } }),
-      ) as Promise<RunScoreSummary>,
+      ),
   });
 
   if (summary.isPending) {

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { runCostTotal } from '../lib/cost';
 import { count, money } from '../lib/format';
@@ -22,9 +22,9 @@ export function RunComparison({ left, right }: { left: string; right: string }):
   const comparison = useQuery({
     queryKey: ['run-compare', left, right],
     queryFn: () =>
-      unwrap(
+      unwrapAs<RunComparisonResponse>()(
         client.GET('/api/runs/{a}/compare/{b}', { params: { path: { a: left, b: right } } }),
-      ) as Promise<RunComparisonResponse>,
+      ),
   });
 
   if (comparison.isPending) {

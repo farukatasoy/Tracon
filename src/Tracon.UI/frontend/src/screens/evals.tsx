@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { Link } from '../lib/router';
 import { absoluteTime, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -84,7 +84,7 @@ export function EvalsScreen({ meta }: { meta: Meta }): ReactNode {
 
   const suites = useQuery({
     queryKey: ['evalSuites'],
-    queryFn: () => unwrap(client.GET('/api/evals')) as Promise<EvalSuite[]>,
+    queryFn: () => unwrapAs<EvalSuite[]>()(client.GET('/api/evals')),
   });
 
   const invalidate = (): void => void queryClient.invalidateQueries({ queryKey: ['evalSuites'] });
@@ -94,7 +94,7 @@ export function EvalsScreen({ meta }: { meta: Meta }): ReactNode {
       const name = editing ?? newName;
       const checks = JSON.parse(form.checks) as unknown;
 
-      return unwrap(
+      return unwrapAs<EvalSuite>()(
         client.PUT('/api/evals/{name}', {
           params: { path: { name } },
           body: {
@@ -103,7 +103,7 @@ export function EvalsScreen({ meta }: { meta: Meta }): ReactNode {
             checks,
           },
         }),
-      ) as Promise<EvalSuite>;
+      );
     },
     onSuccess: () => {
       setForm(EMPTY_FORM);
@@ -191,7 +191,7 @@ export function EvalsScreen({ meta }: { meta: Meta }): ReactNode {
                 value={editing ?? newName}
                 required
                 disabled={editing != null}
-                pattern="[a-zA-Z0-9_-]+"
+                pattern="[a-zA-Z0-9_\-]+"
                 placeholder="customer-support-suite"
                 onChange={(event) => setNewName(event.target.value)}
               />

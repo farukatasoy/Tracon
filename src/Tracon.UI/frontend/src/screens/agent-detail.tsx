@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { useNavigate } from '../lib/router';
 import { absoluteTime, relativeTime } from '../lib/format';
@@ -40,7 +40,7 @@ export function AgentDetailScreen({ name, meta }: { name: string; meta: Meta }):
   const agent = useQuery({
     queryKey: ['agent', name],
     queryFn: () =>
-      unwrap(client.GET('/api/agents/{name}', { params: { path: { name } } })) as Promise<AgentDetailResponse>,
+      unwrapAs<AgentDetailResponse>()(client.GET('/api/agents/{name}', { params: { path: { name } } })),
   });
 
   const remove = useMutation({
@@ -253,9 +253,7 @@ function AgentVersions({
     <VersionHistory<AgentDefinition>
       queryKey={['agent-versions', name]}
       load={() =>
-        unwrap(client.GET('/api/agents/{name}/versions', { params: { path: { name } } })) as Promise<
-          AgentDefinition[]
-        >
+        unwrapAs<AgentDefinition[]>()(client.GET('/api/agents/{name}/versions', { params: { path: { name } } }))
       }
       rollback={(version) =>
         unwrap(client.POST('/api/agents/{name}/rollback', { params: { path: { name } }, body: { version } }))
@@ -283,9 +281,9 @@ function VersionCompare({ name, a, b }: { name: string; a: number; b: number }):
   const diff = useQuery({
     queryKey: ['agent-version-diff', name, a, b],
     queryFn: () =>
-      unwrap(
+      unwrapAs<AgentVersionDiffResponse>()(
         client.GET('/api/agents/{name}/versions/{a}/diff/{b}', { params: { path: { name, a, b } } }),
-      ) as Promise<AgentVersionDiffResponse>,
+      ),
   });
 
   return (

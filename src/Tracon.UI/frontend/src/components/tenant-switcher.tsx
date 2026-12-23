@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CurrentTenantResponse, TenantDirectoryEntry, TraconMetaResponse as Meta } from '@tracon/client';
-import { TraconError, client, unwrap } from '../lib/api';
+import { TraconError, client, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { TENANT_DIRECTORY_KEY, isTenantId, switchTenant, useTargetTenant } from '../lib/tenant';
 import { Dialog } from './dialog';
@@ -20,7 +20,7 @@ export function useCurrentTenant(): ReturnType<typeof useQuery<CurrentTenantResp
 
   return useQuery({
     queryKey: ['tenant-current', target],
-    queryFn: () => unwrap(client.GET('/api/tenants/current')) as Promise<CurrentTenantResponse>,
+    queryFn: () => unwrapAs<CurrentTenantResponse>()(client.GET('/api/tenants/current')),
     retry: false,
   });
 }
@@ -76,7 +76,7 @@ export function TenantSwitcher(): ReactNode {
 function directoryQuery(enabled: boolean) {
   return {
     queryKey: [TENANT_DIRECTORY_KEY],
-    queryFn: () => unwrap(client.GET('/api/tenants/directory')) as Promise<TenantDirectoryEntry[]>,
+    queryFn: () => unwrapAs<TenantDirectoryEntry[]>()(client.GET('/api/tenants/directory')),
     retry: false,
     staleTime: 60_000,
     enabled,

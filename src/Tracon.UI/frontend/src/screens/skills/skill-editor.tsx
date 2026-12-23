@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../../lib/api';
+import { client, unwrap, unwrapAs } from '../../lib/api';
 import { useT } from '../../lib/i18n';
 import { useNavigate } from '../../lib/router';
 import {
@@ -37,9 +37,9 @@ export function SkillEditorScreen({ name }: { name?: string }): ReactNode {
   const existing = useQuery({
     queryKey: ['skill', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<AgentSkillDefinition>()(
         client.GET('/api/skills/{name}', { params: { path: { name: name as string } } }),
-      ) as Promise<AgentSkillDefinition>,
+      ),
     enabled: editing,
   });
 
@@ -62,9 +62,9 @@ export function SkillEditorScreen({ name }: { name?: string }): ReactNode {
 
   const save = useMutation({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<AgentSkillDefinition>()(
         client.PUT('/api/skills/{name}', { params: { path: { name: form.name } }, body: form }),
-      ) as Promise<AgentSkillDefinition>,
+      ),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['skills'] });
       // The grants panel compares each grant with the content it reads per skill.

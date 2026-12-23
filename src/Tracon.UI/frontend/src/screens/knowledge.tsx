@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { isKnowledgeNotEnabled, useKnowledgeCollections } from '../lib/knowledge';
 import { plural, useT } from '../lib/i18n';
 import { Link, useNavigate, useSearchParams } from '../lib/router';
@@ -201,9 +201,9 @@ function useSources(collection: string, enabled = true) {
   return useQuery({
     queryKey: ['knowledge', collection],
     queryFn: () =>
-      unwrap(
+      unwrapAs<string[]>()(
         client.GET('/api/knowledge/{collection}/documents', { params: { path: { collection } } }),
-      ) as Promise<string[]>,
+      ),
     enabled,
   });
 }
@@ -330,12 +330,12 @@ function UploadForm({
 
   const upload = useMutation({
     mutationFn: (input: { collection: string; sourceId: string; text: string }) =>
-      unwrap(
+      unwrapAs<UploadDocumentResponse>()(
         client.POST('/api/knowledge/{collection}/documents', {
           params: { path: { collection: input.collection } },
           body: { sourceId: input.sourceId, text: input.text },
         }),
-      ) as Promise<UploadDocumentResponse>,
+      ),
     onSuccess: async (_, input) => {
       // The next document starts from an empty form; what was sent would otherwise be flagged as a replacement.
       setSourceId('');
@@ -463,12 +463,12 @@ function SearchForm({ collection }: { collection: string }): ReactNode {
 
   const search = useMutation({
     mutationFn: (text: string) =>
-      unwrap(
+      unwrapAs<SearchKnowledgeHit[]>()(
         client.POST('/api/knowledge/{collection}/search', {
           params: { path: { collection } },
           body: { query: text },
         }),
-      ) as Promise<SearchKnowledgeHit[]>,
+      ),
   });
 
   return (

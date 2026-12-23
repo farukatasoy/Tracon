@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap, TraconError } from '../lib/api';
+import { client, unwrapAs, TraconError } from '../lib/api';
 import { count } from '../lib/format';
 import { translate, usePlural, useT } from '../lib/i18n';
 import {
@@ -38,7 +38,7 @@ export function DiagnosticsScreen({ meta }: { meta: Meta }): ReactNode {
   const allowed = meta.roles.canAdminister;
   const diagnostics = useQuery({
     queryKey: ['diagnostics'],
-    queryFn: () => unwrap(client.GET('/api/diagnostics')) as Promise<TraconDiagnosticsReport>,
+    queryFn: () => unwrapAs<TraconDiagnosticsReport>()(client.GET('/api/diagnostics')),
     retry: false,
     // 🚨 Not requested at all without the role. A reader used to get the 403
     // and see it rendered as a generic failure, which reads as "the console is

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { shortId } from '../lib/format';
 import { LOCALES, useLocale, useT } from '../lib/i18n';
 import { rankCommands } from '../lib/palette';
@@ -206,24 +206,24 @@ function usePaletteCommands(
 
   const agents = useQuery({
     queryKey: ['agents'],
-    queryFn: () => unwrap(client.GET('/api/agents')) as Promise<AgentDescriptor[]>,
+    queryFn: () => unwrapAs<AgentDescriptor[]>()(client.GET('/api/agents')),
     enabled: open,
   });
   const workflows = useQuery({
     queryKey: ['workflows'],
-    queryFn: () => unwrap(client.GET('/api/workflows')) as Promise<WorkflowDescriptor[]>,
+    queryFn: () => unwrapAs<WorkflowDescriptor[]>()(client.GET('/api/workflows')),
     enabled: open,
   });
   const runs = useQuery({
     queryKey: ['runs', 'palette'],
     queryFn: () =>
-      unwrap(client.GET('/api/runs', { params: { query: { take: 50 } } })) as Promise<RunRecord[]>,
+      unwrapAs<RunRecord[]>()(client.GET('/api/runs', { params: { query: { take: 50 } } })),
     enabled: open,
   });
   const sessions = useQuery({
     queryKey: ['sessions', 'palette'],
     queryFn: () =>
-      unwrap(client.GET('/api/sessions', { params: { query: { take: 25 } } })) as Promise<SessionRecord[]>,
+      unwrapAs<SessionRecord[]>()(client.GET('/api/sessions', { params: { query: { take: 25 } } })),
     enabled: open,
   });
 

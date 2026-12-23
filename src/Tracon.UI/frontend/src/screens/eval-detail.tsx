@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { Link } from '../lib/router';
 import { absoluteTime, relativeTime, shortId } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -409,21 +409,21 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
   const suite = useQuery({
     queryKey: ['evalSuite', name],
     queryFn: () =>
-      unwrap(client.GET('/api/evals/{name}', { params: { path: { name } } })) as Promise<EvalSuite>,
+      unwrapAs<EvalSuite>()(client.GET('/api/evals/{name}', { params: { path: { name } } })),
   });
   const existingCases = useQuery({
     queryKey: ['evalCases', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<EvalCase[]>()(
         client.GET('/api/evals/{name}/cases', { params: { path: { name } } }),
-      ) as Promise<EvalCase[]>,
+      ),
   });
   const runs = useQuery({
     queryKey: ['evalRuns', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<EvalRun[]>()(
         client.GET('/api/evals/{name}/runs', { params: { path: { name }, query: { take: 20 } } }),
-      ) as Promise<EvalRun[]>,
+      ),
     refetchInterval: 5_000,
   });
 

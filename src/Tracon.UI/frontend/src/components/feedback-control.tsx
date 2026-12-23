@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client as apiClient, unwrap } from '../lib/api';
+import { client as apiClient, unwrap, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { Button, ErrorNote, Panel, TextArea } from './ui';
 import { ThumbsDownIcon, ThumbsUpIcon } from './icons';
@@ -32,9 +32,9 @@ export function FeedbackControl({ runId }: { runId: string }): ReactNode {
   const feedback = useQuery({
     queryKey,
     queryFn: () =>
-      unwrap(
+      unwrapAs<RunScore[]>()(
         apiClient.GET('/api/runs/{runId}/feedback', { params: { path: { runId } } }),
-      ) as Promise<RunScore[]>,
+      ),
   });
 
   // Multiple authenticated reviewers each get their own row (one per
@@ -74,12 +74,12 @@ export function FeedbackControl({ runId }: { runId: string }): ReactNode {
 
   const rate = useMutation({
     mutationFn: (value: 0 | 1) =>
-      unwrap(
+      unwrapAs<RunScore>()(
         apiClient.POST('/api/runs/{runId}/feedback', {
           params: { path: { runId } },
           body: { name: OVERALL, kind: 'Binary', value, comment: comment.trim() || undefined },
         }),
-      ) as Promise<RunScore>,
+      ),
     onMutate: async (value) => {
       await client.cancelQueries({ queryKey });
       const previous = client.getQueryData<RunScore[]>(queryKey);
@@ -141,17 +141,14 @@ export function FeedbackControl({ runId }: { runId: string }): ReactNode {
   // they are told apart by their `source` prefix (`judge:{name}`).
   const judgeScores = feedback.data?.filter((score) => score.source.startsWith('judge:')) ?? [];
 
-  // 🚨 The asserted type has to be the one the endpoint answers with. This
-  // said `RunScore[]` while the endpoint answers `{scores,failures}`, so
-  // `data.length` was always `undefined`: the "no judge is configured" line
-  // could never render and the button reported success by changing nothing on
-  // screen. An assertion here NARROWS the generated shape (whose fields are
-  // all optional); it must never name a different shape.
+  // The endpoint answers `{scores,failures}`. This once declared `RunScore[]` with a cast, so `data.length` was always
+  // `undefined`: the "no judge is configured" line could never render and the button reported success by changing
+  // nothing on screen. `unwrapAs` refuses a type of another shape at compile time.
   const judgeNow = useMutation({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<JudgeRunResponse>()(
         apiClient.POST('/api/runs/{runId}/judge', { params: { path: { runId } } }),
-      ) as Promise<JudgeRunResponse>,
+      ),
     onSuccess: () => void client.invalidateQueries({ queryKey }),
   });
 

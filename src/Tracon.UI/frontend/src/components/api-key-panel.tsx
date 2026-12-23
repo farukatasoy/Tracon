@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import {
@@ -61,7 +61,7 @@ export function ApiKeyPanel({ canAdminister }: { canAdminister: boolean }): Reac
 
   const keys = useQuery({
     queryKey: ['api-keys'],
-    queryFn: () => unwrap(client.GET('/api/api-keys')) as Promise<ApiKeyRecord[]>,
+    queryFn: () => unwrapAs<ApiKeyRecord[]>()(client.GET('/api/api-keys')),
     // 🚨 Not requested at all without the role — the same reason
     // diagnostics.tsx gives: a reader used to get the 403 rendered as a
     // generic failure with a "try again" button, which reads as "the console

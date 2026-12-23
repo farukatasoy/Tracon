@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { Link } from '../lib/router';
 import type { SessionDetailResponse } from '@tracon/client';
 import type { ChatMessage, RunRecord } from '../lib/server-types';
@@ -34,14 +34,14 @@ export function SessionDetailScreen({ id }: { id: string }): ReactNode {
   const session = useQuery({
     queryKey: ['session', id],
     queryFn: () =>
-      unwrap(
+      unwrapAs<SessionDetailResponse>()(
         client.GET('/api/sessions/{sessionId}', { params: { path: { sessionId: id } } }),
-      ) as Promise<SessionDetailResponse>,
+      ),
   });
   const runs = useQuery({
     queryKey: ['runs', 'session', id],
     queryFn: () =>
-      unwrap(client.GET('/api/runs', { params: { query: { sessionId: id } } })) as Promise<RunRecord[]>,
+      unwrapAs<RunRecord[]>()(client.GET('/api/runs', { params: { query: { sessionId: id } } })),
   });
 
   // 🚨 The header stays put through both. A screen that replaces itself with

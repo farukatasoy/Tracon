@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, ownTenantHeaders, unwrap } from '../lib/api';
+import { client, ownTenantHeaders, unwrap, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import type { ToolDescriptor } from '../lib/server-types';
 import { Badge, Button, ErrorNote, Loading, TextInput, ToggleChip } from './ui';
@@ -23,7 +23,7 @@ export function TenantToolPolicySection({ tenantId }: { tenantId: string }): Rea
 
   const tools = useQuery({
     queryKey: ['tools'],
-    queryFn: () => unwrap(client.GET('/api/tools')) as Promise<ToolDescriptor[]>,
+    queryFn: () => unwrapAs<ToolDescriptor[]>()(client.GET('/api/tools')),
   });
   const policy = useQuery({
     queryKey: ['tenant-tool-policy', tenantId],

@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { TraconError, client, unwrap } from './api';
+import { TraconError, client, unwrapAs } from './api';
 import type { KnowledgeCollectionSummary } from './server-types';
 
 /** True when the server answered `501`: it has no vector search store or no embedding generator. */
@@ -15,7 +15,7 @@ export function isKnowledgeNotEnabled(error: unknown): boolean {
 export function useKnowledgeCollections(enabled = true): UseQueryResult<KnowledgeCollectionSummary[]> {
   return useQuery({
     queryKey: ['knowledge'],
-    queryFn: () => unwrap(client.GET('/api/knowledge')) as Promise<KnowledgeCollectionSummary[]>,
+    queryFn: () => unwrapAs<KnowledgeCollectionSummary[]>()(client.GET('/api/knowledge')),
     retry: (failures, error) => !(error instanceof TraconError && (error.status < 500 || error.status === 501)) && failures < 2,
     enabled,
   });

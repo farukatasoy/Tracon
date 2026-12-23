@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import type { SessionBranchResult } from '../lib/server-types';
 import { useT } from '../lib/i18n';
 import { useNavigate } from '../lib/router';
@@ -33,12 +33,12 @@ export function BranchButton({
 
   const branch = useMutation({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<SessionBranchResult>()(
         client.POST('/api/sessions/{sessionId}/branch', {
           params: { path: { sessionId } },
           body: { upToSequence: upToSequence ?? null },
         }),
-      ) as Promise<SessionBranchResult>,
+      ),
     onSuccess: (result) => navigate(`sessions/${encodeURIComponent(result.sessionId)}`),
   });
 

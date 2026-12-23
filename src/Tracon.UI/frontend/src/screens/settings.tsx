@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { apiBase, uiBase } from '../lib/base';
 import { setToken, useToken } from '../lib/auth';
 import { Link } from '../lib/router';
@@ -35,7 +35,7 @@ export function SettingsScreen({ meta }: { meta: Meta }): ReactNode {
 
   const stats = useQuery({
     queryKey: ['stats', ''],
-    queryFn: () => unwrap(client.GET('/api/stats', { params: { query: {} } })) as Promise<RunStatistics>,
+    queryFn: () => unwrapAs<RunStatistics>()(client.GET('/api/stats', { params: { query: {} } })),
   });
   const tenant = useQuery({
     queryKey: ['current-tenant'],

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { hasParameterNameProblems } from '../lib/parameters';
 import { useNavigate } from '../lib/router';
@@ -164,15 +164,15 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
 
   const agents = useQuery({
     queryKey: ['agents'],
-    queryFn: () => unwrap(client.GET('/api/agents')) as Promise<AgentDescriptor[]>,
+    queryFn: () => unwrapAs<AgentDescriptor[]>()(client.GET('/api/agents')),
   });
 
   const existing = useQuery({
     queryKey: ['workflow', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<WorkflowDefinition>()(
         client.GET('/api/workflows/{name}', { params: { path: { name: name as string } } }),
-      ) as Promise<WorkflowDefinition>,
+      ),
     enabled: editing,
   });
 
@@ -181,7 +181,7 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
   const functions = useQuery({
     queryKey: ['workflow-functions'],
     queryFn: () =>
-      unwrap(client.GET('/api/workflows/functions')) as Promise<WorkflowFunctionResponse[]>,
+      unwrapAs<WorkflowFunctionResponse[]>()(client.GET('/api/workflows/functions')),
   });
 
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -257,13 +257,13 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
         responseMode: draft.responseMode,
       };
 
-      return unwrap(
+      return unwrapAs<WorkflowDefinition>()(
         client.PUT('/api/workflows/{name}', {
           // An existing workflow is saved under its own name, never a trimmed copy of it.
           params: { path: { name: editing ? (name as string) : draft.name.trim() } },
           body,
         }),
-      ) as Promise<WorkflowDefinition>;
+      );
     },
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: ['workflows'] });

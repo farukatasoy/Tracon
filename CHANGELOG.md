@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **The console's name fields apply their rule before they send.** The rule of five fields (the name of an MCP server, a schedule, an eval suite and an experiment, and the lane of a schedule) was a `pattern` the browser could not compile, so it was ignored and the form sent any value. The browser now stops such a value, a name with a space for example, with its own message.
+  What to do:
+  - Nothing. A record that already has such a name can still be opened and saved; the name field of a stored record is not checked.
 - **Breaking: the console resumes a failed or canceled workflow run, and the checkpoint list carries only what names a checkpoint.** The run page of a workflow run that ended `Failed` or `Canceled` offers an operator **Resume**: from its latest checkpoint, or from another checkpoint and definition version they pick. The resume is queued, carries an `Idempotency-Key`, asks first because the steps after the checkpoint run again, and opens the new run; the old run is not changed. `GET /api/workflows/runs/{runId}/checkpoints` now returns `checkpointId`, `parentCheckpointId`, `createdAt` and `stateMafVersion` for each checkpoint. It no longer sends `id`, `tenantId`, `sessionId`, `runId`, `stateSchemaVersion` or `state`; `state` was always an empty object, because the list never read the workflow's saved state. In both generated clients the type `WorkflowCheckpointRecord` is replaced by `WorkflowCheckpointSummary`. `IWorkflowCheckpointStore` and its `WorkflowCheckpointRecord` did not change.
   What to do:
   - **Breaking: if you read one of the removed fields from the checkpoint list, drop it; `checkpointId` is what a resume takes. If your code names the generated type `WorkflowCheckpointRecord`, rename it to `WorkflowCheckpointSummary`.**

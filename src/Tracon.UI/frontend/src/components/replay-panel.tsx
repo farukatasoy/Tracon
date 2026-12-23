@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { TraconError, client, unwrap } from '../lib/api';
+import { TraconError, client, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { Link } from '../lib/router';
 import { Button, ErrorNote, Mono, Panel, Select, TextInput } from './ui';
@@ -33,18 +33,18 @@ export function ReplayPanel({
   const input = useQuery({
     queryKey: ['run-input', runId],
     queryFn: () =>
-      unwrap(
+      unwrapAs<RunInputResponse>()(
         client.GET('/api/runs/{runId}/input', { params: { path: { runId } } }),
-      ) as Promise<RunInputResponse>,
+      ),
     retry: (_, error) => !(error instanceof TraconError && error.status === 404),
   });
 
   const versions = useQuery({
     queryKey: ['agent-versions', agentName],
     queryFn: () =>
-      unwrap(
+      unwrapAs<AgentDefinition[]>()(
         client.GET('/api/agents/{name}/versions', { params: { path: { name: agentName } } }),
-      ) as Promise<AgentDefinition[]>,
+      ),
     // Code agents keep no version history; a 404 simply leaves the selector
     // showing "today's version" only.
     retry: (_, error) => !(error instanceof TraconError && error.status === 404),
@@ -52,7 +52,7 @@ export function ReplayPanel({
 
   const replay = useMutation<RunReplayResponse>({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<RunReplayResponse>()(
         client.POST('/api/runs/{runId}/replay', {
           params: { path: { runId } },
           body: {
@@ -61,7 +61,7 @@ export function ReplayPanel({
             toolMode,
           },
         }),
-      ) as Promise<RunReplayResponse>,
+      ),
   });
 
   if (input.isError) {

@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { absoluteTime, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { McpServerDetail } from '../components/mcp-server-detail';
@@ -142,11 +142,11 @@ export function McpScreen({ meta }: { meta: Meta }): ReactNode {
 
   const servers = useQuery({
     queryKey: ['mcp-servers'],
-    queryFn: () => unwrap(client.GET('/api/mcp-servers')) as Promise<McpServerDefinition[]>,
+    queryFn: () => unwrapAs<McpServerDefinition[]>()(client.GET('/api/mcp-servers')),
   });
   const rules = useQuery({
     queryKey: ['approval-rules'],
-    queryFn: () => unwrap(client.GET('/api/approvals/rules')) as Promise<ToolApprovalRule[]>,
+    queryFn: () => unwrapAs<ToolApprovalRule[]>()(client.GET('/api/approvals/rules')),
     // 🚨 Not requested at all without the role — the same reason the prompts tab
     // above gives: a reader used to get the 403 rendered as a generic failure
     // with a "try again" button, which reads as "the console is broken" rather

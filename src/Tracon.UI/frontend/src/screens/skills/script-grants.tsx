@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TraconError, type TraconMetaResponse as Meta } from '@tracon/client';
-import { client, unwrap } from '../../lib/api';
+import { client, unwrap, unwrapAs } from '../../lib/api';
 import { absoluteTime, relativeTime } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import {
@@ -46,9 +46,9 @@ interface Review {
  */
 async function readSkill(name: string): Promise<AgentSkillDefinition | null> {
   try {
-    return (await unwrap(
+    return await unwrapAs<AgentSkillDefinition>()(
       client.GET('/api/skills/{name}', { params: { path: { name } } }),
-    )) as AgentSkillDefinition;
+    );
   } catch (error) {
     if (error instanceof TraconError && error.status === 404) {
       return null;
@@ -96,7 +96,7 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
   const queryClient = useQueryClient();
   const grants = useQuery({
     queryKey: ['skill-script-grants'],
-    queryFn: () => unwrap(client.GET('/api/skill-script-grants')) as Promise<SkillScriptGrant[]>,
+    queryFn: () => unwrapAs<SkillScriptGrant[]>()(client.GET('/api/skill-script-grants')),
   });
   const [skillName, setSkillName] = useState('');
   const [scriptName, setScriptName] = useState('');
@@ -122,7 +122,7 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
   });
   const grant = useMutation({
     mutationFn: (target: Review) =>
-      unwrap(
+      unwrapAs<SkillScriptGrant>()(
         client.POST('/api/skill-script-grants', {
           body: {
             skillName: target.skillName,
@@ -135,7 +135,7 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
                 : null,
           },
         }),
-      ) as Promise<SkillScriptGrant>,
+      ),
     onSuccess: async () => {
       setSkillName('');
       setScriptName('');

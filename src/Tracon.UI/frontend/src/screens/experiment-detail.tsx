@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { absoluteTime, count, relativeTime, percent } from '../lib/format';
 import { useT } from '../lib/i18n';
 import {
@@ -81,17 +81,17 @@ export function ExperimentDetailScreen({ name, meta }: { name: string; meta: Met
   const experiment = useQuery({
     queryKey: ['experiment', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<Experiment>()(
         client.GET('/api/experiments/{name}', { params: { path: { name } } }),
-      ) as Promise<Experiment>,
+      ),
   });
 
   const results = useQuery({
     queryKey: ['experimentResults', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<ExperimentResultsResponse>()(
         client.GET('/api/experiments/{name}/results', { params: { path: { name } } }),
-      ) as Promise<ExperimentResultsResponse>,
+      ),
     refetchInterval: 5_000,
   });
 
@@ -100,9 +100,9 @@ export function ExperimentDetailScreen({ name, meta }: { name: string; meta: Met
   const canary = useQuery({
     queryKey: ['experimentCanary', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<ExperimentCanaryResponse>()(
         client.GET('/api/experiments/{name}/canary', { params: { path: { name } } }),
-      ) as Promise<ExperimentCanaryResponse>,
+      ),
     enabled: twoArmed,
     refetchInterval: 5_000,
   });
@@ -120,12 +120,12 @@ export function ExperimentDetailScreen({ name, meta }: { name: string; meta: Met
     // describe a nullable request body at all, verified against the source
     // document (no `nullable`/`oneOf` wrapping on this operation's requestBody).
     mutationFn: (policy: CanaryPolicy | null) =>
-      unwrap(
+      unwrapAs<Experiment>()(
         client.PUT('/api/experiments/{name}/canary', {
           params: { path: { name } },
           body: policy as NonNullable<typeof policy>,
         }),
-      ) as Promise<Experiment>,
+      ),
     onSuccess: async () => {
       setShowCanaryForm(false);
       await invalidate();
@@ -134,17 +134,17 @@ export function ExperimentDetailScreen({ name, meta }: { name: string; meta: Met
 
   const start = useMutation({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<Experiment>()(
         client.POST('/api/experiments/{name}/start', { params: { path: { name } } }),
-      ) as Promise<Experiment>,
+      ),
     onSuccess: invalidate,
   });
 
   const stop = useMutation({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<Experiment>()(
         client.POST('/api/experiments/{name}/stop', { params: { path: { name } } }),
-      ) as Promise<Experiment>,
+      ),
     onSuccess: invalidate,
   });
 

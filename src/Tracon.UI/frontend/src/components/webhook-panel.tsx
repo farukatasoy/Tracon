@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import {
@@ -58,7 +58,7 @@ const WRITE = ['webhook-write'] as const;
 
 /** The one place a subscription is written: the form and the row switch both save the whole record. */
 function saveSubscription(name: string, body: WebhookSaveRequest): Promise<WebhookSubscription> {
-  return unwrap(client.PUT('/api/webhooks/{name}', { params: { path: { name } }, body })) as Promise<WebhookSubscription>;
+  return unwrapAs<WebhookSubscription>()(client.PUT('/api/webhooks/{name}', { params: { path: { name } }, body }));
 }
 
 /**
@@ -77,7 +77,7 @@ export function WebhookPanel({ canAdminister }: { canAdminister: boolean }): Rea
 
   const subscriptions = useQuery({
     queryKey: ['webhooks'],
-    queryFn: () => unwrap(client.GET('/api/webhooks')) as Promise<WebhookSubscription[]>,
+    queryFn: () => unwrapAs<WebhookSubscription[]>()(client.GET('/api/webhooks')),
     // 🚨 Not requested at all without the role — the same reason diagnostics.tsx
     // gives: a reader used to get the 403 rendered as a generic failure with a
     // "try again" button, which reads as "the console is broken" rather than
@@ -196,9 +196,9 @@ function SubscriptionRow({
   const t = useT();
   const test = useMutation({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<WebhookTestResponse>()(
         client.POST('/api/webhooks/{name}/test', { params: { path: { name: subscription.name } } }),
-      ) as Promise<WebhookTestResponse>,
+      ),
   });
   // The record's own fields; neither header map is sent, so the server keeps both.
   const flip = useMutation({
@@ -307,11 +307,11 @@ function Deliveries({ name }: { name: string }): ReactNode {
   const deliveries = useQuery({
     queryKey: ['webhook-deliveries', name, status],
     queryFn: () =>
-      unwrap(
+      unwrapAs<WebhookDelivery[]>()(
         client.GET('/api/webhooks/{name}/deliveries', {
           params: { path: { name }, query: { take: 20, ...(status === '' ? {} : { status }) } },
         }),
-      ) as Promise<WebhookDelivery[]>,
+      ),
   });
 
   return (

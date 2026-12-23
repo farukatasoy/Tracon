@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { absoluteTime, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { useNavigate } from '../lib/router';
@@ -60,7 +60,7 @@ export function TriggersScreen({ meta }: { meta: Meta }): ReactNode {
   const [query, setQuery] = useState('');
   const triggers = useQuery({
     queryKey: ['triggers'],
-    queryFn: () => unwrap(client.GET('/api/triggers')) as Promise<InboundTriggerResponse[]>,
+    queryFn: () => unwrapAs<InboundTriggerResponse[]>()(client.GET('/api/triggers')),
   });
 
   const needle = query.trim().toLowerCase();
@@ -188,14 +188,14 @@ export function TriggerEditorScreen({ name, meta }: { name?: string; meta: Meta 
   const existing = useQuery({
     queryKey: ['trigger', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<InboundTriggerResponse>()(
         client.GET('/api/triggers/{name}', { params: { path: { name: name as string } } }),
-      ) as Promise<InboundTriggerResponse>,
+      ),
     enabled: editing,
   });
   const tenant = useQuery({
     queryKey: ['current-tenant'],
-    queryFn: () => unwrap(client.GET('/api/tenants/current')) as Promise<CurrentTenantResponse>,
+    queryFn: () => unwrapAs<CurrentTenantResponse>()(client.GET('/api/tenants/current')),
   });
 
   useEffect(() => {
@@ -213,12 +213,12 @@ export function TriggerEditorScreen({ name, meta }: { name?: string; meta: Meta 
 
   const save = useMutation({
     mutationFn: () =>
-      unwrap(
+      unwrapAs<InboundTriggerResponse>()(
         client.PUT('/api/triggers/{name}', {
           params: { path: { name: triggerName } },
           body: form,
         }),
-      ) as Promise<InboundTriggerResponse>,
+      ),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['triggers'] });
       navigate('triggers');

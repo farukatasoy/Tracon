@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { RunInjectionResponse } from '@tracon/client';
-import { client, TraconError, unwrap } from '../lib/api';
+import { client, TraconError, unwrapAs } from '../lib/api';
 import { formatDateTime, useT } from '../lib/i18n';
 import { Badge, Button, Panel, TextArea } from './ui';
 import type { StatusTone } from './status-dot';
@@ -77,22 +77,22 @@ export function RunInjectionBox({
   const injections = useQuery({
     queryKey: ['run-injections', runId],
     queryFn: async () =>
-      (await unwrap(
+      await unwrapAs<RunInjectionResponse[]>()(
         client.GET('/api/runs/{runId}/injections', {
           params: { path: { runId } },
         }),
-      )) as RunInjectionResponse[],
+      ),
     refetchInterval: active ? 2000 : false,
   });
 
   const submit = useMutation({
     mutationFn: async (message: string) =>
-      (await unwrap(
+      await unwrapAs<RunInjectionResponse>()(
         client.POST('/api/runs/{runId}/inject', {
           params: { path: { runId } },
           body: { text: message },
         }),
-      )) as RunInjectionResponse,
+      ),
     onSuccess: () => {
       setText('');
       void queryClient.invalidateQueries({ queryKey: ['run-injections', runId] });

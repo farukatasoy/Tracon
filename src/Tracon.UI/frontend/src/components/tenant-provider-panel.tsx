@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, ownTenantHeaders, unwrap } from '../lib/api';
+import { client, ownTenantHeaders, unwrap, unwrapAs } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import {
@@ -101,11 +101,11 @@ export function TenantProviderPanel({ canAdminister }: { canAdminister: boolean 
 function useProviderNames(): string[] {
   const models = useQuery({
     queryKey: ['models'],
-    queryFn: () => unwrap(client.GET('/api/models')) as Promise<ModelProviderDescriptor[]>,
+    queryFn: () => unwrapAs<ModelProviderDescriptor[]>()(client.GET('/api/models')),
   });
   const speech = useQuery({
     queryKey: ['voice-providers'],
-    queryFn: () => unwrap(client.GET('/api/voice/providers')) as Promise<SpeechProviderDescriptor[]>,
+    queryFn: () => unwrapAs<SpeechProviderDescriptor[]>()(client.GET('/api/voice/providers')),
   });
 
   return mergeProviderNames(

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { useT } from '../lib/i18n';
 import type { AgentDefinition } from '../lib/server-types';
 import { ErrorNote, Field, Select } from './ui';
@@ -34,7 +34,7 @@ export function AgentVersionSelect({
   const versions = useQuery({
     queryKey: ['agent-versions', name],
     queryFn: () =>
-      unwrap(client.GET('/api/agents/{name}/versions', { params: { path: { name } } })) as Promise<AgentDefinition[]>,
+      unwrapAs<AgentDefinition[]>()(client.GET('/api/agents/{name}/versions', { params: { path: { name } } })),
   });
   const listed = (versions.data ?? []).map((definition) => definition.version);
 

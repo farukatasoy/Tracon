@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrapAs } from '../lib/api';
 import { absoluteTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { Link, useNavigate } from '../lib/router';
@@ -41,20 +41,20 @@ function ResumeControls({ run }: { run: RunRecord }): ReactNode {
   const checkpoints = useQuery({
     queryKey: ['workflow-checkpoints', run.id],
     queryFn: () =>
-      unwrap(
+      unwrapAs<WorkflowCheckpointSummary[]>()(
         client.GET('/api/workflows/runs/{runId}/checkpoints', { params: { path: { runId: run.id } } }),
-      ) as Promise<WorkflowCheckpointSummary[]>,
+      ),
   });
 
   const resume = useMutation({
     mutationFn: (key: string) =>
-      unwrap(
+      unwrapAs<AcceptedRunResponse>()(
         client.POST('/api/workflows/runs/{runId}/resume', {
           params: { path: { runId: run.id } },
           headers: { Prefer: 'respond-async', 'Idempotency-Key': key },
           body: { checkpointId, definitionVersion },
         }),
-      ) as Promise<AcceptedRunResponse>,
+      ),
     onSuccess: (accepted) => navigate(`runs/${encodeURIComponent(accepted.runId)}`),
   });
 
@@ -218,9 +218,9 @@ function VersionChoice({
   const versions = useQuery({
     queryKey: ['workflow-versions', name],
     queryFn: () =>
-      unwrap(
+      unwrapAs<WorkflowDefinition[]>()(
         client.GET('/api/workflows/{name}/versions', { params: { path: { name } } }),
-      ) as Promise<WorkflowDefinition[]>,
+      ),
   });
 
   return (

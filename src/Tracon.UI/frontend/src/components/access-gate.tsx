@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { TraconError, client, ownTenantHeaders, unwrap } from '../lib/api';
+import { TraconError, client, ownTenantHeaders, unwrapAs } from '../lib/api';
 import { setToken, useToken, useTokenRejected } from '../lib/auth';
 import { setProtocol } from '../lib/protocol';
 import { useT } from '../lib/i18n';
@@ -43,7 +43,7 @@ export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }
     // The answer names the installation's headers and sub-protocols (`null` until the server admits the caller); they
     // are stored before the probe or any screen sends a request.
     queryFn: async () => {
-      const answer = (await unwrap(client.GET('/api/meta', { headers: ownTenantHeaders() }))) as Meta;
+      const answer = await unwrapAs<Meta>()(client.GET('/api/meta', { headers: ownTenantHeaders() }));
 
       setProtocol(answer.protocol);
 
@@ -57,7 +57,7 @@ export function AccessGate({ children }: { children: (meta: Meta) => ReactNode }
   // says nothing about whether data endpoints will answer. One cheap probe does.
   const probe = useQuery({
     queryKey: ['probe', token],
-    queryFn: () => unwrap(client.GET('/api/agents', { headers: ownTenantHeaders() })) as Promise<AgentDescriptor[]>,
+    queryFn: () => unwrapAs<AgentDescriptor[]>()(client.GET('/api/agents', { headers: ownTenantHeaders() })),
     enabled: meta.isSuccess,
     retry: false,
   });

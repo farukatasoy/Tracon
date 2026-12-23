@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { Link } from '../lib/router';
 import { absoluteTime, relativeTime, shortId } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -43,7 +43,7 @@ export function JobDetailScreen({ id, meta }: { id: string; meta: Meta }): React
   const detail = useQuery({
     queryKey: ['job', id],
     queryFn: () =>
-      unwrap(client.GET('/api/jobs/{id}', { params: { path: { id } } })) as Promise<JobDetailResponse>,
+      unwrapAs<JobDetailResponse>()(client.GET('/api/jobs/{id}', { params: { path: { id } } })),
     refetchInterval: 5_000,
   });
 

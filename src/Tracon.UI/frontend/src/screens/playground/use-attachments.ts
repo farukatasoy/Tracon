@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type RefObject } from 'react';
-import { client, unwrap } from '../../lib/api';
+import { client, unwrapAs } from '../../lib/api';
 import type { AttachmentDescriptor } from '../../lib/server-types';
 
 export interface UseAttachmentsResult {
@@ -40,12 +40,12 @@ export function useAttachments(sessionId: string | null): UseAttachmentsResult {
 
           form.append('file', file, file.name);
 
-          const descriptor = (await unwrap(
+          const descriptor = await unwrapAs<AttachmentDescriptor>()(
             client.POST('/api/attachments', {
               params: { query: { sessionId: sessionId ?? undefined } },
               body: form as unknown as { file: string },
             }),
-          )) as AttachmentDescriptor;
+          );
 
           setPending((current) => [...current, descriptor]);
         }

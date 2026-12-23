@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import { Link } from '../lib/router';
 import { absoluteTime, relativeTime, shortId } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -36,13 +36,13 @@ export function SessionsScreen({ meta }: { meta: Meta }): ReactNode {
 
   const agents = useQuery({
     queryKey: ['agents'],
-    queryFn: () => unwrap(client.GET('/api/agents')) as Promise<AgentDescriptor[]>,
+    queryFn: () => unwrapAs<AgentDescriptor[]>()(client.GET('/api/agents')),
   });
 
   const sessions = useQuery({
     queryKey: ['sessions', agentName, page],
     queryFn: () =>
-      unwrap(
+      unwrapAs<SessionRecord[]>()(
         client.GET('/api/sessions', {
           params: {
             query: {
@@ -52,7 +52,7 @@ export function SessionsScreen({ meta }: { meta: Meta }): ReactNode {
             },
           },
         }),
-      ) as Promise<SessionRecord[]>,
+      ),
   });
 
   const remove = useMutation({
