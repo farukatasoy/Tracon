@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client, unwrap, unwrapAs } from '../lib/api';
 import { Link } from '../lib/router';
 import { absoluteTime, relativeTime, shortId } from '../lib/format';
-import { useT } from '../lib/i18n';
+import { useT, type MessageKey } from '../lib/i18n';
+import { jobRetry, jobTargetPath, type JobRetry } from '../lib/job-target';
 import {
   Badge,
   Button,
@@ -34,6 +35,46 @@ function ItemStatusBadge({ status }: { status: JobItemStatus }): ReactNode {
     default:
       return <Badge>{t('jobs.status.pending')}</Badge>;
   }
+}
+
+/**
+ * The ways that need an administrator: schedules are listed only for one (triggering takes an operator, but no other
+ * role sees the list), and so are webhook deliveries and retention.
+ */
+const ADMINISTRATOR_ONLY: ReadonlySet<JobRetry['kind']> = new Set(['schedule', 'redeliver', 'retention']);
+
+/** Whether the caller's role reaches the action the note points at. */
+function reaches(meta: Meta, retry: JobRetry): boolean {
+  return ADMINISTRATOR_ONLY.has(retry.kind) ? meta.roles.canAdminister : meta.roles.canOperate;
+}
+
+const RETRY_LABEL: Record<JobRetry['kind'], MessageKey> = {
+  schedule: 'jobs.retry.schedule',
+  replay: 'jobs.retry.replay',
+  resume: 'jobs.retry.resume',
+  replayItem: 'jobs.retry.replayItem',
+  resumeItem: 'jobs.retry.resumeItem',
+  evalRun: 'jobs.retry.evalRun',
+  redeliver: 'jobs.retry.redeliver',
+  retention: 'jobs.retry.retention',
+};
+
+/** Where the work of a failed job can be started again; the job itself never goes back to the queue. */
+function RetryNote({ retry }: { retry: JobRetry }): ReactNode {
+  const t = useT();
+
+  return (
+    <p className="border-t border-line px-4 py-2.5 text-sm text-muted" data-testid="job-retry">
+      {t('jobs.retry.notice')}{' '}
+      {'to' in retry ? (
+        <Link to={retry.to} className="text-accent hover:underline">
+          {t(RETRY_LABEL[retry.kind])}
+        </Link>
+      ) : (
+        t(RETRY_LABEL[retry.kind])
+      )}
+    </p>
+  );
 }
 
 export function JobDetailScreen({ id, meta }: { id: string; meta: Meta }): ReactNode {
@@ -80,6 +121,8 @@ export function JobDetailScreen({ id, meta }: { id: string; meta: Meta }): React
 
   const { job, items } = detail.data;
   const cancellable = job.status === 'Pending' || job.status === 'Leased' || job.status === 'Running';
+  const targetPath = jobTargetPath(job.handlerKey, job.targetName);
+  const retry = jobRetry(job, items);
 
   return (
     <>
@@ -88,8 +131,7 @@ export function JobDetailScreen({ id, meta }: { id: string; meta: Meta }): React
         description={
           <>
             <Mono copy={job.id}>{job.id}</Mono> — {job.handlerKey} ·{' '}
-            <Link to={`agents/${encodeURIComponent(job.targetName)}`}>{job.targetName}</Link> ·{' '}
-            {job.lane}
+            {targetPath === null ? job.targetName : <Link to={targetPath}>{job.targetName}</Link>} · {job.lane}
           </>
         }
         actions={
@@ -145,6 +187,8 @@ export function JobDetailScreen({ id, meta }: { id: string; meta: Meta }): React
             <ErrorNote error={new Error(job.errorMessage)} />
           </div>
         )}
+
+        {retry !== null && reaches(meta, retry) && <RetryNote retry={retry} />}
       </Panel>
 
       <Panel title={t('jobs.items')}>

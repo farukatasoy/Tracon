@@ -17,9 +17,10 @@ import {
 } from '../../lib/transcript';
 import type { InputAction } from '../../components/transcript';
 import { useNavigate, useSearchParams } from '../../lib/router';
+import type { SessionReservation } from './use-session-reservation';
 import type { RunEvent } from '../../lib/run-event';
 import type { ChatMessage, SessionDetailResponse } from '@tracon/client';
-import type { AgentDescriptor, AgentDetailResponse, AttachmentDescriptor, ConversationResource } from '../../lib/server-types';
+import type { AgentDescriptor, AgentDetailResponse, AttachmentDescriptor } from '../../lib/server-types';
 
 export interface Turn {
   id: string;
@@ -67,6 +68,7 @@ export function usePlaygroundRun(
   sessionId: string | null,
   setSessionId: (next: string | null) => void,
   attachments: { pending: AttachmentDescriptor[]; take: () => AttachmentDescriptor[]; reset: () => void },
+  reservation: SessionReservation,
 ) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -165,6 +167,7 @@ export function usePlaygroundRun(
     setError(null);
     setBusy(false);
     attachments.reset();
+    reservation.forget();
     setConversation(false);
     setParamValues({});
 
@@ -173,7 +176,7 @@ export function usePlaygroundRun(
     if (urlSessionId !== null) {
       navigate(`playground/${encodeURIComponent(selected)}`, { replace: true });
     }
-  }, [urlSessionId, navigate, selected, attachments, setSessionId]);
+  }, [urlSessionId, navigate, selected, attachments, reservation, setSessionId]);
 
   const run = useCallback(
     async (
@@ -211,13 +214,11 @@ export function usePlaygroundRun(
       try {
         // A conversation identifier is reserved on the server; conversation and
         // session are the same identity space, so this is also
-        // the session the run will be recorded against.
-        let conversationId = sessionId;
+        // the session the run will be recorded against. An attachment uploaded
+        // before the first message already reserved it.
+        const conversationId = await reservation.reserve();
 
-        if (conversationId === null) {
-          const created = await unwrapAs<ConversationResource>()(client.POST('/v1/conversations'));
-
-          conversationId = created.id;
+        if (sessionId === null) {
           setSessionId(conversationId);
         }
 
@@ -348,7 +349,7 @@ export function usePlaygroundRun(
         setBusy(false);
       }
     },
-    [selected, busy, sessionId, setSessionId, queryClient, parameterSchema, paramValues],
+    [selected, busy, sessionId, setSessionId, reservation, queryClient, parameterSchema, paramValues],
   );
 
   // A run with a value missing for a required AgentParameter never starts on
@@ -443,16 +444,14 @@ export function usePlaygroundRun(
 
     try {
       if (sessionId === null) {
-        const created = await unwrapAs<ConversationResource>()(client.POST('/v1/conversations'));
-
-        setSessionId(created.id);
+        setSessionId(await reservation.reserve());
       }
 
       setConversation(true);
     } catch (caught) {
       setError(caught);
     }
-  }, [conversation, sessionId, setSessionId]);
+  }, [conversation, sessionId, setSessionId, reservation]);
 
   return {
     agents,

@@ -72,7 +72,10 @@ export const routes = (meta: Meta, readingMeta: Meta = meta, visitingTenant = fa
     render: (params) => (visitingTenant ? <PlaygroundUnavailable /> : <PlaygroundScreen name={params['name'] ?? ''} />),
   },
   { pattern: 'sessions', render: () => <SessionsScreen meta={meta} /> },
-  { pattern: 'sessions/:id', render: (params) => <SessionDetailScreen id={params['id'] ?? ''} /> },
+  {
+    pattern: 'sessions/:id',
+    render: (params) => <SessionDetailScreen id={params['id'] ?? ''} canOperate={meta.roles.canOperate} />,
+  },
   { pattern: 'workflows', render: () => <WorkflowsScreen meta={meta} /> },
   { pattern: 'workflows/new', render: () => <WorkflowEditorScreen /> },
   {

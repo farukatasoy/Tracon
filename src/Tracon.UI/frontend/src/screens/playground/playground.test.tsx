@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixture, installApiMock, sseFixture, sseFrame, sseResponse } from '../../test/api-fixtures';
-import { renderScreen, screen, waitFor } from '../../test/render';
+import { act, fireEvent, renderScreen, screen, waitFor } from '../../test/render';
 import { PlaygroundScreen } from '../playground';
 
 const agents = [{ name: 'support', displayName: 'Support' }];
@@ -574,5 +574,258 @@ describe('PlaygroundScreen', () => {
     expect(await screen.findByText('Earlier question')).toBeTruthy();
 
     window.history.pushState(null, '', '/');
+  });
+});
+
+describe('PlaygroundScreen token estimate', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    restoreFetch();
+  });
+
+  /** A text of `length` characters that begins with `head`. */
+  function textOf(length: number, head = 'a'): string {
+    return head + 'x'.repeat(length - head.length);
+  }
+
+  function estimate(promptTokens: number, wouldBeRejected = false) {
+    return { promptTokens, contextWindowTokens: 128_000, allowedPromptTokens: 100_000, wouldBeRejected };
+  }
+
+  /**
+   * Opens the composer with real time, then holds time: the pause before an estimate is stepped, never waited for.
+   */
+  async function openComposer(answer: (message: string) => unknown) {
+    const asked: string[] = [];
+    let detailRead = false;
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/agents', agents),
+      {
+        method: 'GET',
+        pattern: 'api/agents/:name',
+        handler: () => {
+          detailRead = true;
+
+          return agentDetail;
+        },
+      },
+      {
+        method: 'POST',
+        pattern: 'api/agents/:name/estimate',
+        handler: (_params, _url, body) => {
+          const message = (body as { message: string }).message;
+          asked.push(message);
+
+          return answer(message);
+        },
+      },
+    ]);
+
+    renderScreen(<PlaygroundScreen name="support" />);
+    const input = await screen.findByTestId('playground-input');
+    await waitFor(() => expect(detailRead).toBe(true));
+    await screen.findByRole('option', { name: 'Support' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const type = (value: string) => fireEvent.change(input, { target: { value } });
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    return { asked, type, pass };
+  }
+
+  it('asks nothing for a text of up to 2000 characters', async () => {
+    const { asked, type, pass } = await openComposer(() => estimate(1));
+
+    type(textOf(2000));
+    await pass(10_000);
+
+    expect(asked).toEqual([]);
+    expect(screen.queryByTestId('token-estimate')).toBeNull();
+  });
+
+  it('asks once, a second after the last keystroke, and says the count is an estimate', async () => {
+    const { asked, type, pass } = await openComposer(() => estimate(734));
+
+    type(textOf(2001, 'first'));
+    await pass(999);
+    type(textOf(2002, 'second'));
+    await pass(999);
+    expect(asked).toEqual([]);
+
+    await pass(1);
+    await pass(100);
+
+    expect(asked).toEqual([textOf(2002, 'second')]);
+    expect(screen.getByTestId('token-estimate').textContent).toBe(
+      'This message: about 734 tokens (estimate) of 100,000 allowed.',
+    );
+    await pass(10_000);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('never shows the answer for a text that has changed since', async () => {
+    let release: (value: unknown) => void = () => {};
+    const { asked, type, pass } = await openComposer((message) =>
+      message.startsWith('old') ? new Promise((resolve) => (release = resolve)) : estimate(200),
+    );
+
+    type(textOf(2001, 'old'));
+    await pass(1000);
+    expect(asked).toHaveLength(1);
+
+    type(textOf(2001, 'new'));
+    release(estimate(999));
+    await pass(100);
+    expect(screen.queryByTestId('token-estimate')).toBeNull();
+
+    await pass(1000);
+    await pass(100);
+    expect(screen.getByTestId('token-estimate').textContent).toContain('about 200 tokens');
+  });
+
+  it('warns when the estimate is over what the model allows', async () => {
+    const { type, pass } = await openComposer(() => estimate(150_000, true));
+
+    type(textOf(2001));
+    await pass(1000);
+    await pass(100);
+
+    expect(screen.getByTestId('token-estimate').textContent).toBe(
+      'This message: about 150,000 tokens (estimate), over the 100,000 the model allows.',
+    );
+  });
+
+  it('says why when no estimate can be made', async () => {
+    const { type, pass } = await openComposer(
+      () => new Response(JSON.stringify({ title: 'Agent has no model binding' }), { status: 400 }),
+    );
+
+    type(textOf(2001));
+    await pass(1000);
+    await pass(100);
+
+    expect(screen.getByTestId('token-estimate').textContent).toContain('Agent has no model binding');
+  });
+});
+
+describe('PlaygroundScreen attachments before the first message', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  /** A server that counts the conversations it reserves, the sessions uploads are filed under and the runs sent. */
+  function server() {
+    const state = { reserved: 0, uploads: [] as (string | null)[], runs: [] as { sessionId?: string; attachmentIds?: string[] }[] };
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/agents', agents),
+      fixture('GET', 'api/agents/:name', agentDetail),
+      {
+        method: 'POST',
+        pattern: 'v1/conversations',
+        handler: () => {
+          state.reserved += 1;
+
+          return { id: `session-${state.reserved}`, object: 'conversation', created_at: 0, metadata: null };
+        },
+      },
+      {
+        method: 'POST',
+        pattern: 'api/attachments',
+        status: 201,
+        handler: (_params, url) => {
+          state.uploads.push(url.searchParams.get('sessionId'));
+
+          return {
+            id: `attachment-${state.uploads.length}`,
+            tenantId: 'default',
+            sessionId: url.searchParams.get('sessionId'),
+            fileName: 'note.txt',
+            mediaType: 'text/plain',
+            byteSize: 4,
+            sha256: 'x',
+            createdAt: '2026-12-23T10:00:00Z',
+          };
+        },
+      },
+      {
+        method: 'POST',
+        pattern: 'api/agents/:name/run',
+        handler: (_params, _url, body) => {
+          state.runs.push(body as { sessionId?: string; attachmentIds?: string[] });
+
+          return sseResponse(
+            sseFrame('run', { runId: `run-${state.runs.length}` }) +
+              sseFrame('update', { contents: [{ $type: 'text', text: `Read ${state.runs.length}` }] }) +
+              sseFrame('done', {}),
+          );
+        },
+      },
+    ]);
+
+    return state;
+  }
+
+  async function attach(user: ReturnType<typeof userEvent.setup>) {
+    await user.upload(screen.getByTestId('attachment-input'), new File(['note'], 'note.txt', { type: 'text/plain' }));
+    await screen.findByTestId('attachment-chip');
+  }
+
+  async function send(user: ReturnType<typeof userEvent.setup>, text: string) {
+    await user.type(screen.getByTestId('playground-input'), text);
+    await user.click(screen.getByTestId('playground-send'));
+  }
+
+  it('files the upload under the conversation the first message is then sent in', async () => {
+    const state = server();
+    const user = userEvent.setup();
+    renderScreen(<PlaygroundScreen name="support" />);
+    await screen.findByTestId('playground-input');
+
+    await attach(user);
+    // Nothing was sent: no session is shown, and none exists on the server.
+    expect(screen.queryByRole('link', { name: /session-1/ })).toBeNull();
+    await send(user, 'read it');
+
+    await screen.findByText('Read 1');
+    expect(state.reserved).toBe(1);
+    expect(state.uploads).toEqual(['session-1']);
+    expect(state.runs[0]?.sessionId).toBe('session-1');
+    expect(state.runs[0]?.attachmentIds).toEqual(['attachment-1']);
+  });
+
+  it('keeps the picked files while the conversation is reserved: clearing the picker empties its list', async () => {
+    const state = server();
+    renderScreen(<PlaygroundScreen name="support" />);
+    const input = (await screen.findByTestId('attachment-input')) as HTMLInputElement;
+
+    // A browser's file list is live: the composer clears the picker right after the change event, which empties it.
+    const picked = [new File(['note'], 'note.txt', { type: 'text/plain' })];
+    Object.defineProperty(input, 'files', { configurable: true, get: () => picked });
+    Object.defineProperty(input, 'value', { configurable: true, get: () => '', set: () => (picked.length = 0) });
+    fireEvent.change(input);
+
+    expect(await screen.findByTestId('attachment-chip')).toBeTruthy();
+    expect(state.uploads).toEqual(['session-1']);
+  });
+
+  it('reserves a new conversation for a new chat', async () => {
+    const state = server();
+    const user = userEvent.setup();
+    renderScreen(<PlaygroundScreen name="support" />);
+    await screen.findByTestId('playground-input');
+
+    await send(user, 'first chat');
+    await screen.findByText('Read 1');
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
+    await attach(user);
+    await send(user, 'second chat');
+
+    await screen.findByText('Read 2');
+    expect(state.uploads).toEqual(['session-2']);
+    expect(state.runs.map((run) => run.sessionId)).toEqual(['session-1', 'session-2']);
   });
 });

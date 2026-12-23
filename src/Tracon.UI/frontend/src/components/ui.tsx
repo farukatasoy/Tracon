@@ -767,7 +767,8 @@ export function Tabs<T extends string>({
       <div
         role="tablist"
         aria-label={label}
-        className="mb-4 flex gap-1"
+        // Wraps rather than widening the page: a session with every tab is wider than a phone.
+        className="mb-4 flex flex-wrap gap-1"
         onKeyDown={(event) => {
           if (event.key === 'ArrowRight') {
             event.preventDefault();

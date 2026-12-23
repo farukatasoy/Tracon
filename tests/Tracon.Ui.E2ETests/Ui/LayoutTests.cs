@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Tracon.Ui.E2ETests.Infrastructure;
 using static Microsoft.Playwright.Assertions;
@@ -240,6 +241,37 @@ public sealed class LayoutTests(BrowserFixture browsers)
         await Expect(session.Page
             .GetByRole(AriaRole.Tab, new() { Name = "Chat history", Exact = true })).ToBeVisibleAsync();
         await AssertNoHorizontalOverflowAsync(session.Page, "Session detail");
+    }
+
+    /// <summary>
+    /// A session that had a live voice conversation has one tab more, and the strip has to wrap: five tabs are wider
+    /// than the screen, and a session without a voice record never shows the fifth.
+    /// </summary>
+    [Fact]
+    public async Task A_session_with_every_tab_does_not_overflow_at_375px_width()
+    {
+        IServiceProvider? services = null;
+        await using var host = await UiHost.StartAsync(configureApp: app => services = app.Services);
+        using var api = new HttpClient { BaseAddress = new Uri(host.UiAddress + "/") };
+        using var run = await api.PostAsJsonAsync("api/agents/support/run", new { message = "hello", sessionId = "every-tab-session" });
+        run.EnsureSuccessStatusCode();
+        await services!.GetRequiredService<IVoiceSessionStore>().SaveAsync(new VoiceSessionRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = "default",
+            SessionId = "every-tab-session",
+            AgentName = "support",
+            StartedAt = DateTimeOffset.UtcNow.AddMinutes(-2),
+            EndedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            Turns = 2,
+        });
+
+        await using var session = await Session.OpenAsync(browsers, host);
+        await session.Page.SetViewportSizeAsync(375, 812);
+        await session.Page.GotoAsync($"{host.UiAddress}/sessions/every-tab-session");
+
+        await Expect(session.Page.GetByRole(AriaRole.Tab)).ToHaveCountAsync(5);
+        await AssertNoHorizontalOverflowAsync(session.Page, "Session detail with every tab");
     }
 
     [Fact]

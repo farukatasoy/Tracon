@@ -1,7 +1,8 @@
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { routes } from './app';
 import { fixture, installApiMock, testMeta, type FixtureRoute } from './test/api-fixtures';
-import { renderScreen, waitFor } from './test/render';
+import { renderScreen, screen, waitFor } from './test/render';
 
 /**
  * `RunStatistics` (`/api/stats`) narrows several OpenAPI-optional fields to
@@ -305,4 +306,30 @@ describe('every route in the table renders to a settled state', () => {
       );
     });
   }
+});
+
+describe('the session route', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  it.each([true, false])('offers the delete of an attachment by the caller’s operator role (%s)', async (canOperate) => {
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/sessions/:sessionId', emptySessionDetail),
+      fixture('GET', 'api/attachments', [
+        { id: 'a-1', tenantId: 'default', sessionId: 'sample', fileName: 'notes.txt', mediaType: 'text/plain', byteSize: 3, sha256: 'x', createdAt: '2026-12-23T10:00:00Z' },
+      ]),
+    ]);
+    const meta = { ...testMeta, roles: { canRead: true, canOperate, canAdminister: canOperate, canAdministerPlatform: false } };
+    const route = routes(meta).find((candidate) => candidate.pattern === 'sessions/:id');
+    const user = userEvent.setup();
+
+    renderScreen(<>{route?.render({ id: 'sample' })}</>);
+    await user.click(await screen.findByRole('tab', { name: 'Attachments' }));
+
+    await screen.findByRole('button', { name: 'Download notes.txt' });
+    expect(screen.queryByRole('button', { name: 'Delete notes.txt' }) !== null).toBe(canOperate);
+  });
 });

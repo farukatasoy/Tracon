@@ -574,7 +574,10 @@ describe('EvalSuiteDetailScreen', () => {
       await openOptions();
       await userEvent.type(screen.getByTestId('eval-options-repetitions'), '100');
 
-      expect(screen.getByTestId('eval-options-calls').textContent).toContain('Agent calls: 300 (cases: 2, repetitions: 100)');
+      // The panel is drawn before the cases answer; it counts them when they arrive.
+      await expect
+        .poll(() => screen.getByTestId('eval-options-calls').textContent)
+        .toContain('Agent calls: 300 (cases: 2, repetitions: 100)');
     });
 
     it('offers no version for a code agent', async () => {

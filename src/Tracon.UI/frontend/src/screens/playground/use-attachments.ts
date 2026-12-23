@@ -22,8 +22,11 @@ export interface UseAttachmentsResult {
  * Uploaded ahead of the message, not bundled with it: the endpoint is a plain
  * multipart POST, independent from the SSE run request. A file is usable in
  * the *next* `run` call as soon as its descriptor comes back.
+ *
+ * Every upload is filed under a session, the chat's own one or the id reserved
+ * for it, so the session screen lists what the chat attached.
  */
-export function useAttachments(sessionId: string | null): UseAttachmentsResult {
+export function useAttachments(reserveSessionId: () => Promise<string>): UseAttachmentsResult {
   const [pending, setPending] = useState<AttachmentDescriptor[]>([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -33,16 +36,20 @@ export function useAttachments(sessionId: string | null): UseAttachmentsResult {
     async (files: FileList | File[]) => {
       setError(null);
       setUploading(true);
+      // Copied before the first await: a picker's list is live, and the composer clears the picker right after this call.
+      const selected = Array.from(files);
 
       try {
-        for (const file of Array.from(files)) {
+        const sessionId = await reserveSessionId();
+
+        for (const file of selected) {
           const form = new FormData();
 
           form.append('file', file, file.name);
 
           const descriptor = await unwrapAs<AttachmentDescriptor>()(
             client.POST('/api/attachments', {
-              params: { query: { sessionId: sessionId ?? undefined } },
+              params: { query: { sessionId } },
               body: form as unknown as { file: string },
             }),
           );
@@ -55,7 +62,7 @@ export function useAttachments(sessionId: string | null): UseAttachmentsResult {
         setUploading(false);
       }
     },
-    [sessionId],
+    [reserveSessionId],
   );
 
   const remove = useCallback((id: string) => {
