@@ -44,7 +44,7 @@ public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture 
     /// <summary>
     /// The members of the document that are dictionaries of string to <c>object</c> on the server: the <c>additionalProperties</c>
     /// bag of the message, content and annotation types, and the arguments of a tool call. Each is named, so the list says
-    /// what the correction changes.
+    /// what the correction changes, and a member the correction finds that is not named here fails the test.
     /// </summary>
     private static readonly (string Schema, string Member)[] ObjectDictionaryMembers =
     [
@@ -185,62 +185,48 @@ public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture 
     public async Task Every_string_keyed_free_form_dictionary_of_a_tracon_type_declares_what_its_values_are()
     {
         var document = await FetchDocumentAsync();
-        var schemas = document.GetProperty("components").GetProperty("schemas");
-        var types = ServerTypes();
-        var examined = 0;
-        var bare = new List<string>();
-
-        foreach (var schema in schemas.EnumerateObject())
-        {
-            if (!types.TryGetValue(schema.Name, out var type) || !schema.Value.TryGetProperty("properties", out var properties))
-            {
-                continue;
-            }
-
-            foreach (var member in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(static member => PublishedDocumentCorrections.IsFreeFormDictionary(member.PropertyType)))
-            {
-                var name = member.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(member.Name);
-
-                if (!properties.TryGetProperty(name, out var property))
-                {
-                    continue;
-                }
-
-                examined++;
-
-                if (!property.TryGetProperty("additionalProperties", out _))
-                {
-                    bare.Add($"{schema.Name}.{name}");
-                }
-            }
-        }
+        var members = TraconDictionaryMembers(document.GetProperty("components").GetProperty("schemas")).ToList();
+        var bare = members
+            .Where(static member => !member.Property.TryGetProperty("additionalProperties", out _))
+            .Select(static member => member.Name)
+            .ToList();
 
         // The generator turns a bare `type: object` into Record<string, never>, which no key may carry a value.
-        examined.ShouldBeGreaterThanOrEqualTo(5);
+        members.Count.ShouldBeGreaterThanOrEqualTo(5);
         bare.ShouldBeEmpty("a dictionary with no value schema is Record<string, never> in TypeScript: " + string.Join(", ", bare));
     }
 
     [Fact]
-    public async Task Every_object_valued_dictionary_member_declares_that_it_takes_any_value()
+    public async Task The_object_valued_dictionaries_of_the_document_are_exactly_the_named_ones()
     {
         var document = await FetchDocumentAsync();
         var schemas = document.GetProperty("components").GetProperty("schemas");
-        var bare = new List<string>();
 
-        foreach (var (schema, member) in ObjectDictionaryMembers)
-        {
-            var property = schemas.GetProperty(schema).GetProperty("properties").GetProperty(member);
+        // The correction writes `{}` ("any JSON value") as the value schema of every dictionary it finds by CLR type:
+        // of JsonElement and of object. The JsonElement ones are members of Tracon types, so what is left over is the
+        // object-valued ones. A new one changes the type a generated client gives the member, so it is named here first.
+        var jsonElementMembers = TraconDictionaryMembers(schemas)
+            .Where(static member => member.Type.GenericTypeArguments is [_, var value] && value == typeof(JsonElement))
+            .Select(static member => member.Name);
+        var found = schemas.EnumerateObject()
+            .Where(static schema => schema.Value.TryGetProperty("properties", out _))
+            .SelectMany(static schema => schema.Value.GetProperty("properties").EnumerateObject()
+                .Where(static property => TakesAnyValue(property.Value))
+                .Select(property => $"{schema.Name}.{property.Name}"))
+            .Except(jsonElementMembers, StringComparer.Ordinal)
+            .ToList();
+        var named = ObjectDictionaryMembers.Select(static entry => $"{entry.Schema}.{entry.Member}").ToList();
 
-            // `{}` is "any JSON value": an object-valued dictionary says nothing narrower than that.
-            if (!property.TryGetProperty("additionalProperties", out var values)
-                || values.ValueKind != JsonValueKind.Object
-                || values.EnumerateObject().Any())
-            {
-                bare.Add($"{schema}.{member}");
-            }
-        }
+        var missing = named.Except(found, StringComparer.Ordinal).ToList();
+        var unnamed = found.Except(named, StringComparer.Ordinal).ToList();
 
-        bare.ShouldBeEmpty("a dictionary with no value schema is Record<string, never> in TypeScript: " + string.Join(", ", bare));
+        missing.ShouldBeEmpty("a dictionary with no value schema is Record<string, never> in TypeScript: " + string.Join(", ", missing));
+        unnamed.ShouldBeEmpty("an object-valued dictionary the list does not name: add it to ObjectDictionaryMembers and name it in the release notes: " + string.Join(", ", unnamed));
+
+        static bool TakesAnyValue(JsonElement property)
+            => property.TryGetProperty("additionalProperties", out var values)
+                && values.ValueKind == JsonValueKind.Object
+                && !values.EnumerateObject().Any();
     }
 
     [Fact]
@@ -463,6 +449,30 @@ public sealed class OpenApiDocumentShapeTests(FullSurfaceOpenApiDocumentFixture 
         responses.TryGetProperty("501", out var notImplemented).ShouldBeTrue($"{operationId} does not list 501");
         notImplemented.GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString()
             .ShouldNotBeNull().ShouldEndWith("/OpenAIErrorEnvelope");
+    }
+
+    // The members of the document that a Tracon type declares as a free-form dictionary.
+    private static IEnumerable<(string Name, Type Type, JsonElement Property)> TraconDictionaryMembers(JsonElement schemas)
+    {
+        var types = ServerTypes();
+
+        foreach (var schema in schemas.EnumerateObject())
+        {
+            if (!types.TryGetValue(schema.Name, out var type) || !schema.Value.TryGetProperty("properties", out var properties))
+            {
+                continue;
+            }
+
+            foreach (var member in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(static member => PublishedDocumentCorrections.IsFreeFormDictionary(member.PropertyType)))
+            {
+                var name = member.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(member.Name);
+
+                if (properties.TryGetProperty(name, out var property))
+                {
+                    yield return ($"{schema.Name}.{name}", member.PropertyType, property);
+                }
+            }
+        }
     }
 
     private static IEnumerable<string> RequiredNames(JsonElement schema)
