@@ -197,6 +197,12 @@ public sealed class AgentExtensionContext
     /// background agents). The extension's tool must not use the name of such a tool, or of another tool that runs
     /// through the chain: a request with both fails.
     /// </para>
+    /// <para>
+    /// A declaration is matched by the exact name, so a misspelled one leaves the tool with the defaults. When the
+    /// first completed run of a compiled agent offers no extension tool under a declared name, Tracon logs one warning
+    /// that names the extension and the declared name. The run is not affected. A tool that only some runs offer can
+    /// cause the warning once; its declaration still applies when it is offered.
+    /// </para>
     /// <example>
     /// <code>
     /// builder.AddTracon()

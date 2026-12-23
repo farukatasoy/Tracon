@@ -123,6 +123,9 @@ internal static class ValidationCodes
     /// <summary>Validation finding <c>loop_criterion_unknown</c>.</summary>
     public const string LoopCriterionUnknown = "loop_criterion_unknown";
 
+    /// <summary>Validation finding <c>loop_criterion_mode_unknown</c>.</summary>
+    public const string LoopCriterionModeUnknown = "loop_criterion_mode_unknown";
+
     /// <summary>Validation finding <c>loop_marker_missing</c>.</summary>
     public const string LoopMarkerMissing = "loop_marker_missing";
 

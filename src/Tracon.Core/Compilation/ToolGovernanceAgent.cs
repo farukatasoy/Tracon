@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
@@ -26,18 +27,28 @@ namespace Tracon;
 /// the inner agent out and runs it has no mark; the agent's last context provider then applies the rules itself
 /// (<see cref="ToolGovernanceContextProvider"/>).
 /// </para>
+/// <para>
+/// A run that completes here reports the declarations that matched none of its tools
+/// (<see cref="ExtensionToolGovernance.ReportUnmatchedDeclarations"/>); a run that fails, is canceled or whose stream
+/// the caller leaves reports nothing.
+/// </para>
 /// </remarks>
 /// <param name="innerAgent">The compiled agent.</param>
 /// <param name="governance">The tool rules of the agent.</param>
 internal sealed class ToolGovernanceAgent(AIAgent innerAgent, ExtensionToolGovernance governance) : DelegatingAIAgent(innerAgent)
 {
     /// <inheritdoc />
-    protected override Task<AgentResponse> RunCoreAsync(
+    protected override async Task<AgentResponse> RunCoreAsync(
         IEnumerable<ChatMessage> messages,
         AgentSession? session = null,
         AgentRunOptions? options = null,
         CancellationToken cancellationToken = default)
-        => base.RunCoreAsync(messages, session, Governed(options), cancellationToken);
+    {
+        var run = Governed(options, out var mark);
+        var response = await base.RunCoreAsync(messages, session, run, cancellationToken).ConfigureAwait(false);
+        governance.ReportUnmatchedDeclarations(mark);
+        return response;
+    }
 
     /// <inheritdoc />
     protected override IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
@@ -45,11 +56,31 @@ internal sealed class ToolGovernanceAgent(AIAgent innerAgent, ExtensionToolGover
         AgentSession? session = null,
         AgentRunOptions? options = null,
         CancellationToken cancellationToken = default)
-        => base.RunCoreStreamingAsync(messages, session, Governed(options), cancellationToken);
+    {
+        var run = Governed(options, out var mark);
+        var updates = base.RunCoreStreamingAsync(messages, session, run, cancellationToken);
+        return governance.ReportsDeclarations ? ReportAtTheEnd(updates, mark, cancellationToken) : updates;
+    }
+
+    private async IAsyncEnumerable<AgentResponseUpdate> ReportAtTheEnd(
+        IAsyncEnumerable<AgentResponseUpdate> updates,
+        ToolRulesRun mark,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var update in updates.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            yield return update;
+        }
+
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            governance.ReportUnmatchedDeclarations(mark);
+        }
+    }
 
     // A chat client agent reads the factory only from its own options type; the members of any other options it
     // reads are the base ones, which are carried over.
-    private ChatClientAgentRunOptions Governed(AgentRunOptions? options)
+    private ChatClientAgentRunOptions Governed(AgentRunOptions? options, out ToolRulesRun mark)
     {
         ChatClientAgentRunOptions run;
 
@@ -71,7 +102,8 @@ internal sealed class ToolGovernanceAgent(AIAgent innerAgent, ExtensionToolGover
         }
 
         run.AdditionalProperties = run.AdditionalProperties?.Clone() ?? new AdditionalPropertiesDictionary();
-        run.AdditionalProperties[ToolRulesRun.PropertyName] = new ToolRulesRun(governance);
+        mark = new ToolRulesRun(governance);
+        run.AdditionalProperties[ToolRulesRun.PropertyName] = mark;
 
         var factory = run.ChatClientFactory;
 

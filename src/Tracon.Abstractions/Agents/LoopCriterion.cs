@@ -92,8 +92,17 @@ public sealed record LoopCriterion
     /// <c>todoCompletion</c> only.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The names of the harness's modes: those of <c>HarnessSettings.Modes</c>, or the framework's
     /// <c>plan</c> and <c>execute</c> when the definition names none. Empty applies the criterion in every mode.
+    /// </para>
+    /// <para>
+    /// Names are matched with exact case. Saving a definition that names a mode the agent does not have, or any
+    /// mode while <c>HarnessSettings.DisableAgentModeProvider</c> is set, is refused with the code
+    /// <c>loop_criterion_mode_unknown</c>. A definition that is already stored, or written in code, still
+    /// compiles and logs a warning. Modes that an agent extension sets on the framework's options are checked
+    /// only when the agent is compiled.
+    /// </para>
     /// </remarks>
     public IReadOnlyList<string> Modes { get => field ?? []; init; }
 

@@ -208,7 +208,8 @@ internal sealed class AgentExtensionRegistry
             modelCallRings.Count == 0 && turnRings.Count == 0
                 ? ChatClientRings.Empty
                 : new ChatClientRings(definition.Name, modelCallRings, turnRings),
-            tools);
+            tools,
+            describedBy);
     }
 
     /// <summary>
@@ -292,14 +293,20 @@ internal sealed class AgentExtensionRegistry
 /// <param name="Wrappers">The wrappers, in the order they were added.</param>
 /// <param name="Rings">The chat client rings, in the order they were added.</param>
 /// <param name="Tools">What the extensions declared about their tools, by name.</param>
+/// <param name="DescribedBy">The name of the extension that declared each tool of <paramref name="Tools"/>.</param>
 internal sealed record ExtensionConfiguration(
     IReadOnlyList<ExtensionWrapper> Wrappers,
     ChatClientRings Rings,
-    IReadOnlyDictionary<string, ExtensionToolOptions> Tools)
+    IReadOnlyDictionary<string, ExtensionToolOptions> Tools,
+    IReadOnlyDictionary<string, string> DescribedBy)
 {
     /// <summary>Gets the result for an agent that names no extension.</summary>
     public static ExtensionConfiguration Empty { get; } =
-        new([], ChatClientRings.Empty, new Dictionary<string, ExtensionToolOptions>(StringComparer.Ordinal));
+        new(
+            [],
+            ChatClientRings.Empty,
+            new Dictionary<string, ExtensionToolOptions>(StringComparer.Ordinal),
+            new Dictionary<string, string>(StringComparer.Ordinal));
 }
 
 /// <summary>A wrapper an extension added, with the extension's name for the error message.</summary>

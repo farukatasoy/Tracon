@@ -53,7 +53,9 @@ internal static class SkillScriptGrantEndpoints
                 "(an API key with PlatformAdmin, the static token, or the Tracon.PlatformAdmin " +
                 "policy; 403 otherwise), because the script runs under the server's own " +
                 "operating-system identity. A name no stored or code skill carries is granted " +
-                "without a pin and authorizes scripts read from disk only. A key needs " +
+                "without a pin and authorizes scripts read from disk only; sending " +
+                "'expectedContentHash' for such a name returns 400, because a script on disk " +
+                "is not pinned. A key needs " +
                 "AgentsRead to read the hash and SecurityAdmin to grant. Granting while script " +
                 "execution is switched off returns 409 rather than succeeding: a grant that " +
                 "reads as active but never allows a run would be misleading. 'expiresAt' is " +
@@ -163,9 +165,10 @@ internal static class SkillScriptGrantEndpoints
     /// platform check.
     /// </para>
     /// <para>
-    /// A name no source carries yet is granted without a pin: such a grant authorizes
-    /// scripts on disk only, and a stored skill created later under the name is
-    /// refused under it.
+    /// A name no code or stored skill carries is granted without a pin: such a grant
+    /// authorizes scripts on disk only, and a stored skill created later under the name
+    /// is refused under it. A hash sent for such a name is refused, not ignored: it
+    /// would read as a pin that nothing checks.
     /// </para>
     /// </remarks>
     private static async ValueTask<(string? ContentHash, ProblemHttpResult? Refused)> PinAsync(
@@ -179,7 +182,13 @@ internal static class SkillScriptGrantEndpoints
 
         if (skill is null)
         {
-            return (null, null);
+            return request.ExpectedContentHash is null
+                ? (null, null)
+                : (null, Invalid(
+                    "Content hash not applicable",
+                    $"No stored or code skill is named '{request.SkillName}', so a grant for it covers only the " +
+                    "scripts of a skill on disk, and a script on disk is not pinned. Remove " +
+                    "'expectedContentHash', or check the skill name."));
         }
 
         if (!SkillScriptHashing.IsWellFormed(request.ExpectedContentHash))

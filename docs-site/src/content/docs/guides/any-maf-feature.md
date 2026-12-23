@@ -321,6 +321,13 @@ The sample test runs an agent that names this extension and sees the run stop at
 request. A provider that wraps its tool in an
 `ApprovalRequiredAIFunction` keeps that requirement, with or without a declaration.
 
+A declaration is matched by the exact tool name, so a misspelled name leaves your tool
+with the defaults and no approval. After the first completed run of a compiled agent,
+Tracon logs one warning for the declarations that no tool of the agent's extensions
+matched in that run. The warning names the extension, the declared name, and the tools
+of your extensions that the run offered. A tool that only some runs offer can cause the
+warning once; its declaration still applies when the tool is offered.
+
 Some tools stay as they are:
 
 - **Tools without a body on the server.** A [hosted tool](/guides/hosted-tools/) and a

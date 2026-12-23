@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Breaking: a `todoCompletion` loop criterion that names a mode the agent does not have is refused when the definition is saved.** The criterion compares the current mode with `modes` with exact case, so a misspelled name (`exeucte`, or `Execute`) never matched and nothing said so. Saving, validating and importing such a definition now reports `loop_criterion_mode_unknown` (`400` on a save). The names are those of `HarnessSettings.Modes`, or the framework's `plan` and `execute` when the definition names none; with `DisableAgentModeProvider` the agent has no mode and every name is refused. A definition that is already stored, or written in code, still compiles and logs a warning. Modes that an agent extension sets are not known when the definition is saved, so they are checked only when the agent is compiled, with the same warning.
+  What to do:
+  - **Breaking: correct the names in `modes` before you save such a definition again, or leave `modes` empty to apply the criterion in every mode.**
+
+- **Breaking: `POST /api/skill-script-grants` refuses `expectedContentHash` for a name that no stored or code skill carries.** Such a grant covers only scripts on disk, which are never pinned: the hash was ignored and an unpinned grant was written. It is now `400`, and neither a grant nor a `script.grant` audit entry is written. A request without the hash is granted as before (`201`); the console sends none for such a name.
+  What to do:
+  - **Breaking: if your automation sends `expectedContentHash` for a skill that exists only on disk, or for a name that does not exist yet, remove it.** If you meant to pin a stored or code skill, check the name.
+
+- **A `DescribeTool` declaration that matches no tool is reported.** A declaration is matched by name, so a misspelled one left the real tool with the defaults: an `External` effect and no approval, and nothing said so. After the first completed run of a compiled agent, Tracon now logs one warning that names the extension, the declared name and the tools of the agent's extensions that the run offered. The run is not affected.
+  What to do:
+  - If you see the warning, correct the name in `DescribeTool`. A tool that only some runs offer can cause it once; the declaration still applies when the tool is offered.
+
 - **A workflow that ends while an agent step waits for a tool approval closes that step again with tool payloads off or cut.** When the request expired unanswered, or the run was canceled, the workflow run closed and the step's run stayed `AwaitingApproval`: with `RecordToolPayloads` off its closing event named no request, and a payload that an approval presenter's text took past `MaxPayloadLength` could not be read. With the option off, the step's `run.awaiting-input` event now holds the `requestId` of each call and nothing else; the tool's name and the presenter's text stay out.
   What to do:
   - Nothing for new runs. A step that is already stuck stays `AwaitingApproval`; cancel its run to close it.

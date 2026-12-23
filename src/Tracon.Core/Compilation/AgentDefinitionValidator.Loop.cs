@@ -39,8 +39,9 @@ internal sealed partial class AgentDefinitionValidator
 
         var registry = _compiler.GetLoopEvaluators();
         var problems = registry.FindProblems(loop, definition.Name);
+        var modeProblems = LoopEvaluatorRegistry.FindUnknownModes(loop, LoopEvaluatorRegistry.DeclaredModeNames(definition));
 
-        foreach (var problem in problems)
+        foreach (var problem in problems.Concat(modeProblems))
         {
             messages.Add(new ValidationMessage
             {
@@ -51,6 +52,7 @@ internal sealed partial class AgentDefinitionValidator
             });
         }
 
+        // A mode name does not stop the judge and reviewer checks; a structural problem does.
         if (problems.Count > 0)
         {
             return;

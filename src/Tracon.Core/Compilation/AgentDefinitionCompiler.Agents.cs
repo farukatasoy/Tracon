@@ -112,7 +112,13 @@ public sealed partial class AgentDefinitionCompiler
         }
 
         return new ExtensionToolGovernance(
-            definition.Name, _context.BuiltInToolGovernance, extensions.Tools, frameworkTools, harness: definition.Harness is not null);
+            definition.Name,
+            _context.BuiltInToolGovernance,
+            extensions.Tools,
+            frameworkTools,
+            harness: definition.Harness is not null,
+            describedBy: extensions.DescribedBy,
+            logger: _loggerFactory?.CreateLogger<ExtensionToolGovernance>());
     }
 
     // The same rules inside the model pipeline govern what a ring of the pipeline adds.
@@ -138,6 +144,42 @@ public sealed partial class AgentDefinitionCompiler
         }
 
         return new ToolGovernanceAgent(agent, toolRules);
+    }
+
+    // A save is refused for a mode name the agent does not have, but a definition that is already stored, or
+    // written in code, keeps compiling. Read after the extensions ran: they may set the modes of an agent whose
+    // definition names none.
+    private void WarnOnUnknownLoopModes(AgentDefinition definition, HarnessAgentOptions options)
+    {
+        if (definition.Harness?.Loop is not { } loop || _loggerFactory is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> modes = options.DisableAgentModeProvider
+            ? []
+            : options.AgentModeProviderOptions?.Modes is { } configured
+                ? [.. configured.Select(static mode => mode.Name)]
+                : LoopEvaluatorRegistry.FrameworkModeNames;
+
+        var problems = LoopEvaluatorRegistry.FindUnknownModes(loop, modes);
+
+        if (problems.Count == 0)
+        {
+            return;
+        }
+
+        var logger = _loggerFactory.CreateLogger<AgentDefinitionCompiler>();
+
+        foreach (var problem in problems)
+        {
+            logger.LogWarning(
+                "Agent '{Agent}' compiled with a loop criterion that cannot work as written ({Code} at {Path}): {Problem}",
+                definition.Name,
+                problem.Code,
+                problem.Path,
+                problem.Message);
+        }
     }
 
     /// <summary>The tenant an agent is compiled for: the current tenant, then the definition's own, then the default.</summary>
@@ -621,6 +663,7 @@ public sealed partial class AgentDefinitionCompiler
         // The model client is built after it, with the extensions' rings.
         var extensions = _agentExtensions.Configure(
             definition, ResolveTenantId(definition), _services ?? NoServices.Instance, chatOptions: null, harnessOptions: options);
+        WarnOnUnknownLoopModes(definition, options);
         var toolRules = ToolRules(definition, extensions, backgroundAgents is not null);
 
         if (toolRules is not null)

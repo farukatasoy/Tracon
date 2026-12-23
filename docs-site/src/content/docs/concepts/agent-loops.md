@@ -68,6 +68,17 @@ Five criterion kinds are built in, and each one takes data only:
 | `backgroundTaskCompletion` | No background task is still running | — |
 | `agentReview` | Another agent of the catalog approves the draft | `reviewerAgent` (required), `reviewerAgentVersion` |
 
+`modes` limits `todoCompletion` to the listed [agent modes](/guides/context-and-memory/#know-the-agent-modes):
+in any other mode the criterion does not ask for another iteration. Leave it empty
+to apply the criterion in every mode. The names are those of the definition's
+`modes`, or `plan` and `execute` when it names none, and they are matched with exact
+case. A save with another name, or with any name while
+`disableAgentModeProvider` is on, is refused with `400` and the code
+`loop_criterion_mode_unknown`. A definition that is already stored, or written in
+code, still compiles and logs a warning. Modes that an
+[agent extension](/guides/any-maf-feature/) sets on the framework's options are
+checked only when the agent is compiled.
+
 A criterion whose logic is code is registered in code and referenced by name,
 the same boundary tools and eval checks live behind:
 
@@ -269,6 +280,7 @@ returns `400` with every message:
 | `loop_outcome_invalid` | `harness.loop.onExhausted` or `.onCriterionError` | The value is not a `LoopOutcome` member |
 | `loop_criterion_kind_missing` | `harness.loop.criteria[i].kind` | The kind is empty |
 | `loop_criterion_unknown` | `harness.loop.criteria[i].kind` | The kind is neither built in nor registered |
+| `loop_criterion_mode_unknown` | `harness.loop.criteria[i].modes[j]` | A `todoCompletion` names a mode the agent does not have |
 | `loop_marker_missing` | `harness.loop.criteria[i].marker` | A `completionMarker` has no marker |
 | `loop_judge_criteria_missing` | `harness.loop.criteria[i].judgeCriteria`, or `.judgeCriteria[j]` for a blank entry | An `aiJudge` has no criterion, or one of its criteria is blank |
 | `loop_judge_unconfigured` | `harness.loop.criteria[i].kind` | An `aiJudge` on a host with no judge model |

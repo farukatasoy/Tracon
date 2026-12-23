@@ -685,7 +685,9 @@ or changing any script stops every script in the skill until it is granted again
 hash that no longer matches returns `409` — read the skill again. In a multi-tenant
 host, granting a stored script also needs platform authority: a key with
 `PlatformAdmin`, the static token, or the `Tracon.PlatformAdmin` policy. A script read
-from disk is not pinned, so keep its directory read-only.
+from disk is not pinned, so keep its directory read-only. A grant for a name that no
+stored or code-defined skill carries covers only disk scripts, so it takes no
+`expectedContentHash`: a request that sends one returns `400` and writes nothing.
 
 :::caution[Tracon does not sandbox]
 It provides **no** filesystem jail, network restriction, memory or CPU quota, or

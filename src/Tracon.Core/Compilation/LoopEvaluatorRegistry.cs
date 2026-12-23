@@ -33,7 +33,10 @@ namespace Tracon;
 /// <para>
 /// <strong>One rule set, two readers.</strong> <see cref="FindProblems"/> is the
 /// only place a loop is judged; <see cref="Build"/> refuses with its list and the
-/// validation report prints it entry by entry, with a code and a path each.
+/// validation report prints it entry by entry, with a code and a path each. The
+/// mode names of <c>todoCompletion</c> are judged by <see cref="FindUnknownModes"/>
+/// instead: the report refuses them, and the compiler only warns, so that a stored
+/// definition keeps running.
 /// </para>
 /// </remarks>
 internal sealed class LoopEvaluatorRegistry
@@ -52,6 +55,9 @@ internal sealed class LoopEvaluatorRegistry
 
     /// <summary>The validation code of a kind that is neither built in nor registered in code.</summary>
     internal const string CriterionUnknownCode = ValidationCodes.LoopCriterionUnknown;
+
+    /// <summary>The validation code of a <c>todoCompletion</c> mode name the agent does not have.</summary>
+    internal const string CriterionModeUnknownCode = ValidationCodes.LoopCriterionModeUnknown;
 
     /// <summary>The validation code of a <c>completionMarker</c> criterion without a marker.</summary>
     internal const string MarkerMissingCode = ValidationCodes.LoopMarkerMissing;
@@ -76,6 +82,9 @@ internal sealed class LoopEvaluatorRegistry
     private const string AiJudgeKind = "aiJudge";
     private const string BackgroundTaskCompletionKind = "backgroundTaskCompletion";
     private const string AgentReviewKind = "agentReview";
+
+    /// <summary>The modes Microsoft Agent Framework gives a harness agent whose definition names none.</summary>
+    internal static readonly string[] FrameworkModeNames = ["plan", "execute"];
 
     private static readonly string[] BuiltInKinds =
     [
@@ -266,6 +275,101 @@ internal sealed class LoopEvaluatorRegistry
         for (var index = 0; index < loop.Criteria.Count; index++)
         {
             AddCriterionProblems(loop.Criteria[index], index, agentName, problems);
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// The mode names the agent of <paramref name="definition"/> will have, as far as the definition alone says.
+    /// </summary>
+    /// <param name="definition">The definition. Its <c>Harness</c> must not be <see langword="null"/>.</param>
+    /// <returns>
+    /// The names; empty when the definition turns the mode provider off; <see langword="null"/> when they are
+    /// only known after the agent is built, because the definition names no modes and names an extension
+    /// that may set them.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="definition"/> is <see langword="null"/>.</exception>
+    public static IReadOnlyList<string>? DeclaredModeNames(AgentDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+
+        var harness = definition.Harness
+            ?? throw new ArgumentException("The definition carries no harness settings.", nameof(definition));
+
+        if (harness.DisableAgentModeProvider)
+        {
+            return [];
+        }
+
+        if (harness.Modes is { } modes)
+        {
+            // An empty list is refused as a mode list of its own, so it is not a set to judge the names against.
+            return modes.Count == 0 ? null : [.. modes.OfType<AgentModeSettings>().Select(static mode => mode.Name)];
+        }
+
+        return definition.ExtensionNames.Count > 0 ? null : FrameworkModeNames;
+    }
+
+    /// <summary>
+    /// Finds the mode names of the <c>todoCompletion</c> criteria that the agent does not have. Such a name
+    /// stops no compilation, so these are not among <see cref="FindProblems"/>.
+    /// </summary>
+    /// <param name="loop">The loop settings.</param>
+    /// <param name="modes">
+    /// The names of the agent's modes, empty when it has no mode provider, or <see langword="null"/> when they
+    /// are not known yet; only blank names are reported then.
+    /// </param>
+    /// <returns>One problem per name, in the order of the settings.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="loop"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// The names are compared with exact case, as the framework's mode provider and its criterion compare them.
+    /// A name outside the set is never the current mode, so the criterion never asks for another iteration
+    /// for it; without a mode provider the criterion cannot read a mode and fails on every iteration.
+    /// </remarks>
+    public static IReadOnlyList<LoopSettingsProblem> FindUnknownModes(LoopSettings loop, IReadOnlyList<string>? modes)
+    {
+        ArgumentNullException.ThrowIfNull(loop);
+
+        var problems = new List<LoopSettingsProblem>();
+
+        for (var index = 0; index < loop.Criteria.Count; index++)
+        {
+            var criterion = loop.Criteria[index];
+
+            if (string.IsNullOrWhiteSpace(criterion.Kind)
+                || !string.Equals(Canonical(criterion.Kind), TodoCompletionKind, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            for (var entry = 0; entry < criterion.Modes.Count; entry++)
+            {
+                var name = criterion.Modes[entry];
+
+                if (!string.IsNullOrWhiteSpace(name) && (modes is null || modes.Contains(name, StringComparer.Ordinal)))
+                {
+                    continue;
+                }
+
+                var reason = modes switch
+                {
+                    { Count: 0 } =>
+                        $"{nameof(HarnessSettings)}.{nameof(HarnessSettings.DisableAgentModeProvider)} turns the " +
+                        "mode provider off, so the agent has no mode and the criterion fails on every iteration. " +
+                        $"Remove '{nameof(LoopCriterion.Modes)}' or turn the mode provider on.",
+                    { } known =>
+                        $"The agent's modes are {string.Join(", ", known.Select(static mode => $"'{mode}'"))}, and " +
+                        "names are matched with exact case. Use one of them, or leave " +
+                        $"'{nameof(LoopCriterion.Modes)}' empty to apply the criterion in every mode.",
+                    null => "A mode name cannot be blank.",
+                };
+
+                problems.Add(new LoopSettingsProblem(
+                    CriterionModeUnknownCode,
+                    $"harness.loop.criteria[{index}].modes[{entry}]",
+                    $"The '{TodoCompletionKind}' loop criterion names the mode '{name}', which the agent does not have. {reason}"));
+            }
         }
 
         return problems;
