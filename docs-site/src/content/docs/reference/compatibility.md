@@ -454,7 +454,7 @@ method exists to prevent.
 
 ## HTTP surface compatibility
 
-The generated HTTP reference contains 194 management and OpenAI-compatible
+The generated HTTP reference contains 197 management and OpenAI-compatible
 operations grouped under 23 domain tags.
 
 Being in the reference and being live in your process are different questions.
@@ -487,7 +487,7 @@ authority is `role ∩ scopes`.
 | `RunsRead` | Runs with their event streams, traces, tool calls and statistics; approvals, jobs, sessions, attachments, conversations, voice sessions, and the requests and answers of workflow runs; the cost estimate of an agent run |
 | `RunsWrite` | Starting, cancelling and replaying a run of an agent, a workflow or an evaluation, on demand and from a schedule; deciding approvals and deleting an approval rule; writing feedback; cancelling a job; branching and deleting sessions; attachments, conversations and speech; it also opens the OpenAI-compatible and AG-UI endpoints |
 | `AgentsRead` | Agent, skill, tool, model, voice, MCP server, agent-extension and loop-criterion catalog reads, and exporting definitions |
-| `AgentsAdmin` | Agent, skill and MCP server definition writes, version rollback, and importing definitions (a file with workflows also needs `WorkflowsAdmin`) |
+| `AgentsAdmin` | Agent, skill and MCP server definition writes, version rollback, importing definitions (a file with workflows also needs `WorkflowsAdmin`), and listing, reading and erasing an agent's file memory |
 | `ExternalInvoke` | Explicitly exposed MCP-server and A2A invocation surfaces |
 | `KnowledgeRead` | Knowledge collection listing and semantic search |
 | `KnowledgeAdmin` | Knowledge document upload and deletion |

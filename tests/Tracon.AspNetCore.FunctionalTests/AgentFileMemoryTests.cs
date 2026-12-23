@@ -13,8 +13,8 @@ using FakeModelProvider = Tracon.Testing.FakeModelProvider;
 namespace Tracon.AspNetCore.FunctionalTests;
 
 /// <summary>
-/// The file memory of an agent belongs to its name, not to a session or a data subject: no deletion Tracon offers
-/// reaches it.
+/// The file memory of an agent belongs to its name, not to a session or a data subject: deleting a session, a data
+/// subject or the agent does not reach it. Only the explicit erasure of the agent's file memory does.
 /// </summary>
 /// <remarks>
 /// The claim crosses the HTTP boundary (the erasure and the agent delete are the endpoints a consumer calls), the DI

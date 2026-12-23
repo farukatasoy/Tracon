@@ -28,7 +28,7 @@ public enum ApiKeyScope
     /// <summary>Catalog and definition reads.</summary>
     AgentsRead = 2,
 
-    /// <summary>Definition writes, version rollback.</summary>
+    /// <summary>Definition writes, version rollback, and listing, reading and erasing an agent's file memory.</summary>
     AgentsAdmin = 3,
 
     /// <summary>

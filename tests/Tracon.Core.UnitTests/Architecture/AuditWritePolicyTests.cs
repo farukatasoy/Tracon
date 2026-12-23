@@ -34,10 +34,11 @@ public sealed class AuditWritePolicyTests
 
     /// <summary>
     /// The fail-closed operations: the file each one lives in, and every action name it
-    /// writes. This list IS the published contract of the audit guarantee — nine operations refuse to
+    /// writes. This list IS the published contract of the audit guarantee — ten operations refuse to
     /// apply when their audit entry cannot be written, and every other audit write is
     /// best-effort. The seventh is answering a workflow request; the eighth is releasing a locked
-    /// workflow answer; the ninth is answering a tool's request for user input.
+    /// workflow answer; the ninth is answering a tool's request for user input; the tenth is erasing
+    /// an agent's file memory.
     /// </summary>
     /// <remarks>
     /// Adding or removing an entry changes a published security guarantee, so it travels
@@ -100,18 +101,24 @@ public sealed class AuditWritePolicyTests
             "Answering a tool's request for user input",
             "src/Tracon.AspNetCore/Internal/ToolInputResolver.cs",
             ["tool_input.answer"]),
+        (
+            // The erasure of the directory every session and user of an agent shares: nothing can bring the files
+            // back, so the record of who erased them comes first.
+            "Erasing an agent's file memory",
+            "src/Tracon.AspNetCore/Endpoints/AgentEndpoints.FileMemory.cs",
+            ["agent.file-memory.erased"]),
     ];
 
     /// <summary>
     /// The expected number of <c>WriteOrThrowAsync</c> call sites across the whole tree.
     /// </summary>
     /// <remarks>
-    /// TWELVE, not nine: grant and revoke are two call sites of one operation, so are the
+    /// THIRTEEN, not ten: grant and revoke are two call sites of one operation, so are the
     /// trigger upsert and the trigger delete, and an approval decision can arrive on two
     /// surfaces (the approval inbox and the run request body). Counting operations and
     /// counting call sites are different questions, and this test asks both.
     /// </remarks>
-    private const int ExpectedFailClosedCallSites = 12;
+    private const int ExpectedFailClosedCallSites = 13;
 
     /// <remarks>
     /// No <c>\b</c> before <c>auditLog</c> — a word boundary does not exist between
@@ -194,8 +201,8 @@ public sealed class AuditWritePolicyTests
             .Distinct(StringComparer.Ordinal)
             .Count()
             .ShouldBe(
-                9,
-                "The published guarantee names nine fail-closed operations. Changing that number "
+                10,
+                "The published guarantee names ten fail-closed operations. Changing that number "
                 + "changes what consumers were promised, not just this test.");
 
         foreach (var (operation, file, actions) in FailClosedOperations)
@@ -227,7 +234,7 @@ public sealed class AuditWritePolicyTests
 
         missing.ShouldBeEmpty(
             "A fail-closed operation no longer takes the fail-closed path, or moved file. Each "
-            + "of these nine operations refuses to apply when its audit entry cannot be written; "
+            + "of these ten operations refuses to apply when its audit entry cannot be written; "
             + "losing that is invisible until the audit store actually breaks in production.");
     }
 

@@ -30,6 +30,12 @@ public sealed record MemorySettings
     /// <c>AgentFileStore</c> is registered; the built-in store keeps files in
     /// memory, so they do not survive a restart unless you register your own.
     /// </summary>
+    /// <remarks>
+    /// The files belong to the agent, not to a session or a user: every session and every user of the agent
+    /// reads them, so one user's words can reach another. Deleting a session, a data subject or the agent, and
+    /// retention, leave them. An administrator lists, reads and erases them with the
+    /// <c>/api/agents/{name}/file-memory</c> endpoints.
+    /// </remarks>
     public bool EnableFileMemory { get; init; }
 
     /// <summary>Gets a value that turns on todo tracking.</summary>

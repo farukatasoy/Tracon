@@ -76,8 +76,8 @@ public interface IAgentDefinitionStore
     /// To start clean, remove each one on its own path. Conversation memory and session
     /// workspace files go with their session: delete the session, erase the data subject,
     /// or let the retention of sessions expire it. File memory belongs to the name, and no
-    /// Tracon path deletes it, not even a data subject erasure or retention: use another
-    /// name, or delete the <c>{tenant}/{agent}/</c> prefix in the file store.
+    /// data subject erasure or retention reaches it: an administrator erases it with
+    /// <c>DELETE /api/agents/{name}/file-memory</c>, which also works after this delete.
     /// </para>
     /// </remarks>
     /// <param name="name">The agent name.</param>

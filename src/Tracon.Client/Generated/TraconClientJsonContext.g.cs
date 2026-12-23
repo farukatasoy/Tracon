@@ -27,6 +27,8 @@ namespace Tracon.Client.Generated;
 [JsonSerializable(typeof(AgentDefinition))]
 [JsonSerializable(typeof(AgentDefinitionRequest))]
 [JsonSerializable(typeof(AgentDetailResponse))]
+[JsonSerializable(typeof(AgentFileMemoryEraseResult))]
+[JsonSerializable(typeof(AgentFileMemoryResponse))]
 [JsonSerializable(typeof(AgentRollbackRequest))]
 [JsonSerializable(typeof(AgentRunRequest))]
 [JsonSerializable(typeof(AgentSkillDefinition))]

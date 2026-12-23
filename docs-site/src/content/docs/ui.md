@@ -108,6 +108,12 @@ The detail screen carries the model binding, tools, skills, callable agents, and
 a database agent — the version history with a diff between any two versions and a
 one-click rollback.
 
+For an agent with file memory, an administrator also sees its **File memory** panel: the
+paths and sizes of the files every session and user of the agent shares, and **Erase file
+memory**, which deletes all of them after a confirmation. The content of a file, and the file
+memory of a deleted agent, are read over HTTP
+([manage an agent's file memory](/guides/context-and-memory/#manage-an-agents-file-memory)).
+
 The editor validates as you save, using the same rules the compiler applies. An
 unknown tool, skill, or extension name is refused at write time, not on the first run.
 The Skills panel has one box, *Read skills without approval*. Check it for an agent that runs where

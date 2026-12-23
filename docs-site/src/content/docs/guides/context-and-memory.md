@@ -299,6 +299,49 @@ workspace (three boxes). It does not currently expose vector search, the search 
 memory, or MCP resource URIs. Set those through code or the management HTTP API. Set
 MCP resource URIs in code.
 
+### Manage an agent's file memory
+
+The file memory is one directory of the file store, `{tenant}/{agent}/`. Every session and
+every user of the agent reads it, so what one user told the agent can reach another user. A
+file carries no session and no user, so no deletion of a session, a data subject or an agent
+finds it, and neither does retention. Text search reads the same directory, so the files your
+application puts there for search belong to it too.
+
+An administrator lists, reads and erases the directory over HTTP. The three endpoints need the
+`Admin` policy, and an API key needs the `AgentsAdmin` scope:
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/agents/{name}/file-memory?skip=0&take=100` | Lists the paths, sizes and last changes, with the number of files and bytes of the whole directory |
+| `GET /api/agents/{name}/file-memory/file?path=notes.md` | Returns one file as a text attachment |
+| `DELETE /api/agents/{name}/file-memory` | Deletes every file and answers `{ "deletedFiles": n }` |
+
+```bash
+curl 'http://localhost:5081/tracon/api/agents/support/file-memory'
+curl 'http://localhost:5081/tracon/api/agents/support/file-memory/file?path=notes.md'
+curl -X DELETE 'http://localhost:5081/tracon/api/agents/support/file-memory'
+```
+
+- The erasure takes the whole directory. There is no delete of one file: the model reads an
+  index of its files (`memories.md`) that only the framework rebuilds, so the index would go
+  on naming a deleted file.
+- It works after the agent is deleted. Use the old name.
+- It does not stop a run. A run of the agent that is in progress can write again, so cancel it
+  or wait for it first when nothing may remain.
+- An [audit entry](/concepts/governance/#what-is-guaranteed-to-be-written)
+  (`agent.file-memory.erased`, with the agent and the number of files) is written before the
+  first file is deleted. If it cannot be written, nothing is deleted. Reading a file writes no
+  audit entry.
+- The SQL file stores delete the directory in one statement. A file store you bring is walked
+  file by file, so an erasure that fails part way leaves some files; repeat the call to finish it.
+- The name must be one path segment, and `~workspace` is reserved. Everything below the
+  directory goes: for agents you define in code, erasing `support` also takes the files of an
+  agent named `support/v2`.
+- With [content protection](/concepts/governance/#content-protection) on and the key missing,
+  the erasure still works, and a read answers `500`.
+
+The console lists the files on the agent's page and offers **Erase file memory** there.
+
 ## Remember a user across sessions
 
 A session keeps one conversation. Conversation memory keeps what a *user* said, and
@@ -434,8 +477,8 @@ Two things do not delete the records:
   the sessions or erase the data subject first if the new agent must start clean.
 - **A data subject erasure and retention do not reach the file memory.** They delete the
   conversation memory and the workspace files of sessions. The agent's file memory belongs to
-  its name, not to a session, and no Tracon path deletes it. See
-  [Whose files they are](#whose-files-they-are).
+  its name, not to a session, and goes only when an administrator
+  [erases it](#manage-an-agents-file-memory).
 
 The store can keep data for its own reasons, such as backups. Tracon cannot delete
 that.
@@ -525,13 +568,13 @@ matters when you [delete the session](/concepts/sessions/#delete-what-a-workflow
 The agent in the key is the agent's name. Delete a stored agent and create it again under the
 same name, and it continues its sessions and sees their files.
 
-The file memory belongs to the agent name, and Tracon does not delete it. It sits under
-`{tenant}/{agent}/` in the file store, shared by every session and every user of the agent.
-Deleting a session, a [data subject erasure](/concepts/governance/#data-subject-rights) and the
+The file memory belongs to the agent name. It sits under `{tenant}/{agent}/` in the file store,
+shared by every session and every user of the agent. Deleting a session, a
+[data subject erasure](/concepts/governance/#data-subject-rights) and the
 [retention](/concepts/governance/#retention) of sessions delete workspace files, not file
 memory. Deleting the agent deletes neither. An agent created again under the same name reads
-the file memory of the old one. To start clean, use another name, or delete the
-`{tenant}/{agent}/` prefix in your file store.
+the file memory of the old one. To start clean, use another name, or
+[erase the file memory](#manage-an-agents-file-memory).
 
 A path leaves the workspace through nothing: a path with `..`, a rooted path, or a path
 over 400 characters is refused, and the model reads the reason as the result of the

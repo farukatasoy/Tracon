@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **An administrator can list, read and erase an agent's file memory.** Every session and user of an agent shares its file memory, and no deletion of a session, a data subject or the agent reaches it. `GET /api/agents/{name}/file-memory` lists the files, `…/file-memory/file?path=` returns one as a text attachment, and `DELETE /api/agents/{name}/file-memory` erases the whole directory, also for a deleted agent. The endpoints need the `Admin` policy and the `AgentsAdmin` scope, and the console shows the list with an **Erase file memory** button on the agent's page. The erasure writes the audit entry `agent.file-memory.erased` (the agent and the number of files) first and deletes nothing when it cannot be written, so the fail-closed audit operations are ten.
+  What to do:
+  - Nothing to keep the current behaviour: no deletion calls the new endpoint on its own. To answer a data subject request, check the file memory of the agents the person used.
+  - If your `IAuditLog` or your alerts name the fail-closed actions, add `agent.file-memory.erased`.
+
 - **A workflow that ends while an agent step waits for a tool approval closes that step again with tool payloads off or cut.** When the request expired unanswered, or the run was canceled, the workflow run closed and the step's run stayed `AwaitingApproval`: with `RecordToolPayloads` off its closing event named no request, and a payload that an approval presenter's text took past `MaxPayloadLength` could not be read. With the option off, the step's `run.awaiting-input` event now holds the `requestId` of each call and nothing else; the tool's name and the presenter's text stay out.
   What to do:
   - Nothing for new runs. A step that is already stuck stays `AwaitingApproval`; cancel its run to close it.

@@ -289,7 +289,7 @@ detail and must stay traceable after retention deletes the run.
 Most writes happen in store **decorators** rather than in endpoints, so no code path
 can change one of those entities without an entry. The rest are written by the
 endpoint itself, where the audited unit is the operation and not the row it touches —
-branching a session, erasing a data subject, or rotating an API key.
+branching a session, erasing a data subject or an agent's file memory, or rotating an API key.
 
 The actor comes from your authentication. With none configured the actor is `null`,
 and that is not hidden.
@@ -325,6 +325,7 @@ made it first.
 | An answer to a workflow's pending request that starts a run, [in either response mode](/concepts/workflow-answers/) | The answer is refused with `500`; no run starts and nothing is recorded |
 | [Releasing a locked workflow answer](/concepts/workflow-answers/#releasing-a-locked-answer) (`workflow.response.abandoned`) | The answer is not released |
 | An answer to a tool's request for user input ([MCP elicitation](/concepts/tools/#a-server-asks-the-user-for-input)) | The answer is refused; the tool call does not run again. The entry names the fields, never a value |
+| Erasing an [agent's file memory](/guides/context-and-memory/#manage-an-agents-file-memory) (`agent.file-memory.erased`) | No file is deleted. The entry names the agent and the number of files, never a file name or content |
 
 **Best-effort — the operation continues and the record can be missing.** Every other
 audit write takes this path: the failure is logged as a warning, and the call carries
@@ -478,7 +479,7 @@ approval card.
 
 :::note[The audit entry is written before the decision is applied]
 An approval decision that cannot be recorded is not applied at all. This is one of the
-nine fail-closed operations listed in
+ten fail-closed operations listed in
 [What is guaranteed to be written](#what-is-guaranteed-to-be-written); every other
 audit write is best-effort and is swallowed on failure.
 :::
@@ -670,6 +671,13 @@ repeat it when the store is back. A copy that is already gone when a later step 
 the request deletes the rest, and its audit entry counts only what was left. The preview counts them under `conversation_memory` and `session_workspace`, and the
 export lists them (for a workspace file: `sessionId`, `agent`, `path` and `content`). Records the store keeps for its
 own reasons, such as backups, are outside Tracon's reach.
+
+**File memory is not part of an erasure or an export.** A file an agent keeps in its
+[file memory](/guides/context-and-memory/#manage-an-agents-file-memory) carries no session and
+no user, so nothing can tell which of the files came from this person, and the answer of the
+erasure does not count them. When an agent with file memory took part in the subject's
+conversations, an administrator reads its file memory and, if needed, erases it as part of the
+request.
 
 A [workflow's session](/concepts/sessions/#delete-what-a-workflow-kept) has no session row. When
 your resolver names a top-level workflow run in `RunIds`, the memory records and workspace files
