@@ -78,6 +78,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   What to do:
   - Nothing.
 
+- **The published list of configuration keys names the chat price keys the host reads.** It named five keys under `Tracon:Pricing:Providers`, and the host has never read a price there: `Tracon:Pricing:Providers:*:*:InputCostPerMillionTokens`, `Tracon:Pricing:Providers:*:*:OutputCostPerMillionTokens`, `Tracon:Pricing:Providers:*:*:CachedInputCostPerMillionTokens`, `Tracon:Pricing:Providers:*:*:CacheWriteCostPerMillionTokens` and `Tracon:Pricing:Providers:*:*:CacheWriteLongCostPerMillionTokens`. The keys it reads are `Tracon:Pricing:{provider}:{model}:Input`, `Output`, `CachedInput`, `CacheWrite` and `CacheWriteLong`.
+  What to do:
+  - **If your configuration sets a price under `Tracon:Pricing:Providers`, move it to `Tracon:Pricing:{provider}:{model}`.** It never counted toward a run's cost.
+
 - **`AzureOpenAIProviderOptions.MaxRetries` (`Tracon:Providers:AzureOpenAI:MaxRetries`) sets how often the client sends a failed call again, from `0` to `10`.** Left out, the client's own three apply. It works like the option of the OpenAI provider. Google needs none: its client sends a failed call once.
   What to do:
   - Nothing unless you want another count.
