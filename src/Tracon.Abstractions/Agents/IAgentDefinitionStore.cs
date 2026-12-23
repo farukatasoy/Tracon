@@ -69,7 +69,7 @@ public interface IAgentDefinitionStore
     /// was kept under the name: the conversation memory records, the session workspace files,
     /// the file memory and the session records all stay. An agent created again under the
     /// same name reads them as its own, in the same tenant only. Conversation memory stays
-    /// with the user who said it. File memory is shared by every user of the name, and the
+    /// with the user who said it. A plain agent's file memory is shared by every user of the name, and the
     /// files of a session are seen by whoever may continue that session.
     /// </para>
     /// <para>

@@ -512,7 +512,7 @@ namespace Tracon.Client.Generated
         /// Deletes an agent definition and its version history.
         /// </summary>
         /// <remarks>
-        /// The delete removes the current definition together with every stored version; it is not a soft delete and there is no rollback afterwards. A code-defined name returns 409. A name with no stored definition returns 404, so the call is not idempotent across repeats. Runs already recorded for the agent are kept — the run history does not depend on the definition still existing. The version numbering is kept too: an agent created again under the name starts one above the highest version the name ever had, so a pin to a deleted version finds no version. The name is the agent's identity, and the delete removes nothing kept under it: conversation memory, session workspace files, file memory and sessions stay, and an agent created again under the name reads them, in the same tenant only. Conversation memory stays with the user who said it; file memory is shared by every user of the name, and the files of a session are seen by whoever may continue that session. Conversation memory and workspace files go with their session (DELETE /api/sessions/{id}, DELETE /api/data-subjects/{id}, or the retention of sessions). File memory goes only when DELETE /api/agents/{name}/file-memory erases it, which also works after the agent is deleted.
+        /// The delete removes the current definition together with every stored version; it is not a soft delete and there is no rollback afterwards. A code-defined name returns 409. A name with no stored definition returns 404, so the call is not idempotent across repeats. Runs already recorded for the agent are kept — the run history does not depend on the definition still existing. The version numbering is kept too: an agent created again under the name starts one above the highest version the name ever had, so a pin to a deleted version finds no version. The name is the agent's identity, and the delete removes nothing kept under it: conversation memory, session workspace files, file memory and sessions stay, and an agent created again under the name reads them, in the same tenant only. Conversation memory stays with the user who said it; a plain agent's file memory is shared by every user of the name, and the files of a session are seen by whoever may continue that session. Conversation memory and workspace files go with their session (DELETE /api/sessions/{id}, DELETE /api/data-subjects/{id}, or the retention of sessions). File memory goes only when DELETE /api/agents/{name}/file-memory erases it, which also works after the agent is deleted.
         /// </remarks>
         /// <returns>No Content</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -1499,7 +1499,7 @@ namespace Tracon.Client.Generated
         /// Lists the files of an agent's file memory.
         /// </summary>
         /// <remarks>
-        /// An agent's file memory is one directory of the file store, '{tenant}/{agent}', shared by every session and every user of the agent. The agent's text search reads the same directory, so files the application put there for search are listed too. The agent does not have to exist: the memory of a deleted agent is listed under its old name, and a name with no files answers 200 with an empty list. Only the caller's tenant is reached. Files are ordered by path, compared ordinally. Paging is offset based: 'skip' defaults to 0 and 'take' to 100, and 'take' is clamped to the 1..500 range rather than rejected; 'totalFiles' and 'totalBytes' are of the whole directory. The content of a file is read from the file endpoint. A name that is not one path segment answers 400: a '/', a '\' or a control character, a leading or trailing space, '.', '..', or a name that starts with the reserved '~workspace'. When the size of a file written before sizes were kept cannot be read because its content is protected and its key is missing, the answer is 500 'File memory could not be read'; the erasure still works.
+        /// An agent's file memory is one directory of the file store, '{tenant}/{agent}'. It carries no user: every session of a plain agent reads the same files, and a harness agent keeps a folder for each session inside it. The agent's text search reads the whole directory, so files the application put there for search are listed too. The agent does not have to exist: the memory of a deleted agent is listed under its old name, and a name with no files answers 200 with an empty list. Only the caller's tenant is reached. Files are ordered by path, compared ordinally. Paging is offset based: 'skip' defaults to 0 and 'take' to 100, and 'take' is clamped to the 1..500 range rather than rejected; 'totalFiles' and 'totalBytes' are of the whole directory. The content of a file is read from the file endpoint. A name that is not one path segment answers 400: a '/', a '\', '%2F' or a control character, a trailing space, '.', '..', or a name that starts with the reserved '~workspace'. A directory that can hold another agent's files too answers 409 and nothing is read: an agent of this tenant whose name is this one followed by '/' and more, and, with a file store that is not one of the SQL stores, one whose name differs only in letter case or reaches the directory through '\' or an extra '/'. The answer names that agent. When the agents cannot be read, the answer is 503 and nothing is read. When the size of a file written before sizes were kept cannot be read because its content is protected and its key is missing, the answer is 500 'File memory could not be read'; the erasure still works.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -1577,6 +1577,16 @@ namespace Tracon.Client.Generated
                             throw new TraconApiException<ProblemDetails>("Bad Request", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
+                        if (status_ == 409)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Conflict", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
                         if (status_ == 500)
                         {
                             var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
@@ -1585,6 +1595,16 @@ namespace Tracon.Client.Generated
                                 throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
                             }
                             throw new TraconApiException<ProblemDetails>("Internal Server Error", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        if (status_ == 503)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Service Unavailable", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
                         {
@@ -1611,7 +1631,7 @@ namespace Tracon.Client.Generated
         /// Erases an agent's file memory.
         /// </summary>
         /// <remarks>
-        /// Deletes every file of the directory '{tenant}/{agent}' of the file store: the memory files, the memory index, the description files and every file the application put there for the agent's text search. There is no delete of one file, because the memory index would go on naming it. The agent does not have to exist, and a name with no files answers 'deletedFiles' 0. Everything below the directory goes, so also the memory of an agent defined in code whose name is this one followed by '/' and more. Session workspace files, conversation memory and sessions stay. The call does not stop a run: a run of the agent that is in progress can write again afterwards, so cancel it or wait for it when nothing may remain. An audit entry ('agent.file-memory.erased': the agent and the number of files, no file name or content) is written before anything is deleted; when it cannot be written the call fails with 500 and nothing is deleted. The SQL file stores delete the directory in one statement. A file store the application brings is walked file by file, which is not atomic: a call that fails part way leaves the rest, and the next call finishes it. Nothing else erases file memory: deleting a session, a data subject or the agent, and retention, leave it in place. A name that is not one path segment answers 400, as the listing does.
+        /// Deletes every file of the directory '{tenant}/{agent}' of the file store: the memory files, the memory index, the description files and every file the application put there for the agent's text search. There is no delete of one file, because the memory index would go on naming it. The agent does not have to exist, and a name with no files answers 'deletedFiles' 0. A directory that can hold another agent's files too answers 409 and nothing is deleted or audited, as for the listing; agents that cannot be read answer 503. Session workspace files, conversation memory and sessions stay. The call does not stop a run: a run of the agent that is in progress can write again afterwards, so cancel it or wait for it when nothing may remain. An audit entry ('agent.file-memory.erased': the agent and the number of files, no file name or content) is written before anything is deleted; when it cannot be written the call fails with 500 and nothing is deleted. The SQL file stores delete the directory in one statement. A file store the application brings is walked file by file, which is not atomic: a call that fails part way leaves the rest, and the next call finishes it. Nothing else erases file memory: deleting a session, a data subject or the agent, and retention, leave it in place. A name that is not one path segment answers 400, as the listing does.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -1679,6 +1699,26 @@ namespace Tracon.Client.Generated
                             throw new TraconApiException<ProblemDetails>("Bad Request", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
+                        if (status_ == 409)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Conflict", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        if (status_ == 503)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Service Unavailable", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
                         {
                             var responseData_ = response_.Content == null ? null : await ReadAsStringAsync(response_.Content, cancellationToken).ConfigureAwait(false);
                             throw new TraconApiException("The HTTP status code of the response was not expected (" + status_ + ").", status_, responseData_, headers_, null);
@@ -1703,7 +1743,7 @@ namespace Tracon.Client.Generated
         /// Returns the text of one file of an agent's file memory.
         /// </summary>
         /// <remarks>
-        /// 'path' is a path as the listing gives it, below the agent's directory. An empty or absolute path, an empty, '.' or '..' segment, a '\' or a control character, a path longer than the store keeps, or a name that is not one segment answers 400. Encode the value: a '+' that is not encoded reads as a space. The answer is the text as 'text/plain; charset=utf-8' with 'Content-Disposition: attachment' and 'X-Content-Type-Options: nosniff', so a browser downloads it instead of rendering it: the content comes from conversations and may hold HTML. The text comes back as written, also when content protection is on. A file that is not there answers 404 'File memory file not found'. When the server cannot decrypt the file, the answer is 500 'File memory could not be read'. A read is not written to the audit trail.
+        /// 'path' is a path as the listing gives it, below the agent's directory. An empty or absolute path, an empty, '.' or '..' segment, a '\' or a control character, a path longer than the store keeps, or a name that is not one segment answers 400. Encode the value: a '+' that is not encoded reads as a space. The answer is the text as 'text/plain; charset=utf-8' with 'Content-Disposition: attachment' and 'X-Content-Type-Options: nosniff', so a browser downloads it instead of rendering it: the content comes from conversations and may hold HTML. The text comes back as written, also when content protection is on. A file that is not there answers 404 'File memory file not found'. When the server cannot decrypt the file, the answer is 500 'File memory could not be read'. A name whose directory can hold another agent's files answers 409, and agents that cannot be read answer 503, as for the listing. A read is not written to the audit trail.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -1784,6 +1824,16 @@ namespace Tracon.Client.Generated
                             throw new TraconApiException<ProblemDetails>("Not Found", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
+                        if (status_ == 409)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Conflict", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
                         if (status_ == 500)
                         {
                             var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
@@ -1792,6 +1842,16 @@ namespace Tracon.Client.Generated
                                 throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
                             }
                             throw new TraconApiException<ProblemDetails>("Internal Server Error", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        if (status_ == 503)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<ProblemDetails>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<ProblemDetails>("Service Unavailable", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
                         {

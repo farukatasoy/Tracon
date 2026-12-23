@@ -508,7 +508,7 @@ agent has no other identity. What Tracon keeps for an agent is kept under its na
 `DELETE /api/agents/{name}` deletes the definition and none of these. Create the agent again under
 the same name and it reads them as its own: a user's earlier memory, the files of a session, and
 the file memory. It continues an old session too. Nothing crosses a tenant. Conversation memory
-stays with the user who said it, but file memory is shared by every user of the name, so the new
+stays with the user who said it, but a plain agent's file memory is shared by every user of the name, so the new
 agent's users read the notes the old agent kept for anyone. If the new agent has another purpose,
 give it another name, or remove what the old one kept first:
 

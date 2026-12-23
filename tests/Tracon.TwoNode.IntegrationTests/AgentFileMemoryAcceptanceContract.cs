@@ -12,7 +12,8 @@ namespace Tracon.TwoNode.IntegrationTests;
 
 /// <summary>
 /// The file memory endpoints on a real database server: they list, read and erase the directory of one agent of one
-/// tenant, matched by path prefix in SQL, and nothing whose name only looks like it.
+/// tenant, matched by path prefix in SQL, nothing whose name only looks like it, and never a directory that holds
+/// another agent's files.
 /// </summary>
 /// <remarks>
 /// The directory is a <c>LIKE</c> prefix, and each server reads wildcards and compares text its own way: a bracket is a
@@ -27,13 +28,24 @@ public abstract class AgentFileMemoryAcceptanceContract
     /// <returns>The database the host connects to.</returns>
     protected abstract TwoNodeDatabase NewDatabase();
 
-    /// <summary>The listing and the read answer the agent's files; the erasure takes exactly its directory in its tenant.</summary>
+    /// <summary>
+    /// The listing and the read answer the agent's files, the erasure takes exactly its directory in its tenant, and a
+    /// directory that holds another agent's files is refused.
+    /// </summary>
     /// <returns>A task that completes when the scenario is done.</returns>
     [Fact]
     public async Task The_erasure_takes_exactly_the_directory_of_the_agent_in_its_tenant()
     {
         var database = NewDatabase();
-        await using var host = await TraconTestHost.StartAsync(configureTracon: database.Use);
+        // In the catalog: a name that differs only in case (another directory on a server that keeps names) and an agent
+        // whose directory lies inside another name's.
+        await using var host = await TraconTestHost.StartAsync(configureTracon: builder =>
+        {
+            database.Use(builder);
+            builder.AddAgent(TestData.Definition(Agent));
+            builder.AddAgent(TestData.Definition("ACME"));
+            builder.AddAgent(TestData.Definition("support/v2"));
+        });
 
         await SeedAsync(host, "default", Agent, Agent + "/notes.md", "the favourite colour is teal");
         await SeedAsync(host, "default", Agent, Agent + "/memories.md", "- notes.md");
@@ -47,8 +59,12 @@ public abstract class AgentFileMemoryAcceptanceContract
         var workspace = SessionWorkspacePaths.AgentRoot("default", "session-1", Agent);
         await SeedPathAsync(host, "default", Agent, workspace + "/draft.md", "a draft");
         await SeedAsync(host, "tenant-b", Agent, Agent + "/notes.md", "the other tenant's");
+        await SeedAsync(host, "default", "support", "support/notes.md", "support's");
+        await SeedAsync(host, "default", "support/v2", "support/v2/notes.md", "the second version's");
+        await SeedAsync(host, "default", "lead", "lead/notes.md", "kept");
+        await SeedAsync(host, "default", " lead", " lead/notes.md", "with a leading space");
         var seeded = await database.CountRowsAsync("agent_files");
-        seeded.ShouldBe(10);
+        seeded.ShouldBe(14);
 
         var listing = await ReadJsonAsync(host, $"agents/{Agent}/file-memory");
         listing.GetProperty("totalFiles").GetInt32().ShouldBe(2);
@@ -64,6 +80,22 @@ public abstract class AgentFileMemoryAcceptanceContract
             (await file.Content.ReadAsStringAsync()).ShouldBe("the favourite colour is teal");
         }
 
+        // The server keeps the letter case of a path.
+        using (var other = await host.Client.GetAsync(new Uri($"/tracon/api/agents/{Agent}/file-memory/file?path=NOTES.md", UriKind.Relative)))
+        {
+            other.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+
+        using (var listed = await host.Client.GetAsync(new Uri("/tracon/api/agents/support/file-memory", UriKind.Relative)))
+        using (var erased = await host.Client.DeleteAsync(new Uri("/tracon/api/agents/support/file-memory", UriKind.Relative)))
+        {
+            listed.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            erased.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await erased.Content.ReadAsStringAsync()).ShouldContain("support/v2");
+        }
+
+        (await database.CountRowsAsync("agent_files")).ShouldBe(seeded, "a refused erasure deletes nothing");
+
         (await EraseAsync(host, Agent)).ShouldBe(2);
         (await database.CountRowsAsync("agent_files")).ShouldBe(seeded - 2, "no other agent, workspace or tenant lost a row");
 
@@ -77,10 +109,14 @@ public abstract class AgentFileMemoryAcceptanceContract
 
         (await ReadJsonAsync(host, $"agents/{Agent}/file-memory")).GetProperty("totalFiles").GetInt32().ShouldBe(1);
         (await EraseAsync(host, Agent)).ShouldBe(1);
-        (await database.CountRowsAsync("agent_files")).ShouldBe(seeded - 5, "what is left: acme-2, acme2, ACME, the workspace and tenant-b");
+        (await database.CountRowsAsync("agent_files")).ShouldBe(seeded - 5, "every other directory keeps its row");
+
+        // A leading blank is part of the name: the server trims only the ends of a whole path.
+        (await EraseAsync(host, " lead")).ShouldBe(1);
+        (await ReadJsonAsync(host, "agents/lead/file-memory")).GetProperty("totalFiles").GetInt32().ShouldBe(1);
 
         var audit = await ReadJsonAsync(host, "audit?action=agent.file-memory.erased");
-        audit.GetArrayLength().ShouldBe(5);
+        audit.GetArrayLength().ShouldBe(6);
         audit.GetRawText().ShouldNotContain("notes.md");
     }
 

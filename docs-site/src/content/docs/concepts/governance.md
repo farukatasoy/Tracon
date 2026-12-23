@@ -673,9 +673,9 @@ export lists them (for a workspace file: `sessionId`, `agent`, `path` and `conte
 own reasons, such as backups, are outside Tracon's reach.
 
 **File memory is not part of an erasure or an export.** A file an agent keeps in its
-[file memory](/guides/context-and-memory/#manage-an-agents-file-memory) carries no session and
-no user, so nothing can tell which of the files came from this person, and the answer of the
-erasure does not count them. When an agent with file memory took part in the subject's
+[file memory](/guides/context-and-memory/#manage-an-agents-file-memory) names no user, so the
+erasure cannot tell which of the files came from this person, and its answer does not count
+them. When an agent with file memory took part in the subject's
 conversations, an administrator reads its file memory and, if needed, erases it as part of the
 request.
 

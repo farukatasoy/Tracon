@@ -13,7 +13,7 @@ import { Button, Empty, ErrorNote, Loading, Mono, Pager, Panel, Table, Td, Th } 
 const PAGE_SIZE = 100;
 
 /**
- * The file memory of one agent: what every session and user of the agent shares, listed, and erased as a whole.
+ * The file memory of one agent: the files of its directory, listed, and erased as a whole.
  *
  * 🚨 Only for an administrator: the content comes from many users' conversations. There is no delete of one file,
  * because the memory index the framework keeps would go on naming it.

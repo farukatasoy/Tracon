@@ -301,11 +301,13 @@ MCP resource URIs in code.
 
 ### Manage an agent's file memory
 
-The file memory is one directory of the file store, `{tenant}/{agent}/`. Every session and
-every user of the agent reads it, so what one user told the agent can reach another user. A
-file carries no session and no user, so no deletion of a session, a data subject or an agent
-finds it, and neither does retention. Text search reads the same directory, so the files your
-application puts there for search belong to it too.
+The file memory is one directory of the file store, `{tenant}/{agent}/`. It carries no user.
+Every session and user of a plain agent reads the same files, so what one user told the agent
+can reach another user. A [harness](/concepts/agents/) agent gives each session a folder of its
+own inside the directory, so its sessions do not read each other's memory files. No deletion of
+a session, a data subject or an agent reaches the directory, and neither does retention. Text
+search reads the whole directory, so the files your application puts there for search belong to
+it too, and so do the folders of every session.
 
 An administrator lists, reads and erases the directory over HTTP. The three endpoints need the
 `Admin` policy, and an API key needs the `AgentsAdmin` scope:
@@ -334,9 +336,15 @@ curl -X DELETE 'http://localhost:5081/tracon/api/agents/support/file-memory'
   audit entry.
 - The SQL file stores delete the directory in one statement. A file store you bring is walked
   file by file, so an erasure that fails part way leaves some files; repeat the call to finish it.
-- The name must be one path segment, and `~workspace` is reserved. Everything below the
-  directory goes: for agents you define in code, erasing `support` also takes the files of an
-  agent named `support/v2`.
+- A directory that can hold another agent's files answers `409` on all three endpoints, and
+  nothing is read or deleted. That is so for an agent whose name is this one followed by `/`
+  (one defined in code, such as `support/v2` under `support`), and, with a file store other than
+  the SQL ones, for a name that differs only in letter case or reaches the directory through
+  `\`. The answer names that agent: rename or delete it, or handle the files in your file store.
+- The endpoints answer `400` for a name that holds `/`, `\` or `%2F`, ends with a space, or
+  starts with `~workspace`. To remove the file memory of such an agent, delete its
+  `{tenant}/{agent}/` directory in your file store yourself.
+- When the server cannot read every agent, it answers `503` and reads and deletes nothing.
 - With [content protection](/concepts/governance/#content-protection) on and the key missing,
   the erasure still works, and a read answers `500`.
 
@@ -509,7 +517,7 @@ that.
 
 ## Give an agent files in each session
 
-The agent file memory above belongs to the agent: every session of that agent shares it.
+The agent file memory above belongs to the agent and outlives its sessions.
 A session workspace is the opposite. It is a private file area that belongs to **one
 session** of one agent. The agent lists, reads, searches, writes, edits and deletes
 files there, and when the session goes, the files go with it. Use it for a draft the
@@ -569,7 +577,7 @@ The agent in the key is the agent's name. Delete a stored agent and create it ag
 same name, and it continues its sessions and sees their files.
 
 The file memory belongs to the agent name. It sits under `{tenant}/{agent}/` in the file store,
-shared by every session and every user of the agent. Deleting a session, a
+shared by every session and user of a plain agent. Deleting a session, a
 [data subject erasure](/concepts/governance/#data-subject-rights) and the
 [retention](/concepts/governance/#retention) of sessions delete workspace files, not file
 memory. Deleting the agent deletes neither. An agent created again under the same name reads

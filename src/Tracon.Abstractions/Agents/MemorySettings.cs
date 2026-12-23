@@ -31,10 +31,11 @@ public sealed record MemorySettings
     /// memory, so they do not survive a restart unless you register your own.
     /// </summary>
     /// <remarks>
-    /// The files belong to the agent, not to a session or a user: every session and every user of the agent
-    /// reads them, so one user's words can reach another. Deleting a session, a data subject or the agent, and
-    /// retention, leave them. An administrator lists, reads and erases them with the
-    /// <c>/api/agents/{name}/file-memory</c> endpoints.
+    /// The files are kept in one directory that belongs to the agent and carries no user. Every session and user
+    /// of a plain agent reads the same files, so one user's words can reach another. A harness agent gives each
+    /// session a folder of its own inside that directory, which text search still reads whole. Deleting a session,
+    /// a data subject or the agent, and retention, leave the files. An administrator lists, reads and erases them
+    /// with the <c>/api/agents/{name}/file-memory</c> endpoints.
     /// </remarks>
     public bool EnableFileMemory { get; init; }
 

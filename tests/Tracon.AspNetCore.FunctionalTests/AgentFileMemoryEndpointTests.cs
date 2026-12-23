@@ -21,7 +21,8 @@ namespace Tracon.AspNetCore.FunctionalTests;
 
 /// <summary>
 /// The three endpoints over an agent's file memory: they list, read and erase the directory of one agent of the caller's
-/// tenant, never anything outside it, and only for an administrator.
+/// tenant, never anything outside it, never a directory that can hold another agent's files, and only for an
+/// administrator.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -145,7 +146,12 @@ public sealed class AgentFileMemoryEndpointTests
         (await nested.Content.ReadAsStringAsync()).ShouldBe("nested");
         nested.Content.Headers.ContentDisposition!.FileName.ShouldBe("a.md");
 
-        foreach (var missing in new[] { "nope.md", "guide", "..%2F..%2Facme-2%2Fnotes.md" })
+        // The SQL store keeps the letter case of a path; the in-memory store folds it, so there the name is the same file.
+        string[] missingFiles = sqlite
+            ? ["nope.md", "guide", "..%2F..%2Facme-2%2Fnotes.md", "PAGE.HTML", "Guide/a.md"]
+            : ["nope.md", "guide", "..%2F..%2Facme-2%2Fnotes.md"];
+
+        foreach (var missing in missingFiles)
         {
             var (status, body) = await ReadAsync(host, File(Agent, missing));
 
@@ -168,8 +174,12 @@ public sealed class AgentFileMemoryEndpointTests
         await SeedAsync(host, Agent, "notes.md", "secret colour: teal");
         await SeedAsync(host, Agent, "memories.md", "- notes.md");
         await SeedAsync(host, Agent, "guide/handbook.md", "handbook");
-        // Names that start like the agent's, and one whose underscore is a wildcard of a LIKE pattern.
-        string[] others = ["acme-2", "acme2", "a_me", "ac%e", "a[c]me", "other"];
+        // Names that start like the agent's, and one whose underscore is a wildcard of a LIKE pattern. A name that
+        // differs only in letter case is a directory of its own on a store that keeps names, and the same directory on
+        // one that folds them.
+        string[] others = sqlite
+            ? ["acme-2", "acme2", "a_me", "ac%e", "a[c]me", "ACME", "other"]
+            : ["acme-2", "acme2", "a_me", "ac%e", "a[c]me", "other"];
 
         foreach (var other in others)
         {
@@ -345,7 +355,7 @@ public sealed class AgentFileMemoryEndpointTests
     [InlineData("a%2Fb")]
     [InlineData("a%5Cb")]
     [InlineData("acme%20")]
-    [InlineData("%20acme")]
+    [InlineData("%20~workspace")]
     [InlineData("acme%01")]
     [InlineData("%20")]
     public async Task A_name_that_is_not_one_agents_directory_is_refused_and_nothing_is_touched(string rawName)
@@ -413,6 +423,165 @@ public sealed class AgentFileMemoryEndpointTests
         var (status, _) = await ReadAsync(memory.Host, File(Agent, new string('a', 400)));
 
         status.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_name_with_a_leading_space_has_a_directory_of_its_own(bool sqlite)
+    {
+        await using var memory = await MemoryHost.StartAsync(sqlite);
+        var host = memory.Host;
+
+        await SeedAsync(host, "lead", "notes.md", "without the space");
+        await SeedAsync(host, " lead", "notes.md", "with the space");
+
+        Files(await ListAsync(host, " lead")).ShouldBe([("notes.md", 14L)]);
+        (await ReadAsync(host, File(" lead", "notes.md"))).Body.ShouldBe("with the space");
+        (await EraseAsync(host, " lead")).ShouldBe(1);
+
+        (await CountAsync(Tree(host), Tenant + "/lead")).ShouldBe(1);
+        (await CountAsync(Tree(host), Tenant + "/ lead")).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_harness_agent_keeps_a_folder_per_session_and_the_erasure_takes_them_all(bool sqlite)
+    {
+        var provider = new FakeModelProvider(ModelName)
+            .CallsTool("file_memory_write", new { fileName = "colour.md", content = "teal" })
+            .RespondsWith("Saved.")
+            .CallsTool("file_memory_write", new { fileName = "colour.md", content = "amber" })
+            .RespondsWith("Saved.");
+
+        await using var memory = await MemoryHost.StartAsync(sqlite, builder => builder.AddModelProvider(provider));
+        var host = memory.Host;
+
+        await CreateAgentAsync(host, "noter", harness: new HarnessSettings());
+        await RunAsync(host, "noter", "s1", "remember teal");
+        await RunAsync(host, "noter", "s2", "remember amber");
+
+        var paths = Files(await ListAsync(host, "noter")).Select(static file => file.Path).ToList();
+        paths.ShouldAllBe(static path => path.Contains('/'), "each session writes into a folder of its own");
+        paths.Select(static path => path[..path.IndexOf('/')]).Distinct(StringComparer.Ordinal).Count().ShouldBe(2);
+
+        (await EraseAsync(host, "noter")).ShouldBe(paths.Count);
+        (await ListAsync(host, "noter")).GetProperty("totalFiles").GetInt32().ShouldBe(0);
+    }
+
+    // ---- A directory that can hold another agent's files ----------------------------------------------------------
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_name_that_differs_only_in_letter_case_is_refused_on_a_store_that_folds_it(bool sqlite, bool bothInCatalog)
+    {
+        await using var memory = await MemoryHost.StartAsync(
+            sqlite,
+            builder =>
+            {
+                builder.AddAgent(TestData.Definition(Agent));
+
+                if (bothInCatalog)
+                {
+                    builder.AddAgent(TestData.Definition("ACME"));
+                }
+            });
+        var host = memory.Host;
+
+        await SeedAsync(host, Agent, "notes.md", "lower case's");
+
+        if (!sqlite)
+        {
+            // The in-memory store folds the letter case: 'ACME' is the directory of 'acme'.
+            await ShouldRefuseAsync(host, "ACME", "'acme'");
+
+            if (bothInCatalog)
+            {
+                await ShouldRefuseAsync(host, Agent, "'ACME'");
+            }
+
+            (await CountAsync(Tree(host), Tenant + "/" + Agent)).ShouldBe(1);
+            (await ErasureEntriesAsync(host)).ShouldBe(0);
+            return;
+        }
+
+        (await ListAsync(host, "ACME")).GetProperty("totalFiles").GetInt32().ShouldBe(0);
+        (await ReadAsync(host, File("ACME", "notes.md"))).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await EraseAsync(host, "ACME")).ShouldBe(0);
+        (await CountAsync(Tree(host), Tenant + "/" + Agent)).ShouldBe(1);
+        (await EraseAsync(host, Agent)).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(false, "support/v2", true)]
+    [InlineData(true, "support/v2", true)]
+    [InlineData(false, "support\\v2", true)]
+    [InlineData(true, "support\\v2", false)]
+    [InlineData(false, "SUPPORT/v2", true)]
+    [InlineData(true, "SUPPORT/v2", false)]
+    [InlineData(false, "/support", true)]
+    [InlineData(true, "/support", false)]
+    public async Task An_agent_whose_memory_lies_in_the_requested_directory_refuses_it(bool sqlite, string other, bool refused)
+    {
+        // 'support' itself is not in the catalog: the rule holds for a deleted agent's name too.
+        await using var memory = await MemoryHost.StartAsync(sqlite, builder => builder.AddAgent(TestData.Definition(other)));
+        var host = memory.Host;
+
+        await SeedAsync(host, "support", "notes.md", "support's");
+        await SeedAsync(host, other, "other.md", "the other agent's");
+        var before = await CountAsync(Tree(host), Tenant + "/support");
+
+        if (refused)
+        {
+            await ShouldRefuseAsync(host, "support", $"'{other}'");
+            (await CountAsync(Tree(host), Tenant + "/support")).ShouldBe(before);
+            (await ErasureEntriesAsync(host)).ShouldBe(0);
+            return;
+        }
+
+        Files(await ListAsync(host, "support")).Select(static file => file.Path).ShouldBe(["notes.md"]);
+        (await ReadAsync(host, File("support", "notes.md"))).Body.ShouldBe("support's");
+        (await EraseAsync(host, "support")).ShouldBe(1);
+        (await CountAsync(Tree(host), Tenant + "/" + other)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_catalog_the_application_replaced_is_asked_too()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            configureServices: static services => services.AddSingleton<IAgentCatalog>(new ListingCatalog("support/v2")));
+        await SeedAsync(host, "support", "notes.md", "kept");
+
+        await ShouldRefuseAsync(host, "support", "'support/v2'");
+
+        (await CountAsync(Tree(host), Tenant + "/support")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task When_an_agent_source_cannot_be_read_nothing_is_read_or_erased()
+    {
+        // The catalog's own listing leaves a failing source out and goes on, so an agent could be missed.
+        await using var host = await TraconTestHost.StartAsync(
+            static builder => builder.AddAgentSource(new FailingAgentSource()));
+        await SeedAsync(host, Agent, "notes.md", "kept");
+
+        foreach (var (method, uri) in Operations())
+        {
+            using var request = new HttpRequestMessage(method, uri);
+            using var response = await host.Client.SendAsync(request);
+            var body = await response.Content.ReadAsStringAsync();
+
+            response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable, $"{method} {uri}: {body}");
+            body.ShouldContain("Agent catalog could not be read");
+            body.ShouldNotContain("source is down", Case.Insensitive, "the failure's own message stays in the log");
+        }
+
+        (await CountAsync(Tree(host), Tenant + "/" + Agent)).ShouldBe(1);
+        (await ErasureEntriesAsync(host)).ShouldBe(0);
     }
 
     // ---- Tenants --------------------------------------------------------------------------------------------------
@@ -711,7 +880,26 @@ public sealed class AgentFileMemoryEndpointTests
         }
     }
 
-    private static async Task CreateAgentAsync(TraconTestHost host, string name)
+    /// <summary>Asks the three endpoints for one name and expects each to refuse it, naming the other agent.</summary>
+    private static async Task ShouldRefuseAsync(TraconTestHost host, string name, string namedAgent)
+    {
+        foreach (var (method, uri) in new[] { (HttpMethod.Get, Memory(name)), (HttpMethod.Get, File(name, "notes.md")), (HttpMethod.Delete, Memory(name)) })
+        {
+            using var request = new HttpRequestMessage(method, uri);
+            using var response = await host.Client.SendAsync(request);
+            var body = await response.Content.ReadAsStringAsync();
+
+            response.StatusCode.ShouldBe(HttpStatusCode.Conflict, $"{method} {uri}: {body}");
+            var problem = JsonDocument.Parse(body).RootElement;
+            problem.GetProperty("title").GetString().ShouldBe("File memory is shared with another agent");
+            problem.GetProperty("detail").GetString()!.ShouldContain(namedAgent);
+        }
+    }
+
+    private static async Task<int> ErasureEntriesAsync(TraconTestHost host)
+        => (await host.Services.GetRequiredService<IAuditLog>().QueryAsync(new AuditQuery { Action = Erased })).Count;
+
+    private static async Task CreateAgentAsync(TraconTestHost host, string name, HarnessSettings? harness = null)
     {
         using var created = await host.Client.PostAsJsonAsync(
             new Uri("/tracon/api/agents", UriKind.Relative),
@@ -721,6 +909,7 @@ public sealed class AgentFileMemoryEndpointTests
                 Instructions = "Keep notes.",
                 Model = new ModelBinding { Provider = ModelName, Model = "notes-1" },
                 Memory = new MemorySettings { EnableFileMemory = true },
+                Harness = harness,
             });
 
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
@@ -768,6 +957,30 @@ public sealed class AgentFileMemoryEndpointTests
             await host.DisposeAsync();
             database?.Dispose();
         }
+    }
+
+    /// <summary>An agent source whose listing fails.</summary>
+    private sealed class FailingAgentSource : IAgentSource
+    {
+        public string Name => "failing";
+
+        public int Priority => 10_000;
+
+        public ValueTask<IReadOnlyList<AgentDescriptor>> ListAsync(CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("The source is down.");
+
+        public ValueTask<AIAgent?> ResolveAsync(string agentName, string? culture = null, CancellationToken cancellationToken = default)
+            => new((AIAgent?)null);
+    }
+
+    /// <summary>An application's own catalog, which holds one agent no source holds.</summary>
+    private sealed class ListingCatalog(string agentName) : IAgentCatalog
+    {
+        public ValueTask<IReadOnlyList<AgentDescriptor>> ListAsync(CancellationToken cancellationToken = default)
+            => new([new AgentDescriptor { Name = agentName, Origin = AgentDefinitionOrigin.Custom, SourceName = "application" }]);
+
+        public ValueTask<AIAgent?> ResolveAsync(string agentName, AgentResolveOptions? options = null, CancellationToken cancellationToken = default)
+            => new((AIAgent?)null);
     }
 
     /// <summary>A tenant context of an application that returns its tenant as written.</summary>

@@ -14,6 +14,7 @@ public sealed class AgentFileMemoryPathsTests
     [InlineData("support bot")]
     [InlineData("v1..2")]
     [InlineData("~scratch")]
+    [InlineData(" noter")]
     public void A_single_segment_name_addresses_its_directory(string name)
         => AgentFileMemoryPaths.IsAgentName(name).ShouldBeTrue();
 
@@ -29,7 +30,9 @@ public sealed class AgentFileMemoryPathsTests
     [InlineData("~workspace")]
     [InlineData("~WorkSpace")]
     [InlineData("~workspaces")]
-    [InlineData(" noter")]
+    [InlineData(" ..")]
+    [InlineData(" .")]
+    [InlineData(" ~workspace")]
     [InlineData("noter ")]
     [InlineData("noter\t")]
     [InlineData("no\u0000ter")]
@@ -39,6 +42,29 @@ public sealed class AgentFileMemoryPathsTests
     [Fact]
     public void A_name_longer_than_a_stored_path_is_refused()
         => AgentFileMemoryPaths.IsAgentName(new string('a', SessionWorkspacePaths.MaxPathLength)).ShouldBeFalse();
+
+    [Theory]
+    [InlineData("acme", "acme", false, false)]
+    [InlineData("acme", "acme", true, false)]
+    [InlineData("acme", "ACME", false, true)]
+    [InlineData("acme", "ACME", true, false)]
+    [InlineData("acme", "acme-2", false, false)]
+    [InlineData("acme", "acme2", false, false)]
+    [InlineData("support", "support/v2", false, true)]
+    [InlineData("support", "support/v2", true, true)]
+    [InlineData("support", "SUPPORT/v2", false, true)]
+    [InlineData("support", "SUPPORT/v2", true, false)]
+    [InlineData("support", "support\\v2", false, true)]
+    [InlineData("support", "support\\v2", true, false)]
+    [InlineData("support", "/support", false, true)]
+    [InlineData("support", "/support", true, false)]
+    [InlineData("support", "support/", false, true)]
+    [InlineData("support", "support/", true, true)]
+    [InlineData("support", "team/support", false, false)]
+    [InlineData("support", "supporting/v2", false, false)]
+    [InlineData(" lead", "lead", false, false)]
+    public void A_directory_is_shared_when_another_name_can_write_into_it(string name, string other, bool storeKeepsNames, bool shared)
+        => AgentFileMemoryPaths.SharesDirectory(name, other, storeKeepsNames).ShouldBe(shared);
 
     [Theory]
     [InlineData("notes.md")]

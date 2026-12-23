@@ -109,7 +109,7 @@ a database agent — the version history with a diff between any two versions an
 one-click rollback.
 
 For an agent with file memory, an administrator also sees its **File memory** panel: the
-paths and sizes of the files every session and user of the agent shares, and **Erase file
+paths and sizes of the files of the agent's directory, and **Erase file
 memory**, which deletes all of them after a confirmation. The content of a file, and the file
 memory of a deleted agent, are read over HTTP
 ([manage an agent's file memory](/guides/context-and-memory/#manage-an-agents-file-memory)).

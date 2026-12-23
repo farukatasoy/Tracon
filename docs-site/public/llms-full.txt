@@ -60,7 +60,7 @@ workflow, MCP, voice, and external protocol packages add their own explicit call
 | Harness mode | Context and iteration limits plus todo, file-memory, web-search, skill, and mode providers, with your own mode list (`HarnessSettings.Modes`) | `AgentDefinition.Harness` | The harness extends the agent; it does not replace MAF types. Its providers are on by default — each has its own `Disable...` flag |
 | Harness loop | The agent is re-invoked until a declared stop criterion says the work is finished | `HarnessSettings.Loop`, plus `AddLoopEvaluator()` for a criterion written in code | Off unless the definition sets it. Five built-in criterion kinds take data only (`agentReview` makes another agent of the catalog the reviewer, as a child run); an unknown kind is refused at compile time. A factory gets the root services on the first compilation that names its kind. `GET /api/loop-criteria` lists the kinds and the judge model; the console edits the loop, and validation reports each loop problem with a path. The iteration ceiling is never open — an unset `MaxIterations` takes Tracon's own default — and every iteration writes a `LoopIterationCompleted` run event that lists each evaluated criterion and names the judge model or the reviewer. `OnExhausted` / `OnCriterionError` set to `LoopOutcome.FailRun` fail the run instead of returning the last response (`LoopUnsatisfied`) |
 | Context compaction | Trigger-based truncation or summarization with preserved turns, context-window thresholds, and an optional utility model | `AgentDefinition.Compaction` and `Tracon:UtilityModel` | Compaction is per definition and can be disabled by harness settings |
-| Working memory | Todo state, file memory, text search (before each turn, or a `search_files` tool through the tool chain), vector search tools, and conversation memory (what a user said in earlier sessions) | `AgentDefinition.Memory` | Vector search also needs a vector search store and an embedding generator. Conversation memory is off by default, needs `UseConversationMemory()` and a registered `VectorStore`, is scoped by tenant, agent, and user, and its records go with their session, a workflow's session included. File memory is shared by every user of the agent and no session, data subject or agent deletion reaches it; an administrator lists, reads and erases it with `/api/agents/{name}/file-memory`. See [Context and memory](/guides/context-and-memory/#remember-a-user-across-sessions) |
+| Working memory | Todo state, file memory, text search (before each turn, or a `search_files` tool through the tool chain), vector search tools, and conversation memory (what a user said in earlier sessions) | `AgentDefinition.Memory` | Vector search also needs a vector search store and an embedding generator. Conversation memory is off by default, needs `UseConversationMemory()` and a registered `VectorStore`, is scoped by tenant, agent, and user, and its records go with their session, a workflow's session included. File memory belongs to the agent name (a plain agent shares it among all its users) and no session, data subject or agent deletion reaches it; an administrator lists, reads and erases it with `/api/agents/{name}/file-memory`. See [Context and memory](/guides/context-and-memory/#remember-a-user-across-sessions) |
 | Workspace | A private file area for one session of one agent, with the eight `file_access_*` tools | `AgentDefinition.Workspace` | Off by default. The tools run through the Tracon tool chain; a tool that changes a file always asks for approval. Size limits per file, session and tenant. The files go with the session, a workflow's session included. `GET /api/sessions/{id}/workspace` lists the files and the quota they use, `…/workspace/file` returns one as text, and the console shows them in a Workspace tab; neither writes. An exposed A2A or MCP agent needs a read-only workspace with no read approval. See [Context and memory](/guides/context-and-memory/#give-an-agent-files-in-each-session) |
 | Response caching | A tenant-, provider-, and tool-set-aware cache; a hit spends no tokens and opens no new trace span | `ModelBinding.ResponseCache` | Needs a registered `IDistributedCache`, or the agent fails to compile |
 | Request fields | Temperature, top-p, seed, top-k, stop sequences, penalties, tool mode, parallel tool calls, and reasoning output are part of the definition | `ModelBinding` | Unset sends nothing; a provider states what its API surface sends (`ISamplingSupport`), and a field it would drop, on the primary model or a fallback, fails to compile and validation |
@@ -157,7 +157,7 @@ claim to provide an operating-system sandbox.
 A run is the unit of evidence. What is recorded is recorded against a run id, and a
 store failure never gets permission to stop the run itself — which is also the limit
 of the guarantee: recording is best-effort, so a store failure costs the record, not
-the run. Nine operations invert that and refuse to proceed without their audit entry;
+the run. Ten operations invert that and refuse to proceed without their audit entry;
 [What is guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written)
 is the list.
 
@@ -1213,7 +1213,7 @@ agent has no other identity. What Tracon keeps for an agent is kept under its na
 `DELETE /api/agents/{name}` deletes the definition and none of these. Create the agent again under
 the same name and it reads them as its own: a user's earlier memory, the files of a session, and
 the file memory. It continues an old session too. Nothing crosses a tenant. Conversation memory
-stays with the user who said it, but file memory is shared by every user of the name, so the new
+stays with the user who said it, but a plain agent's file memory is shared by every user of the name, so the new
 agent's users read the notes the old agent kept for anyone. If the new agent has another purpose,
 give it another name, or remove what the old one kept first:
 
@@ -2836,9 +2836,9 @@ export lists them (for a workspace file: `sessionId`, `agent`, `path` and `conte
 own reasons, such as backups, are outside Tracon's reach.
 
 **File memory is not part of an erasure or an export.** A file an agent keeps in its
-[file memory](/guides/context-and-memory/#manage-an-agents-file-memory) carries no session and
-no user, so nothing can tell which of the files came from this person, and the answer of the
-erasure does not count them. When an agent with file memory took part in the subject's
+[file memory](/guides/context-and-memory/#manage-an-agents-file-memory) names no user, so the
+erasure cannot tell which of the files came from this person, and its answer does not count
+them. When an agent with file memory took part in the subject's
 conversations, an administrator reads its file memory and, if needed, erases it as part of the
 request.
 
@@ -10186,7 +10186,7 @@ policy](/reference/security-policy/) for what is in and out of scope.
 | Content guards | Input or output a configured guard rejects | [Content guards](/concepts/governance/#content-guards) |
 | Secret handling | A secret value reaching storage, a log, or a response. A tenant's own provider key is also replaced in a provider's error text; the shared startup key and a partial quote are not ([limits](/guides/provider-error-text/#provider-error-text-in-logs)) | [What is stored in the clear](#what-is-stored-in-the-clear) |
 | At-rest protection | Readable content in a database you do not fully trust | [At-rest content protection](#at-rest-content-protection) |
-| Audit trail | Nine operations proceeding without their record | [What is guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written) |
+| Audit trail | Ten operations proceeding without their record | [What is guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written) |
 | Quotas and rate limits | Spend and request volume above the configured ceiling | [Quotas and rate limits](/concepts/governance/#quotas-and-rate-limits) |
 | Production profile | A host starting with a security decision never made | [Requiring a production decision](/concepts/governance/#requiring-a-production-decision) |
 
@@ -14935,11 +14935,13 @@ MCP resource URIs in code.
 
 ### Manage an agent's file memory
 
-The file memory is one directory of the file store, `{tenant}/{agent}/`. Every session and
-every user of the agent reads it, so what one user told the agent can reach another user. A
-file carries no session and no user, so no deletion of a session, a data subject or an agent
-finds it, and neither does retention. Text search reads the same directory, so the files your
-application puts there for search belong to it too.
+The file memory is one directory of the file store, `{tenant}/{agent}/`. It carries no user.
+Every session and user of a plain agent reads the same files, so what one user told the agent
+can reach another user. A [harness](/concepts/agents/) agent gives each session a folder of its
+own inside the directory, so its sessions do not read each other's memory files. No deletion of
+a session, a data subject or an agent reaches the directory, and neither does retention. Text
+search reads the whole directory, so the files your application puts there for search belong to
+it too, and so do the folders of every session.
 
 An administrator lists, reads and erases the directory over HTTP. The three endpoints need the
 `Admin` policy, and an API key needs the `AgentsAdmin` scope:
@@ -14968,9 +14970,15 @@ curl -X DELETE 'http://localhost:5081/tracon/api/agents/support/file-memory'
   audit entry.
 - The SQL file stores delete the directory in one statement. A file store you bring is walked
   file by file, so an erasure that fails part way leaves some files; repeat the call to finish it.
-- The name must be one path segment, and `~workspace` is reserved. Everything below the
-  directory goes: for agents you define in code, erasing `support` also takes the files of an
-  agent named `support/v2`.
+- A directory that can hold another agent's files answers `409` on all three endpoints, and
+  nothing is read or deleted. That is so for an agent whose name is this one followed by `/`
+  (one defined in code, such as `support/v2` under `support`), and, with a file store other than
+  the SQL ones, for a name that differs only in letter case or reaches the directory through
+  `\`. The answer names that agent: rename or delete it, or handle the files in your file store.
+- The endpoints answer `400` for a name that holds `/`, `\` or `%2F`, ends with a space, or
+  starts with `~workspace`. To remove the file memory of such an agent, delete its
+  `{tenant}/{agent}/` directory in your file store yourself.
+- When the server cannot read every agent, it answers `503` and reads and deletes nothing.
 - With [content protection](/concepts/governance/#content-protection) on and the key missing,
   the erasure still works, and a read answers `500`.
 
@@ -15143,7 +15151,7 @@ that.
 
 ## Give an agent files in each session
 
-The agent file memory above belongs to the agent: every session of that agent shares it.
+The agent file memory above belongs to the agent and outlives its sessions.
 A session workspace is the opposite. It is a private file area that belongs to **one
 session** of one agent. The agent lists, reads, searches, writes, edits and deletes
 files there, and when the session goes, the files go with it. Use it for a draft the
@@ -15203,7 +15211,7 @@ The agent in the key is the agent's name. Delete a stored agent and create it ag
 same name, and it continues its sessions and sees their files.
 
 The file memory belongs to the agent name. It sits under `{tenant}/{agent}/` in the file store,
-shared by every session and every user of the agent. Deleting a session, a
+shared by every session and user of a plain agent. Deleting a session, a
 [data subject erasure](/concepts/governance/#data-subject-rights) and the
 [retention](/concepts/governance/#retention) of sessions delete workspace files, not file
 memory. Deleting the agent deletes neither. An agent created again under the same name reads
@@ -40161,7 +40169,7 @@ the complementary question — which boundaries exist, and what each one refuses
 | Content guards | Input or output a configured guard rejects |
 | Secret handling | A secret value reaching storage, a log, or a response. A provider's error text can still quote the shared startup key, or part of a tenant's key, into a log line ([limits](/guides/provider-error-text/#provider-error-text-in-logs)) |
 | At-rest protection | Readable content in a database you do not fully trust |
-| Audit trail | Nine operations proceeding without their record |
+| Audit trail | Ten operations proceeding without their record |
 | Quotas and rate limits | Spend and request volume above the configured ceiling |
 | Production profile | A host starting with a security decision never made |
 
@@ -40194,11 +40202,11 @@ state.
 :::
 
 :::caution[The audit trail's best-effort half can go silently thin under a storage outage]
-Nine operations — an approval decision, granting or revoking a skill script, running a
+Ten operations — an approval decision, granting or revoking a skill script, running a
 skill script, saving or deleting an inbound trigger, an automatic canary rollback, a data
 subject erasure, an answer to a workflow's pending request, releasing a locked workflow
-answer, and an answer to a tool's request for user input — refuse to proceed if their audit
-record fails to write. Every other audit write is
+answer, an answer to a tool's request for user input, and erasing an agent's file memory —
+refuse to proceed if their audit record fails to write. Every other audit write is
 best-effort: the operation continues and the record can be missing. See [what is
 guaranteed to be written](/concepts/governance/#what-is-guaranteed-to-be-written) for
 the full split and how a failed write is surfaced in metrics.
@@ -41793,7 +41801,7 @@ a database agent — the version history with a diff between any two versions an
 one-click rollback.
 
 For an agent with file memory, an administrator also sees its **File memory** panel: the
-paths and sizes of the files every session and user of the agent shares, and **Erase file
+paths and sizes of the files of the agent's directory, and **Erase file
 memory**, which deletes all of them after a confirmation. The content of a file, and the file
 memory of a deleted agent, are read over HTTP
 ([manage an agent's file memory](/guides/context-and-memory/#manage-an-agents-file-memory)).

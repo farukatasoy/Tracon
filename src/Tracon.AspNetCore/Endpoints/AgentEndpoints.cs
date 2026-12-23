@@ -151,7 +151,7 @@ internal static partial class AgentEndpoints
                 "is the agent's identity, and the delete removes nothing kept under it: conversation " +
                 "memory, session workspace files, file memory and sessions stay, and an agent created " +
                 "again under the name reads them, in the same tenant only. Conversation memory stays with " +
-                "the user who said it; file memory is shared by every user of the name, and the files of a " +
+                "the user who said it; a plain agent's file memory is shared by every user of the name, and the files of a " +
                 "session are seen by whoever may continue that session. Conversation memory " +
                 "and workspace files go with their session (DELETE /api/sessions/{id}, DELETE " +
                 "/api/data-subjects/{id}, or the retention of sessions). File memory goes only when " +
