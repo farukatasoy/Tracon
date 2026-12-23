@@ -19,7 +19,7 @@ namespace Tracon;
 /// </para>
 /// </remarks>
 /// <param name="SuiteName">The suite to run.</param>
-/// <param name="ModelId">The model to measure instead of the agent's own; <see langword="null"/> for the agent's.</param>
+/// <param name="ModelId">The model to measure instead of the agent's own, as written; read it as <see cref="MeasuredModel"/>.</param>
 /// <param name="NumRepetitions">How many times each case runs, as written; <see langword="null"/> when absent.</param>
 /// <param name="AgentVersion">The agent version to measure; <see langword="null"/> for the current one.</param>
 internal sealed record EvalJobPayload(string SuiteName, string? ModelId, int? NumRepetitions, int? AgentVersion)
@@ -33,6 +33,12 @@ internal sealed record EvalJobPayload(string SuiteName, string? ModelId, int? Nu
 
     /// <summary>Gets the labels of the case runs, or <see langword="null"/> for none.</summary>
     public IReadOnlyDictionary<string, string>? Labels { get; init; }
+
+    /// <summary>
+    /// Gets the model the case runs call instead of the agent's own; <see langword="null"/> for the agent's own, which a
+    /// blank value also means.
+    /// </summary>
+    public string? MeasuredModel => string.IsNullOrWhiteSpace(ModelId) ? null : ModelId;
 
     /// <summary>Gets how many times each case runs: the written value, at least one.</summary>
     public int Repetitions => Math.Max(1, NumRepetitions ?? 1);

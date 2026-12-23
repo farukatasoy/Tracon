@@ -101,9 +101,12 @@ internal sealed record EvalCaseInput
 internal sealed record EvalRunTriggerRequest
 {
     [Description(
-        "Model identifier to record for this run. If not given, the model of\n" +
-        "the definition version the run measures is used: the pinned version\n" +
-        "when one is given, otherwise the current one.")]
+        "Model to measure instead of the agent's own: a model of the agent's\n" +
+        "provider. Every case run calls it, its fallback models do not run, and\n" +
+        "the agents it calls keep their own models. If not given, the model of the\n" +
+        "definition version the run measures is used. Rejected with 400 for an\n" +
+        "agent without a definition Tracon compiles (a factory agent or an agent\n" +
+        "source's own).")]
     public string? ModelId { get; init; }
 
     [Description(

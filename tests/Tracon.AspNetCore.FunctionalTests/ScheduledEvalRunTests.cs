@@ -54,6 +54,25 @@ public sealed class ScheduledEvalRunTests
     }
 
     [Fact]
+    public async Task A_triggered_payloads_modelId_is_the_model_its_cases_run()
+    {
+        var models = new FakeModelProvider("scheduled-model").RespondsWith("an answer");
+        await using var host = await StartAsync(withWorker: true, models: models);
+        await SaveSuiteAsync(host, SuiteName, caseCount: 1);
+        _ = await SaveScheduleAsync(host, $$"""{"suiteName":"{{SuiteName}}","modelId":"scheduled-2"}""");
+
+        _ = await TriggerAsync(host);
+
+        var finished = await WaitUntil.ValueAsync(
+            () => ReadRunsAsync(host, SuiteName),
+            static runs => runs.Count == 1 && runs[0].GetProperty("status").GetString() is "Completed" or "Failed",
+            "the scheduled eval run to end");
+
+        finished[0].GetProperty("modelId").GetString().ShouldBe("scheduled-2");
+        models.Requests.ShouldHaveSingleItem().Options.ShouldNotBeNull().ModelId.ShouldBe("scheduled-2");
+    }
+
+    [Fact]
     public async Task A_trigger_payload_overrides_the_schedules_suite()
     {
         await using var host = await StartAsync(withWorker: false);
@@ -99,6 +118,24 @@ public sealed class ScheduledEvalRunTests
 
         (await ReadRunsAsync(host, SuiteName)).ShouldBeEmpty();
         (await ReadRunsAsync(host, "empty-suite")).ShouldBeEmpty();
+        (await QueryEvalJobsAsync(host)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_trigger_that_names_a_model_for_a_factory_agent_is_a_400_and_writes_nothing()
+    {
+        await using var host = await StartAsync(withWorker: false);
+        await SaveSuiteAsync(host, SuiteName, caseCount: 1, agent: "factory-agent");
+        _ = await SaveScheduleAsync(host, $$"""{"suiteName":"{{SuiteName}}","modelId":"scheduled-2"}""");
+
+        using var response = await host.Client.PostAsync(
+            new Uri($"/tracon/api/schedules/{ScheduleName}/trigger", UriKind.Relative),
+            content: null,
+            TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await TraconTestHost.ReadJsonAsync(response)).GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("no definition");
+        (await ReadRunsAsync(host, SuiteName)).ShouldBeEmpty();
         (await QueryEvalJobsAsync(host)).ShouldBeEmpty();
     }
 
@@ -154,13 +191,14 @@ public sealed class ScheduledEvalRunTests
         (await ReadRunsAsync(host, SuiteName)).ShouldHaveSingleItem().GetProperty("status").GetString().ShouldBe("Cancelled");
     }
 
-    private static Task<TraconTestHost> StartAsync(bool withWorker, bool tenancy = false, int? maxItemsPerJob = null)
+    private static Task<TraconTestHost> StartAsync(bool withWorker, bool tenancy = false, int? maxItemsPerJob = null, FakeModelProvider? models = null)
         => TraconTestHost.StartAsync(
             configureTracon: builder =>
             {
                 builder
-                    .AddModelProvider(new FakeModelProvider("scheduled-model").RespondsWith("an answer"))
-                    .AddAgent(TestData.Definition(AgentName) with { Model = new ModelBinding { Provider = "scheduled-model", Model = "scheduled-1" } });
+                    .AddModelProvider(models ?? new FakeModelProvider("scheduled-model").RespondsWith("an answer"))
+                    .AddAgent(TestData.Definition(AgentName) with { Model = new ModelBinding { Provider = "scheduled-model", Model = "scheduled-1" } })
+                    .AddAgent("factory-agent", static services => throw new NotSupportedException("A refused schedule builds no agent."));
 
                 if (tenancy)
                 {
@@ -200,7 +238,7 @@ public sealed class ScheduledEvalRunTests
         return request;
     }
 
-    private static async Task SaveSuiteAsync(TraconTestHost host, string suite, int caseCount, string? tenant = null)
+    private static async Task SaveSuiteAsync(TraconTestHost host, string suite, int caseCount, string? tenant = null, string agent = AgentName)
     {
         using (var request = Request(
                    HttpMethod.Put,
@@ -208,7 +246,7 @@ public sealed class ScheduledEvalRunTests
                    tenant,
                    JsonContent.Create(new EvalSuiteSaveRequest
                    {
-                       AgentName = AgentName,
+                       AgentName = agent,
                        Checks = JsonDocument.Parse("""[{"kind":"nonEmpty","minLength":1}]""").RootElement,
                    })))
         using (var saved = await host.Client.SendAsync(request, TestContext.Current.CancellationToken))

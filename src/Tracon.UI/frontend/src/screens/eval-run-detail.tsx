@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { client, unwrap } from '../lib/api';
-import { Link } from '../lib/router';
+import { Link, useSearchParams } from '../lib/router';
 import type { EvalCaseDiff, EvalCaseDiffKind, EvalCaseResult, EvalRun, EvalRunDetailResponse, EvalRunDiff, EvalSuite } from '../lib/server-types';
 import { absoluteTime, relativeTime, shortId } from '../lib/format';
 import { useT, type MessageKey } from '../lib/i18n';
@@ -222,7 +222,9 @@ function ResultCells({
  */
 function EvalRunDiffPanel({ run }: { run: EvalRun }): ReactNode {
   const t = useT();
-  const [baselineId, setBaselineId] = useState('');
+  // The run list opens a comparison of two runs with the older one already picked.
+  const linkedBaselineId = useSearchParams().get('baseline');
+  const [baselineId, setBaselineId] = useState(linkedBaselineId ?? '');
 
   // The run-list endpoint is addressed by suite NAME while a run record only
   // carries its suite's id, so the name is resolved from the suite list first.

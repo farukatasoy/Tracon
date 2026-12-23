@@ -467,4 +467,271 @@ describe('EvalSuiteDetailScreen', () => {
       expect(screen.getByRole('button', { name: 'Add turn' })).toHaveProperty('disabled', true);
     });
   });
+
+  describe('run options', () => {
+    const storedCase = (query: string, followUpTurns: unknown[] = []): unknown => ({
+      id: crypto.randomUUID(),
+      suiteId: '22222222-2222-2222-2222-222222222222',
+      seq: 0,
+      query,
+      expectedOutput: null,
+      expectedToolCalls: [],
+      context: null,
+      parameters: null,
+      followUpTurns,
+    });
+
+    const run = (id: string, status: string, startedAt: string): unknown => ({
+      id,
+      tenantId: 'default',
+      suiteId: '22222222-2222-2222-2222-222222222222',
+      status,
+      agentVersion: null,
+      modelId: 'gpt-a',
+      total: 1,
+      passed: 1,
+      failed: 0,
+      startedAt,
+    });
+
+    const arrange = ({
+      origin = 'Code',
+      definition = { model: { provider: 'openai', model: 'gpt-a' } } as unknown,
+      descriptorModel = null as unknown,
+      cases = [storedCase('one'), storedCase('two')],
+      runs = [] as unknown[],
+      versions = [{ version: 2 }, { version: 1 }] as unknown[],
+      providers = [{ name: 'openai', models: [{ name: 'gpt-a' }, { name: 'gpt-b' }] }] as unknown[],
+      refusal = null as string | null,
+    } = {}): { sent: () => unknown[] } => {
+      const sent: unknown[] = [];
+
+      restoreFetch = installApiMock([
+        fixture('GET', 'api/evals/:name', { name: 'support-eval', description: null, agentName: 'support', checks: [] }),
+        fixture('GET', 'api/evals/:name/cases', cases),
+        fixture('GET', 'api/evals/:name/runs', runs),
+        fixture('GET', 'api/agents/:name', { descriptor: { name: 'support', origin, model: descriptorModel }, definition, isEditable: false }),
+        fixture('GET', 'api/agents/:name/versions', versions),
+        fixture('GET', 'api/models', providers),
+        refusal === null
+          ? {
+              method: 'POST',
+              pattern: 'api/evals/:name/run',
+              handler: (_params, _url, body) => {
+                sent.push(body);
+                return run('33333333-3333-3333-3333-333333333333', 'Pending', '2026-01-01T00:00:00Z');
+              },
+            }
+          : fixture('POST', 'api/evals/:name/run', { title: 'Model cannot be changed', detail: refusal }, 400),
+      ]);
+
+      return { sent: () => sent };
+    };
+
+    const openOptions = async (): Promise<void> => {
+      renderScreen(<EvalSuiteDetailScreen name="support-eval" meta={testMeta} />);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Run options' }));
+      await screen.findByRole('button', { name: 'Run with options' });
+    };
+
+    it('leaves an empty field out of the body', async () => {
+      const { sent } = arrange();
+
+      await openOptions();
+      await userEvent.click(screen.getByRole('button', { name: 'Run with options' }));
+      await expect.poll(() => sent().length).toBe(1);
+
+      expect(sent()[0]).toEqual({});
+
+      await userEvent.type(screen.getByTestId('eval-options-model'), ' gpt-b ');
+      await userEvent.type(screen.getByTestId('eval-options-repetitions'), '3');
+      await userEvent.click(screen.getByRole('button', { name: 'Run with options' }));
+      await expect.poll(() => sent().length).toBe(2);
+
+      expect(sent()[1]).toEqual({ modelId: 'gpt-b', numRepetitions: 3 });
+    });
+
+    it.each(['0', '101', '1.5'])('does not send %s repetitions', async (repetitions) => {
+      const { sent } = arrange();
+
+      await openOptions();
+      await userEvent.type(screen.getByTestId('eval-options-repetitions'), repetitions);
+
+      expect(screen.getByRole('alert').textContent).toContain('from 1 to 100');
+      expect(screen.getByRole('button', { name: 'Run with options' })).toHaveProperty('disabled', true);
+
+      await userEvent.type(screen.getByTestId('eval-options-repetitions'), '{enter}');
+
+      expect(sent()).toEqual([]);
+    });
+
+    it('states how many times the agent is called, one call for each turn', async () => {
+      arrange({ cases: [storedCase('one'), storedCase('two', [{ query: 'and then?' }])] });
+
+      await openOptions();
+      await userEvent.type(screen.getByTestId('eval-options-repetitions'), '100');
+
+      expect(screen.getByTestId('eval-options-calls').textContent).toContain('Agent calls: 300 (cases: 2, repetitions: 100)');
+    });
+
+    it('offers no version for a code agent', async () => {
+      arrange();
+
+      await openOptions();
+
+      expect(screen.queryByTestId('eval-options-version')).toBeNull();
+    });
+
+    it('sends the chosen version of a stored agent', async () => {
+      const { sent } = arrange({ origin: 'Database' });
+
+      await openOptions();
+      await screen.findByRole('option', { name: 'v1' });
+      await userEvent.selectOptions(screen.getByTestId('eval-options-version'), '1');
+      await userEvent.click(screen.getByRole('button', { name: 'Run with options' }));
+      await expect.poll(() => sent().length).toBe(1);
+
+      expect(sent()[0]).toEqual({ agentVersion: 1 });
+    });
+
+    it('offers a model for a definition source agent, whose definition the detail does not return', async () => {
+      const { sent } = arrange({ origin: 'Custom', definition: null, descriptorModel: { provider: 'openai', model: 'gpt-a' } });
+
+      await openOptions();
+      await userEvent.type(screen.getByTestId('eval-options-model'), 'gpt-b');
+
+      expect(screen.getByTestId('eval-options-model').getAttribute('placeholder')).toBe('gpt-a');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Run with options' }));
+      await expect.poll(() => sent().length).toBe(1);
+
+      expect(sent()[0]).toEqual({ modelId: 'gpt-b' });
+    });
+
+    it('shows what the server says when an agent source built the agent itself', async () => {
+      arrange({
+        origin: 'Custom',
+        definition: null,
+        refusal: "'support' has no definition Tracon compiles, so its model cannot be changed.",
+      });
+
+      await openOptions();
+      await userEvent.type(screen.getByTestId('eval-options-model'), 'gpt-b');
+      await userEvent.click(screen.getByRole('button', { name: 'Run with options' }));
+
+      expect(await screen.findByText(/has no definition Tracon compiles, so its model cannot be changed/)).toBeDefined();
+    });
+
+    it('offers the model and suggestions of the chosen version, not of the current one', async () => {
+      arrange({
+        origin: 'Database',
+        versions: [
+          { version: 2, model: { provider: 'openai', model: 'gpt-a' } },
+          { version: 1, model: { provider: 'anthropic', model: 'claude-x' } },
+        ],
+        providers: [
+          { name: 'openai', models: [{ name: 'gpt-a' }, { name: 'gpt-b' }] },
+          { name: 'anthropic', models: [{ name: 'claude-x' }, { name: 'claude-y' }] },
+        ],
+      });
+
+      await openOptions();
+      await screen.findByRole('option', { name: 'v1' });
+      await userEvent.selectOptions(screen.getByTestId('eval-options-version'), '1');
+
+      const input = screen.getByTestId('eval-options-model');
+      await expect.poll(() => input.getAttribute('placeholder')).toBe('claude-x');
+
+      expect(screen.getByText(/A model of the provider anthropic/)).toBeDefined();
+      expect([...document.querySelectorAll('#eval-options-models option')].map((option) => option.getAttribute('value'))).toEqual([
+        'claude-x',
+        'claude-y',
+      ]);
+    });
+
+    it('offers no model for a factory agent', async () => {
+      arrange({ definition: null });
+
+      await openOptions();
+
+      expect(screen.queryByTestId('eval-options-model')).toBeNull();
+      expect(screen.getByText(/has no definition Tracon compiles/)).toBeDefined();
+    });
+
+    it('keeps Run now sending an empty body', async () => {
+      const { sent } = arrange();
+
+      await openOptions();
+      await userEvent.type(screen.getByTestId('eval-options-model'), 'gpt-b');
+      await userEvent.click(screen.getByRole('button', { name: 'Run now' }));
+      await expect.poll(() => sent().length).toBe(1);
+
+      expect(sent()[0]).toEqual({});
+    });
+
+    it('stops counting a picked run that a newer run pushed off the list', async () => {
+      const older = run('aaaaaaaa-0000-0000-0000-000000000000', 'Completed', '2026-01-01T00:00:00Z');
+      const newer = run('bbbbbbbb-0000-0000-0000-000000000000', 'Completed', '2026-01-02T00:00:00Z');
+      const newest = run('dddddddd-0000-0000-0000-000000000000', 'Completed', '2026-01-04T00:00:00Z');
+      let listed = [newer, older];
+
+      restoreFetch = installApiMock([
+        fixture('GET', 'api/evals/:name', { name: 'support-eval', description: null, agentName: 'support', checks: [] }),
+        fixture('GET', 'api/evals/:name/cases', [storedCase('one')]),
+        { method: 'GET', pattern: 'api/evals/:name/runs', handler: () => listed },
+        {
+          method: 'POST',
+          pattern: 'api/evals/:name/run',
+          handler: () => {
+            listed = [newest, newer];
+            return newest;
+          },
+        },
+      ]);
+
+      renderScreen(<EvalSuiteDetailScreen name="support-eval" meta={testMeta} />);
+
+      const boxes = await screen.findAllByRole('checkbox', { name: /to compare$/ });
+
+      await userEvent.click(boxes[0]!);
+      await userEvent.click(boxes[1]!);
+      // Running again reads the list anew: the older of the two picked runs is no longer on it.
+      await userEvent.click(screen.getByRole('button', { name: 'Run now' }));
+      await expect.poll(() => screen.queryByRole('link', { name: 'Compare the two runs' })).toBeNull();
+
+      const fresh = screen.getAllByRole('checkbox', { name: /to compare$/ });
+
+      expect(fresh[0]).toHaveProperty('disabled', false);
+      await userEvent.click(fresh[0]!);
+
+      expect(screen.getByRole('link', { name: 'Compare the two runs' }).getAttribute('href')).toBe(
+        '/evals/runs/dddddddd-0000-0000-0000-000000000000?baseline=bbbbbbbb-0000-0000-0000-000000000000',
+      );
+    });
+
+    it('opens the newer of two picked runs with the older one as its baseline', async () => {
+      arrange({
+        runs: [
+          run('cccccccc-0000-0000-0000-000000000000', 'Failed', '2026-01-03T00:00:00Z'),
+          run('bbbbbbbb-0000-0000-0000-000000000000', 'Completed', '2026-01-02T00:00:00Z'),
+          run('aaaaaaaa-0000-0000-0000-000000000000', 'Completed', '2026-01-01T00:00:00Z'),
+        ],
+      });
+
+      renderScreen(<EvalSuiteDetailScreen name="support-eval" meta={testMeta} />);
+
+      const boxes = await screen.findAllByRole('checkbox', { name: /to compare$/ });
+
+      expect(boxes[0]).toHaveProperty('disabled', true);
+      expect(screen.queryByRole('link', { name: 'Compare the two runs' })).toBeNull();
+
+      await userEvent.click(boxes[1]!);
+      await userEvent.click(boxes[2]!);
+
+      expect(screen.getByRole('link', { name: 'Compare the two runs' }).getAttribute('href')).toBe(
+        '/evals/runs/bbbbbbbb-0000-0000-0000-000000000000?baseline=aaaaaaaa-0000-0000-0000-000000000000',
+      );
+    });
+  });
 });

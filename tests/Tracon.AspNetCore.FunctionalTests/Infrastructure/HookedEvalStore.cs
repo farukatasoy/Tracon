@@ -8,11 +8,15 @@ namespace Tracon.AspNetCore.FunctionalTests.Infrastructure;
 /// <param name="beforeCreateRun">Runs before <see cref="CreateRunAsync"/> writes the row.</param>
 /// <param name="beforeCompleteRun">Runs before <see cref="CompleteRunAsync"/> closes the row; <see langword="null"/> runs nothing.</param>
 /// <param name="beforeRecordResult">Runs before <see cref="RecordCaseResultAsync"/> writes a result; <see langword="null"/> runs nothing.</param>
+/// <param name="beforeGetRunByJobId">
+/// Runs before <see cref="GetRunByJobIdAsync"/> reads, the eval job's first read of its run; <see langword="null"/> runs nothing.
+/// </param>
 internal sealed class HookedEvalStore(
     IEvalStore inner,
     Func<EvalRun, CancellationToken, Task> beforeCreateRun,
     Func<EvalRunCompletion, Task>? beforeCompleteRun = null,
-    Action<EvalCaseResult>? beforeRecordResult = null) : IEvalStore
+    Action<EvalCaseResult>? beforeRecordResult = null,
+    Func<Task>? beforeGetRunByJobId = null) : IEvalStore
 {
     public async ValueTask<EvalRun> CreateRunAsync(EvalRun run, CancellationToken cancellationToken = default)
     {
@@ -58,8 +62,15 @@ internal sealed class HookedEvalStore(
     public ValueTask<EvalRun?> GetRunAsync(string tenantId, Guid evalRunId, CancellationToken cancellationToken = default)
         => inner.GetRunAsync(tenantId, evalRunId, cancellationToken);
 
-    public ValueTask<EvalRun?> GetRunByJobIdAsync(string tenantId, Guid jobId, CancellationToken cancellationToken = default)
-        => inner.GetRunByJobIdAsync(tenantId, jobId, cancellationToken);
+    public async ValueTask<EvalRun?> GetRunByJobIdAsync(string tenantId, Guid jobId, CancellationToken cancellationToken = default)
+    {
+        if (beforeGetRunByJobId is not null)
+        {
+            await beforeGetRunByJobId();
+        }
+
+        return await inner.GetRunByJobIdAsync(tenantId, jobId, cancellationToken);
+    }
 
     public ValueTask<IReadOnlyList<EvalRun>> QueryRunsAsync(EvalRunQuery query, CancellationToken cancellationToken = default)
         => inner.QueryRunsAsync(query, cancellationToken);

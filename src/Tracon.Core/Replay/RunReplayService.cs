@@ -439,7 +439,7 @@ internal sealed class RunReplayService
 
         if (request.ModelId is { Length: > 0 } modelId)
         {
-            effective = effective with { Model = effective.Model with { Model = modelId } };
+            effective = AgentModelOverride.Apply(effective, modelId);
         }
 
         if (request.ToolMode != ReplayToolMode.LiveTools)

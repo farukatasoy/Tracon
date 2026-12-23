@@ -24,9 +24,11 @@ import {
 } from '../components/ui';
 import { Tooltip } from '../components/tooltip';
 import { PassRateBar } from './evals';
+import { EvalRunOptions } from './eval-run-options';
 import type {
   EvalCaseInput,
   EvalRunStatus,
+  EvalRunTriggerRequest,
   TraconMetaResponse as Meta,
 } from '@tracon/client';
 import type { EvalCase, EvalRun, EvalSuite } from '../lib/server-types';
@@ -372,10 +374,37 @@ function CaseEditor({
   );
 }
 
+/**
+ * What the run list's checkboxes lead to: with two runs picked, the newer one opens with the older as its baseline, so
+ * the diff reads "what changed since".
+ */
+function CompareBar({ picked }: { picked: EvalRun[] }): ReactNode {
+  const t = useT();
+  const [baseline, candidate] = [...picked].sort((left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt));
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
+      {baseline !== undefined && candidate !== undefined ? (
+        <LinkButton
+          to={`evals/runs/${encodeURIComponent(candidate.id)}?baseline=${encodeURIComponent(baseline.id)}`}
+          tone="primary"
+        >
+          {t('evals.compare.action')}
+        </LinkButton>
+      ) : (
+        <p className="text-sm text-subtle">{t('evals.compare.hint')}</p>
+      )}
+    </div>
+  );
+}
+
 export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta }): ReactNode {
   const t = useT();
   const queryClient = useQueryClient();
   const [cases, setCases] = useState<CaseDraft[]>([]);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  // The ids of the runs ticked for comparison. Only the ones the list still shows count: see `picked` below.
+  const [compared, setCompared] = useState<string[]>([]);
 
   const suite = useQuery({
     queryKey: ['evalSuite', name],
@@ -416,8 +445,8 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
   });
 
   const trigger = useMutation({
-    mutationFn: () =>
-      unwrap(client.POST('/api/evals/{name}/run', { params: { path: { name } }, body: {} })),
+    mutationFn: (body: EvalRunTriggerRequest) =>
+      unwrap(client.POST('/api/evals/{name}/run', { params: { path: { name } }, body })),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['evalRuns', name] }),
   });
 
@@ -445,6 +474,9 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
     );
   }
 
+  // A newer run can push a ticked one off the list. It has no checkbox to untick, so it must not count.
+  const picked = (runs.data ?? []).filter((run) => compared.includes(run.id));
+
   return (
     <>
       <PageHeader
@@ -468,11 +500,18 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
                   tone="primary"
                   busy={trigger.isPending}
                   disabled={cases.length === 0}
-                  onClick={() => trigger.mutate()}
+                  onClick={() => trigger.mutate({})}
                 >
                   {t('evals.runNow')}
                 </Button>
               </Tooltip>
+              <Button
+                aria-expanded={optionsOpen}
+                aria-controls="eval-run-options"
+                onClick={() => setOptionsOpen((open) => !open)}
+              >
+                {t('evals.options.toggle')}
+              </Button>
             </>
           )
         }
@@ -480,7 +519,26 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
 
       {trigger.isError && (
         <div className="mb-4">
-          <ErrorNote error={trigger.error} onRetry={() => trigger.mutate()} />
+          <ErrorNote error={trigger.error} onRetry={() => trigger.mutate(trigger.variables ?? {})} />
+        </div>
+      )}
+
+      {optionsOpen && meta.roles.canOperate && (
+        <div id="eval-run-options">
+          <Panel title={t('evals.options.title')} className="mb-4">
+            {existingCases.isError ? (
+              <div className="p-4">
+                <ErrorNote error={existingCases.error} onRetry={() => void existingCases.refetch()} />
+              </div>
+            ) : (
+              <EvalRunOptions
+                agentName={suite.data.agentName}
+                cases={existingCases.data ?? []}
+                busy={trigger.isPending}
+                onRun={(body) => trigger.mutate(body)}
+              />
+            )}
+          </Panel>
         </div>
       )}
 
@@ -567,7 +625,7 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
               title={t('evals.noRuns.title')}
               action={
                 meta.roles.canOperate && cases.length > 0 ? (
-                  <Button tone="primary" busy={trigger.isPending} onClick={() => trigger.mutate()}>
+                  <Button tone="primary" busy={trigger.isPending} onClick={() => trigger.mutate({})}>
                     {t('evals.noRuns.action')}
                   </Button>
                 ) : undefined
@@ -576,9 +634,12 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
               {t('evals.noRuns.body')}
             </Empty>
           ) : (
+            <>
+            <CompareBar picked={picked} />
             <Table label={t('nav.runs')}>
               <thead>
                 <tr>
+                  <Th>{t('evals.compare.column')}</Th>
                   <Th>{t('runs.column.run')}</Th>
                   <Th>{t('common.status')}</Th>
                   <Th>{t('evals.passRate')}</Th>
@@ -590,6 +651,21 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
               <tbody>
                 {runs.data.map((run) => (
                   <tr key={run.id} className="focus-within:bg-raised hover:bg-raised">
+                    <Td>
+                      {/* The comparison reads case results, so only a completed run can be on either side. */}
+                      <input
+                        type="checkbox"
+                        aria-label={t('evals.compare.select', { id: shortId(run.id, 13, 6) })}
+                        className="accent-[var(--tracon-accent)]"
+                        checked={compared.includes(run.id)}
+                        disabled={!compared.includes(run.id) && (run.status !== 'Completed' || picked.length >= 2)}
+                        onChange={(event) => {
+                          const others = picked.map((item) => item.id).filter((id) => id !== run.id);
+
+                          setCompared(event.target.checked ? [...others, run.id] : others);
+                        }}
+                      />
+                    </Td>
                     <Td>
                       <Link to={`evals/runs/${encodeURIComponent(run.id)}`}>
                         <Mono title={run.id}>{shortId(run.id, 13, 6)}</Mono>
@@ -612,6 +688,7 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
                 ))}
               </tbody>
             </Table>
+            </>
           ))}
       </Panel>
     </>

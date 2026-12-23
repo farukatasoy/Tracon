@@ -568,6 +568,7 @@ internal static class SchedulingEndpoints
             jobStore,
             services.GetRequiredService<IAgentCatalog>(),
             services.GetRequiredService<IAgentDefinitionStore>(),
+            services.GetRequiredService<AgentDefinitionLookup>(),
             schedulingOptions.CurrentValue.MaxItemsPerJob,
             services.GetService<TimeProvider>() ?? TimeProvider.System,
             services.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.SchedulingEndpoints"),

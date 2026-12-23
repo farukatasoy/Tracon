@@ -60,7 +60,7 @@ internal sealed class EvalJobHandler(
         ArgumentNullException.ThrowIfNull(context);
 
         var payload = EvalJobPayload.TryRead(context.Job.Payload) ?? throw new TraconException(EvalJobPayload.MissingSuiteName);
-        var (suiteName, modelOverride, numRepetitions, agentVersion) = (payload.SuiteName, payload.ModelId, payload.Repetitions, payload.AgentVersion);
+        var (suiteName, measuredModel, numRepetitions, agentVersion) = (payload.SuiteName, payload.MeasuredModel, payload.Repetitions, payload.AgentVersion);
 
         // 🚨 Opened in THIS method's own body and held across every case run: an AsyncLocal written in a helper would not
         // flow back here. The case runs spend real model tokens, so they are recorded, charged and authorized as whoever
@@ -107,7 +107,7 @@ internal sealed class EvalJobHandler(
         // and the error thrown on, and the worker ran the job again or dropped it.
         try
         {
-            outcome = await RunSuiteAsync(context, suite, evalRun, modelOverride, numRepetitions, agentVersion, cancellationToken)
+            outcome = await RunSuiteAsync(context, suite, evalRun, measuredModel, numRepetitions, agentVersion, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
@@ -285,7 +285,7 @@ internal sealed class EvalJobHandler(
         JobContext context,
         EvalSuite suite,
         EvalRun evalRun,
-        string? modelOverride,
+        string? measuredModel,
         int numRepetitions,
         int? agentVersion,
         CancellationToken cancellationToken)
@@ -311,6 +311,19 @@ internal sealed class EvalJobHandler(
         var sourceFound = await parameterized
             .FindAsync(suite.AgentName, agentVersion, cancellationToken)
             .ConfigureAwait(false);
+
+        // The measured model goes into the definition before anything reads it, so both compile paths below run it and
+        // the case runs record it. The starter refused an agent with no definition; this one changed after the job was
+        // queued.
+        if (measuredModel is not null)
+        {
+            sourceFound = sourceFound.Definition is { } own
+                ? sourceFound with { Definition = AgentModelOverride.ForMeasurement(own, measuredModel) }
+                : throw new JobPermanentFailureException(
+                    "eval-run.model-not-selectable",
+                    $"Agent '{suite.AgentName}' has no definition to run with model '{measuredModel}'.");
+        }
+
         var sourceDefinition = sourceFound.Definition;
 
         // The version is pinned: an eval run must answer "how good is this
@@ -320,18 +333,23 @@ internal sealed class EvalJobHandler(
             .MarkRunRunningAsync(
                 evalRun.Id,
                 agentVersion ?? descriptor?.Version,
-                modelOverride ?? sourceDefinition?.Model.Model ?? descriptor?.Model?.Model,
+                sourceDefinition?.Model.Model ?? descriptor?.Model?.Model,
                 cancellationToken)
             .ConfigureAwait(false);
 
         // Eval is independent of the concept of an experiment: it runs against
         // a fixed version, not a variant.
-        var agent = agentVersion is { } version
-            ? await catalog.ResolveAsync(suite.AgentName, new AgentResolveOptions { Version = version }, cancellationToken).ConfigureAwait(false)
-                ?? throw new TraconException($"Version {version} of agent '{suite.AgentName}' was not found.")
-            : await catalog.ResolveAsync(suite.AgentName, cancellationToken: cancellationToken).ConfigureAwait(false)
-                ?? throw new TraconException(
-                    $"No agent named '{suite.AgentName}' exists in the catalog. The eval suite's agent may have been deleted.");
+        //
+        // A measured model is compiled outside the catalog: the catalog's compiled agent, and its cache, run the
+        // definition's own model.
+        var agent = measuredModel is not null
+            ? await parameterized.CompileAsync(sourceFound, culture: null, values: null, cancellationToken).ConfigureAwait(false)
+            : agentVersion is { } version
+                ? await catalog.ResolveAsync(suite.AgentName, new AgentResolveOptions { Version = version }, cancellationToken).ConfigureAwait(false)
+                    ?? throw new TraconException($"Version {version} of agent '{suite.AgentName}' was not found.")
+                : await catalog.ResolveAsync(suite.AgentName, cancellationToken: cancellationToken).ConfigureAwait(false)
+                    ?? throw new TraconException(
+                        $"No agent named '{suite.AgentName}' exists in the catalog. The eval suite's agent may have been deleted.");
 
         var cases = await evalStore.ListCasesAsync(suite.Id, cancellationToken).ConfigureAwait(false);
         var casesById = cases.ToDictionary(static evalCase => evalCase.Id);

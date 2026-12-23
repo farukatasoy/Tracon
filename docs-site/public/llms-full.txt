@@ -1558,10 +1558,11 @@ was finishing it), the first close is the one on record and the other changes no
 
 An eval can also run on a schedule. Save a schedule with the handler key `tracon.eval` and the same
 payload the run endpoint writes on its job, `{"suiteName":"support"}` (`modelId`, `numRepetitions`
-and `agentVersion` are optional). Each firing, and each `POST /api/schedules/{name}/trigger`, opens
-an eval run before its job and runs every case of the suite, exactly like
-`POST /api/evals/{name}/run`. A trigger whose suite is missing or has no cases answers `400`; a cron
-firing in that case skips that occurrence and logs a warning. A cron firing runs the cases as the
+and `agentVersion` are optional, with the [meaning they have on a run](#measuring-another-model)). Each
+firing, and each `POST /api/schedules/{name}/trigger`, opens an eval run before its job and runs every
+case of the suite, exactly like `POST /api/evals/{name}/run`. A trigger whose suite is missing or has
+no cases, or whose `modelId` names a model for an agent that cannot change its model, answers `400`; a
+cron firing in that case skips that occurrence and logs a warning. A cron firing runs the cases as the
 user who last saved the schedule, and a trigger as its caller. The payload may carry `labels` for
 the case runs, but not a `userId` (`400`); see
 [Attribute the runs a schedule starts](/guides/schedules/#attribute-the-runs-a-schedule-starts).
@@ -1577,6 +1578,38 @@ picked up again after a worker stopped does not run the cases that were done, so
 their tokens from the run each of them recorded; the total is the same as for a job that was
 never interrupted. A case whose run record is gone (a retention policy removed it) adds
 nothing.
+
+### Measuring another model
+
+A run can measure the suite on another model, or on an older version, without saving a new version of
+the agent:
+
+```bash
+curl -X POST http://localhost:5081/tracon/api/evals/support/run \
+     -H 'Content-Type: application/json' \
+     -d '{"modelId":"gpt-5.4","numRepetitions":3,"agentVersion":2}'
+```
+
+| Field | Meaning |
+|---|---|
+| `modelId` | A model of the agent's provider. Every case run calls it, and the eval run and each case run record it. Default: the model of the version the run measures. |
+| `numRepetitions` | How many times each case runs, 1 to 100. A case passes only when every repetition passes. Default: 1. |
+| `agentVersion` | The stored version to measure. Default: the current one. A code agent has no version history. |
+
+With `modelId` the run measures one model:
+
+- The agent's [fallback models](/guides/reliability/#fall-back-to-a-secondary-provider) do not run, so another model never
+  answers in its place.
+- The agents it calls keep their own models.
+- The other settings of the definition stay. A model that rejects one of them, such as a temperature,
+  fails the run before any model call, and the job of the run carries the reason
+  (`GET /api/jobs/{jobId}`).
+- A model the provider does not know fails each case with the provider's refusal.
+- The agent needs a definition Tracon compiles: an agent stored through the API, registered in code
+  with `AddAgent(AgentDefinition)`, or returned by an agent definition source. A factory agent and an
+  agent an `IAgentSource` builds have none, so the request answers `400` and nothing is queued.
+
+To compare two models, run the suite once with each and [compare the two runs](#comparing-two-runs).
 
 ### Multi-turn cases
 
@@ -42115,6 +42148,15 @@ until it is fixed. A case can continue the conversation with follow-up turns, ad
 removed and reordered in the same editor; each turn has its own query, expected output
 and expected tool calls, and the eval run page shows every turn with its outcome and its
 own run (see [Multi-turn cases](/concepts/evaluation/#multi-turn-cases)).
+
+**Run now** runs the suite as its agent is. **Run options** runs it on another model of the
+agent's provider, on an older version of a stored agent, or several times over, and states how
+many times the agent is called before you start it (see
+[Measuring another model](/concepts/evaluation/#measuring-another-model)). An agent registered
+with a factory offers no model choice. An agent from a custom source keeps the model field; when
+the source builds the agent itself (an `IAgentSource`), the run is refused and the screen shows
+why. To compare two runs, tick two completed runs in the list: **Compare the two runs** opens the newer one with the older one as
+its baseline (see [Comparing two runs](/concepts/evaluation/#comparing-two-runs)).
 
 <a class="ui-shot" href="/screenshots/experiments.png"><img src="/screenshots/experiments.png" alt="The experiment list with per-arm results" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
