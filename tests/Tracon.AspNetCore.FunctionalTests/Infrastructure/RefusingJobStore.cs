@@ -7,12 +7,31 @@ namespace Tracon.AspNetCore.FunctionalTests.Infrastructure;
 /// </summary>
 /// <param name="inner">The store every other call goes to.</param>
 /// <param name="refusedHandlerKey">The handler key whose enqueue throws.</param>
-internal sealed class RefusingJobStore(IJobStore inner, string refusedHandlerKey) : IJobStore
+/// <param name="afterCommit">
+/// When given, the refused enqueue writes the job first, awaits this and then throws: a write the queue committed and
+/// reported as failed. A repeat of the same job is refused by <paramref name="inner"/> itself.
+/// </param>
+internal sealed class RefusingJobStore(IJobStore inner, string refusedHandlerKey, Func<Task>? afterCommit = null) : IJobStore
 {
     public ValueTask<JobRecord> EnqueueAsync(JobRecord job, IReadOnlyList<string> items, CancellationToken cancellationToken = default)
-        => string.Equals(job.HandlerKey, refusedHandlerKey, StringComparison.Ordinal)
+    {
+        if (!string.Equals(job.HandlerKey, refusedHandlerKey, StringComparison.Ordinal))
+        {
+            return inner.EnqueueAsync(job, items, cancellationToken);
+        }
+
+        return afterCommit is null
             ? throw new InvalidOperationException("the queue is unavailable")
-            : inner.EnqueueAsync(job, items, cancellationToken);
+            : CommitThenFailAsync(job, items, cancellationToken);
+    }
+
+    private async ValueTask<JobRecord> CommitThenFailAsync(JobRecord job, IReadOnlyList<string> items, CancellationToken cancellationToken)
+    {
+        await inner.EnqueueAsync(job, items, cancellationToken);
+        await afterCommit!();
+
+        throw new InvalidOperationException("the queue committed the job and lost its answer");
+    }
 
     public ValueTask<JobRecord?> LeaseAsync(JobLeaseRequest request, CancellationToken cancellationToken = default)
         => inner.LeaseAsync(request, cancellationToken);

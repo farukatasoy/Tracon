@@ -572,27 +572,48 @@ internal static class WebhookEndpoints
     /// Gives a reopened delivery that could not be queued the result it had, so that it is not left Pending with no
     /// job to send it.
     /// </summary>
+    /// <remarks>
+    /// A queue write that reports an error can still have committed, and its job may have run since. The row is read
+    /// again and written only while it is still Pending, with the attempt count, code and error it holds then; a row a
+    /// job has settled stays as the job left it. The read and the write are two steps, so a job that settles the row
+    /// between them is still overwritten.
+    /// </remarks>
     private static async ValueTask<ProblemHttpResult> PutBackAsync(
         IWebhookStore store,
         WebhookDelivery previous,
         DateTimeOffset now,
         ILogger logger)
     {
-        var result = new WebhookDeliveryResult
-        {
-            DeliveryId = previous.Id,
-            Status = previous.Status,
-            Attempt = previous.Attempt,
-            ResponseCode = previous.ResponseCode,
-            Error = previous.Error,
-            RecordedAt = now,
-        };
         var detail = $"The delivery could not be queued; it is {previous.Status} again. Try again later.";
 
         try
         {
             await WebhookDeliveryQueue
-                .RetryWriteAsync(ct => store.RecordDeliveryResultAsync(result, ct), CancellationToken.None)
+                .RetryWriteAsync(
+                    async ct =>
+                    {
+                        var current = await store.GetDeliveryAsync(previous.Id, ct).ConfigureAwait(false);
+
+                        if (current is { Status: WebhookDeliveryStatus.Pending })
+                        {
+                            await store.RecordDeliveryResultAsync(
+                                new WebhookDeliveryResult
+                                {
+                                    DeliveryId = previous.Id,
+                                    Status = previous.Status,
+                                    Attempt = current.Attempt,
+                                    ResponseCode = current.ResponseCode,
+                                    Error = current.Error,
+                                    RecordedAt = now,
+                                },
+                                ct).ConfigureAwait(false);
+                        }
+                        else if (current?.Status != previous.Status)
+                        {
+                            detail = "The queue reported an error, but the delivery has changed since. Read the delivery history before you try again.";
+                        }
+                    },
+                    CancellationToken.None)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))

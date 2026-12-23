@@ -254,6 +254,96 @@ public sealed class WebhookRedeliveryTests
     }
 
     [Fact]
+    public async Task A_queue_and_a_store_that_both_fail_leave_the_delivery_pending_and_say_so()
+    {
+        var storeIsDown = false;
+
+        await using var host = await StartAsync(builder =>
+        {
+            builder.Services.ThrowFrom<IJobStore>(
+                nameof(IJobStore.EnqueueAsync),
+                static () => new InvalidOperationException("the queue is unavailable"));
+            builder.Services.ThrowFrom<IWebhookStore>(
+                nameof(IWebhookStore.RecordDeliveryResultAsync),
+                static () => new InvalidOperationException("the store is unavailable"),
+                when: _ => Volatile.Read(ref storeIsDown));
+        });
+        var subscription = await SubscribeAsync(host, new Uri("http://127.0.0.1:9/hook"));
+        var delivery = await SeedAsync(host, subscription, WebhookDeliveryStatus.Failed);
+        Volatile.Write(ref storeIsDown, true);
+
+        using var response = await RedeliverAsync(host, "orders", delivery.Id);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await ProblemDetailAsync(response)).ShouldContain("may stay Pending");
+        (await host.Services.GetRequiredService<IWebhookStore>().GetDeliveryAsync(delivery.Id))
+            .ShouldNotBeNull().Status.ShouldBe(WebhookDeliveryStatus.Pending);
+        host.Logs.AllText.ShouldContain("it stays Pending");
+        (await AuditAsync(host)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_queue_write_that_committed_and_reported_an_error_does_not_undo_the_delivery_its_job_made()
+    {
+        await using var receiver = await Receiver.StartAsync();
+        IWebhookStore? store = null;
+        var deliveryId = Guid.Empty;
+
+        // The job is queued and the worker runs it to its end before the queue reports the error.
+        await using var host = await StartAsync(builder => builder.Services.AddSingleton<IJobStore>(_ => new RefusingJobStore(
+            new InMemoryJobStore(),
+            JobHandlerKeys.WebhookDelivery,
+            afterCommit: () => WaitUntil.TrueAsync(
+                async () => (await store!.GetDeliveryAsync(deliveryId))?.Status == WebhookDeliveryStatus.Delivered,
+                "the queued job to deliver"))));
+        store = host.Services.GetRequiredService<IWebhookStore>();
+        var subscription = await SubscribeAsync(host, receiver.Hook);
+        var failed = await SeedAsync(host, subscription, WebhookDeliveryStatus.Failed);
+        deliveryId = failed.Id;
+
+        using var response = await RedeliverAsync(host, "orders", failed.Id);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await ProblemDetailAsync(response)).ShouldContain("has changed since");
+        var after = (await store.GetDeliveryAsync(failed.Id)).ShouldNotBeNull();
+        after.Status.ShouldBe(WebhookDeliveryStatus.Delivered);
+        after.Error.ShouldBeNull();
+        receiver.Requests.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task A_delivery_put_back_keeps_the_attempt_its_queued_job_recorded()
+    {
+        await using var receiver = await Receiver.StartAsync();
+        receiver.Status = StatusCodes.Status500InternalServerError;
+        IWebhookStore? store = null;
+        var deliveryId = Guid.Empty;
+
+        // The job is queued, fails its first attempt and waits for the next one: the row is still Pending, with that
+        // attempt's code and error, when the queue reports the error.
+        await using var host = await StartAsync(
+            builder => builder.Services.AddSingleton<IJobStore>(_ => new RefusingJobStore(
+                new InMemoryJobStore(),
+                JobHandlerKeys.WebhookDelivery,
+                afterCommit: () => WaitUntil.TrueAsync(
+                    async () => (await store!.GetDeliveryAsync(deliveryId))?.ResponseCode == StatusCodes.Status500InternalServerError,
+                    "the queued job's first attempt"))),
+            static options => options.RetryDelays.Add(TimeSpan.FromHours(1)));
+        store = host.Services.GetRequiredService<IWebhookStore>();
+        var subscription = await SubscribeAsync(host, receiver.Hook);
+        var failed = await SeedAsync(host, subscription, WebhookDeliveryStatus.Failed);
+        deliveryId = failed.Id;
+
+        using var response = await RedeliverAsync(host, "orders", failed.Id);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        var after = (await store.GetDeliveryAsync(failed.Id)).ShouldNotBeNull();
+        after.Status.ShouldBe(WebhookDeliveryStatus.Failed);
+        after.ResponseCode.ShouldBe(StatusCodes.Status500InternalServerError);
+        after.Error.ShouldBe("HTTP 500");
+    }
+
+    [Fact]
     public async Task A_delivery_that_fails_again_is_not_counted_twice()
     {
         await using var receiver = await Receiver.StartAsync();
