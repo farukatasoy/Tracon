@@ -253,11 +253,12 @@ internal static partial class GovernanceEndpoints
             .WithTags("Tracon", "Governance")
             .WithSummary("Lists registered tenants.")
             .WithDescription(
-                "A tenant record is NOT REQUIRED. The tenant_id in other tables is the same " +
+                "A tenant record is NOT REQUIRED to run. The tenant_id in other tables is the same " +
                 "text as this record's slug value, but it is not connected by a foreign key; " +
-                "a tenant with no record does not produce an error at runtime. The list names " +
-                "every tenant of the installation, so it requires platform authority (403 " +
-                "otherwise).");
+                "a tenant with no record does not produce an error at runtime. The records are also " +
+                "the tenant list of remote MCP tool discovery, the built-in retention fan-out and the " +
+                "quota usage metric. The list names every tenant of the installation, so it requires " +
+                "platform authority (403 otherwise).");
 
         builder.MapPut("/api/tenants/{slug}", async Task<Results<Ok<TenantDescriptor>, ProblemHttpResult>> (
                 string slug,
@@ -303,9 +304,10 @@ internal static partial class GovernanceEndpoints
             .WithTags("Tracon", "Governance")
             .WithSummary("Adds or updates a tenant record.")
             .WithDescription(
-                "The record is a display name for a tenant key that already works without it; " +
-                "creating one does not create the tenant and deleting one does not remove its " +
-                "data. The slug comes from the path and must be at most 64 characters of " +
+                "The record gives a tenant key its display name and puts the tenant on the list " +
+                "that remote MCP tool discovery, the built-in retention fan-out and the quota usage " +
+                "metric read. Creating one does not create the tenant, and deleting one does not " +
+                "remove its data. The slug comes from the path and must be at most 64 characters of " +
                 "letters, digits, dots, underscores, and hyphens (400 otherwise) — it is the " +
                 "same text stored as 'tenant_id' on every other row, and it is folded to " +
                 "lower case for the same reason, so 'Acme' and 'acme' name one record. " +
@@ -330,8 +332,12 @@ internal static partial class GovernanceEndpoints
             .WithTags("Tracon", "Governance")
             .WithSummary("Deletes a tenant record.")
             .WithDescription(
-                "Only the record is deleted; the tenant's agents, sessions, and runs remain. " +
-                "A tenant other than the caller's own requires platform authority (403 otherwise).");
+                "Only the record is deleted; the tenant's agents, sessions, and runs remain. Without " +
+                "the record, remote MCP tool discovery no longer includes the tenant, the built-in " +
+                "retention fan-out sweeps it only if it has a retention policy of its own, and the " +
+                "quota usage metric stops reporting it. Discovery and the fan-out always include the " +
+                "default tenant. Saving the record again restores this. A tenant other than the " +
+                "caller's own requires platform authority (403 otherwise).");
     }
 
     private static void MapMcpServers(IEndpointRouteBuilder builder, TraconRolePolicies roles)

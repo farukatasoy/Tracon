@@ -2681,7 +2681,7 @@ export interface paths {
         };
         /**
          * Lists registered tenants.
-         * @description A tenant record is NOT REQUIRED. The tenant_id in other tables is the same text as this record's slug value, but it is not connected by a foreign key; a tenant with no record does not produce an error at runtime. The list names every tenant of the installation, so it requires platform authority (403 otherwise).
+         * @description A tenant record is NOT REQUIRED to run. The tenant_id in other tables is the same text as this record's slug value, but it is not connected by a foreign key; a tenant with no record does not produce an error at runtime. The records are also the tenant list of remote MCP tool discovery, the built-in retention fan-out and the quota usage metric. The list names every tenant of the installation, so it requires platform authority (403 otherwise).
          */
         get: operations["TraconListTenants"];
         put?: never;
@@ -2702,13 +2702,13 @@ export interface paths {
         get?: never;
         /**
          * Adds or updates a tenant record.
-         * @description The record is a display name for a tenant key that already works without it; creating one does not create the tenant and deleting one does not remove its data. The slug comes from the path and must be at most 64 characters of letters, digits, dots, underscores, and hyphens (400 otherwise) — it is the same text stored as 'tenant_id' on every other row, and it is folded to lower case for the same reason, so 'Acme' and 'acme' name one record. An empty display name falls back to the slug. A tenant other than the caller's own requires platform authority (403 otherwise).
+         * @description The record gives a tenant key its display name and puts the tenant on the list that remote MCP tool discovery, the built-in retention fan-out and the quota usage metric read. Creating one does not create the tenant, and deleting one does not remove its data. The slug comes from the path and must be at most 64 characters of letters, digits, dots, underscores, and hyphens (400 otherwise) — it is the same text stored as 'tenant_id' on every other row, and it is folded to lower case for the same reason, so 'Acme' and 'acme' name one record. An empty display name falls back to the slug. A tenant other than the caller's own requires platform authority (403 otherwise).
          */
         put: operations["TraconSaveTenant"];
         post?: never;
         /**
          * Deletes a tenant record.
-         * @description Only the record is deleted; the tenant's agents, sessions, and runs remain. A tenant other than the caller's own requires platform authority (403 otherwise).
+         * @description Only the record is deleted; the tenant's agents, sessions, and runs remain. Without the record, remote MCP tool discovery no longer includes the tenant, the built-in retention fan-out sweeps it only if it has a retention policy of its own, and the quota usage metric stops reporting it. Discovery and the fan-out always include the default tenant. Saving the record again restores this. A tenant other than the caller's own requires platform authority (403 otherwise).
          */
         delete: operations["TraconDeleteTenant"];
         options?: never;
@@ -3013,7 +3013,7 @@ export interface paths {
         };
         /**
          * Exports a data subject's content as one JSON document.
-         * @description '{id}' is resolved through IDataSubjectResolver, which is registered by the consumer — Tracon does not store personal identity. Without a registered resolver this returns 409, never an empty document. The document holds every column of every matching row, keyed by target table (session state, runs, run inputs, attachment METADATA only — no file bytes, voice session summaries, run scores, workflow checkpoints, conversations, conversation items, and responses); a target with no matching rows is present as an empty array, not omitted. A session's internal conversation is found by restoring the session through its own agent; when that agent is no longer registered, its identifier is read from the session's stored state instead. A state that does not have the shape the agent framework writes cannot be read: the session's row is still in the document, its conversation is not, and the response header 'X-Tracon-Unresolved-Conversations' says how many sessions this applies to (an upper bound; '0' when every conversation was looked up; written on every 200 response, and a proxy may drop it). A session whose saved state cannot be restored is counted the same way. An agent that is registered but cannot be compiled (a tenant key with no value, an egress policy that no longer allows the provider) fails the whole call with 400 and nothing is read.
+         * @description '{id}' is resolved through IDataSubjectResolver, which is registered by the consumer — Tracon does not store personal identity. Without a registered resolver this returns 409, never an empty document. The document holds every column of every matching row, keyed by target table (session state, runs, run inputs, attachment METADATA only — no file bytes, voice session summaries, run scores, workflow checkpoints, conversations, conversation items, and responses); a target with no matching rows is present as an empty array, not omitted. A session's internal conversation is found by restoring the session through its own agent; when that agent is no longer registered, its identifier is read from the session's stored state instead. A state that does not have the shape the agent framework writes cannot be read: the session's row is still in the document, its conversation is not, and the response header 'X-Tracon-Unresolved-Conversations' says how many sessions this applies to (an upper bound; '0' when every conversation was looked up; written on every 200 response, and a proxy may drop it). A session whose saved state cannot be restored is counted the same way. An agent that is registered but cannot be compiled (a tenant key with no value, an egress policy that no longer allows the provider) fails the whole call with 400 and nothing is read. An id that contains '/' cannot travel in the path: the encoded slash reaches the resolver still encoded.
          */
         get: operations["TraconExportDataSubject"];
         put?: never;
@@ -3036,7 +3036,7 @@ export interface paths {
         post?: never;
         /**
          * Deletes a data subject's content.
-         * @description '{id}' is resolved through IDataSubjectResolver; without one this returns 409, never a silent no-op that could be read as 'already erased'. '?dryRun=' DEFAULTS TO TRUE: a bare call previews the row counts and deletes nothing; '?dryRun=false' deletes for real. The audit trail (audit_log) is never touched — it is deliberately outside a data subject's erasable content (by design: an audit record is 'who did what', not the subject's own data) — but the erasure ITSELF is written there, with the row count per target; if that write fails, every delete is rolled back and this call fails, the same rule Approval decisions follow. A run of the subject that is still Running or Queued would write its session and checkpoints back after the erasure commits: '?dryRun=false' is refused with 409 that names those runs, and the preview lists them in 'activeRunIds'. '?force=true' erases anyway, for a row a crashed process left behind; cancel a run that is really running first. A session's internal conversation is found by restoring the session through its own agent; when that agent is no longer registered, its identifier is read from the session's stored state instead, and the conversation goes with the session. A state that does not have the shape the agent framework writes cannot be read: the session row IS erased, its conversation stays, and 'unresolvedConversations' says how many sessions this applies to (an upper bound, in the preview as well as in the erasure, and in the audit entry; a session whose saved state cannot be restored is counted too). Preview first: when it is above 0, a conversation may stay. A repeated call finds the session already gone and counts 0, so keep the answer of the first call. An agent that is registered but cannot be compiled (a tenant key with no value, an egress policy that no longer allows the provider) fails the whole call with 400, and nothing is erased.
+         * @description '{id}' is resolved through IDataSubjectResolver; without one this returns 409, never a silent no-op that could be read as 'already erased'. '?dryRun=' DEFAULTS TO TRUE: a bare call previews the row counts and deletes nothing; '?dryRun=false' deletes for real. The audit trail (audit_log) is never touched — it is deliberately outside a data subject's erasable content (by design: an audit record is 'who did what', not the subject's own data) — but the erasure ITSELF is written there, with the row count per target; if that write fails, every delete is rolled back and this call fails, the same rule Approval decisions follow. A run of the subject that is still Running or Queued would write its session and checkpoints back after the erasure commits: '?dryRun=false' is refused with 409 that names those runs, and the preview lists them in 'activeRunIds'. '?force=true' erases anyway, for a row a crashed process left behind; cancel a run that is really running first. A session's internal conversation is found by restoring the session through its own agent; when that agent is no longer registered, its identifier is read from the session's stored state instead, and the conversation goes with the session. A state that does not have the shape the agent framework writes cannot be read: the session row IS erased, its conversation stays, and 'unresolvedConversations' says how many sessions this applies to (an upper bound, in the preview as well as in the erasure, and in the audit entry; a session whose saved state cannot be restored is counted too). Preview first: when it is above 0, a conversation may stay. A repeated call finds the session already gone and counts 0, so keep the answer of the first call. An agent that is registered but cannot be compiled (a tenant key with no value, an egress policy that no longer allows the provider) fails the whole call with 400, and nothing is erased. An id that contains '/' cannot travel in the path: the encoded slash reaches the resolver still encoded, so the answer counts 0 for the subject.
          */
         delete: operations["TraconEraseDataSubject"];
         options?: never;
@@ -9144,6 +9144,8 @@ export interface components {
             voiceSubProtocol: string;
             /** @description The prefix of the voice sub-protocol that carries the bearer token. */
             voiceTokenSubProtocolPrefix: string;
+            /** @description The response header of a data subject export that counts the sessions whose conversation could not be read. */
+            unresolvedConversationsHeader: string;
         };
         /** @description Reports which role levels the current request's caller satisfies. */
         TraconRoleMeta: {
@@ -9153,6 +9155,12 @@ export interface components {
             canOperate: boolean;
             /** @description Whether the caller may write agent definitions, add MCP servers, and manage tenants and audit trails. */
             canAdminister: boolean;
+            /**
+             * @description Whether the caller passes the gate of the installation-wide tenant routes (`/api/tenants`): the Admin
+             *     level and platform authority (an API key with `PlatformAdmin`, the static token, or the
+             *     `Tracon.PlatformAdmin` policy while tenants are separated).
+             */
+            canAdministerPlatform: boolean;
         };
         /** @description Reports which storage implementations are active. */
         TraconStorageMeta: {

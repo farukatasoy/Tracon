@@ -47,7 +47,8 @@ internal static class MetaEndpoints
                 HttpContext httpContext,
                 [FromServices] IAuthorizationService? authorizationService) =>
             {
-                var known = await identity.IsKnownAsync(httpContext).ConfigureAwait(false);
+                var caller = await identity.IdentifyAsync(httpContext).ConfigureAwait(false);
+                var known = caller is not null;
 
                 return TypedResults.Ok(new TraconMetaResponse
                 {
@@ -55,7 +56,7 @@ internal static class MetaEndpoints
                     Prefix = prefix,
                     Authentication = authentication,
                     Storage = known ? DescribeStorage(definitions, runs, sessions, jobs, scheduling.CurrentValue) : null,
-                    Roles = await ResolveRolesAsync(authorizationService, httpContext, roles).ConfigureAwait(false),
+                    Roles = await ResolveRolesAsync(authorizationService, httpContext, roles, caller).ConfigureAwait(false),
                     Protocol = known ? DescribeProtocol(WireIdentity.Of(httpContext.RequestServices)) : null,
                 });
             })
@@ -82,6 +83,7 @@ internal static class MetaEndpoints
             TargetTenantHeader = identity.EffectiveTargetTenantHeaderName,
             VoiceSubProtocol = identity.EffectiveVoiceSubProtocol,
             VoiceTokenSubProtocolPrefix = identity.EffectiveVoiceTokenSubProtocolPrefix,
+            UnresolvedConversationsHeader = identity.EffectiveUnresolvedConversationsHeaderName,
         };
 
     /// <summary>Describes the active storage implementations.</summary>
@@ -120,17 +122,23 @@ internal static class MetaEndpoints
     private static async Task<TraconRoleMeta> ResolveRolesAsync(
         IAuthorizationService? authorizationService,
         HttpContext httpContext,
-        TraconRolePolicies roles)
+        TraconRolePolicies roles,
+        MetaCaller? caller)
     {
         var user = httpContext.User;
 
         try
         {
+            var canAdminister = await SatisfiesAsync(authorizationService, user, roles.Admin).ConfigureAwait(false);
+
             return new()
             {
                 CanRead = await SatisfiesAsync(authorizationService, user, roles.Reader).ConfigureAwait(false),
                 CanOperate = await SatisfiesAsync(authorizationService, user, roles.Operator).ConfigureAwait(false),
-                CanAdminister = await SatisfiesAsync(authorizationService, user, roles.Admin).ConfigureAwait(false),
+                CanAdminister = canAdminister,
+                CanAdministerPlatform = canAdminister
+                    && caller is { } known
+                    && await HoldsPlatformAuthorityAsync(httpContext, known).ConfigureAwait(false),
             };
         }
         catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
@@ -145,7 +153,33 @@ internal static class MetaEndpoints
                 .CreateLogger(MetaCallerIdentity.LoggerCategory)
                 .LogWarning(exception, "The role policies could not be evaluated for the meta endpoint; no role is reported.");
 
-            return new() { CanRead = false, CanOperate = false, CanAdminister = false };
+            return new() { CanRead = false, CanOperate = false, CanAdminister = false, CanAdministerPlatform = false };
+        }
+    }
+
+    /// <summary>
+    /// Applies the rule of the installation-wide routes to a known caller: the answer the tenant routes would give. A
+    /// failing check grants nothing and leaves the role levels as they are.
+    /// </summary>
+    private static async Task<bool> HoldsPlatformAuthorityAsync(HttpContext httpContext, MetaCaller caller)
+    {
+        try
+        {
+            return await CrossTenantAuthority
+                .CheckCallerAsync(httpContext, targetTenantId: null, caller.ApiKey, caller.StaticToken, logMissingPolicy: false)
+                .ConfigureAwait(false) is null;
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger(MetaCallerIdentity.LoggerCategory)
+                .LogWarning(exception, "Platform authority could not be evaluated for the meta endpoint; none is reported.");
+
+            return false;
         }
     }
 

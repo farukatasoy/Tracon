@@ -6,7 +6,7 @@ sidebar:
   order: 1
 ---
 
-195 operations across 154 paths. This page is the shape they all share; the groups in
+196 operations across 155 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as

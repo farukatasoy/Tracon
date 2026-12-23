@@ -39,6 +39,8 @@ export function ConfirmDialog({
   error,
   tone = 'danger',
   testId,
+  confirmDisabled = false,
+  children,
 }: {
   open: boolean;
   /** Called by Esc, Cancel, the close control and the backdrop. Never confirms. */
@@ -65,6 +67,10 @@ export function ConfirmDialog({
   error?: unknown;
   tone?: 'danger' | 'default';
   testId?: string;
+  /** Holds the confirm answer closed until the fields in `children` allow it. */
+  confirmDisabled?: boolean;
+  /** Fields the confirmation asks for, under the consequence. */
+  children?: ReactNode;
 }): ReactNode {
   const t = useT();
   const cancel = useRef<HTMLButtonElement | null>(null);
@@ -107,6 +113,14 @@ export function ConfirmDialog({
     }
   }, [open]);
 
+  // A refusal also ends the action in flight. An answer can arrive before a render ever saw `busy`, and the guard
+  // would then keep the button dead after the refusal.
+  useEffect(() => {
+    if (error !== undefined && error !== null) {
+      fired.current = false;
+    }
+  }, [error]);
+
   return (
     <Dialog
       open={open}
@@ -129,6 +143,7 @@ export function ConfirmDialog({
           <Button
             tone={tone === 'danger' ? 'danger' : 'primary'}
             busy={busy}
+            disabled={confirmDisabled}
             testId="confirm-accept"
             onClick={() => {
               if (fired.current) {
@@ -146,6 +161,7 @@ export function ConfirmDialog({
     >
       <div className="flex flex-col gap-3 px-4 py-3">
         <p className="text-body leading-relaxed text-muted">{consequence}</p>
+        {children}
         {error !== undefined && error !== null && <ErrorNote error={error} />}
       </div>
     </Dialog>

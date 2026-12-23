@@ -25,7 +25,7 @@ the UI under the same prefix; the prefix is written in one place.
 
 ## Screens
 
-32 screens behind 38 routes. The console groups them into **Operate** — what the
+34 screens behind 40 routes. The console groups them into **Operate** — what the
 agents are doing right now — and **Configure** — what they are allowed to do.
 By the area they manage:
 
@@ -43,6 +43,7 @@ By the area they manage:
 | Approvals | Pending tool approvals, approve and reject |
 | Triggers | Inbound trigger list, trigger editor |
 | Observability | Dashboard, audit trail, diagnostics |
+| Governance | Data subject export and erasure, tenant records |
 | Catalog | Tools and their JSON schemas, providers and models, MCP servers |
 | Knowledge | Collections and sources, upload, deletion, test search |
 | Settings | Version, prefix, auth method, active stores, theme |

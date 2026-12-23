@@ -237,6 +237,10 @@ secrets by default. Tenants count as separated when `UseTenancy()` turns resolut
 itself (ABP, Finbuckle, its own claim) is held to the same rule. A single-tenant
 installation needs no new policy.
 
+`GET /api/meta` reports the answer for the caller as `roles.canAdministerPlatform`, true only
+with the Admin level as well. The console offers its
+[Tenants screen](/ui/#tenants) only then.
+
 ### Looking at another tenant
 
 A platform operator often has to look at a customer's failed run, its event stream or its
@@ -371,10 +375,11 @@ derived tenant header, a `TraconMcpServerOptions.ToolNamePrefix` you set wins ov
 `tracon.client_call_withheld` event in `GET /api/runs/{id}/events` is a stored name, not a wire name.
 
 Signed-in clients learn the names without a setting of their own: `GET /api/meta` returns them in `protocol`
-(`targetTenantHeader`, `voiceSubProtocol`, `voiceTokenSubProtocolPrefix`) to a caller the other endpoints would let
-in, and the console reads them there. Webhook receivers and inbound trigger senders do not call that endpoint, so
-change their header names when you rename the installation. Keys issued before a rename keep working; read
-[Your own bearer token](#your-own-bearer-token) if your host has its own bearer authentication.
+(`targetTenantHeader`, `voiceSubProtocol`, `voiceTokenSubProtocolPrefix`, `unresolvedConversationsHeader`) to a
+caller the other endpoints would let in, and the console reads them there. Webhook receivers and inbound trigger
+senders do not call that endpoint, so change their header names when you rename the installation. Keys issued before
+a rename keep working; read [Your own bearer token](#your-own-bearer-token) if your host has its own bearer
+authentication.
 
 ## Two deliberate exemptions
 

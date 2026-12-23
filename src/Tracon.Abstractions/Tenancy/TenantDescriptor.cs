@@ -5,8 +5,9 @@ namespace Tracon;
 /// A tenant registration is <strong>not required</strong>. The <c>tenant_id</c>
 /// in other tables is the same text as this table's <c>slug</c> value, but it
 /// carries no foreign key: a tenant with no registration must not error at
-/// run time. The registration only provides a name and description to the
-/// tenant picker in the UI.
+/// run time. The registration gives the tenant a display name and puts it on
+/// the tenant list that remote MCP tool discovery, the built-in retention
+/// fan-out and the quota usage metric read.
 /// </remarks>
 public sealed record TenantDescriptor
 {

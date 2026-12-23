@@ -56,21 +56,54 @@ internal static class CrossTenantAuthority
     /// acts on every tenant of the installation (a listing).
     /// </param>
     /// <returns>The rejection; <see langword="null"/> when the caller may proceed.</returns>
-    public static async ValueTask<ProblemHttpResult?> CheckAsync(HttpContext httpContext, string? targetTenantId)
+    public static ValueTask<ProblemHttpResult?> CheckAsync(HttpContext httpContext, string? targetTenantId)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        return CheckCallerAsync(
+            httpContext,
+            targetTenantId,
+            ApiKeyRequestContext.Get(httpContext),
+            StaticTokenRequestContext.IsSet(httpContext),
+            logMissingPolicy: true);
+    }
+
+    /// <summary>
+    /// The same decision for a caller identified outside the endpoint filter, which records the credential on the
+    /// request. The discovery endpoint runs without the filter and uses this, so what it reports cannot drift from what
+    /// the routes enforce.
+    /// </summary>
+    /// <param name="httpContext">The current request.</param>
+    /// <param name="targetTenantId">As for <see cref="CheckAsync"/>.</param>
+    /// <param name="apiKey">The API key that authenticated the request; <see langword="null"/> without one.</param>
+    /// <param name="staticToken">Whether the static token authenticated the request.</param>
+    /// <param name="logMissingPolicy">
+    /// Whether a refusal for want of the platform policy is logged. A caller that only asks, without refusing a
+    /// request, passes <see langword="false"/>: the console asks on every load.
+    /// </param>
+    /// <returns>The rejection; <see langword="null"/> when the caller may proceed.</returns>
+    public static async ValueTask<ProblemHttpResult?> CheckCallerAsync(
+        HttpContext httpContext,
+        string? targetTenantId,
+        ApiKeyRecord? apiKey,
+        bool staticToken,
+        bool logMissingPolicy)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
 
         var services = httpContext.RequestServices;
 
-        // The caller's OWN tenant. While a request targets another tenant, the tenant context answers the target, and
-        // reading it here would let the visit make the caller look like a member of the tenant it visits.
-        var ownTenantId = TargetTenantRequestContext.GetOwnTenant(httpContext)
-            ?? services.GetRequiredService<ITenantContext>().TenantId;
-
-        if (targetTenantId is not null
-            && string.Equals(ownTenantId, targetTenantId, StringComparison.Ordinal))
+        if (targetTenantId is not null)
         {
-            return null;
+            // The caller's OWN tenant. While a request targets another tenant, the tenant context answers the target,
+            // and reading it here would let the visit make the caller look like a member of the tenant it visits.
+            var ownTenantId = TargetTenantRequestContext.GetOwnTenant(httpContext)
+                ?? services.GetRequiredService<ITenantContext>().TenantId;
+
+            if (string.Equals(ownTenantId, targetTenantId, StringComparison.Ordinal))
+            {
+                return null;
+            }
         }
 
         // A request that already acts on another tenant proved this authority before the target tenant came into effect:
@@ -82,7 +115,7 @@ internal static class CrossTenantAuthority
             return null;
         }
 
-        if (ApiKeyRequestContext.Get(httpContext) is { } key)
+        if (apiKey is { } key)
         {
             return key.Scopes.Contains(ApiKeyScope.PlatformAdmin)
                 ? null
@@ -91,7 +124,7 @@ internal static class CrossTenantAuthority
                     $"requires a key that also carries the '{ApiKeyScope.PlatformAdmin}' scope.");
         }
 
-        if (StaticTokenRequestContext.IsSet(httpContext))
+        if (staticToken)
         {
             return null;
         }
@@ -115,7 +148,9 @@ internal static class CrossTenantAuthority
 
         if (policy is null)
         {
-            var logger = services.GetService<ILoggerFactory>()?.CreateLogger(TraconEndpointFilter.LoggerCategory);
+            var logger = logMissingPolicy
+                ? services.GetService<ILoggerFactory>()?.CreateLogger(TraconEndpointFilter.LoggerCategory)
+                : null;
 
             if (logger?.IsEnabled(LogLevel.Information) == true)
             {

@@ -545,7 +545,7 @@ describe('WorkflowDetailScreen answers', () => {
     renderScreen(
       <WorkflowDetailScreen
         name="plain"
-        meta={{ ...testMeta, roles: { canRead: true, canOperate: true, canAdminister: false } }}
+        meta={{ ...testMeta, roles: { ...testMeta.roles, canAdminister: false } }}
       />,
     );
 
