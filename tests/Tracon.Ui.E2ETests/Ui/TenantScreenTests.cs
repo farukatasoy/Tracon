@@ -31,7 +31,7 @@ public sealed class TenantScreenTests(BrowserFixture browsers)
         var page = session.Page;
 
         await page.GotoAsync($"{host.UiAddress}/dashboard");
-        await page.GetByRole(AriaRole.Navigation, new() { Name = "Primary" })
+        await page.GetByRole(AriaRole.Navigation, new() { Name = "Primary navigation", Exact = true })
             .GetByRole(AriaRole.Link, new() { Name = "Tenants", Exact = true })
             .ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Tenants", Exact = true })).ToBeVisibleAsync();

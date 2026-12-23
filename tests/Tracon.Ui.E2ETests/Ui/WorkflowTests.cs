@@ -829,7 +829,7 @@ public sealed class WorkflowTests(BrowserFixture browsers)
         await page.GetByTestId("workflow-message").FillAsync("hello");
         await Expect(page.GetByTestId("workflow-run")).ToBeDisabledAsync();
 
-        await values.GetByLabel("customer").FillAsync("Acme");
+        await values.GetByLabel("customer").First.FillAsync("Acme");
         await page.GetByTestId("workflow-run").ClickAsync();
 
         await Expect(page.GetByTestId("workflow-output")).ToContainTextAsync("hello", new() { UseInnerText = true });

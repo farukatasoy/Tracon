@@ -86,7 +86,7 @@ public sealed class RoleTests(BrowserFixture browsers)
         await session.Page.GotoAsync($"{host.UiAddress}/tenants");
         await Expect(session.Page.GetByTestId("unauthorized")).ToBeVisibleAsync();
 
-        var navigation = session.Page.GetByRole(AriaRole.Navigation, new() { Name = "Primary" });
+        var navigation = session.Page.GetByRole(AriaRole.Navigation, new() { Name = "Primary navigation", Exact = true });
         // The administrator screens are offered; the installation-wide one is not.
         await Expect(navigation.GetByRole(AriaRole.Link, new() { Name = "Privacy", Exact = true })).ToBeVisibleAsync();
         await Expect(navigation.GetByRole(AriaRole.Link, new() { Name = "Tenants", Exact = true })).ToHaveCountAsync(0);

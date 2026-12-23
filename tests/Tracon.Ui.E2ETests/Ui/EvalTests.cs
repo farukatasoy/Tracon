@@ -118,9 +118,8 @@ public sealed class EvalTests(BrowserFixture browsers)
         await Expect(session.Page.GetByRole(AriaRole.Cell, new() { Name = ScriptedModels.Default, Exact = true })).ToBeVisibleAsync();
         await Expect(session.Page.GetByRole(AriaRole.Cell, new() { Name = ScriptedModels.Support, Exact = true })).ToBeVisibleAsync();
 
-        var selections = session.Page.GetByRole(AriaRole.Checkbox, new() { NameRegex = CompareCheckboxPattern });
-        await selections.Nth(0).CheckAsync();
-        await selections.Nth(1).CheckAsync();
+        await session.Page.GetByRole(AriaRole.Checkbox, new() { NameRegex = CompareCheckboxPattern }).Nth(0).CheckAsync();
+        await session.Page.GetByRole(AriaRole.Checkbox, new() { NameRegex = CompareCheckboxPattern }).Nth(1).CheckAsync();
         await session.Page.GetByRole(AriaRole.Link, new() { Name = "Compare the two runs", Exact = true }).ClickAsync();
 
         await Expect(session.Page).ToHaveURLAsync(BaselineQueryPattern);
