@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **An eval run with `modelId` now runs that model.** `POST /api/evals/{name}/run` recorded `modelId` on the eval run and on nothing else: every case ran on the agent's own model, so a result could say a model had passed that was never called. Each case run now calls and records `modelId`, the agent's fallback models do not run in such a run, and the agents it calls keep their own models. An agent without a definition Tracon compiles (a factory agent or an agent source's own) now answers `400`, and a schedule that names a model for one is skipped with a warning. The console offers **Run options** (model, version and repetitions) on a suite, and two completed runs of the list can be compared.
+  What to do:
+  - **Do not trust the pass rate of an earlier run whose model is not the agent's own: it was measured on the agent's own model. Run it again.**
+  - **If you pass `modelId` for a factory agent or an agent source's agent, remove it; the request is refused now.**
+
 - **A workflow that ends while an agent step waits for a tool approval closes that step again with tool payloads off or cut.** When the request expired unanswered, or the run was canceled, the workflow run closed and the step's run stayed `AwaitingApproval`: with `RecordToolPayloads` off its closing event named no request, and a payload that an approval presenter's text took past `MaxPayloadLength` could not be read. With the option off, the step's `run.awaiting-input` event now holds the `requestId` of each call and nothing else; the tool's name and the presenter's text stay out.
   What to do:
   - Nothing for new runs. A step that is already stuck stays `AwaitingApproval`; cancel its run to close it.

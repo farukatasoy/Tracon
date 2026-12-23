@@ -1247,7 +1247,7 @@ export interface paths {
         put?: never;
         /**
          * Runs an eval suite now.
-         * @description Each case runs in a new session on the agent being evaluated and produces its own 'runs' row. The run is queued as a job; results are processed in the background. The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and every way a worker ends the job closes it. If the job cannot be queued, the call fails and the eval run is closed as Failed. Cancelling the job (POST /api/jobs/{id}/cancel) closes the eval run as Cancelled, unless the run already ended; a closed eval run never changes again.
+         * @description Each case runs in a new session on the agent being evaluated and produces its own 'runs' row. The run is queued as a job; results are processed in the background. The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and every way a worker ends the job closes it. If the job cannot be queued, the call fails and the eval run is closed as Failed. Cancelling the job (POST /api/jobs/{id}/cancel) closes the eval run as Cancelled, unless the run already ended; a closed eval run never changes again. With 'modelId' every case run calls that model, so a second run of the suite with another model is compared with GET /api/evals/runs/{id}/diff.
          */
         post: operations["TraconTriggerEvalRun"];
         delete?: never;
@@ -4963,9 +4963,12 @@ export interface components {
         /** @description Request to trigger an eval run immediately. */
         EvalRunTriggerRequest: {
             /**
-             * @description Model identifier to record for this run. If not given, the model of
-             *     the definition version the run measures is used: the pinned version
-             *     when one is given, otherwise the current one.
+             * @description Model to measure instead of the agent's own: a model of the agent's
+             *     provider. Every case run calls it, its fallback models do not run, and
+             *     the agents it calls keep their own models. If not given, the model of the
+             *     definition version the run measures is used. Rejected with 400 for an
+             *     agent without a definition Tracon compiles (a factory agent or an agent
+             *     source's own).
              */
             modelId?: null | string;
             /**

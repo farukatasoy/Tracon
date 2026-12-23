@@ -72,6 +72,7 @@ public sealed class JobWorkerScheduledEvalTests
     [InlineData("""["a"]""", "(InvalidPayload)")]
     [InlineData("""{"suiteName":"suite","numRepetitions":1.5}""", "(InvalidPayload)")]
     [InlineData("""{"suiteName":"suite","agentVersion":9}""", "suite 'suite' (VersionNotFound)")]
+    [InlineData("""{"suiteName":"suite","modelId":"x"}""", "suite 'suite' (ModelNotSelectable)")]
     public async Task A_cron_firing_the_starter_refuses_writes_no_run_and_no_job_and_moves_on(string payload, string logged)
     {
         var log = new WorkerLogCollector();
@@ -191,6 +192,9 @@ public sealed class JobWorkerScheduledEvalTests
             services.AddSingleton<IEvalStore>(evals);
             services.AddSingleton<IAgentCatalog>(new StoredAgentCatalog());
             services.AddSingleton<IAgentDefinitionStore>(definitions);
+
+            // No source holds the suite's agent, so no definition of it can take another model.
+            services.AddSingleton(new AgentDefinitionLookup([]));
         });
 
     private static async Task<IReadOnlyList<Guid>> SuiteAsync(InMemoryEvalStore evals, string tenant, string name, int cases)

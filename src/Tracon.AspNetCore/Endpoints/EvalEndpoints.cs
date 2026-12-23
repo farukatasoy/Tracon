@@ -161,7 +161,9 @@ internal static class EvalEndpoints
                 "The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and " +
                 "every way a worker ends the job closes it. If the job cannot be queued, the call fails and the " +
                 "eval run is closed as Failed. Cancelling the job (POST /api/jobs/{id}/cancel) closes the eval run as " +
-                "Cancelled, unless the run already ended; a closed eval run never changes again.");
+                "Cancelled, unless the run already ended; a closed eval run never changes again. " +
+                "With 'modelId' every case run calls that model, so a second run of the suite with another " +
+                "model is compared with GET /api/evals/runs/{id}/diff.");
 
         builder.MapGet("/api/evals/{name}/runs", ListRunsAsync)
             .RequireRole(roles.Reader)
@@ -646,6 +648,7 @@ internal static class EvalEndpoints
         [FromServices] IOptionsMonitor<TraconSchedulingOptions> schedulingOptions,
         [FromServices] IAgentCatalog catalog,
         [FromServices] IAgentDefinitionStore definitions,
+        [FromServices] AgentDefinitionLookup lookup,
         [FromServices] TimeProvider? timeProvider,
         [FromServices] ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
@@ -679,6 +682,7 @@ internal static class EvalEndpoints
             jobStore,
             catalog,
             definitions,
+            lookup,
             schedulingOptions.CurrentValue.MaxItemsPerJob,
             timeProvider ?? TimeProvider.System,
             loggerFactory.CreateLogger("Tracon.EvalEndpoints"),
@@ -690,6 +694,7 @@ internal static class EvalEndpoints
             { Refusal: EvalRunRefusal.SuiteNotFound } => SuiteNotFound(name),
             { Refusal: EvalRunRefusal.VersionNotSelectable } => RunRefused("Version cannot be selected", started.Detail),
             { Refusal: EvalRunRefusal.VersionNotFound } => RunRefused("Version not found", started.Detail),
+            { Refusal: EvalRunRefusal.ModelNotSelectable } => RunRefused("Model cannot be changed", started.Detail),
             _ => RunRefused("Run could not be started", started.Detail),
         };
     }

@@ -8415,7 +8415,7 @@ namespace Tracon.Client.Generated
         /// Runs an eval suite now.
         /// </summary>
         /// <remarks>
-        /// Each case runs in a new session on the agent being evaluated and produces its own 'runs' row. The run is queued as a job; results are processed in the background. The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and every way a worker ends the job closes it. If the job cannot be queued, the call fails and the eval run is closed as Failed. Cancelling the job (POST /api/jobs/{id}/cancel) closes the eval run as Cancelled, unless the run already ended; a closed eval run never changes again.
+        /// Each case runs in a new session on the agent being evaluated and produces its own 'runs' row. The run is queued as a job; results are processed in the background. The eval run is stored before its job, so GET /api/evals/runs/{id} finds it at once and every way a worker ends the job closes it. If the job cannot be queued, the call fails and the eval run is closed as Failed. Cancelling the job (POST /api/jobs/{id}/cancel) closes the eval run as Cancelled, unless the run already ended; a closed eval run never changes again. With 'modelId' every case run calls that model, so a second run of the suite with another model is compared with GET /api/evals/runs/{id}/diff.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -23918,9 +23918,12 @@ namespace Tracon.Client.Generated
     {
 
         /// <summary>
-        /// Model identifier to record for this run. If not given, the model of
-        /// <br/>the definition version the run measures is used: the pinned version
-        /// <br/>when one is given, otherwise the current one.
+        /// Model to measure instead of the agent's own: a model of the agent's
+        /// <br/>provider. Every case run calls it, its fallback models do not run, and
+        /// <br/>the agents it calls keep their own models. If not given, the model of the
+        /// <br/>definition version the run measures is used. Rejected with 400 for an
+        /// <br/>agent without a definition Tracon compiles (a factory agent or an agent
+        /// <br/>source's own).
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("modelId")]
         public string? ModelId { get; set; } = default!;

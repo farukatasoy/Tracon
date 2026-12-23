@@ -461,6 +461,14 @@ removed and reordered in the same editor; each turn has its own query, expected 
 and expected tool calls, and the eval run page shows every turn with its outcome and its
 own run (see [Multi-turn cases](/concepts/evaluation/#multi-turn-cases)).
 
+**Run now** runs the suite as its agent is. **Run options** runs it on another model of the
+agent's provider, on an older version of a stored agent, or several times over, and states how
+many times the agent is called before you start it (see
+[Measuring another model](/concepts/evaluation/#measuring-another-model)). An agent that a
+factory or a custom agent source builds offers no model choice. To compare two runs, tick two
+completed runs in the list: **Compare the two runs** opens the newer one with the older one as
+its baseline (see [Comparing two runs](/concepts/evaluation/#comparing-two-runs)).
+
 <a class="ui-shot" href="/screenshots/experiments.png"><img src="/screenshots/experiments.png" alt="The experiment list with per-arm results" width="2880" height="1800" loading="lazy" decoding="async" /></a>
 
 An experiment splits live traffic between two versions of the same agent. The results

@@ -17,6 +17,9 @@ internal enum EvalRunRefusal
     /// <summary>The agent has no such version.</summary>
     VersionNotFound,
 
+    /// <summary>A model was asked for an agent that has no definition Tracon compiles, so its model cannot be changed.</summary>
+    ModelNotSelectable,
+
     /// <summary>The suite has no cases.</summary>
     NoCases,
 
@@ -55,8 +58,9 @@ internal sealed record EvalRunStart(EvalRun? Run, JobRecord? Job, EvalRunRefusal
 /// the single item was no case, so no case ran.
 /// </para>
 /// <para>
-/// The agent version is read through <see cref="IAgentDefinitionStore"/>, which reads the tenant from the ambient
-/// context: a caller outside a request (the cron firing) opens the schedule's tenant scope in its own body first.
+/// The agent version is read through <see cref="IAgentDefinitionStore"/> and the agent's definition through the agent
+/// sources, which read the tenant from the ambient context: a caller outside a request (the cron firing) opens the
+/// schedule's tenant scope in its own body first.
 /// </para>
 /// </remarks>
 internal static class EvalRunStarter
@@ -78,6 +82,7 @@ internal static class EvalRunStarter
     /// <param name="jobStore">The queue.</param>
     /// <param name="catalog">Tells whether the suite's agent is defined in code.</param>
     /// <param name="definitions">Holds the agent's versions.</param>
+    /// <param name="lookup">Finds the agent's definition, which a run that names a model changes.</param>
     /// <param name="maxItemsPerJob">The most items one job may carry (<see cref="TraconSchedulingOptions.MaxItemsPerJob"/>).</param>
     /// <param name="clock">Stamps the row and the job.</param>
     /// <param name="logger">Logs a row that could not be closed after a failed write.</param>
@@ -100,6 +105,7 @@ internal static class EvalRunStarter
         IJobStore jobStore,
         IAgentCatalog catalog,
         IAgentDefinitionStore definitions,
+        AgentDefinitionLookup lookup,
         int maxItemsPerJob,
         TimeProvider clock,
         ILogger logger,
@@ -110,6 +116,7 @@ internal static class EvalRunStarter
         ArgumentNullException.ThrowIfNull(jobStore);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(definitions);
+        ArgumentNullException.ThrowIfNull(lookup);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(logger);
 
@@ -150,6 +157,24 @@ internal static class EvalRunStarter
                 return EvalRunStart.Refused(
                     EvalRunRefusal.VersionNotFound,
                     $"Agent '{suite.AgentName}' has no version {requestedVersion}.");
+            }
+        }
+
+        // Refused here rather than in the job: the run would otherwise record a model its cases never called.
+        if (payload.MeasuredModel is not null)
+        {
+            var found = await CallAsync(
+                    ct => lookup.FindAsync(suite.AgentName, payload.AgentVersion, ct), callWithBudget, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (found.Definition is null)
+            {
+                return EvalRunStart.Refused(
+                    EvalRunRefusal.ModelNotSelectable,
+                    found.Held
+                        ? $"'{suite.AgentName}' has no definition Tracon compiles (a factory agent or an agent source's " +
+                          "own), so its model cannot be changed. Run the suite without 'modelId'."
+                        : $"There is no agent named '{suite.AgentName}', so 'modelId' cannot be applied to it.");
             }
         }
 

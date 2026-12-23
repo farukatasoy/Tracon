@@ -184,6 +184,7 @@ internal sealed partial class JobWorkerBackgroundService
                     jobStore,
                     services.GetRequiredService<IAgentCatalog>(),
                     services.GetRequiredService<IAgentDefinitionStore>(),
+                    services.GetRequiredService<AgentDefinitionLookup>(),
                     optionsMonitor.CurrentValue.MaxItemsPerJob,
                     _clock,
                     (ILogger?)logger ?? NullLogger.Instance,

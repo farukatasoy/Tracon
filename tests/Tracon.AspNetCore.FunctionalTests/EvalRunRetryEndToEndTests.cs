@@ -49,6 +49,25 @@ public sealed class EvalRunRetryEndToEndTests
     }
 
     [Fact]
+    public async Task A_retried_attempt_runs_the_same_modelId()
+    {
+        var judge = new GatedJudgeModelProvider(failingCalls: 1);
+        var agents = new FakeModelProvider("retried-model").RespondsWith("an answer", "another answer");
+
+        await using var host = await StartAsync(judge, agents);
+        var (evalRunId, jobId) = await TriggerAsync(host, new { modelId = "retried-2" });
+
+        await judge.HeldCallStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
+        judge.Release();
+
+        var run = await WaitForStatusAsync(host, evalRunId, "Completed");
+
+        (await ReadJobAsync(host, jobId)).Attempt.ShouldBe(2, "the case ran again on the second attempt");
+        run.GetProperty("modelId").GetString().ShouldBe("retried-2");
+        agents.Requests.Select(static request => request.Options?.ModelId).ShouldBe(["retried-2", "retried-2"]);
+    }
+
+    [Fact]
     public async Task The_last_attempt_closes_the_run_failed()
     {
         var judge = new GatedJudgeModelProvider(failingCalls: int.MaxValue);
@@ -87,12 +106,12 @@ public sealed class EvalRunRetryEndToEndTests
         run.GetProperty("passed").GetInt32().ShouldBe(0);
     }
 
-    private static Task<TraconTestHost> StartAsync(GatedJudgeModelProvider judge)
+    private static Task<TraconTestHost> StartAsync(GatedJudgeModelProvider judge, FakeModelProvider? agents = null)
         => TraconTestHost.StartAsync(
             configureTracon: builder =>
             {
                 builder
-                    .AddModelProvider(new FakeModelProvider("retried-model").RespondsWith("an answer"))
+                    .AddModelProvider(agents ?? new FakeModelProvider("retried-model").RespondsWith("an answer"))
                     .AddModelProvider(judge)
                     .AddAgent(TestData.Definition(AgentName) with { Model = new ModelBinding { Provider = "retried-model", Model = "retried-1" } })
                     .AddEvalEvaluatorFactory<JudgingEvaluatorFactory>();
@@ -103,7 +122,7 @@ public sealed class EvalRunRetryEndToEndTests
                 });
             });
 
-    private static async Task<(Guid EvalRunId, Guid JobId)> TriggerAsync(TraconTestHost host)
+    private static async Task<(Guid EvalRunId, Guid JobId)> TriggerAsync(TraconTestHost host, object? body = null)
     {
         using (var suite = await host.Client.PutAsJsonAsync(
                    new Uri($"/tracon/api/evals/{SuiteName}", UriKind.Relative),
@@ -127,13 +146,13 @@ public sealed class EvalRunRetryEndToEndTests
 
         using var triggered = await host.Client.PostAsJsonAsync(
             new Uri($"/tracon/api/evals/{SuiteName}/run", UriKind.Relative),
-            new { },
+            body ?? new { },
             TestContext.Current.CancellationToken);
         triggered.EnsureSuccessStatusCode();
 
-        var body = await TraconTestHost.ReadJsonAsync(triggered);
+        var run = await TraconTestHost.ReadJsonAsync(triggered);
 
-        return (body.GetProperty("id").GetGuid(), body.GetProperty("jobId").GetGuid());
+        return (run.GetProperty("id").GetGuid(), run.GetProperty("jobId").GetGuid());
     }
 
     private static async Task<JsonElement> ReadRunAsync(TraconTestHost host, Guid evalRunId)
