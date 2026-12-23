@@ -143,7 +143,8 @@ public sealed record AgentRunScope
     /// </para>
     /// <para>
     /// It is the request's text, not the entry an agent matched: each agent matches it against its own
-    /// dictionary, and a sub-agent may carry an entry the parent does not. Nothing is recorded from it.
+    /// dictionary, and a sub-agent may carry an entry the parent does not. An agent run's record keeps it
+    /// (<see cref="RunRecord.Culture"/>).
     /// </para>
     /// </remarks>
     public string? Culture { get; init; }

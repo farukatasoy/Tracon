@@ -35,8 +35,8 @@ namespace Tracon;
 /// counts in the same experiment arm: the tool call and its answer are one turn,
 /// and a definition saved while the approval waited must not change it halfway.
 /// An agent whose source keeps no version history (a code agent) runs its current
-/// version. The culture is not stored on the run record, so the new run uses the
-/// default instructions.
+/// version. The new run also uses the culture the run that asked for approval
+/// recorded (<see cref="RunRecord.Culture"/>).
 /// </para>
 /// <para>
 /// An agent that declares parameters resumes with the values the source run

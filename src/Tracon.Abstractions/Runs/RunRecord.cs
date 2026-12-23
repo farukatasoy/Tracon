@@ -252,7 +252,8 @@ public sealed record RunRecord
     /// </para>
     /// <para>
     /// <see langword="null"/> when no culture was requested, when the value was longer than the store holds, and on
-    /// every row written before the column existed. Each of these runs on the default instructions.
+    /// every row written before the column existed. A run Tracon starts from such a row runs on the default
+    /// instructions.
     /// </para>
     /// </remarks>
     public string? Culture { get; init; }

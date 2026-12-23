@@ -99,30 +99,7 @@ public sealed class RunCultureContinuationTests
         await CreateAgentAsync(host, parameterized, tools: []);
 
         var runs = host.Services.GetRequiredService<IRunStore>();
-        var tenant = host.Services.GetRequiredService<ITenantContext>().TenantId;
-        var sourceRunId = TraconId.NewId();
-
-        await runs.StartRunAsync(new RunStartInfo
-        {
-            RunId = sourceRunId,
-            AgentName = AgentName,
-            Status = RunStatus.Running,
-            StartedAt = DateTimeOffset.UtcNow.AddMinutes(-10),
-            TenantId = tenant,
-            SessionId = SessionId,
-            Culture = "tr",
-        });
-
-        await host.Services.GetRequiredService<IRunInputStore>().SaveAsync(new RunInputRecord
-        {
-            RunId = sourceRunId,
-            TenantId = tenant,
-            Messages = [new ChatMessage(ChatRole.User, "where is the order")],
-            Parameters = parameterized
-                ? new Dictionary<string, string>(StringComparer.Ordinal) { ["customer"] = "Acme" }
-                : null,
-            CreatedAt = DateTimeOffset.UtcNow,
-        });
+        var sourceRunId = await SeedCrashedRunAsync(host, parameterized ? "Acme" : null);
 
         var continuation = await WaitUntil.ValueAsync(
             async () => (await runs.QueryRunsAsync(new RunQuery { SessionId = SessionId }))
@@ -133,6 +110,73 @@ public sealed class RunCultureContinuationTests
         continuation.ShouldNotBeNull().Status.ShouldBe(RunStatus.Completed, continuation!.Error?.Message);
         LastInstructions(provider).ShouldBe(parameterized ? "Serve Acme in the tr text." : TurkishInstructions);
         continuation.Culture.ShouldBe("tr");
+    }
+
+    [Fact]
+    public async Task The_queued_row_of_an_approval_decision_holds_the_source_runs_culture()
+    {
+        // No worker: the row is the one the decision request wrote.
+        var provider = EchoProvider();
+        await using var host = await StartHostAsync(provider);
+        var runs = host.Services.GetRequiredService<IRunStore>();
+        var tenant = host.Services.GetRequiredService<ITenantContext>().TenantId;
+        var sourceRunId = TraconId.NewId();
+        var approvalId = Guid.NewGuid();
+
+        await runs.StartRunAsync(new RunStartInfo
+        {
+            RunId = sourceRunId,
+            AgentName = AgentName,
+            StartedAt = DateTimeOffset.UtcNow,
+            TenantId = tenant,
+            SessionId = SessionId,
+            Culture = "tr",
+        });
+        await host.Services.GetRequiredService<IPendingApprovalStore>().CreateAsync(new PendingApproval
+        {
+            Id = approvalId,
+            TenantId = tenant,
+            RunId = sourceRunId,
+            SessionId = SessionId,
+            RequestId = "request-1",
+            ToolName = "cancel_order",
+            Status = ApprovalStatus.Pending,
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+
+        using var decided = await host.Client.PostAsJsonAsync(
+            $"/tracon/api/approvals/{approvalId}/decide",
+            new ApprovalDecisionRequest { Approved = true });
+
+        decided.StatusCode.ShouldBe(HttpStatusCode.OK, await decided.Content.ReadAsStringAsync());
+
+        var resume = (await runs.QueryRunsAsync(new RunQuery { SessionId = SessionId }))
+            .Single(record => record.Id != sourceRunId);
+
+        resume.Status.ShouldBe(RunStatus.Queued);
+        resume.Culture.ShouldBe("tr");
+    }
+
+    [Fact]
+    public async Task The_queued_row_of_a_crash_continuation_holds_the_source_runs_culture()
+    {
+        // No worker: the row is the one the reconciler wrote before it queued the job.
+        var provider = EchoProvider();
+        await using var host = await StartReconcilingHostAsync(provider, worker: false);
+        await CreateAgentAsync(host, parameterized: false, tools: []);
+        var runs = host.Services.GetRequiredService<IRunStore>();
+        var sourceRunId = await SeedCrashedRunAsync(host, customer: null);
+
+        var continuation = await WaitUntil.ValueAsync(
+            async () => (await runs.QueryRunsAsync(new RunQuery { SessionId = SessionId }))
+                .FirstOrDefault(record => record.Id != sourceRunId),
+            static record => record is not null,
+            "the queued row of the continuation");
+
+        continuation.ShouldNotBeNull().Status.ShouldBe(RunStatus.Queued);
+        continuation!.Culture.ShouldBe("tr");
+        continuation.ContinuedFromRunId.ShouldBe(sourceRunId);
     }
 
     [Theory]
@@ -356,12 +400,47 @@ public sealed class RunCultureContinuationTests
             configureServices: services =>
                 services.Configure<TraconOptions>(options => options.RunRecording.RecordRunInput = recordRunInput));
 
-    private static Task<TraconTestHost> StartReconcilingHostAsync(FakeModelProvider provider)
+    /// <summary>Seeds a run its process never finished: requested in <c>tr</c>, with a recorded input.</summary>
+    private static async Task<Guid> SeedCrashedRunAsync(TraconTestHost host, string? customer)
+    {
+        var tenant = host.Services.GetRequiredService<ITenantContext>().TenantId;
+        var runId = TraconId.NewId();
+
+        await host.Services.GetRequiredService<IRunStore>().StartRunAsync(new RunStartInfo
+        {
+            RunId = runId,
+            AgentName = AgentName,
+            Status = RunStatus.Running,
+            StartedAt = DateTimeOffset.UtcNow.AddMinutes(-10),
+            TenantId = tenant,
+            SessionId = SessionId,
+            Culture = "tr",
+        });
+
+        await host.Services.GetRequiredService<IRunInputStore>().SaveAsync(new RunInputRecord
+        {
+            RunId = runId,
+            TenantId = tenant,
+            Messages = [new ChatMessage(ChatRole.User, "where is the order")],
+            Parameters = customer is null
+                ? null
+                : new Dictionary<string, string>(StringComparer.Ordinal) { ["customer"] = customer },
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+
+        return runId;
+    }
+
+    private static Task<TraconTestHost> StartReconcilingHostAsync(FakeModelProvider provider, bool worker = true)
         => TraconTestHost.StartAsync(
             builder =>
             {
                 builder.AddModelProvider(provider);
-                builder.UseScheduling(static options => options.PollInterval = TimeSpan.FromMilliseconds(20));
+
+                if (worker)
+                {
+                    builder.UseScheduling(static options => options.PollInterval = TimeSpan.FromMilliseconds(20));
+                }
             },
             configureServices: static services =>
             {
