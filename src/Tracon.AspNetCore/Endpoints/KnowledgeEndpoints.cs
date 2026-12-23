@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
@@ -195,7 +194,8 @@ internal static class KnowledgeEndpoints
             var sources = await service.ListSourcesAsync(collection, cancellationToken).ConfigureAwait(false);
             return TypedResults.Ok(sources);
         }
-        catch (ArgumentException ex)
+        // A blank segment is left to BlankRouteValueProblemMiddleware, which answers 404 as every other operation does.
+        catch (ArgumentException ex) when (!string.IsNullOrWhiteSpace(collection))
         {
             return Invalid(CleanMessage(ex));
         }
@@ -218,14 +218,15 @@ internal static class KnowledgeEndpoints
             return NotSupported();
         }
 
-        var source = SentSourceId(httpContext, sourceId);
+        var source = SentRouteValue.Of(httpContext, sourceId);
         int deleted;
 
         try
         {
             deleted = await service.DeleteSourceAsync(collection, source, cancellationToken).ConfigureAwait(false);
         }
-        catch (ArgumentException ex)
+        // A blank segment is left to BlankRouteValueProblemMiddleware, which answers 404 as every other operation does.
+        catch (ArgumentException ex) when (!string.IsNullOrWhiteSpace(collection) && !string.IsNullOrWhiteSpace(source))
         {
             return Invalid(CleanMessage(ex));
         }
@@ -239,31 +240,6 @@ internal static class KnowledgeEndpoints
         }
 
         return TypedResults.NoContent();
-    }
-
-    /// <summary>
-    /// The source identifier the caller encoded. The server decodes every escape of a path except <c>%2F</c>, so the
-    /// route value of a source named like a path or a URL never matches it.
-    /// </summary>
-    /// <remarks>
-    /// The last segment of the request target is decoded whole, so a literal <c>%2F</c> (sent as <c>%252F</c>) stays
-    /// one. A target that does not agree with the route value (a rewrite changed the path) leaves the route value.
-    /// </remarks>
-    private static string SentSourceId(HttpContext httpContext, string routeValue)
-    {
-        if (!routeValue.Contains("%2F", StringComparison.OrdinalIgnoreCase)
-            || httpContext.Features.Get<IHttpRequestFeature>()?.RawTarget is not { } target)
-        {
-            return routeValue;
-        }
-
-        var query = target.IndexOf('?', StringComparison.Ordinal);
-        var path = (query < 0 ? target : target[..query]).TrimEnd('/');
-        var decoded = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]);
-
-        return string.Equals(decoded.Replace("/", "%2F", StringComparison.Ordinal), routeValue, StringComparison.OrdinalIgnoreCase)
-            ? decoded
-            : routeValue;
     }
 
     private static ValueTask WriteAuditAsync(

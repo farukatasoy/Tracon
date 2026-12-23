@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -134,8 +136,55 @@ public sealed class KnowledgeConsoleEndpointTests
         body.ShouldContain("not a valid collection name");
     }
 
-    private static Task<TraconTestHost> StartAsync(InMemoryVectorStore vectors, bool tenancy = true)
+    // The raw target a proxy or a rewrite may leave: it names another source than the route, or nothing at all.
+    [Theory]
+    [InlineData("/tracon/api/knowledge/kb/documents/other%2Fsource")]
+    [InlineData("")]
+    public async Task A_request_target_that_disagrees_with_the_route_deletes_the_source_of_the_route(string rawTarget)
+    {
+        using var vectors = new InMemoryVectorStore();
+        await using var host = await StartAsync(vectors, tenancy: false, configureApp: app => app.Use((context, next) =>
+        {
+            if (HttpMethods.IsDelete(context.Request.Method))
+            {
+                context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = rawTarget;
+            }
+
+            return next(context);
+        }));
+        await UploadAsync(host, tenant: null, "kb", "guides%2Fa");
+        await UploadAsync(host, tenant: null, "kb", "other/source");
+
+        // The path binds the route value "guides%2Fa".
+        await DeleteAsync(host, tenant: null, "kb", "guides/a");
+
+        using var listed = await host.Client.GetAsync(new Uri("/tracon/api/knowledge/kb/documents", UriKind.Relative), Token);
+        (await TraconTestHost.ReadJsonAsync(listed)).EnumerateArray().Select(static source => source.GetString())
+            .ShouldBe(["other/source"]);
+    }
+
+    [Theory]
+    [InlineData("GET", "/tracon/api/knowledge/%20/documents")]
+    [InlineData("DELETE", "/tracon/api/knowledge/%20/documents/handbook")]
+    [InlineData("DELETE", "/tracon/api/knowledge/kb/documents/%20")]
+    public async Task A_blank_path_segment_is_a_404_problem_document(string method, string path)
+    {
+        using var vectors = new InMemoryVectorStore();
+        await using var host = await StartAsync(vectors, tenancy: false);
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), new Uri(path, UriKind.Relative));
+        using var response = await host.Client.SendAsync(request, Token);
+        var body = await response.Content.ReadAsStringAsync(Token);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound, body);
+        body.ShouldContain(BlankRouteValueProblemMiddleware.ProblemTitle);
+        body.ShouldContain("blank");
+    }
+
+    private static Task<TraconTestHost> StartAsync(
+        InMemoryVectorStore vectors, bool tenancy = true, Action<WebApplication>? configureApp = null)
         => TraconTestHost.StartAsync(
+            configureApp: configureApp,
             configureTracon: builder =>
             {
                 if (tenancy)

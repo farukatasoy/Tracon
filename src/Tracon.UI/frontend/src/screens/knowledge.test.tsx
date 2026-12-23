@@ -1,7 +1,10 @@
 import userEvent from '@testing-library/user-event';
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it } from 'vitest';
+import { effectiveMeta } from '../components/tenant-switcher';
+import { switchTenant } from '../lib/tenant';
 import { fixture, installApiMock, testMeta, type FixtureRoute } from '../test/api-fixtures';
-import { renderScreen, screen, waitFor, within } from '../test/render';
+import { cleanup, renderScreen, screen, waitFor, within } from '../test/render';
 import { KnowledgeScreen } from './knowledge';
 
 const collections = [
@@ -82,6 +85,48 @@ describe('KnowledgeScreen', () => {
     expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
     expect(screen.queryByTestId('knowledge-new-collection')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Search' })).toBeTruthy();
+  });
+
+  // The server refuses every request but GET and HEAD on a read-only visit, and a search is a POST.
+  it('explains that search is off on a read-only visit to another tenant and sends no search', async () => {
+    let searches = 0;
+    restoreFetch = installApiMock(
+      routes(
+        fixture('GET', 'api/tenants/current', {
+          tenantId: 'acme',
+          ownTenantId: 'host',
+          canSwitchTenant: true,
+          crossTenantAccess: 'ReadOnly',
+        }),
+        {
+          method: 'POST',
+          pattern: 'api/knowledge/:collection/search',
+          handler: () => {
+            searches++;
+
+            return [];
+          },
+        },
+      ),
+    );
+    await switchTenant(new QueryClient(), 'acme');
+    openCollection('policies');
+    const user = userEvent.setup();
+
+    try {
+      // The roles the app hands a screen on such a visit.
+      renderScreen(<KnowledgeScreen meta={effectiveMeta(testMeta, true)} />);
+
+      await user.click(await screen.findByRole('tab', { name: 'Search' }));
+
+      expect(screen.getByText('Search is not available while you view another tenant read-only.')).toBeTruthy();
+      expect(screen.queryByLabelText(/^Query/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Run search' })).toBeNull();
+      expect(searches).toBe(0);
+    } finally {
+      cleanup();
+      await switchTenant(new QueryClient(), null);
+    }
   });
 
   it('uploads once while the first upload is still running', async () => {

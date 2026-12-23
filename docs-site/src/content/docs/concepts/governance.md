@@ -276,7 +276,8 @@ Who changed what, when, and from what to what. Agent definitions, skills, MCP
 servers, tenants, approval rules, API keys, quotas, retention policies, egress
 policies, tool policies, provider bindings, triggers, webhooks, approval decisions, and knowledge
 uploads and deletes all land in it. A knowledge entry (`knowledge.upload`, `knowledge.delete`)
-names the collection and the source and never carries the text.
+names the collection and the source and never carries the text; a delete that removes nothing
+writes none.
 
 Skills are in that list for the same reason agent definitions are: a skill carries
 the instructions the model is given **and** the scripts that run on your server, so

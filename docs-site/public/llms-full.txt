@@ -2439,7 +2439,8 @@ Who changed what, when, and from what to what. Agent definitions, skills, MCP
 servers, tenants, approval rules, API keys, quotas, retention policies, egress
 policies, tool policies, provider bindings, triggers, webhooks, approval decisions, and knowledge
 uploads and deletes all land in it. A knowledge entry (`knowledge.upload`, `knowledge.delete`)
-names the collection and the source and never carries the text.
+names the collection and the source and never carries the text; a delete that removes nothing
+writes none.
 
 Skills are in that list for the same reason agent definitions are: a skill carries
 the instructions the model is given **and** the scripts that run on your server, so
@@ -18481,9 +18482,12 @@ The screen is for diagnosis and for small documents. An ingestion pipeline, a PD
 DOCX needs the HTTP API: the server extracts no text from a binary file.
 
 Uploads and deletes need the operator role and the `KnowledgeAdmin` scope; listing and
-search need the reader role and `KnowledgeRead`. Every upload and every delete writes an
-[audit entry](/concepts/governance/#the-audit-trail) (`knowledge.upload`,
-`knowledge.delete`) that names the collection and the source, never the text.
+search need the reader role and `KnowledgeRead`. An upload, and a delete that removes
+something, writes an [audit entry](/concepts/governance/#the-audit-trail)
+(`knowledge.upload`, `knowledge.delete`) that names the collection and the source, never
+the text. A delete of an unknown source writes none. The write is best-effort: when it
+fails, the upload or the delete still happens and the failure is logged and
+[counted](/guides/observability/#what-a-failed-audit-write-looks-like).
 
 ## Ingest raw text
 
