@@ -59,7 +59,7 @@ internal sealed class TenantPrefixingAgentFileStore : Microsoft.Agents.AI.AgentF
         ArgumentException.ThrowIfNullOrEmpty(agentName);
 
         _inner = inner;
-        _prefix = tenantId + "/" + agentName;
+        _prefix = AgentFileMemoryPaths.Root(tenantId, agentName);
     }
 
     /// <inheritdoc />

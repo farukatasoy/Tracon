@@ -521,14 +521,14 @@ agent has no other identity. What Tracon keeps for an agent is kept under its na
 `DELETE /api/agents/{name}` deletes the definition and none of these. Create the agent again under
 the same name and it reads them as its own: a user's earlier memory, the files of a session, and
 the file memory. It continues an old session too. Nothing crosses a tenant. Conversation memory
-stays with the user who said it, but file memory is shared by every user of the name, so the new
+stays with the user who said it, but a plain agent's file memory is shared by every user of the name, so the new
 agent's users read the notes the old agent kept for anyone. If the new agent has another purpose,
 give it another name, or remove what the old one kept first:
 
 | Kept under the name | How to remove it |
 |---|---|
 | Conversation memory and session workspace files | They go with their session: `DELETE /api/sessions/{id}`, a [data subject erasure](/concepts/governance/#data-subject-rights) (`DELETE /api/data-subjects/{id}`), or the [retention](/concepts/governance/#retention) target `sessions` |
-| File memory | No Tracon path deletes it, not even an erasure or retention. Use another name, or delete the `{tenant}/{agent}/` prefix in your file store |
+| File memory | No erasure of a data subject or retention reaches it. [Erase it](/guides/context-and-memory/#manage-an-agents-file-memory) (`DELETE /api/agents/{name}/file-memory`), which also works after the agent is deleted, or use another name |
 
 To show a different name to people, change `displayName`; the name stays. Tracon has no rename.
 

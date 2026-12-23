@@ -591,6 +591,9 @@ public sealed partial class AgentDefinitionCompiler
                 };
             }
 
+            // The harness gives each session a folder of its own inside the agent's directory, unlike the provider of a
+            // plain agent: sessions do not read each other's memory files, while text search and the file memory
+            // endpoints read the whole directory.
             options.FileMemoryStore = RequireFileStore(definition);
         }
 

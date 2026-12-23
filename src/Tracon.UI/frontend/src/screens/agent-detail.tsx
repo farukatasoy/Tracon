@@ -20,6 +20,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { TrashIcon } from '../components/icons';
 import { DiffView, FieldDiffTable, SetDiff } from '../components/diff-view';
 import { CompareSection, ComparePanel, VersionHistory } from '../components/version-history';
+import { AgentFileMemoryPanel } from './agent-file-memory-panel';
 import { OriginBadge } from './agents';
 import type { AgentModeSettings, LoopCriterion, McpSkillReference, TraconMetaResponse as Meta } from '@tracon/client';
 import type {
@@ -209,6 +210,12 @@ export function AgentDetailScreen({ name, meta }: { name: string; meta: Meta }):
           </div>
         </Panel>
       </div>
+
+      {definition?.memory?.enableFileMemory === true && meta.roles.canAdminister && (
+        <div className="mt-4">
+          <AgentFileMemoryPanel name={name} />
+        </div>
+      )}
 
       {definition !== null && (
         <div className="mt-4">

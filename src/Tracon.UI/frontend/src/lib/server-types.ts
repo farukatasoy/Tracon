@@ -45,7 +45,7 @@ type Fix<T, K extends keyof T> = Omit<T, K> & {
   [P in K]-?: [Extract<T[P], number>] extends [never] ? T[P] : Exclude<T[P], string>;
 };
 
-// 94 schemas widened; 29 carry a nested-reference override (107 total exports)
+// 96 schemas widened; 30 carry a nested-reference override (109 total exports)
 
 export type AIContentCodeInterpreterToolCallContent = Fix<Generated.AiContentCodeInterpreterToolCallContent, 'additionalProperties' | 'annotations' | 'inputs'>;
 export type AIContentFunctionCallContent = Fix<Generated.AiContentFunctionCallContent, 'informationalOnly'>;
@@ -58,6 +58,8 @@ export type AIContentWebSearchToolCallContent = Fix<Generated.AiContentWebSearch
 export type AgentDefinition = Omit<Fix<Generated.AgentDefinition, 'extensionNames' | 'mcpResourceUris' | 'mcpSkills' | 'metadata' | 'origin' | 'skillNames' | 'toolNames' | 'version'>, 'callableAgents'> & { callableAgents: CallableAgentReference[]; compaction: CompactionSettings | null; harness: HarnessSettings | null; memory: MemorySettings | null; model: ModelBinding; parameters: AgentParameter[] };
 export type AgentDescriptor = Fix<Generated.AgentDescriptor, 'callableAgentNames' | 'extensionNames' | 'mcpSkills' | 'skillNames' | 'toolNames' | 'usesHarness' | 'version'> & { model: ModelBinding | null };
 export type AgentDetailResponse = Omit<Generated.AgentDetailResponse, 'definition' | 'descriptor'> & { definition: AgentDefinition | null; descriptor: AgentDescriptor };
+export type AgentFileMemoryFile = Fix<Generated.AgentFileMemoryFile, 'bytes'>;
+export type AgentFileMemoryResponse = Omit<Fix<Generated.AgentFileMemoryResponse, 'totalBytes' | 'totalFiles'>, 'files'> & { files: AgentFileMemoryFile[] };
 export type AgentParameter = Fix<Generated.AgentParameter, 'required'>;
 export type CallableAgentReference = Fix<Generated.CallableAgentReference, 'version'>;
 export type AgentParameterKind = Generated.AgentParameterKind;

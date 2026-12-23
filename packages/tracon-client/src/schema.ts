@@ -68,7 +68,7 @@ export interface paths {
         post?: never;
         /**
          * Deletes an agent definition and its version history.
-         * @description The delete removes the current definition together with every stored version; it is not a soft delete and there is no rollback afterwards. A code-defined name returns 409. A name with no stored definition returns 404, so the call is not idempotent across repeats. Runs already recorded for the agent are kept — the run history does not depend on the definition still existing. The version numbering is kept too: an agent created again under the name starts one above the highest version the name ever had, so a pin to a deleted version finds no version. The name is the agent's identity, and the delete removes nothing kept under it: conversation memory, session workspace files, file memory and sessions stay, and an agent created again under the name reads them, in the same tenant only. Conversation memory stays with the user who said it; file memory is shared by every user of the name, and the files of a session are seen by whoever may continue that session. Conversation memory and workspace files go with their session (DELETE /api/sessions/{id}, DELETE /api/data-subjects/{id}, or the retention of sessions). No Tracon path deletes file memory: use another name, or delete the {tenant}/{agent}/ prefix in the file store.
+         * @description The delete removes the current definition together with every stored version; it is not a soft delete and there is no rollback afterwards. A code-defined name returns 409. A name with no stored definition returns 404, so the call is not idempotent across repeats. Runs already recorded for the agent are kept — the run history does not depend on the definition still existing. The version numbering is kept too: an agent created again under the name starts one above the highest version the name ever had, so a pin to a deleted version finds no version. The name is the agent's identity, and the delete removes nothing kept under it: conversation memory, session workspace files, file memory and sessions stay, and an agent created again under the name reads them, in the same tenant only. Conversation memory stays with the user who said it; a plain agent's file memory is shared by every user of the name, and the files of a session are seen by whoever may continue that session. Conversation memory and workspace files go with their session (DELETE /api/sessions/{id}, DELETE /api/data-subjects/{id}, or the retention of sessions). File memory goes only when DELETE /api/agents/{name}/file-memory erases it, which also works after the agent is deleted.
          */
         delete: operations["TraconDeleteAgent"];
         options?: never;
@@ -190,6 +190,50 @@ export interface paths {
          * @description The diagnostic surface of the pre-flight context-window check: it returns the same numbers the check on 'POST /api/agents/{name}/run' would use, regardless of whether that check is enabled. No model provider is ever contacted. The estimate is approximate — it uses a fixed reference tokenizer, not the bound provider's own count. 'contextWindowTokens' and 'allowedPromptTokens' are null when the agent's model is not found in the catalog; in that case 'wouldBeRejected' is always false, since an unknown window can never be exceeded.
          */
         post: operations["TraconEstimateContextWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{name}/file-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the files of an agent's file memory.
+         * @description An agent's file memory is one directory of the file store, '{tenant}/{agent}'. It carries no user: every session of a plain agent reads the same files, and a harness agent keeps a folder for each session inside it. The agent's text search reads the whole directory, so files the application put there for search are listed too. The agent does not have to exist: the memory of a deleted agent is listed under its old name, and a name with no files answers 200 with an empty list. Only the caller's tenant is reached. Files are ordered by path, compared ordinally. Paging is offset based: 'skip' defaults to 0 and 'take' to 100, and 'take' is clamped to the 1..500 range rather than rejected; 'totalFiles' and 'totalBytes' are of the whole directory. The content of a file is read from the file endpoint. A name that is not one path segment answers 400: a '/', a '\', '%2F' or a control character, a trailing space, '.', '..', or a name that starts with the reserved '~workspace' in any letter case or Unicode form. A directory that can hold another agent's files too answers 409 and nothing is read: an agent of this tenant whose name is this one followed by '/' and more, and, with a file store that is not one of the SQL stores, one whose name differs only in letter case or Unicode form, or reaches the directory through '\' or an extra '/'. The answer names that agent. Such a store can also keep a directory under another spelling: it counts as this agent's when an agent of the tenant has exactly the name. Otherwise, or when the directory the agent writes is empty while that one is not, the answer is 409 and names the directory. It answers as a name with no files only when the store keeps no directory it could read as this one; a trailing '.' answers 400 there. With invariant globalization, composed and decomposed forms of a name are not matched. When the agents cannot be read, the answer is 503 and nothing is read. When the size of a file written before sizes were kept cannot be read because its content is protected and its key is missing, the answer is 500 'File memory could not be read'; the erasure still works.
+         */
+        get: operations["TraconListAgentFileMemory"];
+        put?: never;
+        post?: never;
+        /**
+         * Erases an agent's file memory.
+         * @description Deletes every file of the directory '{tenant}/{agent}' of the file store: the memory files, the memory index, the description files and every file the application put there for the agent's text search. There is no delete of one file, because the memory index would go on naming it. The agent does not have to exist, and a name with no files answers 'deletedFiles' 0. A directory that can hold another agent's files too answers 409 and nothing is deleted or audited, as for the listing; agents that cannot be read answer 503. Session workspace files, conversation memory and sessions stay. The call does not stop a run: a run of the agent that is in progress can write again afterwards, so cancel it or wait for it when nothing may remain. An audit entry ('agent.file-memory.erased': the agent and the number of files, no file name or content) is written before anything is deleted; when it cannot be written the call fails with 500 and nothing is deleted. The SQL file stores delete the directory in one statement. A file store the application brings is walked file by file, which is not atomic: a call that fails part way leaves the rest, and the next call finishes it. Nothing else erases file memory: deleting a session, a data subject or the agent, and retention, leave it in place. A name that is not one path segment answers 400, as the listing does.
+         */
+        delete: operations["TraconEraseAgentFileMemory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{name}/file-memory/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the text of one file of an agent's file memory.
+         * @description 'path' is a path as the listing gives it, below the agent's directory. An empty or absolute path, an empty, '.' or '..' segment, a '\' or a control character, a path longer than the store keeps, or a name that is not one segment answers 400. Encode the value: a '+' that is not encoded reads as a space. The answer is the text as 'text/plain; charset=utf-8' with 'Content-Disposition: attachment' and 'X-Content-Type-Options: nosniff', so a browser downloads it instead of rendering it: the content comes from conversations and may hold HTML. The text comes back as written, also when content protection is on. A file that is not there answers 404 'File memory file not found'. When the server cannot decrypt the file, the answer is 500 'File memory could not be read'. A name whose directory can hold another agent's files answers 409, and agents that cannot be read answer 503, as for the listing. A read is not written to the audit trail.
+         */
+        get: operations["TraconGetAgentFileMemoryFile"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3537,6 +3581,46 @@ export interface components {
              *     registration gave no description.
              */
             description?: null | string;
+        };
+        /** @description The outcome of an erasure of an agent's file memory. */
+        AgentFileMemoryEraseResult: {
+            /**
+             * Format: int32
+             * @description The number of files this call deleted. Zero when the agent had none.
+             */
+            deletedFiles: number | string;
+        };
+        /** @description A file of an agent's file memory, without its content. */
+        AgentFileMemoryFile: {
+            /** @description The path of the file inside the agent's directory, with '/' between directories and no leading '/'. */
+            path: string;
+            /**
+             * Format: int64
+             * @description The size of the file: the UTF-8 bytes of its text, whether or not its content is protected at rest.
+             */
+            bytes: number | string;
+            /**
+             * Format: date-time
+             * @description When the file last changed. Null when the file store does not keep the time (the in-memory store and a file store the application brings).
+             */
+            updatedAt?: null | string;
+        };
+        /** @description The files of an agent's file memory: every file of the agent's directory, which text search reads too. */
+        AgentFileMemoryResponse: {
+            /** @description Agent name. */
+            agentName: string;
+            /** @description One page of the files, ordered by path, compared ordinally (by character code, the same on every database). */
+            files: components["schemas"]["AgentFileMemoryFile"][];
+            /**
+             * Format: int32
+             * @description The number of files of the whole directory, whatever page was asked for.
+             */
+            totalFiles: number | string;
+            /**
+             * Format: int64
+             * @description The size of the whole directory: the UTF-8 bytes of the text of every file, whatever page was asked for.
+             */
+            totalBytes: number | string;
         };
         /** @description One operating mode of a harness agent (`HarnessSettings.Modes`). */
         AgentModeSettings: {
@@ -10219,6 +10303,9 @@ export type AgentDefinitionRequest = components['schemas']['AgentDefinitionReque
 export type AgentDescriptor = components['schemas']['AgentDescriptor'];
 export type AgentDetailResponse = components['schemas']['AgentDetailResponse'];
 export type AgentExtensionResponse = components['schemas']['AgentExtensionResponse'];
+export type AgentFileMemoryEraseResult = components['schemas']['AgentFileMemoryEraseResult'];
+export type AgentFileMemoryFile = components['schemas']['AgentFileMemoryFile'];
+export type AgentFileMemoryResponse = components['schemas']['AgentFileMemoryResponse'];
 export type AgentModeSettings = components['schemas']['AgentModeSettings'];
 export type AgentParameter = components['schemas']['AgentParameter'];
 export type AgentParameterKind = components['schemas']['AgentParameterKind'];
@@ -11011,6 +11098,185 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TraconListAgentFileMemory: {
+        parameters: {
+            query?: {
+                skip?: number | string;
+                take?: number | string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFileMemoryResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TraconEraseAgentFileMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFileMemoryEraseResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TraconGetAgentFileMemoryFile: {
+        parameters: {
+            query?: {
+                path?: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

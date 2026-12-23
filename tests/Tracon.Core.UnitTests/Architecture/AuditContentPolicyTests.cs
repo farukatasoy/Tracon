@@ -39,6 +39,9 @@ public sealed class AuditContentPolicyTests
     private static readonly string[] AllowedCallSites =
     [
         // AspNetCore endpoints — administrator actions.
+        // Reviewed: agent.file-memory.erased writes the agent name and the NUMBER of files - never a file name or
+        // a content, which come from users' conversations (the trail is not protected at rest).
+        "src/Tracon.AspNetCore/Endpoints/AgentEndpoints.FileMemory.cs",
         "src/Tracon.AspNetCore/Endpoints/ApiKeyEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/ApprovalEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/CatalogEndpoints.cs",

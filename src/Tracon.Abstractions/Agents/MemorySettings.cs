@@ -30,6 +30,13 @@ public sealed record MemorySettings
     /// <c>AgentFileStore</c> is registered; the built-in store keeps files in
     /// memory, so they do not survive a restart unless you register your own.
     /// </summary>
+    /// <remarks>
+    /// The files are kept in one directory that belongs to the agent and carries no user. Every session and user
+    /// of a plain agent reads the same files, so one user's words can reach another. A harness agent gives each
+    /// session a folder of its own inside that directory, which text search still reads whole. Deleting a session,
+    /// a data subject or the agent, and retention, leave the files. An administrator lists, reads and erases them
+    /// with the <c>/api/agents/{name}/file-memory</c> endpoints.
+    /// </remarks>
     public bool EnableFileMemory { get; init; }
 
     /// <summary>Gets a value that turns on todo tracking.</summary>
