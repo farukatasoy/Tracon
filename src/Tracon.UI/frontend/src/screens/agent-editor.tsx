@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useT } from '../lib/i18n';
 import { Button, ErrorNote, Loading, PageHeader } from '../components/ui';
+import { AdvancedSection } from './agent-editor/sections/advanced-section';
 import { CallableAgentsSection } from './agent-editor/sections/callable-agents-section';
 import { ContextSection } from './agent-editor/sections/context-section';
 import { ExtensionsSection } from './agent-editor/sections/extensions-section';
@@ -13,6 +14,7 @@ import { ModelSection } from './agent-editor/sections/model-section';
 import { PreviewSection } from './agent-editor/sections/preview-section';
 import { SkillsSection } from './agent-editor/sections/skills-section';
 import { ToolsSection } from './agent-editor/sections/tools-section';
+import { UneditedSettings } from './agent-editor/sections/unedited-settings';
 import { ValidationReportPanel } from './agent-editor/sections/validation-report';
 import { useAgentEditor } from './agent-editor/use-agent-editor';
 
@@ -94,6 +96,7 @@ export function AgentEditorScreen({ name }: { name?: string }): ReactNode {
         </div>
       )}
       {editor.validate.data && <div className="mb-4"><ValidationReportPanel report={editor.validate.data} /></div>}
+      <UneditedSettings form={form} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -117,6 +120,7 @@ export function AgentEditorScreen({ name }: { name?: string }): ReactNode {
             <LoopSection form={form} setForm={setForm} catalog={editor.loopCriteria} agents={editor.agents} />
           )}
           <ContextSection form={form} setForm={setForm} />
+          <AdvancedSection form={form} setForm={setForm} agents={editor.agents} servers={editor.mcpServers} />
         </div>
 
         <div className="min-w-0 lg:sticky lg:top-16 lg:self-start">

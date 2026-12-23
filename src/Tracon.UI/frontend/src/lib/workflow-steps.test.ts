@@ -394,7 +394,7 @@ describe('handoff edges', () => {
   it('reads the stored edges, an absent reason as empty and an absent list as none', () => {
     expect(handoffsOf({ handoffs: [{ from: 'a', to: 'b', reason: null }, { from: 'b', to: 'a', reason: 'Back.' }] })).toEqual([
       edge('a', 'b'),
-      edge('b', 'a', 'Back.'),
+      { ...edge('b', 'a', 'Back.'), storedReason: 'Back.' },
     ]);
     expect(handoffsOf({ handoffs: undefined as never })).toEqual([]);
   });
@@ -406,6 +406,25 @@ describe('handoff edges', () => {
     ]);
     expect(handoffsBody('Handoff', [])).toEqual([]);
     expect(handoffsBody('Concurrent', [edge('a', 'b')])).toBeNull();
+  });
+
+  // A save is a full replace: a reason nobody typed in goes back as it is stored, an edited one is trimmed.
+  it('sends an untouched reason back exactly as stored', () => {
+    const stored = [
+      { from: 'a', to: 'b', reason: '  Pass it on.\n' },
+      { from: 'b', to: 'a', reason: '' },
+      { from: 'b', to: 'c', reason: null },
+    ];
+    const rows = handoffsOf({ handoffs: stored });
+
+    expect(handoffsBody('Handoff', rows)).toStrictEqual(stored);
+    expect(handoffsBody('Handoff', [{ ...rows[0]!, reason: ' Retyped. ' }])).toStrictEqual([
+      { from: 'a', to: 'b', reason: 'Retyped.' },
+    ]);
+    // Changing an end leaves the reason as it was.
+    expect(handoffsBody('Handoff', [{ ...rows[0]!, to: 'c' }])).toStrictEqual([
+      { from: 'a', to: 'c', reason: '  Pass it on.\n' },
+    ]);
   });
 
   it('knows a row with an end left to choose, in a Handoff workflow only', () => {

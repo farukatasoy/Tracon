@@ -1,5 +1,6 @@
-import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useT } from '../../../lib/i18n';
+import { useAutoOpen } from '../../../lib/use-auto-open';
 import { Button, Field, Panel, Select, TextArea, TextInput } from '../../../components/ui';
 import type { ModelProviderDescriptor } from '../../../lib/server-types';
 import {
@@ -33,25 +34,6 @@ function toolLoopHasValue(form: FormState): boolean {
     form.toolLoopMaximumConsecutiveErrors.length > 0 ||
     form.toolLoopTerminateOnUnknownCalls.length > 0
   );
-}
-
-/**
- * Keeps a `<details>` group closed until it holds a value, then opens it once.
- *
- * The form can load after the section mounts, so the initial value alone would leave a stored
- * setting hidden. Clearing the last value does not close the group: it would collapse under the
- * hands of the person who is editing it.
- */
-function useAutoOpen(hasValue: boolean): [boolean, (open: boolean) => void] {
-  const [open, setOpen] = useState(hasValue);
-
-  useEffect(() => {
-    if (hasValue) {
-      setOpen(true);
-    }
-  }, [hasValue]);
-
-  return [open, setOpen];
 }
 
 export function ModelSection({

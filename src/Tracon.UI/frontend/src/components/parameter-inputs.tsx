@@ -71,12 +71,15 @@ export function ParameterInputs({
  * Whether a required parameter has neither a value nor a default. A run with
  * one never starts on the server either (the parameter gate answers `400`);
  * the screen blocks it first so the person sees why before a round trip.
+ *
+ * An empty string is a default: the server binds empty text for it, so it
+ * blocks nothing.
  */
 export function hasMissingRequiredParameter(schema: readonly AgentParameter[], values: Values): boolean {
   return schema.some(
     (parameter) =>
       parameter.required &&
-      (values[parameter.name] ?? '').trim().length === 0 &&
-      (parameter.defaultValue ?? '').length === 0,
+      (parameter.defaultValue === null || parameter.defaultValue === undefined) &&
+      (values[parameter.name] ?? '').trim().length === 0,
   );
 }

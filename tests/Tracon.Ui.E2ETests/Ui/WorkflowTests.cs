@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using Microsoft.Playwright;
+using Tracon.Testing;
 using Tracon.Ui.E2ETests.Infrastructure;
 using static Microsoft.Playwright.Assertions;
 
@@ -775,6 +776,65 @@ public sealed class WorkflowTests(BrowserFixture browsers)
 
         await Expect(session.Page.GetByTestId("workflow-step")).ToHaveCountAsync(1);
         await Expect(session.Page.GetByTestId("workflow-version-support")).ToHaveCountAsync(0);
+    }
+
+    /// <summary>
+    /// A run parameter declared in the workflow editor is asked for by the run panel, and the value reaches the
+    /// step's agent.
+    /// </summary>
+    [Fact]
+    public async Task A_parameter_declared_in_the_workflow_editor_is_asked_by_the_run_panel()
+    {
+        using var recorder = new FakeModelProvider("recorder")
+            .ForModel("recorder-1", static script => script.EchoesUserMessage());
+
+        await using var host = await UiHost.StartAsync(configureTracon: tracon => tracon.AddModelProvider(recorder));
+        await using var session = await Session.OpenAsync(browsers, host);
+        using var api = new HttpClient { BaseAddress = new Uri(host.UiAddress + "/") };
+        var page = session.Page;
+
+        using (var created = await api.PostAsJsonAsync(
+            "api/agents",
+            new
+            {
+                name = "greeter",
+                instructions = "Greet {{customer}}.",
+                model = new { provider = "recorder", model = "recorder-1" },
+                parameters = new[] { new { name = "customer", kind = "Text", required = true } },
+            }))
+        {
+            created.EnsureSuccessStatusCode();
+        }
+
+        await page.GotoAsync($"{host.UiAddress}/workflows/new");
+        await page.GetByTestId("workflow-name").FillAsync("greeting");
+        await page.GetByTestId("workflow-add-agent").SelectOptionAsync("greeter");
+
+        await page.GetByText("Advanced", new() { Exact = true }).ClickAsync();
+        await page.GetByTestId("add-parameter").ClickAsync();
+        await page.GetByTestId("parameter-name-0").FillAsync("customer");
+        await page.GetByTestId("parameter-required-0").CheckAsync();
+        await page.GetByTestId("workflow-save").ClickAsync();
+
+        await Expect(page).ToHaveURLAsync($"{host.UiAddress}/workflows/greeting");
+
+        var saved = await api.GetFromJsonAsync<JsonElement>("api/workflows/greeting");
+        var parameter = saved.GetProperty("parameters").EnumerateArray().ShouldHaveSingleItem();
+        parameter.GetProperty("name").GetString().ShouldBe("customer");
+        parameter.GetProperty("required").GetBoolean().ShouldBeTrue();
+        parameter.GetProperty("defaultValue").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        var values = page.GetByTestId("workflow-parameters");
+        await Expect(values).ToBeVisibleAsync();
+        await page.GetByTestId("workflow-message").FillAsync("hello");
+        await Expect(page.GetByTestId("workflow-run")).ToBeDisabledAsync();
+
+        await values.GetByLabel("customer").FillAsync("Acme");
+        await page.GetByTestId("workflow-run").ClickAsync();
+
+        await Expect(page.GetByTestId("workflow-output")).ToContainTextAsync("hello", new() { UseInnerText = true });
+        recorder.Requests.ShouldNotBeEmpty();
+        recorder.Requests[^1].Options?.Instructions.ShouldNotBeNull().ShouldContain("Greet Acme.");
     }
 
     private static async Task<string> ApproveAsync(HttpClient api, string runId)

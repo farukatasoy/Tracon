@@ -16,6 +16,7 @@ import type {
   ModelProviderDescriptor,
   ToolDescriptor,
 } from '../../lib/server-types';
+import { hasInvalidAdvancedFields } from './advanced-fields';
 import { emptyForm, emptySkills, emptyWorkspace, fromDefinition, fromMcpSkills, isValidJson, isValidSeed, isValidThreshold, toRequest, withDefaultProvider, type FormState } from './model';
 
 export interface UseAgentEditorResult {
@@ -135,6 +136,7 @@ export function useAgentEditor(name: string | undefined): UseAgentEditorResult {
         workspace: descriptor.workspace ?? emptyWorkspace,
         extensionNames: [...descriptor.extensionNames],
         callableAgents: descriptor.callableAgentNames.map((name) => ({ name, version: null })),
+        parameters: [...(descriptor.parameters ?? [])],
       }));
       setReady(true);
 
@@ -190,6 +192,7 @@ export function useAgentEditor(name: string | undefined): UseAgentEditorResult {
     request.model.model.length > 0 &&
     schemaJsonValid &&
     isValidSeed(form.seed) &&
+    !hasInvalidAdvancedFields(form) &&
     (form.compaction.strategy !== 'ContextWindow' ||
       (isValidThreshold(form.toolEvictionThreshold) && isValidThreshold(form.truncationThreshold)));
 

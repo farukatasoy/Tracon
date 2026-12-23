@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
+using Tracon.Testing;
 using Tracon.Ui.E2ETests.Infrastructure;
 using static Microsoft.Playwright.Assertions;
 using static Tracon.Ui.E2ETests.Infrastructure.UiTestHelpers;
@@ -576,5 +577,70 @@ public sealed class AgentTests(BrowserFixture browsers)
         // distinguished by the span.break-all class.
         await Expect(session.Page.Locator("span.break-all", new() { HasText = "first instructions" }).First).ToBeVisibleAsync();
         await Expect(session.Page.Locator("span.break-all", new() { HasText = "second instructions" }).First).ToBeVisibleAsync();
+    }
+
+    /// <summary>
+    /// A parameter of each kind declared in the editor is asked for by the playground, and the value the person
+    /// gives, or the default, is what the model reads in the instructions.
+    /// </summary>
+    [Fact]
+    public async Task Parameters_declared_in_the_console_are_asked_by_the_playground_and_reach_the_instructions()
+    {
+        // The host's scripted provider echoes the message, not the instructions: a provider of this test's own
+        // keeps what the model was sent.
+        using var recorder = new FakeModelProvider("recorder")
+            .ForModel("recorder-1", static script => script.EchoesUserMessage());
+
+        await using var host = await UiHost.StartAsync(configureTracon: tracon => tracon.AddModelProvider(recorder));
+        await using var session = await Session.OpenAsync(browsers, host);
+        var page = session.Page;
+
+        await page.GotoAsync($"{host.UiAddress}/agents/new");
+        await Expect(page.GetByTestId("agent-provider").Locator("option[value='recorder']")).ToHaveCountAsync(1);
+        await page.GetByTestId("agent-provider").SelectOptionAsync("recorder");
+        await page.GetByTestId("agent-name").FillAsync("param-console");
+        await page.GetByTestId("agent-model").FillAsync("recorder-1");
+        await page.GetByTestId("agent-instructions").FillAsync("Help {{customer}}. Urgent: {{urgent}}. At most {{limit}} items.");
+
+        // The group is closed while the definition holds nothing of it.
+        await Expect(page.GetByTestId("add-parameter")).ToBeHiddenAsync();
+        await page.GetByText("Advanced", new() { Exact = true }).ClickAsync();
+
+        await page.GetByTestId("add-parameter").ClickAsync();
+        await page.GetByTestId("parameter-name-0").FillAsync("customer");
+        await page.GetByTestId("parameter-required-0").CheckAsync();
+
+        await page.GetByTestId("add-parameter").ClickAsync();
+        await page.GetByTestId("parameter-name-1").FillAsync("limit");
+        await page.GetByTestId("parameter-kind-1").SelectOptionAsync("Number");
+        await page.GetByTestId("parameter-has-default-1").CheckAsync();
+        await page.GetByTestId("parameter-default-1").FillAsync("3");
+
+        await page.GetByTestId("add-parameter").ClickAsync();
+        await page.GetByTestId("parameter-name-2").FillAsync("urgent");
+        await page.GetByTestId("parameter-kind-2").SelectOptionAsync("Boolean");
+        await page.GetByTestId("parameter-has-default-2").CheckAsync();
+
+        await page.GetByTestId("agent-save").ClickAsync();
+        await WaitForAgentSavedAsync(page, "param-console", 1);
+
+        await page.GotoAsync($"{host.UiAddress}/playground/param-console");
+
+        var parameters = page.GetByTestId("playground-parameters");
+        await Expect(parameters).ToBeVisibleAsync();
+        await page.GetByTestId("playground-input").FillAsync("hi");
+        await Expect(page.GetByTestId("playground-send")).ToBeDisabledAsync();
+
+        await parameters.GetByLabel("customer").FillAsync("Acme");
+        await Expect(parameters.GetByLabel("limit")).ToHaveValueAsync("3");
+        await parameters.GetByLabel("limit").FillAsync("5");
+        await Expect(parameters.GetByLabel("urgent")).Not.ToBeCheckedAsync();
+        await parameters.GetByLabel("urgent").CheckAsync();
+
+        await page.GetByTestId("playground-send").ClickAsync();
+        await Expect(page.GetByText("Echo: hi")).ToBeVisibleAsync();
+
+        recorder.Requests.ShouldNotBeEmpty();
+        recorder.Requests[^1].Options?.Instructions.ShouldNotBeNull().ShouldContain("Help Acme. Urgent: true. At most 5 items.");
     }
 }

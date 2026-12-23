@@ -1046,3 +1046,54 @@ describe('WorkflowEditorScreen - who hands off to whom', () => {
     expect(sent[0]).toMatchObject({ kind: 'Magentic', maxStalls: 2, maxResets: 3, handoffs: null, maxHandoffs: null });
   });
 });
+
+describe('WorkflowEditorScreen - run parameters', () => {
+  it('declares a parameter and sends it with the save', async () => {
+    open(agentsOnly);
+    await loaded();
+
+    const user = userEvent.setup();
+
+    expect((screen.getByTestId('advanced-settings') as HTMLDetailsElement).open).toBe(false);
+    await user.click(within(screen.getByTestId('advanced-settings')).getByText('Advanced'));
+    await user.click(screen.getByTestId('add-parameter'));
+    await user.type(screen.getByTestId('parameter-name-0'), 'audience');
+    await user.click(screen.getByTestId('parameter-required-0'));
+    await save(user);
+
+    expect(sent[0]).toMatchObject({
+      parameters: [{ name: 'audience', kind: 'Text', required: true, defaultValue: null, description: null }],
+    });
+  });
+
+  it('opens the group for a stored schema and holds Save back for an empty or a repeated name', async () => {
+    open(stored({ agentNames: ['drafter'], parameters: [{ name: 'tone', kind: 'Text', required: false, defaultValue: '' }] }));
+    await loaded();
+
+    const user = userEvent.setup();
+    const button = screen.getByTestId('workflow-save');
+
+    await waitFor(() => expect((screen.getByTestId('advanced-settings') as HTMLDetailsElement).open).toBe(true));
+    await waitFor(() => expect(button).toHaveProperty('disabled', false));
+
+    await user.click(screen.getByTestId('add-parameter'));
+    expect(button).toHaveProperty('disabled', true);
+
+    await user.type(screen.getByTestId('parameter-name-1'), 'tone');
+    expect(button).toHaveProperty('disabled', true);
+    expect(screen.getAllByText('Another parameter has this name.')).toHaveLength(2);
+
+    await user.type(screen.getByTestId('parameter-name-1'), '2');
+    expect(button).toHaveProperty('disabled', false);
+  });
+
+  // The save used to trim every text field, so opening a workflow and saving it rewrote what was stored.
+  it('sends an untouched text field back as stored', async () => {
+    open(stored({ agentNames: ['drafter'], displayName: ' Chain ', description: 'Two steps.\n' }));
+    await loaded();
+
+    await save(userEvent.setup());
+
+    expect(sent[0]).toMatchObject({ displayName: ' Chain ', description: 'Two steps.\n' });
+  });
+});

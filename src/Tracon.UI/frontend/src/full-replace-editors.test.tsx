@@ -221,6 +221,69 @@ const agentRequest: Complete<AgentDefinitionRequest> = {
   allowMessageInjection: true,
 };
 
+/**
+ * Values the editor's controls cannot hold as they are: text with spaces and line ends around it, a default that
+ * is an empty string next to one that is absent, metadata of every JSON type and a resource with no separator.
+ */
+const awkwardAgentRequest: Complete<AgentDefinitionRequest> = {
+  ...agentRequest,
+  displayName: ' Support ',
+  description: 'Answers support questions.\n',
+  instructions: 'Be brief.\n',
+  instructionsByCulture: { 'en-GB': '  Keep it short.  ' },
+  model: {
+    ...agentRequest.model,
+    provider: ' anthropic',
+    model: 'claude ',
+    providerSettings: { 'anthropic.thinking': { budget: 1024, include: [true, null, 'x'] } },
+    responseCache: { enabled: false, lifetime: '1.02:03:04.5000000' },
+  },
+  mcpSkills: [{ server: 'docs ', name: ' refund-policy', contentSha256: '' }],
+  mcpResourceUris: ['docs:file:///handbook.md', 'no-separator', 'docs:'],
+  metadata: { text: 'a', count: 3, nested: { list: [1, null] }, flag: false, nothing: null, digits: '7' } as never,
+  parameters: [
+    { name: 'who', kind: 'Text', required: true, defaultValue: '', description: '' },
+    { name: 'how-many', kind: 'Number', required: false, defaultValue: null, description: null },
+    { name: 'urgent', kind: 'Boolean', required: false, defaultValue: 'yes', description: 'Not a word the box knows.' },
+  ],
+  sharedInstructionsName: '',
+};
+
+function agentCase(title: string, expected: Complete<AgentDefinitionRequest>): RoundTrip {
+  return roundTrip<AgentDefinitionRequest>({
+    source: 'screens/agent-editor/use-agent-editor.ts',
+    path: '/api/agents/{name}',
+    title,
+    routes: [
+      fixture('GET', 'api/tools', []),
+      fixture('GET', 'api/skills', []),
+      fixture('GET', 'api/agent-extensions', [{ name: 'audit', description: 'Records every model call.' }]),
+      fixture('GET', 'api/agents', []),
+      fixture('GET', 'api/models', providers),
+      fixture('GET', 'api/loop-criteria', {
+        kinds: [
+          { kind: 'completionMarker', builtIn: true, description: null },
+          { kind: 'todoCompletion', builtIn: true, description: null },
+          { kind: 'aiJudge', builtIn: true, description: null },
+          { kind: 'backgroundTaskCompletion', builtIn: true, description: null },
+          { kind: 'hasCitations', builtIn: false, description: 'Every claim carries a citation.' },
+        ],
+        judgeModel: { provider: 'openai', model: 'gpt-5.4-mini' },
+      }),
+      fixture('GET', 'api/agents/:name', {
+        descriptor: { name: 'support', origin: 'Database', sourceName: 'database' },
+        definition: { ...expected, origin: 'Database', version: 3, tenantId: 'default', updatedAt: stamp },
+      }),
+    ],
+    render: () => <AgentEditorScreen name="support" />,
+    save: async (user) => {
+      await waitFor(() => expect((screen.getByTestId('agent-name') as HTMLInputElement).value).toBe('support'));
+      await clickWhenEnabled(user, screen.getByTestId('agent-save'));
+    },
+    expected,
+  });
+}
+
 /** The functions the code registered: one with settings, one without. */
 const workflowFunctions = [
   {
@@ -264,38 +327,8 @@ function workflowCase(title: string, expected: Complete<WorkflowSaveRequest>): R
 }
 
 const ROUND_TRIPS: RoundTrip[] = [
-  roundTrip<AgentDefinitionRequest>({
-    source: 'screens/agent-editor/use-agent-editor.ts',
-    path: '/api/agents/{name}',
-    title: 'agent definition',
-    routes: [
-      fixture('GET', 'api/tools', []),
-      fixture('GET', 'api/skills', []),
-      fixture('GET', 'api/agent-extensions', [{ name: 'audit', description: 'Records every model call.' }]),
-      fixture('GET', 'api/agents', []),
-      fixture('GET', 'api/models', providers),
-      fixture('GET', 'api/loop-criteria', {
-        kinds: [
-          { kind: 'completionMarker', builtIn: true, description: null },
-          { kind: 'todoCompletion', builtIn: true, description: null },
-          { kind: 'aiJudge', builtIn: true, description: null },
-          { kind: 'backgroundTaskCompletion', builtIn: true, description: null },
-          { kind: 'hasCitations', builtIn: false, description: 'Every claim carries a citation.' },
-        ],
-        judgeModel: { provider: 'openai', model: 'gpt-5.4-mini' },
-      }),
-      fixture('GET', 'api/agents/:name', {
-        descriptor: { name: 'support', origin: 'Database', sourceName: 'database' },
-        definition: { ...agentRequest, origin: 'Database', version: 3, tenantId: 'default', updatedAt: stamp },
-      }),
-    ],
-    render: () => <AgentEditorScreen name="support" />,
-    save: async (user) => {
-      await waitFor(() => expect((screen.getByTestId('agent-name') as HTMLInputElement).value).toBe('support'));
-      await clickWhenEnabled(user, screen.getByTestId('agent-save'));
-    },
-    expected: agentRequest,
-  }),
+  agentCase('agent definition', agentRequest),
+  agentCase('agent definition with values the controls cannot hold as they are', awkwardAgentRequest),
   workflowCase('workflow with a manager agent', {
     displayName: 'Review chain',
     description: 'Drafts, then reviews.',
@@ -321,6 +354,31 @@ const ROUND_TRIPS: RoundTrip[] = [
     requestTimeout: '2.00:00:00',
     // A save that dropped it would turn a one-answer workflow back into Branch.
     responseMode: 'SingleAnswer',
+  }),
+  workflowCase('workflow with values the controls cannot hold as they are', {
+    displayName: ' Triage ',
+    description: 'Routes a request.\n',
+    kind: 'Handoff',
+    agentNames: ['drafter', 'reviewer'],
+    nodes: [],
+    parameters: [
+      { name: 'who', kind: 'Text', required: true, defaultValue: '', description: '' },
+      { name: 'urgent', kind: 'Boolean', required: false, defaultValue: 'yes', description: null },
+    ],
+    managerAgentName: null,
+    maxIterations: null,
+    handoffInstructions: '  Hand off when unsure.\n',
+    handoffs: [
+      { from: 'drafter', to: 'reviewer', reason: '  Pass it on.\n' },
+      { from: 'reviewer', to: 'drafter', reason: '' },
+    ],
+    maxHandoffs: null,
+    maxStalls: null,
+    maxResets: null,
+    requirePlanApproval: false,
+    runTimeout: null,
+    requestTimeout: null,
+    responseMode: 'Branch',
   }),
   workflowCase('workflow with handoff instructions', {
     displayName: 'Triage',

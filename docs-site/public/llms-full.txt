@@ -794,6 +794,9 @@ stay quiet, an agent that declares no parameters is not checked at all, and ever
 `InstructionsByCulture` variant is. A declared parameter that no placeholder uses is not an error and
 produces no message either.
 
+The console's agent editor declares parameters under **Advanced**, and the playground asks for
+their values.
+
 A run supplies values on the `parameters` field of `POST /api/agents/{name}/run` (and
 `/estimate`, which checks the same values without calling a model). A required
 parameter with no value and no `DefaultValue` stops the run before it starts, and
@@ -963,6 +966,9 @@ new AgentDefinition { Name = "house-rules", Model = new ModelBinding { Provider 
 // The reference:
 new AgentDefinition { Name = "support", Model = new ModelBinding { Provider = "openai", Model = "…" }, SharedInstructionsName = "house-rules", Instructions = "Answer billing questions." }
 ```
+
+The console's agent editor picks the block under **Advanced**, from the stored agents that use
+no block of their own.
 
 Because it is saved through the same store as any other definition, a block gets
 versioning, tenancy, and the audit trail for free. A block cannot reference another
@@ -6067,7 +6073,8 @@ approval: `run_skill_script` still asks.
 
 An agent can also load a skill that a registered MCP server publishes through the MCP Skills
 extension. Name it by server and skill name in `McpSkills` (the request field `mcpSkills`, or
-the "MCP skills" rows of the console). It needs `UseMcp()`; without it the agent does not build.
+the "MCP skills" rows of the console, where you pick a published skill and its content is pinned).
+It needs `UseMcp()`; without it the agent does not build.
 
 ```csharp
 var support = new AgentDefinition
@@ -7244,7 +7251,8 @@ flowchart LR
 A stored workflow can declare run parameters, the same `AgentParameter` an agent
 declares (name, kind, `Required`, `DefaultValue`, `Description`). The values a run
 supplies reach every agent step, so one definition serves many tones, voices or
-customers without being copied:
+customers without being copied. In the console, declare them under **Advanced** in the
+workflow editor, and the run panel asks for the values. Over HTTP:
 
 ```bash
 curl -sS -X PUT http://localhost:5081/tracon/api/workflows/podcast \
@@ -14963,9 +14971,9 @@ sessions. It needs setup in code. See
 The console agent editor exposes harness settings and modes, all compaction strategies and
 the context-window thresholds, file memory, todo tracking, text search with its timing and
 citation instruction, conversation memory (one box and the search choice), and the session
-workspace (three boxes). It does not currently expose vector search, the search limit of conversation
-memory, or MCP resource URIs. Set those through code or the management HTTP API. Set
-MCP resource URIs in code.
+workspace (three boxes). Its **Advanced** group lists static MCP resources. It does not currently
+expose vector search or the search limit of conversation memory. Set those through code or the
+management HTTP API.
 
 ## Remember a user across sessions
 
@@ -16565,8 +16573,8 @@ and the model sees the new definition.
 An agent can also receive static MCP resources through
 `AgentDefinition.McpResourceUris`. Tracon adds them to every model call of the agent.
 Each entry is `{server}:{uri}`. The limits are
-64 KB per resource and 256 KB total. `UseMcp()` is required. This field is currently
-code/HTTP-only; the console editor does not preserve it. The resources reach the model as one
+64 KB per resource and 256 KB total. `UseMcp()` is required. The console's agent editor lists
+them under **Advanced**, one server and resource URI per row. The resources reach the model as one
 reference message, not as instructions, and a
 [content guard](/concepts/governance/#content-guards) reads it as a document. See
 [predictable MCP resources](/guides/context-and-memory/#add-predictable-mcp-resources).
@@ -19526,8 +19534,8 @@ Use a current model name from the provider. Tracon does not pin one for you.
 Provider registration is host configuration, not a console operation. The console
 never accepts or displays provider secrets; its Models screen shows the catalog and
 cached health of the providers the host registered. The agent editor selects a provider
-and model but does not edit `ProviderSettings`: set vendor-specific keys in code or
-through the management HTTP API.
+and model, and takes vendor-specific `ProviderSettings` as a JSON object under
+**Advanced**.
 
 ## Live voice providers
 
@@ -19883,8 +19891,8 @@ JSON schema, and not its tools. See
 provider, such as `anthropic.promptCaching` left over after a provider switch, is
 rejected too. `POST /api/agents/validate` reports it as `invalid_setting` at
 `model.providerSettings`, saving the definition returns `400`, and an agent defined in
-code fails compilation. The console does not edit `providerSettings`; remove a stray
-key through the HTTP API or in code.
+code fails compilation. Remove a stray key in the console's agent editor (**Advanced**),
+through the HTTP API, or in code.
 
 A provider you write adds nothing to the schema report of `POST /api/agents/validate` until it states
 one: implement `IResponseSchemaSupport` next to `IModelProvider`.
@@ -41808,7 +41816,9 @@ With harness features on, it also takes your own
 [operating modes](/guides/context-and-memory/#name-your-own-modes).
 The MCP skills panel names [skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server):
 one row per skill, with the server, the skill name and an optional content pin of its `SKILL.md`.
-Saving refuses such a row together with *Read skills without approval*. The approval card of
+The name is picked from the skills the server publishes, and picking one pins the content it
+publishes now; **Pin current version** moves a stored pin forward. When the server does not
+answer, you type the name. Saving refuses such a row together with *Read skills without approval*. The approval card of
 such a skill names the server and has no *do not ask again* box.
 The Extensions panel lists the extensions the host registered. It keeps a name the host
 no longer registers, with a mark, so you can remove it. The Callable agents panel picks the
@@ -41846,7 +41856,30 @@ panel does on purpose:
 The instructions panel also holds a culture-keyed section: add a culture tag
 (`tr`, `de`, ...) with its own instructions text, and a run requesting that
 culture picks it up (see [Culture-keyed instructions](/concepts/agents/#culture-keyed-instructions)).
-The version diff screen shows each culture's text as its own section.
+The version diff screen shows each culture's text as its own section. With harness features
+on, the harness panel also takes your own harness instructions.
+
+The **Advanced** group at the end holds the settings most agents do not use. It is closed
+until the definition has one of them:
+
+- **Run parameters.** One row each: the name, the type (`Text`, `Number` or `Boolean`),
+  whether a run must supply it, a description and a default. A box says whether the row has
+  a default, because an empty default and no default differ: without one, a required value
+  has to come from the run. The playground asks for the values. Once the agent declares a
+  parameter, **Validate** and **Save** refuse a `{{name}}` that no row declares.
+- **Shared instructions block.** A list of the stored agents that use no block of their own
+  ([Shared instructions blocks](/concepts/agents/#shared-instructions-blocks)).
+- **MCP resources.** A server and a resource URI per row, the URI picked from what the server
+  publishes. When the server does not answer, you type the URI. Save waits while a row you added
+  or changed lacks one of the two.
+- **Additional provider settings.** A JSON object. Save, Validate and Retry wait while the
+  text is not one. A key the provider does not read is refused when the agent is saved, and
+  the message lists the keys it does.
+- **Response cache.** On or off, with a lifetime in seconds or `hh:mm:ss`.
+- **Metadata.** Key and value rows. A value is text unless its **JSON** box is ticked.
+
+A setting that the definition holds and that no control shows, such as a sub-agent wait limit,
+is named above the form.
 
 ## Playground
 
@@ -42048,8 +42081,8 @@ nodes light up live while a workflow runs.
 
 When the workflow declares parameters, the run panel renders the same form the
 playground does — one field per parameter, Run disabled while a required one is empty —
-and sends the values with the message. The editor keeps the schema across a save but does
-not change it yet; create or change it with `PUT /api/workflows/{name}`.
+and sends the values with the message. Declare and change them in the editor's **Advanced**
+group, with the same rows as an agent's parameters.
 
 When a run waits for a person, a card under the run panel asks for the answer the request
 needs: a yes or no, text, JSON, or a plan to approve or send back. A tool call that waits
@@ -42440,23 +42473,25 @@ for the full walkthrough, including how the widget runs a client-side tool.
 
 Every editor saves with a full replace, so each one sends back every field it
 loaded, including the fields it has no control for. Saving without a change leaves
-the record as it was. The header maps of a webhook or an MCP server are the one case
-where the console leaves a field out: the API keeps a map that a save does not send.
+the record as it was; the agent and workflow editors send a text field nobody changed
+back with its spaces and line ends. The header maps of a webhook or an MCP server are the
+one case where the console leaves a field out: the API keeps a map that a save does not
+send.
 
-- The agent editor supports structured output, harness settings including the
-  loop and the operating modes, compaction, the text search timing, the skill instruction, and
-  conversation memory (one box and the search choice). It has no
-  control for provider-specific `ProviderSettings`, static `McpResourceUris`, a Knowledge
-  vector binding, the search limit of conversation memory, or a `todoCompletion`
-  criterion's `modes`. It keeps them as they are; change them through code or the
+- The agent editor has no control for a few settings: the wait limits of sub-agents,
+  the harness output token limit, the harness switches that turn off its skill and mode
+  providers, the search limit of conversation memory, and a `todoCompletion` criterion's
+  `modes`. It keeps them as they are and names them above the form; change them through
+  code or the management HTTP API.
+- It also has none for a Knowledge vector binding.
+- A whole number beyond 2^53 in the provider settings or the metadata is rounded by the
+  browser before it is sent, and the form says so. Set such a number through code or the
   management HTTP API.
 - The seed field takes a whole number from -9007199254740991 to 9007199254740991, the range a
   browser number holds exactly. A larger seed is refused in the form, never rounded and sent.
   The API stores a 64-bit seed, so a stored seed beyond the range is read rounded: the field
   shows the error, and the agent cannot be saved until you replace the seed or clear it.
   Set a larger seed through code or the management HTTP API.
-- The workflow editor keeps a workflow's run parameter schema as it is and has no control
-  for it. Change the schema with `PUT /api/workflows/{name}`.
 - A quota's agent and period identify the rule, so they are locked while you edit
   it. To move a rule, delete it and add a new one.
 

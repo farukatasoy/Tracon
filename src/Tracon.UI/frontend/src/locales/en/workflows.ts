@@ -120,6 +120,8 @@ export const enWorkflows = {
   "workflowEditor.moveDownAgent": 'Move {agent} down',
   "workflowEditor.removeAgent": 'Remove {agent}',
   "workflowEditor.kindLocked": 'Function nodes, step timeouts and pinned agent versions run only in a Sequential chain.',
+  "workflowEditor.advanced": 'Advanced',
+  "workflowEditor.parametersHint": 'Values a run of this workflow supplies. Each agent step takes the values that its own parameters name. The run panel asks for them.',
   "workflowEditor.addFunction": 'Add a function…',
   "workflowEditor.functionsFailed": 'The list of functions could not be loaded.',
   "workflowEditor.moveUpFunction": 'Move function {name} up',
