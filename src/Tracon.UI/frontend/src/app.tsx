@@ -29,6 +29,7 @@ import { ExperimentDetailScreen } from './screens/experiment-detail';
 import { RunDetailScreen } from './screens/run-detail';
 import { ToolsScreen } from './screens/tools';
 import { ModelsScreen } from './screens/models';
+import { KnowledgeScreen } from './screens/knowledge';
 import { McpScreen } from './screens/mcp';
 import { TriggerEditorScreen, TriggersScreen } from './screens/triggers';
 import { TransferScreen } from './screens/transfer';
@@ -106,6 +107,7 @@ export const routes = (meta: Meta, readingMeta: Meta = meta, visitingTenant = fa
   },
   { pattern: 'tools', render: () => <ToolsScreen /> },
   { pattern: 'models', render: () => <ModelsScreen /> },
+  { pattern: 'knowledge', render: () => <KnowledgeScreen meta={meta} /> },
   { pattern: 'mcp', render: () => <McpScreen meta={meta} /> },
   { pattern: 'transfer', render: () => <TransferScreen meta={meta} /> },
   { pattern: 'triggers', render: () => <TriggersScreen meta={meta} /> },

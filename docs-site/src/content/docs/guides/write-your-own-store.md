@@ -254,7 +254,9 @@ the same shape: derive the matching `*Contract` class, supply a store instance, 
 and a store coverage check does not ask for it. Derive it, return your store from
 `CreateStoreAsync(dimensions)`, and check coverage with
 `ContractCoverage.KnowledgeContracts`. It also runs against a `VectorData` connector through
-`UseVectorDataKnowledgeStore()`'s store.
+`UseVectorDataKnowledgeStore()`'s store. Its `ListCollectionsAsync` returns only the
+calling tenant's collections, ordered by name (ordinal), with each source counted once;
+a collection whose last source was deleted is not listed.
 
 Three have no contract yet: `IConversationBranchStore`, `IDataSubjectStore` and
 `ITenantStore`. Implementing one of those is supported; you write your own tests for it.

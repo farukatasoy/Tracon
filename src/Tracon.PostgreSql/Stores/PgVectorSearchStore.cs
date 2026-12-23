@@ -244,6 +244,45 @@ internal sealed class PgVectorSearchStore : IVectorSearchStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<KnowledgeCollectionSummary>> ListCollectionsAsync(
+        string tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+
+        var command = _dataSource.CreateCommand(
+            $"""
+             SELECT collection, COUNT(DISTINCT source_id)
+             FROM {_schema}.document_embeddings
+             WHERE tenant_id = @tenant_id
+             GROUP BY collection;
+             """);
+
+        command.Parameters.Add(new NpgsqlParameter("tenant_id", NpgsqlDbType.Text) { Value = AmbientTenantScope.Normalize(tenantId) });
+
+        var results = new List<KnowledgeCollectionSummary>();
+
+        var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+
+        await using (reader.ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                results.Add(new KnowledgeCollectionSummary
+                {
+                    Name = reader.GetString(0),
+                    SourceCount = checked((int)reader.GetInt64(1)),
+                });
+            }
+        }
+
+        // Ordered here: the database orders by its collation, the contract orders ordinally.
+        results.Sort(static (left, right) => string.CompareOrdinal(left.Name, right.Name));
+
+        return results;
+    }
+
+    /// <inheritdoc />
     public async ValueTask<IReadOnlyList<string>> ListSourcesAsync(
         string tenantId,
         string collection,

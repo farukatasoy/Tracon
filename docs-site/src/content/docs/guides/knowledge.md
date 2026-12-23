@@ -21,8 +21,9 @@ flowchart LR
     V --> H["Ranked chunks<br/>by distance, or by a fused score in hybrid mode"]
 ```
 
-The HTTP API owns ingestion, listing, deletion, and diagnostic search. The agent does
-not manage the knowledge base. It receives only the search tool.
+The HTTP API owns ingestion, listing, deletion, and diagnostic search, and the
+[console](#use-the-console) calls it. The agent does not manage the knowledge base. It
+receives only the search tool.
 
 ## Register the two required dependencies
 
@@ -289,14 +290,28 @@ embedded:
 - Uploads and the diagnostic search endpoint are HTTP requests, not runs: their embedding
   tokens reach no run, budget or quota.
 
-The console does not currently provide a knowledge-management screen or vector-memory
-fields in the agent editor. Use the knowledge HTTP API for ingestion and calibration,
-and use code or the agent management API to enable vector search.
-
 This feature is separate from session history, file memory, and conversation memory
 (what one user told an agent in earlier sessions). Knowledge is what you loaded;
 conversation memory is what the user said. See
 [Context and memory](/guides/context-and-memory/).
+
+## Use the console
+
+[`Tracon.UI`](/ui/#knowledge) has a **Knowledge** screen under *Configure*. It lists the
+tenant's collections and sources, uploads a text or a text file (`.txt`, `.md`, `.csv`,
+`.json`), deletes a source after a confirmation, and runs a diagnostic search. The agent
+editor's **Context** panel turns knowledge search on and picks the collection.
+
+The screen is for diagnosis and for small documents. An ingestion pipeline, a PDF or a
+DOCX needs the HTTP API: the server extracts no text from a binary file.
+
+Uploads and deletes need the operator role and the `KnowledgeAdmin` scope; listing and
+search need the reader role and `KnowledgeRead`. An upload, and a delete that removes
+something, writes an [audit entry](/concepts/governance/#the-audit-trail)
+(`knowledge.upload`, `knowledge.delete`) that names the collection and the source, never
+the text. A delete of an unknown source writes none. The write is best-effort: when it
+fails, the upload or the delete still happens and the failure is logged and
+[counted](/guides/observability/#what-a-failed-audit-write-looks-like).
 
 ## Ingest raw text
 
@@ -460,6 +475,10 @@ How the PostgreSQL store ranks:
 ## Manage sources
 
 ```bash
+# The tenant's collections and how many sources each one holds.
+curl -H "Authorization: Bearer $TRACON_TOKEN" \
+  http://localhost:5081/tracon/api/knowledge
+
 # Source ids only. An unknown collection returns an empty array.
 curl -H "Authorization: Bearer $TRACON_TOKEN" \
   http://localhost:5081/tracon/api/knowledge/support-policies/documents
@@ -470,7 +489,13 @@ curl -X DELETE -H "Authorization: Bearer $TRACON_TOKEN" \
 ```
 
 Deletion is immediate. Restoring a source requires another upload and another round
-of embedding calls.
+of embedding calls. A source id that holds `/` goes into the path percent-encoded
+(`guides%2Frefunds.md`), as the typed clients send it.
+
+A collection is listed while it holds a source: the first upload creates it, and deleting
+its last source removes it. A `VectorData` store has no grouping, so listing the
+collections reads the first chunk of every source of the tenant: the time grows with the
+number of sources.
 
 ## Defaults and limits
 

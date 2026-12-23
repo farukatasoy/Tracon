@@ -2,7 +2,10 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.VectorData;
 using Microsoft.Playwright;
+using Tracon.Tests.Common;
 using Tracon.Ui.E2ETests.Infrastructure;
 using static Microsoft.Playwright.Assertions;
 
@@ -67,6 +70,11 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
     /// <summary>The description of the code-registered criterion; it renders only once the kind list loaded.</summary>
     private const string SeededLoopCriterionDescription = "The reviewer agent approves the draft.";
 
+    /// <summary>The knowledge collection the knowledge screenshot opens, and the source it is recognised by.</summary>
+    private const string SeededKnowledgeCollection = "support-policies";
+
+    private const string SeededKnowledgeSource = "refund-policy.md";
+
     /// <summary>
     /// Screens whose subject sits below the first viewport: the capture scrolls the
     /// landmark into view first. Every other screen is captured from its top, as before.
@@ -116,6 +124,7 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
         ("tools", "/tools", "get_order_status"),
         ("skills", "/skills", SeededSkillName),
         ("models", "/models", "scripted"),
+        ("knowledge", $"/knowledge?collection={SeededKnowledgeCollection}", SeededKnowledgeSource),
         ("mcp", "/mcp", SeededMcpServerName),
         ("triggers", "/triggers", SeededTriggerName),
         ("transfer", "/transfer", "Prepare the file"),
@@ -129,7 +138,17 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
     {
         // The workflow editor screen shows a function that takes settings, and a second one the
         // chain does not use yet, so the picker for adding a function is on the screen too.
-        await using var host = await UiHost.StartAsync(configureTracon: static tracon => tracon
+        using var vectors = new InMemoryVectorStore();
+        await using var host = await UiHost.StartAsync(
+            configureServices: services =>
+            {
+                // The knowledge screen needs a vector store and an embedding generator.
+                services.Configure<TraconKnowledgeOptions>(static options => options.Dimensions = StubEmbeddings.Dimensions);
+                services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(new StubEmbeddings());
+                services.AddSingleton<VectorStore>(vectors);
+            },
+            configureTracon: static tracon => tracon
+            .UseVectorDataKnowledgeStore()
             .AddWorkflowFunction<List<ChatMessage>, List<ChatMessage>, Ui.WorkflowTests.SpeakSettings>(
                 "speak",
                 static _ => static (messages, _, _, _) => ValueTask.FromResult(messages),
@@ -154,6 +173,7 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
         await SeedNarratedWorkflowAsync(host);
         await SeedHandoffWorkflowAsync(host);
         await SeedLoopAgentAsync(host);
+        await SeedKnowledgeAsync(host);
         await SeedPendingApprovalAsync(host);
         await SeedWaitingWorkflowRequestAsync(host);
 
@@ -295,6 +315,24 @@ public sealed class DocumentationScreenshotTests(BrowserFixture browsers)
                     $"The '{name}' screen ({route}) produced an implausibly small image " +
                     $"in the {theme} theme; it probably rendered blank.");
             }
+        }
+    }
+
+    /// <summary>Uploads a few documents, so the knowledge screen shows two collections and their sources.</summary>
+    private static async Task SeedKnowledgeAsync(UiHost host)
+    {
+        using var client = new HttpClient { BaseAddress = new Uri(host.BaseAddress) };
+
+        foreach (var (collection, source, text) in new[]
+        {
+            (SeededKnowledgeCollection, SeededKnowledgeSource, "Refunds are paid within fourteen days."),
+            (SeededKnowledgeCollection, "shipping-times.md", "Orders ship within two working days."),
+            (SeededKnowledgeCollection, "warranty.txt", "The warranty covers two years."),
+            ("product-manuals", "router-setup.md", "Hold the reset button for ten seconds."),
+        })
+        {
+            await EnsureSuccessAsync(client.PostAsJsonAsync(
+                $"{host.Prefix}/api/knowledge/{collection}/documents", new { sourceId = source, text }));
         }
     }
 

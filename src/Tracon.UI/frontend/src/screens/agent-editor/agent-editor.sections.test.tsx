@@ -335,6 +335,88 @@ describe('AgentEditorScreen sections', () => {
     });
   });
 
+  describe('knowledge search', () => {
+    type Sent = { memory?: { enableVectorSearch?: boolean; vectorCollection?: string | null } | null };
+
+    const collections = [{ name: 'policies', sourceCount: 2 }];
+    const searchBox = 'Search a knowledge collection';
+
+    function editor(memory: Sent['memory'], ...routes: FixtureRoute[]): { sent: () => Sent } {
+      let body: Sent = {};
+
+      restoreFetch = installApiMock([
+        ...routes,
+        fixture('GET', 'api/tools', []),
+        fixture('GET', 'api/skills', []),
+        fixture('GET', 'api/agent-extensions', []),
+        fixture('GET', 'api/agents', []),
+        fixture('GET', 'api/models', providers),
+        fixture('GET', 'api/agents/:name', {
+          descriptor: { name: 'support', origin: 'Database', sourceName: 'database' },
+          definition: { ...fullDefinition, memory },
+        }),
+        {
+          method: 'POST',
+          pattern: 'api/agents/validate',
+          handler: (_params, _url, sent) => {
+            body = sent as Sent;
+
+            return { valid: true, inconclusive: false, messages: [] };
+          },
+        },
+      ]);
+
+      renderScreen(<AgentEditorScreen name="support" />);
+
+      return { sent: () => body };
+    }
+
+    it('writes the switch and the chosen collection, and drops the collection with the switch', async () => {
+      const user = userEvent.setup();
+      const { sent } = editor(null, fixture('GET', 'api/knowledge', collections));
+
+      await user.click(await screen.findByRole('checkbox', { name: searchBox }));
+      const select = await screen.findByTestId('agent-vector-collection');
+      await waitFor(() => expect(select.querySelector('option[value="policies"]')).not.toBeNull());
+      await user.selectOptions(select, 'policies');
+      await user.click(screen.getByTestId('agent-validate'));
+      await waitFor(() => expect(sent().memory).toEqual({ enableVectorSearch: true, vectorCollection: 'policies' }));
+
+      await user.click(screen.getByRole('checkbox', { name: searchBox }));
+      await user.click(screen.getByTestId('agent-validate'));
+      await waitFor(() => expect(sent().memory).toBeNull());
+    });
+
+    it('shows a stored collection the server does not list, and the agent name as the empty choice', async () => {
+      editor({ enableVectorSearch: true, vectorCollection: 'archive' }, fixture('GET', 'api/knowledge', collections));
+
+      const select = (await screen.findByTestId('agent-vector-collection')) as HTMLSelectElement;
+      await waitFor(() => expect(select.querySelector('option[value="policies"]')).not.toBeNull());
+
+      expect(select.value).toBe('archive');
+      expect(select.querySelector('option[value=""]')?.textContent).toContain('support');
+    });
+
+    it('keeps a text field when the collections cannot be listed', async () => {
+      const user = userEvent.setup();
+      const { sent } = editor(null, {
+        method: 'GET',
+        pattern: 'api/knowledge',
+        handler: () =>
+          new Response(JSON.stringify({ title: 'Knowledge base not supported' }), {
+            status: 501,
+            headers: { 'Content-Type': 'application/problem+json' },
+          }),
+      });
+
+      await user.click(await screen.findByRole('checkbox', { name: searchBox }));
+      await user.type(await screen.findByRole('textbox', { name: /^Knowledge collection/ }), 'handbooks');
+      await user.click(screen.getByTestId('agent-validate'));
+
+      await waitFor(() => expect(sent().memory).toEqual({ enableVectorSearch: true, vectorCollection: 'handbooks' }));
+    });
+  });
+
   describe('extensions section', () => {
     const registered = [
       { name: 'audit', description: 'Records every model call.' },

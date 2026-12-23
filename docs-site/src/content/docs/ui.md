@@ -34,7 +34,7 @@ table row is about 32 px tall.
 Navigation is split by the job you are doing. **Operate** holds what the airspace
 is doing right now — dashboard, playground, runs, sessions, approvals, jobs,
 evaluations, audit, diagnostics. **Configure** holds what is allowed to fly —
-agents, workflows, tools, skills, models, MCP servers, triggers, transfer, settings.
+agents, workflows, tools, skills, models, knowledge, MCP servers, triggers, transfer, settings.
 
 There is one accent colour. Everything else that is coloured is a status, and the
 same status is the same colour on every screen:
@@ -125,6 +125,8 @@ The same panel takes your own [skill instruction](/concepts/tools/#the-instructi
 The Context panel sets the two thresholds of the `ContextWindow`
 [compaction](/guides/context-and-memory/), and whether the file text search runs
 [before each turn or on demand](/guides/context-and-memory/#search-files-before-each-turn-or-on-demand).
+It also turns on [knowledge search](/guides/knowledge/#give-an-agent-access-to-one-collection)
+and picks the collection; an empty choice means the collection named after the agent.
 With harness features on, it also takes your own
 [operating modes](/guides/context-and-memory/#name-your-own-modes).
 The MCP skills panel names [skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server):
@@ -605,6 +607,27 @@ the code and disk ones.
 
 Providers and their configured models, with a health status served from cache.
 A provider that implements no health check reports `Unknown`, which is not an error.
+
+### Knowledge
+
+<a class="ui-shot" href="/screenshots/knowledge.png"><img src="/screenshots/knowledge.png" alt="The knowledge screen: the collections with their source counts, and the sources of the selected collection" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+
+The collections of the tenant with their source counts, and the sources of the one you
+select. The selected collection is in the address, so a link keeps it. An operator
+uploads a text, or reads a `.txt`, `.md`, `.csv` or `.json` file into the form: the
+source ID is filled from the file name and can be changed, and the form says so before
+an upload replaces a source that is already there. A new collection is created by its
+first upload. A PDF or a DOCX is refused, because the server extracts no text. Deleting
+a source asks first: the console keeps no copy of the text.
+
+**Search** runs one query and shows each chunk's source, its position, its distance, its
+score in hybrid mode, and its text — what an agent bound to the collection would get.
+It runs only when you ask, because every query is an embedding call. When the tenant's
+egress policy refuses the embedding provider, the screen shows the server's reason.
+
+A reader sees the collections and can search, with no upload or delete. On a server
+without a vector search store or an embedding generator the screen says how to register
+one. [Knowledge and RAG](/guides/knowledge/) covers the setup.
 ### MCP
 
 <a class="ui-shot" href="/screenshots/mcp.png"><img src="/screenshots/mcp.png" alt="Registered MCP servers and the tools discovered from them" width="2880" height="1800" loading="lazy" decoding="async" /></a>
@@ -796,7 +819,6 @@ send.
   providers, the search limit of conversation memory, and a `todoCompletion` criterion's
   `modes`. It keeps them as they are and names them above the form; change them through
   code or the management HTTP API.
-- It also has none for a Knowledge vector binding.
 - A whole number beyond 2^53 in the provider settings or the metadata is rounded by the
   browser before it is sent, and the form says so. Set such a number through code or the
   management HTTP API.

@@ -1,6 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { CompactionStrategyKind } from '@tracon/client';
 import { useT } from '../../../lib/i18n';
+import { useKnowledgeCollections } from '../../../lib/knowledge';
 import { Field, Panel, Select, TextArea, TextInput } from '../../../components/ui';
 import {
   COMPACTION_STRATEGIES,
@@ -17,16 +18,22 @@ const MEMORY_TOGGLES = [
   ['enableFileMemory', 'fields.enableFileMemory'],
   ['enableTodo', 'fields.enableTodo'],
   ['enableTextSearch', 'fields.enableTextSearch'],
+  ['enableVectorSearch', 'fields.enableVectorSearch'],
   ['enableConversationMemory', 'fields.enableConversationMemory'],
 ] as const;
 
 /**
- * Turns one memory flag on or off. Turning conversation memory or the text search off also drops its search
- * settings, so a definition does not keep options that change nothing (the server refuses the text search's).
+ * Turns one memory flag on or off. Turning conversation memory, the text search or the knowledge search off also
+ * drops its search settings, so a definition does not keep options that change nothing (the server refuses the text
+ * search's).
  */
 function withToggle(memory: FormState['memory'], key: (typeof MEMORY_TOGGLES)[number][0], on: boolean): FormState['memory'] {
   if (key === 'enableConversationMemory' && !on) {
     return { ...memory, enableConversationMemory: false, conversationMemorySearch: undefined, conversationMemoryMaxResults: undefined };
+  }
+
+  if (key === 'enableVectorSearch' && !on) {
+    return { ...memory, enableVectorSearch: false, vectorCollection: undefined };
   }
 
   if (key === 'enableTextSearch' && !on) {
@@ -34,6 +41,48 @@ function withToggle(memory: FormState['memory'], key: (typeof MEMORY_TOGGLES)[nu
   }
 
   return { ...memory, [key]: on };
+}
+
+/**
+ * The knowledge collection `search_knowledge` reads; empty means the one named after the agent. The collections come
+ * from the server, and a host that cannot list them leaves a text field.
+ */
+function VectorCollectionField({
+  form,
+  setForm,
+}: {
+  form: FormState;
+  setForm: Dispatch<SetStateAction<FormState>>;
+}): ReactNode {
+  const t = useT();
+  const collections = useKnowledgeCollections();
+  const value = form.memory.vectorCollection ?? '';
+  const names = (collections.data ?? []).map((collection) => collection.name);
+  const change = (next: string): void =>
+    setForm({ ...form, memory: { ...form.memory, vectorCollection: next.length > 0 ? next : undefined } });
+
+  return (
+    <Field label={t('fields.vectorCollection')} hint={t('agentEditor.vectorCollectionHint')}>
+      {collections.isError ? (
+        <TextInput data-testid="agent-vector-collection" value={value} onChange={(event) => change(event.target.value)} />
+      ) : (
+        <Select testId="agent-vector-collection" value={value} onChange={change}>
+          <option value="">
+            {form.name.trim().length > 0
+              ? t('agentEditor.vectorCollectionAgentName', { name: form.name.trim() })
+              : t('agentEditor.vectorCollectionAgentNameUnset')}
+          </option>
+          {names.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+          {/* A stored collection that holds no source yet is not listed, and must not be lost. */}
+          {value.length > 0 && !names.includes(value) && <option value={value}>{value}</option>}
+        </Select>
+      )}
+    </Field>
+  );
 }
 
 /**
@@ -292,6 +341,12 @@ export function ContextSection({
               </label>
             ))}
           </div>
+
+          {form.memory.enableVectorSearch === true && (
+            <div className="mt-3">
+              <VectorCollectionField form={form} setForm={setForm} />
+            </div>
+          )}
 
           {form.memory.enableTextSearch === true && (
             <div className="mt-3 flex flex-col gap-3">

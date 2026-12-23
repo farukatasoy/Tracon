@@ -294,10 +294,10 @@ sessions. It needs setup in code. See
 
 The console agent editor exposes harness settings and modes, all compaction strategies and
 the context-window thresholds, file memory, todo tracking, text search with its timing and
-citation instruction, conversation memory (one box and the search choice), and the session
-workspace (three boxes). Its **Advanced** group lists static MCP resources. It does not currently
-expose vector search or the search limit of conversation memory. Set those through code or the
-management HTTP API.
+citation instruction, conversation memory (one box and the search choice), the session
+workspace (three boxes), and knowledge search with its collection. Its **Advanced** group lists
+static MCP resources. It does not currently expose the search limit of conversation memory. Set
+that through code or the management HTTP API.
 
 ## Remember a user across sessions
 

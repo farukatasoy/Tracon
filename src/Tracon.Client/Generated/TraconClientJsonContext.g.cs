@@ -130,6 +130,7 @@ namespace Tracon.Client.Generated;
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<InboundTriggerResponse>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<JobRecord>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<JobSchedule>))]
+[JsonSerializable(typeof(System.Collections.Generic.ICollection<KnowledgeCollectionSummary>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<McpPromptSummary>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<McpResourceSummary>))]
 [JsonSerializable(typeof(System.Collections.Generic.ICollection<McpServerDefinition>))]

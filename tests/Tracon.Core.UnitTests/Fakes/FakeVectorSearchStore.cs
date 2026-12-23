@@ -70,6 +70,20 @@ internal sealed class FakeVectorSearchStore : IVectorSearchStore
         return new ValueTask<int>(removed ? chunks!.Count : 0);
     }
 
+    public ValueTask<IReadOnlyList<KnowledgeCollectionSummary>> ListCollectionsAsync(
+        string tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<KnowledgeCollectionSummary> collections = _data.Keys
+            .Where(key => string.Equals(key.Tenant, tenantId, StringComparison.Ordinal))
+            .GroupBy(static key => key.Collection, StringComparer.Ordinal)
+            .OrderBy(static group => group.Key, StringComparer.Ordinal)
+            .Select(static group => new KnowledgeCollectionSummary { Name = group.Key, SourceCount = group.Count() })
+            .ToArray();
+
+        return new ValueTask<IReadOnlyList<KnowledgeCollectionSummary>>(collections);
+    }
+
     public ValueTask<IReadOnlyList<string>> ListSourcesAsync(
         string tenantId,
         string collection,

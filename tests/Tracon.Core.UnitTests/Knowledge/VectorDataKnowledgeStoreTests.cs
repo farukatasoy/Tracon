@@ -60,6 +60,39 @@ public sealed class VectorDataKnowledgeStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_connector_that_drops_the_filter_fails_the_collection_list_and_names_nothing_of_another_tenant()
+    {
+        var store = Store();
+        await store.UpsertAsync("tenant-a", "salaries", "secret", [Chunk(0, SecretText)], Token);
+        await UpsertAsync(store, "tenant-b", "own", "tenant B's note");
+        _vectors.IgnoreFilters = true;
+
+        var exception = await Should.ThrowAsync<InvalidOperationException>(() => store.ListCollectionsAsync("tenant-b", Token).AsTask());
+
+        exception.ToString().ShouldNotContain("salar");
+        exception.ToString().ShouldNotContain("secret");
+        exception.ToString().ShouldNotContain("tenant-a");
+    }
+
+    [Fact]
+    public async Task A_source_with_two_head_records_is_counted_once()
+    {
+        // A rewrite whose delete fails leaves the old head beside the new one.
+        var store = Store();
+        await store.UpsertAsync("tenant-a", "kb", "doc", [Chunk(3, "old")], Token);
+        _vectors.FailOn = static operation =>
+            string.Equals(operation, "delete", StringComparison.Ordinal) ? new TimeoutException("store is gone") : null;
+        await Should.ThrowAsync<TimeoutException>(() => UpsertAsync(store, "tenant-a", "doc", "new").AsTask());
+        _vectors.FailOn = null;
+        _vectors.Records(Physical).Count(static record => record["Head"] is 1).ShouldBe(2);
+
+        var collection = (await store.ListCollectionsAsync("tenant-a", Token)).ShouldHaveSingleItem();
+
+        collection.Name.ShouldBe("kb");
+        collection.SourceCount.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task A_connector_that_refuses_the_filter_fails_the_search_without_a_second_unfiltered_one()
     {
         var store = Store();
@@ -172,6 +205,7 @@ public sealed class VectorDataKnowledgeStoreTests : IDisposable
 
         (await SearchAsync(store, "tenant-a")).ShouldBeEmpty();
         (await store.ListSourcesAsync("tenant-a", "kb", Token)).ShouldBeEmpty();
+        (await store.ListCollectionsAsync("tenant-a", Token)).ShouldBeEmpty();
         (await store.DeleteSourceAsync("tenant-a", "kb", "doc", Token)).ShouldBe(0);
         await store.UpsertAsync("tenant-a", "kb", "doc", [], Token);
 
@@ -286,6 +320,7 @@ public sealed class VectorDataKnowledgeStoreTests : IDisposable
         _vectors.Records(Physical).Where(static record => record["SourceId"] is "doc")
             .ShouldHaveSingleItem()["Content"].ShouldBe("new");
         (await store.ListSourcesAsync("tenant-a", "kb", Token)).ShouldBe(["doc", "second", "third"]);
+        (await store.ListCollectionsAsync("tenant-a", Token)).ShouldHaveSingleItem().SourceCount.ShouldBe(3);
     }
 
     [Fact]

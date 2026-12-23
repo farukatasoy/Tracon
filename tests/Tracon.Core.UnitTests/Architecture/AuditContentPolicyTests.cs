@@ -52,6 +52,9 @@ public sealed class AuditContentPolicyTests
         // server address (without user information, query or fragment) and whether the flow went on. It carries
         // no token and no client secret.
         "src/Tracon.AspNetCore/Endpoints/GovernanceEndpoints.cs",
+        // Reviewed: knowledge.upload and knowledge.delete write the collection name and the source
+        // identifier, with no before or after payload - never the document's text or a chunk.
+        "src/Tracon.AspNetCore/Endpoints/KnowledgeEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/QuotaEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/RetentionEndpoints.cs",
         "src/Tracon.AspNetCore/Endpoints/RunEndpoints.FeedbackAndStream.cs",

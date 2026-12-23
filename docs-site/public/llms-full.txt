@@ -122,7 +122,7 @@ decisions can be overridden or composed with your own rules — see
 | Script executor | `ISkillScriptExecutor` registration | Runs an approved script in a container or a remote runner instead of a local process; gates, audit, quota, wait limit, and output cap stay with Tracon. See [Write your own script executor](/guides/write-your-own-script-executor/) |
 | Remote MCP tools | `UseMcp()` | Tool discovery, name normalization, resource limits, authentication (credential headers by configuration key name), refresh, prompts, long calls as MCP tasks (`Tracon:Mcp:EnableTasks`, off by default), progress reports of running calls (`Tracon:Mcp:ToolProgress`, on by default, bounded), OAuth coordination (token in memory or in the distributed cache; a client registered by hand or a published client ID metadata document, never dynamic registration), and a server's request for user input: the run stops as `AwaitingInput`, the answer in the next request runs the call again (management run endpoint and AG-UI endpoint; every other surface gets `decline`) ([how](/concepts/tools/#a-server-asks-the-user-for-input)) |
 | MCP resources, skills | `McpResourceUris`, `McpSkills` | A bounded snapshot of selected server resources enters agent context. A server's [skills](/concepts/tools/#skills-from-an-mcp-server), named by server and skill, load with approval, digest checks, an optional content pin and no scripts |
-| Knowledge search | `IEmbeddingGenerator`, memory settings, and PostgreSQL or `UseVectorDataKnowledgeStore()` over a registered `VectorStore` | Character or token chunking with optional Markdown heading cuts, embedding, cosine search (HNSW in PostgreSQL), optional hybrid keyword and vector search (reciprocal rank fusion), tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota |
+| Knowledge search | `IEmbeddingGenerator`, memory settings, and PostgreSQL or `UseVectorDataKnowledgeStore()` over a registered `VectorStore` | Character or token chunking with optional Markdown heading cuts, embedding, cosine search (HNSW in PostgreSQL), optional hybrid keyword and vector search (reciprocal rank fusion), tenant isolation, result limits, and query embedding tokens counted in the run's usage, cost, budget and quota; `GET /api/knowledge` and the console list collections and sources, upload, delete and test-search them |
 
 Only application code defines executable tool logic. The console can edit which
 registered tools an agent may use, but it cannot create a new executable function.
@@ -282,7 +282,7 @@ graph instead of reporting it.
 `MapTracon()` exposes the documented management and OpenAI operations. The
 diagnostics endpoint, voice WebSocket, health route, MCP server, and A2A routes are
 conditional or separately mapped, so they are not all represented by the generated
-194-operation HTTP reference.
+195-operation HTTP reference.
 
 ## Embedding points
 
@@ -2478,8 +2478,10 @@ the tenants your host keeps elsewhere; see [Embedding Tracon](/guides/embedding/
 
 Who changed what, when, and from what to what. Agent definitions, skills, MCP
 servers, tenants, approval rules, API keys, quotas, retention policies, egress
-policies, tool policies, provider bindings, triggers, webhooks, and approval decisions all land in
-it.
+policies, tool policies, provider bindings, triggers, webhooks, approval decisions, and knowledge
+uploads and deletes all land in it. A knowledge entry (`knowledge.upload`, `knowledge.delete`)
+names the collection and the source and never carries the text; a delete that removes nothing
+writes none.
 
 Skills are in that list for the same reason agent definitions are: a skill carries
 the instructions the model is given **and** the scripts that run on your server, so
@@ -8755,8 +8757,8 @@ pin the exact package version when reproducibility matters.
 |---|---|
 | **Definitions** | An agent as data: model, prompt, tools, skills, callable agents. Stored definitions are versioned, with rollback |
 | **Runs** | Default-on recording — status, timings, tokens, cost, tool calls, traces, and an ordered event stream |
-| **HTTP API** | 194 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
-| **Console** | 31 screens embedded when you add `Tracon.UI` and call `UseUI()` |
+| **HTTP API** | 195 generated operations, plus OpenAI-compatible Responses and Chat Completions surfaces |
+| **Console** | 32 screens embedded when you add `Tracon.UI` and call `UseUI()` |
 | **Workflows** | Multi-agent execution with checkpoints and human-in-the-loop |
 | **Evaluation** | Suites, cases, automatic judges, and A/B experiments between agent versions |
 | **Governance** | Roles, scoped API keys, tenancy, approvals, guards, quotas, retention, webhooks, and audit |
@@ -14979,10 +14981,10 @@ sessions. It needs setup in code. See
 
 The console agent editor exposes harness settings and modes, all compaction strategies and
 the context-window thresholds, file memory, todo tracking, text search with its timing and
-citation instruction, conversation memory (one box and the search choice), and the session
-workspace (three boxes). Its **Advanced** group lists static MCP resources. It does not currently
-expose vector search or the search limit of conversation memory. Set those through code or the
-management HTTP API.
+citation instruction, conversation memory (one box and the search choice), the session
+workspace (three boxes), and knowledge search with its collection. Its **Advanced** group lists
+static MCP resources. It does not currently expose the search limit of conversation memory. Set
+that through code or the management HTTP API.
 
 ## Remember a user across sessions
 
@@ -18254,8 +18256,9 @@ flowchart LR
     V --> H["Ranked chunks<br/>by distance, or by a fused score in hybrid mode"]
 ```
 
-The HTTP API owns ingestion, listing, deletion, and diagnostic search. The agent does
-not manage the knowledge base. It receives only the search tool.
+The HTTP API owns ingestion, listing, deletion, and diagnostic search, and the
+[console](#use-the-console) calls it. The agent does not manage the knowledge base. It
+receives only the search tool.
 
 ## Register the two required dependencies
 
@@ -18522,14 +18525,28 @@ embedded:
 - Uploads and the diagnostic search endpoint are HTTP requests, not runs: their embedding
   tokens reach no run, budget or quota.
 
-The console does not currently provide a knowledge-management screen or vector-memory
-fields in the agent editor. Use the knowledge HTTP API for ingestion and calibration,
-and use code or the agent management API to enable vector search.
-
 This feature is separate from session history, file memory, and conversation memory
 (what one user told an agent in earlier sessions). Knowledge is what you loaded;
 conversation memory is what the user said. See
 [Context and memory](/guides/context-and-memory/).
+
+## Use the console
+
+[`Tracon.UI`](/ui/#knowledge) has a **Knowledge** screen under *Configure*. It lists the
+tenant's collections and sources, uploads a text or a text file (`.txt`, `.md`, `.csv`,
+`.json`), deletes a source after a confirmation, and runs a diagnostic search. The agent
+editor's **Context** panel turns knowledge search on and picks the collection.
+
+The screen is for diagnosis and for small documents. An ingestion pipeline, a PDF or a
+DOCX needs the HTTP API: the server extracts no text from a binary file.
+
+Uploads and deletes need the operator role and the `KnowledgeAdmin` scope; listing and
+search need the reader role and `KnowledgeRead`. An upload, and a delete that removes
+something, writes an [audit entry](/concepts/governance/#the-audit-trail)
+(`knowledge.upload`, `knowledge.delete`) that names the collection and the source, never
+the text. A delete of an unknown source writes none. The write is best-effort: when it
+fails, the upload or the delete still happens and the failure is logged and
+[counted](/guides/observability/#what-a-failed-audit-write-looks-like).
 
 ## Ingest raw text
 
@@ -18693,6 +18710,10 @@ How the PostgreSQL store ranks:
 ## Manage sources
 
 ```bash
+# The tenant's collections and how many sources each one holds.
+curl -H "Authorization: Bearer $TRACON_TOKEN" \
+  http://localhost:5081/tracon/api/knowledge
+
 # Source ids only. An unknown collection returns an empty array.
 curl -H "Authorization: Bearer $TRACON_TOKEN" \
   http://localhost:5081/tracon/api/knowledge/support-policies/documents
@@ -18703,7 +18724,13 @@ curl -X DELETE -H "Authorization: Bearer $TRACON_TOKEN" \
 ```
 
 Deletion is immediate. Restoring a source requires another upload and another round
-of embedding calls.
+of embedding calls. A source id that holds `/` goes into the path percent-encoded
+(`guides%2Frefunds.md`), as the typed clients send it.
+
+A collection is listed while it holds a source: the first upload creates it, and deleting
+its last source removes it. A `VectorData` store has no grouping, so listing the
+collections reads the first chunk of every source of the tenant: the time grows with the
+number of sources.
 
 ## Defaults and limits
 
@@ -30307,7 +30334,9 @@ the same shape: derive the matching `*Contract` class, supply a store instance, 
 and a store coverage check does not ask for it. Derive it, return your store from
 `CreateStoreAsync(dimensions)`, and check coverage with
 `ContractCoverage.KnowledgeContracts`. It also runs against a `VectorData` connector through
-`UseVectorDataKnowledgeStore()`'s store.
+`UseVectorDataKnowledgeStore()`'s store. Its `ListCollectionsAsync` returns only the
+calling tenant's collections, ordered by name (ordinal), with each source counted once;
+a collection whose last source was deleted is not listed.
 
 Three have no contract yet: `IConversationBranchStore`, `IDataSubjectStore` and
 `ITenantStore`. Implementing one of those is supported; you write your own tests for it.
@@ -31057,7 +31086,7 @@ public void All_tool_contracts_are_covered()
 
 Source: https://tracon.dev/http-api/
 
-194 operations across 153 paths. This page is the shape they all share; the groups in
+195 operations across 154 paths. This page is the shape they all share; the groups in
 the sidebar are the operations themselves, each with what it does and what it returns.
 
 The OpenAPI document is published as
@@ -32319,7 +32348,7 @@ method exists to prevent.
 
 ## HTTP surface compatibility
 
-The generated HTTP reference contains 194 management and OpenAI-compatible
+The generated HTTP reference contains 195 management and OpenAI-compatible
 operations grouped under 23 domain tags.
 
 Being in the reference and being live in your process are different questions.
@@ -41798,7 +41827,7 @@ table row is about 32 px tall.
 Navigation is split by the job you are doing. **Operate** holds what the airspace
 is doing right now — dashboard, playground, runs, sessions, approvals, jobs,
 evaluations, audit, diagnostics. **Configure** holds what is allowed to fly —
-agents, workflows, tools, skills, models, MCP servers, triggers, transfer, settings.
+agents, workflows, tools, skills, models, knowledge, MCP servers, triggers, transfer, settings.
 
 There is one accent colour. Everything else that is coloured is a status, and the
 same status is the same colour on every screen:
@@ -41889,6 +41918,8 @@ The same panel takes your own [skill instruction](/concepts/tools/#the-instructi
 The Context panel sets the two thresholds of the `ContextWindow`
 [compaction](/guides/context-and-memory/), and whether the file text search runs
 [before each turn or on demand](/guides/context-and-memory/#search-files-before-each-turn-or-on-demand).
+It also turns on [knowledge search](/guides/knowledge/#give-an-agent-access-to-one-collection)
+and picks the collection; an empty choice means the collection named after the agent.
 With harness features on, it also takes your own
 [operating modes](/guides/context-and-memory/#name-your-own-modes).
 The MCP skills panel names [skills of an MCP server](/concepts/tools/#skills-from-an-mcp-server):
@@ -42369,6 +42400,27 @@ the code and disk ones.
 
 Providers and their configured models, with a health status served from cache.
 A provider that implements no health check reports `Unknown`, which is not an error.
+
+### Knowledge
+
+<a class="ui-shot" href="/screenshots/knowledge.png"><img src="/screenshots/knowledge.png" alt="The knowledge screen: the collections with their source counts, and the sources of the selected collection" width="2880" height="1800" loading="lazy" decoding="async" /></a>
+
+The collections of the tenant with their source counts, and the sources of the one you
+select. The selected collection is in the address, so a link keeps it. An operator
+uploads a text, or reads a `.txt`, `.md`, `.csv` or `.json` file into the form: the
+source ID is filled from the file name and can be changed, and the form says so before
+an upload replaces a source that is already there. A new collection is created by its
+first upload. A PDF or a DOCX is refused, because the server extracts no text. Deleting
+a source asks first: the console keeps no copy of the text.
+
+**Search** runs one query and shows each chunk's source, its position, its distance, its
+score in hybrid mode, and its text — what an agent bound to the collection would get.
+It runs only when you ask, because every query is an embedding call. When the tenant's
+egress policy refuses the embedding provider, the screen shows the server's reason.
+
+A reader sees the collections and can search, with no upload or delete. On a server
+without a vector search store or an embedding generator the screen says how to register
+one. [Knowledge and RAG](/guides/knowledge/) covers the setup.
 ### MCP
 
 <a class="ui-shot" href="/screenshots/mcp.png"><img src="/screenshots/mcp.png" alt="Registered MCP servers and the tools discovered from them" width="2880" height="1800" loading="lazy" decoding="async" /></a>
@@ -42560,7 +42612,6 @@ send.
   providers, the search limit of conversation memory, and a `todoCompletion` criterion's
   `modes`. It keeps them as they are and names them above the form; change them through
   code or the management HTTP API.
-- It also has none for a Knowledge vector binding.
 - A whole number beyond 2^53 in the provider settings or the metadata is rounded by the
   browser before it is sent, and the form says so. Set such a number through code or the
   management HTTP API.

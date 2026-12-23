@@ -90,6 +90,8 @@ const DEFAULT_COLLECTION_ROUTES = [
   'api/skill-script-grants',
   'api/models',
   'api/models/health',
+  'api/knowledge',
+  'api/knowledge/:collection/documents',
   'api/runs',
   'api/runs/:runId/tools',
   'api/jobs',

@@ -84,6 +84,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { path: 'tools', label: 'nav.tools', english: 'Tools', icon: ToolsIcon },
       { path: 'skills', label: 'nav.skills', english: 'Skills', icon: ToolsIcon },
       { path: 'models', label: 'nav.models', english: 'Models', icon: ModelsIcon },
+      { path: 'knowledge', label: 'nav.knowledge', english: 'Knowledge', icon: SessionsIcon },
       { path: 'mcp', label: 'nav.mcp', english: 'MCP', icon: McpIcon },
       { path: 'triggers', label: 'nav.triggers', english: 'Triggers', icon: TriggersIcon, adminOnly: true },
       { path: 'transfer', label: 'nav.transfer', english: 'Transfer', icon: TransferIcon },

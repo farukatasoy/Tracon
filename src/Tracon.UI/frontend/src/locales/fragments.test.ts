@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { enAgents } from './en/agents';
 import { enCommon } from './en/common';
+import { enKnowledge } from './en/knowledge';
 import { enOperations } from './en/operations';
 import { enRuns } from './en/runs';
 import { enSettings } from './en/settings';
@@ -22,6 +23,7 @@ describe('locale fragments', () => {
     workflows: enWorkflows,
     operations: enOperations,
     settings: enSettings,
+    knowledge: enKnowledge,
   };
 
   it('carries no key in more than one fragment', () => {

@@ -106,6 +106,19 @@ public interface IVectorSearchStore
         string sourceId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Lists the collections of a tenant and how many sources each one holds.</summary>
+    /// <param name="tenantId">The tenant identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// Every collection that holds a source of the tenant, ordered by name, ordinal. A source of many chunks counts
+    /// once, and a collection whose last source was deleted is not listed. A tenant that wrote nothing gets an empty
+    /// list.
+    /// </returns>
+    /// <exception cref="ArgumentException">The tenant is blank.</exception>
+    ValueTask<IReadOnlyList<KnowledgeCollectionSummary>> ListCollectionsAsync(
+        string tenantId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Lists all source identifiers in a collection.</summary>
     /// <param name="tenantId">The tenant identifier.</param>
     /// <param name="collection">The collection name.</param>

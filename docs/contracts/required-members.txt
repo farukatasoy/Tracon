@@ -217,6 +217,8 @@ Tracon.JobTenantCap.HandlerKeys
 Tracon.JobTenantCap.MaxLeasedPerTenant
 Tracon.JudgeScore.Kind
 Tracon.JudgeScore.Name
+Tracon.KnowledgeCollectionSummary.Name
+Tracon.KnowledgeCollectionSummary.SourceCount
 Tracon.LateToolCompletion.LateCompletedAt
 Tracon.LateToolCompletion.RunId
 Tracon.LateToolCompletion.ToolCallId

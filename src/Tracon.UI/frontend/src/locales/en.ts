@@ -22,6 +22,7 @@ import { enRuns } from './en/runs';
 import { enWorkflows } from './en/workflows';
 import { enOperations } from './en/operations';
 import { enSettings } from './en/settings';
+import { enKnowledge } from './en/knowledge';
 
 export const en = {
   ...enCommon,
@@ -30,6 +31,7 @@ export const en = {
   ...enWorkflows,
   ...enOperations,
   ...enSettings,
+  ...enKnowledge,
 };
 
 /**

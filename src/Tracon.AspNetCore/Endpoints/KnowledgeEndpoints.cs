@@ -1,17 +1,20 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
 
 namespace Tracon;
 
 /// <summary>
-/// Knowledge base management: document upload, listing, deletion, and semantic search.
+/// Knowledge base management: collection and source listing, document upload, deletion, and semantic search.
 /// </summary>
 /// <remarks>
 /// Document management is an <strong>administrative</strong> operation, not the agent's own job.
 /// While <see cref="KnowledgeIngestionService.IsSupported"/>
 /// is <see langword="false"/>, every endpoint returns <c>501</c>; it does NOT silently return an empty result.
+/// An upload and a delete write an audit entry that names the collection and the source, never the text.
 /// </remarks>
 internal static class KnowledgeEndpoints
 {
@@ -20,6 +23,18 @@ internal static class KnowledgeEndpoints
     /// <param name="roles">The resolved role policies.</param>
     public static void Map(IEndpointRouteBuilder builder, TraconRolePolicies roles)
     {
+        builder.MapGet("/api/knowledge", ListCollectionsAsync)
+            .RequireRole(roles.Reader)
+            .RequireApiKeyScope(ApiKeyScope.KnowledgeRead)
+            .WithName("TraconListKnowledgeCollections")
+            .WithTags("Tracon", "Knowledge")
+            .WithSummary("Lists the collections and how many sources each one holds.")
+            .WithDescription(
+                "Only the calling tenant's collections are listed, ordered by name. A collection is listed while it " +
+                "holds a source: the first upload creates it, and deleting its last source removes it. Without a " +
+                "vector search store and an embedding generator the response is 501.")
+            .ProducesProblem(StatusCodes.Status501NotImplemented);
+
         builder.MapPost("/api/knowledge/{collection}/documents", UploadAsync)
             .RequireRole(roles.Operator)
             .RequireApiKeyScope(ApiKeyScope.KnowledgeAdmin)
@@ -50,6 +65,7 @@ internal static class KnowledgeEndpoints
                 "unknown collection is not an error — it simply has no sources and returns an " +
                 "empty list. Without a vector search store and an embedding generator the response " +
                 "is 501.")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status501NotImplemented);
 
         builder.MapDelete("/api/knowledge/{collection}/documents/{sourceId}", DeleteAsync)
@@ -62,8 +78,10 @@ internal static class KnowledgeEndpoints
                 "Every chunk and embedding produced from the source is removed; re-uploading " +
                 "the document is the only way back, and it costs a fresh round of embedding " +
                 "calls. The call is idempotent: an unknown source id still answers 204, because " +
-                "the requested end state — no such source — already holds. Without a vector search " +
+                "the requested end state — no such source — already holds. A source id that holds '/' " +
+                "is sent percent-encoded, as every typed client sends it. Without a vector search " +
                 "store and an embedding generator the response is 501.")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status501NotImplemented);
 
         builder.MapPost("/api/knowledge/{collection}/search", SearchAsync)
@@ -89,10 +107,28 @@ internal static class KnowledgeEndpoints
             .ProducesProblem(StatusCodes.Status501NotImplemented);
     }
 
+    private static async Task<Results<Ok<IReadOnlyList<KnowledgeCollectionSummary>>, ProblemHttpResult>> ListCollectionsAsync(
+        KnowledgeIngestionService service,
+        CancellationToken cancellationToken)
+    {
+        if (!service.IsSupported)
+        {
+            return NotSupported();
+        }
+
+        var collections = await service.ListCollectionsAsync(cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(collections);
+    }
+
     private static async Task<Results<Ok<UploadDocumentResponse>, ProblemHttpResult>> UploadAsync(
         string collection,
         HttpContext httpContext,
         KnowledgeIngestionService service,
+        [FromServices] ITenantContext tenants,
+        [FromServices] IAuditLog auditLog,
+        [FromServices] IAuditActorResolver actorResolver,
+        [FromServices] ILoggerFactory loggerFactory,
+        [FromServices] TraconMetrics metrics,
         CancellationToken cancellationToken)
     {
         if (!service.IsSupported)
@@ -127,6 +163,10 @@ internal static class KnowledgeEndpoints
                 .IngestAsync(collection, request.SourceId, request.Text, chunks, cancellationToken)
                 .ConfigureAwait(false);
 
+            await WriteAuditAsync(
+                "knowledge.upload", collection, request.SourceId,
+                tenants, auditLog, actorResolver, loggerFactory, metrics, cancellationToken).ConfigureAwait(false);
+
             return TypedResults.Ok(new UploadDocumentResponse(request.SourceId, count));
         }
         catch (ArgumentException ex)
@@ -149,14 +189,28 @@ internal static class KnowledgeEndpoints
             return NotSupported();
         }
 
-        var sources = await service.ListSourcesAsync(collection, cancellationToken).ConfigureAwait(false);
-        return TypedResults.Ok(sources);
+        try
+        {
+            var sources = await service.ListSourcesAsync(collection, cancellationToken).ConfigureAwait(false);
+            return TypedResults.Ok(sources);
+        }
+        // A blank segment is left to BlankRouteValueProblemMiddleware, which answers 404 as every other operation does.
+        catch (ArgumentException ex) when (!string.IsNullOrWhiteSpace(collection))
+        {
+            return Invalid(CleanMessage(ex));
+        }
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(
         string collection,
         string sourceId,
+        HttpContext httpContext,
         KnowledgeIngestionService service,
+        [FromServices] ITenantContext tenants,
+        [FromServices] IAuditLog auditLog,
+        [FromServices] IAuditActorResolver actorResolver,
+        [FromServices] ILoggerFactory loggerFactory,
+        [FromServices] TraconMetrics metrics,
         CancellationToken cancellationToken)
     {
         if (!service.IsSupported)
@@ -164,9 +218,51 @@ internal static class KnowledgeEndpoints
             return NotSupported();
         }
 
-        await service.DeleteSourceAsync(collection, sourceId, cancellationToken).ConfigureAwait(false);
+        var source = SentRouteValue.Of(httpContext, sourceId);
+        int deleted;
+
+        try
+        {
+            deleted = await service.DeleteSourceAsync(collection, source, cancellationToken).ConfigureAwait(false);
+        }
+        // A blank segment is left to BlankRouteValueProblemMiddleware, which answers 404 as every other operation does.
+        catch (ArgumentException ex) when (!string.IsNullOrWhiteSpace(collection) && !string.IsNullOrWhiteSpace(source))
+        {
+            return Invalid(CleanMessage(ex));
+        }
+
+        // A delete of an unknown source changes nothing, so it leaves no record.
+        if (deleted > 0)
+        {
+            await WriteAuditAsync(
+                "knowledge.delete", collection, source,
+                tenants, auditLog, actorResolver, loggerFactory, metrics, cancellationToken).ConfigureAwait(false);
+        }
+
         return TypedResults.NoContent();
     }
+
+    private static ValueTask WriteAuditAsync(
+        string action,
+        string collection,
+        string sourceId,
+        ITenantContext tenants,
+        IAuditLog auditLog,
+        IAuditActorResolver actorResolver,
+        ILoggerFactory loggerFactory,
+        TraconMetrics metrics,
+        CancellationToken cancellationToken)
+        => AuditRecorder.WriteAsync(
+            auditLog,
+            actorResolver,
+            loggerFactory.CreateLogger("Tracon.KnowledgeEndpoints"),
+            metrics,
+            tenants.TenantId,
+            action,
+            entity: $"knowledge:{collection}/{sourceId}",
+            before: null,
+            after: null,
+            cancellationToken);
 
     private static async Task<Results<Ok<IReadOnlyList<SearchKnowledgeHit>>, ProblemHttpResult>> SearchAsync(
         string collection,

@@ -46,9 +46,9 @@ public sealed class TenantCoverageTests
         ["SqlAgentFileStore"] =
             ["ReadAsync", "WriteAsync", "DeleteAsync", "FileExistsAsync", "ListChildrenAsync", "SearchAsync", "CreateDirectoryAsync", "MeasureAsync", "CountAsync", "ListAsync", "ReadFileAsync"],
         // Not an Sql* type, which is exactly why it used to sit outside this
-        // gate. All four methods are asserted cross-tenant by
-        // PgVectorSearchStoreTests.Tenant_does_not_see_the_others_collection.
-        ["PgVectorSearchStore"] = ["UpsertAsync", "SearchAsync", "DeleteSourceAsync", "ListSourcesAsync"],
+        // gate. All five methods are asserted cross-tenant by VectorSearchStoreContract
+        // (Another_tenant_sees_nothing_in_a_collection_of_the_same_name, Another_tenant_does_not_see_the_collections).
+        ["PgVectorSearchStore"] = ["UpsertAsync", "SearchAsync", "DeleteSourceAsync", "ListSourcesAsync", "ListCollectionsAsync"],
         ["SqlAgentSkillStore"] = ["ListAsync", "GetAsync", "SaveAsync", "DeleteAsync"],
         ["SqlToolApprovalRuleStore"] = ["ListAsync", "AddAsync", "DeleteAsync"],
         ["SqlMcpServerStore"] = ["ListAsync", "GetAsync", "SaveAsync", "DeleteAsync"],
