@@ -532,7 +532,9 @@ describe('EvalSuiteDetailScreen', () => {
       renderScreen(<EvalSuiteDetailScreen name="support-eval" meta={testMeta} />);
 
       await userEvent.click(await screen.findByRole('button', { name: 'Run options' }));
-      await screen.findByRole('button', { name: 'Run with options' });
+      // The button stays disabled until the cases arrive, which can be after the form is there.
+      const submit = await screen.findByRole('button', { name: 'Run with options' });
+      await expect.poll(() => submit.hasAttribute('disabled')).toBe(false);
     };
 
     it('leaves an empty field out of the body', async () => {

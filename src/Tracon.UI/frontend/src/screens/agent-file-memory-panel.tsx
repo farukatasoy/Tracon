@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { client, unwrap } from '../lib/api';
+import { client, unwrap, unwrapAs } from '../lib/api';
 import type { AgentFileMemoryResponse } from '../lib/server-types';
 import { absoluteTime, bytes, relativeTime } from '../lib/format';
 import { useT } from '../lib/i18n';
@@ -27,11 +27,11 @@ export function AgentFileMemoryPanel({ name }: { name: string }): ReactNode {
   const memory = useQuery({
     queryKey: ['agent-file-memory', name, page],
     queryFn: () =>
-      unwrap(
+      unwrapAs<AgentFileMemoryResponse>()(
         client.GET('/api/agents/{name}/file-memory', {
           params: { path: { name }, query: { skip: page * PAGE_SIZE, take: PAGE_SIZE } },
         }),
-      ) as Promise<AgentFileMemoryResponse>,
+      ),
   });
 
   const erase = useMutation({
