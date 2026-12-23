@@ -16,18 +16,18 @@ import { join } from 'node:path';
 // here only after opening public/landing/<crop>*.avif and confirming the crop
 // still frames what CROPS says it frames.
 export const CAPTURE_PINS = {
-  'approvals.png': '4f3b3f89f14498c0c07d9c85c0484eb5d9a4cb8fccef6ff24370936ad082a249',
-  'approvals-light.png': 'c77e52629add16ea8d5d8579e3521765ffc371017deab73d817c20346b77ea5e',
-  'run-detail.png': '36c451d292fbfd09421e39eea39a45205e12c43a53ead56d98b655b9ab70f62c',
-  'run-detail-light.png': '365a5df6b901c9adca922932a2b9e169869991df11fbf44529a58d817a4fcee3',
-  'runs.png': '7ea89d7a5cc85accd558dcb268dbbd55ce20a677d0fbac2fc4dafcc0e5320def',
-  'runs-light.png': 'f305481573ed01991c5fd4f3421e92a1e976c1b6f7168ffb855b17993fa3b482',
-  'agent-detail.png': '273b2f07274c91e31e45ee7714d375bf9355d16c1e2f969a99788aac2a767b1e',
-  'agent-detail-light.png': '5e616e83a013adf61310e9274dde83ad24ceb98169f6030fe9089cdf91a42379',
-  'workflows.png': '529654f83ca96b200e95bb818fb33bbc5bdd761cc7b60e704301ce59755b84e2',
-  'workflows-light.png': '8b55786360cac086708bc90082072585c414868781789f4db0c84782f4828627',
-  'jobs.png': 'bd1e8774d1711ebf9f3dc8aa36c22c8e1a37804f198beebc1067414bd9545d77',
-  'jobs-light.png': '8874c0312f6fe2e861f392242e19a679a5e8e3117677909573f2598c38c9f9c9',
+  'approvals.png': '4e0c04151cdb82bd0b969a57d1b68bb03c1359d91a84502eb9fab84c34f5b28c',
+  'approvals-light.png': '74ffa2d6fbe3480d7f768357d81040f17eab70907220d729bd9b01088ca63b1b',
+  'run-detail.png': '1ea862a3eb0bb37664f50314e41c5b7d26a35410ac9690c5757d7143bf66da99',
+  'run-detail-light.png': 'f018250eb3962a2f3558cc7b022213407bbff393d538ca56a134a202a8eeaa4d',
+  'runs.png': '7c2b7d2c9b40ddf466c2ce1655cdd98700578822e7712027ae2fb2915e93977e',
+  'runs-light.png': 'e163323fdd816992f8993ecf2b41b2a4b7338e95eeabe3d72b52cd16a6773195',
+  'agent-detail.png': '50215d6df3ed064f7f34fd053679cea8be8ae53c8b378dddb4b9523d10b45092',
+  'agent-detail-light.png': '7fc70e15bbb88f0a364118541bd67ace831f8e90cbffa71f277f717efebaeaf9',
+  'workflows.png': '62341cadcf8ece849574bf18b53ace3f94a5d89243808f86811dfe5ae3302802',
+  'workflows-light.png': 'eb1d099e45851666fe0acec8196c2d1df9a5eae199b8709f2363aad9161b3a23',
+  'jobs.png': '2f944789a6694394fc15680ac7f98e18dd0c176c09521fb5019369820fd67b98',
+  'jobs-light.png': '6c5b96e57032d147a2f5365801f3d685855f590af67af526992f7ae54535632b',
 };
 
 // Regions in source pixels (the captures are 2x). They start below the console's
@@ -74,7 +74,7 @@ export const CROPS = [
     name: 'console-runs',
     source: 'runs',
     frames: 'the runs table: six rows with run id, agent and status, one awaiting approval and one awaiting input',
-    region: { left: 544, top: 636, width: 1040, height: 460 },
+    region: { left: 544, top: 758, width: 1040, height: 460 },
     widths: [520, 1040],
     fallback: true,
   },
