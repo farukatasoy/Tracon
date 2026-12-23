@@ -29,7 +29,8 @@ namespace Tracon;
 ///     <term><c>todoCompletion</c></term>
 ///     <description>
 ///     <c>Modes</c> (optional). The loop stops once the agent's todo list
-///     has no open item left.
+///     has no open item left. The agent needs its todo provider
+///     (<c>HarnessSettings.DisableTodoProvider</c> off).
 ///     </description>
 ///   </item>
 ///   <item>
@@ -42,7 +43,8 @@ namespace Tracon;
 ///   <item>
 ///     <term><c>backgroundTaskCompletion</c></term>
 ///     <description>
-///     None. The loop stops once no background task is still running.
+///     None. The loop stops once no background task is still running. The
+///     agent needs a callable agent it runs in the background.
 ///     </description>
 ///   </item>
 ///   <item>
@@ -54,6 +56,12 @@ namespace Tracon;
 ///     </description>
 ///   </item>
 /// </list>
+/// <para>
+/// A <c>todoCompletion</c> or <c>backgroundTaskCompletion</c> criterion on an agent without the provider it reads
+/// fails on every iteration. Saving such a definition is refused with the code <c>loop_criterion_unavailable</c>;
+/// when the definition names an agent extension, which may add the provider, the report warns instead. A definition
+/// that is already stored, or written in code, still compiles and logs a warning.
+/// </para>
 /// <para>
 /// An unknown <c>Kind</c> is <strong>rejected</strong> when the agent is
 /// built, with <c>TraconCompilationException</c>; it is never ignored.
@@ -98,14 +106,15 @@ public sealed record LoopCriterion
     /// </para>
     /// <para>
     /// Names are matched with exact case. Saving a definition that names a mode the agent does not have, or any
-    /// mode while <c>HarnessSettings.DisableAgentModeProvider</c> is set, is refused with the code
-    /// <c>loop_criterion_mode_unknown</c>. A definition that is already stored, or written in code, still
-    /// compiles and logs a warning.
+    /// mode while <c>HarnessSettings.DisableAgentModeProvider</c> is set and the definition names no extension, is
+    /// refused with the code <c>loop_criterion_mode_unknown</c>. A definition that is already stored, or written in
+    /// code, still compiles and logs a warning.
     /// </para>
     /// <para>
-    /// An agent extension may set the modes of a definition that names none. Such a definition is not refused at
-    /// save: the validation report warns for a name other than <c>plan</c> and <c>execute</c>, and the compiled
-    /// agent logs a warning for a name that is not one of its modes.
+    /// An agent extension may set the modes of a definition that names none, or add a mode provider of its own when
+    /// the harness's one is off. Such a definition is not refused at save: the validation report warns for a name
+    /// other than <c>plan</c> and <c>execute</c>, or for every name when the harness's provider is off, and the
+    /// compiled agent logs a warning for a name that is not one of its modes.
     /// </para>
     /// </remarks>
     public IReadOnlyList<string> Modes { get => field ?? []; init; }

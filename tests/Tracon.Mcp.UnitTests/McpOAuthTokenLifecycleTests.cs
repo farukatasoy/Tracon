@@ -330,6 +330,14 @@ public sealed class McpOAuthTokenLifecycleTests
         public ValueTask<McpServerDefinition> SaveAsync(McpServerDefinition server, CancellationToken cancellationToken = default)
             => inner.SaveAsync(server, cancellationToken);
 
+        public ValueTask<bool> TrySetOAuthIssuerAsync(
+            string tenantId,
+            Guid serverId,
+            string? expected,
+            string issuer,
+            CancellationToken cancellationToken = default)
+            => inner.TrySetOAuthIssuerAsync(tenantId, serverId, expected, issuer, cancellationToken);
+
         public ValueTask<bool> DeleteAsync(string tenantId, string name, CancellationToken cancellationToken = default)
             => inner.DeleteAsync(tenantId, name, cancellationToken);
     }

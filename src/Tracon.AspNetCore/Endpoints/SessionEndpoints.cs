@@ -211,6 +211,9 @@ internal static partial class SessionEndpoints
         [FromServices] TraconMetrics metrics,
         CancellationToken cancellationToken)
     {
+        // The route value keeps an encoded slash encoded: everything below, the access checks first, acts on the id the caller sent.
+        sessionId = SentRouteValue.Of(httpContext, sessionId, segmentsAfter: 1);
+
         var (bound, bindError) = await RequestBodyBinding
             .ReadAsync<SessionBranchRequest>(httpContext, cancellationToken)
             .ConfigureAwait(false);
@@ -339,6 +342,9 @@ internal static partial class SessionEndpoints
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
+        // The route value keeps an encoded slash encoded: everything below, the access checks first, acts on the id the caller sent.
+        sessionId = SentRouteValue.Of(httpContext, sessionId);
+
         if (await RunAuthorizationGate
                 .CheckSessionAsync(runAuthorizationHandler, tenants, sessionId, attributionContext, SessionAccess.Read, httpContext, cancellationToken)
                 .ConfigureAwait(false) is { } authorizationProblem)
@@ -405,6 +411,9 @@ internal static partial class SessionEndpoints
         [FromServices] IOptionsMonitor<TraconSessionOwnershipOptions>? ownershipOptions,
         CancellationToken cancellationToken)
     {
+        // The route value keeps an encoded slash encoded: everything below, the access checks first, acts on the id the caller sent.
+        sessionId = SentRouteValue.Of(httpContext, sessionId);
+
         if (await RunAuthorizationGate
                 .CheckSessionAsync(runAuthorizationHandler, tenantContext, sessionId, attributionContext, SessionAccess.Delete, httpContext, cancellationToken)
                 .ConfigureAwait(false) is { } authorizationProblem)

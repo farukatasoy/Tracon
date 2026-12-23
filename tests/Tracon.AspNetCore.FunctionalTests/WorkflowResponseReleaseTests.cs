@@ -533,6 +533,50 @@ public sealed class WorkflowResponseReleaseTests
     }
 
     [Theory]
+    [InlineData(RunStatus.Running)]
+    [InlineData(RunStatus.AwaitingInput)]
+    [InlineData(RunStatus.Completed)]
+    public async Task An_older_continuation_that_works_or_worked_keeps_the_answer_closed(RunStatus older)
+    {
+        // Two workers continued the same stopped run: the first lost its lease while it was alive. The newer one failed.
+        var harness = new WorkflowResponseHarness();
+        await using var host = await StartAsync(harness, database: null, subject: null, runWorker: false);
+        var (sourceId, requestId) = await RunToAwaitAsync(host, SingleFlow);
+        var head = await QueueAnswerAsync(host, sourceId, requestId, approved: true);
+        await CancelRunAsync(host, head);
+        await PlantContinuationAsync(host, sourceId, head, older);
+        await PlantContinuationAsync(host, sourceId, head, RunStatus.Failed);
+        var before = (await WorkflowRunsAsync(host)).Count;
+
+        using var refused = await AbandonAsync(host, sourceId, head);
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync());
+
+        // The same answer again follows it, and starts nothing beside it.
+        (await QueueAnswerAsync(host, sourceId, requestId, approved: true)).ShouldBe(head);
+        (await WorkflowRunsAsync(host)).Count.ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task A_released_tool_approval_cannot_be_resumed_into_the_call_it_approved()
+    {
+        // Only an approval that never reached the workflow is released, so its run wrote no checkpoint to resume from.
+        var calls = new int[1];
+        await using var host = await StartToolHostAsync(calls, static services =>
+            services.Configure<TraconSchedulingOptions>(static options => options.RunWorker = false));
+        var waiting = await ToolApprovalWorkflowHost.RunToApprovalAsync(host, ToolApprovalWorkflowHost.CodeApproval);
+        var head = await QueueApprovalAsync(host, waiting);
+        await CancelRunAsync(host, head);
+        using var released = await AbandonAsync(host, waiting.Run.Id, head);
+        released.StatusCode.ShouldBe(HttpStatusCode.OK, await released.Content.ReadAsStringAsync());
+
+        using var resume = await host.Client.PostAsync(new Uri($"/tracon/api/workflows/runs/{head}/resume", UriKind.Relative), null);
+
+        resume.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await resume.Content.ReadAsStringAsync());
+        (await resume.Content.ReadAsStringAsync()).ShouldContain("has no checkpoint");
+        calls[0].ShouldBe(0);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_tool_approval_whose_run_was_erased_is_neither_run_again_nor_released(bool deliveryRecordLost)
@@ -1121,7 +1165,7 @@ public sealed class WorkflowResponseReleaseTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_release_is_refused_when_the_only_run_left_waiting_cannot_take_an_answer(bool throughTheResumedRun)
+    public async Task A_release_works_while_only_a_resumed_run_waits_and_that_run_takes_the_new_answer(bool throughTheResumedRun)
     {
         var harness = new WorkflowResponseHarness();
         await using var host = await StartAsync(harness, database: null, subject: null);
@@ -1131,18 +1175,18 @@ public sealed class WorkflowResponseReleaseTests
         var head = RunIdOf(await FramesAsync(first));
         (await host.WaitForTerminalRunAsync(head)).Status.ShouldBe(RunStatus.Failed);
 
-        // A resume publishes the same request again in a new run, which wrote no checkpoint of its own: it takes no
-        // answer. Then the run the answer was given to is cancelled.
+        // A resume publishes the same request again in a new run, which takes over the checkpoint it was resumed from.
+        // Then the run the answer was given to is cancelled.
         using var resume = await host.Client.PostAsync(new Uri($"/tracon/api/workflows/runs/{sourceId}/resume", UriKind.Relative), null);
         var resumed = RunIdOf(await FramesAsync(resume));
         (await RequestsAsync(host, resumed)).ShouldHaveSingleItem().ShouldBe(requestId);
         await CancelRunAsync(host, sourceId);
 
-        using var refused = await AbandonAsync(host, throughTheResumedRun ? resumed : sourceId, head);
+        using var released = await AbandonAsync(host, throughTheResumedRun ? resumed : sourceId, head);
 
-        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync());
-        (await refused.Content.ReadAsStringAsync()).ShouldContain("checkpoint");
-        (await RecordsAsync(host, sourceId)).ShouldHaveSingleItem().Status.ShouldNotBe(WorkflowResponseStatus.Abandoned);
+        released.StatusCode.ShouldBe(HttpStatusCode.OK, await released.Content.ReadAsStringAsync());
+        using var answered = await RespondAsync(host, resumed, new { requestId, approved = false });
+        (await host.WaitForTerminalRunAsync(RunIdOf(await FramesAsync(answered)))).Status.ShouldBe(RunStatus.Completed);
     }
 
     [Theory]

@@ -214,6 +214,97 @@ public sealed class LoopCriteriaEndpointTests
         message.GetProperty("severity").GetString().ShouldBe("Warning");
     }
 
+    [Theory]
+    [InlineData("todoCompletion")]
+    [InlineData("backgroundTaskCompletion")]
+    public async Task A_criterion_that_can_never_work_is_refused_when_the_definition_is_saved_and_a_stored_one_still_runs(string kind)
+    {
+        await using var host = await TraconTestHost.StartAsync();
+        var harness = new HarnessSettings
+        {
+            DisableTodoProvider = true,
+            Loop = new LoopSettings { Criteria = [new LoopCriterion { Kind = kind }] },
+        };
+
+        using (var saved = await host.Client.PostAsJsonAsync(
+                   new Uri("/tracon/api/agents", UriKind.Relative),
+                   new AgentDefinitionRequest
+                   {
+                       Name = "no-provider",
+                       Instructions = "Work the list.",
+                       Model = new ModelBinding { Provider = "echo", Model = "echo-1" },
+                       Harness = harness,
+                   }))
+        {
+            var refused = await saved.Content.ReadAsStringAsync();
+            saved.StatusCode.ShouldBe(HttpStatusCode.BadRequest, refused);
+            var message = JsonDocument.Parse(refused).RootElement.GetProperty("messages").EnumerateArray().ShouldHaveSingleItem();
+            message.GetProperty("code").GetString().ShouldBe("loop_criterion_unavailable");
+            message.GetProperty("path").GetString().ShouldBe("harness.loop.criteria[0].kind");
+        }
+
+        // Written past the endpoints, as a definition saved before the rule.
+        await host.Services.GetRequiredService<IAgentDefinitionStore>().SaveAsync(new AgentDefinition
+        {
+            TenantId = "default",
+            Name = "stored-no-provider",
+            Instructions = "Work the list.",
+            Model = new ModelBinding { Provider = "echo", Model = "echo-1" },
+            Harness = harness,
+        });
+
+        using var response = await host.Client.PostAsJsonAsync(
+            new Uri("/tracon/api/agents/stored-no-provider/run", UriKind.Relative),
+            new AgentRunRequest { Message = "go" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldNotContain("event: error");
+        host.Logs.Entries.ShouldContain(static entry =>
+            entry.StartsWith("Warning ", StringComparison.Ordinal) && entry.Contains("loop_criterion_unavailable", StringComparison.Ordinal));
+
+        // What the finding is about: the framework's criterion throws, and the loop stops.
+        host.Logs.Entries.ShouldContain(static entry => entry.Contains("failed to evaluate", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_criterion_works_with_the_providers_an_extension_adds()
+    {
+        await using var host = await TraconTestHost.StartAsync(static builder => builder.AddAgentExtension(
+            "providers",
+            static context => context.HarnessAgentOptions!.AIContextProviders =
+            [
+                .. context.HarnessAgentOptions.AIContextProviders ?? [],
+                new TodoProvider(),
+                new AgentModeProvider(new AgentModeProviderOptions
+                {
+                    Modes = [new AgentModeProviderOptions.AgentMode("review", "Review only.")],
+                }),
+            ]));
+
+        using (var saved = await host.Client.PostAsJsonAsync(
+                   new Uri("/tracon/api/agents", UriKind.Relative),
+                   new AgentDefinitionRequest
+                   {
+                       Name = "extended",
+                       Instructions = "Work the list.",
+                       Model = new ModelBinding { Provider = "echo", Model = "echo-1" },
+                       Harness = LoopOverModes("review") with { DisableTodoProvider = true, DisableAgentModeProvider = true },
+                       ExtensionNames = ["providers"],
+                   }))
+        {
+            saved.StatusCode.ShouldBe(HttpStatusCode.Created, await saved.Content.ReadAsStringAsync());
+        }
+
+        using var response = await host.Client.PostAsJsonAsync(
+            new Uri("/tracon/api/agents/extended/run", UriKind.Relative),
+            new AgentRunRequest { Message = "go" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldNotContain("event: error");
+        host.Logs.Entries.ShouldNotContain(static entry =>
+            entry.Contains("failed to evaluate", StringComparison.Ordinal) || entry.Contains("loop_criterion_", StringComparison.Ordinal));
+    }
+
     private static HarnessSettings LoopOverModes(params string[] modes)
         => new()
         {

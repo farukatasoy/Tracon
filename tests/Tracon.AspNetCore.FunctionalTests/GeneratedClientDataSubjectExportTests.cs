@@ -21,7 +21,9 @@ public sealed class GeneratedClientDataSubjectExportTests
     [Fact]
     public async Task The_export_returns_the_document_as_a_json_element_keyed_by_target_table()
     {
+        using var database = new TempSqliteDatabase("client-data-subject-export");
         await using var host = await TraconTestHost.StartAsync(
+            builder => builder.UseSqlite(database.ConnectionString),
             configureServices: static services => services.AddSingleton<IDataSubjectResolver>(new EmptyScopeResolver()));
 
         var response = await CreateClient(host).TraconExportDataSubjectAsync("subject");
@@ -34,7 +36,9 @@ public sealed class GeneratedClientDataSubjectExportTests
     [Fact]
     public async Task The_export_hands_the_caller_the_header_that_counts_the_conversations_it_could_not_look_up()
     {
+        using var database = new TempSqliteDatabase("client-data-subject-export");
         await using var host = await TraconTestHost.StartAsync(
+            builder => builder.UseSqlite(database.ConnectionString),
             configureServices: static services => services.AddSingleton<IDataSubjectResolver>(new EmptyScopeResolver()));
 
         var response = await CreateClient(host).TraconExportDataSubjectAsync("subject");

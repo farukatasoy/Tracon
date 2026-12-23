@@ -84,7 +84,9 @@ the server's reason and keeps the way back.
 Runs, errors, tokens, and cost across every agent, over a window you choose: the last
 hour, 24 hours, 7 days or 30 days. The chart, the model, token and agent panels, the error
 breakdown and the feedback panel all count the runs that started in that window. The
-**alerts** are not bound to it: a run that has waited for input for days stays visible. Cost
+**alerts** are not bound to it: a run that has waited for input for days stays visible. They
+also count the tool calls that wait for a decision on the Approvals screen, for a role that
+can decide them, and show the error when a count or the provider health cannot be read. Cost
 appears only when pricing is configured; models with no pricing are counted
 separately rather than silently written as zero.
 
@@ -152,6 +154,8 @@ model provider.
 
 When the selected agent declares a parameter schema, the playground renders a form
 for it above the message box — one field per parameter, generated from the schema.
+A `Boolean` whose default is `true` or `false` is a box; any other is a list that shows what
+is sent when you choose nothing, so a required one reads *Choose true or false* until you do.
 The Run button is disabled while a required field that has no default is empty or only spaces, so a run
 with a missing required value is caught before the round trip. The console is stricter than the server:
 the server accepts an empty string as a value, so a required parameter given `""` over HTTP or

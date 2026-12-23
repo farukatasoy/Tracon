@@ -72,7 +72,8 @@ internal static partial class AgentEndpoints
                 "the tenant has exactly the name. Otherwise, or when the directory the agent writes is empty while that one " +
                 "is not, the answer is 409 and names the directory. It answers as a name with no files only when the store " +
                 "keeps no directory it could read as this one; a trailing '.' answers 400 there. With invariant " +
-                "globalization, composed and decomposed forms of a name are not matched. When the agents cannot be read, the " +
+                "globalization the server cannot compare composed and decomposed letters, so another name with letters " +
+                "outside ASCII can answer 409 too. When the agents cannot be read, the " +
                 "answer is 503 and " +
                 "nothing is read. When the size of a file written before sizes were kept cannot be read because its content " +
                 "is protected and its key is missing, the answer is 500 'File memory could not be read'; the erasure still " +

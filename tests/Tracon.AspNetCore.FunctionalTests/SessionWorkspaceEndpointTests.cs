@@ -62,7 +62,7 @@ public sealed class SessionWorkspaceEndpointTests
             (Agent, "a_b.md", 5L),
             ("reviewer", "notes.md", 4L),
         ]);
-        workspace.GetProperty("files")[0].GetProperty("updatedAt").ValueKind.ShouldBe(JsonValueKind.Null, "the in-memory store keeps no change time");
+        workspace.GetProperty("files")[0].GetProperty("updatedAt").ValueKind.ShouldBe(JsonValueKind.String, "the in-memory store keeps the time of the last write");
     }
 
     [Fact]

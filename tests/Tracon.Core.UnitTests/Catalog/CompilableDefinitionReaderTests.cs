@@ -13,6 +13,16 @@ public sealed class CompilableDefinitionReaderTests
     private const string Name = "read-agent";
 
     [Fact]
+    public async Task A_source_that_cannot_be_read_is_not_read_as_a_deleted_agent()
+    {
+        var store = new InMemoryAgentDefinitionStore();
+        await store.SaveAsync(TestData.Definition(Name), TestContext.Current.CancellationToken);
+
+        await Should.ThrowAsync<TraconAgentSourceException>(
+            async () => await ReadAsync(store, [new OpaqueSource(priority: 10) { Fails = true }, StoreSource(store)]));
+    }
+
+    [Fact]
     public async Task Without_a_factory_the_store_is_read_and_a_pinned_version_is_honoured()
     {
         var store = new InMemoryAgentDefinitionStore();
@@ -160,8 +170,10 @@ public sealed class CompilableDefinitionReaderTests
 
         public int Priority => priority;
 
+        public bool Fails { get; init; }
+
         public ValueTask<IReadOnlyList<AgentDescriptor>> ListAsync(CancellationToken cancellationToken = default)
-            => new((IReadOnlyList<AgentDescriptor>)[new AgentDescriptor { Name = CompilableDefinitionReaderTests.Name, Origin = AgentDefinitionOrigin.Custom, SourceName = Name }]);
+            => Fails ? throw new InvalidOperationException("The source is down.") : new((IReadOnlyList<AgentDescriptor>)[new AgentDescriptor { Name = CompilableDefinitionReaderTests.Name, Origin = AgentDefinitionOrigin.Custom, SourceName = Name }]);
 
         public ValueTask<AIAgent?> ResolveAsync(string agentName, string? culture = null, CancellationToken cancellationToken = default)
             => new((AIAgent?)null);

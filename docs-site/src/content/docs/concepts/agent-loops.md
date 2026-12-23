@@ -77,10 +77,21 @@ case. A save with another name, or with any name while
 `loop_criterion_mode_unknown`. A definition that is already stored, or written in
 code, still compiles and logs a warning.
 
+Two kinds read something the agent must have. `todoCompletion` reads the todo list, so
+it needs `disableTodoProvider` off. `backgroundTaskCompletion` reads the background
+tasks, so it needs a [callable agent](/concepts/agents/#agents-calling-agents) that runs
+in the background, not one the agent calls as a tool. Without it the criterion fails on
+every iteration and the loop stops after the first answer. A save is refused with `400`
+and the code `loop_criterion_unavailable`; a definition that is already stored, or
+written in code, still compiles and logs a warning.
+
 An [agent extension](/guides/any-maf-feature/) can set the modes of a definition
-that names none. Such a definition is not refused: `POST /api/agents/validate`
-reports a warning for a name other than `plan` and `execute`, and the compiled
-agent logs a warning for a name that is not one of its modes.
+that names none, and can add a todo, mode or background provider of its own. A
+definition that names an extension is therefore not refused for what the extension may
+bring: `POST /api/agents/validate` reports a warning for a missing provider and for a
+mode name other than `plan` and `execute` (for every name when
+`disableAgentModeProvider` is on). The compiled agent logs a warning when it lacks the
+provider, or a mode, that the criterion reads.
 
 A criterion whose logic is code is registered in code and referenced by name,
 the same boundary tools and eval checks live behind:
@@ -284,6 +295,7 @@ returns `400` with every message:
 | `loop_criterion_kind_missing` | `harness.loop.criteria[i].kind` | The kind is empty |
 | `loop_criterion_unknown` | `harness.loop.criteria[i].kind` | The kind is neither built in nor registered |
 | `loop_criterion_mode_unknown` | `harness.loop.criteria[i].modes[j]` | A `todoCompletion` names a mode the agent does not have; a **warning** when an extension may set the modes |
+| `loop_criterion_unavailable` | `harness.loop.criteria[i].kind` | A `todoCompletion` on an agent without a todo list, or a `backgroundTaskCompletion` on an agent that starts no background task; a **warning** when the definition names an extension |
 | `loop_marker_missing` | `harness.loop.criteria[i].marker` | A `completionMarker` has no marker |
 | `loop_judge_criteria_missing` | `harness.loop.criteria[i].judgeCriteria`, or `.judgeCriteria[j]` for a blank entry | An `aiJudge` has no criterion, or one of its criteria is blank |
 | `loop_judge_unconfigured` | `harness.loop.criteria[i].kind` | An `aiJudge` on a host with no judge model |

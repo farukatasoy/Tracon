@@ -134,7 +134,8 @@ public sealed record TraconStepOptions
     /// <summary>Gets the run this step is part of, or <see langword="null"/> for a step that stands alone.</summary>
     /// <remarks>
     /// The parent must be a run of the current tenant. The step joins the parent's tree: its cost is counted in the root run's
-    /// tree totals, and the quota entry is written under the root's name.
+    /// tree totals, and the quota entry is written under the root's name. The step takes the parent's culture
+    /// (<see cref="RunRecord.Culture"/>), and so do the agent runs below the step.
     /// The state of the parent is not asked. A parent that has already ended, whether it completed, failed or was canceled,
     /// accepts the step, and the step's cost is added to the totals of the tree as it is for a parent that is still running; the
     /// ended parent's own status does not change. Only the parent's existence and its tenant are checked, so a step that must not

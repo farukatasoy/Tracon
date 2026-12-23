@@ -270,6 +270,9 @@ internal sealed class ApprovalResumeJobHandler(
             .FindAsync(agentName, pinnedVersion, cancellationToken)
             .ConfigureAwait(false);
 
+        // The guard says the agent declares parameters: without its definition the answer would run on the defaults.
+        found.ThrowIfSourceFailed();
+
         if (found.Definition is not { Parameters.Count: > 0 } definition)
         {
             return (resolved, null);

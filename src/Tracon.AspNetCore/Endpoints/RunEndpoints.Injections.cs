@@ -85,7 +85,20 @@ internal static partial class RunEndpoints
             return authorizationProblem;
         }
 
-        var result = await injections.InjectAsync(runId, request.Text, cancellationToken).ConfigureAwait(false);
+        RunInjectionResult result;
+
+        try
+        {
+            result = await injections.InjectAsync(runId, request.Text, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TraconAgentSourceException exception)
+        {
+            // The run endpoint answers a failing agent source the same way. The text is Tracon's own.
+            return TypedResults.Problem(
+                title: "Agent source failed",
+                detail: exception.Message,
+                statusCode: StatusCodes.Status400BadRequest);
+        }
 
         return result.Outcome switch
         {

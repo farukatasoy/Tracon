@@ -11,6 +11,15 @@ namespace Tracon.Package.Tests.Infrastructure;
 /// packed template is intentional: it verifies the version stamped into the
 /// package instead of bypassing that behavior through a source-directory
 /// install or an explicit <c>--TraconVersion</c> argument.
+/// <para>
+/// 🚨 <strong>The run has a package folder and a template store of its own.</strong> MinVer derives the version from the
+/// git height, so every pack between two commits - and every pack of another worktree at the same height - produces the
+/// SAME version string. NuGet extracts a version into a package folder ONCE and never unpacks a rebuilt <c>.nupkg</c> of
+/// that version again. In the shared folder (<c>~/.nuget/packages</c>, or <c>NUGET_PACKAGES</c>) a consumer test therefore
+/// compiled against the first pack of the day, and deleting the version from there first, as this fixture used to, took
+/// the packages of a run in another worktree away under it. The template store (<c>~/.templateengine</c>) is per user too:
+/// one run uninstalled the template another was about to use.
+/// </para>
 /// </remarks>
 public sealed class TemplateFixture : IAsyncLifetime
 {
@@ -20,7 +29,22 @@ public sealed class TemplateFixture : IAsyncLifetime
     /// <summary>The version shared by all Tracon packages in the solution.</summary>
     public string Version { get; private set; } = string.Empty;
 
+    private readonly TempDirectory _run = new();
+
+    /// <summary>The package folder of this run: every consumer project of these tests restores into it.</summary>
+    public string PackagesDirectory => Path.Combine(_run.Path, "packages");
+
     private string TemplatePackagePath { get; set; } = string.Empty;
+
+    // The template store of this run, in place of the user's.
+    private string HiveOption => $"--debug:custom-hive \"{Path.Combine(_run.Path, "templates")}\"";
+
+    // The folder the repository's own restore filled. Read as a package SOURCE, it saves a run that starts with an empty
+    // package folder the download of every third-party package.
+    private static string SharedPackagesDirectory
+        => Environment.GetEnvironmentVariable("NUGET_PACKAGES") is { Length: > 0 } configured
+            ? configured
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
 
     public async ValueTask InitializeAsync()
     {
@@ -47,15 +71,13 @@ public sealed class TemplateFixture : IAsyncLifetime
             throw new InvalidOperationException($"Packed template not found: '{TemplatePackagePath}'.");
         }
 
-        ClearGlobalPackageCache();
-
-        // Remove any registration left over from a previous run first - an
-        // explicit error is preferred over silently running with a stale version.
-        await ProcessRunner.RunAsync("dotnet", "new uninstall Tracon.Templates", timeout: InstallTimeout);
+        // Every consumer project restores into this run's folder from here on; the pack above used the shared one.
+        ProcessRunner.OutsideRepositoryEnvironment =
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["NUGET_PACKAGES"] = PackagesDirectory };
 
         var installResult = await ProcessRunner.RunAsync(
             "dotnet",
-            $"new install \"{TemplatePackagePath}\"",
+            $"new install \"{TemplatePackagePath}\" {HiveOption}",
             timeout: InstallTimeout);
 
         if (installResult.ExitCode != 0)
@@ -64,55 +86,25 @@ public sealed class TemplateFixture : IAsyncLifetime
         }
     }
 
-    /// <summary>
-    /// Removes the just-packed version from the global package folder.
-    /// </summary>
-    /// <remarks>
-    /// 🚨 <strong>Without this, these tests silently run against a STALE
-    /// package.</strong> MinVer derives the version from the git height, so
-    /// every pack between two commits produces the SAME version string. NuGet
-    /// extracts a version into the global packages folder ONCE and reuses it
-    /// afterwards, so a rebuilt <c>.nupkg</c> with an unchanged version is
-    /// never unpacked again - the consumer keeps compiling against the
-    /// assemblies and analyzers of the first pack of the day. Measured:
-    /// an analyzer change was invisible to every consumer test until this
-    /// directory was removed.
-    /// </remarks>
-    private void ClearGlobalPackageCache()
+    public ValueTask DisposeAsync()
     {
-        var root = Environment.GetEnvironmentVariable("NUGET_PACKAGES")
-            ?? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                ".nuget",
-                "packages");
+        _run.Dispose();
 
-        if (!Directory.Exists(root))
-        {
-            return;
-        }
-
-        foreach (var package in Directory.EnumerateDirectories(root, "tracon*"))
-        {
-            var extracted = Path.Combine(package, Version);
-
-            if (Directory.Exists(extracted))
-            {
-                Directory.Delete(extracted, recursive: true);
-            }
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await ProcessRunner.RunAsync("dotnet", "new uninstall Tracon.Templates", timeout: InstallTimeout);
+        return ValueTask.CompletedTask;
     }
 
     /// <summary>
     /// Writes a <c>NuGet.config</c> to the given directory that declares the
     /// local package feed (<c>artifacts/package/release</c>) alongside nuget.org.
     /// </summary>
+    /// <remarks>
+    /// The Tracon packages come from the local feed only. The shared package folder is the third source, for everything
+    /// else, and it holds Tracon packages of earlier packs under versions this run may produce again.
+    /// </remarks>
     public static async Task WriteLocalNuGetConfigAsync(string directory)
     {
+        Directory.CreateDirectory(SharedPackagesDirectory);
+
         var content = $"""
             <?xml version="1.0" encoding="utf-8"?>
             <configuration>
@@ -120,7 +112,21 @@ public sealed class TemplateFixture : IAsyncLifetime
                 <clear />
                 <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
                 <add key="tracon-local" value="{RepoPaths.PackageReleaseDirectory}" />
+                <add key="shared-packages" value="{SharedPackagesDirectory}" />
               </packageSources>
+              <packageSourceMapping>
+                <clear />
+                <packageSource key="tracon-local">
+                  <package pattern="Tracon" />
+                  <package pattern="Tracon.*" />
+                </packageSource>
+                <packageSource key="nuget.org">
+                  <package pattern="*" />
+                </packageSource>
+                <packageSource key="shared-packages">
+                  <package pattern="*" />
+                </packageSource>
+              </packageSourceMapping>
             </configuration>
             """;
 
@@ -158,7 +164,7 @@ public sealed class TemplateFixture : IAsyncLifetime
 
         return await ProcessRunner.RunAsync(
             "dotnet",
-            $"new tracon-api -n {name} -o \"{outputDirectory}\" --skip-restore --no-update-check {extraArgs}",
+            $"new tracon-api -n {name} -o \"{outputDirectory}\" --skip-restore --no-update-check {HiveOption} {extraArgs}",
             timeout: InstallTimeout,
             environment: environment);
     }
@@ -174,9 +180,8 @@ public sealed class TemplateFixture : IAsyncLifetime
     /// on the second run in a row the <c>Tracon.1.0.0-preview.1.nupkg</c> left
     /// by the previous run's <see cref="ReleaseArtifactFixture"/> was the newest
     /// file, this fixture resolved <c>1.0.0-preview.1</c>, installed that
-    /// template, and every template test restored the LOCAL preview.1 into the
-    /// global package folder - where nuget.org's different preview.1 of the same
-    /// ids belongs. <c>TemplateFixtureVersionTests</c> keeps this closed.
+    /// template, and every template test restored the LOCAL preview.1 in place of
+    /// the packages of this commit. <c>TemplateFixtureVersionTests</c> keeps this closed.
     /// The query runs in the same environment as the pack, so an ambient
     /// <c>MinVerVersionOverride</c> reaches both.
     /// </remarks>

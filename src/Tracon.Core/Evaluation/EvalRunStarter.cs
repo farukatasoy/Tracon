@@ -11,7 +11,7 @@ internal enum EvalRunRefusal
     /// <summary>The tenant has no suite of that name.</summary>
     SuiteNotFound,
 
-    /// <summary>A version was asked for an agent defined in code, which has no version history.</summary>
+    /// <summary>A version was asked for an agent of a source that keeps no version history: a code agent, for example.</summary>
     VersionNotSelectable,
 
     /// <summary>The agent has no such version.</summary>
@@ -58,8 +58,8 @@ internal sealed record EvalRunStart(EvalRun? Run, JobRecord? Job, EvalRunRefusal
 /// the single item was no case, so no case ran.
 /// </para>
 /// <para>
-/// The agent version is read through <see cref="IAgentDefinitionStore"/> and the agent's definition through the agent
-/// sources, which read the tenant from the ambient context: a caller outside a request (the cron firing) opens the
+/// The agent's version and its definition are read through the agent sources (<see cref="AgentDefinitionLookup"/>), as the
+/// job reads them, and the sources read the tenant from the ambient context: a caller outside a request (the cron firing) opens the
 /// schedule's tenant scope in its own body first.
 /// </para>
 /// </remarks>
@@ -80,9 +80,9 @@ internal static class EvalRunStarter
     /// <param name="scheduledFor">When the job is due; <see langword="null"/> for now.</param>
     /// <param name="evalStore">The store the run's row is written to.</param>
     /// <param name="jobStore">The queue.</param>
-    /// <param name="catalog">Tells whether the suite's agent is defined in code.</param>
-    /// <param name="definitions">Holds the agent's versions.</param>
-    /// <param name="lookup">Finds the agent's definition, which a run that names a model changes.</param>
+    /// <param name="lookup">
+    /// Tells whether the agent has the version the run names, and finds the definition a run that names a model changes.
+    /// </param>
     /// <param name="maxItemsPerJob">The most items one job may carry (<see cref="TraconSchedulingOptions.MaxItemsPerJob"/>).</param>
     /// <param name="clock">Stamps the row and the job.</param>
     /// <param name="logger">Logs a row that could not be closed after a failed write.</param>
@@ -92,7 +92,8 @@ internal static class EvalRunStarter
     /// <remarks>
     /// A store error is thrown on. If the row write failed, the row (if the store wrote it after all) is closed
     /// <see cref="EvalRunStatus.Failed"/> first; if the enqueue failed and no job was stored, <see cref="EvalRunPlaceholder"/>
-    /// closes it.
+    /// closes it. An agent source that fails while the version or the definition is looked up is thrown on too: it says
+    /// nothing about the agent, so it is no refusal.
     /// </remarks>
     public static async ValueTask<EvalRunStart> StartAsync(
         string tenantId,
@@ -103,8 +104,6 @@ internal static class EvalRunStarter
         DateTimeOffset? scheduledFor,
         IEvalStore evalStore,
         IJobStore jobStore,
-        IAgentCatalog catalog,
-        IAgentDefinitionStore definitions,
         AgentDefinitionLookup lookup,
         int maxItemsPerJob,
         TimeProvider clock,
@@ -114,8 +113,6 @@ internal static class EvalRunStarter
     {
         ArgumentNullException.ThrowIfNull(evalStore);
         ArgumentNullException.ThrowIfNull(jobStore);
-        ArgumentNullException.ThrowIfNull(catalog);
-        ArgumentNullException.ThrowIfNull(definitions);
         ArgumentNullException.ThrowIfNull(lookup);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(logger);
@@ -141,18 +138,20 @@ internal static class EvalRunStarter
 
         if (payload.AgentVersion is { } requestedVersion)
         {
-            var descriptors = await CallAsync(ct => catalog.ListAsync(ct), callWithBudget, cancellationToken).ConfigureAwait(false);
-            var descriptor = descriptors.FirstOrDefault(
-                candidate => string.Equals(candidate.Name, suite.AgentName, StringComparison.Ordinal));
+            var (versioned, answer) = await CallAsync(
+                    ct => lookup.FindVersionAsync(suite.AgentName, requestedVersion, ct), callWithBudget, cancellationToken)
+                .ConfigureAwait(false);
 
-            if (descriptor?.Origin == AgentDefinitionOrigin.Code)
+            if (answer == PinnedVersionAnswer.NoHistory)
             {
                 return EvalRunStart.Refused(
                     EvalRunRefusal.VersionNotSelectable,
-                    $"'{suite.AgentName}' is defined in code and has no version history.");
+                    versioned.Origin == AgentDefinitionOrigin.Code
+                        ? $"'{suite.AgentName}' is defined in code and has no version history."
+                        : $"'{suite.AgentName}' comes from the agent source '{versioned.SourceName}' and has no version history.");
             }
 
-            if (await CallAsync(ct => definitions.GetVersionAsync(suite.AgentName, requestedVersion, ct), callWithBudget, cancellationToken).ConfigureAwait(false) is null)
+            if (answer == PinnedVersionAnswer.Missing)
             {
                 return EvalRunStart.Refused(
                     EvalRunRefusal.VersionNotFound,
@@ -166,6 +165,9 @@ internal static class EvalRunStarter
             var found = await CallAsync(
                     ct => lookup.FindAsync(suite.AgentName, payload.AgentVersion, ct), callWithBudget, cancellationToken)
                 .ConfigureAwait(false);
+
+            // A source that could not be read is not an agent without a definition: the caller asks again.
+            found.ThrowIfSourceFailed();
 
             if (found.Definition is null)
             {

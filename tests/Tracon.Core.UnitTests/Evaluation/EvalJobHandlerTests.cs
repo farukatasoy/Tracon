@@ -281,10 +281,17 @@ public sealed class EvalJobHandlerTests
         var evalStore = new InMemoryEvalStore();
         var agent = new MapAgent();
         var catalog = new SingleAgentCatalog(agent, version: 7, modelId: "gpt-test");
+        var definitions = new InMemoryAgentDefinitionStore();
+
+        for (var version = 1; version <= 3; version++)
+        {
+            await definitions.SaveAsync(TestData.Definition(AgentName), TestContext.Current.CancellationToken);
+        }
+
         var handler = new EvalJobHandler(
             evalStore,
             catalog,
-            Parameterized(new InMemoryAgentDefinitionStore(), CreateCompiler()),
+            Parameterized(definitions, CreateCompiler()),
             new EvalCheckRegistry([]),
             new LocalEvalEvaluatorFactory(),
             NullLogger<EvalJobHandler>.Instance);
@@ -310,6 +317,25 @@ public sealed class EvalJobHandlerTests
 
         var completed = await evalStore.GetRunAsync(TenantId, run.Id);
         completed!.AgentVersion.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task A_pinned_version_that_is_gone_fails_the_run_for_good()
+    {
+        // The version existed when the job was queued; another attempt would not find it either.
+        var evalStore = new InMemoryEvalStore();
+        var agent = new MapAgent();
+        var handler = CreateHandler(evalStore, agent);
+        var suite = await evalStore.SaveSuiteAsync(Suite(Checks("""[{"kind":"nonEmpty"}]""")));
+        var cases = await evalStore.ReplaceCasesAsync(suite.Id, [CaseInput("question")]);
+        var jobId = Guid.NewGuid();
+        await evalStore.CreateRunAsync(Run(suite.Id, jobId));
+
+        var thrown = await Should.ThrowAsync<JobPermanentFailureException>(() => handler.ExecuteAsync(
+            BuildContextForCases(suite, cases, jobId, [], payloadOverride: PayloadWithVersion(suite.Name, 3))).AsTask());
+
+        thrown.Code.ShouldBe("eval-run.version-not-found");
+        agent.Received.ShouldBeEmpty();
     }
 
     [Fact]

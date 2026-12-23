@@ -165,19 +165,20 @@ makes another client: the token of the previous one is not used, and you authori
 
 ## When a server names another authorization server
 
-A token comes from one authorization server. When an MCP server starts to name another one in its metadata, the
-stored token is not used with the new one, and nothing moves by itself:
+A registration belongs to one authorization server. The first authorization that succeeds records its address in the
+registration's `oauthIssuer`, and you can also set it yourself before that. When the MCP server starts to name another
+one in its metadata, nothing moves by itself:
 
 ```mermaid
 flowchart TD
     accTitle: What happens when an MCP server names another authorization server
-    accDescr: Without a stored token to read, nothing is compared and an authorization goes to the named server, client secret included. With one, the background connection never follows the change, fails, and a warning names both servers. When an administrator selects Authorize, a registration without a client secret starts a new authorization while the old token stays stored, and a registration with a client secret stops with status 409.
-    M["The server names another authorization server"] --> T{"Can this instance read a stored token?"}
+    accDescr: While no authorization server is recorded and no token is stored, nothing is compared and an authorization goes to the named server, client secret included. Otherwise the background connection never follows the change, fails, and a warning names both servers. When an administrator selects Authorize, a registration without a client secret starts a new authorization while the old token stays stored, and a registration with a client secret stops with status 409.
+    M["The server names another authorization server"] --> T{"Is a server recorded, or a token stored?"}
     T -->|no| Z["No comparison: Authorize goes to the named server, client secret included"]
     T -->|yes| W{"Who connects?"}
     W -->|"background connection"| B["Fails, and a warning names both servers"]
     W -->|"administrator: Authorize"| S{"Client secret on the registration?"}
-    S -->|no| N["New authorization at the new server"]
+    S -->|no| N["New authorization at the new server, which is recorded"]
     S -->|yes| X["409: the request sends nothing to the new server"]
 ```
 
@@ -187,22 +188,21 @@ flowchart TD
   authorization at the new server. The old token is set aside for that flow only and is replaced when the new one
   arrives; if you close the tab, it is still there.
 - **With a client secret**, the secret was registered with the old server, so **Authorize** answers `409` and that
-  request sends nothing to the new one. Check that the new authorization server is the one you expect, then delete the
-  MCP server and add it again with a client id and secret registered there.
+  request sends nothing to the new one. Check that the new authorization server is the one you expect. Then save the MCP
+  server with a client id and secret registered there and with `oauthIssuer` set to the new address, and authorize again.
 
-Both outcomes of **Authorize** write `mcp.oauth.authorization-server-changed` to the audit trail.
+Both outcomes of **Authorize** write `mcp.oauth.authorization-server-changed` to the audit trail, and a recorded
+address writes `mcp.oauth.issuer-recorded`.
 
-**The check needs the stored token.** Tracon compares with the server of the token it can read. There is none to read
-when:
+**The recorded address does not depend on the token.** It is in the MCP server's own record, so a restart, another
+instance or a lost cache entry does not remove the check. A save that leaves `oauthIssuer` out keeps it; an empty string
+removes it.
 
-- the registration is new, or its endpoint or client id changed;
-- the application restarted with the `Memory` token store;
-- **Authorize** reaches a second instance with the `Memory` store, which never held the token;
-- the cache entry ended, or cannot be read (the cache is down, or the encryption key is gone).
-
-Then nothing is compared. The authorization goes to whichever server the MCP server names, and **the client secret is
-sent to that server**. Before you authorize again in one of these cases, check the `authorization_servers` list of the
-MCP server's protected resource metadata. Register only MCP servers you trust with that choice.
+**The first authorization has nothing to compare with.** While `oauthIssuer` is empty and no token is stored, the
+authorization goes to whichever server the MCP server names, and **the client secret is sent to that server**. This is
+the case for a new registration, and for one that was last authorized before Tracon recorded the address. To decide the
+server yourself, set `oauthIssuer` before you select **Authorize**. Its value is one of the `authorization_servers` in
+the MCP server's protected resource metadata.
 
 ## Read next
 

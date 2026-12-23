@@ -44,14 +44,15 @@ describe('WorkflowDetailScreen run parameters', () => {
 
     expect(within(panel).getByLabelText(/^tone/)).toBeTruthy();
     expect(within(panel).getByLabelText(/^voice/)).toBeTruthy();
-    expect(within(panel).getByRole('checkbox')).toBeTruthy();
+    expect(within(panel).getByLabelText(/^verbose/)).toBeTruthy();
 
     // 'tone' is required and has no default: the run cannot start.
     expect(screen.getByTestId('workflow-run')).toHaveProperty('disabled', true);
 
-    // 'voice' shows its default as the value; the checkbox starts unchecked.
+    // 'voice' shows its default as the value; 'verbose' has none, and says that no value is sent.
     expect((within(panel).getByLabelText(/^voice/) as HTMLInputElement).value).toBe('alloy');
-    expect((within(panel).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+    const verbose = within(panel).getByLabelText(/^verbose/) as HTMLSelectElement;
+    expect(verbose.selectedOptions[0]?.text).toBe('Not set');
   });
 
   it('sends the typed values with the message and nothing for a workflow that declares none', async () => {
@@ -81,14 +82,14 @@ describe('WorkflowDetailScreen run parameters', () => {
     const panel = await screen.findByTestId('workflow-parameters');
 
     await user.type(within(panel).getByLabelText(/^tone/), 'formal');
-    await user.click(within(panel).getByRole('checkbox'));
+    await user.selectOptions(within(panel).getByLabelText(/^verbose/), 'true');
     await user.type(screen.getByTestId('workflow-message'), 'Episode 12');
     await user.click(screen.getByTestId('workflow-run'));
 
     await waitFor(() => expect(sent).toHaveLength(1));
 
     // 'voice' was left at its shown default and is NOT sent: the server applies
-    // the workflow's own default, and the run records it. The checkbox sends 'true'.
+    // the workflow's own default, and the run records it.
     expect(sent[0]).toEqual({
       message: 'Episode 12',
       parameters: { tone: 'formal', verbose: 'true' },

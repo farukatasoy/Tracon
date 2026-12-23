@@ -30,7 +30,7 @@ internal static class CompilableDefinitionReader
     /// <returns>
     /// The definition (<see langword="null"/> when Tracon compiles none for this name) and where it comes from.
     /// </returns>
-    /// <exception cref="TraconException">A source raised a Tracon error while the name was looked up.</exception>
+    /// <exception cref="TraconException">A source failed while the name was looked up.</exception>
     public static async ValueTask<FoundDefinition> ReadAsync(
         IAgentDefinitionStore store,
         ParameterizedAgentFactory? factory,
@@ -51,12 +51,16 @@ internal static class CompilableDefinitionReader
 
         var found = await factory.FindAsync(agentName, version, cancellationToken).ConfigureAwait(false);
 
+        // A source that could not be read is not a deleted agent: the callers would say the agent has no definition.
+        found.ThrowIfSourceFailed();
+
         // A source that keeps no history has one definition, and the version a run recorded is the number that
         // definition carried (the catalog stamps every run with it), not a version somebody pinned. Asking such a source
         // for it finds nothing, so the current definition is read: it is the only one the source has.
         if (version is not null && found is { Held: true, Definition: null } && found.Source is not IVersionedAgentSource)
         {
             found = await factory.FindAsync(agentName, version: null, cancellationToken).ConfigureAwait(false);
+            found.ThrowIfSourceFailed();
         }
 
         return found.Origin == AgentDefinitionOrigin.Code ? found with { Definition = null } : found;

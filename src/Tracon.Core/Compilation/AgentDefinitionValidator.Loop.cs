@@ -41,7 +41,16 @@ internal sealed partial class AgentDefinitionValidator
         var problems = registry.FindProblems(loop, definition.Name);
         var modeProblems = LoopEvaluatorRegistry.FindUnknownModes(loop, LoopEvaluatorRegistry.DeclaredModeNames(definition));
 
-        foreach (var problem in problems.Concat(modeProblems))
+        // What the definition alone gives the agent. An extension it names may add the provider a criterion reads, so then
+        // the finding is a warning and the built agent decides.
+        var extensible = definition.ExtensionNames.Count > 0;
+        var unavailable = LoopEvaluatorRegistry.FindUnavailableCriteria(
+            loop,
+            hasTodo: !definition.Harness.DisableTodoProvider,
+            hasBackgroundTasks: definition.CallableAgents.Count > 0 && definition.SubAgents is not { CallMode: SubAgentCallMode.Tool },
+            extensionMayAdd: extensible);
+
+        foreach (var problem in problems.Concat(extensible ? [] : unavailable).Concat(modeProblems))
         {
             messages.Add(new ValidationMessage
             {
@@ -53,18 +62,20 @@ internal sealed partial class AgentDefinitionValidator
         }
 
         // A definition that names extensions and no modes is not refused for a name: an extension may set it.
-        if (definition.Harness.Modes is null && LoopEvaluatorRegistry.DeclaredModeNames(definition) is null)
-        {
-            messages.AddRange(LoopEvaluatorRegistry.FindUncheckedModes(loop).Select(static problem => new ValidationMessage
-            {
-                Severity = ValidationSeverity.Warning,
-                Code = problem.Code,
-                Message = problem.Message,
-                Path = problem.Path,
-            }));
-        }
+        IReadOnlyList<LoopSettingsProblem> uncheckedModes =
+            definition.Harness.Modes is null && LoopEvaluatorRegistry.DeclaredModeNames(definition) is null
+                ? LoopEvaluatorRegistry.FindUncheckedModes(loop, definition.Harness.DisableAgentModeProvider)
+                : [];
 
-        // A mode name does not stop the judge and reviewer checks; a structural problem does.
+        messages.AddRange((extensible ? unavailable : []).Concat(uncheckedModes).Select(static problem => new ValidationMessage
+        {
+            Severity = ValidationSeverity.Warning,
+            Code = problem.Code,
+            Message = problem.Message,
+            Path = problem.Path,
+        }));
+
+        // A mode name or a missing provider does not stop the judge and reviewer checks; a structural problem does.
         if (problems.Count > 0)
         {
             return;

@@ -173,6 +173,8 @@ export const trAgents: Pick<Messages, keyof typeof enAgents> = {
   "fields.metadata": "Metadata girdileri",
   "parameterSchema.title": "Run parametreleri",
   "parameterSchema.none": "Tanımlı parametre yok.",
+  "parameterInputs.choose": 'true ya da false seçin',
+  "parameterInputs.notSet": 'Ayarlanmadı',
   "parameterSchema.add": "Parametre ekle",
   "parameterSchema.remove": "Parametreyi kaldır",
   "parameterSchema.name": "Parametre adı",

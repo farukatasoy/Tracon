@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Responses;
@@ -11,7 +12,7 @@ namespace Tracon.OpenAI.UnitTests;
 /// What the Microsoft.Extensions.AI OpenAI adapter puts on the wire for each kind of file, read from the request body.
 /// </summary>
 /// <remarks>
-/// Tracon refuses a file of this turn that the surface does not carry (<c>OpenAIAttachmentChatClient</c>), because the
+/// Tracon refuses a file of this turn that the surface does not carry (<c>OpenAIAttachments</c>), because the
 /// adapter leaves it out without an error. The table below is that ring's table. A library upgrade that starts carrying a
 /// kind, or stops, turns a row red here, and the ring is changed with it.
 /// </remarks>
@@ -74,27 +75,46 @@ public sealed class OpenAIAdapterContentMapTests
         var sent = server.RequestBodies.ShouldHaveSingleItem();
         sent.ShouldContain("Read it.");
         sent.Contains(Base64Marker, StringComparison.Ordinal).ShouldBe(carried, sent);
+        OpenAIAttachments.Map("acme", responses).CarriesInMessage(content).ShouldBe(carried);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_file_in_a_tool_result_is_on_the_wire_on_both_surfaces(bool responses)
+    [InlineData(false, "audio/ogg")]
+    [InlineData(false, "image/png")]
+    [InlineData(false, "application/pdf")]
+    [InlineData(false, "text/plain")]
+    [InlineData(true, "audio/ogg")]
+    [InlineData(true, "image/png")]
+    [InlineData(true, "application/pdf")]
+    [InlineData(true, "text/plain")]
+    public async Task A_file_in_a_tool_result_is_a_file_on_responses_and_base64_text_on_chat_completions(bool responses, string mediaType)
     {
-        // Not part of the refusal: a tool result is not dropped, so the ring leaves it alone.
         await using var server = StubHttpServer.RespondToEvery(200, "OK", responses ? Responses : Chat);
         using var client = Adapter(server.BaseAddress, responses);
-        var result = new DataContent(Encoding.ASCII.GetBytes(Marker), "audio/ogg") { Name = "voice.ogg" };
+        var file = new DataContent(Encoding.ASCII.GetBytes(Marker), mediaType) { Name = "voice.ogg" };
 
         await client.GetResponseAsync(
             [
                 new ChatMessage(ChatRole.User, "Record it."),
                 new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", "record")]),
-                new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", result)]),
+                new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1", file)]),
             ],
             cancellationToken: TestContext.Current.CancellationToken);
 
-        server.RequestBodies.ShouldHaveSingleItem().ShouldContain(Base64Marker);
+        var sent = JsonNode.Parse(server.RequestBodies.ShouldHaveSingleItem())!;
+
+        if (responses)
+        {
+            var part = sent["input"]!.AsArray().Last()!["output"]!.AsArray().ShouldHaveSingleItem()!;
+            part["type"]!.GetValue<string>().ShouldBe(mediaType.StartsWith("image/", StringComparison.Ordinal) ? "input_image" : "input_file");
+            part.ToJsonString().ShouldContain(Base64Marker);
+        }
+        else
+        {
+            sent["messages"]!.AsArray().Last()!["content"]!.ToJsonString().ShouldContain(Base64Marker);
+        }
+
+        OpenAIAttachments.Map("acme", responses).CarriesInToolResult(file).ShouldBe(responses);
     }
 
     private static IChatClient Adapter(Uri endpoint, bool responses)

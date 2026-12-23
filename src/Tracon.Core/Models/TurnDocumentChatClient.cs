@@ -5,7 +5,8 @@ namespace Tracon;
 
 /// <summary>
 /// Puts the turn documents of the running run (<see cref="TurnDocuments"/>) into each turn of the agent's own, and marks the
-/// messages a context provider added before the history stores them (<see cref="ContextMessageOrigin"/>).
+/// messages a context provider added before the history stores them (<see cref="ContextMessageOrigin"/>) and the files of the
+/// turn a later call reads from the history (<see cref="TurnFiles"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -55,7 +56,7 @@ internal sealed class TurnDocumentChatClient(IChatClient inner) : DelegatingChat
             || !ReferenceEquals(FunctionInvokingChatClient.CurrentContext, frame.Caller)
             || !IsTurn(request, frame))
         {
-            return request;
+            return TurnFiles.Mark(request, TraconRunContext.Current?.TurnFiles);
         }
 
         var at = IndexOf(request, frame.Anchor);
@@ -65,7 +66,7 @@ internal sealed class TurnDocumentChatClient(IChatClient inner) : DelegatingChat
         composed.AddRange(frame.Documents);
         composed.AddRange(request.Skip(at));
 
-        return composed;
+        return TurnFiles.Mark(composed, TraconRunContext.Current?.TurnFiles);
     }
 
     /// <summary>

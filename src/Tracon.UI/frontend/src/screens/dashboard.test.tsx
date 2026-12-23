@@ -210,6 +210,81 @@ describe('DashboardScreen', () => {
   });
 });
 
+describe('DashboardScreen alerts', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  const quiet = statsRouteWithAlerts(() => statistics('every-agent', 'Timeout', 0));
+  const readOnly = {
+    ...testMeta,
+    roles: { canRead: true, canOperate: false, canAdminister: false, canAdministerPlatform: false },
+  };
+
+  it('shows why the provider health cannot be read and does not say nothing needs attention', async () => {
+    restoreFetch = installApiMock([
+      quiet,
+      fixture('GET', 'api/models/health', { title: 'Provider health unavailable' }, 500),
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    expect(await within(panel('Alerts')).findByText(/Provider health unavailable/)).toBeTruthy();
+    expect(within(panel('Alerts')).getByTestId('error-retry')).toBeTruthy();
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+  });
+
+  it('counts the tool calls that wait for an approval and leads to them', async () => {
+    restoreFetch = installApiMock([
+      quiet,
+      fixture('GET', 'api/approvals/pending', [{ id: 'a' }, { id: 'b' }]),
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    const link = await screen.findByRole('link', { name: '2 tool calls await approval' });
+    expect(link.getAttribute('href')).toBe('/approvals');
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+  });
+
+  it('shows why the approvals cannot be read and does not say nothing needs attention', async () => {
+    restoreFetch = installApiMock([
+      quiet,
+      fixture('GET', 'api/approvals/pending', { title: 'Approvals unavailable' }, 500),
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={testMeta} />);
+
+    expect(await within(panel('Alerts')).findByText(/Approvals unavailable/)).toBeTruthy();
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+  });
+
+  // The server lists the waiting approvals to an operator only, so another role must not read "nothing" from it.
+  it('asks for no approvals without the operator role, and says they are not counted', async () => {
+    let asked = 0;
+    restoreFetch = installApiMock([
+      quiet,
+      {
+        method: 'GET',
+        pattern: 'api/approvals/pending',
+        handler: () => {
+          asked += 1;
+
+          return [];
+        },
+      },
+      ...otherRoutes,
+    ]);
+    renderScreen(<DashboardScreen meta={readOnly} />);
+
+    expect(await within(panel('Alerts')).findByText(/approvals that wait are counted only for a role/)).toBeTruthy();
+    expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+    expect(asked).toBe(0);
+  });
+});
+
 /**
  * The alert strip over `unpriced` runs without a price; the button fills `priced` of them. `held` keeps the fill
  * unanswered until the test lets it go.

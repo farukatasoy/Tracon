@@ -147,6 +147,25 @@ public sealed class AgentFileMemoryPathsTests
         AgentFileMemoryPaths.SharesDirectory(name, other, storeKeepsNames: true).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// The comparison without decomposition, which is what a process with invariant globalization has: a pair that a disk
+    /// joins must still be taken as one, and an unrelated name must not.
+    /// </summary>
+    [Theory]
+    [InlineData("caf\u00E9", "cafe\u0301", true)]
+    [InlineData("cafe\u0301", "CAF\u00C9", true)]
+    [InlineData("gar\u00E7on", "garc\u0327on", true)]
+    [InlineData("gar\u00E7on", "\u00F1andu", false)]
+    [InlineData("caf\u00E9", "cafe", false)]
+    [InlineData("noter", "NOTER", true)]
+    [InlineData("noter", "caf\u00E9", false)]
+    public void Without_decomposition_two_forms_of_a_name_are_still_taken_as_one(string left, string right, bool same)
+    {
+        AgentFileMemoryPaths.MayBeSame(left, right, normalizes: false).ShouldBe(same);
+        AgentFileMemoryPaths.MayBeSame(right, left, normalizes: false).ShouldBe(same);
+        AgentFileMemoryPaths.MayBeSame(left, right, normalizes: true).ShouldBe(same);
+    }
+
     [Theory]
     [InlineData("notes.md")]
     [InlineData("guide/handbook.md")]

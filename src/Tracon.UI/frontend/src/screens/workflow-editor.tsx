@@ -12,6 +12,7 @@ import {
   Button,
   ErrorNote,
   Field,
+  GroupHeading,
   Loading,
   PageHeader,
   Panel,
@@ -609,9 +610,12 @@ export function WorkflowEditorScreen({ name }: { name?: string }): ReactNode {
             onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
             data-testid="advanced-settings"
           >
-            <summary className="hover:bg-raised cursor-pointer rounded-surface px-4 py-2 text-section font-semibold tracking-tight">
+            <GroupHeading
+              hasError={hasParameterNameProblems(draft.parameters)}
+              className="rounded-surface px-4 py-2 text-section font-semibold tracking-tight"
+            >
               {t('workflowEditor.advanced')}
-            </summary>
+            </GroupHeading>
             <div className="border-t border-line p-4">
               <p className="mb-1 text-sm font-medium text-muted">{t('parameterSchema.title')}</p>
               <p className="mb-3 text-sm text-muted">{t('workflowEditor.parametersHint')}</p>

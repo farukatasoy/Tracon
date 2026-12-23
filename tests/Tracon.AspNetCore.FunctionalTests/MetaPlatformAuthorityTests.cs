@@ -130,6 +130,18 @@ public sealed class MetaPlatformAuthorityTests
     }
 
     [Theory]
+    [InlineData("acme", true)]
+    [InlineData("ACME", true)]
+    [InlineData("globex", false)]
+    [InlineData("not a tenant", false)]
+    public async Task A_claims_administrator_whose_tenant_is_not_allowed_holds_nothing(string tenant, bool expected)
+    {
+        await using var host = await StartAsync(tenants: true, claims: true, allowedTenants: ["acme"]);
+
+        await ShouldAgreeAsync(host, expected, claims: new Caller("admin", Platform: true, Tenant: tenant));
+    }
+
+    [Theory]
     [InlineData(ApiKeyScope.PlatformAdmin, true)]
     [InlineData(ApiKeyScope.SecurityAdmin, false)]
     public async Task A_key_presented_beside_a_host_policy_is_judged_by_its_scope(ApiKeyScope scope, bool expected)
@@ -246,6 +258,11 @@ public sealed class MetaPlatformAuthorityTests
             {
                 request.Headers.Add(ClaimsHandler.PlatformHeader, "yes");
             }
+
+            if (claims.Tenant is not null)
+            {
+                request.Headers.Add(ClaimsHandler.TenantHeader, claims.Tenant);
+            }
         }
 
         if (remote is not null)
@@ -280,10 +297,20 @@ public sealed class MetaPlatformAuthorityTests
         bool tenants,
         bool claims = false,
         bool platformPolicy = true,
-        Action<TraconEndpointOptions>? endpoints = null)
+        Action<TraconEndpointOptions>? endpoints = null,
+        string[]? allowedTenants = null)
         => TraconTestHost.StartAsync(
             configureTracon: tenants
-                ? static builder => builder.UseTenancy(static options => options.Enabled = true)
+                ? builder => builder.UseTenancy(options =>
+                {
+                    options.Enabled = true;
+                    options.ClaimType = allowedTenants is null ? null : ClaimsHandler.TenantClaim;
+
+                    foreach (var tenant in allowedTenants ?? [])
+                    {
+                        options.AllowedTenants.Add(tenant);
+                    }
+                })
                 : null,
             configureEndpoints: endpoints,
             configureServices: claims ? services => AddClaims(services, platformPolicy) : null);
@@ -308,7 +335,7 @@ public sealed class MetaPlatformAuthorityTests
         }
     }
 
-    private sealed record Caller(string Role, bool Platform)
+    private sealed record Caller(string Role, bool Platform, string? Tenant = null)
     {
         public static Caller Admin { get; } = new("admin", Platform: false);
     }
@@ -327,6 +354,8 @@ public sealed class MetaPlatformAuthorityTests
         public const string PlatformClaim = "tracon_platform";
         public const string RoleHeader = "X-Test-Claim-Role";
         public const string PlatformHeader = "X-Test-Claim-Platform";
+        public const string TenantClaim = "tracon_tenant";
+        public const string TenantHeader = "X-Test-Claim-Tenant";
 
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
@@ -340,6 +369,11 @@ public sealed class MetaPlatformAuthorityTests
             if (Request.Headers[PlatformHeader].ToString() is { Length: > 0 } platform)
             {
                 claims.Add(new Claim(PlatformClaim, platform));
+            }
+
+            if (Request.Headers[TenantHeader].ToString() is { Length: > 0 } tenant)
+            {
+                claims.Add(new Claim(TenantClaim, tenant));
             }
 
             var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));

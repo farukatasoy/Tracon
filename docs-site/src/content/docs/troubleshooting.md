@@ -548,19 +548,24 @@ the session ended after 10 minutes: start the authorization again.
 
 ### MCP OAuth says the authorization server changed
 
-The MCP server now names another authorization server than the one its stored token came from. Its tools are gone
+The MCP server now names another authorization server than the one its registration belongs to. Its tools are gone
 from the list and the log says `The authorization server of MCP server ... changed`. Select **Authorize** on the
 server:
 
 - A registration without a client secret is authorized again at the new server.
 - A registration with a client secret answers `409` with both addresses, and that request sends nothing to the new
-  server. Check the new server, then delete the MCP server and add it again with a client id and secret registered there.
+  server. Check the new server. Then save the MCP server with a client id and secret registered there and with
+  `oauthIssuer` set to the new server's address, and select **Authorize** again.
 
-**Do not restart the application and select Authorize before you have checked the new server.** The check needs the
-stored token. Without it (a restart or a second instance with the `Memory` token store, a cache entry that ended or
-cannot be read) nothing is compared, and the client secret is sent to the server the MCP server names.
+The address is in the server's record (`oauthIssuer`), which the first successful authorization fills. While it is empty
+and no token is stored, nothing is compared, and the client secret is sent to the server the MCP server names.
 
 See [When a server names another authorization server](/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
+
+### Authorize answers 409 "Already authorized"
+
+The server accepted the connection without asking for an authorization: its stored token still works, so there is
+nothing to do. To get a token with other scopes, delete the MCP server and add it again.
 
 ### An MCP server's tools appear on one instance only
 

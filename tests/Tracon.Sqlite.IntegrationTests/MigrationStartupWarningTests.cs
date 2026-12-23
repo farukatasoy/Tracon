@@ -39,10 +39,32 @@ public sealed class MigrationStartupWarningTests(SqliteFixture fixture)
         warning.Message.ShouldContain(NotAppliedFragment);
         warning.Message.ShouldContain("pending");
         warning.Message.ShouldContain("0001", Case.Insensitive, "the message names the first migration that is missing");
-        warning.Message.ShouldContain("tracon migrate");
+        warning.Message.ShouldContain("run `tracon migrate` or");
+        warning.Message.ShouldNotContain("optional migration set");
 
         // The warning does not hold the host back: background services still start.
         provider.GetRequiredService<SchemaReadyGate>().IsReady.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task An_optional_set_that_is_pending_is_named_with_the_option_that_applies_it()
+    {
+        // The core schema is current and only the read views are pending: plain `tracon migrate` answers "0 applied".
+        var prefix = SqliteTestContext.NewTablePrefix();
+
+        await using var context = SqliteTestContext.Create(fixture, prefix);
+        await context.Migrations.ApplyAsync(TestContext.Current.CancellationToken);
+
+        using var logs = new ListLoggerProvider();
+
+        await using var provider = Build(fixture.ConnectionStringFor(prefix), prefix, logs, readViews: true);
+
+        await StartMigrationServiceAsync(provider);
+
+        var warning = logs.Entries.Single(static entry => entry.Level == LogLevel.Warning).Message;
+
+        warning.ShouldContain("optional migration set 'views'");
+        warning.ShouldContain("`tracon migrate --read-views`");
     }
 
     [Fact]
@@ -113,7 +135,7 @@ public sealed class MigrationStartupWarningTests(SqliteFixture fixture)
         provider.GetRequiredService<SchemaReadyGate>().IsReady.ShouldBeFalse();
     }
 
-    private static ServiceProvider Build(string connectionString, string tablePrefix, ListLoggerProvider logs)
+    private static ServiceProvider Build(string connectionString, string tablePrefix, ListLoggerProvider logs, bool readViews = false)
     {
         var services = new ServiceCollection();
 
@@ -124,6 +146,7 @@ public sealed class MigrationStartupWarningTests(SqliteFixture fixture)
             options.ConnectionString = connectionString;
             options.TablePrefix = tablePrefix;
             options.AutoApplyMigrations = false;
+            options.EnableReadViews = readViews;
         });
 
         return services.BuildServiceProvider();

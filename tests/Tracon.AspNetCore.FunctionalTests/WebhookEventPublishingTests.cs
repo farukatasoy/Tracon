@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -184,6 +185,35 @@ public sealed class WebhookEventPublishingTests
         eval.Status.ShouldBe(nameof(EvalRunStatus.Completed));
         eval.Total.ShouldBe(2);
         (eval.Passed + eval.Failed).ShouldBe(2);
+
+        // The first attempt: the event names the model and the version the run measured, as the run itself does.
+        using var response = await host.Client.GetAsync($"/tracon/api/evals/runs/{evalRunId}");
+        var run = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("run");
+
+        eval.ModelId.ShouldBe(TestData.Definition().Model.Model);
+        eval.ModelId.ShouldBe(run.GetProperty("modelId").GetString());
+        eval.AgentVersion.ShouldNotBeNull().ShouldBe(run.GetProperty("agentVersion").GetInt32());
+        eval.InputTokens.ShouldBe(run.GetProperty("inputTokens").GetInt64());
+    }
+
+    [Fact]
+    public async Task An_eval_run_that_fails_names_the_model_it_was_started_with()
+    {
+        var publisher = new RecordingPublisher();
+
+        // One attempt, and an evaluator that cannot be built: the run fails after it was marked running.
+        await using var host = await StartWorkerAsync(
+            publisher,
+            maxAttempts: 1,
+            configure: static builder => builder.AddEvalEvaluatorFactory<BrokenEvaluatorFactory>());
+
+        await TriggerEvalAsync(host);
+
+        var eval = (await publisher.WaitForAsync(WebhookEvents.EvalCompleted)).Eval.ShouldNotBeNull();
+
+        eval.Status.ShouldBe(nameof(EvalRunStatus.Failed));
+        eval.Failed.ShouldBe(2);
+        eval.ModelId.ShouldBe(TestData.Definition().Model.Model);
     }
 
     /// <summary>
@@ -234,15 +264,21 @@ public sealed class WebhookEventPublishingTests
         return (await TraconTestHost.ReadJsonAsync(triggered)).GetProperty("id").GetGuid();
     }
 
-    private static Task<TraconTestHost> StartWorkerAsync(RecordingPublisher publisher, TimeProvider? clock = null)
+    private static Task<TraconTestHost> StartWorkerAsync(
+        RecordingPublisher publisher,
+        TimeProvider? clock = null,
+        int? maxAttempts = null,
+        Action<ITraconBuilder>? configure = null)
         => TraconTestHost.StartAsync(
-            configureTracon: static builder =>
+            configureTracon: builder =>
             {
                 builder.AddAgent(TestData.Definition());
-                builder.UseScheduling(static options =>
+                configure?.Invoke(builder);
+                builder.UseScheduling(options =>
                 {
                     options.RunWorker = true;
                     options.PollInterval = PollInterval;
+                    options.MaxAttempts = maxAttempts ?? options.MaxAttempts;
                 });
             },
             configureServices: services =>
@@ -308,6 +344,12 @@ public sealed class WebhookEventPublishingTests
             .WithOutputFrom(end)
             .WithName("approval-flow")
             .Build();
+    }
+
+    private sealed class BrokenEvaluatorFactory : IEvalEvaluatorFactory
+    {
+        public IAgentEvaluator Create(IReadOnlyList<EvalCheck> checks)
+            => throw new InvalidOperationException("The evaluator cannot be built.");
     }
 
     private sealed class RecordingPublisher : IWebhookPublisher

@@ -109,6 +109,12 @@ public sealed class ApprovalTests(BrowserFixture browsers)
         // rejects it. The row's cell is the exact string.
         await Expect(session.Page.GetByText("cancel_order", new() { Exact = true })).ToBeVisibleAsync();
 
+        // The dashboard's alerts count the request and lead back here.
+        await session.Page.GotoAsync($"{host.UiAddress}/dashboard");
+        await session.Page.GetByRole(AriaRole.Link, new() { Name = "1 tool call awaits approval", Exact = true }).ClickAsync();
+        await Expect(session.Page).ToHaveURLAsync($"{host.UiAddress}/approvals");
+        await Expect(session.Page.GetByText("cancel_order", new() { Exact = true })).ToBeVisibleAsync();
+
         // The answer is no longer one click. Approving is the one
         // action in the console that earns a confirmation under criterion (b)
         // rather than (a) — nothing is destroyed, but the criterion means the decision
@@ -136,5 +142,12 @@ public sealed class ApprovalTests(BrowserFixture browsers)
         await session.Page.GotoAsync($"{host.UiAddress}/runs");
         await Expect(session.Page.GetByText("awaiting approval", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(session.Page.GetByText("completed", new() { Exact = true }).First).ToBeVisibleAsync();
+
+        // The alert counts requests that still wait, so the answered one is gone although its run keeps the status.
+        await session.Page.GotoAsync($"{host.UiAddress}/dashboard");
+        await Expect(session.Page.GetByText("Nothing needs attention.", new() { Exact = true })
+            .Or(session.Page.GetByText("run with an unpriced model").First)
+            .Or(session.Page.GetByText("runs with unpriced models").First)).ToBeVisibleAsync();
+        await Expect(session.Page.GetByRole(AriaRole.Link, new() { Name = "1 tool call awaits approval", Exact = true })).ToHaveCountAsync(0);
     }
 }

@@ -145,7 +145,7 @@ internal static class ExperimentEndpoints
         HttpContext httpContext,
         [FromServices] IExperimentStore store,
         [FromServices] IAgentCatalog catalog,
-        [FromServices] IAgentDefinitionStore definitions,
+        [FromServices] AgentDefinitionLookup lookup,
         [FromServices] ITenantContext tenants,
         CancellationToken cancellationToken)
     {
@@ -197,7 +197,32 @@ internal static class ExperimentEndpoints
 
         foreach (var variant in request.Variants)
         {
-            if (await definitions.GetVersionAsync(request.AgentName, variant.Version, cancellationToken).ConfigureAwait(false) is null)
+            FoundDefinition found;
+            PinnedVersionAnswer answer;
+
+            try
+            {
+                // The rule a run of the arm goes by: the source that serves the agent holds the version, not the store alone.
+                (found, answer) = await lookup
+                    .FindVersionAsync(request.AgentName, variant.Version, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (TraconAgentSourceException exception)
+            {
+                return TypedResults.Problem(
+                    title: "Agent source failed",
+                    detail: exception.Message,
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (answer == PinnedVersionAnswer.NoHistory)
+            {
+                return InvalidExperiment(
+                    $"'{request.AgentName}' comes from the agent source '{found.SourceName}' and has no version history. " +
+                    "An experiment compares versions.");
+            }
+
+            if (answer == PinnedVersionAnswer.Missing)
             {
                 return InvalidExperiment($"Agent '{request.AgentName}' has no version {variant.Version}.");
             }

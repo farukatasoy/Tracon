@@ -184,7 +184,7 @@ function DataSubjectWorkbench(): ReactNode {
           {failure !== null && failure !== undefined && (
             <>
               <ErrorNote error={failure} />
-              {/* Only one refusal of these two endpoints is a 409: no resolver is registered. */}
+              {/* A 409 is a missing resolver or a server that stores nothing; the guide covers both. */}
               {failure instanceof TraconError && failure.status === 409 && (
                 <p className="text-sm text-muted">
                   <a
@@ -194,7 +194,7 @@ function DataSubjectWorkbench(): ReactNode {
                     className="text-accent hover:underline focus-visible:underline"
                     data-testid="privacy-resolver-help"
                   >
-                    {t('privacy.resolverHelp')}
+                    {t('privacy.setupHelp')}
                   </a>
                 </p>
               )}

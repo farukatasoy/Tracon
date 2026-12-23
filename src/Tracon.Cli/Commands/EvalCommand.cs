@@ -42,6 +42,14 @@ internal static class EvalCommand
         CancellationToken cancellationToken,
         TimeProvider? timeProvider = null)
     {
+        CliArgs.RequireKnown(
+            args,
+            [
+                "--url", "--suite", "--token", "--agent-version", "--min-pass-rate", "--max-failures", "--baseline",
+                "--max-regressions", "--timeout", "--poll-interval",
+            ],
+            ["--json"]);
+
         var clock = timeProvider ?? TimeProvider.System;
         var url = CliArgs.RequireOption(args, "--url");
         var suiteName = CliArgs.RequireOption(args, "--suite");

@@ -597,7 +597,7 @@ describe('PlaygroundScreen token estimate', () => {
   /**
    * Opens the composer with real time, then holds time: the pause before an estimate is stepped, never waited for.
    */
-  async function openComposer(answer: (message: string) => unknown) {
+  async function openComposer(answer: (message: string, signal: AbortSignal | undefined) => unknown) {
     const asked: string[] = [];
     let detailRead = false;
     restoreFetch = installApiMock([
@@ -614,11 +614,11 @@ describe('PlaygroundScreen token estimate', () => {
       {
         method: 'POST',
         pattern: 'api/agents/:name/estimate',
-        handler: (_params, _url, body) => {
+        handler: (_params, _url, body, _headers, signal) => {
           const message = (body as { message: string }).message;
           asked.push(message);
 
-          return answer(message);
+          return answer(message, signal);
         },
       },
     ]);
@@ -683,6 +683,27 @@ describe('PlaygroundScreen token estimate', () => {
     await pass(1000);
     await pass(100);
     expect(screen.getByTestId('token-estimate').textContent).toContain('about 200 tokens');
+  });
+
+  it('drops the request in flight as soon as the text changes', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const { asked, type, pass } = await openComposer((_message, signal) => {
+      signals.push(signal);
+
+      return new Promise(() => {});
+    });
+
+    type(textOf(2001, 'old'));
+    await pass(1000);
+    expect(asked).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(false);
+
+    type(textOf(2001, 'new'));
+    await pass(0);
+
+    // Before the next request: the old one is not kept until a new one takes its place.
+    expect(asked).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
   });
 
   it('warns when the estimate is over what the model allows', async () => {

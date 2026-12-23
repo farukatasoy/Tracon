@@ -30,6 +30,7 @@
     <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/TempSqliteDatabase.cs" LinkBase="Shared" />
     <!-- AGUISignalEventTests: scripts the content a text model cannot, such as citations and hosted tool calls. -->
     <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/ContentModelProvider.cs" LinkBase="Shared" />
+    <Compile Include="../Tracon.AspNetCore.FunctionalTests/Infrastructure/InMemoryDefinitionSource.cs" LinkBase="Shared" />
     <!-- The standard fake clock: the rate limit tests freeze the wall clock and leave the host's timers real. -->
     <Compile Include="../Shared/Time/ManualClock.cs" Link="Shared/Time/ManualClock.cs" />
   </ItemGroup>

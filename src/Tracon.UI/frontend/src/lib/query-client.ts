@@ -4,6 +4,7 @@ import {
   type InvalidateQueryFilters,
   type QueryClientConfig,
 } from '@tanstack/react-query';
+import { TraconError } from './api';
 
 /**
  * The query client of the console: an invalidation reloads, even a query whose first load has not answered yet.
@@ -30,4 +31,20 @@ export class ConsoleQueryClient extends QueryClient {
 /** Builds the query client the console and its screen tests share. */
 export function createQueryClient(config?: QueryClientConfig): QueryClient {
   return new ConsoleQueryClient(config);
+}
+
+/**
+ * Whether a failed query is asked again: twice, and never for a request the server refused.
+ *
+ * A rejected token, a denied policy or a missing record is answered the same way again, and asking only delays the
+ * explanation the user needs to see. It is the console's default, so a query does not need a rule of its own for a
+ * `404`. 🚨 A query that sets `retry` to a function bounds it by the failure count: a rule that looks at the error alone
+ * asks a failing server for ever, and the screen loads for ever.
+ */
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (error instanceof TraconError && error.status >= 400 && error.status < 500) {
+    return false;
+  }
+
+  return failureCount < 2;
 }

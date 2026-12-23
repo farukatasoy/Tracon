@@ -654,7 +654,7 @@ internal sealed class TraconEndpointFilter : IEndpointFilter
     /// check does not engage for it, so without the format check first a malformed value would reach the
     /// default tenant even when <see cref="TraconTenancyOptions.AllowedTenants"/> is set.
     /// </remarks>
-    private static ProblemHttpResult? CheckTenant(HttpContext httpContext)
+    internal static ProblemHttpResult? CheckTenant(HttpContext httpContext)
         => CheckTenantValueFormat(httpContext) ?? CheckTenancyWhitelist(httpContext);
 
     /// <summary>

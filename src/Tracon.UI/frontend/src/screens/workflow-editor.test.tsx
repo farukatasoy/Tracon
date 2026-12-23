@@ -1076,8 +1076,13 @@ describe('WorkflowEditorScreen - run parameters', () => {
     await waitFor(() => expect((screen.getByTestId('advanced-settings') as HTMLDetailsElement).open).toBe(true));
     await waitFor(() => expect(button).toHaveProperty('disabled', false));
 
+    const heading = screen.getByTestId('advanced-settings').querySelector('summary') as HTMLElement;
+    expect(within(heading).queryByText('Has an error')).toBeNull();
+
     await user.click(screen.getByTestId('add-parameter'));
     expect(button).toHaveProperty('disabled', true);
+    // A closed group hides the row that holds Save back, so its heading says it.
+    expect(within(heading).getByText('Has an error')).toBeTruthy();
 
     await user.type(screen.getByTestId('parameter-name-1'), 'tone');
     expect(button).toHaveProperty('disabled', true);
@@ -1085,6 +1090,7 @@ describe('WorkflowEditorScreen - run parameters', () => {
 
     await user.type(screen.getByTestId('parameter-name-1'), '2');
     expect(button).toHaveProperty('disabled', false);
+    expect(within(heading).queryByText('Has an error')).toBeNull();
   });
 
   // The save used to trim every text field, so opening a workflow and saving it rewrote what was stored.

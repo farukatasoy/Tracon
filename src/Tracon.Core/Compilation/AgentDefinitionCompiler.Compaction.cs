@@ -1,3 +1,4 @@
+using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Compaction;
 using Microsoft.Extensions.AI;
 
@@ -112,6 +113,24 @@ public sealed partial class AgentDefinitionCompiler
 
         return new ObservedCompactionStrategy(inner, trigger ?? AlwaysTrigger, target: null);
     }
+
+    /// <summary>
+    /// The compaction the framework's harness would build from its options: the strategy they name, or the context window
+    /// one when both token limits are set.
+    /// </summary>
+    /// <param name="options">The options, after the definition and the extensions have set them.</param>
+    /// <returns>The strategy; <see langword="null"/> when the harness would not compact.</returns>
+    private static CompactionStrategy? HarnessCompaction(HarnessAgentOptions options)
+        => options switch
+        {
+            { DisableCompaction: true } => null,
+            { CompactionStrategy: { } strategy } => strategy,
+
+            // The framework's own thresholds: it applies them when no strategy is named.
+            { MaxContextWindowTokens: { } window, MaxOutputTokens: { } output }
+                => new ContextWindowCompactionStrategy(window, output, toolEvictionThreshold: 0.5, truncationThreshold: 0.8),
+            _ => null,
+        };
 
     /// <summary>
     /// Builds a single <see cref="CompactionTrigger"/> from the configured

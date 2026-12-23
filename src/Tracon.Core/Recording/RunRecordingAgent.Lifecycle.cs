@@ -342,6 +342,7 @@ public sealed partial class RunRecordingAgent
 
             // The model pipeline puts them into each call of this run; a sub-run has a scope of its own and none.
             TurnDocuments = turnDocuments,
+            TurnFiles = new TurnFileLedger(),
 
             // What the tools of this run measure beyond tokens adds up here and
             // reaches the tree's budget the moment it does.

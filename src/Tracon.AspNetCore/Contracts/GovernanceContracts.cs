@@ -117,6 +117,14 @@ public sealed record McpServerRequest
     /// <summary>OAuth authorization flow.</summary>
     [JsonPropertyName("oauthAuthorizationMode")]
     public McpOAuthAuthorizationMode OAuthAuthorizationMode { get; init; } = McpOAuthAuthorizationMode.AuthorizationCode;
+
+    /// <summary>
+    /// Address of the authorization server this registration belongs to. The first authorization that succeeds
+    /// records it; set it to decide the server before that, or together with a client registered at another server.
+    /// Absent or <see langword="null"/> keeps the stored address; an empty string removes it.
+    /// </summary>
+    [JsonPropertyName("oauthIssuer")]
+    public string? OAuthIssuer { get; init; }
 }
 
 [Description("Result of an MCP tool refresh.")]

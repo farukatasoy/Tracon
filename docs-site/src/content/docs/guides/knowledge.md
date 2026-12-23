@@ -109,6 +109,13 @@ The embedding model in this example produces 1,536 dimensions. If you choose ano
 model, set `Dimensions` to its actual output size **before the knowledge migration
 set first runs**.
 
+PostgreSQL takes at most 2,000 dimensions: the HNSW index over the vectors takes no
+more. While `EnableKnowledge` is on, a larger value is refused when the host starts, and by
+`tracon migrate`. For a larger model, ask it for fewer dimensions if it can shorten its
+output (`text-embedding-3-large` can), or keep the knowledge base
+[in a `VectorData` store](#keep-the-knowledge-base-in-a-vectordata-store), which has the
+limit of its own index.
+
 :::caution[Dimensions are schema, not a live tuning knob]
 PostgreSQL creates `document_embeddings.embedding` as `vector({dimension})`. Changing
 `TraconKnowledgeOptions.Dimensions` after the knowledge set has applied does not
@@ -501,7 +508,7 @@ number of sources.
 
 | Setting or rule | Default or behavior |
 |---|---|
-| `Dimensions` | 1536 |
+| `Dimensions` | 1536; at most 2000 with `EnableKnowledge` on PostgreSQL |
 | `ChunkSize` | 1000, in `ChunkUnit` units |
 | `ChunkOverlap` | 100, in `ChunkUnit` units |
 | `ChunkUnit` | `Characters` (or `Tokens`, counted with `o200k_base`) |

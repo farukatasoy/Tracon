@@ -175,6 +175,8 @@ public sealed class MigrateCommandTests
     [InlineData("migrate", "postgres", "--dimensions 8", "--knowledge")]
     [InlineData("migrate", "postgres", "--knowledge --dimensions 0", "at least 1")]
     [InlineData("migrate", "postgres", "--knowledge --dimensions -8", "at least 1")]
+    [InlineData("migrate", "postgres", "--knowledge --dimensions 3072", "at most 2000")]
+    [InlineData("migrate status", "postgres", "--knowledge --dimensions 2001", "at most 2000")]
     [InlineData("migrate", "postgres", "--knowledge --dimensions many", "whole number")]
     [InlineData("migrate", "postgres", "--knowledge --dimensions", "--dimensions needs a value")]
     [InlineData("migrate", "postgres", "--schema Acme-1", "SchemaName")]
@@ -245,6 +247,34 @@ public sealed class MigrateCommandTests
 
         result.ExitCode.ShouldBe(2, result.Combined);
         listener.Pending().ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// The advice about optional sets read the ledger over a connection of its own and swallowed its failure, so a server that
+    /// does not answer cost its connect timeout twice before the command said so. SQL Server is not a case: after a failed
+    /// connection its driver refuses the next ones at once for a few seconds.
+    /// </summary>
+    [Fact]
+    public async Task Migrate_against_a_server_that_does_not_answer_waits_for_one_connection_and_not_two()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var result = await CliRunner.RunAsync(
+            "migrate", "--provider", "postgres", "--connection", Unanswered("postgres", listener)!);
+
+        result.ExitCode.ShouldBe(2, result.Combined);
+        result.StandardError.ShouldStartWith("Migration failed: ");
+
+        var connections = 0;
+
+        while (listener.Pending())
+        {
+            (await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken)).Dispose();
+            connections++;
+        }
+
+        connections.ShouldBe(1);
     }
 
     [Theory]

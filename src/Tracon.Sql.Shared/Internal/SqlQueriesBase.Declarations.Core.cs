@@ -347,6 +347,9 @@ internal abstract partial class SqlQueriesBase
     /// <summary>Gets the query that inserts or updates an MCP server.</summary>
     public string UpsertMcpServer { get; protected set; } = string.Empty;
 
+    /// <summary>Gets the statement that records the authorization server of an MCP server under a condition.</summary>
+    public string UpdateMcpServerOAuthIssuer { get; protected set; } = string.Empty;
+
     /// <summary>Gets the query that deletes an MCP server.</summary>
     public string DeleteMcpServer { get; protected set; } = string.Empty;
 

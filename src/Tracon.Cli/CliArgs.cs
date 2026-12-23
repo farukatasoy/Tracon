@@ -35,16 +35,17 @@ internal static class CliArgs
 
     /// <summary>
     /// Refuses, before anything is done with any of them, the arguments a command does not take: an unknown option, a
-    /// word that belongs to no option, an option given twice and an option without its value. For a command that works
-    /// on a database, an argument that is skipped changes where it works.
+    /// word that belongs to no option, an option given twice and an option without its value. Every command asks this
+    /// first: an argument that is skipped changes which database a command works on, or turns a quality gate off.
     /// </summary>
     /// <param name="args">The arguments that follow the command.</param>
     /// <param name="valueOptions">The options that are followed by a value.</param>
     /// <param name="flags">The options that stand alone.</param>
+    /// <param name="repeatable">The options of <paramref name="valueOptions"/> that may be given more than once.</param>
     /// <exception cref="CliArgumentException">
     /// An argument is refused. The message names an option and never repeats a value: a value can be a connection string.
     /// </exception>
-    public static void RequireKnown(IReadOnlyList<string> args, string[] valueOptions, string[] flags)
+    public static void RequireKnown(IReadOnlyList<string> args, string[] valueOptions, string[] flags, string[]? repeatable = null)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -56,10 +57,10 @@ internal static class CliArgs
 
             if (!takesValue && !flags.Contains(name, StringComparer.Ordinal))
             {
-                throw new CliArgumentException(DescribeUnknown(args, i, name, flags));
+                throw new CliArgumentException(DescribeUnknown(args, i, name, valueOptions, flags));
             }
 
-            if (!seen.Add(name))
+            if (!seen.Add(name) && repeatable?.Contains(name, StringComparer.Ordinal) != true)
             {
                 throw new CliArgumentException($"'{name}' is given more than once.");
             }
@@ -92,7 +93,7 @@ internal static class CliArgs
     public static bool IsPlainName(string value) =>
         value.Length is > 0 and <= 64 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 
-    private static string DescribeUnknown(IReadOnlyList<string> args, int index, string name, string[] flags)
+    private static string DescribeUnknown(IReadOnlyList<string> args, int index, string name, string[] valueOptions, string[] flags)
     {
         // Only what has the shape of a long option is repeated. Anything else can be a value, or the rest of one that a
         // shell split at a space.
@@ -102,7 +103,7 @@ internal static class CliArgs
             return $"Unknown option '{name}' for this command. Run 'tracon --help' for usage.";
         }
 
-        if (string.Equals(name, "status", StringComparison.Ordinal))
+        if (string.Equals(name, "status", StringComparison.Ordinal) && valueOptions.Contains("--provider", StringComparer.Ordinal))
         {
             return "'status' goes right after 'migrate': tracon migrate status --provider ...";
         }

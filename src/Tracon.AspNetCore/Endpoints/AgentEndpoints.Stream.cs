@@ -324,6 +324,29 @@ internal static partial class AgentEndpoints
         return null;
     }
 
+    /// <summary>
+    /// Reads one version of an agent's definition from the source that serves the agent, which is not always the definition
+    /// store.
+    /// </summary>
+    /// <param name="services">The request's services.</param>
+    /// <param name="agentName">The agent's name.</param>
+    /// <param name="version">The version.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The definition; <see langword="null"/> when the agent has none of that version to read.</returns>
+    /// <exception cref="TraconException">A source failed.</exception>
+    internal static async ValueTask<AgentDefinition?> FindDefinitionVersionAsync(
+        IServiceProvider services,
+        string agentName,
+        int version,
+        CancellationToken cancellationToken)
+    {
+        var found = await services.GetRequiredService<AgentDefinitionLookup>()
+            .FindAsync(agentName, version, cancellationToken)
+            .ConfigureAwait(false);
+
+        return found.Definition;
+    }
+
     private static ProblemHttpResult NotFound(string name)
         => TypedResults.Problem(
             title: "Agent not found",

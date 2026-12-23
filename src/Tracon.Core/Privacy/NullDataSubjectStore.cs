@@ -24,6 +24,14 @@ internal sealed class NullDataSubjectStore : IDataSubjectStore
     public NullDataSubjectStore(IEnumerable<ISubjectContentEraser>? contentErasers = null)
         => _contentErasers = contentErasers is null ? [] : [.. contentErasers];
 
+    /// <summary>
+    /// Gets whether any content of a data subject outlives the process: a copy conversation memory keeps in the host's
+    /// vector store, or session workspace files in a file store of the host. Without one, an export is empty and an
+    /// erasure has nothing to delete, whatever the subject said, and the endpoints refuse instead of answering so.
+    /// </summary>
+    internal bool HoldsPersistentContent
+        => _contentErasers.Any(static eraser => eraser is not SessionWorkspaceEraser { IsPersistent: false });
+
     /// <inheritdoc />
     public async ValueTask<IReadOnlyDictionary<string, int>> PreviewAsync(
         string tenantId,

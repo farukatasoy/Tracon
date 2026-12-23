@@ -26,6 +26,21 @@ class GateProjectSelectionTests(GateTestHelpers, unittest.TestCase):
         self.assertIn("Tracon.Generators.UnitTests", projects)
         self.assertFalse(full)
 
+    def test_a_change_to_the_tool_selects_every_project_that_runs_the_tool(self):
+        # The tool is a process of its own to the two-node project, which references it without its assembly: nothing in
+        # that project fails to build when the tool changes, so only this map can select it. Read from the project
+        # files, so the next project that runs the tool cannot be left out of the map.
+        reference = re.compile(r'<ProjectReference\s+Include="[^"]*/Tracon\.Cli\.csproj"')
+        runners = sorted(
+            project.stem for project in (ROOT / "tests").glob("*/*.csproj")
+            if reference.search(project.read_text(encoding="utf-8")))
+
+        projects, full = gate.affected_test_projects(["src/Tracon.Cli/Commands/MigrateCommand.cs"])
+
+        self.assertIn("Tracon.TwoNode.IntegrationTests", runners)
+        self.assertEqual([name for name in runners if name not in projects], [])
+        self.assertFalse(full)
+
     def test_shared_provider_source_selects_the_four_provider_projects(self):
         # src/Tracon.Providers.Shared is not a package; without a map entry
         # every change would fall back to a full run. Its blast radius is four projects.

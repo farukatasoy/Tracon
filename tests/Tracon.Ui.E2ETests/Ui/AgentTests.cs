@@ -600,7 +600,7 @@ public sealed class AgentTests(BrowserFixture browsers)
         await page.GetByTestId("agent-provider").SelectOptionAsync("recorder");
         await page.GetByTestId("agent-name").FillAsync("param-console");
         await page.GetByTestId("agent-model").FillAsync("recorder-1");
-        await page.GetByTestId("agent-instructions").FillAsync("Help {{customer}}. Urgent: {{urgent}}. At most {{limit}} items.");
+        await page.GetByTestId("agent-instructions").FillAsync("Help {{customer}}. Urgent: {{urgent}}. At most {{limit}} items. Formal: {{formal}}.");
 
         // The group is closed while the definition holds nothing of it.
         await Expect(page.GetByTestId("add-parameter")).ToBeHiddenAsync();
@@ -621,6 +621,19 @@ public sealed class AgentTests(BrowserFixture browsers)
         await page.GetByTestId("parameter-kind-2").SelectOptionAsync("Boolean");
         await page.GetByTestId("parameter-has-default-2").CheckAsync();
 
+        // A row with no name holds Save back. With the group closed, its heading is what says so.
+        await page.GetByTestId("add-parameter").ClickAsync();
+        await page.GetByText("Advanced", new() { Exact = true }).ClickAsync();
+        await Expect(page.GetByTestId("parameter-name-3")).ToBeHiddenAsync();
+        await Expect(page.GetByTestId("agent-save")).ToBeDisabledAsync();
+        await Expect(page.GetByText("Has an error", new() { Exact = true })).ToBeVisibleAsync();
+
+        await page.GetByText("Advanced", new() { Exact = true }).ClickAsync();
+        await page.GetByTestId("parameter-name-3").FillAsync("formal");
+        await page.GetByTestId("parameter-kind-3").SelectOptionAsync("Boolean");
+        await page.GetByTestId("parameter-required-3").CheckAsync();
+        await Expect(page.GetByText("Has an error", new() { Exact = true })).ToHaveCountAsync(0);
+
         await page.GetByTestId("agent-save").ClickAsync();
         await WaitForAgentSavedAsync(page, "param-console", 1);
 
@@ -637,10 +650,16 @@ public sealed class AgentTests(BrowserFixture browsers)
         await Expect(parameters.GetByLabel("urgent").First).Not.ToBeCheckedAsync();
         await parameters.GetByLabel("urgent").First.CheckAsync();
 
+        // A required yes-or-no with no default shows that nothing is chosen, and "no" is a choice like the other.
+        var formal = parameters.GetByLabel("formal").First;
+        await Expect(formal.Locator("option:checked")).ToHaveTextAsync("Choose true or false");
+        await Expect(page.GetByTestId("playground-send")).ToBeDisabledAsync();
+        await formal.SelectOptionAsync("false");
+
         await page.GetByTestId("playground-send").ClickAsync();
         await Expect(page.GetByText("Echo: hi", new() { Exact = true })).ToBeVisibleAsync();
 
         recorder.Requests.ShouldNotBeEmpty();
-        recorder.Requests[^1].Options?.Instructions.ShouldNotBeNull().ShouldContain("Help Acme. Urgent: true. At most 5 items.");
+        recorder.Requests[^1].Options?.Instructions.ShouldNotBeNull().ShouldContain("Help Acme. Urgent: true. At most 5 items. Formal: false.");
     }
 }

@@ -16,6 +16,12 @@ internal static class ExportCommand
 {
     public static async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
+        CliArgs.RequireKnown(
+            args,
+            ["--url", "--token", "--agent", "--workflow", "--types", "--output"],
+            flags: [],
+            repeatable: ["--agent", "--workflow"]);
+
         var agents = CliArgs.GetOptions(args, "--agent");
         var workflows = CliArgs.GetOptions(args, "--workflow");
         var types = CliArgs.GetOption(args, "--types");

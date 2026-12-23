@@ -110,6 +110,8 @@ public sealed partial class ToolSourceGovernanceTests
             "Searches before each turn (the default) and adds messages; its on-demand mode, which has a tool, is GovernedTextSearchProvider.",
         ["src/Tracon.Core/Memory/RetrievedContextProvider.cs :: Tracon context provider:RetrievedContextProvider"] =
             "Wraps the text search above and marks the messages it added; it adds no tool of its own.",
+        ["src/Tracon.Core/Compilation/ConversationCompactionProvider.cs :: Tracon context provider:ConversationCompactionProvider"] =
+            "Wraps the framework's compaction, which drops messages and hands the tools it was given on; it adds none.",
     };
 
     // A pattern with an "id" group names the type it found, so a second provider type in a file that already has one is new.

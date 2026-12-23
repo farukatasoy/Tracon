@@ -230,7 +230,8 @@ internal sealed partial class WorkflowResponseGate(
             input.UserId,
             WorkflowRunLabels.Inherit(input.Labels, source.Labels),
             toolApproval,
-            input.NewRunIdChosen);
+            input.NewRunIdChosen,
+            input.CheckpointId);
 
         // Read before the claim for the reason the queue is asked before it: a store that cannot answer must refuse the
         // answer while nothing is written. Only a queued answer has a job.

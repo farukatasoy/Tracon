@@ -32,6 +32,27 @@ public sealed class DataSubjectEndpointTests
     }
 
     [Fact]
+    public async Task A_server_that_stores_nothing_refuses_the_export_and_the_erasure()
+    {
+        await using var host = await TraconTestHost.StartAsync(
+            configureServices: static services => services.AddSingleton<IDataSubjectResolver>(new EmptyDataSubjectResolver()));
+
+        foreach (var (method, uri) in new[]
+                 {
+                     (HttpMethod.Get, ExportUri),
+                     (HttpMethod.Delete, EraseUri),
+                     (HttpMethod.Delete, new Uri("/tracon/api/data-subjects/subject-1?dryRun=false", UriKind.Relative)),
+                 })
+        {
+            using var request = new HttpRequestMessage(method, uri);
+            using var response = await host.Client.SendAsync(request);
+
+            response.StatusCode.ShouldBe(HttpStatusCode.Conflict, $"{method} {uri}");
+            (await TraconTestHost.ReadJsonAsync(response)).GetProperty("title").GetString().ShouldBe("No data subject storage");
+        }
+    }
+
+    [Fact]
     public async Task Unknown_subjectId_resolves_to_an_empty_scope_and_erases_nothing()
     {
         // A resolver that has never heard of this subject returns an EMPTY
@@ -245,7 +266,9 @@ public sealed class DataSubjectEndpointTests
     public async Task A_named_workflow_run_takes_its_sessions_copies_with_it()
     {
         var resolver = new WorkflowRunResolver();
+        using var database = new TempSqliteDatabase("data-subject-workflow");
         await using var host = await TraconTestHost.StartAsync(
+            builder => builder.UseSqlite(database.ConnectionString),
             configureServices: services => services.AddSingleton<IDataSubjectResolver>(resolver));
         var tenant = host.Services.GetRequiredService<ITenantContext>().TenantId;
 
@@ -287,8 +310,8 @@ public sealed class DataSubjectEndpointTests
     }
 
     private static async Task<string?> ReadFileAsync(TraconTestHost host, string tenant, string session)
-        => await host.Services.GetRequiredService<Microsoft.Agents.AI.AgentFileStore>()
-            .ReadAsync(SessionWorkspacePaths.AgentRoot(tenant, session, "drafter") + "/notes.md");
+        => await AgentFileTreeResolver.Resolve(host.Services.GetRequiredService<Microsoft.Agents.AI.AgentFileStore>())
+            .ReadFileAsync(tenant, SessionWorkspacePaths.AgentRoot(tenant, session, "drafter") + "/notes.md", CancellationToken.None);
 #pragma warning restore MAAI001
 
     /// <summary>A run in the session the fixed resolver names.</summary>

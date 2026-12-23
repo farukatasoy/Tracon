@@ -40,6 +40,7 @@ internal sealed partial class WorkflowResponseGate
 
             // Every answer opens its own run. The record claims nothing.
             await RefuseClosedRequestAsync(answer, cancellationToken).ConfigureAwait(false);
+            await checks.CheckAnswerCheckpointAsync(answer.Source, answer.CheckpointId, cancellationToken).ConfigureAwait(false);
             await AuditAsync(answer, answer.NewRunId, redrive: false, actor, cancellationToken).ConfigureAwait(false);
             await OpenRunAsync(answer, answer.NewRunId, answer.NewRunIdChosen).ConfigureAwait(false);
 
@@ -70,6 +71,7 @@ internal sealed partial class WorkflowResponseGate
             if (existing is null)
             {
                 await RefuseClosedRequestAsync(answer, cancellationToken).ConfigureAwait(false);
+                await checks.CheckAnswerCheckpointAsync(answer.Source, answer.CheckpointId, cancellationToken).ConfigureAwait(false);
                 await AuditAsync(answer, answer.NewRunId, redrive: false, actor, cancellationToken).ConfigureAwait(false);
                 await OpenRunAsync(answer, answer.NewRunId, answer.NewRunIdChosen).ConfigureAwait(false);
 
@@ -157,6 +159,7 @@ internal sealed partial class WorkflowResponseGate
             var redriveRunId = TraconId.NewId();
 
             await RefuseClosedRequestAsync(answer, cancellationToken).ConfigureAwait(false);
+            await checks.CheckAnswerCheckpointAsync(answer.Source, answer.CheckpointId, cancellationToken).ConfigureAwait(false);
             await AuditAsync(answer, redriveRunId, redrive: true, actor, cancellationToken).ConfigureAwait(false);
             await OpenRunAsync(answer, redriveRunId, idWasChosen: false).ConfigureAwait(false);
 
@@ -284,6 +287,21 @@ internal sealed partial class WorkflowResponseGate
             is { Status: JobStatus.Pending or JobStatus.Leased or JobStatus.Running })
         {
             return new RecordState(Gone: false, Stopped: false, last.Id, MissingJob: false, Ended: true);
+        }
+
+        // The newest continuation stopped, but an older one may still work, or may have finished the work: starting beside it
+        // would apply the answer twice.
+        if (chain.Count > 1 &&
+            await WorkflowContinuationChain
+                .FindContinuationAsync(
+                    _runs,
+                    existing.ResponseRunId,
+                    tenantId,
+                    static status => status is not (RunStatus.Failed or RunStatus.Canceled),
+                    cancellationToken)
+                .ConfigureAwait(false) is { } working)
+        {
+            return new RecordState(Gone: false, Stopped: false, working.Id, MissingJob: false);
         }
 
         if (existing.Status == WorkflowResponseStatus.Accepted && chain.Count == 1)

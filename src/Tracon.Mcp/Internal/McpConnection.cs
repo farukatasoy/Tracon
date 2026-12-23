@@ -165,7 +165,7 @@ internal sealed class McpConnection : IAsyncDisposable
             CultureInfo.InvariantCulture,
             $"{server.Endpoint}|{server.Transport}|" +
             $"{server.RequiresApproval}|{server.OAuthEnabled}|{server.OAuthClientRegistration}|{server.OAuthClientId}|" +
-            $"{server.OAuthClientSecretConfigurationKey}|{server.OAuthScopes}|{server.OAuthAuthorizationMode}|" +
+            $"{server.OAuthClientSecretConfigurationKey}|{server.OAuthScopes}|{server.OAuthAuthorizationMode}|{server.OAuthIssuer}|" +
             $"{string.Join(",", server.Headers.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => $"{pair.Key}={pair.Value}"))}|" +
             $"{string.Join(",", server.HeaderConfigurationKeys.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(static pair => $"{pair.Key}={pair.Value}"))}");
     }

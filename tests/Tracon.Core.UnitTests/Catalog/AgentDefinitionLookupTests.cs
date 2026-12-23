@@ -55,7 +55,48 @@ public sealed class AgentDefinitionLookupTests
 
         found.Source.ShouldBeSameAs(failing);
         found.Definition.ShouldBeNull();
+
+        // "No definition" and "the source could not be read" are two answers: the second is raised, normalized, by a caller
+        // whose decision depends on the definition.
+        var raised = Should.Throw<TraconAgentSourceException>(found.ThrowIfSourceFailed);
+        raised.ErrorType.ShouldBe(TraconAgentSourceException.SourceFailedErrorType);
+        raised.Message.ShouldNotContain("raw upstream failure");
         collector.Values(TraconDiagnostics.AgentSourceFailureCounterName).ShouldBe([1]);
+    }
+
+    [Fact]
+    public async Task A_store_failure_of_a_source_is_raised_as_it_is()
+    {
+        // The host answers a store that did not answer with 503, and it tells one by the exception's own type.
+        var outage = new TimeoutException("the store did not answer");
+        var lookup = new AgentDefinitionLookup([new OpaqueSource("failing", priority: 10, holds: [], failure: outage)]);
+
+        var found = await lookup.FindAsync(Name, version: null, TestContext.Current.CancellationToken);
+
+        Should.Throw<TimeoutException>(found.ThrowIfSourceFailed).ShouldBeSameAs(outage);
+    }
+
+    [Fact]
+    public async Task A_source_that_answered_raises_nothing()
+    {
+        var opaque = new OpaqueSource("opaque", priority: 10, holds: [Name]);
+
+        (await new AgentDefinitionLookup([opaque]).FindAsync(Name, version: null, TestContext.Current.CancellationToken)).ThrowIfSourceFailed();
+        FoundDefinition.None.ThrowIfSourceFailed();
+    }
+
+    [Fact]
+    public async Task Whether_a_version_exists_is_answered_by_the_source_that_holds_the_name()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var plain = new AgentDefinitionLookup([Definitions(new InMemoryDefinitionSource("definitions", priority: 100).Add(TestData.Definition(Name)))]);
+        var opaque = new AgentDefinitionLookup([new OpaqueSource("opaque", priority: 10, holds: [Name])]);
+        var failing = new AgentDefinitionLookup([new OpaqueSource("failing", priority: 10, holds: [], failure: new InvalidOperationException("down"))]);
+
+        (await plain.FindVersionAsync(Name, 1, cancellation)).Answer.ShouldBe(PinnedVersionAnswer.NoHistory);
+        (await opaque.FindVersionAsync(Name, 1, cancellation)).Answer.ShouldBe(PinnedVersionAnswer.NoHistory);
+        (await plain.FindVersionAsync("nobody", 1, cancellation)).Answer.ShouldBe(PinnedVersionAnswer.Missing);
+        await Should.ThrowAsync<TraconAgentSourceException>(async () => await failing.FindVersionAsync(Name, 1, cancellation));
     }
 
     [Fact]

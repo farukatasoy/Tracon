@@ -367,6 +367,8 @@ internal sealed class RunReplayService
                 .FindAsync(source.AgentName, version: null, cancellationToken)
                 .ConfigureAwait(false);
 
+            found.ThrowIfSourceFailed();
+
             if (found.Definition is { Parameters.Count: > 0 } codeDefinition)
             {
                 var decided = DecideValues(codeDefinition, source.Id, input, request);

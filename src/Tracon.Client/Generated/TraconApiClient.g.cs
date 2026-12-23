@@ -1499,7 +1499,7 @@ namespace Tracon.Client.Generated
         /// Lists the files of an agent's file memory.
         /// </summary>
         /// <remarks>
-        /// An agent's file memory is one directory of the file store, '{tenant}/{agent}'. It carries no user: every session of a plain agent reads the same files, and a harness agent keeps a folder for each session inside it. The agent's text search reads the whole directory, so files the application put there for search are listed too. The agent does not have to exist: the memory of a deleted agent is listed under its old name, and a name with no files answers 200 with an empty list. Only the caller's tenant is reached. Files are ordered by path, compared ordinally. Paging is offset based: 'skip' defaults to 0 and 'take' to 100, and 'take' is clamped to the 1..500 range rather than rejected; 'totalFiles' and 'totalBytes' are of the whole directory. The content of a file is read from the file endpoint. A name that is not one path segment answers 400: a '/', a '\', '%2F' or a control character, a trailing space, '.', '..', or a name that starts with the reserved '~workspace' in any letter case or Unicode form. A directory that can hold another agent's files too answers 409 and nothing is read: an agent of this tenant whose name is this one followed by '/' and more, and, with a file store that is not one of the SQL stores, one whose name differs only in letter case or Unicode form, or reaches the directory through '\' or an extra '/'. The answer names that agent. Such a store can also keep a directory under another spelling: it counts as this agent's when an agent of the tenant has exactly the name. Otherwise, or when the directory the agent writes is empty while that one is not, the answer is 409 and names the directory. It answers as a name with no files only when the store keeps no directory it could read as this one; a trailing '.' answers 400 there. With invariant globalization, composed and decomposed forms of a name are not matched. When the agents cannot be read, the answer is 503 and nothing is read. When the size of a file written before sizes were kept cannot be read because its content is protected and its key is missing, the answer is 500 'File memory could not be read'; the erasure still works.
+        /// An agent's file memory is one directory of the file store, '{tenant}/{agent}'. It carries no user: every session of a plain agent reads the same files, and a harness agent keeps a folder for each session inside it. The agent's text search reads the whole directory, so files the application put there for search are listed too. The agent does not have to exist: the memory of a deleted agent is listed under its old name, and a name with no files answers 200 with an empty list. Only the caller's tenant is reached. Files are ordered by path, compared ordinally. Paging is offset based: 'skip' defaults to 0 and 'take' to 100, and 'take' is clamped to the 1..500 range rather than rejected; 'totalFiles' and 'totalBytes' are of the whole directory. The content of a file is read from the file endpoint. A name that is not one path segment answers 400: a '/', a '\', '%2F' or a control character, a trailing space, '.', '..', or a name that starts with the reserved '~workspace' in any letter case or Unicode form. A directory that can hold another agent's files too answers 409 and nothing is read: an agent of this tenant whose name is this one followed by '/' and more, and, with a file store that is not one of the SQL stores, one whose name differs only in letter case or Unicode form, or reaches the directory through '\' or an extra '/'. The answer names that agent. Such a store can also keep a directory under another spelling: it counts as this agent's when an agent of the tenant has exactly the name. Otherwise, or when the directory the agent writes is empty while that one is not, the answer is 409 and names the directory. It answers as a name with no files only when the store keeps no directory it could read as this one; a trailing '.' answers 400 there. With invariant globalization the server cannot compare composed and decomposed letters, so another name with letters outside ASCII can answer 409 too. When the agents cannot be read, the answer is 503 and nothing is read. When the size of a file written before sizes were kept cannot be read because its content is protected and its key is missing, the answer is 500 'File memory could not be read'; the erasure still works.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -3541,7 +3541,7 @@ namespace Tracon.Client.Generated
                     }
                     if (startedAfter != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("startedAfter")).Append('=').Append(System.Uri.EscapeDataString(startedAfter.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("startedAfter")).Append('=').Append(System.Uri.EscapeDataString(startedAfter.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (includeChildren != null)
                     {
@@ -3573,7 +3573,7 @@ namespace Tracon.Client.Generated
                     }
                     if (startedBefore != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("startedBefore")).Append('=').Append(System.Uri.EscapeDataString(startedBefore.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("startedBefore")).Append('=').Append(System.Uri.EscapeDataString(startedBefore.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     urlBuilder_.Length--;
 
@@ -7198,7 +7198,7 @@ namespace Tracon.Client.Generated
         /// Releases a locked answer, so its request can be answered again.
         /// </summary>
         /// <remarks>
-        /// A workflow with responseMode 'SingleAnswer', and every tool approval, takes one answer per request. An answer whose run failed, was cancelled or was removed can keep the request closed: the same answer only follows it or cannot start it again, and a different answer is 409. This releases that answer: it becomes 'Abandoned', the request is listed as unanswered again and takes a new answer. 'runId' is the run the answer was given to, or another run of the same session that holds the same request (a resume publishes it again). The release is written to the audit trail as 'workflow.response.abandoned' before anything changes, with the optional 'reason'; when that entry cannot be written nothing changes (500). The entry records a release that passed its checks: one that loses the answer to another call at the same moment keeps its entry and gets 409. A new answer starts the workflow from the waiting run's checkpoint: side effects the stopped run already had are not undone and can happen again. 409: the answer's run, or a run that continues it, waits for another request, is running or queued, completed, or still has a job; no run can take a new answer to the request (one takes it when it waits for input, wrote a checkpoint of its own and the request has not expired; a run a resume started has no checkpoint until it makes progress); the answer is already abandoned; the workflow opens a branch for every answer; or the answer decided a tool call and nothing shows that it did not run: only a queued answer whose job ended before any worker took it is released. A run belonging to another tenant, an answer the run does not hold, and a denial by a registered IRunAuthorizationHandler return 404.
+        /// A workflow with responseMode 'SingleAnswer', and every tool approval, takes one answer per request. An answer whose run failed, was cancelled or was removed can keep the request closed: the same answer only follows it or cannot start it again, and a different answer is 409. This releases that answer: it becomes 'Abandoned', the request is listed as unanswered again and takes a new answer. 'runId' is the run the answer was given to, or another run of the same session that holds the same request (a resume publishes it again). The release is written to the audit trail as 'workflow.response.abandoned' before anything changes, with the optional 'reason'; when that entry cannot be written nothing changes (500). The entry records a release that passed its checks: one that loses the answer to another call at the same moment keeps its entry and gets 409. A new answer starts the workflow from the waiting run's checkpoint: side effects the stopped run already had are not undone and can happen again. 409: the answer's run, or a run that continues it, waits for another request, is running or queued, completed, or still has a job; no run can take a new answer to the request (one takes it when it waits for input, has a checkpoint of its own and the request has not expired); the answer is already abandoned; the workflow opens a branch for every answer; or the answer decided a tool call and nothing shows that it did not run: only a queued answer whose job ended before any worker took it is released. A run belonging to another tenant, an answer the run does not hold, and a denial by a registered IRunAuthorizationHandler return 404.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -9296,11 +9296,11 @@ namespace Tracon.Client.Generated
                     urlBuilder_.Append('?');
                     if (from != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("from")).Append('=').Append(System.Uri.EscapeDataString(from.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("from")).Append('=').Append(System.Uri.EscapeDataString(from.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (to != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("to")).Append('=').Append(System.Uri.EscapeDataString(to.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("to")).Append('=').Append(System.Uri.EscapeDataString(to.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (scoreName != null)
                     {
@@ -10581,7 +10581,7 @@ namespace Tracon.Client.Generated
                     }
                     if (startedAfter != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("startedAfter")).Append('=').Append(System.Uri.EscapeDataString(startedAfter.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("startedAfter")).Append('=').Append(System.Uri.EscapeDataString(startedAfter.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (maxAgents != null)
                     {
@@ -10668,11 +10668,11 @@ namespace Tracon.Client.Generated
                     urlBuilder_.Append('?');
                     if (from != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("from")).Append('=').Append(System.Uri.EscapeDataString(from.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("from")).Append('=').Append(System.Uri.EscapeDataString(from.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (to != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("to")).Append('=').Append(System.Uri.EscapeDataString(to.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("to")).Append('=').Append(System.Uri.EscapeDataString(to.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (bucket != null)
                     {
@@ -16685,7 +16685,7 @@ namespace Tracon.Client.Generated
                     urlBuilder_.Append('?');
                     if (startedAfter != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("startedAfter")).Append('=').Append(System.Uri.EscapeDataString(startedAfter.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("startedAfter")).Append('=').Append(System.Uri.EscapeDataString(startedAfter.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (maxTools != null)
                     {
@@ -17301,7 +17301,7 @@ namespace Tracon.Client.Generated
         /// Adds or updates a remote MCP server.
         /// </summary>
         /// <remarks>
-        /// SECURITY BOUNDARY. Adding an MCP server means accepting tool definitions from an external source. Only http/https addresses are accepted; local process (stdio) transport is not supported. A refused server answers with the stable 'code' of the rule and 'messages'. Tools require approval by default; saving 'requiresApproval: false' for a new server, for a server that required approval, or together with a new 'endpoint' also requires the 'SecurityAdmin' scope when the call uses an API key (403 otherwise). A configuration key name must be under the configured allowed prefix and inside the tenant's own key space — '{prefix}{tenantId}:...'; a flat name directly under the prefix belongs to the default tenant (400 otherwise). A credential header (Authorization, X-Api-Key, Cookie, any name ending in '-key') is declared in 'headerConfigurationKeys' as the NAME of the configuration key its value is read from; the same header in plain 'headers' is rejected with 400, because plain header values are stored as given. No response returns a plain header value: the saved record comes back with every one replaced by '***', and a header whose value is '***' is rejected with 400. A header name may appear only once across both maps (case-insensitive, 400 otherwise), and 'Authorization' in 'headerConfigurationKeys' cannot be combined with OAuth. A body that carries the removed field 'authorizationConfigurationKey' is rejected with 400 that names 'headerConfigurationKeys' as its replacement. 'headers' or 'headerConfigurationKeys' left out or null keeps the stored map; '{}' removes it. Every other field is replaced. Changing 'endpoint' without sending the maps keeps them, so the stored headers and the resolved credential values go to the NEW address.
+        /// SECURITY BOUNDARY. Adding an MCP server means accepting tool definitions from an external source. Only http/https addresses are accepted; local process (stdio) transport is not supported. A refused server answers with the stable 'code' of the rule and 'messages'. Tools require approval by default; saving 'requiresApproval: false' for a new server, for a server that required approval, or together with a new 'endpoint' also requires the 'SecurityAdmin' scope when the call uses an API key (403 otherwise). A configuration key name must be under the configured allowed prefix and inside the tenant's own key space — '{prefix}{tenantId}:...'; a flat name directly under the prefix belongs to the default tenant (400 otherwise). A credential header (Authorization, X-Api-Key, Cookie, any name ending in '-key') is declared in 'headerConfigurationKeys' as the NAME of the configuration key its value is read from; the same header in plain 'headers' is rejected with 400, because plain header values are stored as given. No response returns a plain header value: the saved record comes back with every one replaced by '***', and a header whose value is '***' is rejected with 400. A header name may appear only once across both maps (case-insensitive, 400 otherwise), and 'Authorization' in 'headerConfigurationKeys' cannot be combined with OAuth. A body that carries the removed field 'authorizationConfigurationKey' is rejected with 400 that names 'headerConfigurationKeys' as its replacement. 'headers' or 'headerConfigurationKeys' left out or null keeps the stored map; '{}' removes it. 'oauthIssuer' left out or null keeps the stored address; '' removes it. Every other field is replaced. Changing 'endpoint' without sending the maps keeps them, so the stored headers and the resolved credential values go to the NEW address.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -18046,7 +18046,7 @@ namespace Tracon.Client.Generated
         /// Starts the OAuth authorization flow for an MCP server.
         /// </summary>
         /// <remarks>
-        /// The administrator is redirected to the returned 'authorizationUri'. After approval, the provider redirects back to the '/oauth/callback' endpoint; that endpoint uses the 'state' value for CSRF protection. When the server now names another authorization server than the one its stored token came from, a registration without a client secret is authorized again at the new one; a registration with a client secret answers 409, and that request sends nothing to the new server. Both outcomes are written to the audit trail as 'mcp.oauth.authorization-server-changed'. With no stored token there is nothing to compare, and the authorization goes to the server the MCP server names, client secret included.
+        /// The administrator is redirected to the returned 'authorizationUri'. After approval, the provider redirects back to the '/oauth/callback' endpoint; that endpoint uses the 'state' value for CSRF protection. The first authorization that succeeds records the authorization server in 'oauthIssuer'. When the MCP server names another one later, a registration without a client secret is authorized again at the new one, which is then recorded; a registration with a client secret answers 409, and that request sends nothing to the new server. Both outcomes are written to the audit trail as 'mcp.oauth.authorization-server-changed'. While 'oauthIssuer' is empty and no token is stored there is nothing to compare, and the authorization goes to the server the MCP server names, client secret included; save 'oauthIssuer' first to decide the server yourself. A server that accepts the connection without asking for an authorization, because the stored token still works, answers 409.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -18419,11 +18419,11 @@ namespace Tracon.Client.Generated
                     }
                     if (after != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("after")).Append('=').Append(System.Uri.EscapeDataString(after.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("after")).Append('=').Append(System.Uri.EscapeDataString(after.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (before != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("before")).Append('=').Append(System.Uri.EscapeDataString(before.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("before")).Append('=').Append(System.Uri.EscapeDataString(before.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (limit != null)
                     {
@@ -18488,7 +18488,7 @@ namespace Tracon.Client.Generated
         /// Returns a single entity's change history, newest first.
         /// </summary>
         /// <remarks>
-        /// The path segment is the full entity key as it was recorded, in the form '&lt;type&gt;:&lt;id&gt;' — for example 'quota:&lt;guid&gt;' or 'retention:runs'. It is matched as written, not as a prefix. Entries carry the before and the after state, so one request answers 'who changed this and to what'. There is no paging: '?limit=' defaults to 100 and is clamped to 1..500, and only the newest entries are returned. An entity with no history returns an empty list, not 404.
+        /// The path segment is the full entity key as it was recorded, in the form '&lt;type&gt;:&lt;id&gt;' — for example 'quota:&lt;guid&gt;' or 'retention:runs'. It is matched as written, not as a prefix. Entries carry the before and the after state, so one request answers 'who changed this and to what'. Send a '/' of an identifier as %2F. There is no paging: '?limit=' defaults to 100 and is clamped to 1..500, and only the newest entries are returned. An entity with no history returns an empty list, not 404.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -18597,11 +18597,11 @@ namespace Tracon.Client.Generated
                     urlBuilder_.Append('?');
                     if (after != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("after")).Append('=').Append(System.Uri.EscapeDataString(after.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("after")).Append('=').Append(System.Uri.EscapeDataString(after.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     if (before != null)
                     {
-                        urlBuilder_.Append(System.Uri.EscapeDataString("before")).Append('=').Append(System.Uri.EscapeDataString(before.Value.ToString("s", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                        urlBuilder_.Append(System.Uri.EscapeDataString("before")).Append('=').Append(System.Uri.EscapeDataString(before.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))).Append('&');
                     }
                     urlBuilder_.Length--;
 
@@ -18662,7 +18662,7 @@ namespace Tracon.Client.Generated
         /// Exports a data subject's content as one JSON document.
         /// </summary>
         /// <remarks>
-        /// '{id}' is resolved through IDataSubjectResolver, which is registered by the consumer — Tracon does not store personal identity. Without a registered resolver this returns 409, never an empty document. The document holds every column of every matching row, keyed by target table (session state, runs, run inputs, attachment METADATA only — no file bytes, voice session summaries, run scores, workflow checkpoints, conversations, conversation items, and responses); a target with no matching rows is present as an empty array, not omitted. A session's internal conversation is found by restoring the session through its own agent; when that agent is no longer registered, its identifier is read from the session's stored state instead. A state that does not have the shape the agent framework writes cannot be read: the session's row is still in the document, its conversation is not, and the response header 'X-Tracon-Unresolved-Conversations' says how many sessions this applies to (an upper bound; '0' when every conversation was looked up; written on every 200 response, and a proxy may drop it). A session whose saved state cannot be restored is counted the same way. An agent that is registered but cannot be compiled (a tenant key with no value, an egress policy that no longer allows the provider) fails the whole call with 400 and nothing is read. The id is one percent-encoded path segment: send '/' as %2F, and the resolver gets it decoded.
+        /// '{id}' is resolved through IDataSubjectResolver, which is registered by the consumer — Tracon does not store personal identity. Without a registered resolver this returns 409, never an empty document; so does a server that keeps its data in memory and has no stored content to export. The document holds every column of every matching row, keyed by target table (session state, runs, run inputs, attachment METADATA only — no file bytes, voice session summaries, run scores, workflow checkpoints, conversations, conversation items, and responses); a target with no matching rows is present as an empty array, not omitted. A session's internal conversation is found by restoring the session through its own agent; when that agent is no longer registered, its identifier is read from the session's stored state instead. A state that does not have the shape the agent framework writes cannot be read: the session's row is still in the document, its conversation is not, and the response header 'X-Tracon-Unresolved-Conversations' says how many sessions this applies to (an upper bound; '0' when every conversation was looked up; written on every 200 response, and a proxy may drop it). A session whose saved state cannot be restored is counted the same way. An agent that is registered but cannot be compiled (a tenant key with no value, an egress policy that no longer allows the provider) fails the whole call with 400 and nothing is read. The id is one percent-encoded path segment: send '/' as %2F, and the resolver gets it decoded.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -18760,7 +18760,7 @@ namespace Tracon.Client.Generated
         /// Deletes a data subject's content.
         /// </summary>
         /// <remarks>
-        /// '{id}' is resolved through IDataSubjectResolver; without one this returns 409, never a silent no-op that could be read as 'already erased'. '?dryRun=' DEFAULTS TO TRUE: a bare call previews the row counts and deletes nothing; '?dryRun=false' deletes for real. The audit trail (audit_log) is never touched — it is deliberately outside a data subject's erasable content (by design: an audit record is 'who did what', not the subject's own data) — but the erasure ITSELF is written there, with the row count per target; if that write fails, every delete is rolled back and this call fails, the same rule Approval decisions follow. A run of the subject that is still Running or Queued would write its session and checkpoints back after the erasure commits: '?dryRun=false' is refused with 409 that names those runs, and the preview lists them in 'activeRunIds'. '?force=true' erases anyway, for a row a crashed process left behind; cancel a run that is really running first. A session's internal conversation is found by restoring the session through its own agent; when that agent is no longer registered, its identifier is read from the session's stored state instead, and the conversation goes with the session. A state that does not have the shape the agent framework writes cannot be read: the session row IS erased, its conversation stays, and 'unresolvedConversations' says how many sessions this applies to (an upper bound, in the preview as well as in the erasure, and in the audit entry; a session whose saved state cannot be restored is counted too). Preview first: when it is above 0, a conversation may stay. A repeated call finds the session already gone and counts 0, so keep the answer of the first call. An agent that is registered but cannot be compiled (a tenant key with no value, an egress policy that no longer allows the provider) fails the whole call with 400, and nothing is erased. The id is one percent-encoded path segment: send '/' as %2F, and the resolver gets it decoded.
+        /// '{id}' is resolved through IDataSubjectResolver; without one this returns 409, never a silent no-op that could be read as 'already erased', and so does a server that keeps its data in memory and has no stored content to erase. '?dryRun=' DEFAULTS TO TRUE: a bare call previews the row counts and deletes nothing; '?dryRun=false' deletes for real. The audit trail (audit_log) is never touched — it is deliberately outside a data subject's erasable content (by design: an audit record is 'who did what', not the subject's own data) — but the erasure ITSELF is written there, with the row count per target; if that write fails, every delete is rolled back and this call fails, the same rule Approval decisions follow. A run of the subject that is still Running or Queued would write its session and checkpoints back after the erasure commits: '?dryRun=false' is refused with 409 that names those runs, and the preview lists them in 'activeRunIds'. '?force=true' erases anyway, for a row a crashed process left behind; cancel a run that is really running first. A session's internal conversation is found by restoring the session through its own agent; when that agent is no longer registered, its identifier is read from the session's stored state instead, and the conversation goes with the session. A state that does not have the shape the agent framework writes cannot be read: the session row IS erased, its conversation stays, and 'unresolvedConversations' says how many sessions this applies to (an upper bound, in the preview as well as in the erasure, and in the audit entry; a session whose saved state cannot be restored is counted too). Preview first: when it is above 0, a conversation may stay. A repeated call finds the session already gone and counts 0, so keep the answer of the first call. An agent that is registered but cannot be compiled (a tenant key with no value, an egress policy that no longer allows the provider) fails the whole call with 400, and nothing is erased. The id is one percent-encoded path segment: send '/' as %2F, and the resolver gets it decoded.
         /// </remarks>
         /// <returns>OK</returns>
         /// <exception cref="TraconApiException">A server side error occurred.</exception>
@@ -19301,6 +19301,16 @@ namespace Tracon.Client.Generated
                             throw new TraconApiException<OpenAIErrorEnvelope>("Not Found", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
+                        if (status_ == 409)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<OpenAIErrorEnvelope>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<OpenAIErrorEnvelope>("Conflict", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
                         if (status_ == 415)
                         {
                             var objectResponse_ = await ReadObjectResponseAsync<OpenAIErrorEnvelope>(response_, headers_, cancellationToken).ConfigureAwait(false);
@@ -19479,6 +19489,16 @@ namespace Tracon.Client.Generated
                                 throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
                             }
                             throw new TraconApiException<OpenAIErrorEnvelope>("Not Found", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
+                        }
+                        else
+                        if (status_ == 409)
+                        {
+                            var objectResponse_ = await ReadObjectResponseAsync<OpenAIErrorEnvelope>(response_, headers_, cancellationToken).ConfigureAwait(false);
+                            if (objectResponse_.Object == null)
+                            {
+                                throw new TraconApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
+                            }
+                            throw new TraconApiException<OpenAIErrorEnvelope>("Conflict", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
                         if (status_ == 415)
@@ -21432,7 +21452,7 @@ namespace Tracon.Client.Generated
         public long Bytes { get; set; } = default!;
 
         /// <summary>
-        /// When the file last changed. Null when the file store does not keep the time (the in-memory store and a file store the application brings).
+        /// When the file last changed. Null when the file store does not keep the time (one the application brings).
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("updatedAt")]
         public System.DateTimeOffset? UpdatedAt { get; set; } = default!;
@@ -27012,6 +27032,13 @@ namespace Tracon.Client.Generated
         public McpOAuthAuthorizationMode OauthAuthorizationMode { get; set; } = default!;
 
         /// <summary>
+        /// The authorization server this registration belongs to, as an `http` or `https` address. The first
+        /// <br/>authorization that succeeds records it; an administrator can also set it before that.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("oauthIssuer")]
+        public string? OauthIssuer { get; set; } = default!;
+
+        /// <summary>
         /// Whether this server's tools require explicit approval before each call.
         /// <br/>&lt;strong&gt;Defaults to `true`&lt;/strong&gt;: the tool definition
         /// <br/>comes from outside and is treated as untrusted.
@@ -27132,6 +27159,14 @@ namespace Tracon.Client.Generated
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("oauthAuthorizationMode")]
         public McpOAuthAuthorizationMode OauthAuthorizationMode { get; set; } = default!;
+
+        /// <summary>
+        /// Address of the authorization server this registration belongs to. The first authorization that succeeds
+        /// <br/>records it; set it to decide the server before that, or together with a client registered at another server.
+        /// <br/>Absent or `null` keeps the stored address; an empty string removes it.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("oauthIssuer")]
+        public string? OauthIssuer { get; set; } = default!;
 
     }
 
@@ -30704,7 +30739,7 @@ namespace Tracon.Client.Generated
         public long Bytes { get; set; } = default!;
 
         /// <summary>
-        /// When the file last changed. Null when the file store does not keep the time (the in-memory store).
+        /// When the file last changed. Null when the file store does not keep the time (one the application brings).
         /// </summary>
         [System.Text.Json.Serialization.JsonPropertyName("updatedAt")]
         public System.DateTimeOffset? UpdatedAt { get; set; } = default!;

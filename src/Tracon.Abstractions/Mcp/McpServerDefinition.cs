@@ -176,6 +176,25 @@ public sealed record McpServerDefinition
     public McpOAuthAuthorizationMode OAuthAuthorizationMode { get; init; } = McpOAuthAuthorizationMode.AuthorizationCode;
 
     /// <summary>
+    /// The authorization server this registration belongs to, as an <c>http</c> or <c>https</c> address. The first
+    /// authorization that succeeds records it; an administrator can also set it before that.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The MCP server names its authorization server, and a client secret was given to one of them. While this value
+    /// is set, a registration with a client secret is not authorized at another server, whatever token is stored. A
+    /// registration without a secret follows the change when an administrator authorizes it, and the new server is
+    /// recorded. While it is <see langword="null"/>, the first authorization goes to the server the MCP server names.
+    /// </para>
+    /// <para>
+    /// <see cref="IMcpServerStore.SaveAsync"/> keeps the stored value when this one is <see langword="null"/>, so a
+    /// save that does not know it cannot remove the check. An empty string removes it.
+    /// </para>
+    /// </remarks>
+    [JsonPropertyName("oauthIssuer")]
+    public string? OAuthIssuer { get; init; }
+
+    /// <summary>
     /// Whether this server's tools require explicit approval before each call.
     /// <strong>Defaults to <see langword="true"/></strong>: the tool definition
     /// comes from outside and is treated as untrusted.
@@ -220,8 +239,34 @@ public interface IMcpServerStore
     /// <param name="server">The server to write.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The persisted record.</returns>
+    /// <remarks>
+    /// Every field replaces the stored one but <see cref="McpServerDefinition.OAuthIssuer"/>: <see langword="null"/>
+    /// keeps what is stored, and an empty string stores <see langword="null"/>.
+    /// </remarks>
     ValueTask<McpServerDefinition> SaveAsync(
         McpServerDefinition server,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Records the authorization server of a registration, when the recorded one is still the one the caller read.
+    /// </summary>
+    /// <param name="tenantId">The tenant identifier.</param>
+    /// <param name="serverId">
+    /// The identifier of the server, not its name: a server that was deleted and added again is another one.
+    /// </param>
+    /// <param name="expected">The recorded value the caller read; <see langword="null"/> for none.</param>
+    /// <param name="issuer">The authorization server to record.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// <see langword="true"/> when it was recorded; <see langword="false"/> when the tenant has no such server or its
+    /// recorded value is another one.
+    /// </returns>
+    /// <remarks>One conditional write: no other field changes, and a save that ran in between is not undone.</remarks>
+    ValueTask<bool> TrySetOAuthIssuerAsync(
+        string tenantId,
+        Guid serverId,
+        string? expected,
+        string issuer,
         CancellationToken cancellationToken = default);
 
     /// <summary>Deletes a server.</summary>

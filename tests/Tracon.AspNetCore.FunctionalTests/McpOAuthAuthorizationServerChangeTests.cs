@@ -115,7 +115,7 @@ public sealed class McpOAuthAuthorizationServerChangeTests
         body.ShouldContain(server.First.Address, Case.Sensitive);
         body.ShouldContain(server.Second.Address, Case.Sensitive);
         body.ShouldContain("client secret", Case.Sensitive);
-        body.ShouldContain("delete this MCP server and add it again", Case.Sensitive);
+        body.ShouldContain("'oauthIssuer'", Case.Sensitive);
         body.ShouldNotContain(SecretValue, Case.Sensitive);
         server.Second.Requests.ShouldBeEmpty("the stored token names the secret's server, so nothing goes to another one");
 
@@ -126,14 +126,126 @@ public sealed class McpOAuthAuthorizationServerChangeTests
         await ShouldStillHoldTheFirstTokenAsync(host, server);
         server.Second.Requests.ShouldBeEmpty();
 
-        // The remedy the answer names works: a new registration is another server, and it is not handed the old token.
+        // The remedy the answer names works: the administrator names the new server, and the old token is not in the way.
         server.SwitchToSecond();
-        using var deleted = await host.Client.DeleteAsync(new Uri($"/tracon/api/mcp-servers/{ServerName}", UriKind.Relative));
-        deleted.StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        await SaveWithSecretAsync(host, server.Endpoint);
+        await SaveWithSecretAsync(host, server.Endpoint, server.Second.Address);
         await AuthorizeAndListAsync(host);
 
         server.Second.TokenRequests.ShouldHaveSingleItem().Credential.ShouldContain(SecretValue, Case.Sensitive);
+    }
+
+    // The default token store lives as long as the process, so a restart leaves a registration and no token. The
+    // recorded server is what still says where the client secret belongs.
+    [Fact]
+    public async Task With_a_client_secret_the_flow_stops_when_no_token_is_left()
+    {
+        await using var server = await SwitchableOAuthMcpServer.StartAsync();
+        await using var host = await StartAsync(configureServices: AddSecret);
+        await SaveWithSecretAsync(host, server.Endpoint);
+        await AuthorizeAndListAsync(host);
+        (await RecordedIssuerAsync(host)).ShouldBe(server.First.Address);
+        await ForgetTokenAsync(host);
+
+        server.SwitchToSecond();
+        using var refused = await StartFlowAsync(host);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync());
+        server.Second.Requests.ShouldBeEmpty("the registration names the secret's server");
+        var (_, before, after) = (await ChangesAsync(host)).ShouldHaveSingleItem();
+        before.ShouldContain(server.First.Address, Case.Sensitive);
+        after.ShouldContain("stopped", Case.Sensitive);
+        (await RecordedIssuerAsync(host)).ShouldBe(server.First.Address);
+    }
+
+    [Fact]
+    public async Task An_issuer_set_before_the_first_authorization_keeps_the_secret_from_another_server()
+    {
+        await using var server = await SwitchableOAuthMcpServer.StartAsync();
+        await using var host = await StartAsync(configureServices: AddSecret);
+        await SaveWithSecretAsync(host, server.Endpoint, server.Second.Address);
+
+        using var refused = await StartFlowAsync(host);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync());
+        server.First.Requests.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("login.example.test")]
+    [InlineData("ftp://login.example.test")]
+    [InlineData("https://user:pass@login.example.test")]
+    [InlineData("https://login.example.test/?tenant=a")]
+    [InlineData("https://login.example.test/#a")]
+    public async Task An_issuer_that_is_not_an_authorization_server_address_is_refused(string issuer)
+    {
+        await using var host = await StartAsync();
+
+        using var refused = await SaveIssuerAsync(host, issuer);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("'oauthIssuer'", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task A_save_that_leaves_the_issuer_out_keeps_it_and_an_empty_one_removes_it()
+    {
+        await using var host = await StartAsync();
+
+        foreach (var (sent, stored) in new[] { ("https://login.example.test/a", "https://login.example.test/a"), (null, "https://login.example.test/a"), ("", null) })
+        {
+            using var saved = await SaveIssuerAsync(host, sent);
+
+            saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+            (await RecordedIssuerAsync(host)).ShouldBe(stored);
+        }
+    }
+
+    [Fact]
+    public async Task A_followed_change_records_the_new_server()
+    {
+        await using var server = await SwitchableOAuthMcpServer.StartAsync();
+        await using var host = await StartAsync();
+        await OAuthFlowClient.SaveServerAsync(host, server.Endpoint);
+        await AuthorizeAndListAsync(host);
+        await ForgetTokenAsync(host);
+        server.SwitchToSecond();
+
+        await AuthorizeAndListAsync(host);
+
+        (await RecordedIssuerAsync(host)).ShouldBe(server.Second.Address);
+        (await ChangesAsync(host)).ShouldHaveSingleItem().After.ShouldContain("followed", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task A_registration_that_is_replaced_during_the_flow_gets_no_token_and_no_issuer()
+    {
+        await using var server = await SwitchableOAuthMcpServer.StartAsync();
+        await using var host = await StartAsync();
+        await OAuthFlowClient.SaveServerAsync(host, server.Endpoint);
+        var state = await OAuthFlowClient.StartFlowAsync(host);
+        using var deleted = await host.Client.DeleteAsync(new Uri($"/tracon/api/mcp-servers/{ServerName}", UriKind.Relative));
+        deleted.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await OAuthFlowClient.SaveServerAsync(host, server.Endpoint);
+
+        (await OAuthFlowClient.CallbackAsync(host, state)).ShouldContain("Authorization failed", Case.Sensitive);
+
+        (await RecordedIssuerAsync(host)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Authorize_with_a_token_that_still_works_says_so()
+    {
+        await using var server = await SwitchableOAuthMcpServer.StartAsync();
+        await using var host = await StartAsync();
+        await OAuthFlowClient.SaveServerAsync(host, server.Endpoint);
+        await AuthorizeAndListAsync(host);
+
+        using var answer = await StartFlowAsync(host);
+
+        var body = await answer.Content.ReadAsStringAsync();
+        answer.StatusCode.ShouldBe(HttpStatusCode.Conflict, body);
+        body.ShouldContain("Already authorized", Case.Sensitive);
+        server.First.TokenRequests.ShouldHaveSingleItem();
     }
 
     [Theory]
@@ -355,7 +467,32 @@ public sealed class McpOAuthAuthorizationServerChangeTests
         await cache.StoreTokensAsync(token, TestContext.Current.CancellationToken);
     }
 
-    private static async Task SaveWithSecretAsync(TraconTestHost host, Uri endpoint)
+    private static Task<HttpResponseMessage> SaveIssuerAsync(TraconTestHost host, string? issuer)
+        => host.Client.PutAsJsonAsync(
+            new Uri($"/tracon/api/mcp-servers/{ServerName}", UriKind.Relative),
+            new { endpoint = "https://mcp.example.test/mcp", oauthEnabled = true, oauthClientId = OAuthFlowClient.ClientId, oauthIssuer = issuer },
+            TestContext.Current.CancellationToken);
+
+    private static async Task<string?> RecordedIssuerAsync(TraconTestHost host)
+    {
+        using var document = JsonDocument.Parse(
+            await host.Client.GetStringAsync(new Uri("/tracon/api/mcp-servers", UriKind.Relative), TestContext.Current.CancellationToken));
+
+        return document.RootElement.EnumerateArray().ShouldHaveSingleItem().GetProperty("oauthIssuer").GetString();
+    }
+
+    /// <summary>Drops the stored token, as a restart does with the in-memory token store.</summary>
+    private static async Task ForgetTokenAsync(TraconTestHost host)
+    {
+        var registry = host.Services.GetRequiredService<McpOAuthTokenCacheRegistry>();
+
+        foreach (var (key, binding) in registry.Bindings)
+        {
+            await registry.RemoveAsync(key, binding, TestContext.Current.CancellationToken);
+        }
+    }
+
+    private static async Task SaveWithSecretAsync(TraconTestHost host, Uri endpoint, string? issuer = null)
     {
         using var saved = await host.Client.PutAsJsonAsync(
             new Uri($"/tracon/api/mcp-servers/{ServerName}", UriKind.Relative),
@@ -366,6 +503,7 @@ public sealed class McpOAuthAuthorizationServerChangeTests
                 oauthEnabled = true,
                 oauthClientId = OAuthFlowClient.ClientId,
                 oauthClientSecretConfigurationKey = SecretKey,
+                oauthIssuer = issuer,
                 requiresApproval = false,
             });
 

@@ -15,7 +15,7 @@ import { MixedCurrencies } from '../components/mixed-currencies';
 import { StatusDot } from '../components/status-dot';
 import { Link } from '../lib/router';
 import { runsPath } from '../lib/run-filters';
-import type { TraconMetaResponse as Meta, TimeSeriesBucket } from '@tracon/client';
+import type { PendingApproval, TraconMetaResponse as Meta, TimeSeriesBucket } from '@tracon/client';
 import type {
   ModelProviderHealth,
   OnlineEvaluationSummary,
@@ -101,6 +101,17 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
         client.GET('/api/models/health', { params: { query: { refresh: false } } }),
       ),
   });
+
+  // The requests that still wait, not the runs: a run that asked for an approval keeps its status after the answer, so
+  // a count of the runs would never go back to zero. The server lists them to an operator only. The key is the
+  // approvals screen's, so a decision taken there is counted here.
+  const countsApprovals = meta.roles.canOperate;
+  const approvals = useQuery({
+    queryKey: ['approvals-pending'],
+    queryFn: () => unwrapAs<PendingApproval[]>()(client.GET('/api/approvals/pending')),
+    enabled: countsApprovals,
+  });
+  const alertSources = [alertStats, health, ...(countsApprovals ? [approvals] : [])];
 
   return (
     <>
@@ -226,21 +237,26 @@ export function DashboardScreen({ meta }: { meta: Meta }): ReactNode {
         </Panel>
 
         <Panel className="lg:col-span-2" title={t('dashboard.alerts')}>
-          {alertStats.isPending || health.isPending ? (
+          {alertSources.some((source) => source.isPending) ? (
             <Loading rows={1} />
           ) : (
             <>
-              {alertStats.isError && (
-                <div className="p-4">
-                  <ErrorNote error={alertStats.error} onRetry={() => void alertStats.refetch()} />
-                </div>
+              {alertSources.map(
+                (source, index) =>
+                  source.isError && (
+                    <div key={index} className="p-4">
+                      <ErrorNote error={source.error} onRetry={() => void source.refetch()} />
+                    </div>
+                  ),
               )}
               <AlertsRow
                 runsWithUnknownPricing={alertStats.data?.runsWithUnknownPricing}
                 awaitingInputRuns={alertStats.data?.awaitingInputRuns}
+                awaitingApprovals={approvals.data?.length}
                 unhealthyProviders={health.data?.filter((p) => p.status === 'Unhealthy').length}
                 canAdminister={meta.roles.canAdminister}
-                canSayAllClear={alertStats.isSuccess}
+                countsApprovals={countsApprovals}
+                canSayAllClear={alertSources.every((source) => source.isSuccess)}
               />
               {meta.roles.canAdminister && (
                 <CostRecalculation hasUnpriced={(alertStats.data?.runsWithUnknownPricing ?? 0) > 0} />
@@ -582,15 +598,20 @@ function StripTile({
 function AlertsRow({
   runsWithUnknownPricing,
   awaitingInputRuns,
+  awaitingApprovals,
   unhealthyProviders,
   canAdminister,
+  countsApprovals,
   canSayAllClear,
 }: {
   runsWithUnknownPricing: number | undefined;
   awaitingInputRuns: number | undefined;
+  awaitingApprovals: number | undefined;
   unhealthyProviders: number | undefined;
   canAdminister: boolean;
-  /** `false` while the run counts are unknown: a strip with nothing to report then says nothing. */
+  /** `false` for a role the server does not list the waiting approvals to: the strip then says that it cannot count them. */
+  countsApprovals: boolean;
+  /** `false` while any of the counts is unknown: a strip with nothing to report then says nothing. */
   canSayAllClear: boolean;
 }): ReactNode {
   const t = useT();
@@ -598,8 +619,9 @@ function AlertsRow({
   const hasUnpriced = (runsWithUnknownPricing ?? 0) > 0;
   const hasUnhealthy = (unhealthyProviders ?? 0) > 0;
   const hasAwaiting = (awaitingInputRuns ?? 0) > 0;
+  const hasApprovals = (awaitingApprovals ?? 0) > 0;
 
-  if (!hasUnpriced && !hasUnhealthy && !hasAwaiting) {
+  if (!hasUnpriced && !hasUnhealthy && !hasAwaiting && !hasApprovals) {
     if (!canSayAllClear) {
       return null;
     }
@@ -607,7 +629,7 @@ function AlertsRow({
     return (
       <p className="flex items-center gap-2 px-4 py-3 text-sm text-muted">
         <StatusDot tone="success" />
-        {t('dashboard.allClear')}
+        {t(countsApprovals ? 'dashboard.allClear' : 'dashboard.allClearWithoutApprovals')}
       </p>
     );
   }
@@ -627,6 +649,11 @@ function AlertsRow({
       {hasAwaiting && (
         <Badge tone="info">
           <Link to="runs">{plural('dashboard.awaitingRuns', awaitingInputRuns ?? 0)}</Link>
+        </Badge>
+      )}
+      {hasApprovals && (
+        <Badge tone="info">
+          <Link to="approvals">{plural('dashboard.awaitingApprovals', awaitingApprovals ?? 0)}</Link>
         </Badge>
       )}
       {hasUnpriced && canAdminister && (

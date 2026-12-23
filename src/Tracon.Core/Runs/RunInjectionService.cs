@@ -63,9 +63,13 @@ internal sealed class RunInjectionService(
 
         var found = await definitions.FindAsync(run.AgentName, run.AgentVersion, cancellationToken).ConfigureAwait(false);
 
+        // A source that could not be read is not an agent that refuses injection.
+        found.ThrowIfSourceFailed();
+
         if (found.Definition is null && run.AgentVersion is not null && found.Origin == AgentDefinitionOrigin.Code)
         {
             found = await definitions.FindAsync(run.AgentName, version: null, cancellationToken).ConfigureAwait(false);
+            found.ThrowIfSourceFailed();
         }
 
         if (found.Definition is not { AllowMessageInjection: true })

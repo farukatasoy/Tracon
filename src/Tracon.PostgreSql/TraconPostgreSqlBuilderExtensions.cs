@@ -101,6 +101,9 @@ public static class TraconPostgreSqlBuilderExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
             IValidateOptions<TraconPostgreSqlOptions>,
             TraconPostgreSqlOptionsValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            IValidateOptions<TraconKnowledgeOptions>,
+            KnowledgeDimensionLimitValidator>());
 
         // Every store and service that does not depend on the database is registered
         // by the shared helper; only the store context and how the state is shared

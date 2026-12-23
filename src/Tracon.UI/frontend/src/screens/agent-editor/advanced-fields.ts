@@ -290,6 +290,34 @@ const COMPACTION_SETTINGS: readonly (keyof CompactionSettings)[] = [
   'summarizationModel',
 ];
 
+/**
+ * The summarization model to send. The screen has a box for the provider and one for the name; every other setting of
+ * the stored model stays.
+ *
+ * The provider settings are the exception: their keys carry the provider's own prefix, and the server refuses a model
+ * with the keys of another provider. No control shows them, so nobody could take them out: they go only while the
+ * provider is the stored one. The form keeps them, so a provider that is being typed does not lose them. With both
+ * boxes empty there is no summarization model.
+ */
+export function summarizationModelToSend(form: FormState): CompactionSettings['summarizationModel'] {
+  const current = form.compaction.summarizationModel;
+
+  if (current === null || current === undefined) {
+    return current;
+  }
+
+  if (current.provider.length === 0 && current.model.length === 0) {
+    return null;
+  }
+
+  const stored = form.stored?.compaction?.summarizationModel;
+
+  // The server matches provider names case-insensitively.
+  return current.providerSettings === undefined || stored?.provider.toLowerCase() === current.provider.toLowerCase()
+    ? current
+    : { ...current, providerSettings: {} };
+}
+
 /** A value that says nothing: absent, off, empty, or an object of such values. */
 function isUnset(value: unknown): boolean {
   if (value === null || value === undefined || value === false || value === '') {
@@ -356,7 +384,7 @@ export function uneditedSettings(form: FormState): string[] {
 
     // The summarization model has a provider and a model box only.
     if (controls.has('summarizationModel')) {
-      for (const [key, value] of Object.entries(form.compaction.summarizationModel ?? {})) {
+      for (const [key, value] of Object.entries(summarizationModelToSend(form) ?? {})) {
         if (key !== 'provider' && key !== 'model') {
           add(`compaction.summarizationModel.${key}`, value);
         }

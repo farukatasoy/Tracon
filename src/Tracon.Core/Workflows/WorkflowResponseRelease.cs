@@ -106,9 +106,8 @@ internal sealed class WorkflowResponseRelease(
         {
             throw Conflict(
                 $"No run can take a new answer to request '{record.RequestId}', so releasing this one would not reopen " +
-                "it. A run takes an answer when it waits for input, wrote a checkpoint of its own and its request has " +
-                $"not expired; run '{source.Id}' is {source.Status}. A run a resume started has no checkpoint until it " +
-                "makes progress.");
+                "it. A run takes an answer when it waits for input, has a checkpoint of its own and its request has " +
+                $"not expired; run '{source.Id}' is {source.Status}.");
         }
 
         var chain = await ReadChainAsync(responseRunId, tenantId, cancellationToken).ConfigureAwait(false);
@@ -116,6 +115,19 @@ internal sealed class WorkflowResponseRelease(
         await RefuseWhileAJobWorksAsync(responseRunId, chain, tenantId, cancellationToken).ConfigureAwait(false);
 
         var last = chain.Count > 0 ? chain[^1] : null;
+
+        // The newest continuation stopped, but an older one may still work, or may have finished the work.
+        if (last is not null)
+        {
+            last = await WorkflowContinuationChain
+                .FindContinuationAsync(
+                    runs,
+                    responseRunId,
+                    tenantId,
+                    static status => status is not (RunStatus.Failed or RunStatus.Canceled),
+                    cancellationToken)
+                .ConfigureAwait(false) ?? last;
+        }
 
         if (last is not null && last.Status is not (RunStatus.Failed or RunStatus.Canceled))
         {

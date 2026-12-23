@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 using FakeModelProvider = Tracon.Testing.FakeModelProvider;
@@ -129,6 +130,27 @@ public sealed class WorkflowParameterBindingTests
     }
 
     [Fact]
+    public async Task A_step_whose_schema_cannot_be_read_fails_and_does_not_run_on_its_defaults()
+    {
+        var provider = Provider();
+        var source = new UnreadableSource();
+        await using var host = await StartAsync(provider, builder => builder.AddAgentSource(source));
+
+        await SaveWorkflowAsync(host, agentNames: [Editor], workflowParameters: [Tone(required: true)]);
+        source.Fails = true;
+
+        var run = await RunAsync(host, Workflow, new WorkflowRunHttpRequest
+        {
+            Message = "Episode 12",
+            Parameters = Values(("tone", "formal")),
+        });
+
+        // The catalog still serves the agent, and every parameter of it has a default: it used to answer in a casual tone.
+        run.Status.ShouldBe(RunStatus.Failed);
+        provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_workflow_without_parameters_runs_exactly_as_before()
     {
         var provider = Provider();
@@ -254,6 +276,22 @@ public sealed class WorkflowParameterBindingTests
         Required = required,
         DefaultValue = defaultValue,
     };
+
+    /// <summary>The first source of the catalog: it holds no agent, and its listing can be made to fail.</summary>
+    private sealed class UnreadableSource : IAgentSource
+    {
+        public bool Fails { get; set; }
+
+        public string Name => "unreadable";
+
+        public int Priority => int.MinValue;
+
+        public ValueTask<IReadOnlyList<AgentDescriptor>> ListAsync(CancellationToken cancellationToken = default)
+            => Fails ? throw new InvalidOperationException("The source is down.") : new((IReadOnlyList<AgentDescriptor>)[]);
+
+        public ValueTask<AIAgent?> ResolveAsync(string agentName, string? culture = null, CancellationToken cancellationToken = default)
+            => new((AIAgent?)null);
+    }
 
     internal static FakeModelProvider Provider()
         => new FakeModelProvider("param-provider")

@@ -75,21 +75,24 @@ exact provider, model, and API surface. A text-only model can ignore the content
 reject the request.
 :::
 
-## What the OpenAI providers send
+## What each provider sends
 
-The OpenAI client library leaves a file it has no part for out of the request
-without an error, and the model then answers about a file it never saw. Tracon
-refuses such a turn instead. This table is what the OpenAI, Azure OpenAI and
-`UseOpenAICompatible()` providers send:
+A client library leaves a file it has no part for out of the request without an
+error, and the model then answers about a file it never saw. Tracon refuses such
+a turn instead. This table is what each provider sends of a file in a user message:
 
-| The turn holds | Chat Completions (`openai`, `azure-openai`, `{name}`) | Responses (`openai-responses`, `{name}-responses`) |
-|---|:-:|:-:|
-| An image, inline or by address | sent | sent |
-| A PDF document, inline | sent | sent |
-| A PDF document by address | refused | sent |
-| WAV or MP3 audio, inline | sent | refused |
-| A text file (`text/*`), inline | sent as text | sent as text |
-| Anything else, such as Ogg audio or video | refused | refused |
+| The turn holds | Chat Completions (`openai`, `azure-openai`, `{name}`) | Responses (`openai-responses`, `{name}-responses`) | `anthropic` | `google` |
+|---|:-:|:-:|:-:|:-:|
+| An image, inline or by address | sent | sent | sent | sent |
+| A PDF document, inline | sent | sent | sent | sent |
+| A PDF document by address | refused | sent | sent | sent |
+| WAV or MP3 audio, inline | sent | refused | refused | sent |
+| A text file (`text/*`), inline | sent as text | sent as text | sent | sent |
+| A text file by address | refused | refused | refused | sent |
+| Anything else, such as Ogg audio, video or JSON | refused | refused | refused | sent |
+
+"Sent" means that the file reaches the provider. The model or the API can still
+refuse the type.
 
 - **A refused file fails the run before anything is sent.** The error type is
   `attachment_unsupported` (`TraconAttachmentUnsupportedException`), and a run
@@ -98,7 +101,9 @@ refuses such a turn instead. This table is what the OpenAI, Azure OpenAI and
 - **A fallback link that can read the file takes the turn.** With a
   [fallback](/guides/reliability/#fall-back-to-a-secondary-provider) to a provider
   that accepts the type, the run succeeds there and records a
-  `ModelFallbackUsed` event with the reason `attachment_unsupported`.
+  `ModelFallbackUsed` event with the reason `attachment_unsupported`. Every model
+  call of the turn goes that way, also the call after a tool approval and a later
+  iteration of a [loop](/concepts/agent-loops/).
 - **An old file does not break the conversation.** A file of an earlier turn, or
   of a message a context provider added, goes to the model as a short note with
   its name and type. So does a file a loop judge or the compaction summarizer
@@ -109,13 +114,29 @@ refuses such a turn instead. This table is what the OpenAI, Azure OpenAI and
   keeps the history itself removes that message before the next request, or
   sends it to a model that reads it. A session that Tracon keeps does not store
   a refused turn.
-- **In a sequential workflow you build with Agent Framework, each agent gets the
-  original input with its files**, so an agent on a model that cannot read one
-  refuses its turn. Give that agent a fallback to a model that can.
+- **In a sequential workflow, a file an earlier agent answered about is past.** The
+  next agent gets the earlier agent's answer and a note in place of a file its
+  model cannot read. This needs an agent that Tracon binds (`GetWorkflowAgent`, or
+  a stored workflow); an agent of your own does not mark its answer.
 
-The other providers are not covered by this refusal. The Anthropic provider still
-leaves audio, video and other types it has no part for out of the request without
-an error.
+Your own `IModelProvider` is not covered by this refusal.
+
+### A file a tool returned
+
+A file in a tool result does not fail the turn. Where the library sends it as a
+file, the model reads it. Where the library would write the bytes into the request
+as base64 text, Tracon sends a short note instead: the file's name, type and size,
+and that the model did not see it.
+
+| The tool returned | Chat Completions | Responses | `anthropic` | `google` |
+|---|:-:|:-:|:-:|:-:|
+| PNG, JPEG or WebP image, PDF, plain text | note | sent | sent | sent |
+| Another image or `text/*` type | note | sent | sent | note |
+| Anything else, such as audio or JSON | note | sent | note | note |
+
+A stored conversation keeps a tool result as JSON, so in a later turn a file of an
+earlier tool result is a note on every provider. To give a model on Chat
+Completions the content of a text file, return the text from the tool, not a file.
 
 To let an agent on an OpenAI model handle audio it cannot read, transcribe the
 file first, or give the binding a fallback to a model that reads it.

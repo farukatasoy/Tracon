@@ -181,7 +181,6 @@ export function RunDetailScreen({ id, canOperate = false }: { id: string; canOpe
     queryFn: () =>
       unwrapAs<RunTrace>()(client.GET('/api/runs/{runId}/trace', { params: { path: { runId: id } } })),
     enabled: finished && run.data?.parentRunId == null,
-    retry: (_, error) => !(error instanceof TraconError && error.status === 404),
   });
 
   const toolCalls = useQuery({
@@ -590,6 +589,10 @@ export function RunDetailScreen({ id, canOperate = false }: { id: string; canOpe
               <Loading rows={5} />
             ) : trace.isSuccess ? (
               <Waterfall trace={trace.data} />
+            ) : !(trace.error instanceof TraconError && trace.error.status === 404) ? (
+              <div className="p-4">
+                <ErrorNote error={trace.error} onRetry={() => void trace.refetch()} />
+              </div>
             ) : (
               /* Sampling decided this, not the operator; the body names the
                  setting that changes it. */
@@ -603,12 +606,16 @@ export function RunDetailScreen({ id, canOperate = false }: { id: string; canOpe
           <Panel title={t('runDetail.toolCalls', { count: toolCalls.data?.length ?? 0 })}>
             {toolCalls.isPending ? (
               <Loading rows={3} />
-            ) : (toolCalls.data ?? []).length === 0 ? (
+            ) : toolCalls.isError ? (
+              <div className="p-4">
+                <ErrorNote error={toolCalls.error} onRetry={() => void toolCalls.refetch()} />
+              </div>
+            ) : toolCalls.data.length === 0 ? (
               /* Recorded: the agent either called a tool or it did not. */
               <Empty title={t('runDetail.noToolCalls.title')}>{t('runDetail.noToolCalls.body')}</Empty>
             ) : (
               <ul className="divide-y divide-line">
-                {(toolCalls.data ?? []).map((call) => (
+                {toolCalls.data.map((call) => (
                   <ToolCallRow key={call.id} call={call} />
                 ))}
               </ul>

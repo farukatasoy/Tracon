@@ -46,6 +46,7 @@ export function serverFields(server: McpServerDefinition): McpServerFields {
     oauthClientSecretConfigurationKey: server.oauthClientSecretConfigurationKey ?? null,
     oauthScopes: server.oauthScopes ?? null,
     oauthAuthorizationMode: server.oauthAuthorizationMode,
+    oauthIssuer: server.oauthIssuer ?? null,
   };
 }
 
@@ -294,6 +295,14 @@ export function McpServerForm({
               value={fields.oauthScopes ?? ''}
               placeholder="repo read:user"
               onChange={(event) => change({ oauthScopes: event.target.value })}
+            />
+          </Field>
+
+          <Field label={t('mcp.oauthIssuer')} hint={t('mcp.oauthIssuerHint')}>
+            <TextInput
+              value={fields.oauthIssuer ?? ''}
+              placeholder="https://login.example.com"
+              onChange={(event) => change({ oauthIssuer: event.target.value })}
             />
           </Field>
         </>

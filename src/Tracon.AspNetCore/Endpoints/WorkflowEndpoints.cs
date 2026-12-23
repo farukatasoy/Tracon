@@ -491,8 +491,8 @@ internal static partial class WorkflowEndpoints
                 "A new answer starts the workflow from the waiting run's checkpoint: side effects the stopped run " +
                 "already had are not undone and can happen again. 409: the answer's run, or a run that continues it, " +
                 "waits for another request, is running or queued, completed, or still has a job; no run can take a new " +
-                "answer to the request (one takes it when it waits for input, wrote a checkpoint of its own and the " +
-                "request has not expired; a run a resume started has no checkpoint until it makes progress); the answer " +
+                "answer to the request (one takes it when it waits for input, has a checkpoint of its own and the " +
+                "request has not expired); the answer " +
                 "is already abandoned; the workflow opens a branch for every answer; or the answer decided a tool call " +
                 "and nothing shows that it did not run: only a queued answer whose job ended before any worker took it " +
                 "is released. " +

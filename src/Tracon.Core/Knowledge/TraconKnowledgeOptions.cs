@@ -16,6 +16,10 @@ public sealed class TraconKnowledgeOptions
     /// The embedding dimensions. They are fixed with the schema. Changing them
     /// invalidates all embeddings.
     /// </summary>
+    /// <remarks>
+    /// The knowledge tables of PostgreSQL (<c>EnableKnowledge</c>) take at most 2000: the index over the vectors takes
+    /// no more. A larger value is refused at startup. A <c>VectorData</c> store has the limit of its own index.
+    /// </remarks>
     public int Dimensions { get; set; } = 1536;
 
     /// <summary>

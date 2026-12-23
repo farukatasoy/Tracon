@@ -454,7 +454,7 @@ internal static partial class GovernanceEndpoints
                 "'headerConfigurationKeys' cannot be combined with OAuth. A body that carries the " +
                 "removed field 'authorizationConfigurationKey' is rejected with 400 that names " +
                 "'headerConfigurationKeys' as its replacement. 'headers' or 'headerConfigurationKeys' left out or null keeps the stored " +
-                "map; '{}' removes it. Every other field is replaced. Changing 'endpoint' without " +
+                "map; '{}' removes it. 'oauthIssuer' left out or null keeps the stored address; '' removes it. Every other field is replaced. Changing 'endpoint' without " +
                 "sending the maps keeps them, so the stored headers and the resolved credential " +
                 "values go to the NEW address.");
 
@@ -571,6 +571,9 @@ internal static partial class GovernanceEndpoints
                 {
                     return McpNotRegisteredProblem();
                 }
+
+                // The server names its prompts, and a name can hold a slash.
+                prompt = SentRouteValue.Of(httpContext, prompt);
 
                 var (request, bindError) = await RequestBodyBinding
                     .ReadOptionalAsync<McpPromptArgumentsRequest>(httpContext, cancellationToken)
@@ -767,6 +770,11 @@ internal static partial class GovernanceEndpoints
                                 "no OAuth callback address is configured, or the server has no client id to present " +
                                 "(a client ID metadata document needs an HTTPS callback address).",
                         statusCode: StatusCodes.Status409Conflict),
+                    McpOAuthOperationStatus.AlreadyAuthorized => TypedResults.Problem(
+                        title: "Already authorized",
+                        detail: $"Server '{name}' accepted the connection without asking for an authorization, so there is nothing " +
+                                "to authorize: its stored token still works, or it needs none.",
+                        statusCode: StatusCodes.Status409Conflict),
                     McpOAuthOperationStatus.AuthorizationServerChanged => TypedResults.Problem(
                         title: "Authorization server changed",
                         detail: result.Error,
@@ -783,11 +791,14 @@ internal static partial class GovernanceEndpoints
             .WithDescription(
                 "The administrator is redirected to the returned 'authorizationUri'. After approval, " +
                 "the provider redirects back to the '/oauth/callback' endpoint; that endpoint uses the 'state' value for CSRF protection. " +
-                "When the server now names another authorization server than the one its stored token came from, a " +
-                "registration without a client secret is authorized again at the new one; a registration with a client " +
-                "secret answers 409, and that request sends nothing to the new server. Both outcomes are written to the " +
-                "audit trail as 'mcp.oauth.authorization-server-changed'. With no stored token there is nothing to " +
-                "compare, and the authorization goes to the server the MCP server names, client secret included.");
+                "The first authorization that succeeds records the authorization server in 'oauthIssuer'. When the MCP " +
+                "server names another one later, a registration without a client secret is authorized again at the new " +
+                "one, which is then recorded; a registration with a client secret answers 409, and that request sends " +
+                "nothing to the new server. Both outcomes are written to the audit trail as " +
+                "'mcp.oauth.authorization-server-changed'. While 'oauthIssuer' is empty and no token is stored there is " +
+                "nothing to compare, and the authorization goes to the server the MCP server names, client secret " +
+                "included; save 'oauthIssuer' first to decide the server yourself. A server that accepts the connection " +
+                "without asking for an authorization, because the stored token still works, answers 409.");
     }
 
     private static ProblemHttpResult McpNotRegisteredProblem()

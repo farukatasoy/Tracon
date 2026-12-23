@@ -325,7 +325,7 @@ internal sealed partial class SqliteQueries
                 (@id, @tenant_id, @name, @description, @endpoint, @transport,
                  @headers, @enabled, @requires_approval, @now, @now,
                  @oauth_enabled, @oauth_client_id, @oauth_client_secret_configuration_key, @oauth_scopes, @oauth_authorization_mode,
-                 @header_configuration_keys, @oauth_client_registration)
+                 @header_configuration_keys, @oauth_client_registration, @oauth_issuer)
             ON CONFLICT (tenant_id, name) DO UPDATE
                 SET description                          = excluded.description,
                     endpoint                              = excluded.endpoint,
@@ -340,7 +340,8 @@ internal sealed partial class SqliteQueries
                     oauth_scopes                            = excluded.oauth_scopes,
                     oauth_authorization_mode                = excluded.oauth_authorization_mode,
                     header_configuration_keys               = excluded.header_configuration_keys,
-                    oauth_client_registration               = excluded.oauth_client_registration
+                    oauth_client_registration               = excluded.oauth_client_registration,
+                    oauth_issuer                            = CASE WHEN @keep_oauth_issuer = 1 THEN {Schema}mcp_servers.oauth_issuer ELSE excluded.oauth_issuer END
             RETURNING {McpServerColumns};
             """;
 

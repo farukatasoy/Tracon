@@ -179,8 +179,13 @@ public sealed class ExternalIdentityOverrideTests
     [Fact]
     public async Task The_export_counts_unresolved_conversations_in_the_identity_header()
     {
+        using var database = new TempSqliteDatabase("identity-data-subject-export");
         await using var host = await TraconTestHost.StartAsync(
-            configureTracon: Acme,
+            configureTracon: builder =>
+            {
+                Acme(builder);
+                builder.UseSqlite(database.ConnectionString);
+            },
             configureServices: static services => services.AddSingleton<IDataSubjectResolver>(new EmptyScopeResolver()));
 
         using var response = await host.Client.GetAsync(

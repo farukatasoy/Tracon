@@ -211,6 +211,9 @@ internal static class OpenAIConversationsEndpoints
         [FromServices] IOptionsMonitor<TraconSessionOwnershipOptions>? sessionOwnershipOptions,
         CancellationToken cancellationToken)
     {
+        // The route value keeps an encoded slash encoded: everything below, the access checks first, acts on the id the caller sent.
+        conversationId = SentRouteValue.Of(httpContext, conversationId);
+
         // A conversation id is local to the calling tenant: an id that only
         // another tenant holds is an unused id here, a reservation like any
         // other. The gate refuses only a store that hands back a record
@@ -280,6 +283,9 @@ internal static class OpenAIConversationsEndpoints
         [FromServices] IOptionsMonitor<TraconSessionOwnershipOptions>? sessionOwnershipOptions,
         CancellationToken cancellationToken)
     {
+        // The route value keeps an encoded slash encoded: everything below, the access checks first, acts on the id the caller sent.
+        conversationId = SentRouteValue.Of(httpContext, conversationId);
+
         if (!await SessionTenantGate
                 .MayUseAsync(sessions, conversationId, tenantContext.TenantId, cancellationToken)
                 .ConfigureAwait(false))
@@ -329,6 +335,9 @@ internal static class OpenAIConversationsEndpoints
         int? limit,
         CancellationToken cancellationToken)
     {
+        // The route value keeps an encoded slash encoded: everything below, the access checks first, acts on the id the caller sent.
+        conversationId = SentRouteValue.Of(httpContext, conversationId, segmentsAfter: 1);
+
         if (!await SessionTenantGate
                 .MayUseAsync(sessions, conversationId, tenantContext.TenantId, cancellationToken)
                 .ConfigureAwait(false))

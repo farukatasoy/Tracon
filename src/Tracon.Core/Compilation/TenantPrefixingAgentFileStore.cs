@@ -11,7 +11,7 @@ namespace Tracon;
 /// <remarks>
 /// <para>
 /// <see cref="Microsoft.Agents.AI.AgentFileStore"/> is, by default, a SINGLE
-/// store shared process-wide (<c>InMemoryAgentFileStore</c>, <c>TryAddSingleton</c>).
+/// store shared process-wide (<see cref="OrdinalInMemoryAgentFileStore"/>).
 /// Without this wrapper, a recursive search performed from the root
 /// <c>"/"</c> directory by one tenant's agent with <c>EnableTextSearch</c> on
 /// could see files another tenant wrote via <c>EnableFileMemory</c> - a
@@ -116,8 +116,8 @@ internal sealed class TenantPrefixingAgentFileStore : Microsoft.Agents.AI.AgentF
     {
         ArgumentNullException.ThrowIfNull(path);
 
-        // The inner store (e.g. InMemoryAgentFileStore) requires the path to be
-        // RELATIVE and NOT START with '/' (NormalizeRelativePath). "" and "/"
+        // The inner store (e.g. OrdinalInMemoryAgentFileStore) requires the path to be
+        // RELATIVE and NOT START with '/'. "" and "/"
         // represent the caller's own root directory ("me").
         if (path.Length == 0 || string.Equals(path, "/", StringComparison.Ordinal))
         {

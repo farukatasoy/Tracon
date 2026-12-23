@@ -228,6 +228,13 @@ internal sealed class CompositeAgentCatalog : IAgentCatalog
             // their own words. The values are checked afterwards: a name no schema declares is unknown.
             var plain = await ResolveAsync(agentName, options with { Parameters = null }, cancellationToken).ConfigureAwait(false);
 
+            // The agent declares parameters and the lookup could not read them: the values are not unknown, the source is
+            // unreadable.
+            if (values.Count > 0 && plain?.GetService<UnboundParameterGuard>() is not null)
+            {
+                found.ThrowIfSourceFailed();
+            }
+
             if (factory.Validate([], values) is { IsValid: false } unknown)
             {
                 throw ParameterValueSet.Failure(

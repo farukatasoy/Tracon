@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Tracon.SqlProviders.Tests;
 
@@ -149,6 +150,9 @@ public sealed class SqlProviderRegistrationParityTests
             "store exists only while EnableKnowledge is on and a factory that returns null fails under Autofac",
         [typeof(VectorSearchStoreSlot)] =
             "PostgreSQL only: the one provider that ships a vector search store fills the slot",
+        [typeof(IValidateOptions<TraconKnowledgeOptions>)] =
+            "PostgreSQL only: the index of its knowledge tables limits the embedding dimensions, and the other two " +
+            "have no such tables",
     };
 
     /// <summary>
@@ -391,6 +395,11 @@ public sealed class SqlProviderRegistrationParityTests
         RegisteredServiceTypes(PostgreSql).Contains(slot).ShouldBeTrue("PostgreSQL fills the vector search slot");
         RegisteredServiceTypes(SqlServer).Contains(slot).ShouldBeFalse("SQL Server leaves Core's empty slot");
         RegisteredServiceTypes(Sqlite).Contains(slot).ShouldBeFalse("SQLite leaves Core's empty slot");
+
+        var knowledgeLimit = Describe(typeof(IValidateOptions<TraconKnowledgeOptions>), optionsType: null);
+        RegisteredServiceTypes(PostgreSql).Contains(knowledgeLimit).ShouldBeTrue("the knowledge tables of PostgreSQL limit the dimensions");
+        RegisteredServiceTypes(SqlServer).Contains(knowledgeLimit).ShouldBeFalse("SQL Server has no knowledge tables");
+        RegisteredServiceTypes(Sqlite).Contains(knowledgeLimit).ShouldBeFalse("SQLite has no knowledge tables");
 
         // A contract without an AddTracon() default must be declared, and a
         // declared one must really have none.

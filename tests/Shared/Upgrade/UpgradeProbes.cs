@@ -707,6 +707,9 @@ internal static class UpgradeProbes
                 : McpOAuthClientRegistration.PreRegistered);
             oauth.OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.PreRegistered);
 
+            // Nothing was recorded before the column existed; the next authorization fills it.
+            docs.OAuthIssuer.ShouldBe(scope.Had("mcp_servers", "oauth_issuer") ? "https://login.example.com/tenant" : null);
+
             if (!scope.Strict)
             {
                 return;

@@ -80,6 +80,57 @@ internal static class WorkflowContinuationChain
         return continuations;
     }
 
+    /// <summary>
+    /// Finds a run in the given state among every run that continues one run, directly or through another. The chain follows
+    /// the newest continuation at each link; when a lease was lost while its owner was still alive, an older one can still
+    /// work, or can have finished, beside it.
+    /// </summary>
+    /// <param name="runStore">The run store.</param>
+    /// <param name="headRunId">The run the continuations started from; it is not judged itself.</param>
+    /// <param name="tenantId">The tenant the runs must belong to.</param>
+    /// <param name="isMatch">Judges the state of a continuation.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The newest match closest to the head; <see langword="null"/> when no continuation matches.</returns>
+    public static async ValueTask<RunRecord?> FindContinuationAsync(
+        IRunStore runStore,
+        Guid headRunId,
+        string tenantId,
+        Func<RunStatus, bool> isMatch,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(runStore);
+        ArgumentNullException.ThrowIfNull(isMatch);
+
+        var seen = new HashSet<Guid> { headRunId };
+        var open = new Queue<Guid>([headRunId]);
+
+        while (open.TryDequeue(out var runId) && seen.Count <= MaxLength)
+        {
+            var continuations = await runStore
+                .QueryRunsAsync(
+                    new RunQuery { TenantId = tenantId, ContinuedFromRunId = runId, Kind = RunKind.Workflow, Take = MaxLength },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (var continuation in continuations)
+            {
+                if (!seen.Add(continuation.Id))
+                {
+                    continue;
+                }
+
+                if (isMatch(continuation.Status))
+                {
+                    return continuation;
+                }
+
+                open.Enqueue(continuation.Id);
+            }
+        }
+
+        return null;
+    }
+
     private static async ValueTask ExtendAsync(
         IRunStore runStore,
         List<RunRecord> chain,

@@ -389,6 +389,8 @@ Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_doe
 Tracon.Testing.Contracts.Storage.JobStoreContract.Lease_with_two_tenant_caps_still_honors_the_lane_filter() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.JobStoreContract.Retry_preserves_the_jobs_lane() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.McpServerStoreContract
+Tracon.Testing.Contracts.Storage.McpServerStoreContract.A_save_without_an_issuer_keeps_the_recorded_one() -> System.Threading.Tasks.Task!
+Tracon.Testing.Contracts.Storage.McpServerStoreContract.An_issuer_is_recorded_only_over_the_value_the_caller_read() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.Deleting_a_nonexistent_record_returns_false() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.Every_field_of_a_server_survives_a_round_trip() -> System.Threading.Tasks.Task!
 Tracon.Testing.Contracts.Storage.McpServerStoreContract.Header_configuration_keys_are_preserved() -> System.Threading.Tasks.Task!

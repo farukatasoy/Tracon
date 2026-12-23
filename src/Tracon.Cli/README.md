@@ -59,11 +59,12 @@ progress, the command reports it after its migrations and exits `2` as well.
 When the database already has an optional set that the command was not given, one
 warning line on standard error names it, and the exit code does not change.
 
-These three commands refuse an argument they do not take: an unknown option, an
-option the provider does not have, a word that belongs to no option, an option
-given twice, a missing value, an invalid name and a connection string the driver
-cannot read. Each is an argument error (`1`) reported before a connection is
-opened, and the message does not repeat a value. `--help` after any of them
+Every command of the tool refuses an argument it does not take: an unknown option,
+a word that belongs to no option, an option given twice (only `--agent` and
+`--workflow` of `export` repeat) and a missing value. These three also refuse an
+option the provider does not have, an invalid name and a connection string the
+driver cannot read. Each is an argument error (`1`) reported before the command
+does anything, and the message does not repeat a value. `--help` after any command
 prints the usage and does nothing else.
 
 ## `agent-skill`: the procedure an agent reads first

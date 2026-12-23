@@ -181,9 +181,9 @@ internal static class McpTransportFactory
     /// A configured key counts even while its value is empty, because the registration is a confidential client.
     /// </summary>
     /// <remarks>
-    /// Such a secret was given to one authorization server. While a stored token shows which one, a changed
-    /// authorization server is followed only for a client without a secret. With no token to read there is nothing to
-    /// compare, and the secret goes to the server the MCP server names.
+    /// Such a secret was given to one authorization server (<see cref="McpServerDefinition.OAuthIssuer"/>), so a changed
+    /// server is followed only for a client without a secret. While no server is recorded and no token is stored there
+    /// is nothing to compare, and the secret goes to the server the MCP server names.
     /// </remarks>
     public static bool HoldsClientSecret(McpServerDefinition server)
         => server.OAuthClientRegistration == McpOAuthClientRegistration.PreRegistered
@@ -222,7 +222,7 @@ internal static class McpTransportFactory
             Scopes = ParseScopes(server.OAuthScopes),
             RedirectUri = BuildCallbackUri(baseUri, server.Name),
             TokenCache = tokenCache,
-            // The SDK's default choice, plus the check that the server is still the one the token came from.
+            // The SDK's default choice, plus the check that the server is still the registration's own.
             AuthServerSelector = tokenCache.SelectAuthorizationServer,
             AuthorizationCallbackHandler = authorizationCallback,
         };
@@ -245,7 +245,11 @@ internal static class McpTransportFactory
             mcpOptions,
             keySpace,
             // No administrator is here to accept another authorization server, so none is followed.
-            new ReauthorizationTokenCache(tokenCache, follow: false, change => LogServerChange(server, change, logger)),
+            new ReauthorizationTokenCache(
+                tokenCache,
+                server.OAuthIssuer,
+                McpAuthorizationFlow.Background,
+                change => LogServerChange(server, change, logger)),
             logger,
             (_, _) => Task.FromException<AuthorizationResult?>(
                 new InvalidOperationException(
@@ -256,7 +260,8 @@ internal static class McpTransportFactory
         => logger.LogWarning(
             "The authorization server of MCP server '{ServerName}' changed from '{PreviousServer}' to '{CurrentServer}', " +
             "so its stored token is not used with it. Check that the new server is the right one, then select " +
-            "'Authorize' on the server; a registration with a client secret has to be created again.",
+            "'Authorize' on the server; for a registration with a client secret, first save it with the client id and " +
+            "secret registered at the new server and with 'oauthIssuer' set to its address.",
             server.Name,
             McpAuthorizationServerChange.Describe(change.Previous),
             McpAuthorizationServerChange.Describe(change.Current));

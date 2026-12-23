@@ -10,6 +10,27 @@ namespace Tracon.PostgreSql.IntegrationTests;
 public sealed class OptionalMigrationSetTests(PostgresFixture fixture)
 {
     /// <summary>
+    /// The limit the settings are checked against is the database's: the index over the vectors is built with 2,000
+    /// dimensions and refused with one more. When this fails for 2,001, pgvector takes more and the check can be raised.
+    /// </summary>
+    [Fact]
+    public async Task The_vector_index_takes_the_dimensions_the_settings_allow_and_no_more()
+    {
+        await using var largest = await PostgresTestContext.CreateAsync(
+            fixture, vectorDimensions: KnowledgeDimensionLimitValidator.MaxDimensions);
+
+        (await largest.Migrations.GetSnapshotAsync()).PendingMigrations.ShouldBeEmpty();
+
+        await using var tooLarge = await PostgresTestContext.CreateAsync(
+            fixture, applyMigrations: false, vectorDimensions: KnowledgeDimensionLimitValidator.MaxDimensions + 1);
+
+        var failure = await Should.ThrowAsync<TraconException>(async () => await tooLarge.Migrations.ApplyAsync());
+
+        failure.Message.ShouldContain("0001_vector");
+        failure.Message.ShouldContain("2000 dimensions");
+    }
+
+    /// <summary>
     /// <c>GetSnapshotAsync</c> must not report a disabled set's files as
     /// pending — skipping by file name alone would leave a
     /// permanently-Degraded diagnostic.

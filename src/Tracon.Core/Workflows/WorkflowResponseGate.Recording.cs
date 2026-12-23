@@ -363,6 +363,7 @@ internal sealed partial class WorkflowResponseGate
     /// <param name="Labels">The labels the new run carries.</param>
     /// <param name="ToolApproval">What the answer decides about a tool call; <see langword="null"/> for any other request.</param>
     /// <param name="NewRunIdChosen">Whether the caller chose <paramref name="NewRunId"/>.</param>
+    /// <param name="CheckpointId">The checkpoint the answer names; <see langword="null"/> for the waiting run's latest.</param>
     private sealed record Answer(
         RunRecord Source,
         string RequestId,
@@ -374,7 +375,8 @@ internal sealed partial class WorkflowResponseGate
         string? UserId,
         IReadOnlyDictionary<string, string>? Labels,
         ToolApprovalAnswer? ToolApproval = null,
-        bool NewRunIdChosen = false);
+        bool NewRunIdChosen = false,
+        string? CheckpointId = null);
 
     /// <summary>The decision an answer makes about the tool call a request waits for.</summary>
     /// <param name="Facts">The call the request waits for, as the request recorded it.</param>

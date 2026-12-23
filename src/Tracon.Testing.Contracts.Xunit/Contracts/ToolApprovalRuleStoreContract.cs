@@ -333,6 +333,7 @@ public abstract class McpServerStoreContract : TenantIsolationContract<IMcpServe
             OAuthClientSecretConfigurationKey = "Tracon:McpSecrets:ClientSecret",
             OAuthScopes = "repo read:user",
             OAuthClientRegistration = McpOAuthClientRegistration.ClientMetadataDocument,
+            OAuthIssuer = "https://login.example.test/tenant",
         };
 
         var saved = await Store.SaveAsync(written);
@@ -357,6 +358,7 @@ public abstract class McpServerStoreContract : TenantIsolationContract<IMcpServe
             server.OAuthScopes.ShouldBe("repo read:user");
             server.OAuthAuthorizationMode.ShouldBe(McpOAuthAuthorizationMode.AuthorizationCode);
             server.OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.ClientMetadataDocument);
+            server.OAuthIssuer.ShouldBe("https://login.example.test/tenant");
         }
     }
 
@@ -385,6 +387,51 @@ public abstract class McpServerStoreContract : TenantIsolationContract<IMcpServe
 
         back.OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.PreRegistered);
         read.ShouldNotBeNull().OAuthClientRegistration.ShouldBe(McpOAuthClientRegistration.PreRegistered);
+    }
+
+    [Fact]
+    public async Task A_save_without_an_issuer_keeps_the_recorded_one()
+    {
+        // The recorded authorization server is what keeps a client secret from being sent to another one. A save that
+        // does not know the field, such as a server your startup code registers again, must not remove it.
+        await Store.SaveAsync(Server("tenant-a", "issuer") with { OAuthIssuer = "https://login.example.test/a" });
+
+        var kept = await Store.SaveAsync(Server("tenant-a", "issuer") with { Description = "saved again" });
+
+        kept.OAuthIssuer.ShouldBe("https://login.example.test/a");
+        kept.Description.ShouldBe("saved again");
+        (await Store.GetAsync("tenant-a", "issuer"))!.OAuthIssuer.ShouldBe("https://login.example.test/a");
+
+        var replaced = await Store.SaveAsync(Server("tenant-a", "issuer") with { OAuthIssuer = "https://login.example.test/b" });
+        replaced.OAuthIssuer.ShouldBe("https://login.example.test/b");
+
+        var removed = await Store.SaveAsync(Server("tenant-a", "issuer") with { OAuthIssuer = string.Empty });
+        removed.OAuthIssuer.ShouldBeNull();
+        (await Store.GetAsync("tenant-a", "issuer"))!.OAuthIssuer.ShouldBeNull();
+
+        (await Store.SaveAsync(Server("tenant-a", "empty") with { OAuthIssuer = string.Empty })).OAuthIssuer.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task An_issuer_is_recorded_only_over_the_value_the_caller_read()
+    {
+        const string First = "https://login.example.test/a";
+        const string Second = "https://login.example.test/A";
+        var server = await Store.SaveAsync(Server("tenant-a", "recorded") with { OAuthScopes = "read" });
+
+        (await Store.TrySetOAuthIssuerAsync("tenant-b", server.Id, null, First)).ShouldBeFalse("another tenant's server");
+        (await Store.TrySetOAuthIssuerAsync("tenant-a", Guid.NewGuid(), null, First)).ShouldBeFalse("no such server");
+        (await Store.TrySetOAuthIssuerAsync("tenant-a", server.Id, First, Second)).ShouldBeFalse("nothing is recorded yet");
+        (await Store.TrySetOAuthIssuerAsync("tenant-a", server.Id, null, First)).ShouldBeTrue();
+        (await Store.TrySetOAuthIssuerAsync("tenant-a", server.Id, null, Second)).ShouldBeFalse("a value is recorded now");
+        (await Store.TrySetOAuthIssuerAsync("tenant-a", server.Id, Second, "https://other.example.test")).ShouldBeFalse("an address is compared exactly");
+
+        var read = (await Store.GetAsync("tenant-a", "recorded")).ShouldNotBeNull();
+        read.OAuthIssuer.ShouldBe(First);
+        read.OAuthScopes.ShouldBe("read");
+
+        (await Store.TrySetOAuthIssuerAsync("tenant-a", server.Id, First, Second)).ShouldBeTrue();
+        (await Store.GetAsync("tenant-a", "recorded"))!.OAuthIssuer.ShouldBe(Second);
     }
 
     [Fact]

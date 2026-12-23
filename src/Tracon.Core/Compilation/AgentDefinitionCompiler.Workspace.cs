@@ -63,7 +63,7 @@ public sealed partial class AgentDefinitionCompiler
             };
         }
 
-        if (_fileStore is InMemoryAgentFileStore
+        if (_fileStore is OrdinalInMemoryAgentFileStore or InMemoryAgentFileStore
             && _tenantContext is not null and not (FixedTenantContext or SingleTenantContext)
             && _loggerFactory?.CreateLogger<AgentDefinitionCompiler>() is { } logger
             && logger.IsEnabled(LogLevel.Warning))

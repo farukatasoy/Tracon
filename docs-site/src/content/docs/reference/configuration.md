@@ -588,7 +588,7 @@ not enable sampling.
 | `ContentGuard:Pattern:DeniedTerms` | Empty |
 | `ContentGuard:Pattern:MaskedPii` | `None`; comma-separated names, empty means none. A name it does not know fails at startup |
 | `ContentGuard:Pattern:MaskReplacement` | `[redacted]` |
-| `Knowledge:Dimensions` | `1536` |
+| `Knowledge:Dimensions` | `1536`; at most `2000` with `PostgreSql:EnableKnowledge` |
 | `Knowledge:ChunkSize` | `1000`, in `ChunkUnit` units |
 | `Knowledge:ChunkOverlap` | `100`, in `ChunkUnit` units |
 | `Knowledge:ChunkUnit` | `Characters`; or `Tokens`, estimated with the `o200k_base` encoding |

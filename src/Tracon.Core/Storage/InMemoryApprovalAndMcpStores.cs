@@ -156,18 +156,52 @@ internal sealed class InMemoryMcpServerStore : IMcpServerStore
             static (_, change) => change.Server with
             {
                 Id = change.Server.Id == Guid.Empty ? TraconId.NewId() : change.Server.Id,
+                OAuthIssuer = NullWhenEmpty(change.Server.OAuthIssuer),
                 CreatedAt = change.Now,
                 UpdatedAt = change.Now,
             },
             static (_, existing, change) => change.Server with
             {
                 Id = existing.Id,
+                OAuthIssuer = change.Server.OAuthIssuer is null ? existing.OAuthIssuer : NullWhenEmpty(change.Server.OAuthIssuer),
                 CreatedAt = existing.CreatedAt,
                 UpdatedAt = change.Now,
             },
             (Server: server, Now: DateTimeOffset.UtcNow));
 
         return new ValueTask<McpServerDefinition>(saved);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<bool> TrySetOAuthIssuerAsync(
+        string tenantId,
+        Guid serverId,
+        string? expected,
+        string issuer,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        tenantId = AmbientTenantScope.Normalize(tenantId);
+
+        while (true)
+        {
+            var (key, stored) = _servers.FirstOrDefault(entry =>
+                entry.Value.Id == serverId && string.Equals(entry.Key.TenantId, tenantId, StringComparison.Ordinal));
+
+            if (stored is null || !string.Equals(stored.OAuthIssuer, expected, StringComparison.Ordinal))
+            {
+                return new ValueTask<bool>(false);
+            }
+
+            // Replaces the definition that was compared, never one that was saved since.
+            if (_servers.TryUpdate(key, stored with { OAuthIssuer = issuer }, stored))
+            {
+                return new ValueTask<bool>(true);
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -186,6 +220,8 @@ internal sealed class InMemoryMcpServerStore : IMcpServerStore
     }
 
     private static (string TenantId, string Name) Key(string tenantId, string name) => (tenantId, name);
+
+    private static string? NullWhenEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 }
 
 /// <summary>

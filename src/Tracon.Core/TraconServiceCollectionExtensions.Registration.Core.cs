@@ -362,14 +362,14 @@ public static partial class TraconServiceCollectionExtensions
                 })));
 
         // File store for memory-backed AIContextProviders (FileMemoryProvider,
-        // TextSearchProvider). MAF's own abstraction (not a file system); this
-        // implementation has no persistent version, it lives in memory. The persistent
-        // version will connect to a later storage table.
+        // TextSearchProvider). MAF's own abstraction (not a file system). Not MAF's in-memory
+        // store: that one ignores letter case, so two agents whose names differ only in it would
+        // share one memory. A SQL provider replaces this with its own store.
         // MAAI001: AgentFileStore is marked "evaluation purposes only" - the
         // rationale is the same as in AgentDefinitionCompiler.
 #pragma warning disable MAAI001
         services.TryAddTraconDefault<Microsoft.Agents.AI.AgentFileStore>(
-            static _ => new Microsoft.Agents.AI.InMemoryAgentFileStore());
+            static provider => new OrdinalInMemoryAgentFileStore(provider.GetService<TimeProvider>()));
 #pragma warning restore MAAI001
 
         // Compiler and cache. The cache takes its two bounds from Tracon:AgentCache and the clock from the

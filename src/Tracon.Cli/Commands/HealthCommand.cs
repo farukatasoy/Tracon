@@ -16,6 +16,8 @@ internal static class HealthCommand
 
     public static async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
+        CliArgs.RequireKnown(args, ["--url", "--token"], ["--json"]);
+
         var url = CliArgs.RequireOption(args, "--url");
         var token = CliArgs.GetOption(args, "--token") ?? Environment.GetEnvironmentVariable("TRACON_TOKEN");
         var asJson = CliArgs.HasFlag(args, "--json");

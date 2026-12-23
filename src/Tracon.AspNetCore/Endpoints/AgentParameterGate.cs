@@ -60,10 +60,19 @@ internal static class AgentParameterGate
 
         try
         {
-            definition = (await services
+            var found = await services
                 .GetRequiredService<AgentDefinitionLookup>()
                 .FindAsync(agentName, version, cancellationToken)
-                .ConfigureAwait(false)).Definition;
+                .ConfigureAwait(false);
+
+            // The schema of a source that could not be read is not known, so the supplied values cannot be called unknown.
+            // A run without values goes on: the catalog resolves the agent next and gives its own answer.
+            if (parameters is { Count: > 0 })
+            {
+                found.ThrowIfSourceFailed();
+            }
+
+            definition = found.Definition;
         }
         catch (TraconException ex)
         {

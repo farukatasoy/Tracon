@@ -597,11 +597,18 @@ foreach (var name in (string[])["ollama", "foundry-local"])
     }
 }
 
+// Most demo agents have tools. A model the catalog marks "SupportsTools": false refuses a request with tools on
+// Chat Completions, so the demo agents then use the Responses surface of the same key. The runtime does not read
+// the flag; this sample does.
+var openAiModel = openAi["DefaultModel"] ?? "gpt-5.4-mini";
+var refusesTools = openAi.GetSection("Models").GetChildren().Any(entry =>
+    string.Equals(entry["Name"], openAiModel, StringComparison.OrdinalIgnoreCase) && !entry.GetValue("SupportsTools", true));
+
 var model = openAiEnabled
     ? new ModelBinding
     {
-        Provider = OpenAIProviderNames.ChatCompletions,
-        Model = openAi["DefaultModel"] ?? "gpt-5.4-mini",
+        Provider = refusesTools ? OpenAIProviderNames.Responses : OpenAIProviderNames.ChatCompletions,
+        Model = openAiModel,
     }
     : localModel ?? new ModelBinding { Provider = "echo", Model = "echo-1" };
 
@@ -850,8 +857,8 @@ if (voiceEnabled && openAiEnabled)
                        "If asked which voices are available, call the `list_voices` tool.",
         Model = new ModelBinding
         {
-            Provider = OpenAIProviderNames.ChatCompletions,
-            Model = openAi["DefaultModel"] ?? "gpt-5.4-mini",
+            Provider = model.Provider,
+            Model = model.Model,
             MaxOutputTokens = 1024,
         },
         ToolNames = ["speak", "transcribe", "list_voices", "get_order_status"],

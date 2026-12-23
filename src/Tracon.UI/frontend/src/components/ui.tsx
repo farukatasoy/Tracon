@@ -533,6 +533,33 @@ export function Select({
   );
 }
 
+/**
+ * The heading of a collapsible group. While the group holds a field that keeps the form from being saved, the heading
+ * says so: with the group closed, nothing else on the screen would explain the disabled Save.
+ */
+export function GroupHeading({
+  children,
+  hasError,
+  className,
+}: {
+  children: string;
+  hasError: boolean;
+  className: string;
+}): ReactNode {
+  const t = useT();
+
+  return (
+    <summary className={cx('hover:bg-raised cursor-pointer', className)}>
+      <span>{children}</span>
+      {hasError && (
+        <span className="ml-2 font-normal tracking-normal">
+          <Badge tone="danger">{t('common.groupHasError')}</Badge>
+        </span>
+      )}
+    </summary>
+  );
+}
+
 /* ------------------------------------------------------------------ signals */
 
 export function Badge({

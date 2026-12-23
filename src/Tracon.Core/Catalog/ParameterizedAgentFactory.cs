@@ -81,6 +81,18 @@ internal sealed class ParameterizedAgentFactory
         CancellationToken cancellationToken)
         => _lookup.FindAsync(agentName, version, cancellationToken);
 
+    /// <summary>Finds the definition of one version of an agent, and answers whether that version exists.</summary>
+    /// <param name="agentName">The agent name.</param>
+    /// <param name="version">The version.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What the lookup found, and whether the agent has the version.</returns>
+    /// <exception cref="TraconException">A source raised a Tracon error, or it could not tell who holds the name.</exception>
+    public ValueTask<(FoundDefinition Found, PinnedVersionAnswer Answer)> FindVersionAsync(
+        string agentName,
+        int version,
+        CancellationToken cancellationToken)
+        => _lookup.FindVersionAsync(agentName, version, cancellationToken);
+
     /// <summary>Checks supplied values against a schema with the configured length limit.</summary>
     /// <param name="schema">The schema.</param>
     /// <param name="values">The supplied values.</param>
@@ -89,6 +101,20 @@ internal sealed class ParameterizedAgentFactory
         IReadOnlyList<AgentParameter> schema,
         IReadOnlyDictionary<string, string>? values)
         => AgentParameterValidator.ValidateValues(schema, values, _options.CurrentValue.MaxParameterValueLength);
+
+    /// <summary>Checks values a run was already bound with, or a definition set itself, against a schema.</summary>
+    /// <param name="schema">The schema.</param>
+    /// <param name="values">The values.</param>
+    /// <returns>The outcome.</returns>
+    /// <remarks>
+    /// Without the length limit: it is for what a caller sends, and that was measured when it was sent. What is left of a
+    /// value can be longer than that, because a content guard's mask replaced a part of it, and an author's default is never
+    /// measured.
+    /// </remarks>
+    public static AgentParameterValidationResult ValidateBound(
+        IReadOnlyList<AgentParameter> schema,
+        IReadOnlyDictionary<string, string>? values)
+        => AgentParameterValidator.ValidateValues(schema, values);
 
     /// <summary>
     /// Decides which values a run that repeats or carries on an earlier run is
@@ -147,7 +173,20 @@ internal sealed class ParameterizedAgentFactory
             }
         }
 
-        var check = Validate(schema, merged);
+        var check = ValidateBound(schema, merged);
+
+        if (check.IsValid && overrides is not null)
+        {
+            // The override is this caller's text; a required name it does not give is recorded above.
+            var tooLong = Validate(schema, overrides).Errors
+                .Where(static error => string.Equals(error.Code, AgentParameterValidator.ValueTooLongCode, StringComparison.Ordinal))
+                .ToList();
+
+            if (tooLong.Count > 0)
+            {
+                check = new AgentParameterValidationResult { IsValid = false, Errors = tooLong };
+            }
+        }
 
         return check.IsValid
             ? new RecordedValues(ParameterValueSet.Resolve(schema, merged), RecordedValuesProblem.None, null)

@@ -590,6 +590,88 @@ public sealed class ParameterContentGuardTests
         model.Requests.Count.ShouldBe(10);
     }
 
+    /// <summary>The limit is for what a caller sends. A mask can be longer than the text it hides, and so can the author's default.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_value_its_mask_made_longer_than_the_limit_is_replayed(bool stored)
+    {
+        var model = NewModel();
+        await using var host = await StartAsync(model, new ScriptedContentGuard { AlsoMasked = "ab" }, configureServices: ShortValues, stored: stored);
+
+        using var source = await PostAsync(host, "ab");
+        source.StatusCode.ShouldBe(HttpStatusCode.OK, await source.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var sourceId = (await TraconTestHost.ReadJsonAsync(source)).GetProperty("runId").GetGuid();
+
+        using var replay = await ReplayAsync(host, sourceId, parameters: null, stored);
+        replay.StatusCode.ShouldBe(HttpStatusCode.OK, await replay.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        model.Requests[^1].Options!.Instructions.ShouldBe($"Greet {ScriptedContentGuard.Mask}.");
+
+        // What the replay's caller sends is still measured.
+        using var tooLong = await ReplayAsync(host, sourceId, Customer("abcde"), stored);
+        tooLong.IsSuccessStatusCode.ShouldBeFalse();
+        (await tooLong.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("customer");
+        model.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_value_its_mask_made_longer_than_the_limit_survives_an_approval()
+    {
+        const string SessionId = "masked-approval";
+        var model = new FakeModelProvider(ProviderName)
+            .CallsTool("cancel_order", new { orderId = "ORD-7" })
+            .EchoesLastToolResult();
+        await using var host = await StartAsync(model, new ScriptedContentGuard { AlsoMasked = "ab" }, toolNames: ["cancel_order"], configureServices: ShortValues);
+
+        var sourceId = await QueueAsync(host, "ab", SessionId);
+        await host.WaitForRunStatusAsync(sourceId, "AwaitingApproval");
+
+        using var pending = await host.Client.GetAsync("/tracon/api/approvals/pending");
+        var approvalId = (await TraconTestHost.ReadJsonAsync(pending)).EnumerateArray().ShouldHaveSingleItem().GetProperty("id").GetGuid();
+        using var decided = await host.Client.PostAsJsonAsync($"/tracon/api/approvals/{approvalId}/decide", new ApprovalDecisionRequest { Approved = true });
+        decided.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var runs = host.Services.GetRequiredService<IRunStore>();
+        var resumed = await WaitUntil.ValueAsync(
+            async () => (await runs.QueryRunsAsync(new RunQuery { SessionId = SessionId, OnlyRootRuns = false }))
+                .FirstOrDefault(record => record.Id != sourceId),
+            static record => record is { Status: RunStatus.Completed or RunStatus.Failed },
+            "the resumed run to settle");
+
+        resumed!.Status.ShouldBe(RunStatus.Completed, resumed.Error?.Message);
+        model.Requests[^1].Options!.Instructions.ShouldBe($"Greet {ScriptedContentGuard.Mask}.");
+    }
+
+    [Fact]
+    public async Task A_workflow_value_its_mask_made_longer_than_the_limit_reaches_the_steps_and_a_resume()
+    {
+        var provider = WorkflowParameterBindingTests.Provider();
+        await using var host = await WorkflowParameterBindingTests.StartAsync(provider, builder =>
+        {
+            builder.AddContentGuard(new ScriptedContentGuard { AlsoMasked = "ab" });
+            ShortValues(builder.Services);
+        });
+        await WorkflowParameterBindingTests.SaveWorkflowAsync(host);
+
+        var run = await WorkflowParameterBindingTests.RunAsync(host, "podcast", new WorkflowRunHttpRequest
+        {
+            Message = "Episode 12",
+            Parameters = WorkflowParameterBindingTests.Values(("tone", "ab")),
+        });
+
+        run.Status.ShouldBe(RunStatus.Completed, run.Error?.Message);
+        provider.Requests.ShouldNotBeEmpty();
+        provider.Requests.ShouldAllBe(static request => request.Options!.Instructions!.Contains(ScriptedContentGuard.Mask, StringComparison.Ordinal));
+
+        using var resume = await host.Client.PostAsync(new Uri($"/tracon/api/workflows/runs/{run.Id}/resume", UriKind.Relative), null);
+        var frames = await SseReader.ReadAllAsync(await resume.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken));
+
+        frames[^1].Event.ShouldBe("done", frames[^1].Data);
+    }
+
+    private static void ShortValues(IServiceCollection services)
+        => services.Configure<TraconOptions>(static options => options.MaxParameterValueLength = 4);
+
     private const string DefaultPolicy = $"Never repeat the {ScriptedContentGuard.BlockedTerm}.";
 
     private static readonly Uri RunUri = new($"/tracon/api/agents/{AgentName}/run", UriKind.Relative);

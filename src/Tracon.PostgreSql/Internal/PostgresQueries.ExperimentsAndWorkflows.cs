@@ -323,12 +323,12 @@ internal sealed partial class PostgresQueries
                 (id, tenant_id, name, description, endpoint, transport,
                  headers, enabled, requires_approval, created_at, updated_at,
                  oauth_enabled, oauth_client_id, oauth_client_secret_configuration_key, oauth_scopes, oauth_authorization_mode,
-                 header_configuration_keys, oauth_client_registration)
+                 header_configuration_keys, oauth_client_registration, oauth_issuer)
             VALUES
                 (@id, @tenant_id, @name, @description, @endpoint, @transport,
                  @headers, @enabled, @requires_approval, @now, @now,
                  @oauth_enabled, @oauth_client_id, @oauth_client_secret_configuration_key, @oauth_scopes, @oauth_authorization_mode,
-                 @header_configuration_keys, @oauth_client_registration)
+                 @header_configuration_keys, @oauth_client_registration, @oauth_issuer)
             ON CONFLICT (tenant_id, name) DO UPDATE
                 SET description                          = EXCLUDED.description,
                     endpoint                             = EXCLUDED.endpoint,
@@ -343,7 +343,8 @@ internal sealed partial class PostgresQueries
                     oauth_scopes                            = EXCLUDED.oauth_scopes,
                     oauth_authorization_mode                = EXCLUDED.oauth_authorization_mode,
                     header_configuration_keys               = EXCLUDED.header_configuration_keys,
-                    oauth_client_registration               = EXCLUDED.oauth_client_registration
+                    oauth_client_registration               = EXCLUDED.oauth_client_registration,
+                    oauth_issuer                            = CASE WHEN @keep_oauth_issuer THEN {Schema}.mcp_servers.oauth_issuer ELSE EXCLUDED.oauth_issuer END
             RETURNING {McpServerColumns};
             """;
 

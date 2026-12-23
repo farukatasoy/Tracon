@@ -596,3 +596,47 @@ describe('RunDetailScreen non-token usage', () => {
     ]);
   });
 });
+
+describe('RunDetailScreen reads that fail', () => {
+  let restoreFetch: () => void;
+
+  afterEach(() => {
+    restoreFetch();
+  });
+
+  function open(...routes: FixtureRoute[]): void {
+    restoreFetch = installApiMock([
+      ...routes,
+      fixture('GET', 'api/runs/:runId', { ...runRecord(), status: 'Completed' }),
+      {
+        method: 'GET',
+        pattern: 'api/runs/:runId/events',
+        handler: () => new Response('', { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+      },
+      fixture('GET', 'api/runs/:runId/trace', { title: 'No trace' }, 404),
+    ]);
+    renderScreen(<RunDetailScreen id={runId} />);
+  }
+
+  it('says why a trace cannot be read instead of loading forever or blaming the sampling', async () => {
+    open(fixture('GET', 'api/runs/:runId/trace', { title: 'Trace store unavailable' }, 500));
+
+    expect(await screen.findByText(/Trace store unavailable/)).toBeTruthy();
+    expect(screen.getByTestId('error-retry')).toBeTruthy();
+    expect(screen.queryByText('No span is recorded')).toBeNull();
+  });
+
+  it('takes a missing trace as an answer: most successful runs keep none', async () => {
+    open();
+
+    expect(await screen.findByText('No span is recorded')).toBeTruthy();
+    expect(screen.queryByText(/No trace/)).toBeNull();
+  });
+
+  it('says why the tool calls cannot be read instead of saying there were none', async () => {
+    open(fixture('GET', 'api/runs/:runId/tools', { title: 'Tool store unavailable' }, 500));
+
+    expect(await screen.findByText(/Tool store unavailable/)).toBeTruthy();
+    expect(screen.queryByText('No tool call')).toBeNull();
+  });
+});

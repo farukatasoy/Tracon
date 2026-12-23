@@ -356,6 +356,12 @@ public sealed record AgentRunScope
     /// </summary>
     internal TurnDocumentFrame? TurnDocuments { get; init; }
 
+    /// <summary>
+    /// Gets the files the model calls of this run counted to the turn (<see cref="Tracon.TurnFiles"/>), written and read by
+    /// the turn ring of the model pipeline. <see langword="null"/> in a scope a workflow opens for itself.
+    /// </summary>
+    internal TurnFileLedger? TurnFiles { get; init; }
+
     /// <summary>Claims the right to write the run's context event, once for the run.</summary>
     /// <returns>
     /// <see langword="true"/> for the first claim; <see langword="false"/> after it, and in a scope that

@@ -24,6 +24,7 @@ invalid_skill_instruction_prompt
 loop_criteria_empty
 loop_criterion_kind_missing
 loop_criterion_mode_unknown
+loop_criterion_unavailable
 loop_criterion_unknown
 loop_judge_criteria_missing
 loop_judge_unavailable

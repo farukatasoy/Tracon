@@ -20,6 +20,9 @@ namespace Tracon;
 /// </remarks>
 internal static class AgentFileMemoryPaths
 {
+    /// <summary>Whether this runtime decomposes a name: with invariant globalization it leaves it as it is.</summary>
+    private static readonly bool s_normalizes = !string.Equals("\u00E9".Normalize(NormalizationForm.FormD), "\u00E9", StringComparison.Ordinal);
+
     /// <summary>Gets the directory of one agent of one tenant, with no leading <c>/</c>.</summary>
     /// <param name="tenantId">The tenant, as the tenant context gives it.</param>
     /// <param name="agentName">The agent.</param>
@@ -54,22 +57,37 @@ internal static class AgentFileMemoryPaths
     {
         if (string.IsNullOrWhiteSpace(agentName)
             || agentName.Length >= SessionWorkspacePaths.MaxPathLength
-            || char.IsWhiteSpace(agentName[^1])
+            || !IsOneSegment(agentName)
             || (!storeKeepsNames && agentName[^1] == '.')
-            || agentName.IndexOfAny(['/', '\\']) >= 0
             || agentName.Contains("%2F", StringComparison.OrdinalIgnoreCase)
             || agentName.Any(char.IsControl))
         {
             return false;
         }
 
-        var unpadded = agentName.TrimStart();
-
-        // Folded for every store: a disk that ignores case or form would open the workspaces under such a spelling, and
-        // no agent with file memory can be named like it.
-        return unpadded is not ("." or "..")
-            && !Fold(unpadded).StartsWith(SessionWorkspacePaths.RootName, StringComparison.Ordinal);
+        return agentName.TrimStart() is not ("." or "..") && !IsReserved(agentName);
     }
+
+    /// <summary>
+    /// Answers whether a name is one directory below the tenant: it holds no <c>/</c> and no <c>\</c>, and does not end
+    /// with a blank, which a store that trims a path drops.
+    /// </summary>
+    /// <param name="agentName">The name.</param>
+    /// <returns><see langword="true"/> when it is.</returns>
+    /// <remarks>The compiler gives no file memory and no text search to an agent whose name is not.</remarks>
+    internal static bool IsOneSegment(string agentName)
+        => agentName.Length > 0
+            && !char.IsWhiteSpace(agentName[^1])
+            && agentName.IndexOfAny(['/', '\\']) < 0;
+
+    /// <summary>Answers whether a name reaches the directory of the session workspaces.</summary>
+    /// <param name="agentName">The name.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    /// <remarks>
+    /// Folded for every store: a disk that ignores case or form would open the workspaces under such a spelling.
+    /// </remarks>
+    internal static bool IsReserved(string agentName)
+        => Fold(agentName.TrimStart()).StartsWith(SessionWorkspacePaths.RootName, StringComparison.Ordinal);
 
     /// <summary>
     /// Answers whether the directory of <paramref name="agentName"/> can hold the files of the agent named
@@ -98,11 +116,61 @@ internal static class AgentFileMemoryPaths
             return otherName.StartsWith(agentName + "/", StringComparison.Ordinal);
         }
 
-        var requested = Fold(agentName);
-        var written = Fold(string.Join('/', otherName.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)));
+        var segments = otherName.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
 
-        return written.Equals(requested, StringComparison.Ordinal)
-            || written.StartsWith(requested + "/", StringComparison.Ordinal);
+        return segments.Length > 0 && MayBeSame(segments[0], agentName);
+    }
+
+    /// <summary>
+    /// Answers whether a store that ignores letter case and Unicode form may keep two names as one directory.
+    /// </summary>
+    /// <param name="left">A name.</param>
+    /// <param name="right">Another name.</param>
+    /// <returns><see langword="true"/> when it may; a false match only refuses a name.</returns>
+    internal static bool MayBeSame(string left, string right) => MayBeSame(left, right, s_normalizes);
+
+    /// <inheritdoc cref="MayBeSame(string, string)"/>
+    /// <param name="left">A name.</param>
+    /// <param name="right">Another name.</param>
+    /// <param name="normalizes">Whether the runtime decomposes a name; it does not with invariant globalization.</param>
+    /// <remarks>
+    /// Without decomposition a composed letter and its decomposed form cannot be compared. Two names that both hold
+    /// letters outside ASCII are then taken as one when the ASCII letters of one are found, in order, in the other: a
+    /// decomposition only adds base letters.
+    /// </remarks>
+    internal static bool MayBeSame(string left, string right, bool normalizes)
+    {
+        if (string.Equals(FoldAs(left, normalizes), FoldAs(right, normalizes), StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (normalizes || Ascii.IsValid(left) || Ascii.IsValid(right))
+        {
+            return false;
+        }
+
+        var (first, second) = (AsciiOf(left), AsciiOf(right));
+
+        return HoldsInOrder(first, second) || HoldsInOrder(second, first);
+
+        static string AsciiOf(string name)
+            => string.Concat(FoldAs(name, normalizes: false).Where(char.IsAscii));
+
+        static bool HoldsInOrder(string longer, string shorter)
+        {
+            var found = 0;
+
+            foreach (var letter in longer)
+            {
+                if (found < shorter.Length && shorter[found] == letter)
+                {
+                    found++;
+                }
+            }
+
+            return found == shorter.Length;
+        }
     }
 
     /// <summary>
@@ -143,16 +211,15 @@ internal static class AgentFileMemoryPaths
 
         if (tenants.Count == 0)
         {
-            var wanted = Fold(tenantId.TrimEnd('.', ' '));
-            var looksAlike = tenantDirectories.Any(tenant => string.Equals(Fold(tenant.TrimEnd('.', ' ')), wanted, StringComparison.Ordinal));
+            var wanted = tenantId.TrimEnd('.', ' ');
+            var looksAlike = tenantDirectories.Any(tenant => MayBeSame(tenant.TrimEnd('.', ' '), wanted));
 
             return new DirectoryLookup(looksAlike ? DirectoryAccess.Refused : DirectoryAccess.None);
         }
 
-        var folded = Fold(agentName);
         var similar = agentDirectories
             .Where(directory => tenants.Contains(directory.Tenant, StringComparer.Ordinal)
-                                && string.Equals(Fold(directory.Agent), folded, StringComparison.Ordinal))
+                                && MayBeSame(directory.Agent, agentName))
             .ToList();
 
         if (similar.Count == 0)
@@ -182,12 +249,14 @@ internal static class AgentFileMemoryPaths
     /// <returns>The folded name.</returns>
     /// <remarks>
     /// At least as wide as what such a disk joins, so a false match only refuses a name. With invariant globalization the
-    /// runtime decomposes nothing and keeps the long s, so the letters mapped by hand are what is left of it; a store's
-    /// own listing of the name is the other check.
+    /// runtime decomposes nothing and keeps the long s, so the letters mapped by hand are what is left of it;
+    /// <see cref="MayBeSame(string, string)"/> compares such names another way.
     /// </remarks>
-    internal static string Fold(string name)
+    internal static string Fold(string name) => FoldAs(name, normalizes: true);
+
+    private static string FoldAs(string name, bool normalizes)
     {
-        var cased = Decompose(name).ToUpperInvariant().ToLowerInvariant();
+        var cased = (normalizes ? Decompose(name) : name).ToUpperInvariant().ToLowerInvariant();
         var folded = new StringBuilder(cased.Length);
 
         foreach (var letter in cased)
@@ -208,7 +277,7 @@ internal static class AgentFileMemoryPaths
             } ?? letter.ToString());
         }
 
-        return Decompose(folded.ToString());
+        return normalizes ? Decompose(folded.ToString()) : folded.ToString();
     }
 
     private static string Decompose(string name)

@@ -98,8 +98,11 @@ from your own code, is a storage contract and does not make that check: a row sa
 is kept and never runs, because the source wins the name. Check the catalog first in a seed or a migration.
 
 Implement `IVersionedAgentDefinitionSource` as well when the source keeps a version history. It adds
-`GetVersionAsync(name, version)`. Without it, a run that is pinned to a version of the source's agents is
-refused: an A/B experiment arm, a callable agent with a fixed version, or a workflow step with a pin. The
+`GetVersionAsync(name, version)`. An eval run and an A/B experiment then take a version of the source's agents
+the way they take one of a stored agent, and an unknown version is refused when they are started or saved.
+Without it, a run that is pinned to a version of the source's agents is
+refused: an eval run with `agentVersion`, an experiment arm, a callable agent with a fixed version, or a workflow
+step with a pin. The
 catalog never serves the current definition under a pin, because that would measure the wrong version.
 
 ### A source's agent takes no parameter values
@@ -161,6 +164,11 @@ else. "Genuine" means the token you were given is cancelled: an
 `OperationCanceledException` while it is not — your own HTTP client timing out surfaces
 as `TaskCanceledException` — is a source failure like any other, so listing skips the
 source and resolution fails with `TraconAgentSourceException`.
+
+A failing source is never read as an agent without a definition. An eval job that meets one fails the attempt
+and is tried again. An eval start, an experiment save and a message injection answer `400` with
+`Agent source failed`; a run with `parameters` and a replay answer `400` with `Agent compilation failed`. Nothing
+is written, and the same request works once the source answers.
 
 A source can be global or tenant-aware; when it reads `ITenantContext`, any local cache
 must include the tenant identity. Startup and background calls see the default tenant. For a

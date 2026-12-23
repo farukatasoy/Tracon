@@ -165,7 +165,11 @@ app.MapPost("/summaries", async (ITraconStepRunner steps, IAgentCatalog agents, 
 ```
 
 The agent run then joins the step's tree: it shares the tree's budget, and its tokens
-and cost count toward the step's tree totals and the same quota counter. Naming the step as
+and cost count toward the step's tree totals and the same quota counter. A step with a parent
+takes the parent's [culture](/concepts/agents/#culture-keyed-instructions), the agent run
+records it, and the agents that run calls read their instructions with it. The agent you
+resolve yourself reads the culture you resolve it with: pass
+`new AgentResolveOptions { Culture = TraconRunContext.Current?.Culture }`. Naming the step as
 the parent makes the agent run a **child run**, with a child run's rules:
 
 - A tool that asks for approval fails the run instead of waiting. A child cannot wait for a

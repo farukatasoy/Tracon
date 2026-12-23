@@ -7,8 +7,7 @@ namespace Tracon;
 /// Reads, lists, measures and deletes a directory of any <see cref="AgentFileStore"/> by walking it file by file.
 /// </summary>
 /// <remarks>
-/// The fallback for a store that does not implement <see cref="IAgentFileTree"/>: the in-memory store, and a
-/// store the host brings. It reads every file to measure it, so a store that holds many large files
+/// The fallback for a store that does not implement <see cref="IAgentFileTree"/>: one the host brings. It reads every file to measure it, so a store that holds many large files
 /// pays for it; the SQL stores answer with one query instead. The tenant is part of every path, so the
 /// walk does not need the tenant argument.
 /// </remarks>

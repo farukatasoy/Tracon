@@ -23,6 +23,7 @@ import {
   fromMcpResource,
   metadataRows,
   providerSettingsText,
+  summarizationModelToSend,
   toMcpResourceUris,
   toMetadata,
   toProviderSettings,
@@ -549,6 +550,10 @@ function toHarness(harness: HarnessSettings): HarnessSettings {
  */
 function toCompaction(form: FormState): CompactionSettings {
   const compaction: CompactionSettings = { ...form.compaction };
+
+  if ('summarizationModel' in compaction) {
+    compaction.summarizationModel = summarizationModelToSend(form);
+  }
 
   if (form.compaction.strategy !== 'ContextWindow') {
     return compaction;

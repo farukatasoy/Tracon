@@ -166,6 +166,7 @@ internal static class DefinitionProjection
             OAuthScopes = server.OAuthScopes,
             OAuthAuthorizationMode = server.OAuthAuthorizationMode,
             OAuthClientRegistration = server.OAuthClientRegistration,
+            OAuthIssuer = server.OAuthIssuer,
         };
     }
 

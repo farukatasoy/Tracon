@@ -36,7 +36,7 @@ internal sealed record AgentFileMemoryFile
     public required long Bytes { get; init; }
 
     /// <summary>Gets when the file last changed.</summary>
-    [Description("When the file last changed. Null when the file store does not keep the time (the in-memory store and a file store the application brings).")]
+    [Description("When the file last changed. Null when the file store does not keep the time (one the application brings).")]
     public DateTimeOffset? UpdatedAt { get; init; }
 }
 

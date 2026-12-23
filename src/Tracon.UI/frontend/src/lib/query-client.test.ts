@@ -1,6 +1,7 @@
 import { QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import { createQueryClient } from './query-client';
+import { TraconError } from './api';
+import { createQueryClient, shouldRetryQuery } from './query-client';
 
 /**
  * A screen that saves before its first list has answered must still show the saved row.
@@ -68,5 +69,18 @@ describe('the console query client', () => {
       unsubscribe();
       client.clear();
     }
+  });
+});
+
+describe('the retry rule of a query', () => {
+  it.each([400, 401, 403, 404, 409, 499])('never repeats a request the server refused with %d', (status) => {
+    expect(shouldRetryQuery(0, new TraconError(status, 'refused', null))).toBe(false);
+  });
+
+  it.each([
+    ['a server failure', new TraconError(500, 'failed', null)],
+    ['a request that never arrived', new TypeError('Failed to fetch')],
+  ])('repeats %s twice and then gives up', (_, error) => {
+    expect([0, 1, 2, 3].map((failures) => shouldRetryQuery(failures, error))).toEqual([true, true, false, false]);
   });
 });

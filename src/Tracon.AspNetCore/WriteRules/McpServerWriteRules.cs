@@ -15,6 +15,9 @@ namespace Tracon;
 /// </remarks>
 internal static class McpServerWriteRules
 {
+    /// <summary>The longest authorization server address a registration can hold: the limit of every address.</summary>
+    private const int LongestIssuer = ClientTextLimits.Address;
+
     /// <summary>
     /// Works out the header maps a save ends up with: a map the request leaves out keeps the stored one.
     /// </summary>
@@ -76,6 +79,9 @@ internal static class McpServerWriteRules
             OAuthScopes = request.OAuthScopes,
             OAuthAuthorizationMode = request.OAuthAuthorizationMode,
             OAuthClientRegistration = request.OAuthClientRegistration,
+
+            // Left out, the store keeps what it has: the first authorization may record it between a read and this save.
+            OAuthIssuer = request.OAuthIssuer?.Trim(),
         };
     }
 
@@ -305,7 +311,36 @@ internal static class McpServerWriteRules
             return secretKeyProblem;
         }
 
-        return ValidateClientRegistration(request);
+        return ValidateClientRegistration(request) ?? ValidateIssuer(request.OAuthIssuer);
+    }
+
+    /// <summary>Checks the address of the authorization server a registration names.</summary>
+    /// <remarks>
+    /// Tracon never connects to it: it is only compared with the server the MCP server names, so the egress policy has
+    /// nothing to judge here.
+    /// </remarks>
+    private static WriteRuleFinding? ValidateIssuer(string? issuer)
+    {
+        if (string.IsNullOrWhiteSpace(issuer))
+        {
+            return null;
+        }
+
+        var address = issuer.Trim();
+
+        return address.Length <= LongestIssuer
+            && Uri.TryCreate(address, UriKind.Absolute, out var uri)
+            && (string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
+                || string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal))
+            && uri.UserInfo.Length == 0
+            && uri.Query.Length == 0
+            && uri.Fragment.Length == 0
+                ? null
+                : WriteRuleFinding.BadRequest(
+                    "OAuth issuer invalid",
+                    "'oauthIssuer' is the absolute http or https address of the authorization server, without user " +
+                    $"information, query or fragment, at most {LongestIssuer} characters.",
+                    WriteRuleCodes.McpServerInvalid);
     }
 
     /// <summary>Checks that the OAuth client fields fit the client registration kind.</summary>

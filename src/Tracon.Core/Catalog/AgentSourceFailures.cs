@@ -59,7 +59,7 @@ internal sealed class AgentSourceFailures
     {
         Record(source, operation, exception, LogLevel.Error);
 
-        if (exception is TraconException || StoreFailure.Is(exception))
+        if (Normalize(source, operation, exception) is not TraconAgentSourceException normalized || ReferenceEquals(normalized, exception))
         {
             // Always throws; the exception this method appears to return is never
             // actually reached in that case. Callers still write `throw
@@ -67,14 +67,28 @@ internal sealed class AgentSourceFailures
             // lets the compiler see the "always throws" invariant `agent`/`descriptor`
             // definite-assignment checks further down each caller need.
             ExceptionDispatchInfo.Capture(exception).Throw();
+            throw exception;
         }
 
-        return new TraconAgentSourceException(
-            source.Name,
-            TraconAgentSourceException.SourceFailedErrorType,
-            $"Agent source '{source.Name}' failed during {operation} ({TraconAgentSourceException.SourceFailedErrorType}).",
-            exception);
+        return normalized;
     }
+
+    /// <summary>
+    /// The error a caller sees for a source failure, without recording it: a Tracon or store failure as it is, any
+    /// other wrapped in a <see cref="TraconAgentSourceException"/>.
+    /// </summary>
+    /// <param name="source">The source that failed.</param>
+    /// <param name="operation">What the source was doing.</param>
+    /// <param name="exception">The failure.</param>
+    /// <returns><paramref name="exception"/> itself, or the error that wraps it.</returns>
+    public static Exception Normalize(IAgentSource source, string operation, Exception exception)
+        => exception is TraconException || StoreFailure.Is(exception)
+            ? exception
+            : new TraconAgentSourceException(
+                source.Name,
+                TraconAgentSourceException.SourceFailedErrorType,
+                $"Agent source '{source.Name}' failed during {operation} ({TraconAgentSourceException.SourceFailedErrorType}).",
+                exception);
 
     /// <summary>Records that a source broke its contract.</summary>
     /// <param name="source">The source.</param>

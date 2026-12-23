@@ -154,12 +154,13 @@ internal sealed class GoogleChatClientFactory : IDisposable
                 "or the budget (earlier models), not both.");
         }
 
-        // From the adapter outward: the usage counts the thinking inside the output (the tool loop and the cost read
+        // From the adapter outward: a file the adapter would leave out is refused or noted; the usage counts the thinking inside the output (the tool loop and the cost read
         // the count above this ring, so it is corrected once per call of the model); a turn that Gemini ended on a
         // function call it could not use is a failure, not a finished answer; an HTTP error answer carries its status.
         IChatClient inner = new GoogleStatusChatClient(
             new GoogleFunctionCallChatClient(
-                new GoogleUsageChatClient(Client.AsIChatClient(model))));
+                new GoogleUsageChatClient(
+                    new AttachmentChatClient(Client.AsIChatClient(model), GoogleAttachments.Map(binding.Provider)))));
 
         // The decorator is skipped entirely when there is no setting: the plain path
         // must not produce a ChatOptions copy and a settings object on every request.

@@ -578,7 +578,9 @@ categories did not fit, so a long tail never silently disappears.
 ## Experiments
 
 An experiment splits traffic between **two versions of the same agent**. Since
-code-defined agents have no version history, they cannot be experimented on.
+code-defined agents have no version history, they cannot be experimented on. An agent of
+[a source of your own](/guides/write-your-own-agent-source/) can, when that source keeps
+versions.
 
 ```mermaid
 flowchart LR

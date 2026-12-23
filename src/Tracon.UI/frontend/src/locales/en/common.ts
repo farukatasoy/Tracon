@@ -34,6 +34,7 @@ export const enCommon = {
   "common.tokens": 'Tokens',
   "common.cost": 'Cost',
   "common.error": 'Error',
+  "common.groupHasError": 'Has an error',
   "common.description": 'Description',
   "common.tools": 'Tools',
   "common.agent": 'Agent',

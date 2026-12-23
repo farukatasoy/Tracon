@@ -82,6 +82,39 @@ internal sealed class AuditingMcpServerStore : IMcpServerStore, IAuditDecorated
     }
 
     /// <inheritdoc />
+    public async ValueTask<bool> TrySetOAuthIssuerAsync(
+        string tenantId,
+        Guid serverId,
+        string? expected,
+        string issuer,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+
+        var recorded = await _inner.TrySetOAuthIssuerAsync(tenantId, serverId, expected, issuer, cancellationToken).ConfigureAwait(false);
+
+        if (recorded)
+        {
+            var name = (await _inner.ListAsync(tenantId, cancellationToken).ConfigureAwait(false))
+                .FirstOrDefault(server => server.Id == serverId)?.Name;
+
+            await AuditRecorder.WriteAsync(
+                _auditLog,
+                _actorResolver,
+                _logger,
+                _metrics,
+                tenantId,
+                action: "mcp.oauth.issuer-recorded",
+                entity: $"mcp:{name ?? serverId.ToString()}",
+                before: expected is null ? null : IssuerPayload(expected),
+                after: IssuerPayload(issuer),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return recorded;
+    }
+
+    /// <inheritdoc />
     public async ValueTask<bool> DeleteAsync(
         string tenantId,
         string name,
@@ -109,6 +142,9 @@ internal sealed class AuditingMcpServerStore : IMcpServerStore, IAuditDecorated
 
         return deleted;
     }
+
+    private static string IssuerPayload(string issuer)
+        => AuditPayload.Write(writer => writer.WriteString("issuer", McpAuthorizationServerChange.Describe(issuer)));
 
     /// <summary>Serializes a definition for the audit trail.</summary>
     /// <remarks>

@@ -191,10 +191,10 @@ public sealed class JobWorkerScheduledEvalTests
         {
             services.AddSingleton<IEvalStore>(evals);
             services.AddSingleton<IAgentCatalog>(new StoredAgentCatalog());
-            services.AddSingleton<IAgentDefinitionStore>(definitions);
 
-            // No source holds the suite's agent, so no definition of it can take another model.
-            services.AddSingleton(new AgentDefinitionLookup([]));
+            // The store holds versions of the suite's agent and no current definition, so none can take another model.
+            services.AddSingleton(TestLookups.OverStore(
+                definitions, new AgentDefinitionCompiler(TestData.Providers(new FakeModelProvider()), TestData.Registry())));
         });
 
     private static async Task<IReadOnlyList<Guid>> SuiteAsync(InMemoryEvalStore evals, string tenant, string name, int cases)
@@ -264,7 +264,7 @@ public sealed class JobWorkerScheduledEvalTests
             return new(version == knownVersion ? TestData.Definition(name) with { Version = version } : null);
         }
 
-        public ValueTask<AgentDefinition?> GetAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<AgentDefinition?> GetAsync(string name, CancellationToken cancellationToken = default) => new((AgentDefinition?)null);
 
         public ValueTask<IReadOnlyList<AgentDefinition>> ListAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
 

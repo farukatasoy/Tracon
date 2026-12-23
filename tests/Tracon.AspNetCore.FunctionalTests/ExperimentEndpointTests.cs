@@ -89,6 +89,53 @@ public sealed class ExperimentEndpointTests
     }
 
     [Fact]
+    public async Task An_experiment_compares_the_versions_of_a_versioned_definition_source()
+    {
+        var provider = new FakeModelProvider("arms").WithModel(new ModelDescriptor { Name = "arm-1" }).EchoesUserMessage();
+        var definition = TestData.Definition("sourced") with { Model = new ModelBinding { Provider = "arms", Model = "arm-1" } };
+        var source = new VersionedInMemoryDefinitionSource();
+        source.Add(definition with { Instructions = "Version one." }).Add(definition with { Instructions = "Version two." });
+        await using var host = await TraconTestHost.StartAsync(builder => builder.AddModelProvider(provider).AddAgentDefinitionSource(source));
+
+        using (var missing = await host.Client.PutAsJsonAsync(
+                   Experiment,
+                   Request() with { AgentName = "sourced", Variants = [new ExperimentVariant { Name = "control", Version = 3, Weight = 100 }] }))
+        {
+            missing.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+
+        using (var saved = await host.Client.PutAsJsonAsync(
+                   Experiment,
+                   Request() with { AgentName = "sourced", Variants = [new ExperimentVariant { Name = "control", Version = 1, Weight = 100 }] }))
+        {
+            saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        }
+
+        using (var started = await host.Client.PostAsJsonAsync(Start, new { }))
+        {
+            started.EnsureSuccessStatusCode();
+        }
+
+        using var run = await host.Client.PostAsJsonAsync("/tracon/api/agents/sourced/run", new AgentRunRequest { Message = "hi" });
+        run.EnsureSuccessStatusCode();
+        _ = await run.Content.ReadAsStringAsync();
+
+        provider.Requests.ShouldHaveSingleItem().Options.ShouldNotBeNull().Instructions.ShouldBe("Version one.");
+    }
+
+    [Fact]
+    public async Task An_experiment_on_a_source_that_keeps_no_history_is_rejected_with_the_reason()
+    {
+        await using var host = await TraconTestHost.StartAsync(static builder => builder.AddAgentDefinitionSource(
+            new InMemoryDefinitionSource("plain-source").Add(TestData.Definition("sourced"))));
+
+        using var response = await host.Client.PutAsJsonAsync(Experiment, Request() with { AgentName = "sourced" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await TraconTestHost.ReadJsonAsync(response)).GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("plain-source");
+    }
+
+    [Fact]
     public async Task Lifecycle_starts_and_stops()
     {
         await using var host = await TraconTestHost.StartAsync();

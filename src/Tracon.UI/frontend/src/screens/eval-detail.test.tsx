@@ -498,7 +498,7 @@ describe('EvalSuiteDetailScreen', () => {
       origin = 'Code',
       definition = { model: { provider: 'openai', model: 'gpt-a' } } as unknown,
       descriptorModel = null as unknown,
-      cases = [storedCase('one'), storedCase('two')],
+      cases = [storedCase('one'), storedCase('two')] as unknown,
       runs = [] as unknown[],
       versions = [{ version: 2 }, { version: 1 }] as unknown[],
       providers = [{ name: 'openai', models: [{ name: 'gpt-a' }, { name: 'gpt-b' }] }] as unknown[],
@@ -508,7 +508,7 @@ describe('EvalSuiteDetailScreen', () => {
 
       restoreFetch = installApiMock([
         fixture('GET', 'api/evals/:name', { name: 'support-eval', description: null, agentName: 'support', checks: [] }),
-        fixture('GET', 'api/evals/:name/cases', cases),
+        { method: 'GET', pattern: 'api/evals/:name/cases', handler: () => cases },
         fixture('GET', 'api/evals/:name/runs', runs),
         fixture('GET', 'api/agents/:name', { descriptor: { name: 'support', origin, model: descriptorModel }, definition, isEditable: false }),
         fixture('GET', 'api/agents/:name/versions', versions),
@@ -578,6 +578,29 @@ describe('EvalSuiteDetailScreen', () => {
       await expect
         .poll(() => screen.getByTestId('eval-options-calls').textContent)
         .toContain('Agent calls: 300 (cases: 2, repetitions: 100)');
+    });
+
+    it('states no number of calls until the cases are read', async () => {
+      let answer: (value: unknown) => void = () => {};
+      const held = new Promise((resolve) => {
+        answer = resolve;
+      });
+
+      arrange({ cases: held });
+      renderScreen(<EvalSuiteDetailScreen name="support-eval" meta={testMeta} />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Run options' }));
+
+      const submit = await screen.findByRole('button', { name: 'Run with options' });
+
+      expect(screen.queryByTestId('eval-options-calls')).toBeNull();
+      expect(submit).toHaveProperty('disabled', true);
+      // The button beside it states the number of cases too.
+      expect(screen.queryByText(/Runs all 0 cases/)).toBeNull();
+
+      answer([storedCase('one'), storedCase('two')]);
+
+      expect((await screen.findByTestId('eval-options-calls')).textContent).toContain('Agent calls: 2 ');
+      expect(screen.getByText(/Runs all 2 cases/)).toBeTruthy();
     });
 
     it('offers no version for a code agent', async () => {

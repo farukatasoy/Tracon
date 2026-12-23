@@ -93,6 +93,16 @@ function withWorkspaceEnabled(on: boolean): FormState['workspace'] {
   return on ? { enabled: true } : {};
 }
 
+/**
+ * Changes one end of the summarization model. The rest of it (temperature, limits, fallbacks) has no control here and
+ * stays as it is; `summarizationModelToSend` decides what of it a save sends.
+ */
+function withSummarizationModel(form: FormState, patch: { provider?: string; model?: string }): FormState {
+  const current = form.compaction.summarizationModel ?? { provider: '', model: '' };
+
+  return { ...form, compaction: { ...form.compaction, summarizationModel: { ...current, ...patch } } };
+}
+
 export function ContextSection({
   form,
   setForm,
@@ -290,35 +300,13 @@ export function ContextSection({
                 <Field label={t('fields.summarizationProvider')} hint={t('agentEditor.summarizationModelHint')}>
                   <TextInput
                     value={form.compaction.summarizationModel?.provider ?? ''}
-                    onChange={(event) => {
-                      const provider = event.target.value;
-                      const model = form.compaction.summarizationModel?.model ?? '';
-
-                      setForm({
-                        ...form,
-                        compaction: {
-                          ...form.compaction,
-                          summarizationModel: provider.length === 0 && model.length === 0 ? null : { provider, model },
-                        },
-                      });
-                    }}
+                    onChange={(event) => setForm(withSummarizationModel(form, { provider: event.target.value }))}
                   />
                 </Field>
                 <Field label={t('fields.summarizationModel')}>
                   <TextInput
                     value={form.compaction.summarizationModel?.model ?? ''}
-                    onChange={(event) => {
-                      const model = event.target.value;
-                      const provider = form.compaction.summarizationModel?.provider ?? '';
-
-                      setForm({
-                        ...form,
-                        compaction: {
-                          ...form.compaction,
-                          summarizationModel: provider.length === 0 && model.length === 0 ? null : { provider, model },
-                        },
-                      });
-                    }}
+                    onChange={(event) => setForm(withSummarizationModel(form, { model: event.target.value }))}
                   />
                 </Field>
               </>

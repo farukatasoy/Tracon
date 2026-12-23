@@ -331,11 +331,11 @@ internal sealed class OpenAIChatClientFactory
         return new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);
     }
 
-    private OpenAIAttachmentChatClient CreateInnerChatClient(string model, string providerName, OpenAIApiSurface apiSurface)
+    private AttachmentChatClient CreateInnerChatClient(string model, string providerName, OpenAIApiSurface apiSurface)
     {
         if (apiSurface is OpenAIApiSurface.ChatCompletions)
         {
-            return new OpenAIAttachmentChatClient(_client.GetChatClient(model).AsIChatClient(), providerName, responsesApi: false);
+            return new AttachmentChatClient(_client.GetChatClient(model).AsIChatClient(), OpenAIAttachments.Map(providerName, responsesApi: false));
         }
 
         // Server side storage is DELIBERATELY off. When it stays on, OpenAI returns a
@@ -350,10 +350,9 @@ internal sealed class OpenAIChatClientFactory
         // usage lives on these two lines only, so a single place changes if the API moves.
 #pragma warning disable OPENAI001, MAAI001
         // The wrapper keeps the namespace of a call a hosted tool search loaded (see its remarks).
-        return new OpenAIAttachmentChatClient(
+        return new AttachmentChatClient(
             new OpenAIToolSearchReplayChatClient(_client.GetResponsesClient().AsIChatClientWithStoredOutputDisabled(model)),
-            providerName,
-            responsesApi: true);
+            OpenAIAttachments.Map(providerName, responsesApi: true));
 #pragma warning restore OPENAI001, MAAI001
     }
 

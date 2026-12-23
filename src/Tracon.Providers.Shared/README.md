@@ -31,6 +31,7 @@ mechanism as `Tracon.Sql.Shared`.
 | `ModelProviderCore.cs` | Known-model set, BYOK factory and client caches, tenant endpoint guard rule, configuration diagnostic | `BuildCredentialFactory` (each SDK takes different options) |
 | `ProviderRegistrationCore.cs` | Options + validator registration, "already registered" check, configuration readers, `Models` binding | Chat client factory registration, `AddModelProvider` |
 | `ProviderRetryAfter.cs` | The longest `Retry-After` a retry obeys, and the reader that tells an absurd header from a usable one. The Google library does not read the header, so only three adapters call it; `Tracon.Voice` calls it too, for its own retry loop | The OpenAI retry policy (`Tracon.OpenAI.Shared`), the Anthropic message handler and the speech client's retry loop (`Tracon.Voice`) |
+| `AttachmentChatClient.cs`, `AttachmentWireMap.cs`, `StoredToolFiles.cs` | The decorator for the files a library would drop without an error or write as base64 text: one of this turn is refused, an older one and one a tool returned become a note | The map of what the library sends (`OpenAIAttachments`, `AnthropicAttachments`, `GoogleAttachments`), measured by each `*AdapterContentMapTests` |
 
 ## Rules
 

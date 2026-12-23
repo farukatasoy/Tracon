@@ -45,20 +45,12 @@ internal static class AgentSkillCommand
 
     public static async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
-        var requestedFormat = CliArgs.GetOption(args, "--format");
+        CliArgs.RequireKnown(args, ["--format", "--output"], ["--force", "--json"]);
+
         var force = CliArgs.HasFlag(args, "--force");
         var asJson = CliArgs.HasFlag(args, "--json");
 
-        // '--format' with nothing after it reads as absent, and defaulting there
-        // would write the Claude file for someone who asked for something else.
-        // This command makes the narrowing explicit, so it may not narrow quietly.
-        if (requestedFormat is null && CliArgs.HasFlag(args, "--format"))
-        {
-            throw new CliArgumentException(
-                $"'--format' needs a value. Supported: {string.Join(", ", SupportedFormats)}.");
-        }
-
-        var format = requestedFormat ?? SupportedFormats[0];
+        var format = CliArgs.GetOption(args, "--format") ?? SupportedFormats[0];
 
         if (!SupportedFormats.Contains(format, StringComparer.Ordinal))
         {

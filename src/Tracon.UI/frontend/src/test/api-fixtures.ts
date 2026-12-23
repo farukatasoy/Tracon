@@ -30,6 +30,8 @@ export type FixtureHandler = (
   url: URL,
   body?: unknown,
   headers?: Headers,
+  /** The request's own signal, so a test can see that a screen gave up on a request it still waits for. */
+  signal?: AbortSignal,
 ) => unknown | Response;
 
 export interface FixtureRoute {
@@ -193,7 +195,7 @@ let activeOverrides: FixtureRoute[] = [];
  */
 const apiJitterMs = Number(import.meta.env['VITE_TEST_API_JITTER_MS'] ?? 60);
 
-async function resolve(method: string, path: string, url: URL, body?: unknown, headers?: Headers): Promise<Response> {
+async function resolve(method: string, path: string, url: URL, body?: unknown, headers?: Headers, signal?: AbortSignal): Promise<Response> {
   for (const route of activeOverrides) {
     if (route.method !== method) {
       continue;
@@ -203,7 +205,7 @@ async function resolve(method: string, path: string, url: URL, body?: unknown, h
 
     if (match !== null) {
       // A handler may return a promise: a test holds an answer back to show what a screen does while it is in flight.
-      const result = await route.handler(match.params, url, body, headers);
+      const result = await route.handler(match.params, url, body, headers, signal);
 
       // The wait is on the answer, not on the request: the handler sees the requests in the order they were made, as a
       // server does, and the answers arrive late and out of order.
@@ -251,7 +253,9 @@ export function installPersistentFetchStub(): void {
     // The headers as sent, so a fixture can answer by the credential the request carried.
     const headers = input instanceof Request ? input.headers : new Headers(init?.headers);
 
-    return resolve(method, path, url, await readJsonBody(input, init), headers);
+    const signal = (input instanceof Request ? input.signal : init?.signal) ?? undefined;
+
+    return resolve(method, path, url, await readJsonBody(input, init), headers, signal);
   });
 
   vi.stubGlobal('fetch', handler);

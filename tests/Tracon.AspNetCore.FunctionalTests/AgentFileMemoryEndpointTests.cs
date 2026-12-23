@@ -574,7 +574,9 @@ public sealed class AgentFileMemoryEndpointTests
     [InlineData("Support", "support")]
     public async Task A_directory_the_store_keeps_in_another_letter_case_is_the_agents(string directory, string agent)
     {
-        await using var host = await TraconTestHost.StartAsync(builder => builder.AddAgent(TestData.Definition(agent)));
+        await using var host = await TraconTestHost.StartAsync(
+            builder => builder.AddAgent(TestData.Definition(agent)),
+            configureServices: AddFoldingStore);
         await SeedPathAsync(host, agent, Tenant + "/" + directory + "/notes.md", "kept in another case");
 
         Files(await ListAsync(host, agent)).ShouldBe([("notes.md", 20L)]);
@@ -584,16 +586,17 @@ public sealed class AgentFileMemoryEndpointTests
     }
 
     [Fact]
-    public async Task Every_agent_of_an_in_memory_store_is_erased_whatever_letter_case_the_store_lists()
+    public async Task Every_agent_of_a_folding_store_is_erased_whatever_letter_case_the_store_lists()
     {
-        // Two casings of one directory: the in-memory store lists one of them, not always the agent's.
+        // Two casings of one directory: the store lists one of them, not always the agent's.
         await using var host = await TraconTestHost.StartAsync(static builder =>
         {
             for (var i = 0; i < 30; i++)
             {
                 builder.AddAgent(TestData.Definition($"agent{i}"));
             }
-        });
+        },
+        configureServices: AddFoldingStore);
 
         for (var i = 0; i < 30; i++)
         {
@@ -616,7 +619,8 @@ public sealed class AgentFileMemoryEndpointTests
         {
             options.Enabled = true;
             options.AllowHeaderResolution = true;
-        }));
+        }),
+        configureServices: AddFoldingStore);
         await SeedPathAsync(host, Agent, "Acme-Corp/" + Agent + "/notes.md", "kept", tenant: "acme-corp");
 
         Files(await ListAsync(host, Agent, tenant: "acme-corp")).ShouldBe([("notes.md", 4L)]);
@@ -626,7 +630,7 @@ public sealed class AgentFileMemoryEndpointTests
     [Fact]
     public async Task A_similar_directory_of_a_name_no_agent_has_is_refused_and_named()
     {
-        await using var host = await TraconTestHost.StartAsync();
+        await using var host = await TraconTestHost.StartAsync(configureServices: AddFoldingStore);
         await SeedPathAsync(host, "NOTER", Tenant + "/NOTER/a.md", "whose is this");
         // A deleted agent asked for by its own name is still managed.
         await SeedAsync(host, "gone", "a.md", "left behind");
@@ -651,6 +655,69 @@ public sealed class AgentFileMemoryEndpointTests
 
         (await CountAsync(Tree(host), Tenant + "/Support")).ShouldBe(1);
         (await ErasureEntriesAsync(host)).ShouldBe(0);
+    }
+
+    // ---- Two agents never write one directory ---------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_agents_whose_names_differ_only_in_letter_case_keep_a_memory_of_their_own(bool sqlite)
+    {
+        // The store Tracon registers itself, and a SQL one: neither reads a directory under another letter case.
+        using var database = sqlite ? new TempSqliteDatabase("agent-file-memory-case") : null;
+        await using var host = await TraconTestHost.StartAsync(builder =>
+        {
+            if (database is not null)
+            {
+                builder.UseSqlite(database.ConnectionString);
+            }
+
+            builder.AddAgent(TestData.Definition("acme"));
+            builder.AddAgent(TestData.Definition("ACME"));
+        });
+
+        await SeedAsync(host, "acme", "notes.md", "lower case's");
+        await SeedAsync(host, "ACME", "notes.md", "upper case's own");
+
+        (await ReadAsync(host, File("acme", "notes.md"))).Body.ShouldBe("lower case's");
+        (await ReadAsync(host, File("ACME", "notes.md"))).Body.ShouldBe("upper case's own");
+        (await EraseAsync(host, "ACME")).ShouldBe(1);
+        (await CountAsync(Tree(host), Tenant + "/acme")).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("support/v2")]
+    [InlineData("support\\v2")]
+    [InlineData("support ")]
+    [InlineData("~wor\u212Aspace")]
+    public async Task An_agent_whose_name_is_not_a_directory_of_its_own_gets_no_file_memory(string name)
+    {
+        await using var host = await TraconTestHost.StartAsync(builder =>
+        {
+            builder.AddAgent(TestData.Definition("plain/v2"));
+            builder.AddAgent(TestData.Definition(name) with { Memory = new MemorySettings { EnableFileMemory = true } });
+            builder.AddAgent(TestData.Definition(name + "x/y") with { Memory = new MemorySettings { EnableTextSearch = true } });
+        });
+        var catalog = host.Services.GetRequiredService<IAgentCatalog>();
+
+        // Without file memory and text search the name is nobody's directory, so it stays valid.
+        (await catalog.ResolveAsync("plain/v2")).ShouldNotBeNull();
+        var refused = await Should.ThrowAsync<TraconCompilationException>(async () => await catalog.ResolveAsync(name));
+        refused.Message.ShouldContain("Rename the agent", Case.Sensitive);
+        await Should.ThrowAsync<TraconCompilationException>(async () => await catalog.ResolveAsync(name + "x/y"));
+
+        // A definition an administrator saves is told so when it is saved.
+        using var saved = await host.Client.PostAsJsonAsync(
+            new Uri("/tracon/api/agents", UriKind.Relative),
+            new AgentDefinitionRequest
+            {
+                Name = "stored" + name,
+                Instructions = "Keep notes.",
+                Model = new ModelBinding { Provider = ModelName, Model = "notes-1" },
+                Memory = new MemorySettings { EnableFileMemory = true },
+            });
+        saved.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await saved.Content.ReadAsStringAsync());
     }
 
     // ---- A directory that can hold another agent's files ----------------------------------------------------------
@@ -679,7 +746,7 @@ public sealed class AgentFileMemoryEndpointTests
 
         if (!sqlite)
         {
-            // The in-memory store folds the letter case: 'ACME' is the directory of 'acme'.
+            // This store folds the letter case: 'ACME' is the directory of 'acme'.
             await ShouldRefuseAsync(host, "ACME", "'acme'");
 
             if (bothInCatalog)
@@ -1108,6 +1175,9 @@ public sealed class AgentFileMemoryEndpointTests
         }
     }
 
+    private static void AddFoldingStore(IServiceCollection services)
+        => services.AddSingleton<AgentFileStore>(new InMemoryAgentFileStore());
+
     private static async Task<int> ErasureEntriesAsync(TraconTestHost host)
         => (await host.Services.GetRequiredService<IAuditLog>().QueryAsync(new AuditQuery { Action = Erased })).Count;
 
@@ -1138,7 +1208,10 @@ public sealed class AgentFileMemoryEndpointTests
         body.ShouldNotContain("event: error");
     }
 
-    /// <summary>A host over the in-memory stores or over a SQLite database of its own.</summary>
+    /// <summary>
+    /// A host over a SQLite database of its own, or over a file store the application brings: the Agent Framework's
+    /// in-memory one, which reads one directory under every letter case of its name, as many disks do.
+    /// </summary>
     private sealed class MemoryHost(TraconTestHost host, TempSqliteDatabase? database) : IAsyncDisposable
     {
         public TraconTestHost Host => host;
@@ -1159,7 +1232,15 @@ public sealed class AgentFileMemoryEndpointTests
 
                     configureTracon?.Invoke(builder);
                 },
-                configureServices: configureServices);
+                configureServices: services =>
+                {
+                    if (database is null)
+                    {
+                        AddFoldingStore(services);
+                    }
+
+                    configureServices?.Invoke(services);
+                });
 
             return new MemoryHost(host, database);
         }

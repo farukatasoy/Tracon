@@ -143,7 +143,8 @@ delivery, so there is nothing to send again.
   `Dropped` delivery stays until its subscription is deleted.
 - When the job cannot be queued, the delivery gets its previous status back and the answer
   is `500`. A queue can report an error for a job it kept; a delivery that job has already
-  settled stays as the job left it. A process that stops between the two writes leaves the
+  settled stays as the job left it, and the redelivery is audited, because the receiver was
+  asked again. A process that stops between the two writes leaves the
   delivery `Pending` with no job; the same window exists when an event is first published.
 - A redelivery that fails again does not count the delivery twice toward disabling the
   subscription, unless another delivery's failure was counted in between.

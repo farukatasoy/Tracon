@@ -50,6 +50,20 @@ public sealed class WorkflowResumeLiveChainTests
         (await CountRunsAsync(host)).ShouldBe(rows);
     }
 
+    [Fact]
+    public async Task An_older_continuation_that_still_runs_beside_a_newer_stopped_one_is_not_joined()
+    {
+        await using var host = await StartAsync();
+        var interrupted = await SeedAsync(host, RunStatus.Failed);
+        var running = await SeedAsync(host, RunStatus.Running, continuesFrom: interrupted);
+        _ = await SeedAsync(host, RunStatus.Failed, continuesFrom: interrupted);
+
+        using var response = await ResumeAsync(host, interrupted);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadAsStringAsync()).ShouldContain(running.ToString(), Case.Insensitive);
+    }
+
     [Theory]
     [InlineData(RunStatus.Failed)]
     [InlineData(RunStatus.Canceled)]

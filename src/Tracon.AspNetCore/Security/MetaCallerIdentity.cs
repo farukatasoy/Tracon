@@ -70,7 +70,13 @@ internal sealed class MetaCallerIdentity
 
         try
         {
-            return await JudgeAsync(httpContext).ConfigureAwait(false);
+            var caller = await JudgeAsync(httpContext).ConfigureAwait(false);
+
+            // A key was judged with its own tenant. Every other caller is refused by the data endpoints when its claim or
+            // header names a tenant that is malformed or not on the allow list, whatever its policies grant.
+            return caller is { ApiKey: null } && TraconEndpointFilter.CheckTenant(httpContext) is not null
+                ? null
+                : caller;
         }
         catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
         {

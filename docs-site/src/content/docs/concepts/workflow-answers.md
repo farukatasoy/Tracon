@@ -48,6 +48,12 @@ answer to a request that was answered under `SingleAnswer` is still refused with
 | The same answer after its run stopped before it took the answer | Starts the work again in a new run; a tool approval only when its queued job ended before any worker took it |
 | The same answer after its run was [erased](#when-the-answers-run-was-erased) | Starts it again only when nothing shows that the workflow received the answer; otherwise `409` |
 
+A [resume](/concepts/workflows/#checkpoints) of a waiting run publishes the request again in a
+new run. That run takes over the checkpoint it was resumed from, so it can be answered like the
+first one, also after the first one was cancelled. Both runs hold the same request, so
+`SingleAnswer` takes one answer for the two. An answer to a run that has no checkpoint is refused
+with `400` before anything is recorded.
+
 Two answers are the same when their `approved`, `text` and `data` are the same; the
 checkpoint and the definition version they name do not count. "Stopped before it took the
 answer" means the run failed or was cancelled before the workflow received the answer, or
@@ -135,12 +141,11 @@ and gets `409`.
 
 The release is refused with `409` when:
 
-- the answer's run, or a run that continues it, is running, queued, waiting for another
+- the answer's run, or any run that continues it, is running, queued, waiting for another
   request or `Completed`, or a queued job is still working on it;
 - no run can take a new answer to the request, so releasing the answer would reopen nothing. A
-  run takes one when it waits for input, wrote a checkpoint of its own and the request has not
-  expired. A run that a [resume](/concepts/workflows/#checkpoints) started has no checkpoint
-  until it makes progress;
+  run takes one when it waits for input, has a checkpoint of its own and the request has not
+  expired;
 - the answer is already `Abandoned`;
 - the workflow opens a branch for every answer, so there is nothing to release;
 - the answer approved or refused a tool call and nothing shows that it did not run: only a

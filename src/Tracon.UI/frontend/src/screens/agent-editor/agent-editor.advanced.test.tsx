@@ -304,3 +304,113 @@ describe('the settings the screen does not edit', () => {
     expect(screen.queryByTestId('unedited-settings')).toBeNull();
   });
 });
+
+// Save and Validate are held back by a field nobody can see while its group is closed.
+describe('a closed group that holds an error', () => {
+  const heading = (group: string): HTMLElement => screen.getByTestId(group).querySelector('summary') as HTMLElement;
+
+  it('says so on the Advanced heading until the error is gone', async () => {
+    open({});
+    await loaded();
+    expect(within(heading('advanced-settings')).queryByText('Has an error')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('add-parameter'));
+    // A row with no name keeps Save closed, also after the group is closed again.
+    await waitFor(() => expect(screen.getByTestId('agent-save')).toHaveProperty('disabled', true));
+    advanced().open = false;
+
+    expect(within(heading('advanced-settings')).getByText('Has an error')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('remove-parameter-0'));
+    expect(within(heading('advanced-settings')).queryByText('Has an error')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('agent-save')).toHaveProperty('disabled', false));
+  });
+
+  it('says so on the sampling heading for a seed that cannot be sent', async () => {
+    open({});
+    await loaded();
+
+    fireEvent.change(screen.getByTestId('agent-seed'), { target: { value: '9007199254740993' } });
+    expect(screen.getByTestId('agent-save')).toHaveProperty('disabled', true);
+    expect(within(heading('sampling-settings')).getByText('Has an error')).toBeTruthy();
+    expect(within(heading('advanced-settings')).queryByText('Has an error')).toBeNull();
+
+    fireEvent.change(screen.getByTestId('agent-seed'), { target: { value: '42' } });
+    expect(within(heading('sampling-settings')).queryByText('Has an error')).toBeNull();
+  });
+});
+
+describe('the summarization model', () => {
+  const summarizer = {
+    provider: 'openai',
+    model: 'gpt-5.4-mini',
+    temperature: 0.2,
+    maxOutputTokens: 512,
+    providerSettings: { 'openai.store': true },
+    fallbacks: [{ provider: 'anthropic', model: 'claude' }],
+  };
+
+  /** Opens an agent with a summarization model; the returned function saves and gives the model that was sent. */
+  async function openSummarizer(): Promise<() => Promise<unknown>> {
+    const sent: { compaction?: { summarizationModel?: unknown } }[] = [];
+    open({ compaction: { strategy: 'Summarization', triggerTokens: 1000, summarizationModel: summarizer } }, [
+      {
+        method: 'PUT',
+        pattern: 'api/agents/:name',
+        handler: (_params, _url, body) => {
+          sent.push(body as (typeof sent)[number]);
+
+          return { title: 'refused' };
+        },
+        status: 400,
+      },
+    ]);
+    await loaded();
+    await waitFor(() => expect((screen.getByLabelText('Summarization model name') as HTMLInputElement).value).toBe('gpt-5.4-mini'));
+
+    return async () => {
+      const before = sent.length;
+      await waitFor(() => expect(screen.getByTestId('agent-save')).toHaveProperty('disabled', false));
+      fireEvent.click(screen.getByTestId('agent-save'));
+      await waitFor(() => expect(sent).toHaveLength(before + 1));
+
+      return sent[before]?.compaction?.summarizationModel;
+    };
+  }
+
+  const type = (label: RegExp | string, value: string): boolean =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it('keeps the settings that have no field when its name changes', async () => {
+    const save = await openSummarizer();
+
+    type('Summarization model name', 'gpt-5.4-nano');
+
+    expect(await save()).toStrictEqual({ ...summarizer, model: 'gpt-5.4-nano' });
+  });
+
+  // A provider setting carries the provider's own prefix, and the server refuses one that belongs to another provider.
+  it('drops only the provider settings when its provider changes, and has them again with the stored provider', async () => {
+    const save = await openSummarizer();
+    expect(screen.getByText(/compaction\.summarizationModel\.providerSettings/)).toBeTruthy();
+
+    type(/^Summarization model provider/, 'google');
+    expect(await save()).toStrictEqual({ ...summarizer, provider: 'google', providerSettings: {} });
+    expect(screen.queryByText(/compaction\.summarizationModel\.providerSettings/)).toBeNull();
+
+    type(/^Summarization model provider/, 'OpenAI');
+    expect(await save()).toStrictEqual({ ...summarizer, provider: 'OpenAI' });
+  });
+
+  it('is removed when both fields are empty, and keeps its settings while they are typed again', async () => {
+    const save = await openSummarizer();
+
+    type(/^Summarization model provider/, '');
+    type('Summarization model name', '');
+    expect(await save()).toBeNull();
+
+    type(/^Summarization model provider/, 'openai');
+    type('Summarization model name', 'gpt-5.4');
+    expect(await save()).toStrictEqual({ ...summarizer, model: 'gpt-5.4' });
+  });
+});

@@ -51,6 +51,26 @@ public sealed class DatabaseNotReadyDiagnosticsTests
         var body = await TraconTestHost.ReadJsonAsync(response);
         body.GetProperty("title").GetString().ShouldBe(StoreUnavailableProblemMiddleware.SchemaProblemTitle);
         body.GetProperty("detail").GetString()!.ShouldContain("1 migration");
+        body.GetProperty("detail").GetString()!.ShouldContain("'tracon migrate' command");
+    }
+
+    [Theory]
+    [InlineData("knowledge:0001_vector", "'tracon migrate --knowledge --dimensions <n>'", "'knowledge'")]
+    [InlineData("views:0001_views", "'tracon migrate --read-views'", "'views'")]
+    public async Task A_pending_optional_set_is_named_with_the_option_that_applies_it(string pending, string command, string set)
+    {
+        // Without the option the command answers "0 applied", and the request fails again.
+        await using var host = await StartAsync(new StubSqlDiagnostics(canConnect: true, pendingMigrations: [pending]));
+
+        using var response = await host.Client.PostAsJsonAsync(
+            Agents,
+            TestData.Request(),
+            TestContext.Current.CancellationToken);
+
+        var detail = (await TraconTestHost.ReadJsonAsync(response)).GetProperty("detail").GetString().ShouldNotBeNull();
+
+        detail.ShouldContain(command);
+        detail.ShouldContain($"optional migration set {set}");
     }
 
     [Fact]

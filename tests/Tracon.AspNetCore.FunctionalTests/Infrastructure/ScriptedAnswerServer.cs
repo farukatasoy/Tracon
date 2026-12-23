@@ -30,6 +30,9 @@ internal sealed class ScriptedAnswerServer(WebApplication app, Uri baseAddress, 
 
         app.Run(async context =>
         {
+            // The answer may depend on the body, so it stays readable after it was recorded.
+            context.Request.EnableBuffering();
+
             if (await JsonNode.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted) is { } body)
             {
                 bodies.Enqueue(body);

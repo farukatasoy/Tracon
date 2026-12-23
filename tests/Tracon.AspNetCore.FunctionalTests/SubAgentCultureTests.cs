@@ -134,6 +134,85 @@ public sealed class SubAgentCultureTests
         InstructionsOf(provider, ResearcherModel).ShouldBe(ChildTurkish);
     }
 
+    /// <summary>
+    /// A tool of the root run opens a step below the run, and an agent the step starts calls a sub-agent. The step is a run
+    /// of the tree, so the culture does not stop at it.
+    /// </summary>
+    [Fact]
+    public async Task The_culture_reaches_the_agents_below_a_step_a_tool_opens()
+    {
+        var provider = new FakeModelProvider(ProviderName);
+        provider.ForModel(RouterModel, static router => router
+            .CallsTool("open_step", new { })
+            .EchoesLastToolResult("Delegated: "));
+        provider.ForModel(MiddleModel, static middle => middle
+            .CallsTool(ChildTool, new { query = "sub task" })
+            .EchoesLastToolResult("Passed on: "));
+        provider.ForModel(ResearcherModel, static model => model.RespondsWith("Sub task done"));
+
+        IServiceProvider? services = null;
+        await using var host = await StartAsync(
+            provider,
+            SubAgentCallMode.Tool,
+            tracon => tracon.AddTool(() => RunMiddleInAStepAsync(services!), "open_step", "Opens a step."),
+            middleLayer: true,
+            routerTools: ["open_step"]);
+        services = host.Services;
+
+        await RunAsync(host, RouterName, culture: "tr-TR");
+
+        InstructionsOf(provider, MiddleModel).ShouldBe(MiddleTurkish);
+        InstructionsOf(provider, ResearcherModel).ShouldBe(ChildTurkish);
+
+        var runs = await host.Services.GetRequiredService<IRunStore>()
+            .QueryRunsAsync(new RunQuery { Take = 20, OnlyRootRuns = false }, TestContext.Current.CancellationToken);
+
+        runs.Single(static run => run.Kind == RunKind.Step).Culture.ShouldBe("tr-TR");
+        runs.Select(static run => run.Culture).ShouldAllBe(static culture => string.Equals(culture, "tr-TR", StringComparison.Ordinal));
+        runs.Count.ShouldBe(4, "the root, the step, the agent it starts and the sub-agent");
+    }
+
+    [Fact]
+    public async Task A_step_opened_outside_its_parents_scope_takes_the_culture_of_the_parents_record()
+    {
+        var provider = new FakeModelProvider(ProviderName);
+        provider.ForModel(RouterModel, static router => router.RespondsWith("Done"));
+        provider.ForModel(MiddleModel, static middle => middle
+            .CallsTool(ChildTool, new { query = "sub task" })
+            .EchoesLastToolResult("Passed on: "));
+        provider.ForModel(ResearcherModel, static model => model.RespondsWith("Sub task done"));
+
+        await using var host = await StartAsync(provider, SubAgentCallMode.Tool, middleLayer: true);
+
+        await RunAsync(host, RouterName, culture: "tr");
+
+        var root = (await host.Services.GetRequiredService<IRunStore>()
+            .QueryRunsAsync(new RunQuery { Take = 20 }, TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
+
+        await RunMiddleInAStepAsync(host.Services, root.Id);
+
+        InstructionsOf(provider, MiddleModel).ShouldBe(MiddleTurkish);
+        InstructionsOf(provider, ResearcherModel).ShouldBe(ChildTurkish);
+    }
+
+    private static async Task<string> RunMiddleInAStepAsync(IServiceProvider services, Guid? parentRunId = null)
+    {
+        var stepRunId = Guid.CreateVersion7();
+
+        return await services.GetRequiredService<ITraconStepRunner>().RunAsync(
+            new TraconStepOptions { Name = "render", RunId = stepRunId, ParentRunId = parentRunId ?? TraconRunContext.CurrentRunId },
+            async token =>
+            {
+                var agent = (await services.GetRequiredService<IAgentCatalog>().ResolveAsync(
+                    MiddleName,
+                    new AgentResolveOptions { Culture = TraconRunContext.Current?.Culture },
+                    token)).ShouldNotBeNull();
+
+                return (await agent.RunAsync("go", options: new TraconRunOptions { ParentRunId = stepRunId }, cancellationToken: token)).Text;
+            },
+            TestContext.Current.CancellationToken);
+    }
+
     private static void CallsTheChild(FakeModelProvider router, SubAgentCallMode mode)
     {
         if (mode == SubAgentCallMode.Tool)
@@ -192,7 +271,8 @@ public sealed class SubAgentCultureTests
         FakeModelProvider provider,
         SubAgentCallMode mode,
         Action<ITraconBuilder>? configureTracon = null,
-        bool middleLayer = false)
+        bool middleLayer = false,
+        string[]? routerTools = null)
         => TraconTestHost.StartAsync(
             configureTracon: builder =>
             {
@@ -236,6 +316,7 @@ public sealed class SubAgentCultureTests
                     Instructions = "Delegate.",
                     Model = Binding(RouterModel),
                     CallableAgents = [middleLayer ? MiddleName : ChildName],
+                    ToolNames = routerTools ?? [],
                     SubAgents = new SubAgentSettings { CallMode = mode },
                     Origin = AgentDefinitionOrigin.Code,
                 });

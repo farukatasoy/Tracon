@@ -1,11 +1,11 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { ParameterSchemaEditor } from '../../../components/parameter-schema-editor';
-import { Field, Panel, TextArea, TextInput } from '../../../components/ui';
+import { Field, GroupHeading, Panel, TextArea, TextInput } from '../../../components/ui';
 import { useT } from '../../../lib/i18n';
 import type { AgentDescriptor, McpServerDefinition } from '../../../lib/server-types';
 import { useAutoOpen } from '../../../lib/use-auto-open';
-import { hasUnsafeInteger, lifetimeValid, parseProviderSettings } from '../advanced-fields';
+import { hasInvalidAdvancedFields, hasUnsafeInteger, lifetimeValid, parseProviderSettings } from '../advanced-fields';
 import type { FormState } from '../model';
 import { McpResourcesField } from './mcp-resources-field';
 import { MetadataField } from './metadata-field';
@@ -46,9 +46,12 @@ export function AdvancedSection({
   return (
     <Panel>
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} data-testid="advanced-settings">
-        <summary className="hover:bg-raised cursor-pointer rounded-surface px-4 py-2 text-section font-semibold tracking-tight">
+        <GroupHeading
+          hasError={hasInvalidAdvancedFields(form)}
+          className="rounded-surface px-4 py-2 text-section font-semibold tracking-tight"
+        >
           {t('agentEditor.advanced')}
-        </summary>
+        </GroupHeading>
         <div className="flex flex-col gap-5 border-t border-line p-4">
           <div>
             <p className="mb-1 text-sm font-medium text-muted">{t('parameterSchema.title')}</p>

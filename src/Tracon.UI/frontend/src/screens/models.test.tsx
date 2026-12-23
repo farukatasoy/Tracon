@@ -78,3 +78,19 @@ describe('ModelsScreen voice provider', () => {
     expect(screen.getByTestId('error-retry')).toBeTruthy();
   });
 });
+
+describe('ModelsScreen provider health', () => {
+  it('shows why the health of the providers cannot be read', async () => {
+    const restoreFetch = installApiMock([
+      fixture('GET', 'api/models', [{ name: 'openai', displayName: 'OpenAI', models: [] }]),
+      fixture('GET', 'api/models/health', { title: 'Provider health unavailable' }, 500),
+      fixture('GET', 'api/voice/health', { title: 'Voice is not configured' }, 501),
+    ]);
+
+    renderScreen(<ModelsScreen />);
+
+    expect(await screen.findByText(/Provider health unavailable/)).toBeTruthy();
+    expect(screen.getByTestId('error-retry')).toBeTruthy();
+    restoreFetch();
+  });
+});

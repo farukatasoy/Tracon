@@ -39,6 +39,7 @@ export const trCommon: Pick<Messages, keyof typeof enCommon> = {
   "common.tokens": 'Token',
   "common.cost": 'Tutar',
   "common.error": 'Hata',
+  "common.groupHasError": 'Hata var',
   "common.description": 'Açıklama',
   "common.tools": "Tool'lar",
   "common.agent": 'Agent',

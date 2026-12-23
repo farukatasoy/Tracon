@@ -337,6 +337,15 @@ curl -X DELETE 'http://localhost:5081/tracon/api/agents/support/file-memory'
   audit entry.
 - The SQL file stores delete the directory in one statement. A file store you bring is walked
   file by file, so an erasure that fails part way leaves some files; repeat the call to finish it.
+- An agent whose name is not a directory of its own gets no file memory and no text search: a name
+  that holds `/` or `\`, ends with a space, or starts with `~workspace` in any letter case or
+  Unicode form. Saving such a definition answers `400`, and an agent defined in code does not
+  compile. Before this rule, the files of `support/v2` lay inside the directory of `support`; if
+  you had such an agent, they are still there. They are listed, read and erased as files of
+  `support` once no agent has the longer name. Move or delete them in your file store.
+- The default in-memory store and the SQL stores keep `acme` and `ACME` apart. A file store you
+  bring that ignores letter case, such as one on a macOS or Windows disk, does not: two agents
+  whose names differ only in case share one directory there. Give them different names.
 - A directory that can hold another agent's files answers `409` on all three endpoints, and
   nothing is read or deleted. That is so for an agent whose name is this one followed by `/`
   (one defined in code, such as `support/v2` under `support`), and, with a file store other than
@@ -348,7 +357,8 @@ curl -X DELETE 'http://localhost:5081/tracon/api/agents/support/file-memory'
   counts as the agent's only when an agent has exactly the name asked for; otherwise, and when
   the agent's own directory is empty while that one is not, the answer is `409` and names it. An
   empty answer means the store keeps no directory it could read as this name. With invariant
-  globalization, composed and decomposed forms of a name are not matched.
+  globalization the server cannot compare composed and decomposed letters, so it can also answer
+  `409` for a different name with letters outside ASCII.
 - The endpoints answer `400` for a name that holds `/`, `\` or `%2F`, ends with a space, or
   starts with `~workspace` in any letter case or Unicode form; with such a store, also for a name
   that ends with `.`. To remove the file memory of such an agent, delete its `{tenant}/{agent}/`
@@ -747,7 +757,7 @@ not read the store again.
   would cover your tool as well.
 - **An agent named `~workspace`, or with a `/` in its name.** The first cannot have file
   memory, because its memory would be every workspace of the tenant. The second cannot
-  have a workspace.
+  have a workspace or [file memory](#manage-an-agents-file-memory).
 - **A replay with its recorded tools.** A replay has no session, so the agent has no workspace in it.
 - **Files in a branch.** [Branching](/concepts/sessions/#branching) copies the conversation, not
   the files: a branch starts with an empty workspace, and the source session keeps its files.

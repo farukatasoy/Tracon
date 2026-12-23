@@ -309,6 +309,7 @@ public sealed class WebhookRedeliveryTests
         after.Status.ShouldBe(WebhookDeliveryStatus.Delivered);
         after.Error.ShouldBeNull();
         receiver.Requests.ShouldHaveSingleItem();
+        (await AuditAsync(host)).ShouldHaveSingleItem().After.ShouldNotBeNull().ShouldContain(failed.Id.ToString());
     }
 
     [Fact]
@@ -341,6 +342,7 @@ public sealed class WebhookRedeliveryTests
         after.Status.ShouldBe(WebhookDeliveryStatus.Failed);
         after.ResponseCode.ShouldBe(StatusCodes.Status500InternalServerError);
         after.Error.ShouldBe("HTTP 500");
+        (await AuditAsync(host)).ShouldHaveSingleItem("the receiver was asked again");
     }
 
     [Fact]

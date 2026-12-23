@@ -40,7 +40,8 @@ internal static class MigrateCommand
 
                 // Also before anything is written, so that a cancellation here finds the schema untouched. Applying
                 // adds no ledger row to a set the command does not include.
-                await SqlDatabaseProbe.WarnAboutUnnamedSetsAsync(services, target, cancellationToken).ConfigureAwait(false);
+                await SqlDatabaseProbe.WarnAboutUnnamedSetsAsync(
+                    services, target, connectionProven: false, cancellationToken).ConfigureAwait(false);
 
                 if (beforeApply is not null)
                 {

@@ -51,7 +51,7 @@ public sealed class TenantCoverageTests
         ["PgVectorSearchStore"] = ["UpsertAsync", "SearchAsync", "DeleteSourceAsync", "ListSourcesAsync", "ListCollectionsAsync"],
         ["SqlAgentSkillStore"] = ["ListAsync", "GetAsync", "SaveAsync", "DeleteAsync"],
         ["SqlToolApprovalRuleStore"] = ["ListAsync", "AddAsync", "DeleteAsync"],
-        ["SqlMcpServerStore"] = ["ListAsync", "GetAsync", "SaveAsync", "DeleteAsync"],
+        ["SqlMcpServerStore"] = ["ListAsync", "GetAsync", "SaveAsync", "TrySetOAuthIssuerAsync", "DeleteAsync"],
         ["SqlAttachmentStore"] =
             ["SaveAsync", "GetAsync", "OpenReadAsync", "ListAsync", "DeleteAsync", "DeleteBySessionAsync"],
         ["SqlAuditLog"] = ["WriteAsync", "QueryAsync", "VerifyChainAsync"],

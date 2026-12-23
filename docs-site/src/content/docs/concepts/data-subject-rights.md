@@ -34,11 +34,15 @@ builder.Services.AddSingleton<IDataSubjectResolver, MyResolver>();
 ```
 
 Without a resolver registered, both endpoints return `409` — never a silent empty
-result that could be misread as "already erased".
+result that could be misread as "already erased". A server that keeps its data in
+memory answers `409` for the same reason: it has no stored content to export or erase.
 
 ## Export and erase
 
-The console's [Privacy screen](/ui/#privacy) runs both. Both need SQL storage.
+The console's [Privacy screen](/ui/#privacy) runs both. Both need SQL
+storage. The one thing they reach without it is content you store elsewhere: the copy
+[conversation memory](/guides/context-and-memory/#remember-a-user-across-sessions) keeps
+in your vector store, and workspace files in a file store of your own.
 
 ```bash
 curl 'http://localhost:5081/tracon/api/data-subjects/user-42/export'

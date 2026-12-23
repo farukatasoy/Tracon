@@ -188,6 +188,12 @@ internal sealed partial class WorkflowRunner
             ? await ReadAwaitingRequestsAsync(execution).ConfigureAwait(false)
             : [];
 
+        // Before the row says it waits: an answer that arrives at once must find the checkpoint it continues from.
+        if (status == RunStatus.AwaitingInput)
+        {
+            await TakeOverCheckpointAsync(execution, scope).ConfigureAwait(false);
+        }
+
         var closingPayload = AwaitingPayload(awaiting);
 
         // 🚨 The inbox rows and the request webhooks are written after the row is AwaitingInput and before any sink hears
@@ -276,6 +282,46 @@ internal sealed partial class WorkflowRunner
         activity.Dispose();
 
         return closingEvent;
+    }
+
+    /// <summary>
+    /// Gives a resumed run that waits on the request it was resumed at the checkpoint it was resumed from.
+    /// </summary>
+    /// <remarks>
+    /// A resume of a waiting run publishes the request again and stops: no step ran, so the engine wrote no checkpoint, and
+    /// an answer to the run had nothing to continue from. The copy belongs to the run, so it stays answerable and can be
+    /// resumed after the run it came from was cancelled or removed. A copy that cannot be written does not fail the run; an
+    /// answer to it is then refused before it is recorded.
+    /// </remarks>
+    private async ValueTask TakeOverCheckpointAsync(WorkflowExecution execution, AgentRunScope scope)
+    {
+        if (execution is not { ResumeFrom: { } checkpointId, Answers.Count: 0 } || !_options.Value.EnableCheckpointing)
+        {
+            return;
+        }
+
+        try
+        {
+            var written = await _checkpointStore
+                .ListByRunAsync(scope.TenantId ?? _services.TenantContext.TenantId, execution.RunId, CancellationToken.None)
+                .ConfigureAwait(false);
+
+            if (written.Count == 0 &&
+                await _planner.FindCheckpointMetadataAsync(execution.SessionId, checkpointId, CancellationToken.None)
+                    .ConfigureAwait(false) is { } source)
+            {
+                await new TraconCheckpointStore(_checkpointStore, _services.TenantContext)
+                    .CopyToRunAsync(source, execution.RunId, _services.TimeProvider.GetUtcNow(), CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            _logger.LogWarning(
+                exception,
+                "Resumed workflow run {RunId} waits for input but could not take over the checkpoint it was resumed from; answer the run it continues instead.",
+                execution.RunId);
+        }
     }
 
     private static async ValueTask CancelAsync(StreamingRun run, CancellationToken cancellationToken)

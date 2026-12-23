@@ -242,7 +242,7 @@ the caller, and the two causes are told apart by `title`:
 
 | `title` | What it means | Does retrying help |
 |---|---|---|
-| `Database schema is not current` | The store is reachable; migrations have not been applied | No — apply them with `tracon migrate`, or start with `AutoApplyMigrations` on |
+| `Database schema is not current` | The store is reachable; migrations have not been applied | No — apply them with the `tracon migrate` command the `detail` gives (it names the option of a pending optional set), or start with `AutoApplyMigrations` on |
 | `Persistence store unavailable` | The store could not be reached at all | Usually yes |
 | `Server is shutting down` | In-flight runs are draining | Yes, shortly |
 

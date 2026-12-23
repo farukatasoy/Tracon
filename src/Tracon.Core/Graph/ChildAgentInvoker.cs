@@ -292,6 +292,15 @@ public sealed class ChildAgentInvoker : AIAgent
             }
 
             response.AgentId = Id;
+
+            if (IsWorkflowStep)
+            {
+                foreach (var message in response.Messages)
+                {
+                    message.AdditionalProperties = AsAnswer(message.AdditionalProperties);
+                }
+            }
+
             return response;
         }
         catch (OperationCanceledException) when (deadline.HasElapsed && !cancellationToken.IsCancellationRequested)
@@ -506,8 +515,38 @@ public sealed class ChildAgentInvoker : AIAgent
     private AgentResponseUpdate AsOwnUpdate(AgentResponseUpdate update)
     {
         update.AgentId = Id;
+
+        if (IsWorkflowStep)
+        {
+            update.AdditionalProperties = AsAnswer(update.AdditionalProperties);
+
+            // The framework builds the step's messages from the model's own update when the agent's carries one. A copy:
+            // a client that answers from a cache may hand out the same update again.
+            if (update.RawRepresentation is ChatResponseUpdate modelUpdate)
+            {
+                modelUpdate = modelUpdate.Clone();
+                modelUpdate.AdditionalProperties = AsAnswer(modelUpdate.AdditionalProperties);
+                update.RawRepresentation = modelUpdate;
+            }
+        }
+
         return update;
     }
+
+    /// <summary>
+    /// Whether the child is not a sub-agent another agent's model calls: a step of a workflow, whose answer the next step
+    /// reads, or a loop's reviewer.
+    /// </summary>
+    private bool IsWorkflowStep => _refusalMode == ChildRefusalMode.Fail;
+
+    /// <summary>
+    /// The properties of a message or an update of the child, with the mark of an answer: a workflow hands the message to
+    /// the next agent as a user message, and the mark is what still tells it from the caller's input.
+    /// </summary>
+    private static AdditionalPropertiesDictionary AsAnswer(AdditionalPropertiesDictionary? properties)
+        => properties is null
+            ? new AdditionalPropertiesDictionary { [TurnFiles.AnswerProperty] = true }
+            : new AdditionalPropertiesDictionary(properties) { [TurnFiles.AnswerProperty] = true };
 
     /// <summary>Advances the child's streaming enumerator under the same two-layer race as the non-streaming path.</summary>
     private async Task<ChildStep> AdvanceAsync(
@@ -768,11 +807,20 @@ public sealed class ChildAgentInvoker : AIAgent
 
         if (found.Definition is not { Parameters.Count: > 0 } definition)
         {
-            return (await ResolveAsync(version, scope.Culture, cancellationToken).ConfigureAwait(false), null);
+            var plain = await ResolveAsync(version, scope.Culture, cancellationToken).ConfigureAwait(false);
+
+            // The agent declares parameters and the lookup could not read them: the step would run on its defaults and
+            // drop the workflow's values without a word.
+            if (plain.GetService<UnboundParameterGuard>() is not null)
+            {
+                found.ThrowIfSourceFailed();
+            }
+
+            return (plain, null);
         }
 
         var stepValues = ParameterValueSet.Intersect(definition.Parameters, workflowValues);
-        var check = factory.Validate(definition.Parameters, stepValues);
+        var check = ParameterizedAgentFactory.ValidateBound(definition.Parameters, stepValues);
 
         if (!check.IsValid)
         {

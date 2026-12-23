@@ -159,15 +159,11 @@ When the database already has an optional set the command was not given, one
 warning line on standard error names the set and the option that includes it; the
 exit code does not change.
 
-These three commands work on a database, so they refuse an argument they do not
-take instead of skipping it: an unknown option (`--json` on `migrate`), an option
-the provider does not have, a word that belongs to no option, an option given
-twice, a missing value, an invalid name, and a connection string the driver cannot
-read. Each is an argument error (`1`), reported before a connection is opened. The
-message names the option and does not repeat a value, so a secret that lands in
-the wrong place is not printed. A password that holds `;` goes in quotes inside the
-connection string. `--help` after any of the three prints the usage and does
-nothing else.
+These three commands work on a database, so on top of [the rule every command
+follows](#arguments-a-command-does-not-take) they refuse an option the provider does
+not have, an invalid name, and a connection string the driver cannot read. Each is an
+argument error (`1`), reported before a connection is opened. A password that holds
+`;` goes in quotes inside the connection string.
 
 ### `state-check`: asking the upgrade question before the upgrade
 
@@ -279,12 +275,24 @@ file that is only the file. The [Move definitions between installations](/guides
 guide covers what a file carries and leaves out, version pins, MCP servers and their
 tools, and what happens when a write stops half way.
 
+### Arguments a command does not take
+
+Every command refuses an argument it does not take instead of skipping it: an unknown
+option (`--min-pas-rate` on `eval`, `--json` on `migrate`), a word that belongs to no
+option, an option given twice, and an option without its value. Only `--agent` and
+`--workflow` of `export` may repeat. Write `--name value`; `--name=value` is refused.
+Each is an argument error (`1`), reported before the command sends a request, opens a
+connection or writes a file. The message names the option and does not repeat a value,
+so a secret that lands in the wrong place is not printed.
+
+`--help` after any command prints the usage and does nothing else.
+
 ### Exit codes
 
 | Code | Meaning |
 |---:|---|
 | `0` | Ran and passed the gate (or no gate was given) |
-| `1` | Argument error (missing/invalid flag, unknown command) |
+| `1` | Argument error (missing, unknown or invalid option, unknown command) |
 | `2` | Could not run: connection failed, HTTP error, timed out, (`migrate`) the database refused a migration, (`migrate`, `migrate status`) its vector column has another size than `--dimensions`, (`eval` only) the run itself ended `Failed`/`Cancelled`, or (`import` only) a store failed while writing, so running the same command again writes the rest |
 | `3` | Ran, but the answer is bad: (`eval`) missed the quality gate, (`state-check`) found state this build cannot read, or (`import`) the file is invalid or an item is `blocked` |
 | `4` | (`eval` only) Ran, but could not be compared against `--baseline` |

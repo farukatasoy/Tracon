@@ -550,10 +550,22 @@ internal static class WebhookEndpoints
         {
             logger.LogError(exception, "Could not queue webhook delivery {DeliveryId} again.", id);
 
-            return await PutBackAsync(store, delivery, now, logger).ConfigureAwait(false);
+            var (problem, sent) = await PutBackAsync(store, delivery, now, logger).ConfigureAwait(false);
+
+            // The queue reported an error and its job ran all the same: the receiver was asked again, so the trail says so.
+            if (sent)
+            {
+                await AuditAsync().ConfigureAwait(false);
+            }
+
+            return problem;
         }
 
-        await AuditRecorder.WriteAsync(
+        await AuditAsync().ConfigureAwait(false);
+
+        return TypedResults.Accepted((string?)null, delivery with { Status = WebhookDeliveryStatus.Pending });
+
+        ValueTask<bool> AuditAsync() => AuditRecorder.WriteAsync(
             auditLog,
             actorResolver,
             logger,
@@ -563,9 +575,7 @@ internal static class WebhookEndpoints
             entity: $"webhook:{name}",
             before: null,
             after: DescribeRedelivery(name, id),
-            CancellationToken.None).ConfigureAwait(false);
-
-        return TypedResults.Accepted((string?)null, delivery with { Status = WebhookDeliveryStatus.Pending });
+            CancellationToken.None);
     }
 
     /// <summary>
@@ -578,13 +588,15 @@ internal static class WebhookEndpoints
     /// job has settled stays as the job left it. The read and the write are two steps, so a job that settles the row
     /// between them is still overwritten.
     /// </remarks>
-    private static async ValueTask<ProblemHttpResult> PutBackAsync(
+    /// <returns>The answer, and whether the row shows that a job acted on the delivery since it was reopened.</returns>
+    private static async ValueTask<(ProblemHttpResult Problem, bool Sent)> PutBackAsync(
         IWebhookStore store,
         WebhookDelivery previous,
         DateTimeOffset now,
         ILogger logger)
     {
         var detail = $"The delivery could not be queued; it is {previous.Status} again. Try again later.";
+        var sent = false;
 
         try
         {
@@ -593,6 +605,14 @@ internal static class WebhookEndpoints
                     async ct =>
                     {
                         var current = await store.GetDeliveryAsync(previous.Id, ct).ConfigureAwait(false);
+
+                        // Reopening changes the status alone, so any other difference is a job's record of an attempt.
+                        sent |= current is not null
+                            && (current.Attempt != previous.Attempt
+                                || current.ResponseCode != previous.ResponseCode
+                                || !string.Equals(current.Error, previous.Error, StringComparison.Ordinal)
+                                || current.DeliveredAt != previous.DeliveredAt
+                                || (current.Status != WebhookDeliveryStatus.Pending && current.Status != previous.Status));
 
                         if (current is { Status: WebhookDeliveryStatus.Pending })
                         {
@@ -627,10 +647,12 @@ internal static class WebhookEndpoints
             detail = "The delivery could not be queued, and its previous status could not be restored; it may stay Pending.";
         }
 
-        return TypedResults.Problem(
-            title: "Delivery not queued",
-            detail: detail,
-            statusCode: StatusCodes.Status500InternalServerError);
+        return (
+            TypedResults.Problem(
+                title: "Delivery not queued",
+                detail: detail,
+                statusCode: StatusCodes.Status500InternalServerError),
+            sent);
     }
 
     private static async ValueTask<bool> PublishTestAsync(

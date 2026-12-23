@@ -29,14 +29,12 @@ export function ReplayPanel({
   const [version, setVersion] = useState('');
   const [modelId, setModelId] = useState('');
 
-  // A 404 here is a normal outcome, not a failure — see the doc comment.
   const input = useQuery({
     queryKey: ['run-input', runId],
     queryFn: () =>
       unwrapAs<RunInputResponse>()(
         client.GET('/api/runs/{runId}/input', { params: { path: { runId } } }),
       ),
-    retry: (_, error) => !(error instanceof TraconError && error.status === 404),
   });
 
   const versions = useQuery({
@@ -45,9 +43,6 @@ export function ReplayPanel({
       unwrapAs<AgentDefinition[]>()(
         client.GET('/api/agents/{name}/versions', { params: { path: { name: agentName } } }),
       ),
-    // Code agents keep no version history; a 404 simply leaves the selector
-    // showing "today's version" only.
-    retry: (_, error) => !(error instanceof TraconError && error.status === 404),
   });
 
   const replay = useMutation<RunReplayResponse>({
@@ -65,10 +60,24 @@ export function ReplayPanel({
   });
 
   if (input.isError) {
-    return null;
+    // A refusal is a normal outcome — see the doc comment. A server that failed did not say that there is no input.
+    if (input.error instanceof TraconError && input.error.status < 500) {
+      return null;
+    }
+
+    return (
+      <Panel title={t('replay.title')}>
+        <div className="p-4">
+          <ErrorNote error={input.error} onRetry={() => void input.refetch()} />
+        </div>
+      </Panel>
+    );
   }
 
   const list: AgentDefinition[] = versions.data ?? [];
+  // Code agents keep no version history; a 404 simply leaves the selector showing "today's version" only.
+  const versionsFailed =
+    versions.isError && !(versions.error instanceof TraconError && versions.error.status === 404);
 
   return (
     <Panel title={t('replay.title')}>
@@ -120,6 +129,13 @@ export function ReplayPanel({
             />
           </label>
         </div>
+
+        {versionsFailed && (
+          <div className="flex flex-col gap-1">
+            <p className="text-xs text-muted">{t('agentVersion.loadFailed')}</p>
+            <ErrorNote error={versions.error} onRetry={() => void versions.refetch()} />
+          </div>
+        )}
 
         <p className="text-xs text-subtle">{t(`replay.toolModeHint.${toolMode}`)}</p>
 

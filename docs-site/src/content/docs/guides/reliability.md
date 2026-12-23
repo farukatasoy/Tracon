@@ -134,7 +134,7 @@ primary provider's client. If the fallback model needs its own provider settings
 or rejects one of the primary's sampling settings, give it a separate agent.
 
 The chain tries the next link only for a transient failure, or for a file the link's
-API cannot send ([`attachment_unsupported`](/guides/multimodal/#what-the-openai-providers-send)):
+API cannot send ([`attachment_unsupported`](/guides/multimodal/#what-each-provider-sends)):
 the local circuit already open, a `5xx`/`429` response, a bare connection error, or an answer the client
 could not read (a `200` with an empty body, a body cut short or a page that is not JSON). It never falls
 back on an authentication error (`401`/`403`), on any other permanent `4xx` (every

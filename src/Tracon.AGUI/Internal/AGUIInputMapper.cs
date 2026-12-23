@@ -436,9 +436,10 @@ internal static class AGUIInputMapper
 
         var toolNames = descriptor.ToolNames;
 
+        // The version comes from the source that serves the agent, which is not always the definition store.
         if (version is { } assigned &&
-            await services.GetRequiredService<IAgentDefinitionStore>()
-                .GetVersionAsync(agentName, assigned, cancellationToken)
+            await AgentEndpoints
+                .FindDefinitionVersionAsync(services, agentName, assigned, cancellationToken)
                 .ConfigureAwait(false) is { } pinned)
         {
             toolNames = pinned.ToolNames;

@@ -28,14 +28,17 @@ internal enum McpOAuthOperationStatus
     AuthorizationFailed = 5,
 
     /// <summary>
-    /// The server names another authorization server than the one the stored token came from, and the
-    /// registration holds a client secret; this flow sent nothing to the new server.
+    /// The server names another authorization server than the registration's, and the registration holds a client
+    /// secret; this flow sent nothing to the new server.
     /// </summary>
     AuthorizationServerChanged = 6,
+
+    /// <summary>The connection succeeded with the stored token, so the server asked for no authorization.</summary>
+    AlreadyAuthorized = 7,
 }
 
-/// <summary>An MCP server's authorization server is no longer the one its stored token came from.</summary>
-/// <param name="Previous">The authorization server the stored token was issued by.</param>
+/// <summary>An MCP server's authorization server is no longer the one its registration belongs to.</summary>
+/// <param name="Previous">The recorded authorization server, or the one the stored token was issued by when none is recorded.</param>
 /// <param name="Current">The authorization server the MCP server names now.</param>
 /// <param name="Followed">Whether this flow goes on with the new server; <see langword="false"/> when it stops.</param>
 internal sealed record McpAuthorizationServerChange(string Previous, string Current, bool Followed)

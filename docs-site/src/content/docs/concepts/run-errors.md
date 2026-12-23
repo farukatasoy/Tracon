@@ -38,7 +38,7 @@ that could not inspect the content (`ContentGuardFailed`, see
 [A content guard that cannot inspect](#a-content-guard-that-cannot-inspect)). A file of
 the turn that the model's API cannot send fails with error type `attachment_unsupported`
 and class `Unknown`, since it is the caller's input (see
-[what the OpenAI providers send](/guides/multimodal/#what-the-openai-providers-send)).
+[what each provider sends](/guides/multimodal/#what-each-provider-sends)).
 The workflow node retry and the job queue do not repeat it. A provider that answered `429` is
 `RateLimited`, also when the provider SDK's failure was masked as `upstream_error`.
 Two of them are deliberately distinct — `ContentFiltered` means the *provider's*

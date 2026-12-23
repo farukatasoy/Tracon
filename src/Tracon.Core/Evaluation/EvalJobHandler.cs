@@ -308,15 +308,39 @@ internal sealed class EvalJobHandler(
         //
         // The same lookup as the /run gate: a definition registered in code
         // wins over a stored one, as it does in the catalog.
-        var sourceFound = await parameterized
-            .FindAsync(suite.AgentName, agentVersion, cancellationToken)
-            .ConfigureAwait(false);
+        FoundDefinition sourceFound;
+
+        if (agentVersion is { } pinnedVersion)
+        {
+            // The rule the starter applied. It said yes when the job was queued, so the version went away since then, and
+            // another attempt would not find it either.
+            (sourceFound, var answer) = await parameterized
+                .FindVersionAsync(suite.AgentName, pinnedVersion, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (answer != PinnedVersionAnswer.Exists)
+            {
+                throw new JobPermanentFailureException(
+                    "eval-run.version-not-found",
+                    $"Agent '{suite.AgentName}' has no version {pinnedVersion}.");
+            }
+        }
+        else
+        {
+            sourceFound = await parameterized
+                .FindAsync(suite.AgentName, version: null, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         // The measured model goes into the definition before anything reads it, so both compile paths below run it and
         // the case runs record it. The starter refused an agent with no definition; this one changed after the job was
         // queued.
         if (measuredModel is not null)
         {
+            // A source that could not be read is not an agent without a definition: this attempt fails and the job is
+            // tried again.
+            sourceFound.ThrowIfSourceFailed();
+
             sourceFound = sourceFound.Definition is { } own
                 ? sourceFound with { Definition = AgentModelOverride.ForMeasurement(own, measuredModel) }
                 : throw new JobPermanentFailureException(
@@ -350,6 +374,13 @@ internal sealed class EvalJobHandler(
                 : await catalog.ResolveAsync(suite.AgentName, cancellationToken: cancellationToken).ConfigureAwait(false)
                     ?? throw new TraconException(
                         $"No agent named '{suite.AgentName}' exists in the catalog. The eval suite's agent may have been deleted.");
+
+        // The catalog serves an agent that declares parameters, and the lookup above could not read them: the cases' own
+        // values would be dropped, and every case would fail for good over a source that may answer the next attempt.
+        if (agent.GetService<UnboundParameterGuard>() is not null)
+        {
+            sourceFound.ThrowIfSourceFailed();
+        }
 
         var cases = await evalStore.ListCasesAsync(suite.Id, cancellationToken).ConfigureAwait(false);
         var casesById = cases.ToDictionary(static evalCase => evalCase.Id);
@@ -550,6 +581,11 @@ internal sealed class EvalJobHandler(
     /// <remarks>
     /// The payload is a summary (counts and tokens), never a case's input or
     /// output. A failure here is logged and changes nothing about the run.
+    /// <para>
+    /// The run is read back after it was closed: <paramref name="evalRun"/> was read before the run was marked running, so on
+    /// the first attempt it names neither the agent version nor the model. If the store cannot be read, the event goes out
+    /// with what this attempt knows.
+    /// </para>
     /// </remarks>
     // eval.completed was documented and accepted on subscribe, but no code
     // published it.
@@ -558,6 +594,18 @@ internal sealed class EvalJobHandler(
         if (webhookPublisher is null)
         {
             return;
+        }
+
+        try
+        {
+            evalRun = await evalStore.GetRunAsync(tenantId, evalRun.Id, CancellationToken.None).ConfigureAwait(false) ?? evalRun;
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(exception, "Eval run {EvalRunId} could not be read back for its eval.completed webhook.", evalRun.Id);
+            }
         }
 
         try

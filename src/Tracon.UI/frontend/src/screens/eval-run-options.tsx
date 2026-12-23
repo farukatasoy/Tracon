@@ -60,8 +60,8 @@ export function EvalRunOptions({
   onRun,
 }: {
   agentName: string;
-  /** The stored cases: the ones a run calls the agent for. */
-  cases: readonly EvalCase[];
+  /** The stored cases: the ones a run calls the agent for. `undefined` until they are read: no number is stated then. */
+  cases: readonly EvalCase[] | undefined;
   busy: boolean;
   onRun: (body: EvalRunTriggerRequest) => void;
 }): ReactNode {
@@ -108,8 +108,9 @@ export function EvalRunOptions({
   const models = providers.data?.find((provider) => provider.name === binding?.provider)?.models ?? [];
   const repetitions = parseRepetitions(draft.repetitions);
   const body = runTriggerBody(draft);
+  const canRun = body !== null && cases !== undefined && cases.length > 0;
   // A multi-turn case calls the agent once for each turn.
-  const turns = cases.reduce((total, item) => total + 1 + (item.followUpTurns?.length ?? 0), 0);
+  const turns = (cases ?? []).reduce((total, item) => total + 1 + (item.followUpTurns?.length ?? 0), 0);
 
   return (
     <form
@@ -117,7 +118,7 @@ export function EvalRunOptions({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (body !== null && cases.length > 0) onRun(body);
+        if (canRun) onRun(body);
       }}
     >
       {modelRefused ? (
@@ -184,10 +185,10 @@ export function EvalRunOptions({
         )}
       </Field>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
-        <Button type="submit" tone="primary" busy={busy} disabled={body === null || cases.length === 0}>
+        <Button type="submit" tone="primary" busy={busy} disabled={!canRun}>
           {t('evals.options.run')}
         </Button>
-        {repetitions !== null && (
+        {repetitions !== null && cases !== undefined && (
           <p className="text-sm text-muted" data-testid="eval-options-calls">
             {t('evals.options.calls', {
               count: turns * (repetitions ?? 1),

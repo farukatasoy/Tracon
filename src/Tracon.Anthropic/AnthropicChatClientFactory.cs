@@ -151,15 +151,18 @@ internal sealed class AnthropicChatClientFactory
         // the caller's options through without a copy or a raw body.
         // The stop-reason reader sits on the adapter itself, inside the settings:
         // a paused turn's continuation goes out with the same settings.
-        // The cache-usage reader sits below it, directly on the adapter, so every API call
-        // (a continuation included) reports its own cache writes before the layers above sum them.
+        // The cache-usage reader sits below it, so every API call (a continuation included)
+        // reports its own cache writes before the layers above sum them.
+        // The attachment ring sits on the adapter itself: a file the adapter would leave out is refused or noted.
         // The status translation is the outermost of the three: an error answer of any API call of the
         // turn leaves this chain with its HTTP status as a value.
         return new AnthropicProviderSettingsChatClient(
             new AnthropicStatusChatClient(
                 new AnthropicStopReasonChatClient(
                     new AnthropicCacheUsageChatClient(
-                        _client.AsIChatClient(model, _defaultMaxOutputTokens),
+                        new AttachmentChatClient(
+                            _client.AsIChatClient(model, _defaultMaxOutputTokens),
+                            AnthropicAttachments.Map(binding.Provider)),
                         settings.CacheTtl,
                         _loggerFactory?.CreateLogger<AnthropicCacheUsageChatClient>()))),
             model,

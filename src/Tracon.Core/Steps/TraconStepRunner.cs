@@ -141,7 +141,7 @@ internal sealed class TraconStepRunner : ITraconStepRunner
 
         if (options.ParentRunId is not { } parentId)
         {
-            return new Lineage(runId, 0, null, null, null);
+            return new Lineage(runId, 0, null, null, null, null);
         }
 
         var parent = await ReadRunAsync(parentId, cancellationToken).ConfigureAwait(false);
@@ -158,7 +158,7 @@ internal sealed class TraconStepRunner : ITraconStepRunner
             ? parent
             : await ReadRunAsync(rootId, cancellationToken).ConfigureAwait(false) ?? parent;
 
-        return new Lineage(rootId, parent.Depth + 1, root.AgentName, root.UserId, parentId);
+        return new Lineage(rootId, parent.Depth + 1, root.AgentName, root.UserId, parentId, parent.Culture);
     }
 
     /// <summary>Reads a run, and reports a store that cannot answer as <see cref="StoreUnreadableException"/>.</summary>
@@ -225,11 +225,17 @@ internal sealed class TraconStepRunner : ITraconStepRunner
 
         // A step a tool opens inside the run it names as its parent spends against that run's ceiling: the tree has one budget,
         // and a step with a budget of its own would let a run's tools spend past its limit.
-        var budget = enclosing is { Budget: { } treeBudget }
+        var parentScope = enclosing is not null
             && lineage.ParentRunId == enclosing.RunId
             && string.Equals(enclosing.TenantId, tenantId, StringComparison.Ordinal)
-                ? treeBudget
+                ? enclosing
                 : null;
+        var budget = parentScope?.Budget;
+
+        // The parent's culture, like every run below a run: an agent the step starts, and the agents that one calls, read their
+        // instructions with it. The parent's scope holds the text the run was requested with; its record, which a step opened in
+        // another process has, leaves out a value longer than the store holds.
+        var culture = parentScope is null ? lineage.Culture : parentScope.Culture;
 
         if (budget is null)
         {
@@ -253,6 +259,7 @@ internal sealed class TraconStepRunner : ITraconStepRunner
             UserId = attribution.UserId,
             Labels = attribution.Labels,
             Budget = budget,
+            Culture = culture,
             Writer = writer,
             NonTokenCost = new NonTokenCostAccumulator(_services.PricingCurrency, budget),
         };
@@ -304,6 +311,7 @@ internal sealed class TraconStepRunner : ITraconStepRunner
                     // Empty on a root run, as the agent recorder writes it.
                     RootRunId = lineage.Depth == 0 ? null : lineage.RootRunId,
                     Depth = lineage.Depth,
+                    Culture = RunCulture.Recorded(culture),
                 },
                 query: null,
                 cancellationSource.Token).ConfigureAwait(false);
@@ -426,5 +434,5 @@ internal sealed class TraconStepRunner : ITraconStepRunner
     }
 
     /// <summary>Where a step sits in a tree.</summary>
-    private sealed record Lineage(Guid RootRunId, int Depth, string? RootName, string? RootUserId, Guid? ParentRunId);
+    private sealed record Lineage(Guid RootRunId, int Depth, string? RootName, string? RootUserId, Guid? ParentRunId, string? Culture);
 }

@@ -1143,6 +1143,7 @@ Tracon.IMcpServerStore.DeleteAsync(string! tenantId, string! name, System.Thread
 Tracon.IMcpServerStore.GetAsync(string! tenantId, string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.McpServerDefinition?>
 Tracon.IMcpServerStore.ListAsync(string! tenantId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Tracon.McpServerDefinition!>!>
 Tracon.IMcpServerStore.SaveAsync(Tracon.McpServerDefinition! server, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.McpServerDefinition!>
+Tracon.IMcpServerStore.TrySetOAuthIssuerAsync(string! tenantId, System.Guid serverId, string? expected, string! issuer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Tracon.IMediaContentGuard
 Tracon.IMediaContentGuard.InspectAsync(Tracon.MediaGuardContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Tracon.ContentGuardResult!>
 Tracon.IMediaContentGuard.Name.get -> string!
@@ -2112,6 +2113,8 @@ Tracon.McpServerDefinition.OAuthClientRegistration.get -> Tracon.McpOAuthClientR
 Tracon.McpServerDefinition.OAuthClientRegistration.init -> void
 Tracon.McpServerDefinition.OAuthClientSecretConfigurationKey.get -> string?
 Tracon.McpServerDefinition.OAuthClientSecretConfigurationKey.init -> void
+Tracon.McpServerDefinition.OAuthIssuer.get -> string?
+Tracon.McpServerDefinition.OAuthIssuer.init -> void
 Tracon.McpServerDefinition.OAuthEnabled.get -> bool
 Tracon.McpServerDefinition.OAuthEnabled.init -> void
 Tracon.McpServerDefinition.OAuthScopes.get -> string?

@@ -74,12 +74,17 @@ internal sealed class WorkflowParameterBinder
 
         // The runner is the authority (the HTTP endpoint only answers 400
         // early): a consumer can call IWorkflowRunner directly and skip HTTP.
-        var validation = _parameterFactory is { } factory
-            ? factory.Validate(schema, execution.Parameters)
-            : AgentParameterValidator.ValidateValues(
-                schema,
-                execution.Parameters,
-                _traconOptions.Value.MaxParameterValueLength);
+        // The length limit is for what a caller sends. A resume and an answer carry the
+        // values an earlier run recorded, and a content guard's mask can be longer
+        // than the text it replaced.
+        var validation = execution.SourceRunId is not null
+            ? AgentParameterValidator.ValidateValues(schema, execution.Parameters)
+            : _parameterFactory is { } factory
+                ? factory.Validate(schema, execution.Parameters)
+                : AgentParameterValidator.ValidateValues(
+                    schema,
+                    execution.Parameters,
+                    _traconOptions.Value.MaxParameterValueLength);
 
         if (!validation.IsValid)
         {
@@ -186,7 +191,7 @@ internal sealed class WorkflowParameterBinder
             }
 
             var stepValues = ParameterValueSet.Intersect(agentDefinition.Parameters, final);
-            var check = factory.Validate(agentDefinition.Parameters, stepValues);
+            var check = ParameterizedAgentFactory.ValidateBound(agentDefinition.Parameters, stepValues);
 
             if (check.IsValid)
             {

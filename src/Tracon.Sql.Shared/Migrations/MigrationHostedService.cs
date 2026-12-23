@@ -208,12 +208,16 @@ internal sealed class MigrationHostedService : IHostedService
 
         if (snapshot.PendingMigrations.Count > 0)
         {
+            var (command, optionalSets) = MigrationCommandText.For(snapshot.PendingMigrations);
+
             _logger.LogWarning(
                 "Tracon migrations are not applied automatically (AutoApplyMigrations is off) and {PendingCount} " +
-                "migration(s) are pending, starting with {FirstPending}. Runs and other writes fail until the schema " +
-                "is current: run `tracon migrate` or IMigrationApplier.ApplyAsync before this instance takes traffic.",
+                "migration(s) are pending, starting with {FirstPending}{OptionalSets}. Runs and other writes fail until the " +
+                "schema is current: run `{Command}` or IMigrationApplier.ApplyAsync before this instance takes traffic.",
                 snapshot.PendingMigrations.Count,
-                string.Join(", ", snapshot.PendingMigrations.Take(FirstPendingShown)));
+                string.Join(", ", snapshot.PendingMigrations.Take(FirstPendingShown)),
+                optionalSets.Length == 0 ? string.Empty : $" (with the {optionalSets})",
+                command);
 
             return;
         }

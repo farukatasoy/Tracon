@@ -646,8 +646,6 @@ internal static class EvalEndpoints
         [FromServices] IJobStore jobStore,
         [FromServices] ITenantContext tenants,
         [FromServices] IOptionsMonitor<TraconSchedulingOptions> schedulingOptions,
-        [FromServices] IAgentCatalog catalog,
-        [FromServices] IAgentDefinitionStore definitions,
         [FromServices] AgentDefinitionLookup lookup,
         [FromServices] TimeProvider? timeProvider,
         [FromServices] ILoggerFactory loggerFactory,
@@ -671,22 +669,30 @@ internal static class EvalEndpoints
                 "{Message} The eval run's cases run with no user and no labels.",
                 message));
 
-        var started = await EvalRunStarter.StartAsync(
-            tenants.TenantId,
-            new EvalJobPayload(name, request?.ModelId, request?.NumRepetitions, request?.AgentVersion) { Labels = labels },
-            userId,
-            scheduleId: null,
-            lane: null,
-            scheduledFor: null,
-            evalStore,
-            jobStore,
-            catalog,
-            definitions,
-            lookup,
-            schedulingOptions.CurrentValue.MaxItemsPerJob,
-            timeProvider ?? TimeProvider.System,
-            loggerFactory.CreateLogger("Tracon.EvalEndpoints"),
-            cancellationToken).ConfigureAwait(false);
+        EvalRunStart started;
+
+        try
+        {
+            started = await EvalRunStarter.StartAsync(
+                tenants.TenantId,
+                new EvalJobPayload(name, request?.ModelId, request?.NumRepetitions, request?.AgentVersion) { Labels = labels },
+                userId,
+                scheduleId: null,
+                lane: null,
+                scheduledFor: null,
+                evalStore,
+                jobStore,
+                lookup,
+                schedulingOptions.CurrentValue.MaxItemsPerJob,
+                timeProvider ?? TimeProvider.System,
+                loggerFactory.CreateLogger("Tracon.EvalEndpoints"),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (TraconAgentSourceException exception)
+        {
+            // A source that could not be read says nothing about the agent: the caller tries again. The text is Tracon's own.
+            return RunRefused("Agent source failed", exception.Message);
+        }
 
         return started switch
         {

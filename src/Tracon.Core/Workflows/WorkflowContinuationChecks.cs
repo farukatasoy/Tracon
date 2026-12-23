@@ -112,6 +112,15 @@ internal sealed class WorkflowContinuationChecks(
         var chain = await WorkflowContinuationChain.ReadAsync(runs, source.Id, tenants.TenantId, cancellationToken).ConfigureAwait(false);
         var last = chain.Count > 0 ? chain[^1] : source;
 
+        // The newest continuation stopped, but an older one may still work: two exist when a lease was lost while its owner
+        // was alive.
+        if (last.Status is not (RunStatus.Running or RunStatus.Queued) && chain.Count > 1)
+        {
+            last = await WorkflowContinuationChain
+                .FindContinuationAsync(runs, source.Id, tenants.TenantId, static status => status == RunStatus.Running, cancellationToken)
+                .ConfigureAwait(false) ?? last;
+        }
+
         if (last.Status is not (RunStatus.Running or RunStatus.Queued) ||
             await IsAbandonedAsync(chain, cancellationToken).ConfigureAwait(false))
         {
@@ -231,6 +240,38 @@ internal sealed class WorkflowContinuationChecks(
             checkpointId is { Length: > 0 }
                 ? $"Run '{source.Id}' has no checkpoint with id '{checkpointId}'. GET /api/workflows/runs/{source.Id}/checkpoints lists the ones it wrote."
                 : $"Run '{source.Id}' has no checkpoint. A run started while checkpoint writing was disabled cannot be resumed.",
+            title: "Checkpoint not found");
+    }
+
+    /// <summary>Checks that the run an answer starts has a checkpoint to continue from.</summary>
+    /// <param name="source">The run that waits.</param>
+    /// <param name="checkpointId">The checkpoint the answer names; the waiting run's latest when <see langword="null"/>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="TraconWorkflowQueueException">
+    /// <see cref="WorkflowQueueRefusal.Invalid"/> when the run wrote no checkpoint, or its session does not have the one named.
+    /// </exception>
+    /// <remarks>
+    /// Asked before the answer is recorded, and only for an answer that would start a run: one recorded for a run that cannot
+    /// start would keep the request closed to every other answer. The engine finds a named checkpoint by the session, so one
+    /// of another run of the session is accepted here too.
+    /// </remarks>
+    public async ValueTask CheckAnswerCheckpointAsync(RunRecord source, string? checkpointId, CancellationToken cancellationToken)
+    {
+        var found = checkpointId is { Length: > 0 }
+            ? (await checkpoints.ListAsync(tenants.TenantId, source.SessionId!, cancellationToken).ConfigureAwait(false))
+                .Any(candidate => string.Equals(candidate.CheckpointId, checkpointId, StringComparison.Ordinal))
+            : (await checkpoints.ListByRunAsync(tenants.TenantId, source.Id, cancellationToken).ConfigureAwait(false)).Count > 0;
+
+        if (found)
+        {
+            return;
+        }
+
+        throw new TraconWorkflowQueueException(
+            WorkflowQueueRefusal.Invalid,
+            checkpointId is { Length: > 0 }
+                ? $"The session of run '{source.Id}' has no checkpoint with id '{checkpointId}'. GET /api/workflows/runs/{source.Id}/checkpoints lists the ones the run wrote."
+                : $"Run '{source.Id}' has no checkpoint, so an answer has nothing to continue from. It was not recorded.",
             title: "Checkpoint not found");
     }
 

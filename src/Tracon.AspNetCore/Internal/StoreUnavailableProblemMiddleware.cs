@@ -101,11 +101,14 @@ internal static class StoreUnavailableProblemMiddleware
 
                 if (snapshot.CanConnect && snapshot.PendingMigrations.Count > 0)
                 {
+                    var (command, optionalSets) = MigrationCommandText.For(snapshot.PendingMigrations);
+                    var sets = optionalSets.Length == 0 ? string.Empty : $" (it includes the {optionalSets})";
+
                     return (
                         SchemaProblemTitle,
                         $"The persistence store is reachable but {snapshot.PendingMigrations.Count} migration(s) " +
                         "have not been applied, so the table this request needs does not exist yet. Apply the " +
-                        "migrations with the 'tracon migrate' command, or start the application with " +
+                        $"migrations with the '{command}' command{sets}, or start the application with " +
                         "AutoApplyMigrations enabled. Retrying this request will not help until then.");
                 }
             }

@@ -491,10 +491,11 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
               {/* 🚨 A decision surface: pressing this spends model calls. How
                   many, against which agent, is what the tooltip says. */}
               <Tooltip
-                text={t('evals.runNowEffect', {
-                  count: cases.length,
-                  agent: suite.data.agentName,
-                })}
+                text={
+                  existingCases.isPending
+                    ? t('common.loading')
+                    : t('evals.runNowEffect', { count: cases.length, agent: suite.data.agentName })
+                }
               >
                 <Button
                   tone="primary"
@@ -533,7 +534,7 @@ export function EvalSuiteDetailScreen({ name, meta }: { name: string; meta: Meta
             ) : (
               <EvalRunOptions
                 agentName={suite.data.agentName}
-                cases={existingCases.data ?? []}
+                cases={existingCases.data}
                 busy={trigger.isPending}
                 onRun={(body) => trigger.mutate(body)}
               />

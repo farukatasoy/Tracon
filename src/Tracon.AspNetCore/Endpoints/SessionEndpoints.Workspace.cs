@@ -99,6 +99,9 @@ internal static partial class SessionEndpoints
         [FromServices] IOptionsMonitor<TraconSessionOwnershipOptions>? ownershipOptions,
         CancellationToken cancellationToken)
     {
+        // The route value keeps an encoded slash encoded: everything below, the access checks first, acts on the id the caller sent.
+        sessionId = SentRouteValue.Of(httpContext, sessionId, segmentsAfter: 1);
+
         if (await OpenWorkspaceAsync(
                 sessionId, httpContext, store, runs, tenants, runAuthorizationHandler, attributionContext, ownershipOptions, cancellationToken)
                 .ConfigureAwait(false) is { } refused)
@@ -163,6 +166,9 @@ internal static partial class SessionEndpoints
         [FromServices] IOptionsMonitor<TraconSessionOwnershipOptions>? ownershipOptions,
         CancellationToken cancellationToken)
     {
+        // The route value keeps an encoded slash encoded: everything below, the access checks first, acts on the id the caller sent.
+        sessionId = SentRouteValue.Of(httpContext, sessionId, segmentsAfter: 2);
+
         var tenantId = AmbientTenantScope.Normalize(tenants.TenantId);
 
         // 🚨 Before the gates, and the same for every session: an answer that depended on the session would tell a caller

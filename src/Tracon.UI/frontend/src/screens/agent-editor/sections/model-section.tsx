@@ -1,7 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useT } from '../../../lib/i18n';
 import { useAutoOpen } from '../../../lib/use-auto-open';
-import { Button, Field, Panel, Select, TextArea, TextInput } from '../../../components/ui';
+import { Button, Field, GroupHeading, Panel, Select, TextArea, TextInput } from '../../../components/ui';
 import type { ModelProviderDescriptor } from '../../../lib/server-types';
 import {
   isValidSeed,
@@ -199,7 +199,9 @@ export function ModelSection({
           data-testid="sampling-settings"
           className="border-line rounded border sm:col-span-2"
         >
-          <summary className="hover:bg-raised cursor-pointer p-3 text-base">{t('agentEditor.sampling')}</summary>
+          <GroupHeading hasError={!isValidSeed(form.seed)} className="p-3 text-base">
+            {t('agentEditor.sampling')}
+          </GroupHeading>
           <div className="grid gap-4 p-4 sm:grid-cols-2">
             <p className="text-sm text-muted sm:col-span-2">{t('agentEditor.samplingNotice')}</p>
             {/* The render-prop form of `Field`: the message is bound to the input with `aria-describedby`

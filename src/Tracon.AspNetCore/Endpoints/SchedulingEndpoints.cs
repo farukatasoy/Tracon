@@ -557,22 +557,33 @@ internal static class SchedulingEndpoints
     {
         var services = httpContext.RequestServices;
 
-        var started = await EvalRunStarter.StartAsync(
-            tenants.TenantId,
-            EvalJobPayload.TryRead(payload),
-            userId,
-            schedule.Id,
-            ScheduledJobLane.Of(schedule, services.GetService<IWorkflowLaneSource>()),
-            scheduledFor: null,
-            services.GetRequiredService<IEvalStore>(),
-            jobStore,
-            services.GetRequiredService<IAgentCatalog>(),
-            services.GetRequiredService<IAgentDefinitionStore>(),
-            services.GetRequiredService<AgentDefinitionLookup>(),
-            schedulingOptions.CurrentValue.MaxItemsPerJob,
-            services.GetService<TimeProvider>() ?? TimeProvider.System,
-            services.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.SchedulingEndpoints"),
-            cancellationToken).ConfigureAwait(false);
+        EvalRunStart started;
+
+        try
+        {
+            started = await EvalRunStarter.StartAsync(
+                tenants.TenantId,
+                EvalJobPayload.TryRead(payload),
+                userId,
+                schedule.Id,
+                ScheduledJobLane.Of(schedule, services.GetService<IWorkflowLaneSource>()),
+                scheduledFor: null,
+                services.GetRequiredService<IEvalStore>(),
+                jobStore,
+                services.GetRequiredService<AgentDefinitionLookup>(),
+                schedulingOptions.CurrentValue.MaxItemsPerJob,
+                services.GetService<TimeProvider>() ?? TimeProvider.System,
+                services.GetRequiredService<ILoggerFactory>().CreateLogger("Tracon.SchedulingEndpoints"),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (TraconAgentSourceException exception)
+        {
+            // As the eval run endpoint answers it: nothing was started, and the caller tries again.
+            return TypedResults.Problem(
+                title: "Trigger failed",
+                detail: exception.Message,
+                statusCode: StatusCodes.Status400BadRequest);
+        }
 
         return started.Job is { } job
             ? TypedResults.Ok(job)

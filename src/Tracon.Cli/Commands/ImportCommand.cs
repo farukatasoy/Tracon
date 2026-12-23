@@ -26,6 +26,8 @@ internal static class ImportCommand
 
     public static async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
+        CliArgs.RequireKnown(args, ["--url", "--token", "--file", "--types"], ["--apply", "--json"]);
+
         var file = CliArgs.RequireOption(args, "--file");
         var types = CliArgs.GetOption(args, "--types");
         var apply = CliArgs.HasFlag(args, "--apply");

@@ -146,7 +146,7 @@ claim to provide an operating-system sandbox.
 | Branching | Session branch API | Fork a durable conversation from an addressable item; SQL storage is required |
 | Attachments | `IAttachmentStore`, attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation; with `Tracon:Attachments:ProviderFiles` (off by default) a large one is uploaded once to OpenAI or Anthropic and named in later calls, and deleted there with the attachment |
 | Document channel | A run's `documents` field | Reference text kept apart from instructions in the message list and the run record; a convention and an audit trail, not a security guarantee |
-| Multimodal messages | MAF content types plus stored attachments | Providers receive supported image, audio, document, and text content without a new Tracon message abstraction; the OpenAI providers refuse a file of the turn their API cannot send (`attachment_unsupported`) and a fallback that can read it takes the turn |
+| Multimodal messages | MAF content types plus stored attachments | Providers receive supported image, audio, document, and text content without a new Tracon message abstraction; a provider refuses a file of the turn its API cannot send (`attachment_unsupported`) and a fallback that can read it takes the turn |
 | Image generation | `Use{OpenAI,AzureOpenAI,Google}Images()` and the Tracon:Images options | `UseOpenAIImages()`, `UseAzureOpenAIImages()` and `UseGoogleImages()` each keep their own model and settings, `ConfigureImages()` sets what they share, and a request can choose the provider. A tenant with its own key for one of them draws on that key. Optional `generate_image` tool stores a verified attachment and records image or token usage |
 | Speech tools | `Tracon.Voice` and `UseVoice()` | ElevenLabs synthesis and transcription, or consumer implementations of the speech contracts; every speech call obeys the tenant's egress policy; per-request provider settings (`elevenlabs.*`) are refused, never ignored, when unknown |
 | Named speech providers | `AddSpeechSynthesizer()`, `AddSpeechTranscriber()`, `AddElevenLabsSynthesizer()`, and `ISpeechProviderResolver` | Several text-to-speech and speech-to-text engines in one process (a second built-in ElevenLabs client has a concurrency pool of its own), selected by name from a workflow function node, `POST /api/voice/speak`, or `GET /api/voice/voices`; a tenant's own key reaches only an engine that supports it (OpenAI and Gemini speech do), otherwise the call is refused rather than billed to the host; a Microsoft.Extensions.AI speech client binds to a name with `TextToSpeechClientBinding` or `SpeechToTextClientBinding`, `UseOpenAISpeech()` registers OpenAI speech as the provider `openai`, `UseGoogleSpeech()` Gemini speech as `gemini` |
@@ -443,10 +443,21 @@ case. A save with another name, or with any name while
 `loop_criterion_mode_unknown`. A definition that is already stored, or written in
 code, still compiles and logs a warning.
 
+Two kinds read something the agent must have. `todoCompletion` reads the todo list, so
+it needs `disableTodoProvider` off. `backgroundTaskCompletion` reads the background
+tasks, so it needs a [callable agent](/concepts/agents/#agents-calling-agents) that runs
+in the background, not one the agent calls as a tool. Without it the criterion fails on
+every iteration and the loop stops after the first answer. A save is refused with `400`
+and the code `loop_criterion_unavailable`; a definition that is already stored, or
+written in code, still compiles and logs a warning.
+
 An [agent extension](/guides/any-maf-feature/) can set the modes of a definition
-that names none. Such a definition is not refused: `POST /api/agents/validate`
-reports a warning for a name other than `plan` and `execute`, and the compiled
-agent logs a warning for a name that is not one of its modes.
+that names none, and can add a todo, mode or background provider of its own. A
+definition that names an extension is therefore not refused for what the extension may
+bring: `POST /api/agents/validate` reports a warning for a missing provider and for a
+mode name other than `plan` and `execute` (for every name when
+`disableAgentModeProvider` is on). The compiled agent logs a warning when it lacks the
+provider, or a mode, that the criterion reads.
 
 A criterion whose logic is code is registered in code and referenced by name,
 the same boundary tools and eval checks live behind:
@@ -650,6 +661,7 @@ returns `400` with every message:
 | `loop_criterion_kind_missing` | `harness.loop.criteria[i].kind` | The kind is empty |
 | `loop_criterion_unknown` | `harness.loop.criteria[i].kind` | The kind is neither built in nor registered |
 | `loop_criterion_mode_unknown` | `harness.loop.criteria[i].modes[j]` | A `todoCompletion` names a mode the agent does not have; a **warning** when an extension may set the modes |
+| `loop_criterion_unavailable` | `harness.loop.criteria[i].kind` | A `todoCompletion` on an agent without a todo list, or a `backgroundTaskCompletion` on an agent that starts no background task; a **warning** when the definition names an extension |
 | `loop_marker_missing` | `harness.loop.criteria[i].marker` | A `completionMarker` has no marker |
 | `loop_judge_criteria_missing` | `harness.loop.criteria[i].judgeCriteria`, or `.judgeCriteria[j]` for a blank entry | An `aiJudge` has no criterion, or one of its criteria is blank |
 | `loop_judge_unconfigured` | `harness.loop.criteria[i].kind` | An `aiJudge` on a host with no judge model |
@@ -1495,11 +1507,15 @@ builder.Services.AddSingleton<IDataSubjectResolver, MyResolver>();
 ```
 
 Without a resolver registered, both endpoints return `409` — never a silent empty
-result that could be misread as "already erased".
+result that could be misread as "already erased". A server that keeps its data in
+memory answers `409` for the same reason: it has no stored content to export or erase.
 
 ## Export and erase
 
-The console's [Privacy screen](/ui/#privacy) runs both. Both need SQL storage.
+The console's [Privacy screen](/ui/#privacy) runs both. Both need SQL
+storage. The one thing they reach without it is content you store elsewhere: the copy
+[conversation memory](/guides/context-and-memory/#remember-a-user-across-sessions) keeps
+in your vector store, and workspace files in a file store of your own.
 
 ```bash
 curl 'http://localhost:5081/tracon/api/data-subjects/user-42/export'
@@ -2211,7 +2227,9 @@ categories did not fit, so a long tail never silently disappears.
 ## Experiments
 
 An experiment splits traffic between **two versions of the same agent**. Since
-code-defined agents have no version history, they cannot be experimented on.
+code-defined agents have no version history, they cannot be experimented on. An agent of
+[a source of your own](/guides/write-your-own-agent-source/) can, when that source keeps
+versions.
 
 ```mermaid
 flowchart LR
@@ -3086,11 +3104,16 @@ others write go into them, and a guard reads each one before it gets there:
   get. A blocked value ends the run with `content_blocked` before the model is called, and the
   record holds `[content_blocked]`. When a guard throws, the run fails and no value is recorded.
   A value equal to the parameter's `DefaultValue` is the author's text and is not read.
+  `MaxParameterValueLength` is measured on what the caller sent: a mask that makes the value
+  longer does not stop the run, its replay or its approval. Each value is read on its own, so a
+  pattern that two values only complete together, as in `{{first}}{{second}}`, is not found.
 - A [workflow run](/concepts/workflow-parameters/) reads its own values on the workflow run
   before any step, as `UserMessage`. A masked value is what the run record, the function nodes
   and the steps get. A blocked value ends the workflow run with `content_blocked` before any
   step, and its stream ends with the same `error` frame a blocked agent run sends. Each step
-  then reads the value again for its own agent.
+  then reads the value again for its own agent. A step cannot tell the workflow's
+  `DefaultValue` from a value the caller sent, so it reads that default too, unless it equals the
+  default of the agent's own parameter.
 - The name and the description of a
   [remote skill](/concepts/tools/#skills-from-an-mcp-server) are read as `Document`. When a
   guard masks or blocks either one, the skill is not offered and the audit trail records
@@ -3655,7 +3678,7 @@ that could not inspect the content (`ContentGuardFailed`, see
 [A content guard that cannot inspect](#a-content-guard-that-cannot-inspect)). A file of
 the turn that the model's API cannot send fails with error type `attachment_unsupported`
 and class `Unknown`, since it is the caller's input (see
-[what the OpenAI providers send](/guides/multimodal/#what-the-openai-providers-send)).
+[what each provider sends](/guides/multimodal/#what-each-provider-sends)).
 The workflow node retry and the job queue do not repeat it. A provider that answered `429` is
 `RateLimited`, also when the provider SDK's failure was masked as `upstream_error`.
 Two of them are deliberately distinct — `ContentFiltered` means the *provider's*
@@ -4875,6 +4898,9 @@ of them: **1 to 200 characters, with no whitespace at the start or the end**. No
 is a valid session id. The length is the narrowest column that stores it (SQL Server), and the edge rule exists because
 SQL Server ignores trailing spaces in a key and the other stores do not, so a thread would be one session on one store
 and two on another.
+
+In a path, send an id percent-encoded: `team/42` is `GET /api/sessions/team%2F42`. The session,
+conversation and audit routes act on the id you encoded.
 
 It is not the rule of a [workflow execution id](/guides/schedules/#give-an-item-its-own-values), which is narrower
 (at most 128 letters, digits, `-` or `_`). An id that satisfies both, such as `order_42-v1`, works as either.
@@ -6600,7 +6626,8 @@ delivery, so there is nothing to send again.
   `Dropped` delivery stays until its subscription is deleted.
 - When the job cannot be queued, the delivery gets its previous status back and the answer
   is `500`. A queue can report an error for a job it kept; a delivery that job has already
-  settled stays as the job left it. A process that stops between the two writes leaves the
+  settled stays as the job left it, and the redelivery is audited, because the receiver was
+  asked again. A process that stops between the two writes leaves the
   delivery `Pending` with no job; the same window exists when an event is first published.
 - A redelivery that fails again does not count the delivery twice toward disabling the
   subscription, unless another delivery's failure was counted in between.
@@ -6662,6 +6689,12 @@ answer to a request that was answered under `SingleAnswer` is still refused with
 | A different answer | `409 Conflict`; the body names neither the run nor the other answer |
 | The same answer after its run stopped before it took the answer | Starts the work again in a new run; a tool approval only when its queued job ended before any worker took it |
 | The same answer after its run was [erased](#when-the-answers-run-was-erased) | Starts it again only when nothing shows that the workflow received the answer; otherwise `409` |
+
+A [resume](/concepts/workflows/#checkpoints) of a waiting run publishes the request again in a
+new run. That run takes over the checkpoint it was resumed from, so it can be answered like the
+first one, also after the first one was cancelled. Both runs hold the same request, so
+`SingleAnswer` takes one answer for the two. An answer to a run that has no checkpoint is refused
+with `400` before anything is recorded.
 
 Two answers are the same when their `approved`, `text` and `data` are the same; the
 checkpoint and the definition version they name do not count. "Stopped before it took the
@@ -6750,12 +6783,11 @@ and gets `409`.
 
 The release is refused with `409` when:
 
-- the answer's run, or a run that continues it, is running, queued, waiting for another
+- the answer's run, or any run that continues it, is running, queued, waiting for another
   request or `Completed`, or a queued job is still working on it;
 - no run can take a new answer to the request, so releasing the answer would reopen nothing. A
-  run takes one when it waits for input, wrote a checkpoint of its own and the request has not
-  expired. A run that a [resume](/concepts/workflows/#checkpoints) started has no checkpoint
-  until it makes progress;
+  run takes one when it waits for input, has a checkpoint of its own and the request has not
+  expired;
 - the answer is already `Abandoned`;
 - the workflow opens a branch for every answer, so there is nothing to release;
 - the answer approved or refused a tool call and nothing shows that it did not run: only a
@@ -14123,15 +14155,11 @@ When the database already has an optional set the command was not given, one
 warning line on standard error names the set and the option that includes it; the
 exit code does not change.
 
-These three commands work on a database, so they refuse an argument they do not
-take instead of skipping it: an unknown option (`--json` on `migrate`), an option
-the provider does not have, a word that belongs to no option, an option given
-twice, a missing value, an invalid name, and a connection string the driver cannot
-read. Each is an argument error (`1`), reported before a connection is opened. The
-message names the option and does not repeat a value, so a secret that lands in
-the wrong place is not printed. A password that holds `;` goes in quotes inside the
-connection string. `--help` after any of the three prints the usage and does
-nothing else.
+These three commands work on a database, so on top of [the rule every command
+follows](#arguments-a-command-does-not-take) they refuse an option the provider does
+not have, an invalid name, and a connection string the driver cannot read. Each is an
+argument error (`1`), reported before a connection is opened. A password that holds
+`;` goes in quotes inside the connection string.
 
 ### `state-check`: asking the upgrade question before the upgrade
 
@@ -14243,12 +14271,24 @@ file that is only the file. The [Move definitions between installations](/guides
 guide covers what a file carries and leaves out, version pins, MCP servers and their
 tools, and what happens when a write stops half way.
 
+### Arguments a command does not take
+
+Every command refuses an argument it does not take instead of skipping it: an unknown
+option (`--min-pas-rate` on `eval`, `--json` on `migrate`), a word that belongs to no
+option, an option given twice, and an option without its value. Only `--agent` and
+`--workflow` of `export` may repeat. Write `--name value`; `--name=value` is refused.
+Each is an argument error (`1`), reported before the command sends a request, opens a
+connection or writes a file. The message names the option and does not repeat a value,
+so a secret that lands in the wrong place is not printed.
+
+`--help` after any command prints the usage and does nothing else.
+
 ### Exit codes
 
 | Code | Meaning |
 |---:|---|
 | `0` | Ran and passed the gate (or no gate was given) |
-| `1` | Argument error (missing/invalid flag, unknown command) |
+| `1` | Argument error (missing, unknown or invalid option, unknown command) |
 | `2` | Could not run: connection failed, HTTP error, timed out, (`migrate`) the database refused a migration, (`migrate`, `migrate status`) its vector column has another size than `--dimensions`, (`eval` only) the run itself ended `Failed`/`Cancelled`, or (`import` only) a store failed while writing, so running the same command again writes the rest |
 | `3` | Ran, but the answer is bad: (`eval`) missed the quality gate, (`state-check`) found state this build cannot read, or (`import`) the file is invalid or an item is `blocked` |
 | `4` | (`eval` only) Ran, but could not be compared against `--baseline` |
@@ -14907,7 +14947,8 @@ on, the harness panel also takes your own harness instructions.
 ### Advanced settings
 
 The **Advanced** group at the end holds the settings most agents do not use. It is closed
-until the definition has one of them:
+until the definition has one of them. While a field in it keeps **Save** disabled, the
+heading of the group says *Has an error*, so you see it with the group closed too:
 
 - **Run parameters.** One row each: the name, the type (`Text`, `Number` or `Boolean`),
   whether a run must supply it, a description and a default. A box says whether the row has
@@ -14926,7 +14967,9 @@ until the definition has one of them:
 - **Metadata.** Key and value rows. A value is text unless its **JSON** box is ticked.
 
 A setting that the definition holds and that no control shows, such as a sub-agent wait limit,
-is named above the form.
+is named above the form. Of a summarization model the editor shows the provider and the
+name, and a save keeps its other settings. If you change the provider, the save drops its
+additional provider settings: their keys belong to the old provider.
 
 ## Workflow editor
 
@@ -15383,6 +15426,15 @@ curl -X DELETE 'http://localhost:5081/tracon/api/agents/support/file-memory'
   audit entry.
 - The SQL file stores delete the directory in one statement. A file store you bring is walked
   file by file, so an erasure that fails part way leaves some files; repeat the call to finish it.
+- An agent whose name is not a directory of its own gets no file memory and no text search: a name
+  that holds `/` or `\`, ends with a space, or starts with `~workspace` in any letter case or
+  Unicode form. Saving such a definition answers `400`, and an agent defined in code does not
+  compile. Before this rule, the files of `support/v2` lay inside the directory of `support`; if
+  you had such an agent, they are still there. They are listed, read and erased as files of
+  `support` once no agent has the longer name. Move or delete them in your file store.
+- The default in-memory store and the SQL stores keep `acme` and `ACME` apart. A file store you
+  bring that ignores letter case, such as one on a macOS or Windows disk, does not: two agents
+  whose names differ only in case share one directory there. Give them different names.
 - A directory that can hold another agent's files answers `409` on all three endpoints, and
   nothing is read or deleted. That is so for an agent whose name is this one followed by `/`
   (one defined in code, such as `support/v2` under `support`), and, with a file store other than
@@ -15394,7 +15446,8 @@ curl -X DELETE 'http://localhost:5081/tracon/api/agents/support/file-memory'
   counts as the agent's only when an agent has exactly the name asked for; otherwise, and when
   the agent's own directory is empty while that one is not, the answer is `409` and names it. An
   empty answer means the store keeps no directory it could read as this name. With invariant
-  globalization, composed and decomposed forms of a name are not matched.
+  globalization the server cannot compare composed and decomposed letters, so it can also answer
+  `409` for a different name with letters outside ASCII.
 - The endpoints answer `400` for a name that holds `/`, `\` or `%2F`, ends with a space, or
   starts with `~workspace` in any letter case or Unicode form; with such a store, also for a name
   that ends with `.`. To remove the file memory of such an agent, delete its `{tenant}/{agent}/`
@@ -15793,7 +15846,7 @@ not read the store again.
   would cover your tool as well.
 - **An agent named `~workspace`, or with a `/` in its name.** The first cannot have file
   memory, because its memory would be every workspace of the tenant. The second cannot
-  have a workspace.
+  have a workspace or [file memory](#manage-an-agents-file-memory).
 - **A replay with its recorded tools.** A replay has no session, so the agent has no workspace in it.
 - **Files in a branch.** [Branching](/concepts/sessions/#branching) copies the conversation, not
   the files: a branch starts with an empty workspace, and the source session keeps its files.
@@ -18763,6 +18816,13 @@ The embedding model in this example produces 1,536 dimensions. If you choose ano
 model, set `Dimensions` to its actual output size **before the knowledge migration
 set first runs**.
 
+PostgreSQL takes at most 2,000 dimensions: the HNSW index over the vectors takes no
+more. While `EnableKnowledge` is on, a larger value is refused when the host starts, and by
+`tracon migrate`. For a larger model, ask it for fewer dimensions if it can shorten its
+output (`text-embedding-3-large` can), or keep the knowledge base
+[in a `VectorData` store](#keep-the-knowledge-base-in-a-vectordata-store), which has the
+limit of its own index.
+
 :::caution[Dimensions are schema, not a live tuning knob]
 PostgreSQL creates `document_embeddings.embedding` as `vector({dimension})`. Changing
 `TraconKnowledgeOptions.Dimensions` after the knowledge set has applied does not
@@ -19155,7 +19215,7 @@ number of sources.
 
 | Setting or rule | Default or behavior |
 |---|---|
-| `Dimensions` | 1536 |
+| `Dimensions` | 1536; at most 2000 with `EnableKnowledge` on PostgreSQL |
 | `ChunkSize` | 1000, in `ChunkUnit` units |
 | `ChunkOverlap` | 100, in `ChunkUnit` units |
 | `ChunkUnit` | `Characters` (or `Tokens`, counted with `o200k_base`) |
@@ -19897,19 +19957,20 @@ makes another client: the token of the previous one is not used, and you authori
 
 ## When a server names another authorization server
 
-A token comes from one authorization server. When an MCP server starts to name another one in its metadata, the
-stored token is not used with the new one, and nothing moves by itself:
+A registration belongs to one authorization server. The first authorization that succeeds records its address in the
+registration's `oauthIssuer`, and you can also set it yourself before that. When the MCP server starts to name another
+one in its metadata, nothing moves by itself:
 
 ```mermaid
 flowchart TD
     accTitle: What happens when an MCP server names another authorization server
-    accDescr: Without a stored token to read, nothing is compared and an authorization goes to the named server, client secret included. With one, the background connection never follows the change, fails, and a warning names both servers. When an administrator selects Authorize, a registration without a client secret starts a new authorization while the old token stays stored, and a registration with a client secret stops with status 409.
-    M["The server names another authorization server"] --> T{"Can this instance read a stored token?"}
+    accDescr: While no authorization server is recorded and no token is stored, nothing is compared and an authorization goes to the named server, client secret included. Otherwise the background connection never follows the change, fails, and a warning names both servers. When an administrator selects Authorize, a registration without a client secret starts a new authorization while the old token stays stored, and a registration with a client secret stops with status 409.
+    M["The server names another authorization server"] --> T{"Is a server recorded, or a token stored?"}
     T -->|no| Z["No comparison: Authorize goes to the named server, client secret included"]
     T -->|yes| W{"Who connects?"}
     W -->|"background connection"| B["Fails, and a warning names both servers"]
     W -->|"administrator: Authorize"| S{"Client secret on the registration?"}
-    S -->|no| N["New authorization at the new server"]
+    S -->|no| N["New authorization at the new server, which is recorded"]
     S -->|yes| X["409: the request sends nothing to the new server"]
 ```
 
@@ -19919,22 +19980,21 @@ flowchart TD
   authorization at the new server. The old token is set aside for that flow only and is replaced when the new one
   arrives; if you close the tab, it is still there.
 - **With a client secret**, the secret was registered with the old server, so **Authorize** answers `409` and that
-  request sends nothing to the new one. Check that the new authorization server is the one you expect, then delete the
-  MCP server and add it again with a client id and secret registered there.
+  request sends nothing to the new one. Check that the new authorization server is the one you expect. Then save the MCP
+  server with a client id and secret registered there and with `oauthIssuer` set to the new address, and authorize again.
 
-Both outcomes of **Authorize** write `mcp.oauth.authorization-server-changed` to the audit trail.
+Both outcomes of **Authorize** write `mcp.oauth.authorization-server-changed` to the audit trail, and a recorded
+address writes `mcp.oauth.issuer-recorded`.
 
-**The check needs the stored token.** Tracon compares with the server of the token it can read. There is none to read
-when:
+**The recorded address does not depend on the token.** It is in the MCP server's own record, so a restart, another
+instance or a lost cache entry does not remove the check. A save that leaves `oauthIssuer` out keeps it; an empty string
+removes it.
 
-- the registration is new, or its endpoint or client id changed;
-- the application restarted with the `Memory` token store;
-- **Authorize** reaches a second instance with the `Memory` store, which never held the token;
-- the cache entry ended, or cannot be read (the cache is down, or the encryption key is gone).
-
-Then nothing is compared. The authorization goes to whichever server the MCP server names, and **the client secret is
-sent to that server**. Before you authorize again in one of these cases, check the `authorization_servers` list of the
-MCP server's protected resource metadata. Register only MCP servers you trust with that choice.
+**The first authorization has nothing to compare with.** While `oauthIssuer` is empty and no token is stored, the
+authorization goes to whichever server the MCP server names, and **the client secret is sent to that server**. This is
+the case for a new registration, and for one that was last authorized before Tracon recorded the address. To decide the
+server yourself, set `oauthIssuer` before you select **Authorize**. Its value is one of the `authorization_servers` in
+the MCP server's protected resource metadata.
 
 ## Read next
 
@@ -20140,7 +20200,7 @@ ToolNames = ["get_order_status"],
 ```
 
 Files follow their own table: see
-[what the OpenAI providers send](/guides/multimodal/#what-the-openai-providers-send).
+[what each provider sends](/guides/multimodal/#what-each-provider-sends).
 
 **A provider sends only some of them.** The model adapters of each API surface drop the
 fields they have no wire member for, without an error. A field that never reaches the model
@@ -21207,21 +21267,24 @@ exact provider, model, and API surface. A text-only model can ignore the content
 reject the request.
 :::
 
-## What the OpenAI providers send
+## What each provider sends
 
-The OpenAI client library leaves a file it has no part for out of the request
-without an error, and the model then answers about a file it never saw. Tracon
-refuses such a turn instead. This table is what the OpenAI, Azure OpenAI and
-`UseOpenAICompatible()` providers send:
+A client library leaves a file it has no part for out of the request without an
+error, and the model then answers about a file it never saw. Tracon refuses such
+a turn instead. This table is what each provider sends of a file in a user message:
 
-| The turn holds | Chat Completions (`openai`, `azure-openai`, `{name}`) | Responses (`openai-responses`, `{name}-responses`) |
-|---|:-:|:-:|
-| An image, inline or by address | sent | sent |
-| A PDF document, inline | sent | sent |
-| A PDF document by address | refused | sent |
-| WAV or MP3 audio, inline | sent | refused |
-| A text file (`text/*`), inline | sent as text | sent as text |
-| Anything else, such as Ogg audio or video | refused | refused |
+| The turn holds | Chat Completions (`openai`, `azure-openai`, `{name}`) | Responses (`openai-responses`, `{name}-responses`) | `anthropic` | `google` |
+|---|:-:|:-:|:-:|:-:|
+| An image, inline or by address | sent | sent | sent | sent |
+| A PDF document, inline | sent | sent | sent | sent |
+| A PDF document by address | refused | sent | sent | sent |
+| WAV or MP3 audio, inline | sent | refused | refused | sent |
+| A text file (`text/*`), inline | sent as text | sent as text | sent | sent |
+| A text file by address | refused | refused | refused | sent |
+| Anything else, such as Ogg audio, video or JSON | refused | refused | refused | sent |
+
+"Sent" means that the file reaches the provider. The model or the API can still
+refuse the type.
 
 - **A refused file fails the run before anything is sent.** The error type is
   `attachment_unsupported` (`TraconAttachmentUnsupportedException`), and a run
@@ -21230,7 +21293,9 @@ refuses such a turn instead. This table is what the OpenAI, Azure OpenAI and
 - **A fallback link that can read the file takes the turn.** With a
   [fallback](/guides/reliability/#fall-back-to-a-secondary-provider) to a provider
   that accepts the type, the run succeeds there and records a
-  `ModelFallbackUsed` event with the reason `attachment_unsupported`.
+  `ModelFallbackUsed` event with the reason `attachment_unsupported`. Every model
+  call of the turn goes that way, also the call after a tool approval and a later
+  iteration of a [loop](/concepts/agent-loops/).
 - **An old file does not break the conversation.** A file of an earlier turn, or
   of a message a context provider added, goes to the model as a short note with
   its name and type. So does a file a loop judge or the compaction summarizer
@@ -21241,13 +21306,29 @@ refuses such a turn instead. This table is what the OpenAI, Azure OpenAI and
   keeps the history itself removes that message before the next request, or
   sends it to a model that reads it. A session that Tracon keeps does not store
   a refused turn.
-- **In a sequential workflow you build with Agent Framework, each agent gets the
-  original input with its files**, so an agent on a model that cannot read one
-  refuses its turn. Give that agent a fallback to a model that can.
+- **In a sequential workflow, a file an earlier agent answered about is past.** The
+  next agent gets the earlier agent's answer and a note in place of a file its
+  model cannot read. This needs an agent that Tracon binds (`GetWorkflowAgent`, or
+  a stored workflow); an agent of your own does not mark its answer.
 
-The other providers are not covered by this refusal. The Anthropic provider still
-leaves audio, video and other types it has no part for out of the request without
-an error.
+Your own `IModelProvider` is not covered by this refusal.
+
+### A file a tool returned
+
+A file in a tool result does not fail the turn. Where the library sends it as a
+file, the model reads it. Where the library would write the bytes into the request
+as base64 text, Tracon sends a short note instead: the file's name, type and size,
+and that the model did not see it.
+
+| The tool returned | Chat Completions | Responses | `anthropic` | `google` |
+|---|:-:|:-:|:-:|:-:|
+| PNG, JPEG or WebP image, PDF, plain text | note | sent | sent | sent |
+| Another image or `text/*` type | note | sent | sent | note |
+| Anything else, such as audio or JSON | note | sent | note | note |
+
+A stored conversation keeps a tool result as JSON, so in a later turn a file of an
+earlier tool result is a note on every provider. To give a model on Chat
+Completions the content of a text file, return the text from the tool, not a file.
 
 To let an agent on an OpenAI model handle audio it cannot read, transcribe the
 file first, or give the binding a fallback to a model that reads it.
@@ -24539,7 +24620,7 @@ primary provider's client. If the fallback model needs its own provider settings
 or rejects one of the primary's sampling settings, give it a separate agent.
 
 The chain tries the next link only for a transient failure, or for a file the link's
-API cannot send ([`attachment_unsupported`](/guides/multimodal/#what-the-openai-providers-send)):
+API cannot send ([`attachment_unsupported`](/guides/multimodal/#what-each-provider-sends)):
 the local circuit already open, a `5xx`/`429` response, a bare connection error, or an answer the client
 could not read (a `200` with an empty body, a body cut short or a page that is not JSON). It never falls
 back on an authentication error (`401`/`403`), on any other permanent `4xx` (every
@@ -26375,7 +26456,11 @@ app.MapPost("/summaries", async (ITraconStepRunner steps, IAgentCatalog agents, 
 ```
 
 The agent run then joins the step's tree: it shares the tree's budget, and its tokens
-and cost count toward the step's tree totals and the same quota counter. Naming the step as
+and cost count toward the step's tree totals and the same quota counter. A step with a parent
+takes the parent's [culture](/concepts/agents/#culture-keyed-instructions), the agent run
+records it, and the agents that run calls read their instructions with it. The agent you
+resolve yourself reads the culture you resolve it with: pass
+`new AgentResolveOptions { Culture = TraconRunContext.Current?.Culture }`. Naming the step as
 the parent makes the agent run a **child run**, with a child run's rules:
 
 - A tool that asks for approval fails the run instead of waiting. A child cannot wait for a
@@ -29264,8 +29349,11 @@ from your own code, is a storage contract and does not make that check: a row sa
 is kept and never runs, because the source wins the name. Check the catalog first in a seed or a migration.
 
 Implement `IVersionedAgentDefinitionSource` as well when the source keeps a version history. It adds
-`GetVersionAsync(name, version)`. Without it, a run that is pinned to a version of the source's agents is
-refused: an A/B experiment arm, a callable agent with a fixed version, or a workflow step with a pin. The
+`GetVersionAsync(name, version)`. An eval run and an A/B experiment then take a version of the source's agents
+the way they take one of a stored agent, and an unknown version is refused when they are started or saved.
+Without it, a run that is pinned to a version of the source's agents is
+refused: an eval run with `agentVersion`, an experiment arm, a callable agent with a fixed version, or a workflow
+step with a pin. The
 catalog never serves the current definition under a pin, because that would measure the wrong version.
 
 ### A source's agent takes no parameter values
@@ -29327,6 +29415,11 @@ else. "Genuine" means the token you were given is cancelled: an
 `OperationCanceledException` while it is not — your own HTTP client timing out surfaces
 as `TaskCanceledException` — is a source failure like any other, so listing skips the
 source and resolution fails with `TraconAgentSourceException`.
+
+A failing source is never read as an agent without a definition. An eval job that meets one fails the attempt
+and is tried again. An eval start, an experiment save and a message injection answer `400` with
+`Agent source failed`; a run with `parameters` and a replay answer `400` with `Agent compilation failed`. Nothing
+is written, and the same request works once the source answers.
 
 A source can be global or tenant-aware; when it reads `ITenantContext`, any local cache
 must include the tenant identity. Startup and background calls see the default tenant. For a
@@ -31747,7 +31840,7 @@ the caller, and the two causes are told apart by `title`:
 
 | `title` | What it means | Does retrying help |
 |---|---|---|
-| `Database schema is not current` | The store is reachable; migrations have not been applied | No — apply them with `tracon migrate`, or start with `AutoApplyMigrations` on |
+| `Database schema is not current` | The store is reachable; migrations have not been applied | No — apply them with the `tracon migrate` command the `detail` gives (it names the option of a pending optional set), or start with `AutoApplyMigrations` on |
 | `Persistence store unavailable` | The store could not be reached at all | Usually yes |
 | `Server is shutting down` | In-flight runs are draining | Yes, shortly |
 
@@ -33715,7 +33808,7 @@ not enable sampling.
 | `ContentGuard:Pattern:DeniedTerms` | Empty |
 | `ContentGuard:Pattern:MaskedPii` | `None`; comma-separated names, empty means none. A name it does not know fails at startup |
 | `ContentGuard:Pattern:MaskReplacement` | `[redacted]` |
-| `Knowledge:Dimensions` | `1536` |
+| `Knowledge:Dimensions` | `1536`; at most `2000` with `PostgreSql:EnableKnowledge` |
 | `Knowledge:ChunkSize` | `1000`, in `ChunkUnit` units |
 | `Knowledge:ChunkOverlap` | `100`, in `ChunkUnit` units |
 | `Knowledge:ChunkUnit` | `Characters`; or `Tokens`, estimated with the `o200k_base` encoding |
@@ -40776,13 +40869,12 @@ authorization an instance announced; see
 [MCP tools and OAuth across instances](/guides/mcp-across-instances/).
 :::
 
-:::caution[A changed MCP authorization server is noticed only while Tracon holds a token]
-A client secret was registered with one authorization server. Tracon keeps it from another one by comparing that server
-with the one the stored token came from. With no token to read (a restart or a second instance with the `Memory` token
-store, a cache entry that ended or cannot be read) nothing is compared, and the next **Authorize** sends the secret to
-whichever server the MCP server names. Someone who controls that MCP server can collect the secret this way. Check the
-server it names before you authorize it again. `DistributedCache` keeps the token, and so the check, across instances
-and restarts.
+:::caution[The first authorization trusts the authorization server the MCP server names]
+A client secret was registered with one authorization server. The first authorization that succeeds records that server
+in the registration's `oauthIssuer`, and Tracon does not send the secret to another one afterwards, also after a
+restart. Before that there is nothing to compare: the first **Authorize** sends the secret to whichever server the MCP
+server names, so someone who controls that MCP server can collect it. Set `oauthIssuer` yourself before the first
+**Authorize** to close this.
 :::
 
 :::caution[The client ID metadata document answers for every server name]
@@ -42042,19 +42134,24 @@ the session ended after 10 minutes: start the authorization again.
 
 ### MCP OAuth says the authorization server changed
 
-The MCP server now names another authorization server than the one its stored token came from. Its tools are gone
+The MCP server now names another authorization server than the one its registration belongs to. Its tools are gone
 from the list and the log says `The authorization server of MCP server ... changed`. Select **Authorize** on the
 server:
 
 - A registration without a client secret is authorized again at the new server.
 - A registration with a client secret answers `409` with both addresses, and that request sends nothing to the new
-  server. Check the new server, then delete the MCP server and add it again with a client id and secret registered there.
+  server. Check the new server. Then save the MCP server with a client id and secret registered there and with
+  `oauthIssuer` set to the new server's address, and select **Authorize** again.
 
-**Do not restart the application and select Authorize before you have checked the new server.** The check needs the
-stored token. Without it (a restart or a second instance with the `Memory` token store, a cache entry that ended or
-cannot be read) nothing is compared, and the client secret is sent to the server the MCP server names.
+The address is in the server's record (`oauthIssuer`), which the first successful authorization fills. While it is empty
+and no token is stored, nothing is compared, and the client secret is sent to the server the MCP server names.
 
 See [When a server names another authorization server](/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
+
+### Authorize answers 409 "Already authorized"
+
+The server accepted the connection without asking for an authorization: its stored token still works, so there is
+nothing to do. To get a token with other scopes, delete the MCP server and add it again.
 
 ### An MCP server's tools appear on one instance only
 
@@ -42329,7 +42426,9 @@ the server's reason and keeps the way back.
 Runs, errors, tokens, and cost across every agent, over a window you choose: the last
 hour, 24 hours, 7 days or 30 days. The chart, the model, token and agent panels, the error
 breakdown and the feedback panel all count the runs that started in that window. The
-**alerts** are not bound to it: a run that has waited for input for days stays visible. Cost
+**alerts** are not bound to it: a run that has waited for input for days stays visible. They
+also count the tool calls that wait for a decision on the Approvals screen, for a role that
+can decide them, and show the error when a count or the provider health cannot be read. Cost
 appears only when pricing is configured; models with no pricing are counted
 separately rather than silently written as zero.
 
@@ -42397,6 +42496,8 @@ model provider.
 
 When the selected agent declares a parameter schema, the playground renders a form
 for it above the message box — one field per parameter, generated from the schema.
+A `Boolean` whose default is `true` or `false` is a box; any other is a list that shows what
+is sent when you choose nothing, so a required one reads *Choose true or false* until you do.
 The Run button is disabled while a required field that has no default is empty or only spaces, so a run
 with a missing required value is caught before the round trip. The console is stricter than the server:
 the server accepts an empty string as a value, so a required parameter given `""` over HTTP or

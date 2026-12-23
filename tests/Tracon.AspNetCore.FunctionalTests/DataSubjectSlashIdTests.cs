@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 
 namespace Tracon.AspNetCore.FunctionalTests;
 
@@ -27,7 +28,8 @@ public sealed class DataSubjectSlashIdTests
         builder.WebHost.UseKestrel(static options => options.Listen(IPAddress.Loopback, 0));
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<IDataSubjectResolver>(resolver);
-        builder.Services.AddTracon();
+        using var database = new TempSqliteDatabase("data-subject-slash");
+        builder.Services.AddTracon().UseSqlite(database.ConnectionString);
         await using var app = builder.Build();
         app.MapTracon("/tracon");
         await app.StartAsync(Token);

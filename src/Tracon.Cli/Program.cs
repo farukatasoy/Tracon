@@ -19,8 +19,9 @@ internal static class Program
             return 0;
         }
 
-        // The database commands refuse every argument they do not take; a request for help among theirs runs nothing.
-        if (args[0] is "migrate" or "state-check" && args.Any(static a => a is "--help" or "-h"))
+        // A command refuses every argument it does not take; a request for help among them runs nothing.
+        if (args[0] is "migrate" or "state-check" or "health" or "eval" or "agent-skill" or "export" or "import" &&
+            args.Any(static a => a is "--help" or "-h"))
         {
             PrintHelp();
             return 0;
@@ -135,12 +136,13 @@ internal static class Program
             the database has and the command was not given is named in one
             warning on standard error.
 
-            The three database commands refuse, before they connect, an option
-            they do not take or the provider does not have, a word that belongs
-            to no option, an option given twice and a connection string that
-            cannot be read. The message names the option and does not repeat a
-            value. --help after any of them prints this text and does nothing
-            else.
+            Every command refuses, before it does anything, an option it does
+            not take, a word that belongs to no option, an option given twice
+            (only --agent and --workflow repeat) and an option without its
+            value: exit 1. The message names the option and does not repeat a
+            value. The three database commands also refuse an option the
+            provider does not have and a connection string that cannot be read.
+            --help after any command prints this text and does nothing else.
 
             state-check answers "can this build read the state already in the
             database" BEFORE the upgrade, without starting the application and

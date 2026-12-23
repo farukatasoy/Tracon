@@ -40,7 +40,8 @@ internal static class MigrateStatusCommand
                     Console.WriteLine(name);
                 }
 
-                await SqlDatabaseProbe.WarnAboutUnnamedSetsAsync(services, target, cancellationToken).ConfigureAwait(false);
+                await SqlDatabaseProbe.WarnAboutUnnamedSetsAsync(
+                    services, target, connectionProven: true, cancellationToken).ConfigureAwait(false);
 
                 return 0;
             }

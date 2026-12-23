@@ -282,6 +282,7 @@ describe('McpScreen changing a stored server', () => {
       oauthClientSecretConfigurationKey: null,
       oauthScopes: null,
       oauthAuthorizationMode: 'AuthorizationCode',
+      oauthIssuer: null,
     });
   });
 

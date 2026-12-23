@@ -331,12 +331,27 @@ public sealed partial class AgentDefinitionCompiler
 
         // 🚨 The session workspaces live in the directory "~workspace" below the tenant, next to
         // the directory of each agent. The file memory of an agent with that name would be the directory of
-        // every workspace of the tenant, and it could read and write them all.
-        if (definition.Name.StartsWith(SessionWorkspacePaths.RootName, StringComparison.OrdinalIgnoreCase))
+        // every workspace of the tenant, and it could read and write them all. Folded, because a disk that
+        // ignores letter case or Unicode form opens that directory under such a spelling too.
+        if (AgentFileMemoryPaths.IsReserved(definition.Name))
         {
             throw new TraconCompilationException(
-                $"Agent '{definition.Name}' wants a memory provider, but a name that starts with '{SessionWorkspacePaths.RootName}' " +
-                "is reserved for the session workspaces. Rename the agent.")
+                $"Agent '{definition.Name}' wants a memory provider, but a name that starts with '{SessionWorkspacePaths.RootName}', " +
+                "in any letter case or Unicode form, is reserved for the session workspaces. Rename the agent.")
+            {
+                AgentName = definition.Name,
+            };
+        }
+
+        // 🚨 The agent's name is one directory below the tenant. With a separator in it, the directory of
+        // "support/v2" lies inside the one of "support", which then reads, searches and overwrites its files;
+        // a trailing blank is dropped by a store that trims a path.
+        if (!AgentFileMemoryPaths.IsOneSegment(definition.Name))
+        {
+            throw new TraconCompilationException(
+                $"Agent '{definition.Name}' wants a memory provider, but its name holds a '/' or a '\\', or ends with a blank. " +
+                "The name is the directory of its files, and such a directory is not the agent's alone. Rename the agent, or turn " +
+                "off file memory and text search.")
             {
                 AgentName = definition.Name,
             };

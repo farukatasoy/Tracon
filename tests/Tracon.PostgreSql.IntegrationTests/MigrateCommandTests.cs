@@ -172,24 +172,23 @@ public sealed class MigrateCommandTests(PostgresFixture fixture)
     }
 
     [Fact]
-    public async Task A_size_the_vector_index_refuses_fails_with_the_database_reason()
+    public async Task A_size_the_vector_index_refuses_is_an_argument_error_and_nothing_is_written()
     {
-        // The options rule has a lower bound only; the upper one is the database's, for the application and the tool alike.
+        // The application's own rule, which the tool reads: the core set used to be applied first, and the vector migration
+        // then failed with the database's words. That the database draws the line here is pinned in OptionalMigrationSetTests.
         await using var database = await CliDatabase.CreateAsync(fixture);
 
         var result = await CliRunner.RunAsync(["migrate", .. database.Arguments, "--knowledge", "--dimensions", "3000"]);
 
-        result.ExitCode.ShouldBe(2, result.Combined);
-        result.StandardError.ShouldContain("Migration failed:");
-        result.StandardError.ShouldContain("0001_vector");
-        result.StandardError.ShouldContain("2000 dimensions");
-        (await database.ExistsAsync("tracon.document_embeddings")).ShouldBeFalse();
+        result.ExitCode.ShouldBe(1, result.Combined);
+        result.StandardError.ShouldContain("TraconKnowledgeOptions.Dimensions must be at most 2000", Case.Sensitive);
+        (await database.ExistsAsync("tracon.runs")).ShouldBeFalse();
     }
 
     [Fact]
     public async Task A_migration_that_ends_the_session_fails_with_the_database_reason()
     {
-        // Npgsql closes the connection on a fatal error, and on some internal errors too (the vector index refusal above is
+        // Npgsql closes the connection on a fatal error, and on some internal errors too (the refusal of a vector index is
         // one on the oldest server images). The rollback and the lock release that follow must not replace the reason.
         await using var database = await CliDatabase.CreateAsync(fixture);
         await database.ExecuteAsync("""

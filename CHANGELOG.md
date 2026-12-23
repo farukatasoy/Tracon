@@ -6,6 +6,101 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Breaking: an MCP server registration records its authorization server, and a client secret is not sent to another one after a restart.** The check compared with the stored token only, so with the `Memory` token store every restart removed it, and the next **Authorize** sent the client secret to whichever authorization server the MCP server named. The first authorization that succeeds now records the address in the registration (`oauthIssuer`, a new column of `mcp_servers`), and every later one is compared with it. You can also set `oauthIssuer` yourself, over `PUT /api/mcp-servers/{name}` or in the console, before the first authorization. A recorded address writes `mcp.oauth.issuer-recorded` to the audit trail. A registration with a client secret no longer has to be deleted when its authorization server moves: save it with the new client id, secret and `oauthIssuer`, then authorize. See [When a server names another authorization server](https://tracon.dev/guides/mcp-across-instances/#when-a-server-names-another-authorization-server).
+  What to do:
+  - **Apply the migrations** (`0083_mcp_oauth_issuer` on PostgreSQL, `0078` on SQL Server, `0071` on SQLite).
+  - **For a registration with a client secret that was authorized before this version, set `oauthIssuer` now**, or authorize it once: until then nothing is recorded, and the first authorization still trusts the server the MCP server names.
+  - **Breaking: if you implement `IMcpServerStore`, add `TrySetOAuthIssuerAsync`, store `McpServerDefinition.OAuthIssuer`, and keep the stored value when a save carries `null`.** Then run the new contract cases: `McpServerStoreContract.A_save_without_an_issuer_keeps_the_recorded_one` and `McpServerStoreContract.An_issuer_is_recorded_only_over_the_value_the_caller_read`.
+- **Breaking: two agents no longer share one file memory.** The default in-memory file store ignored letter case, so `acme` and `ACME` read and overwrote each other's files; it now keeps them apart, as the SQL stores do. The files of an agent named `support/v2` lay inside the directory of `support`, on every store. File memory and text search are now refused for a name that holds `/` or `\`, or ends with a blank, and for `~workspace` in any letter case or Unicode form: saving such a definition answers `400`, and an agent defined in code does not compile. The in-memory store now also gives the time of a file's last change.
+  What to do:
+  - **Breaking: if an agent with `EnableFileMemory` or `EnableTextSearch` has such a name, rename it, or turn both off.** Its old files stay in the store under the old path; move or delete them there.
+  - **If you register your own `AgentFileStore` and it ignores letter case, do not give two agents names that differ only in case.** Tracon cannot see that from the outside.
+- **File memory of a name with letters outside ASCII is not reported as empty with invariant globalization.** The runtime cannot compare composed and decomposed letters there, so a directory a disk kept in the other form was missed and the answer was "0 files". With a file store of your own the file memory endpoints now answer `409` when such a directory could be the agent's.
+  What to do:
+  - Nothing.
+- **A session, a conversation, an audited entity and an MCP prompt whose id holds `/` are found.** `GET` and `DELETE /api/sessions/{id}`, its `branch` and `workspace` routes, `/v1/conversations/{id}`, `GET /api/audit/{entity}` and `POST /api/mcp-servers/{name}/prompts/{prompt}` used `%2F` as it was sent, because the server does not decode it in a path: they answered `404`, an empty list or an encoded id. They now act on the id you encoded.
+  What to do:
+  - Nothing. If you deleted a session with such an id before, delete it again.
+- **`Tracon.Client` sends a date parameter with its offset.** `startedAfter`, `from`, `before` and the other date parameters were written without an offset and without fractions of a second. The server reads such a value as UTC, so a `DateTimeOffset` with another offset moved the window by that offset.
+  What to do:
+  - **If you added the offset yourself to work around this, for example with `ToUniversalTime()`, you can keep it: the instant is the same.**
+- **Breaking: a data subject export or erasure on a server that stores nothing answers `409`.** Without a SQL provider, `GET /api/data-subjects/{id}/export` returned an empty document and `DELETE /api/data-subjects/{id}` counted 0, which reads as "this person has no data". Both now answer `409` "No data subject storage". Content you keep outside SQL is still exported and erased: the copy of conversation memory in your vector store, and workspace files in a file store of your own.
+  What to do:
+  - **If a test or a script calls these endpoints on an in-memory server, expect `409` or register a SQL provider.**
+- **Authorize on an MCP server whose token still works answers `409` "Already authorized".** It waited for an authorization address that never came, and then answered `502` "Could not connect to server".
+  What to do:
+  - Nothing.
+- **`POST /v1/responses` lists its `409`, and three small corrections.** The document now describes the conflict answer both `/v1` endpoints give for a repeated `Idempotency-Key`. A redelivery whose job ran although the queue reported an error is written to the audit trail. `GET /api/meta` no longer reports roles that need a known caller, such as `canAdministerPlatform`, for an identity whose tenant is not in `AllowedTenants`.
+  What to do:
+  - Nothing.
+- **A harness agent with compaction receives every new message and every tool approval.** The framework's compaction took a turn for one it had already seen when its last message was the same as before. A harness agent adds its todo list to every turn, and a text search before each turn can find the same text twice, so from the second turn on the model got the conversation of the turn before and never saw the user's new message. In an agent of either kind with compaction, a second tool approval in the same conversation failed the run or was answered as refused. The compaction is now told which messages it has seen.
+  What to do:
+  - Nothing. The first turn of an existing session after the update builds its compaction again, so a summarizing strategy can make one more summary call.
+- **A harness agent sends an approved tool's call together with its result.** After a tool approval, the request of a harness agent held the tool's result without the call it answers, which a provider refuses with `400`. The call is now in its place.
+  What to do:
+  - Nothing.
+- **Breaking: the Anthropic provider refuses a file it cannot send, as the OpenAI providers do.** The Anthropic client library left audio, video, JSON and other types out of the request without an error, and the model answered about a file it never saw. A file of the turn that the library has no part for now fails the run with `attachment_unsupported` (`422`) before anything is sent, or goes to a fallback link that can read it; a file of an earlier turn is a short note. The Google provider does the same with a reference to a hosted file, the one kind its library leaves out. See [What each provider sends](https://tracon.dev/guides/multimodal/#what-each-provider-sends).
+  What to do:
+  - **Breaking: if an agent on Claude gets audio, video or JSON files, add a fallback to a model that reads them, or send the content as text.**
+- **Breaking: a file a tool returned no longer goes to the model as base64 text.** Chat Completions has no part for a file in a tool result, so the client library wrote its bytes into the request as base64. The model now gets a short note with the file's name, type and size, which says that it did not see the file. The same holds for the types the Anthropic library (audio, video, JSON) and the Google library (for example GIF, CSV and audio) have no part for, and for a file in a stored tool result of an earlier turn on every provider. A file that goes as a file still does.
+  What to do:
+  - **Breaking: if an agent on Chat Completions reads a text file that a tool returns, return the text itself from the tool.**
+- **Every model call of a turn treats the turn's file alike.** With a fallback for a file the agent's own model cannot read, the call after a tool approval and a later iteration of a loop went back to the agent's own model, which answered with a note in the file's place. Both now go to the link that reads the file. In a sequential workflow, an agent after the one that answered about the file no longer fails with `attachment_unsupported`: it gets the answer and a note.
+  What to do:
+  - Nothing. If you gave a later agent of a workflow a fallback only for this, you can remove it.
+- **A workflow request that a resume published again can be answered.** The run a resume started had no checkpoint until it made progress. An answer to it opened a stream that failed with "has no checkpoint", and in a `SingleAnswer` workflow it kept the request, so the first run answered `409` to any other answer. The resumed run now takes over the checkpoint it was resumed from. An answer that has no checkpoint to continue from, or names one the session does not have, is refused with `400` before anything is recorded.
+  What to do:
+  - **If a request is held by such a failed answer from before the update, release it with `POST /api/workflows/runs/{runId}/responses/{responseRunId}/abandon`.** An answer to a tool approval cannot be released: cancel the waiting run instead.
+- **An answer stays closed while an older continuation of its run still works.** When a worker lost its lease while it was alive, two runs can continue one run. The release of an answer, a repeat of it and a resume looked at the newest only: when that one had failed, they went on although the older one was running or had completed. They now look at every continuation.
+  What to do:
+  - Nothing.
+- **A run whose parameter value was masked can be replayed, resumed and approved.** `MaxParameterValueLength` was measured again on the recorded value, so a value that a content guard's mask made longer than the limit, or a schema default longer than the limit, refused the replay, the approval, the workflow step and the resume. The limit is now measured only on what the caller sends.
+  What to do:
+  - Nothing.
+- **Breaking: every `tracon` command refuses an argument it does not take.** `health`, `eval`, `export`, `import` and `agent-skill` skipped an unknown option, so `tracon eval --min-pas-rate 0.9` ran the suite without its quality gate and exited `0`. They now follow the rule of the database commands: an unknown option, a word that belongs to no option, an option given twice, an option without its value and the `--name=value` form are argument errors (exit `1`), reported before a request is sent or a file is written. `--agent` and `--workflow` of `export` still repeat. `--help` after any command prints the usage and does nothing else; `tracon agent-skill --help` wrote the skill file before.
+  What to do:
+  - **Breaking: if a script passes an option a command does not take, remove it or correct its name.** The message names the option. For `tracon eval`, check first which gate your pipeline really had: a misspelled `--min-pass-rate` or `--max-failures` was never applied.
+- **Breaking: a `todoCompletion` or `backgroundTaskCompletion` loop criterion that can never work is refused when the definition is saved.** `todoCompletion` reads the todo list, which `DisableTodoProvider` turns off; `backgroundTaskCompletion` reads background tasks, which an agent without callable agents, or with `SubAgents.CallMode` set to `Tool`, never starts. The criterion then failed on every iteration and the loop stopped after its first answer without a word. Saving, validating and importing such a definition now reports `loop_criterion_unavailable` (`400` on a save). A definition that is already stored, or written in code, still compiles and logs a warning. When the definition names an agent extension, which may add the provider, the report warns instead of refusing. The same now holds for the modes of `todoCompletion`: with `DisableAgentModeProvider` on, a mode provider an extension adds is seen, and the save is no longer refused.
+  What to do:
+  - **Breaking: if a save answers `loop_criterion_unavailable`, turn the todo list on, give the agent a callable agent that runs in the background, or remove the criterion.** Look for the same code in the log to find stored definitions.
+- **An eval run and an experiment take a version of an agent that comes from a versioned definition source.** `POST /api/evals/{name}/run` with `agentVersion`, an eval schedule and `PUT /api/experiments/{name}` looked a version up in the definition store alone and answered `400` "has no version" for an agent of an `IVersionedAgentDefinitionSource`, although a run could use it. They now ask the source that serves the agent. An agent of a source that keeps no history is refused with that reason. An AG-UI run of such an experiment arm is checked against the client tools of the arm's version, not of the current one. An eval job whose pinned version was deleted after the start fails on its first attempt with `eval-run.version-not-found`.
+  What to do:
+  - Nothing.
+- **An agent source that fails once no longer ends an eval run.** A source whose listing failed was read as "this agent has no definition". An eval run with `modelId` then failed for good on its first attempt, and one with case parameters failed every case. The attempt now fails and the job is tried again. The same mistake is corrected where a request got the wrong reason: an eval start, an eval schedule trigger, an experiment save and `POST /api/runs/{runId}/inject` answer `400` with `Agent source failed` (`Trigger failed` for the trigger), and a run with `parameters` and a replay answer `400` with `Agent compilation failed`; before, they said that the model could not be changed, the parameter was unknown, injection was not enabled or the agent had no definition. A workflow step, and a run that resumes after an approval, fail instead of dropping the parameter values and running on the defaults. `IRunInjectionService.InjectAsync` throws `TraconAgentSourceException` in this case.
+  What to do:
+  - If you call `IRunInjectionService` from your own code and register an `IAgentSource`, handle `TraconAgentSourceException`.
+- **The `eval.completed` webhook names the model and the agent version on the first attempt.** `modelId` and `agentVersion` were `null` unless the job had been retried. The event is now built from the eval run as it was closed.
+  What to do:
+  - Nothing.
+- **A step below a run takes the run's culture.** A step (`ITraconStepRunner`) with a `ParentRunId` recorded no culture, and the agents below it read their default instructions in a run requested with `culture: "tr"`. The step, its record and the agent runs below it now carry the parent's culture. An agent you resolve yourself inside the step reads the culture you resolve it with: pass `new AgentResolveOptions { Culture = TraconRunContext.Current?.Culture }`.
+  What to do:
+  - Nothing, unless your step resolves an agent itself and should follow the run's culture.
+- **Breaking: `Tracon:Knowledge:Dimensions` above 2000 is refused at startup while `EnableKnowledge` is on for PostgreSQL.** The pgvector index of the knowledge tables takes at most 2,000 dimensions, and a larger value failed inside the migration `0001_vector` with the database's own words. The host, `tracon migrate` and `tracon migrate status` now name the setting and the limit before they connect. SQL Server and SQLite have no knowledge tables, and a `VectorData` store keeps the limit of its own index.
+  What to do:
+  - If your embedding model gives more than 2,000 dimensions, ask it for fewer, or keep the knowledge base in another store with `UseVectorDataKnowledgeStore` and turn `EnableKnowledge` off.
+  - **Breaking: if you altered the `embedding` column to a larger size yourself, the host no longer starts with that setting; move the knowledge base to a `VectorData` store.**
+- **A pending optional migration set is named with the option that applies it.** With `AutoApplyMigrations` off, the startup warning and the `503` "Database schema is not current" answer told you to run `tracon migrate`, which applies only the core set and answered `0 applied` when the read views or the knowledge tables were pending. They now name the set and give the command, for example `tracon migrate --read-views`. `tracon migrate` against a PostgreSQL server that does not answer waits for one connection timeout instead of two.
+  What to do:
+  - Nothing.
+- **The dashboard says "Nothing needs attention." only when it knows.** The alerts ignored a provider health check that could not be read, and did not count tool calls that wait for an approval. They now show the error, count the requests that wait on the Approvals screen and link there. A role that cannot decide approvals reads that they are not counted. The models screen also shows why the health of the providers cannot be read; before, every badge said "unknown". An approval of a run that was not queued is answered in its own stream and is not in this count.
+  What to do:
+  - Nothing. The HTTP API did not change.
+- **The console keeps the settings of a summarization model when you change its provider or name.** The agent editor shows only those two fields, and a change to either one removed the others (temperature, output limit, fallback models, provider settings) on the next save. They now stay. A new provider drops only the additional provider settings, because their keys belong to the old provider and the server refuses them.
+  What to do:
+  - **If you changed the summarization provider or model of an agent in the console, compare its versions and set the lost settings again over HTTP.**
+- **A run page and its replay panel stop loading when the server fails.** A `5xx` on the trace, the recorded input or the agent's version list was requested again without end. The console now tries twice more and then shows the error with **Try again**. A trace or a list of tool calls that cannot be read no longer reads as "No span is recorded" or "No tool call".
+  What to do:
+  - Nothing.
+- **A `Boolean` run parameter with no default shows that nothing is chosen.** The playground and the workflow run panel drew an unticked box, which looks like `false`, while no value was sent; a required one kept **Run** disabled for no visible reason. It is now a list: *Choose true or false* for a required parameter, *Not set* for an optional one, and the default's own text when the default is another word than `true` or `false`. A parameter whose default is `true` or `false` stays a box.
+  What to do:
+  - Nothing.
+- **A closed settings group that keeps Save disabled says so.** The **Advanced** group of the agent and workflow editors and the **Sampling and tool use** group show *Has an error* on their heading while a field in them is not valid.
+  What to do:
+  - Nothing.
+- **Two small console corrections.** A confirmation dialog could show an enabled button that did nothing after an action that ended at once. The run options of an eval suite no longer state "Agent calls: 0" while the cases load.
+  What to do:
+  - Nothing.
+
 - **The console's name fields apply their rule before they send.** The rule of five fields (the name of an MCP server, a schedule, an eval suite and an experiment, and the lane of a schedule) was a `pattern` the browser could not compile, so it was ignored and the form sent any value. The browser now stops such a value, a name with a space for example, with its own message. The schedule, eval suite and experiment forms state the rule under the name: letters a-z or A-Z, digits, `_` and `-`. The API accepts other names, such as `support.v2`; only the console's form refuses them, and existing records are not affected.
   What to do:
   - Nothing. A record that already has such a name can still be opened and saved; the name field of a stored record is not checked.

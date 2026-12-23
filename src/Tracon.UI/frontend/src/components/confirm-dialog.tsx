@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useT } from '../lib/i18n';
 import { Dialog } from './dialog';
 import { Button, ErrorNote } from './ui';
@@ -82,44 +82,14 @@ export function ConfirmDialog({
     on `approvals/{id}/decide` means a second verdict on a request that no
     longer exists. The ref settles it synchronously, in the click handler.
 
-    🚨 What it guards is "one action IN FLIGHT", so it has to be released when
-    the action SETTLES, not when the dialog closes. Releasing it only on close
-    was a defect an audit caught: the dialog deliberately stays open on a
-    server refusal, so after a 409 the confirm button looked enabled (`busy` is
-    false again) and did nothing at all — no request, no message, no way
-    forward except backing out. The busy edge below is the actual lifetime.
+    🚨 It covers that gap and nothing after it: from the first render that shows
+    the action in flight, `busy` itself disables the button. So it is released
+    by the next task, whatever the action did, and never by a change of `busy`
+    or `error`. Those are not certain to change: an action that ends before any
+    render has seen it leaves `busy` false all along, and the dialog, which
+    stays open on a refusal, then showed an enabled button that did nothing.
   */
   const fired = useRef(false);
-  const wasBusy = useRef(false);
-
-  useEffect(() => {
-    if (busy) {
-      wasBusy.current = true;
-
-      return;
-    }
-
-    // A falling edge of `busy` means the mutation settled, either way.
-    if (wasBusy.current) {
-      wasBusy.current = false;
-      fired.current = false;
-    }
-  }, [busy]);
-
-  useEffect(() => {
-    if (!open) {
-      fired.current = false;
-      wasBusy.current = false;
-    }
-  }, [open]);
-
-  // A refusal also ends the action in flight. An answer can arrive before a render ever saw `busy`, and the guard
-  // would then keep the button dead after the refusal.
-  useEffect(() => {
-    if (error !== undefined && error !== null) {
-      fired.current = false;
-    }
-  }, [error]);
 
   return (
     <Dialog
@@ -151,7 +121,16 @@ export function ConfirmDialog({
               }
 
               fired.current = true;
-              onConfirm();
+
+              try {
+                onConfirm();
+              } finally {
+                // After `onConfirm`, so that this runs behind the update it scheduled: the mutation tells its
+                // screen that it is in flight from a task of its own.
+                setTimeout(() => {
+                  fired.current = false;
+                }, 0);
+              }
             }}
           >
             {confirmLabel}

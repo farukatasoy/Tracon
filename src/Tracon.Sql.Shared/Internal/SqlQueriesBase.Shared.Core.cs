@@ -423,6 +423,14 @@ internal abstract partial class SqlQueriesBase
             WHERE {TenantPredicate("tenant_id")} AND name = @name;
             """;
 
+        UpdateMcpServerOAuthIssuer = $"""
+            UPDATE {Table("mcp_servers")}
+            SET oauth_issuer = @oauth_issuer
+            WHERE {TenantPredicate("tenant_id")}
+              AND id = @id
+              AND ((@expected IS NULL AND oauth_issuer IS NULL) OR oauth_issuer = @expected);
+            """;
+
         DeleteMcpServer = $"DELETE FROM {Table("mcp_servers")} WHERE {TenantPredicate("tenant_id")} AND name = @name;";
 
         SelectTenants = $"""

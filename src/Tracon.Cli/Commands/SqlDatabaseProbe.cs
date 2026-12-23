@@ -50,10 +50,17 @@ internal static class SqlDatabaseProbe
     /// </summary>
     /// <param name="services">The service provider of the target.</param>
     /// <param name="target">The database and the settings.</param>
+    /// <param name="connectionProven">
+    /// Whether the command has already had an answer from the database. If it has not, a connection that cannot be opened is
+    /// thrown on: the command's own connection would only wait for the same timeout again.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the warning, if any, has been written.</returns>
+    /// <exception cref="DbException">
+    /// The database could not be reached and <paramref name="connectionProven"/> is <see langword="false"/>.
+    /// </exception>
     public static async Task WarnAboutUnnamedSetsAsync(
-        IServiceProvider services, SqlTarget target, CancellationToken cancellationToken)
+        IServiceProvider services, SqlTarget target, bool connectionProven, CancellationToken cancellationToken)
     {
         var unnamed = new List<(string Set, string Option)>();
 
@@ -73,7 +80,7 @@ internal static class SqlDatabaseProbe
         }
 
         var applied = await ReadAppliedSetsAsync(
-            target, SqlProviderSelector.StorageName(services, target), cancellationToken).ConfigureAwait(false);
+            target, SqlProviderSelector.StorageName(services, target), connectionProven, cancellationToken).ConfigureAwait(false);
         var missed = unnamed.Where(entry => applied.Contains(entry.Set)).ToArray();
 
         if (missed.Length == 0)
@@ -113,7 +120,7 @@ internal static class SqlDatabaseProbe
     }
 
     private static async Task<IReadOnlySet<string>> ReadAppliedSetsAsync(
-        SqlTarget target, string storageName, CancellationToken cancellationToken)
+        SqlTarget target, string storageName, bool connectionProven, CancellationToken cancellationToken)
     {
         // The name has passed the provider's identifier rule: lower case letters, digits and underscores only.
         var ledger = target.Provider == SqlProvider.Sqlite ? $"{storageName}__migrations" : $"{storageName}.__migrations";
@@ -128,9 +135,12 @@ internal static class SqlDatabaseProbe
 
         await using (connection.ConfigureAwait(false))
         {
+            var opened = false;
+
             try
             {
                 await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+                opened = true;
 
                 var command = connection.CreateCommand();
 
@@ -149,7 +159,7 @@ internal static class SqlDatabaseProbe
                     }
                 }
             }
-            catch (DbException) when (!cancellationToken.IsCancellationRequested)
+            catch (DbException) when ((opened || connectionProven) && !cancellationToken.IsCancellationRequested)
             {
                 // No ledger yet (nothing was ever applied). The warning is advice; the command's result stands.
             }

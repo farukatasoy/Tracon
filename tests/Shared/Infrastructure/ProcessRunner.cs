@@ -36,6 +36,17 @@ namespace Tracon.Tests.Common;
 /// </remarks>
 internal static class ProcessRunner
 {
+    /// <summary>
+    /// Gets or sets the extra environment of a process whose working directory is outside this checkout: a generated or
+    /// hand-written consumer project, never a command on the repository itself. A test project sets it once, before its
+    /// first test; <see langword="null"/> adds nothing. A variable the caller of a method gives wins.
+    /// </summary>
+    /// <remarks>
+    /// The package folder is what needs the difference. A consumer restores into a folder of the test run, and a restore of
+    /// the repository's own projects must not: their assets files would name a folder the run deletes.
+    /// </remarks>
+    public static IReadOnlyDictionary<string, string>? OutsideRepositoryEnvironment { get; set; }
+
     public static async Task<ProcessResult> RunAsync(
         string fileName,
         string arguments,
@@ -149,15 +160,31 @@ internal static class ProcessRunner
         // `dotnet new`, cannot carry it.
         startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
 
-        if (environment is not null)
+        if (!IsInsideRepository(startInfo.WorkingDirectory))
         {
-            foreach (var (key, value) in environment)
-            {
-                startInfo.Environment[key] = value;
-            }
+            Add(startInfo, OutsideRepositoryEnvironment);
         }
 
+        Add(startInfo, environment);
+
         return startInfo;
+    }
+
+    private static void Add(ProcessStartInfo startInfo, IReadOnlyDictionary<string, string>? environment)
+    {
+        foreach (var (key, value) in environment ?? new Dictionary<string, string>(StringComparer.Ordinal))
+        {
+            startInfo.Environment[key] = value;
+        }
+    }
+
+    private static bool IsInsideRepository(string directory)
+    {
+        var relative = Path.GetRelativePath(RepoRoot.Path, directory);
+
+        return !Path.IsPathRooted(relative) &&
+            !string.Equals(relative, "..", StringComparison.Ordinal) &&
+            !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
     private static void KillProcessTree(Process process)

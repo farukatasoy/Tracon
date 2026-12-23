@@ -76,6 +76,12 @@ internal sealed class AttachmentResolvingChatClient(
             result.Add(await ResolveMessageAsync(message, cancellationToken).ConfigureAwait(false));
         }
 
+        // The loop below runs an approved tool before it calls the model; see ITurnFileCheck.
+        if (result.Exists(static message => message.Contents.Any(static content => content is ToolApprovalResponseContent)))
+        {
+            (GetService(typeof(ITurnFileCheck)) as ITurnFileCheck)?.Check(result);
+        }
+
         return result;
     }
 

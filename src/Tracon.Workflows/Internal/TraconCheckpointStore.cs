@@ -90,6 +90,33 @@ internal sealed class TraconCheckpointStore : ICheckpointStore<JsonElement>
         return new CheckpointInfo(sessionId, checkpointId);
     }
 
+    /// <summary>Gives a run a copy of a checkpoint another run of its session wrote.</summary>
+    /// <param name="source">The checkpoint to copy, as a list reads it: without its state.</param>
+    /// <param name="runId">The run the copy belongs to.</param>
+    /// <param name="createdAt">When the copy is made.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <remarks>The copy keeps the versions the state was written with: they say who can read it.</remarks>
+    public async ValueTask CopyToRunAsync(WorkflowCheckpointRecord source, Guid runId, DateTimeOffset createdAt, CancellationToken cancellationToken)
+    {
+        if (await _store.ReadAsync(source.TenantId, source.SessionId, source.CheckpointId, cancellationToken).ConfigureAwait(false)
+            is not { } state)
+        {
+            return;
+        }
+
+        await _store.CreateAsync(
+            source with
+            {
+                Id = TraconId.NewId(),
+                CheckpointId = TraconId.NewId().ToString("n", System.Globalization.CultureInfo.InvariantCulture),
+                ParentCheckpointId = source.CheckpointId,
+                RunId = runId,
+                CreatedAt = createdAt,
+                State = state,
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Reads the informational version off the Microsoft Agent Framework
     /// Workflows assembly that produces checkpoint state.

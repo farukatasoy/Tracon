@@ -223,11 +223,37 @@ internal sealed class SqlMcpServerStore : IMcpServerStore
                 AddNullableText(command, "oauth_scopes", server.OAuthScopes);
                 DbHelpers.Add(command, "oauth_authorization_mode", (short)server.OAuthAuthorizationMode);
                 DbHelpers.Add(command, "oauth_client_registration", (short)server.OAuthClientRegistration);
+                AddNullableText(command, "oauth_issuer", string.IsNullOrEmpty(server.OAuthIssuer) ? null : server.OAuthIssuer);
+                DbHelpers.Add(command, "keep_oauth_issuer", server.OAuthIssuer is null);
             },
             (command, token) => DbHelpers.ReadSingleAsync(command, ReadServer, token),
             cancellationToken).ConfigureAwait(false);
 
         return saved ?? server;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> TrySetOAuthIssuerAsync(
+        string tenantId,
+        Guid serverId,
+        string? expected,
+        string issuer,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
+
+        return await _context.ExecuteStatementAsync(
+            _sql.UpdateMcpServerOAuthIssuer,
+            command =>
+            {
+                DbHelpers.AddTenant(command, tenantId);
+                DbHelpers.Add(command, "id", serverId);
+                AddNullableText(command, "expected", expected);
+                AddNullableText(command, "oauth_issuer", issuer);
+            },
+            DbHelpers.ExecuteAsync,
+            cancellationToken).ConfigureAwait(false) > 0;
     }
 
     /// <inheritdoc />
@@ -324,7 +350,7 @@ internal sealed class SqlMcpServerStore : IMcpServerStore
 
     private static McpServerDefinition ReadServer(DbDataReader reader)
     {
-        // Last in the column list (McpServerColumns): the reader addresses columns by position.
+        // Near the end of the column list (McpServerColumns): the reader addresses columns by position.
         var registration = (McpOAuthClientRegistration)reader.GetInt16(17);
 
         return new()
@@ -351,6 +377,7 @@ internal sealed class SqlMcpServerStore : IMcpServerStore
             // rejects that for new records.
             HeaderConfigurationKeys = ReadHeaders(DbHelpers.GetNullableString(reader, 16), StringComparer.OrdinalIgnoreCase),
             OAuthClientRegistration = registration,
+            OAuthIssuer = DbHelpers.GetNullableString(reader, 18),
         };
     }
 

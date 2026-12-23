@@ -16,7 +16,8 @@ namespace Tracon;
 /// Both endpoints need <see cref="IDataSubjectResolver"/> to be registered; there
 /// is no default implementation (Tracon does not store personal identity —
 /// see the interface's remarks). Without one, both return <c>409</c> — never a
-/// silent empty result that could be read as "already erased".
+/// silent empty result that could be read as "already erased". A server that keeps everything in memory answers
+/// <c>409</c> for the same reason.
 /// </para>
 /// <para>
 /// <c>dryRun</c> defaults to <see langword="true"/> for the delete endpoint: an
@@ -39,7 +40,8 @@ internal static class DataSubjectEndpoints
             .WithDescription(
                 "'{id}' is resolved through IDataSubjectResolver, which is registered by the " +
                 "consumer — Tracon does not store personal identity. Without a registered " +
-                "resolver this returns 409, never an empty document. The document holds every " +
+                "resolver this returns 409, never an empty document; so does a server that keeps its data in memory " +
+                "and has no stored content to export. The document holds every " +
                 "column of every matching row, keyed by target table (session state, runs, run " +
                 "inputs, attachment METADATA only — no file bytes, voice session summaries, run " +
                 "scores, workflow checkpoints, conversations, conversation items, and responses); " +
@@ -58,7 +60,7 @@ internal static class DataSubjectEndpoints
                 "path segment: send '/' as %2F, and the resolver gets it decoded.")
             // The document is the store's JSON text, written as it is, so its schema is open: the declaration is what lets a
             // typed client read it. A refusal is a problem document: 400 for an agent that cannot be compiled, 409 when no
-            // resolver is registered.
+            // resolver is registered or nothing is stored.
             .Produces<JsonElement>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -71,7 +73,8 @@ internal static class DataSubjectEndpoints
             .WithSummary("Deletes a data subject's content.")
             .WithDescription(
                 "'{id}' is resolved through IDataSubjectResolver; without one this returns 409, " +
-                "never a silent no-op that could be read as 'already erased'. '?dryRun=' " +
+                "never a silent no-op that could be read as 'already erased', and so does a server that keeps its data " +
+                "in memory and has no stored content to erase. '?dryRun=' " +
                 "DEFAULTS TO TRUE: a bare call previews the row counts and deletes nothing; " +
                 "'?dryRun=false' deletes for real. The audit trail (audit_log) is never touched " +
                 "— it is deliberately outside a data subject's erasable content (by design: " +
@@ -117,6 +120,11 @@ internal static class DataSubjectEndpoints
             return ResolverNotRegistered();
         }
 
+        if (store is NullDataSubjectStore { HoldsPersistentContent: false })
+        {
+            return NoPersistentStorage();
+        }
+
         // The route value keeps an encoded slash encoded: everything below acts on the id the caller sent.
         var subjectId = SentRouteValue.Of(context, id, segmentsAfter: 1);
 
@@ -159,6 +167,11 @@ internal static class DataSubjectEndpoints
         if (resolver is null)
         {
             return ResolverNotRegistered();
+        }
+
+        if (store is NullDataSubjectStore { HoldsPersistentContent: false })
+        {
+            return NoPersistentStorage();
         }
 
         // The route value keeps an encoded slash encoded: the scope, the rows and the audit entry use the id the caller sent.
@@ -449,6 +462,17 @@ internal static class DataSubjectEndpoints
 
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
+
+    /// <summary>
+    /// The refusal of a server that keeps everything in memory: an empty document would read as "this subject has no
+    /// data", and a zero count as "already erased".
+    /// </summary>
+    private static ProblemHttpResult NoPersistentStorage()
+        => TypedResults.Problem(
+            title: "No data subject storage",
+            detail: "This server keeps sessions and runs in memory, so there is no stored content to export or erase: the data " +
+                     "ends with the process. Register a SQL provider to use this endpoint.",
+            statusCode: StatusCodes.Status409Conflict);
 
     private static ProblemHttpResult ResolverNotRegistered()
         => TypedResults.Problem(

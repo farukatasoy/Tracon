@@ -135,6 +135,10 @@ internal static class ClientTextColumns
             "mcp_servers.oauth_client_secret_configuration_key",
             Id,
             body: [Prop<McpServerRequest>(nameof(McpServerRequest.OAuthClientSecretConfigurationKey))]),
+        Client(
+            "mcp_servers.oauth_issuer",
+            Address,
+            body: [Prop<McpServerRequest>(nameof(McpServerRequest.OAuthIssuer))]),
         Principal("pending_approvals.decided_by"),
         External("pending_approvals.request_id", ProviderToolRule),
         Elsewhere("pending_approvals.session_id", SessionRule),

@@ -1108,6 +1108,7 @@
     "oauth_scopes": null,
     "oauth_authorization_mode": 0,
     "oauth_client_registration": 1,
+    "oauth_issuer": "https://login.example.com/tenant",
     "authorization_configuration_key": "Tracon:McpSecrets:Docs",
     "header_configuration_keys": {
      "X-Api-Key": "Tracon:McpSecrets:DocsKey"

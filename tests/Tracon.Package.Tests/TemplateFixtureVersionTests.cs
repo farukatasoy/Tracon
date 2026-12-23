@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tracon.Package.Tests.Infrastructure;
 
 namespace Tracon.Package.Tests;
@@ -15,10 +16,7 @@ namespace Tracon.Package.Tests;
 /// version is not a file input), so on the second run in a row the
 /// <c>1.0.0-preview.1</c> left by the previous run's release pack was newer and
 /// the fixture resolved it: every template test installed the preview.1 template
-/// and restored the LOCAL preview.1 into the global package folder, where
-/// nuget.org's different preview.1 of the same ids belongs. The poisoned cache
-/// directories found while planning were exactly the default
-/// template's package closure.
+/// and restored the LOCAL preview.1 in place of the packages of this commit.
 /// </remarks>
 public sealed class TemplateFixtureVersionTests(TemplateFixture fixture)
 {
@@ -30,5 +28,41 @@ public sealed class TemplateFixtureVersionTests(TemplateFixture fixture)
 
         File.Exists(Path.Combine(RepoPaths.PackageReleaseDirectory, $"Tracon.Templates.{fixture.Version}.nupkg"))
             .ShouldBeTrue($"Tracon.Templates.{fixture.Version}.nupkg is not in the local feed.");
+    }
+
+    /// <summary>
+    /// A consumer restores into the folder of this run and nowhere else. In the shared folder two worktrees at the same git
+    /// height hold one version of each package between them, and each took the other's away.
+    /// </summary>
+    [Fact]
+    public async Task A_consumer_restores_the_packages_into_the_folder_of_this_run()
+    {
+        using var directory = new TempDirectory();
+        await TemplateFixture.WriteLocalNuGetConfigAsync(directory.Path);
+        await File.WriteAllTextAsync(Path.Combine(directory.Path, "Consumer.csproj"), $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+
+              <ItemGroup>
+                <PackageReference Include="Tracon.Abstractions" Version="{fixture.Version}" />
+              </ItemGroup>
+
+            </Project>
+            """, TestContext.Current.CancellationToken);
+
+        var restore = await ProcessRunner.RunAsync("dotnet", "restore", directory.Path, TimeSpan.FromMinutes(5));
+
+        restore.ExitCode.ShouldBe(0, restore.Combined);
+        Directory.Exists(Path.Combine(fixture.PackagesDirectory, "tracon.abstractions", fixture.Version)).ShouldBeTrue();
+
+        using var assets = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(directory.Path, "obj", "project.assets.json"), TestContext.Current.CancellationToken));
+
+        assets.RootElement.GetProperty("packageFolders").EnumerateObject()
+            .Select(static folder => Path.TrimEndingDirectorySeparator(folder.Name))
+            .ShouldBe([fixture.PackagesDirectory]);
     }
 }

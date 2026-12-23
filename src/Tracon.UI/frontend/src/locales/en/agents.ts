@@ -168,6 +168,8 @@ export const enAgents = {
   "fields.metadata": 'Metadata',
   "parameterSchema.title": 'Run parameters',
   "parameterSchema.none": 'No parameter is declared.',
+  "parameterInputs.choose": 'Choose true or false',
+  "parameterInputs.notSet": 'Not set',
   "parameterSchema.add": 'Add parameter',
   "parameterSchema.remove": 'Remove parameter',
   "parameterSchema.name": 'Parameter name',

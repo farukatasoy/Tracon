@@ -58,6 +58,7 @@ internal static class AuditEndpoints
 
         builder.MapGet("/api/audit/{entity}", async Task<Ok<IReadOnlyList<AuditEntry>>> (
                 string entity,
+                HttpContext httpContext,
                 IAuditLog auditLog,
                 ITenantContext tenants,
                 int? limit,
@@ -67,7 +68,8 @@ internal static class AuditEndpoints
                     new AuditQuery
                     {
                         TenantId = tenants.TenantId,
-                        Entity = entity,
+                        // An entity holds the id it is about, and an id can hold a slash.
+                        Entity = SentRouteValue.Of(httpContext, entity),
                         Limit = limit is { } max ? Math.Clamp(max, 1, 500) : 100,
                     },
                     cancellationToken).ConfigureAwait(false);
@@ -83,7 +85,7 @@ internal static class AuditEndpoints
                 "The path segment is the full entity key as it was recorded, in the form " +
                 "'<type>:<id>' — for example 'quota:<guid>' or 'retention:runs'. It is matched " +
                 "as written, not as a prefix. Entries carry the before and the after state, so " +
-                "one request answers 'who changed this and to what'. There is no paging: " +
+                "one request answers 'who changed this and to what'. Send a '/' of an identifier as %2F. There is no paging: " +
                 "'?limit=' defaults to 100 and is clamped to 1..500, and only the newest entries " +
                 "are returned. An entity with no history returns an empty list, not 404.");
 

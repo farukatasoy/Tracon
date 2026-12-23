@@ -286,15 +286,14 @@ public sealed partial class WorkflowResponseOwnershipTests
     public async Task A_stream_whose_engine_fails_before_its_first_event_closes_the_run_it_opened()
     {
         // The run row is opened before the record; the engine upserts it when it starts. When the
-        // engine fails first (here: the waiting run's checkpoints are gone), WorkflowEventStream
-        // closes the row itself, so the record names a stopped run and the request is not locked.
+        // engine fails first (here: the waiting run's checkpoints are gone after the answer was
+        // recorded), WorkflowEventStream closes the row itself, so the record names a stopped run
+        // and the request is not locked.
+        var checkpoints = new CheckpointsLostToTheEngine();
         var harness = new WorkflowResponseHarness();
-        await using var host = await harness.StartAsync();
+        await using var host = await harness.StartAsync(configureTracon: checkpoints.Register);
         var (sourceId, requestId) = await RunToAwaitAsync(host, SingleFlow);
-        var source = (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(sourceId))!;
-
-        await host.Services.GetRequiredService<IWorkflowCheckpointStore>()
-            .DeleteAsync(source.TenantId!, source.SessionId!);
+        checkpoints.Lose = true;
 
         using var answered = await RespondAsync(host, sourceId, new { requestId, approved = true });
         var frames = await FramesAsync(answered);
@@ -316,17 +315,18 @@ public sealed partial class WorkflowResponseOwnershipTests
         // close. That used to escape after the headers were sent: the caller got an exception for an answer the server had
         // already refused, and nothing said which row was left open.
         var harness = new WorkflowResponseHarness();
-        await using var host = await harness.StartAsync(configureTracon: static builder =>
+        var checkpoints = new CheckpointsLostToTheEngine();
+        await using var host = await harness.StartAsync(configureTracon: builder =>
+        {
+            checkpoints.Register(builder);
             builder.Services.ThrowFrom<IRunStore>(
                 nameof(IRunStore.CompleteRunAsync),
                 static () => new InvalidOperationException("the store is unreachable"),
                 times: 1,
-                when: static args => args is [RunCompletion { Status: RunStatus.Failed }, ..]));
+                when: static args => args is [RunCompletion { Status: RunStatus.Failed }, ..]);
+        });
         var (sourceId, requestId) = await RunToAwaitAsync(host, SingleFlow);
-        var source = (await host.Services.GetRequiredService<IRunStore>().GetRunAsync(sourceId))!;
-
-        await host.Services.GetRequiredService<IWorkflowCheckpointStore>()
-            .DeleteAsync(source.TenantId!, source.SessionId!);
+        checkpoints.Lose = true;
 
         using var answered = await RespondAsync(host, sourceId, new { requestId, approved = true });
         var frames = await FramesAsync(answered);
@@ -1416,5 +1416,22 @@ public sealed partial class WorkflowResponseOwnershipTests
 
             return job;
         }
+    }
+
+    /// <summary>
+    /// The answer gate reads the waiting run's checkpoint before it records the answer; the engine's read, after it, finds
+    /// the store has lost it.
+    /// </summary>
+    private sealed class CheckpointsLostToTheEngine
+    {
+        private int _reads;
+
+        public bool Lose { get; set; }
+
+        public void Register(ITraconBuilder builder)
+            => builder.Services.ThrowFrom<IWorkflowCheckpointStore>(
+                nameof(IWorkflowCheckpointStore.ListByRunAsync),
+                static () => new TraconException("The checkpoint of the waiting run was lost."),
+                when: _ => Lose && Interlocked.Increment(ref _reads) > 1);
     }
 }

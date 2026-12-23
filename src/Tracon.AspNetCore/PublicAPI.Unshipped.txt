@@ -106,6 +106,8 @@ Tracon.McpServerRequest.OAuthClientSecretConfigurationKey.get -> string?
 Tracon.McpServerRequest.OAuthClientSecretConfigurationKey.init -> void
 Tracon.McpServerRequest.OAuthEnabled.get -> bool
 Tracon.McpServerRequest.OAuthEnabled.init -> void
+Tracon.McpServerRequest.OAuthIssuer.get -> string?
+Tracon.McpServerRequest.OAuthIssuer.init -> void
 Tracon.McpServerRequest.OAuthScopes.get -> string?
 Tracon.McpServerRequest.OAuthScopes.init -> void
 Tracon.McpServerRequest.RequiresApproval.get -> bool

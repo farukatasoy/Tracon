@@ -44,10 +44,10 @@ public sealed partial class AgentDefinitionCompiler
 
         if (BuildCompactionStrategy(definition, secondaryClients.Summarization) is { } compactionStrategy)
         {
-            // MAAI001: CompactionProvider is marked "evaluation purposes only" -
+            // MAAI001: CompactionStrategy is marked "evaluation purposes only" -
             // the rationale is the same as the block above BuildCompactionStrategy.
 #pragma warning disable MAAI001
-            providers.Add(new CompactionProvider(compactionStrategy, stateKey: null, _loggerFactory));
+            providers.Add(new ConversationCompactionProvider(compactionStrategy, _loggerFactory));
 #pragma warning restore MAAI001
         }
 
@@ -146,24 +146,34 @@ public sealed partial class AgentDefinitionCompiler
         return new ToolGovernanceAgent(agent, toolRules);
     }
 
-    // A save is refused for a mode name the agent does not have, but a definition that is already stored, or
-    // written in code, keeps compiling. Read after the extensions ran: they may set the modes of an agent whose
-    // definition names none.
-    private void WarnOnUnknownLoopModes(AgentDefinition definition, HarnessAgentOptions options)
+    // A save is refused for a criterion that cannot work, but a definition that is already stored, or written in code,
+    // keeps compiling. Read from the built agent, the way the framework's criteria read it: an extension may set the modes
+    // of an agent whose definition names none, and may add a provider of its own.
+    private void WarnOnLoopCriteria(
+        AgentDefinition definition,
+        HarnessAgentOptions options,
+        bool hasTodo,
+        bool hasModes,
+        bool hasBackgroundTasks)
     {
         if (definition.Harness?.Loop is not { } loop || _loggerFactory is null)
         {
             return;
         }
 
-        IReadOnlyList<string> modes = options.DisableAgentModeProvider
-            ? []
+        // The modes of a provider an extension added cannot be read from it, so its names are not judged.
+        IReadOnlyList<string>? modes = options.DisableAgentModeProvider
+            ? hasModes ? null : []
             : options.AgentModeProviderOptions?.Modes is { } configured
                 // An extension's list can hold a null; the framework refuses it when the agent is built.
                 ? [.. configured.Select(static mode => mode?.Name).OfType<string>()]
                 : LoopEvaluatorRegistry.FrameworkModeNames;
 
-        var problems = LoopEvaluatorRegistry.FindUnknownModes(loop, modes);
+        List<LoopSettingsProblem> problems =
+        [
+            .. LoopEvaluatorRegistry.FindUnavailableCriteria(loop, hasTodo, hasBackgroundTasks),
+            .. LoopEvaluatorRegistry.FindUnknownModes(loop, modes),
+        ];
 
         if (problems.Count == 0)
         {
@@ -667,7 +677,6 @@ public sealed partial class AgentDefinitionCompiler
         // The model client is built after it, with the extensions' rings.
         var extensions = _agentExtensions.Configure(
             definition, ResolveTenantId(definition), _services ?? NoServices.Instance, chatOptions: null, harnessOptions: options);
-        WarnOnUnknownLoopModes(definition, options);
         var toolRules = ToolRules(definition, extensions, backgroundAgents is not null);
 
         if (toolRules is not null)
@@ -676,21 +685,40 @@ public sealed partial class AgentDefinitionCompiler
         }
 
         var rings = RingsWithToolRules(definition, extensions, toolRules).WithRequestContext(CreateMcpResourceRing(definition));
-        var client = BuildChatClient(definition, pendingClient, rings);
+        IChatClient client = BuildChatClient(definition, pendingClient, rings);
 
-        return AgentExtensionRegistry.Wrap(
-            AgentExtensionRegistry.Build(
-                () =>
-                {
-                    // A harness agent always builds a tool-call loop of its own above the client.
-                    AIAgent compiled = Governed(
-                        new HarnessLoopBoundaryChatClient(client).AsHarnessAgent(options, _loggerFactory, _services), toolRules,
-                        frameworkBuildsLoop: true);
-                    return definition.AllowMessageInjection ? new InjectedMessageBoundaryAgent(compiled) : compiled;
-                },
-                definition),
-            extensions.Wrappers,
-            definition.Name);
+        // The harness's own compaction is replaced with the same one told which messages it has seen (see
+        // ConversationCompactionProvider), at the same place: right above the pipeline, below the layer that loads the
+        // history. Read after the extensions, which may have set another strategy.
+        if (HarnessCompaction(options) is { } compaction)
+        {
+            options.ChatHistoryProvider ??= new InMemoryChatHistoryProvider(
+                new InMemoryChatHistoryProviderOptions { ChatReducer = compaction.AsChatReducer() });
+            options.DisableCompaction = true;
+            client = client.AsBuilder()
+                .UseAIContextProviders(new ConversationCompactionProvider(compaction, _loggerFactory))
+                .Build();
+        }
+
+        var agent = AgentExtensionRegistry.Build(
+            () =>
+            {
+                // A harness agent always builds a tool-call loop of its own above the client.
+                AIAgent compiled = Governed(
+                    new HarnessLoopBoundaryChatClient(client).AsHarnessAgent(options, _loggerFactory, _services), toolRules,
+                    frameworkBuildsLoop: true);
+                return definition.AllowMessageInjection ? new InjectedMessageBoundaryAgent(compiled) : compiled;
+            },
+            definition);
+
+        WarnOnLoopCriteria(
+            definition,
+            options,
+            hasTodo: agent.GetService<TodoProvider>() is not null,
+            hasModes: agent.GetService<AgentModeProvider>() is not null,
+            hasBackgroundTasks: agent.GetService<BackgroundAgentsProvider>() is not null);
+
+        return AgentExtensionRegistry.Wrap(agent, extensions.Wrappers, definition.Name);
 #pragma warning restore MAAI001
     }
 }

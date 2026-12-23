@@ -34,7 +34,8 @@ namespace Tracon;
 /// <strong>One rule set, two readers.</strong> <see cref="FindProblems"/> is the
 /// only place a loop is judged; <see cref="Build"/> refuses with its list and the
 /// validation report prints it entry by entry, with a code and a path each. The
-/// mode names of <c>todoCompletion</c> are judged by <see cref="FindUnknownModes"/>
+/// mode names of <c>todoCompletion</c> are judged by <see cref="FindUnknownModes"/>, and
+/// the provider a criterion reads by <see cref="FindUnavailableCriteria"/>,
 /// instead: the report refuses them, and the compiler only warns, so that a stored
 /// definition keeps running.
 /// </para>
@@ -55,6 +56,12 @@ internal sealed class LoopEvaluatorRegistry
 
     /// <summary>The validation code of a kind that is neither built in nor registered in code.</summary>
     internal const string CriterionUnknownCode = ValidationCodes.LoopCriterionUnknown;
+
+    /// <summary>
+    /// The validation code of a <c>todoCompletion</c> or <c>backgroundTaskCompletion</c> criterion on an agent without the
+    /// provider it reads.
+    /// </summary>
+    internal const string CriterionUnavailableCode = ValidationCodes.LoopCriterionUnavailable;
 
     /// <summary>The validation code of a <c>todoCompletion</c> mode name the agent does not have.</summary>
     internal const string CriterionModeUnknownCode = ValidationCodes.LoopCriterionModeUnknown;
@@ -285,9 +292,9 @@ internal sealed class LoopEvaluatorRegistry
     /// </summary>
     /// <param name="definition">The definition. Its <c>Harness</c> must not be <see langword="null"/>.</param>
     /// <returns>
-    /// The names; empty when the definition turns the mode provider off; <see langword="null"/> when they are
-    /// only known after the agent is built, because the definition names no modes and names an extension
-    /// that may set them.
+    /// The names; empty when the definition turns the mode provider off and names no extension that could add one;
+    /// <see langword="null"/> when they are only known after the agent is built, because the definition names no modes and
+    /// names an extension that may set them.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="definition"/> is <see langword="null"/>.</exception>
     public static IReadOnlyList<string>? DeclaredModeNames(AgentDefinition definition)
@@ -299,7 +306,8 @@ internal sealed class LoopEvaluatorRegistry
 
         if (harness.DisableAgentModeProvider)
         {
-            return [];
+            // The harness builds no provider, and an extension may still add one of its own.
+            return definition.ExtensionNames.Count > 0 ? null : [];
         }
 
         if (harness.Modes is { } modes)
@@ -362,29 +370,99 @@ internal sealed class LoopEvaluatorRegistry
     }
 
     /// <summary>
+    /// Finds the <c>todoCompletion</c> and <c>backgroundTaskCompletion</c> criteria that read a provider the agent does not
+    /// have. The framework's criterion throws on every iteration then, and the loop stops after its first answer. Such a
+    /// criterion stops no compilation, so these are not among <see cref="FindProblems"/>.
+    /// </summary>
+    /// <param name="loop">The loop settings.</param>
+    /// <param name="hasTodo">Whether the agent has a todo provider.</param>
+    /// <param name="hasBackgroundTasks">Whether the agent has a provider that runs its callable agents in the background.</param>
+    /// <param name="extensionMayAdd">
+    /// Whether the agent is not built yet and names an extension that may add the missing provider.
+    /// </param>
+    /// <returns>One problem per criterion, in the order of the settings.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="loop"/> is <see langword="null"/>.</exception>
+    public static IReadOnlyList<LoopSettingsProblem> FindUnavailableCriteria(
+        LoopSettings loop,
+        bool hasTodo,
+        bool hasBackgroundTasks,
+        bool extensionMayAdd = false)
+    {
+        ArgumentNullException.ThrowIfNull(loop);
+
+        var problems = new List<LoopSettingsProblem>();
+
+        for (var index = 0; index < loop.Criteria.Count; index++)
+        {
+            if (loop.Criteria[index].Kind is not { } kind)
+            {
+                continue;
+            }
+
+            var reason = Canonical(kind) switch
+            {
+                TodoCompletionKind when !hasTodo =>
+                    $"The '{TodoCompletionKind}' loop criterion reads the agent's todo list, and " +
+                    $"{nameof(HarnessSettings)}.{nameof(HarnessSettings.DisableTodoProvider)} turns the todo list off. " +
+                    "Turn it on, or remove the criterion.",
+                BackgroundTaskCompletionKind when !hasBackgroundTasks =>
+                    $"The '{BackgroundTaskCompletionKind}' loop criterion reads the background tasks of the agent, and the " +
+                    "agent can start none: it names no callable agent, or it calls them in the mode " +
+                    $"{nameof(SubAgentCallMode.Tool)}. Name a callable agent that runs in the background, or remove the criterion.",
+                _ => null,
+            };
+
+            if (reason is null)
+            {
+                continue;
+            }
+
+            problems.Add(new LoopSettingsProblem(
+                CriterionUnavailableCode,
+                $"harness.loop.criteria[{index}].kind",
+                reason + (extensionMayAdd
+                    ? " The definition names agent extensions, so one of them may add what the criterion reads; that is " +
+                      "checked only when the agent is built, and without it the criterion fails on every iteration."
+                    : " As it is, the criterion fails on every iteration.")));
+        }
+
+        return problems;
+    }
+
+    /// <summary>
     /// Finds the mode names that cannot be checked before the agent is built and are not the framework's. A
     /// definition that names extensions and no modes may get any mode from an extension, so these are warnings;
     /// <see cref="FindUnknownModes"/> reports the blank names.
     /// </summary>
     /// <param name="loop">The loop settings.</param>
+    /// <param name="providerOff">
+    /// Whether the definition turns the harness's mode provider off. The framework's modes are gone with it, so every name
+    /// depends on a provider an extension adds.
+    /// </param>
     /// <returns>One problem per name, in the order of the settings.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="loop"/> is <see langword="null"/>.</exception>
-    public static IReadOnlyList<LoopSettingsProblem> FindUncheckedModes(LoopSettings loop)
+    public static IReadOnlyList<LoopSettingsProblem> FindUncheckedModes(LoopSettings loop, bool providerOff)
     {
         ArgumentNullException.ThrowIfNull(loop);
 
         return
         [
             .. TodoModeNames(loop)
-                .Where(static mode => !string.IsNullOrWhiteSpace(mode.Name)
-                    && !FrameworkModeNames.Contains(mode.Name, StringComparer.Ordinal))
-                .Select(static mode => new LoopSettingsProblem(
+                .Where(mode => !string.IsNullOrWhiteSpace(mode.Name)
+                    && (providerOff || !FrameworkModeNames.Contains(mode.Name, StringComparer.Ordinal)))
+                .Select(mode => new LoopSettingsProblem(
                     CriterionModeUnknownCode,
                     mode.Path,
-                    $"The '{TodoCompletionKind}' loop criterion names the mode '{mode.Name}', which is not one of the " +
-                    $"framework's modes ({Quoted(FrameworkModeNames)}). The definition names agent extensions and no " +
-                    "modes, so an extension may add this mode; the name is checked only when the agent is built, and " +
-                    "a name the agent does not have never matches.")),
+                    providerOff
+                        ? $"The '{TodoCompletionKind}' loop criterion names the mode '{mode.Name}', and " +
+                          $"{nameof(HarnessSettings)}.{nameof(HarnessSettings.DisableAgentModeProvider)} turns the mode " +
+                          "provider off. The definition names agent extensions, so one of them may add a mode provider of " +
+                          "its own; that is checked only when the agent is built, and without a provider the criterion " +
+                          "fails on every iteration."
+                        : $"The '{TodoCompletionKind}' loop criterion names the mode '{mode.Name}', which is not one of the " +
+                          $"framework's modes ({Quoted(FrameworkModeNames)}). The definition names agent extensions and no " +
+                          "modes, so an extension may add this mode; the name is checked only when the agent is built, and " +
+                          "a name the agent does not have never matches.")),
         ];
     }
 

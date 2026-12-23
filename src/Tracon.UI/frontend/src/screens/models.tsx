@@ -164,6 +164,13 @@ export function ModelsScreen(): ReactNode {
         <ErrorNote error={providers.error} onRetry={() => void providers.refetch()} />
       )}
 
+      {/* Without it every badge below reads "unknown", which says that the provider has no health check. */}
+      {health.isError && (
+        <div className="mb-3">
+          <ErrorNote error={health.error} onRetry={() => void health.refetch()} />
+        </div>
+      )}
+
       {providers.isSuccess && providers.data.length === 0 && (
         <Panel>
           {/* No action: a provider is registered in code, so the only honest

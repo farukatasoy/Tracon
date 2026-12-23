@@ -975,9 +975,10 @@ public sealed class TraconInputRequestException : TraconException
 /// <remarks>
 /// <para>
 /// A client library that has no part for a file leaves it out of the request without an error, so the model would answer
-/// a question about a file it never received. The OpenAI, Azure OpenAI and OpenAI-compatible providers refuse such a turn
-/// instead: on Chat Completions they send images, PDF documents and WAV or MP3 audio, on the Responses API images and PDF
-/// documents, and a text file as text on both.
+/// a question about a file it never received. The providers Tracon ships refuse such a turn instead. The OpenAI, Azure
+/// OpenAI and OpenAI-compatible providers send images, PDF documents and WAV or MP3 audio on Chat Completions, images and PDF
+/// documents on the Responses API, and a text file as text on both. The Anthropic provider sends images, PDF documents and
+/// text files. The Google provider sends every inline file and every address.
 /// </para>
 /// <para>
 /// The fallback chain of the model binding tries the next link, which may be able to read the file. A message of an

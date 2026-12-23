@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 
 namespace Tracon;
@@ -73,13 +74,61 @@ internal sealed class AgentDefinitionLookup
                 continue;
             }
 
-            if (await HoldsAsync(source, agentName, cancellationToken).ConfigureAwait(false))
+            var (holds, failure) = await HoldsAsync(source, agentName, cancellationToken).ConfigureAwait(false);
+
+            if (holds)
             {
-                return new FoundDefinition(Definition: null, AgentDefinitionOrigin.Custom, source);
+                return new FoundDefinition(Definition: null, AgentDefinitionOrigin.Custom, source) { SourceFailure = failure };
             }
         }
 
         return FoundDefinition.None;
+    }
+
+    /// <summary>
+    /// Finds the definition of one version of an agent, and answers whether that version exists. Every path that starts
+    /// work on a pinned version asks here, so it never refuses a version another path would run.
+    /// </summary>
+    /// <param name="agentName">The agent's name.</param>
+    /// <param name="version">The version.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What the lookup found, and whether the agent has the version.</returns>
+    /// <exception cref="TraconException">A source raised a Tracon error, or it could not tell who holds the name.</exception>
+    /// <remarks>
+    /// A source that builds its agents itself and keeps a history (<see cref="IVersionedAgentSource"/>) has no definition
+    /// to read, so it is asked to resolve the version, as the catalog does before it runs one.
+    /// </remarks>
+    public async ValueTask<(FoundDefinition Found, PinnedVersionAnswer Answer)> FindVersionAsync(
+        string agentName,
+        int version,
+        CancellationToken cancellationToken)
+    {
+        var found = await FindAsync(agentName, version, cancellationToken).ConfigureAwait(false);
+
+        found.ThrowIfSourceFailed();
+
+        if (found.Definition is null && found.Source is IVersionedAgentSource and not IDefinitionBackedSource)
+        {
+            try
+            {
+                var agent = await ((IVersionedAgentSource)found.Source)
+                    .ResolveVersionAsync(agentName, version, culture: null, cancellationToken)
+                    .ConfigureAwait(false);
+
+                return (found, agent is null ? PinnedVersionAnswer.Missing : PinnedVersionAnswer.Exists);
+            }
+            catch (Exception exception) when (OperationCancellation.IsFailure(exception, cancellationToken))
+            {
+                throw _failures.Handle(found.Source, "resolve", exception);
+            }
+        }
+
+        return (found, found switch
+        {
+            { Definition: not null } => PinnedVersionAnswer.Exists,
+            { Source: null or IVersionedAgentSource } => PinnedVersionAnswer.Missing,
+            _ => PinnedVersionAnswer.NoHistory,
+        });
     }
 
     /// <summary>The source name a definition of <paramref name="origin"/> lists under.</summary>
@@ -91,9 +140,10 @@ internal sealed class AgentDefinitionLookup
     /// <summary>
     /// Whether an opaque source holds a name. A source whose listing fails is taken to hold it, so this
     /// lookup never picks another source's schema over the one that failed. The failure is recorded here under
-    /// <c>list</c>; the catalog resolves the agent next and records and raises its own, in its own words.
+    /// <c>list</c> and handed back: a caller that resolves the agent from the catalog next gets the catalog's own
+    /// answer, and a caller that would read "no definition" as its answer raises the failure instead.
     /// </summary>
-    private async ValueTask<bool> HoldsAsync(IAgentSource source, string agentName, CancellationToken cancellationToken)
+    private async ValueTask<(bool Holds, Exception? Failure)> HoldsAsync(IAgentSource source, string agentName, CancellationToken cancellationToken)
     {
         IReadOnlyList<AgentDescriptor> descriptors;
 
@@ -105,25 +155,39 @@ internal sealed class AgentDefinitionLookup
         {
             _failures.Record(source, "list", exception, LogLevel.Error);
 
-            return true;
+            return (true, AgentSourceFailures.Normalize(source, "list", exception));
         }
 
         foreach (var descriptor in descriptors)
         {
             if (string.Equals(descriptor.Name, agentName, StringComparison.Ordinal))
             {
-                return true;
+                return (true, null);
             }
         }
 
-        return false;
+        return (false, null);
     }
+}
+
+/// <summary>Whether an agent has a version somebody pinned.</summary>
+internal enum PinnedVersionAnswer
+{
+    /// <summary>The version exists.</summary>
+    Exists,
+
+    /// <summary>The agent has no such version, or no source holds the agent.</summary>
+    Missing,
+
+    /// <summary>The agent comes from a source that keeps no version history: a code agent, for example.</summary>
+    NoHistory,
 }
 
 /// <summary>Where an agent name lives, and the definition behind it when it has one.</summary>
 /// <param name="Definition">
 /// The definition the catalog runs; <see langword="null"/> for an agent a source built itself, a
-/// factory code agent, a version that does not exist, or a name nothing holds.
+/// factory code agent, a version that does not exist, a name nothing holds, or a source that could not
+/// be read (<see cref="SourceFailure"/>).
 /// </param>
 /// <param name="Origin">Where <paramref name="Definition"/> comes from.</param>
 /// <param name="Source">The source that holds the name; <see langword="null"/> when none does.</param>
@@ -131,6 +195,25 @@ internal readonly record struct FoundDefinition(AgentDefinition? Definition, Age
 {
     /// <summary>The outcome when no source holds the name.</summary>
     public static FoundDefinition None { get; } = new(null, AgentDefinitionOrigin.Database, null);
+
+    /// <summary>
+    /// Gets the failure of the source that was taken to hold the name; <see langword="null"/> when every source was read.
+    /// </summary>
+    /// <remarks>
+    /// With a failure, a missing <see cref="Definition"/> says nothing about the agent: it may have a definition, and
+    /// another try may find it. A caller whose answer depends on the difference calls <see cref="ThrowIfSourceFailed"/>.
+    /// </remarks>
+    public Exception? SourceFailure { get; init; }
+
+    /// <summary>Raises the failure of the source that was taken to hold the name, if it failed.</summary>
+    /// <exception cref="TraconAgentSourceException">The source failed.</exception>
+    public void ThrowIfSourceFailed()
+    {
+        if (SourceFailure is { } failure)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
 
     /// <summary>Gets whether a source holds the name.</summary>
     public bool Held => Source is not null;

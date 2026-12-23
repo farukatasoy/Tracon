@@ -124,8 +124,8 @@ public sealed class TraconAttachmentUnsupportedExceptionTests
         sent.ShouldBeEmpty();
     }
 
-    private static OpenAIAttachmentChatClient Ring(List<ChatMessage> sent, bool responses)
-        => new(new Recorder(sent), "acme", responses);
+    private static AttachmentChatClient Ring(List<ChatMessage> sent, bool responses)
+        => new(new Recorder(sent), OpenAIAttachments.Map("acme", responses));
 
     private sealed class Recorder(List<ChatMessage> sent) : IChatClient
     {

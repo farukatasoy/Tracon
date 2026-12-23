@@ -102,5 +102,9 @@ internal sealed class SessionWorkspaceEraser(IServiceProvider services) : ISubje
     private static string Canonical(string tenantId) => AmbientTenantScope.Normalize(tenantId);
 
     private IAgentFileTree Tree => _tree.Value;
+
+    /// <summary>Gets whether the workspace files outlive the process: the file store is not an in-memory one.</summary>
+    internal bool IsPersistent
+        => services.GetRequiredService<AgentFileStore>() is not (OrdinalInMemoryAgentFileStore or InMemoryAgentFileStore);
 }
 #pragma warning restore MAAI001

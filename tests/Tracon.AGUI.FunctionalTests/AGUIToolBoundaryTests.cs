@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Tracon.AGUI.FunctionalTests.Infrastructure;
+using Tracon.AspNetCore.FunctionalTests.Infrastructure;
 using Tracon.Testing;
 
 namespace Tracon.AGUI.FunctionalTests;
@@ -107,12 +108,14 @@ public sealed class AGUIToolBoundaryTests
         response.Body.ShouldNotContain(TestAgents.OpenPage, Case.Sensitive);
     }
 
-    [Fact]
-    public async Task A_client_tool_of_the_experiment_arm_is_checked_even_when_the_current_version_does_not_carry_it()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_client_tool_of_the_experiment_arm_is_checked_even_when_the_current_version_does_not_carry_it(bool fromSource)
     {
         // The check read the latest definition while the run took the arm's version. The arm carries the tool,
         // the front end did not declare it: the run would call it and wait for a result nobody can produce.
-        await using var host = await StartExperimentAsync(armCarriesTool: true);
+        await using var host = await StartExperimentAsync(armCarriesTool: true, fromSource);
 
         var response = await host.RunAsync(VersionedAgent, AGUIInputs.User("t-arm", "open it"));
 
@@ -121,10 +124,12 @@ public sealed class AGUIToolBoundaryTests
         response.Problem.GetProperty("detail").GetString()!.ShouldContain(TestAgents.OpenPage, Case.Sensitive);
     }
 
-    [Fact]
-    public async Task A_client_tool_only_the_current_version_carries_does_not_refuse_a_run_of_the_arm_that_lacks_it()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_client_tool_only_the_current_version_carries_does_not_refuse_a_run_of_the_arm_that_lacks_it(bool fromSource)
     {
-        await using var host = await StartExperimentAsync(armCarriesTool: false);
+        await using var host = await StartExperimentAsync(armCarriesTool: false, fromSource);
 
         var response = await host.RunAsync(VersionedAgent, AGUIInputs.User("t-arm-free", "hi"));
 
@@ -135,26 +140,38 @@ public sealed class AGUIToolBoundaryTests
     private const string VersionedAgent = "versioned-agent";
 
     // Version 1 is the experiment's only arm, version 2 is the current one; exactly one of them carries the client tool.
-    private static async Task<AGUITestHost> StartExperimentAsync(bool armCarriesTool)
+    // The history is the definition store's, or a definition source's of the host.
+    private static async Task<AGUITestHost> StartExperimentAsync(bool armCarriesTool, bool fromSource)
     {
+        var arm = TestAgents.Definition(VersionedAgent, "arm-model", armCarriesTool ? [TestAgents.OpenPage] : []);
+        var current = TestAgents.Definition(VersionedAgent, "arm-model", armCarriesTool ? [] : [TestAgents.OpenPage]);
         var model = new FakeModelProvider("arm-model").EchoesUserMessage();
-        var host = await AGUITestHost.StartAsync(builder => builder
-            .AddModelProvider(model)
-            .AddClientTool(
-                TestAgents.OpenPage,
-                "Opens a page in the user's browser.",
-                JsonDocument.Parse(TestAgents.OpenPageSchema).RootElement.Clone()));
+        var host = await AGUITestHost.StartAsync(builder =>
+        {
+            builder
+                .AddModelProvider(model)
+                .AddClientTool(
+                    TestAgents.OpenPage,
+                    "Opens a page in the user's browser.",
+                    JsonDocument.Parse(TestAgents.OpenPageSchema).RootElement.Clone());
+
+            if (fromSource)
+            {
+                var source = new VersionedInMemoryDefinitionSource();
+                source.Add(arm).Add(current);
+                builder.AddAgentDefinitionSource(source);
+            }
+        });
 
         try
         {
-            var store = host.Services.GetRequiredService<IAgentDefinitionStore>();
+            if (!fromSource)
+            {
+                var store = host.Services.GetRequiredService<IAgentDefinitionStore>();
 
-            await store.SaveAsync(
-                TestAgents.Definition(VersionedAgent, "arm-model", armCarriesTool ? [TestAgents.OpenPage] : []),
-                TestContext.Current.CancellationToken);
-            await store.SaveAsync(
-                TestAgents.Definition(VersionedAgent, "arm-model", armCarriesTool ? [] : [TestAgents.OpenPage]),
-                TestContext.Current.CancellationToken);
+                await store.SaveAsync(arm, TestContext.Current.CancellationToken);
+                await store.SaveAsync(current, TestContext.Current.CancellationToken);
+            }
 
             using var created = await host.Client.PutAsJsonAsync(
                 new Uri("/tracon/api/experiments/arm-tools", UriKind.Relative),

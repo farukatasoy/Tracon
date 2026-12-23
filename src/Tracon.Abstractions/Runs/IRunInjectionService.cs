@@ -53,6 +53,9 @@ public interface IRunInjectionService
     /// <paramref name="runId"/> is empty, or <paramref name="text"/> is empty, whitespace,
     /// or longer than <see cref="RunInjection.MaxTextLength"/> characters.
     /// </exception>
+    /// <exception cref="TraconAgentSourceException">
+    /// An agent source failed while the run's agent was looked up, so whether the agent allows injection is not known.
+    /// </exception>
     ValueTask<RunInjectionResult> InjectAsync(Guid runId, string text, CancellationToken cancellationToken = default);
 }
 

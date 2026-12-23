@@ -75,7 +75,8 @@ on, the harness panel also takes your own harness instructions.
 ### Advanced settings
 
 The **Advanced** group at the end holds the settings most agents do not use. It is closed
-until the definition has one of them:
+until the definition has one of them. While a field in it keeps **Save** disabled, the
+heading of the group says *Has an error*, so you see it with the group closed too:
 
 - **Run parameters.** One row each: the name, the type (`Text`, `Number` or `Boolean`),
   whether a run must supply it, a description and a default. A box says whether the row has
@@ -94,7 +95,9 @@ until the definition has one of them:
 - **Metadata.** Key and value rows. A value is text unless its **JSON** box is ticked.
 
 A setting that the definition holds and that no control shows, such as a sub-agent wait limit,
-is named above the form.
+is named above the form. Of a summarization model the editor shows the provider and the
+name, and a save keeps its other settings. If you change the provider, the save drops its
+additional provider settings: their keys belong to the old provider.
 
 ## Workflow editor
 
