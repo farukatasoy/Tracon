@@ -209,6 +209,8 @@ internal static partial class ProviderFailureNormalizer
             or JobRetryException
             or ProviderInvocationException
             or TraconTenantProviderRefusedException
+            // The provider package refused the turn before it sent anything; the sentence is Tracon's own.
+            or TraconAttachmentUnsupportedException
             // Internal and unforgeable (Tracon.Abstractions grants Tracon.Core
             // sole InternalsVisibleTo access): thrown only by Tracon's own
             // ModelProviderSettings.Validate, never by a foreign provider.

@@ -105,6 +105,10 @@ public sealed partial class DefaultRunErrorClassifier : IRunErrorClassifier
         // node would retry a refusal that can never succeed. Unknown is the honest class: it is the caller's input,
         // not a provider, tool or limit.
         [TraconParameterException.InvalidParametersErrorType] = RunErrorClass.Unknown,
+
+        // A file of the turn the model's API cannot carry: the caller's input as well. Its text names the media type the
+        // caller chose, so only the identity may classify it.
+        [TraconAttachmentUnsupportedException.AttachmentUnsupportedErrorType] = RunErrorClass.Unknown,
     };
 
     /// <inheritdoc />

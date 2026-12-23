@@ -681,7 +681,8 @@ whose status is no longer `Pending`; see
   whatever attempts are left: a structured answer cut off at the output limit
   (`output_truncated`), a provider the tenant's rules refuse
   (`tenant_provider_refused`), a response that asks for input Tracon cannot answer
-  (`input_request_unsupported`), and a model provider
+  (`input_request_unsupported`), a file the model's API cannot send
+  (`attachment_unsupported`), and a model provider
   that answered with a permanent `4xx` (any `4xx` except `408` and `429`). An eval whose
   judge was cut off no longer runs its unfinished case and pays for it again on every
   attempt. Tracon reads the error's stable type, never its message, and it judges only

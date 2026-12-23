@@ -173,7 +173,7 @@ internal sealed class AzureOpenAIChatClientFactory
             AzureOpenAIProviderNames.SettingsPrefix,
             AzureOpenAIProviderNames.SupportedSettings);
 
-        var client = new OpenAITextFileChatClient(_client.GetChatClient(deployment).AsIChatClient());
+        var client = new OpenAIAttachmentChatClient(_client.GetChatClient(deployment).AsIChatClient(), binding.Provider, responsesApi: false);
 
         return ModelProviderSettings.ReadBoolean(binding, AzureOpenAIProviderNames.StrictJsonSchemaSetting) is true
             ? new OpenAIStrictResponseSchemaChatClient(client)

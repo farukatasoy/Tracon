@@ -197,6 +197,21 @@ public sealed class DefaultRunErrorClassifierTests
         result.Class.ShouldBe(RunErrorClass.InputRequestUnsupported);
     }
 
+    /// <summary>
+    /// The refusal of a file names the media type the caller chose, so only its identity may classify it.
+    /// </summary>
+    [Fact]
+    public void A_refused_file_is_classified_by_its_type_whatever_its_media_type_reads_like()
+    {
+        var result = _classifier.Classify(new RunError
+        {
+            Type = TraconAttachmentUnsupportedException.AttachmentUnsupportedErrorType,
+            Message = "Provider 'openai' cannot send an attachment of media type 'audio/timeout-429' on the Responses API.",
+        });
+
+        result.Class.ShouldBe(RunErrorClass.Unknown);
+    }
+
     [Fact]
     public void The_same_error_always_produces_the_same_fingerprint()
     {

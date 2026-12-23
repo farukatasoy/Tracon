@@ -33,7 +33,11 @@ provider the tenant's rules refused before any call (`TenantProviderRefused`, er
 `tenant_provider_refused`: its egress policy does not allow the provider, or it has its
 own credential for a provider that cannot use one), a response that asked for input
 Tracon cannot answer (`InputRequestUnsupported`, see
-[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)). A provider that answered `429` is
+[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)). A file of
+the turn that the model's API cannot send fails with error type `attachment_unsupported`
+and class `Unknown`, since it is the caller's input (see
+[what the OpenAI providers send](/guides/multimodal/#what-the-openai-providers-send)).
+The workflow node retry and the job queue do not repeat it. A provider that answered `429` is
 `RateLimited`, also when the provider SDK's failure was masked as `upstream_error`.
 Two of them are deliberately distinct — `ContentFiltered` means the *provider's*
 filter cut the response, while `ContentBlocked` means *your* guard refused it. The

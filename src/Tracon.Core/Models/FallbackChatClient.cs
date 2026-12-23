@@ -212,7 +212,11 @@ internal sealed class FallbackChatClient : DelegatingChatClient
             }
             catch (Exception ex)
             {
-                firstFailure ??= ex;
+                // A link that cannot read this turn's file says nothing about the chain being unavailable.
+                if (reason != FallbackSkipReason.AttachmentUnsupported)
+                {
+                    firstFailure ??= ex;
+                }
 
                 // The reason recorded on the event is the FIRST link's, for
                 // the same reason ChainExhausted reports the first failure:
@@ -228,6 +232,12 @@ internal sealed class FallbackChatClient : DelegatingChatClient
                 // is more useful than whichever link happened to fail last.
                 if (index == _fallbacks.Count)
                 {
+                    // Every link refused the file: the refusal is the answer.
+                    if (firstFailure is null)
+                    {
+                        throw;
+                    }
+
                     throw ChainExhausted(firstFailure);
                 }
             }
@@ -307,7 +317,11 @@ internal sealed class FallbackChatClient : DelegatingChatClient
                     }
                     catch (Exception ex)
                     {
-                        firstFailure ??= ex;
+                        // See GetResponseAsync: a refused file is not the chain's failure.
+                        if (reason != FallbackSkipReason.AttachmentUnsupported)
+                        {
+                            firstFailure ??= ex;
+                        }
 
                         if (firstFailureReason == FallbackSkipReason.None)
                         {
@@ -316,6 +330,11 @@ internal sealed class FallbackChatClient : DelegatingChatClient
 
                         if (index == _fallbacks.Count)
                         {
+                            if (firstFailure is null)
+                            {
+                                throw;
+                            }
+
                             throw ChainExhausted(firstFailure);
                         }
 
@@ -711,6 +730,9 @@ internal enum FallbackSkipReason
     /// the answer carried a retryable status: this answer carried a success status and a body no client could use.
     /// </remarks>
     UnreadableResponse = 7,
+
+    /// <summary>The link's API cannot carry a file of this turn, so its request was not sent.</summary>
+    AttachmentUnsupported = 8,
 }
 
 /// <summary>Maps <see cref="FallbackSkipReason"/> to its stable wire value.</summary>
@@ -728,6 +750,7 @@ internal static class FallbackSkipReasonExtensions
         FallbackSkipReason.Classifier => "classifier",
         FallbackSkipReason.Timeout => "timeout",
         FallbackSkipReason.UnreadableResponse => "unreadable_response",
+        FallbackSkipReason.AttachmentUnsupported => TraconErrorTypes.AttachmentUnsupported,
 
         // Unreachable through FallbackChatClient (an event is only written
         // once a link was actually skipped), but a total switch keeps the
@@ -814,6 +837,12 @@ internal static partial class FallbackRetryClassifier
         if (IsCancellation(exception))
         {
             return FallbackSkipReason.None;
+        }
+
+        // Read before every text rule: the message names a media type the caller chose.
+        if (ProviderFailureGraph.Frames(exception).Any(static frame => frame is TraconAttachmentUnsupportedException))
+        {
+            return FallbackSkipReason.AttachmentUnsupported;
         }
 
         // A permanent 4xx never moves to the next link. The next

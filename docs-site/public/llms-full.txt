@@ -146,7 +146,7 @@ claim to provide an operating-system sandbox.
 | Branching | Session branch API | Fork a durable conversation from an addressable item; SQL storage is required |
 | Attachments | `IAttachmentStore`, attachment API and message references | Image, audio, PDF, and text uploads use size limits and magic-byte validation; with `Tracon:Attachments:ProviderFiles` (off by default) a large one is uploaded once to OpenAI or Anthropic and named in later calls, and deleted there with the attachment |
 | Document channel | A run's `documents` field | Reference text kept apart from instructions in the message list and the run record; a convention and an audit trail, not a security guarantee |
-| Multimodal messages | MAF content types plus stored attachments | Providers receive supported image, audio, document, and text content without a new Tracon message abstraction |
+| Multimodal messages | MAF content types plus stored attachments | Providers receive supported image, audio, document, and text content without a new Tracon message abstraction; the OpenAI providers refuse a file of the turn their API cannot send (`attachment_unsupported`) and a fallback that can read it takes the turn |
 | Image generation | `Use{OpenAI,AzureOpenAI,Google}Images()` and the Tracon:Images options | `UseOpenAIImages()`, `UseAzureOpenAIImages()` and `UseGoogleImages()` each keep their own model and settings, `ConfigureImages()` sets what they share, and a request can choose the provider. A tenant with its own key for one of them draws on that key. Optional `generate_image` tool stores a verified attachment and records image or token usage |
 | Speech tools | `Tracon.Voice` and `UseVoice()` | ElevenLabs synthesis and transcription, or consumer implementations of the speech contracts; every speech call obeys the tenant's egress policy; per-request provider settings (`elevenlabs.*`) are refused, never ignored, when unknown |
 | Named speech providers | `AddSpeechSynthesizer()`, `AddSpeechTranscriber()`, `AddElevenLabsSynthesizer()`, and `ISpeechProviderResolver` | Several text-to-speech and speech-to-text engines in one process (a second built-in ElevenLabs client has a concurrency pool of its own), selected by name from a workflow function node, `POST /api/voice/speak`, or `GET /api/voice/voices`; a tenant's own key reaches only an engine that supports it (OpenAI and Gemini speech do), otherwise the call is refused rather than billed to the host; a Microsoft.Extensions.AI speech client binds to a name with `TextToSpeechClientBinding` or `SpeechToTextClientBinding`, `UseOpenAISpeech()` registers OpenAI speech as the provider `openai`, `UseGoogleSpeech()` Gemini speech as `gemini` |
@@ -3511,7 +3511,11 @@ provider the tenant's rules refused before any call (`TenantProviderRefused`, er
 `tenant_provider_refused`: its egress policy does not allow the provider, or it has its
 own credential for a provider that cannot use one), a response that asked for input
 Tracon cannot answer (`InputRequestUnsupported`, see
-[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)). A provider that answered `429` is
+[Input requests Tracon cannot answer](#input-requests-tracon-cannot-answer)). A file of
+the turn that the model's API cannot send fails with error type `attachment_unsupported`
+and class `Unknown`, since it is the caller's input (see
+[what the OpenAI providers send](/guides/multimodal/#what-the-openai-providers-send)).
+The workflow node retry and the job queue do not repeat it. A provider that answered `429` is
 `RateLimited`, also when the provider SDK's failure was masked as `upstream_error`.
 Two of them are deliberately distinct — `ContentFiltered` means the *provider's*
 filter cut the response, while `ContentBlocked` means *your* guard refused it. The
@@ -12912,7 +12916,8 @@ whose status is no longer `Pending`; see
   whatever attempts are left: a structured answer cut off at the output limit
   (`output_truncated`), a provider the tenant's rules refuse
   (`tenant_provider_refused`), a response that asks for input Tracon cannot answer
-  (`input_request_unsupported`), and a model provider
+  (`input_request_unsupported`), a file the model's API cannot send
+  (`attachment_unsupported`), and a model provider
   that answered with a permanent `4xx` (any `4xx` except `408` and `429`). An eval whose
   judge was cut off no longer runs its unfinished case and pays for it again on every
   attempt. Tracon reads the error's stable type, never its message, and it judges only
@@ -19490,6 +19495,9 @@ Model = new ModelBinding
 ToolNames = ["get_order_status"],
 ```
 
+Files follow their own table: see
+[what the OpenAI providers send](/guides/multimodal/#what-the-openai-providers-send).
+
 **A provider sends only some of them.** The model adapters of each API surface drop the
 fields they have no wire member for, without an error. A field that never reaches the model
 looks exactly like a field that worked, so Tracon refuses it instead. `Temperature` and `TopP`
@@ -20554,6 +20562,51 @@ not mean the selected model understands that image, PDF, or audio format. Verify
 exact provider, model, and API surface. A text-only model can ignore the content or
 reject the request.
 :::
+
+## What the OpenAI providers send
+
+The OpenAI client library leaves a file it has no part for out of the request
+without an error, and the model then answers about a file it never saw. Tracon
+refuses such a turn instead. This table is what the OpenAI, Azure OpenAI and
+`UseOpenAICompatible()` providers send:
+
+| The turn holds | Chat Completions (`openai`, `azure-openai`, `{name}`) | Responses (`openai-responses`, `{name}-responses`) |
+|---|:-:|:-:|
+| An image, inline or by address | sent | sent |
+| A PDF document, inline | sent | sent |
+| A PDF document by address | refused | sent |
+| WAV or MP3 audio, inline | sent | refused |
+| A text file (`text/*`), inline | sent as text | sent as text |
+| Anything else, such as Ogg audio or video | refused | refused |
+
+- **A refused file fails the run before anything is sent.** The error type is
+  `attachment_unsupported` (`TraconAttachmentUnsupportedException`), and a run
+  endpoint that has not started its answer replies `422`. The message names the
+  provider, the API and the media type, never the file's name or content.
+- **A fallback link that can read the file takes the turn.** With a
+  [fallback](/guides/reliability/#fall-back-to-a-secondary-provider) to a provider
+  that accepts the type, the run succeeds there and records a
+  `ModelFallbackUsed` event with the reason `attachment_unsupported`.
+- **An old file does not break the conversation.** A file of an earlier turn, or
+  of a message a context provider added, goes to the model as a short note with
+  its name and type. So does a file a loop judge or the compaction summarizer
+  quotes. A client that sends the history itself, over `/v1/chat/completions`
+  for example, gets the same: a file that an answer of the model already follows
+  is an earlier turn.
+- **A refused file stays refused.** A refused turn has no answer. A client that
+  keeps the history itself removes that message before the next request, or
+  sends it to a model that reads it. A session that Tracon keeps does not store
+  a refused turn.
+- **In a sequential workflow you build with Agent Framework, each agent gets the
+  original input with its files**, so an agent on a model that cannot read one
+  refuses its turn. Give that agent a fallback to a model that can.
+
+The other providers are not covered by this refusal. The Anthropic provider still
+leaves audio, video and other types it has no part for out of the request without
+an error.
+
+To let an agent on an OpenAI model handle audio it cannot read, transcribe the
+file first, or give the binding a fallback to a model that reads it.
 
 ## Keep large attachments at the provider
 
@@ -22461,7 +22514,7 @@ your architecture permits.
 | `401` | Bearer token or API key is missing, invalid, revoked, or expired |
 | `403` | Role, scope, loopback, or tenant rule refused the call |
 | `404 model_not_found` | The selected Tracon agent does not resolve |
-| `422` | A Tracon content guard, the run budget (`run_budget_exceeded`), a loop that ended unsatisfied (`loop_unsatisfied`), an answer that is not the structured response the agent asked for (`structured_response_invalid`), an answer cut at the output token limit (`output_truncated`), an answer the provider's filter left empty (`content_filtered`) or the idempotency contract rejected the request |
+| `422` | A Tracon content guard, the run budget (`run_budget_exceeded`), a loop that ended unsatisfied (`loop_unsatisfied`), an answer that is not the structured response the agent asked for (`structured_response_invalid`), an answer cut at the output token limit (`output_truncated`), an answer the provider's filter left empty (`content_filtered`), a file the model's API cannot send (`attachment_unsupported`) or the idempotency contract rejected the request |
 | `429` | A rate or quota boundary was reached |
 | `502` | The configured upstream provider failed. A run that ended at a stop of its own is a `422` |
 
@@ -23838,8 +23891,9 @@ The primary binding's `providerSettings` do not carry over: they configure the
 primary provider's client. If the fallback model needs its own provider settings,
 or rejects one of the primary's sampling settings, give it a separate agent.
 
-The chain tries the next link only for a transient failure: the local circuit
-already open, a `5xx`/`429` response, a bare connection error, or an answer the client
+The chain tries the next link only for a transient failure, or for a file the link's
+API cannot send ([`attachment_unsupported`](/guides/multimodal/#what-the-openai-providers-send)):
+the local circuit already open, a `5xx`/`429` response, a bare connection error, or an answer the client
 could not read (a `200` with an empty body, a body cut short or a page that is not JSON). It never falls
 back on an authentication error (`401`/`403`), on any other permanent `4xx` (every
 `4xx` except `408` and `429`, for example a `404` for an unknown model name), or on a
@@ -23873,7 +23927,9 @@ from, so the switch is logged and the workflow's stream carries no event for it.
 If every link in the chain fails, the error surfaces the **first** failure, not
 the last one — the root cause across a chain of transient errors is more useful
 than whichever link happened to fail last — and its message names every
-provider that was tried.
+provider that was tried. A link that refused the turn's file does not count as the
+first failure; when every link refused it, the run fails with
+`attachment_unsupported`.
 
 Because the fallback client wraps the whole tool-call loop, switching providers
 mid-turn restarts that turn from scratch on the fallback provider — the
@@ -30998,7 +31054,7 @@ shows server text as it is.
 | `409` | Conflicting state — a name in use, a running experiment, a code-defined agent, a client-side tool that cannot be replayed |
 | `413` | The JSON body is longer than `TraconEndpointOptions.MaxJsonBodyBytes` (8 MiB by default). It is counted as it arrives, so a body sent chunked or with a wrong length stops there too |
 | `415` | The body has to be JSON and the request carried another `Content-Type`, or none (`Content-Type: application/json`). The answer is a problem document that names the content type the endpoint takes (the OpenAI error envelope on `/v1/*`), and the document lists it on every operation that takes a body. A JSON body whose `charset` is not one the runtime knows is `415` too: send UTF-8, or leave the `charset` out. A route of your own application keeps the bare `415` the framework writes |
-| `422` | A content guard blocked the content, or the run ended at a stop of its own: a loop that reached its ceiling with a criterion unsatisfied (`loop_unsatisfied`), an answer that is not the structured response the agent asked for (`structured_response_invalid`), an answer cut at the output token limit (`output_truncated`) or an answer the provider's filter left empty (`content_filtered`). Sending the same request again ends the same way. The body names the failed run in `runId` |
+| `422` | A content guard blocked the content, or the run ended at a stop of its own: a loop that reached its ceiling with a criterion unsatisfied (`loop_unsatisfied`), an answer that is not the structured response the agent asked for (`structured_response_invalid`), an answer cut at the output token limit (`output_truncated`), an answer the provider's filter left empty (`content_filtered`) or an attachment of the turn that the model's API cannot send (`attachment_unsupported`). Sending the same request again ends the same way. The body names the failed run in `runId` |
 | `429` | A quota or rate limit was exceeded |
 | `501` | The capability is not registered — the workflow engine, voice, knowledge, or MCP |
 | `502` | The model provider failed or never answered — including a request that timed out. A run that ended at a stop of its own is a `422` |

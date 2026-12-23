@@ -133,8 +133,9 @@ The primary binding's `providerSettings` do not carry over: they configure the
 primary provider's client. If the fallback model needs its own provider settings,
 or rejects one of the primary's sampling settings, give it a separate agent.
 
-The chain tries the next link only for a transient failure: the local circuit
-already open, a `5xx`/`429` response, a bare connection error, or an answer the client
+The chain tries the next link only for a transient failure, or for a file the link's
+API cannot send ([`attachment_unsupported`](/guides/multimodal/#what-the-openai-providers-send)):
+the local circuit already open, a `5xx`/`429` response, a bare connection error, or an answer the client
 could not read (a `200` with an empty body, a body cut short or a page that is not JSON). It never falls
 back on an authentication error (`401`/`403`), on any other permanent `4xx` (every
 `4xx` except `408` and `429`, for example a `404` for an unknown model name), or on a
@@ -168,7 +169,9 @@ from, so the switch is logged and the workflow's stream carries no event for it.
 If every link in the chain fails, the error surfaces the **first** failure, not
 the last one — the root cause across a chain of transient errors is more useful
 than whichever link happened to fail last — and its message names every
-provider that was tried.
+provider that was tried. A link that refused the turn's file does not count as the
+first failure; when every link refused it, the run fails with
+`attachment_unsupported`.
 
 Because the fallback client wraps the whole tool-call loop, switching providers
 mid-turn restarts that turn from scratch on the fallback provider — the

@@ -288,7 +288,9 @@ internal static partial class AgentEndpoints
                 "provider's filter left empty, also returns '422' (non-streaming), with 'errorType' set " +
                 "to 'loop_unsatisfied', 'structured_response_invalid', 'output_truncated' or " +
                 "'content_filtered' and the id of the failed run in 'runId'; sending the same request " +
-                "again ends the same way. Any other failure of the run returns '502'. " +
+                "again ends the same way. An attachment of the turn that the model's API cannot send " +
+                "also returns '422' with 'errorType' 'attachment_unsupported'; no call reaches the provider. " +
+                "Any other failure of the run returns '502'. " +
                 "If a registered IRunAuthorizationHandler denies the caller, " +
                 "the run does not start and a 403 is returned; this check runs before the quota " +
                 "check, so a denied run never consumes the tenant's quota. " +

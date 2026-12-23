@@ -9,6 +9,7 @@ agent_source_failed
 answer_not_recorded
 approval_required
 approval_unanswerable
+attachment_unsupported
 child_run_timeout
 compilation_failed
 content_blocked

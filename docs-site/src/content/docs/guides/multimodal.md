@@ -75,6 +75,51 @@ exact provider, model, and API surface. A text-only model can ignore the content
 reject the request.
 :::
 
+## What the OpenAI providers send
+
+The OpenAI client library leaves a file it has no part for out of the request
+without an error, and the model then answers about a file it never saw. Tracon
+refuses such a turn instead. This table is what the OpenAI, Azure OpenAI and
+`UseOpenAICompatible()` providers send:
+
+| The turn holds | Chat Completions (`openai`, `azure-openai`, `{name}`) | Responses (`openai-responses`, `{name}-responses`) |
+|---|:-:|:-:|
+| An image, inline or by address | sent | sent |
+| A PDF document, inline | sent | sent |
+| A PDF document by address | refused | sent |
+| WAV or MP3 audio, inline | sent | refused |
+| A text file (`text/*`), inline | sent as text | sent as text |
+| Anything else, such as Ogg audio or video | refused | refused |
+
+- **A refused file fails the run before anything is sent.** The error type is
+  `attachment_unsupported` (`TraconAttachmentUnsupportedException`), and a run
+  endpoint that has not started its answer replies `422`. The message names the
+  provider, the API and the media type, never the file's name or content.
+- **A fallback link that can read the file takes the turn.** With a
+  [fallback](/guides/reliability/#fall-back-to-a-secondary-provider) to a provider
+  that accepts the type, the run succeeds there and records a
+  `ModelFallbackUsed` event with the reason `attachment_unsupported`.
+- **An old file does not break the conversation.** A file of an earlier turn, or
+  of a message a context provider added, goes to the model as a short note with
+  its name and type. So does a file a loop judge or the compaction summarizer
+  quotes. A client that sends the history itself, over `/v1/chat/completions`
+  for example, gets the same: a file that an answer of the model already follows
+  is an earlier turn.
+- **A refused file stays refused.** A refused turn has no answer. A client that
+  keeps the history itself removes that message before the next request, or
+  sends it to a model that reads it. A session that Tracon keeps does not store
+  a refused turn.
+- **In a sequential workflow you build with Agent Framework, each agent gets the
+  original input with its files**, so an agent on a model that cannot read one
+  refuses its turn. Give that agent a fallback to a model that can.
+
+The other providers are not covered by this refusal. The Anthropic provider still
+leaves audio, video and other types it has no part for out of the request without
+an error.
+
+To let an agent on an OpenAI model handle audio it cannot read, transcribe the
+file first, or give the binding a fallback to a model that reads it.
+
 ## Keep large attachments at the provider
 
 Without this feature, every turn of a conversation, and every model call of a

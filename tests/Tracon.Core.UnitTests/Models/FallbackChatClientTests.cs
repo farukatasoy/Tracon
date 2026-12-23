@@ -536,6 +536,90 @@ public sealed class FallbackChatClientTests
         response.Text.ShouldBe("fallback answer");
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_refused_file_never_stands_for_the_chains_failure(bool streaming, bool refusalFirst)
+    {
+        // The other link fails transiently. What surfaces must say so: a job or a workflow node may send it again, and
+        // reading the refusal as the cause would make it final.
+        Exception refusal = new TraconAttachmentUnsupportedException("refused");
+        Exception outage = new FakeClientResultException("HTTP 503: unavailable");
+        using var chatClient = Chain(refusalFirst ? refusal : outage, refusalFirst ? outage : refusal);
+
+        var exception = await Should.ThrowAsync<TraconProviderUnavailableException>(() => Call(chatClient, streaming));
+
+        ProviderFailureGraph.Frames(exception).ShouldNotContain(static frame => frame is TraconAttachmentUnsupportedException);
+        FinalFailure.IsFinal(exception).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_file_every_link_refuses_surfaces_as_the_refusal(bool streaming)
+    {
+        using var chatClient = Chain(
+            new TraconAttachmentUnsupportedException("first"),
+            new TraconAttachmentUnsupportedException("last"));
+
+        var exception = await Should.ThrowAsync<TraconAttachmentUnsupportedException>(() => Call(chatClient, streaming));
+
+        exception.Message.ShouldBe("last");
+        FinalFailure.IsFinal(exception).ShouldBeTrue();
+    }
+
+    private static IChatClient Chain(Exception primary, Exception fallback)
+        => new ModelProviderRegistry(
+            [
+                new FakeModelProvider(new ThrowingChatClient(primary), name: "primary"),
+                new FakeModelProvider(new ThrowingChatClient(fallback), name: "fallback"),
+            ]).CreateChatClient(Binding(primary: "primary", fallbackProvider: "fallback", fallbackModel: "fallback-model"));
+
+    private static async Task Call(IChatClient chatClient, bool streaming)
+    {
+        if (!streaming)
+        {
+            await chatClient.GetResponseAsync(Messages, cancellationToken: TestContext.Current.CancellationToken);
+            return;
+        }
+
+        await foreach (var _ in chatClient.GetStreamingResponseAsync(Messages, cancellationToken: TestContext.Current.CancellationToken))
+        {
+            // The chain fails before the first update.
+        }
+    }
+
+    /// <summary>A client whose every call fails the same way, before anything is streamed.</summary>
+    private sealed class ThrowingChatClient(Exception exception) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+            => Task.FromException<ChatResponse>(exception);
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+
+            if (exception is not null)
+            {
+                throw exception;
+            }
+
+            yield break;
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
     private static IChatClient RegistryWithFallback(FakeChatClient primaryClient, FakeChatClient fallbackClient)
     {
         var primary = new FakeModelProvider(primaryClient, name: "primary");

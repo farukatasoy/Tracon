@@ -48,6 +48,16 @@ public sealed class FinalFailureTests
         FinalFailure.IsFinal(new InvalidOperationException("outer", refusal)).ShouldBeTrue();
     }
 
+    [Fact]
+    public void A_file_the_model_api_cannot_carry_is_final()
+    {
+        // The same file goes to the same API again.
+        var refusal = new TraconAttachmentUnsupportedException("refused");
+
+        FinalFailure.IsFinal(refusal).ShouldBeTrue();
+        FinalFailure.IsFinal(new InvalidOperationException("outer", refusal)).ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.Unauthorized)]

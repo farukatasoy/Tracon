@@ -903,3 +903,57 @@ public sealed class TraconInputRequestException : TraconException
     /// <inheritdoc />
     public override string ErrorType => InputRequestUnsupportedErrorType;
 }
+
+/// <summary>
+/// Thrown when a model provider's API cannot carry an attachment the turn holds; the call is not sent.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A client library that has no part for a file leaves it out of the request without an error, so the model would answer
+/// a question about a file it never received. The OpenAI, Azure OpenAI and OpenAI-compatible providers refuse such a turn
+/// instead: on Chat Completions they send images, PDF documents and WAV or MP3 audio, on the Responses API images and PDF
+/// documents, and a text file as text on both.
+/// </para>
+/// <para>
+/// The fallback chain of the model binding tries the next link, which may be able to read the file. A message of an
+/// earlier turn, or one a context provider added, is not refused: it is sent with a short note in the file's place. The run
+/// fails with error type <c>attachment_unsupported</c>, and a workflow node retry and the job queue do not repeat the
+/// failure. The message names the provider, the API and the media type, never the file's content or address.
+/// </para>
+/// </remarks>
+public sealed class TraconAttachmentUnsupportedException : TraconException
+{
+    /// <summary>
+    /// The stable value written to <see cref="TraconException.ErrorType"/>.
+    /// </summary>
+    public const string AttachmentUnsupportedErrorType = TraconErrorTypes.AttachmentUnsupported;
+
+    /// <summary>Creates a new error.</summary>
+    public TraconAttachmentUnsupportedException()
+    {
+    }
+
+    /// <summary>Creates a new error.</summary>
+    /// <param name="message">The error message. Must not carry the file's content or address.</param>
+    public TraconAttachmentUnsupportedException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Creates a new error.</summary>
+    /// <param name="message">The error message. Must not carry the file's content or address.</param>
+    /// <param name="innerException">The underlying error.</param>
+    public TraconAttachmentUnsupportedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>Gets the name of the model provider the call would have gone to.</summary>
+    public string? ProviderName { get; init; }
+
+    /// <summary>Gets the media type of the attachment that cannot be carried.</summary>
+    public string? MediaType { get; init; }
+
+    /// <inheritdoc />
+    public override string ErrorType => AttachmentUnsupportedErrorType;
+}

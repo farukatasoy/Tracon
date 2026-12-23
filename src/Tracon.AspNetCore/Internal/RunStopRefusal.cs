@@ -5,11 +5,11 @@ namespace Tracon;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The provider answered and the request was understood. A <c>502</c> says "the provider is broken" and sends the caller to
-/// the wrong system, with no error type to tell one stop from another. These four are the run's own: the loop reached its
+/// The request was understood. A <c>502</c> says "the provider is broken" and sends the caller to the wrong system, with no
+/// error type to tell one stop from another. These are the run's own: a content guard blocked it, the loop reached its
 /// ceiling with a criterion unsatisfied, the answer is not the structured response the agent asked for, the answer was cut
-/// at the output limit the agent's model binding sets, or the provider's filter left nothing to keep. The message of each is
-/// written for the caller and names the setting to change; the run record holds the rest.
+/// at the output limit the agent's model binding sets, the provider's filter left nothing to keep, or the model's API
+/// cannot carry a file of the turn. The message of each is written for the caller; the run record holds the rest.
 /// </para>
 /// <para>
 /// One place decides, because four non-streaming endpoints (the agent run, Chat Completions, Responses and replay) map the
@@ -26,7 +26,8 @@ internal static class RunStopRefusal
             or TraconLoopUnsatisfiedException
             or TraconStructuredResponseException
             or TraconOutputTruncatedException
-            or TraconContentFilteredException;
+            or TraconContentFilteredException
+            or TraconAttachmentUnsupportedException;
 
     /// <summary>Gets the title of the problem document for a stop of the run's own.</summary>
     /// <param name="exception">An exception for which <see cref="Matches"/> is <see langword="true"/>.</param>
@@ -38,6 +39,7 @@ internal static class RunStopRefusal
             TraconLoopUnsatisfiedException => "Loop not satisfied",
             TraconStructuredResponseException => "Structured response invalid",
             TraconOutputTruncatedException => "Output truncated",
+            TraconAttachmentUnsupportedException => "Attachment not supported",
             _ => "Content filtered",
         };
 

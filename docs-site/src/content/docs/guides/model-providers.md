@@ -194,6 +194,9 @@ Model = new ModelBinding
 ToolNames = ["get_order_status"],
 ```
 
+Files follow their own table: see
+[what the OpenAI providers send](/guides/multimodal/#what-the-openai-providers-send).
+
 **A provider sends only some of them.** The model adapters of each API surface drop the
 fields they have no wire member for, without an error. A field that never reaches the model
 looks exactly like a field that worked, so Tracon refuses it instead. `Temperature` and `TopP`

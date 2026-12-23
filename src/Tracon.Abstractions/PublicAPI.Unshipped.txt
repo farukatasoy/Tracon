@@ -6775,3 +6775,14 @@ Tracon.ProviderFileState.Refused = 3 -> Tracon.ProviderFileState
 Tracon.ProviderCredentialScope
 Tracon.ProviderCredentialScope.Setup = 0 -> Tracon.ProviderCredentialScope
 Tracon.ProviderCredentialScope.Tenant = 1 -> Tracon.ProviderCredentialScope
+Tracon.TraconAttachmentUnsupportedException
+Tracon.TraconAttachmentUnsupportedException.MediaType.get -> string?
+Tracon.TraconAttachmentUnsupportedException.MediaType.init -> void
+Tracon.TraconAttachmentUnsupportedException.ProviderName.get -> string?
+Tracon.TraconAttachmentUnsupportedException.ProviderName.init -> void
+Tracon.TraconAttachmentUnsupportedException.TraconAttachmentUnsupportedException() -> void
+Tracon.TraconAttachmentUnsupportedException.TraconAttachmentUnsupportedException(string! message) -> void
+Tracon.TraconAttachmentUnsupportedException.TraconAttachmentUnsupportedException(string! message, System.Exception! innerException) -> void
+const Tracon.TraconAttachmentUnsupportedException.AttachmentUnsupportedErrorType = "attachment_unsupported" -> string!
+const Tracon.TraconErrorTypes.AttachmentUnsupported = "attachment_unsupported" -> string!
+override Tracon.TraconAttachmentUnsupportedException.ErrorType.get -> string!

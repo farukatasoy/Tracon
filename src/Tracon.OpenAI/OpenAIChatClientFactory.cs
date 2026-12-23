@@ -151,7 +151,7 @@ internal sealed class OpenAIChatClientFactory
             OpenAIProviderNames.SettingsPrefix,
             OpenAIProviderNames.SupportedSettings);
 
-        var client = CreateInnerChatClient(model, apiSurface);
+        var client = CreateInnerChatClient(model, binding.Provider, apiSurface);
 
         return ModelProviderSettings.ReadBoolean(binding, OpenAIProviderNames.StrictJsonSchemaSetting) is true
             ? new OpenAIStrictResponseSchemaChatClient(client)
@@ -331,11 +331,11 @@ internal sealed class OpenAIChatClientFactory
         return new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);
     }
 
-    private OpenAITextFileChatClient CreateInnerChatClient(string model, OpenAIApiSurface apiSurface)
+    private OpenAIAttachmentChatClient CreateInnerChatClient(string model, string providerName, OpenAIApiSurface apiSurface)
     {
         if (apiSurface is OpenAIApiSurface.ChatCompletions)
         {
-            return new OpenAITextFileChatClient(_client.GetChatClient(model).AsIChatClient());
+            return new OpenAIAttachmentChatClient(_client.GetChatClient(model).AsIChatClient(), providerName, responsesApi: false);
         }
 
         // Server side storage is DELIBERATELY off. When it stays on, OpenAI returns a
@@ -350,8 +350,10 @@ internal sealed class OpenAIChatClientFactory
         // usage lives on these two lines only, so a single place changes if the API moves.
 #pragma warning disable OPENAI001, MAAI001
         // The wrapper keeps the namespace of a call a hosted tool search loaded (see its remarks).
-        return new OpenAITextFileChatClient(
-            new OpenAIToolSearchReplayChatClient(_client.GetResponsesClient().AsIChatClientWithStoredOutputDisabled(model)));
+        return new OpenAIAttachmentChatClient(
+            new OpenAIToolSearchReplayChatClient(_client.GetResponsesClient().AsIChatClientWithStoredOutputDisabled(model)),
+            providerName,
+            responsesApi: true);
 #pragma warning restore OPENAI001, MAAI001
     }
 

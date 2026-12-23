@@ -39,6 +39,9 @@ namespace Tracon;
 /// input again, and nothing can answer it.
 /// </description></item>
 /// <item><description>
+/// <c>attachment_unsupported</c>: the next attempt sends the same file to the same model.
+/// </description></item>
+/// <item><description>
 /// <c>upstream_error</c> whose status is a permanent 4xx
 /// (<see cref="ProviderHttpStatus.IsPermanent"/>): every 4xx except 408 and 429.
 /// </description></item>
@@ -66,6 +69,9 @@ internal static class FinalFailure
 
         // The same client or extension puts the same request in the next answer.
         TraconInputRequestException.InputRequestUnsupportedErrorType,
+
+        // The same file goes to the same API.
+        TraconAttachmentUnsupportedException.AttachmentUnsupportedErrorType,
     };
 
     /// <summary>Determines whether repeating the work that failed gets the same answer.</summary>

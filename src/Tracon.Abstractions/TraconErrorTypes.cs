@@ -74,6 +74,9 @@ public static class TraconErrorTypes
     /// <summary>A run's response asked for input that Tracon cannot carry back to the caller (<see cref="TraconInputRequestException"/>).</summary>
     public const string InputRequestUnsupported = "input_request_unsupported";
 
+    /// <summary>The model provider's API cannot carry an attachment of the turn (<see cref="TraconAttachmentUnsupportedException"/>).</summary>
+    public const string AttachmentUnsupported = "attachment_unsupported";
+
     /// <summary>A job handler asked for a retry with backoff (<see cref="JobRetryException"/>).</summary>
     public const string JobRetry = "job_retry";
 
