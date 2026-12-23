@@ -42554,8 +42554,7 @@ For the administrator role. **Export** downloads one data subject's content as o
 document and says for how many sessions the conversation could not be read. Erasure is
 three steps: type the id, **Preview erasure** for the row counts per table, then
 **Delete** and type the id once more. **Delete** stays closed until the id on the screen
-was previewed. An id that contains `/` is refused: the server would receive the slash
-still encoded and look up another id. The preview links the subject's runs that are still in progress; the
+was previewed. The preview links the subject's runs that are still in progress; the
 server refuses to erase while one is, and only then does a separate **Delete anyway**
 box appear. It is for a run row that a crashed process left behind. The answer stays on
 the screen and downloads as JSON: keep it, because the same request again counts 0.

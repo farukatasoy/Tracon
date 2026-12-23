@@ -54,8 +54,8 @@ internal static class DataSubjectEndpoints
                 "response, and a proxy may drop it). A session whose saved state cannot be restored " +
                 "is counted the same way. An agent that is registered but cannot be compiled " +
                 "(a tenant key with no value, an egress policy that no longer allows the provider) " +
-                "fails the whole call with 400 and nothing is read. An id that contains '/' cannot " +
-                "travel in the path: the encoded slash reaches the resolver still encoded.")
+                "fails the whole call with 400 and nothing is read. The id is one percent-encoded " +
+                "path segment: send '/' as %2F, and the resolver gets it decoded.")
             // The document is the store's JSON text, written as it is, so its schema is open: the declaration is what lets a
             // typed client read it. A refusal is a problem document: 400 for an agent that cannot be compiled, 409 when no
             // resolver is registered.
@@ -94,9 +94,8 @@ internal static class DataSubjectEndpoints
                 "A repeated call finds the session already gone and counts 0, so keep the answer of " +
                 "the first call. An agent that is registered but cannot be compiled (a tenant key " +
                 "with no value, an egress policy that no longer allows the provider) fails the " +
-                "whole call with 400, and nothing is erased. An id that contains '/' cannot travel " +
-                "in the path: the encoded slash reaches the resolver still encoded, so the answer " +
-                "counts 0 for the subject.")
+                "whole call with 400, and nothing is erased. The id is one percent-encoded path " +
+                "segment: send '/' as %2F, and the resolver gets it decoded.")
             .Produces<DataSubjectErasureResult>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -118,7 +117,10 @@ internal static class DataSubjectEndpoints
             return ResolverNotRegistered();
         }
 
-        var (scope, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, id, tenants.TenantId, cancellationToken)
+        // The route value keeps an encoded slash encoded: everything below acts on the id the caller sent.
+        var subjectId = SentRouteValue.Of(context, id, segmentsAfter: 1);
+
+        var (scope, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, subjectId, tenants.TenantId, cancellationToken)
             .ConfigureAwait(false);
 
         if (refusal is not null)
@@ -139,6 +141,7 @@ internal static class DataSubjectEndpoints
         string id,
         bool? dryRun,
         bool? force,
+        HttpContext context,
         [FromServices] IDataSubjectResolver? resolver,
         [FromServices] IDataSubjectStore store,
         [FromServices] IRunStore runs,
@@ -158,7 +161,10 @@ internal static class DataSubjectEndpoints
             return ResolverNotRegistered();
         }
 
-        var (expanded, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, id, tenants.TenantId, cancellationToken)
+        // The route value keeps an encoded slash encoded: the scope, the rows and the audit entry use the id the caller sent.
+        var subjectId = SentRouteValue.Of(context, id);
+
+        var (expanded, unresolved, refusal) = await ExpandScopeAsync(resolver, conversations, runs, sessionStore, subjectId, tenants.TenantId, cancellationToken)
             .ConfigureAwait(false);
 
         if (refusal is not null)
@@ -219,14 +225,14 @@ internal static class DataSubjectEndpoints
                 metrics,
                 tenants.TenantId,
                 action: "data_subject.erase",
-                entity: $"data-subject:{id}",
+                entity: $"data-subject:{subjectId}",
                 before: null,
                 // Redaction applies here too. Today's payload carries no secret,
                 // but this was the ONLY direct IAuditLog write that skipped the
                 // filter; the next change to the payload's shape would have had
                 // no protection at all.
-                after: DescribeErasure(id, counts, unresolved),
-                refusal: $"The erasure of data subject '{id}' was not applied",
+                after: DescribeErasure(subjectId, counts, unresolved),
+                refusal: $"The erasure of data subject '{subjectId}' was not applied",
                 timeProvider,
                 ct),
             cancellationToken).ConfigureAwait(false);
