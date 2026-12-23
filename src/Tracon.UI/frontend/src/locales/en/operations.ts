@@ -393,7 +393,7 @@ export const enOperations = {
   "privacy.subject.title": 'Data subject',
   "privacy.subject.label": 'Data subject id',
   "privacy.subject.hint": 'The id your application knows the person by. Your data subject resolver maps it to sessions, runs and conversations.',
-  "privacy.subject.invalid": 'An id of "." or "..", or one that contains "/", cannot be sent: the server would read another id.',
+  "privacy.subject.invalid": '"." and ".." cannot be sent as an id.',
   "privacy.readOnly": 'You are looking at tenant {tenant} read-only: you can export, not preview or delete.',
   "privacy.export": 'Export',
   "privacy.preview": 'Preview erasure',
