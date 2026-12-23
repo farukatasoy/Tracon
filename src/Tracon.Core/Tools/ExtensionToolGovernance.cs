@@ -38,7 +38,7 @@ namespace Tracon;
 /// instance on every call has each one wrapped again, and the wrapper is collected with it.
 /// </para>
 /// <para>
-/// The first completed run of the agent also reports the declarations that matched no tool
+/// The first completed run of each compiled agent also reports the declarations that matched no tool
 /// (<see cref="ReportUnmatchedDeclarations"/>).
 /// </para>
 /// </remarks>
@@ -102,7 +102,8 @@ internal sealed class ExtensionToolGovernance
 
     /// <summary>
     /// Logs, once per compiled agent, the declarations that no extension tool of a completed run matched. A declaration
-    /// is matched by name, so a misspelled one leaves the real tool with the defaults.
+    /// is matched by name, so a misspelled one leaves the real tool with the defaults. An agent compiled for every run
+    /// (parameter values, a tenant's own provider key) has an instance of these rules per run and logs per run.
     /// </summary>
     /// <param name="run">The mark of a run that completed.</param>
     /// <remarks>
@@ -113,9 +114,7 @@ internal sealed class ExtensionToolGovernance
     {
         ArgumentNullException.ThrowIfNull(run);
 
-        if (!ReportsDeclarations
-            || run.ExtensionToolsOffered is not { } offered
-            || Interlocked.Exchange(ref _declarationsChecked, 1) != 0)
+        if (!ReportsDeclarations || run.ExtensionToolsOffered is not { } offered)
         {
             return;
         }
@@ -126,7 +125,8 @@ internal sealed class ExtensionToolGovernance
             .Select(name => $"'{name}' (extension '{_describedBy.GetValueOrDefault(name)}')")
             .ToList();
 
-        if (unmatched.Count == 0)
+        // The claim is one atomic step: two runs that end at the same time both get here, and one of them reports.
+        if (Interlocked.Exchange(ref _declarationsChecked, 1) != 0 || unmatched.Count == 0)
         {
             return;
         }
@@ -134,10 +134,11 @@ internal sealed class ExtensionToolGovernance
         var seen = offered.Keys.Order(StringComparer.Ordinal).Select(static name => $"'{name}'").ToList();
 
         _logger!.LogWarning(
-            "Agent '{Agent}': no tool of its agent extensions matched the DescribeTool declaration(s) {Declarations} in its " +
-            "first completed run. Extension tools that run offered: {Offered}. A declaration is matched by the exact name; a " +
-            "tool under another name runs as External, with no approval and the installation's limits. Ignore this when the " +
-            "tool is only offered in some runs.",
+            "Agent '{Agent}': no tool of its agent extensions matched the DescribeTool declaration(s) {Declarations} in the " +
+            "first completed run of this compiled agent. Extension tools that run offered: {Offered}. A declaration is matched " +
+            "by the exact name; a tool under another name runs as External, with no approval and the installation's limits. " +
+            "Ignore this when the tool is only offered in some runs. This is logged once per compiled agent; an agent that is " +
+            "compiled for every run, such as one run with parameter values, logs it on every run.",
             _agentName,
             string.Join(", ", unmatched),
             seen.Count == 0 ? "none" : string.Join(", ", seen));

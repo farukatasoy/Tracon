@@ -190,6 +190,30 @@ public sealed class LoopCriteriaEndpointTests
             .ShouldBe(providerOff);
     }
 
+    [Fact]
+    public async Task A_definition_that_names_an_extension_and_no_modes_is_saved_and_the_report_warns()
+    {
+        await using var host = await TraconTestHost.StartAsync(builder => builder.AddAgentExtension("noop", static _ => { }));
+        var request = new AgentDefinitionRequest
+        {
+            Name = "extension-mode-typo",
+            Instructions = "Work the list.",
+            Model = new ModelBinding { Provider = "echo", Model = "echo-1" },
+            Harness = LoopOverModes("exeucte"),
+            ExtensionNames = ["noop"],
+        };
+
+        using var saved = await host.Client.PostAsJsonAsync(new Uri("/tracon/api/agents", UriKind.Relative), request);
+        saved.StatusCode.ShouldBe(HttpStatusCode.Created, await saved.Content.ReadAsStringAsync());
+
+        using var validated = await host.Client.PostAsJsonAsync(new Uri("/tracon/api/agents/validate", UriKind.Relative), request);
+        var report = await TraconTestHost.ReadJsonAsync(validated);
+        report.GetProperty("valid").GetBoolean().ShouldBeTrue();
+        var message = report.GetProperty("messages").EnumerateArray().ShouldHaveSingleItem();
+        message.GetProperty("code").GetString().ShouldBe("loop_criterion_mode_unknown");
+        message.GetProperty("severity").GetString().ShouldBe("Warning");
+    }
+
     private static HarnessSettings LoopOverModes(params string[] modes)
         => new()
         {

@@ -135,9 +135,12 @@ public sealed class LoopCriterionModeTests
             null);
         var definition = Definition(new HarnessSettings(), "review", "exeucte") with { ExtensionNames = ["modes"] };
 
-        // The definition alone cannot tell which modes the extension sets, so the save is not refused.
+        // The definition alone cannot tell which modes the extension sets, so the save is not refused. Both names
+        // are outside the framework's modes, so the report warns about both.
         var report = await ValidateAsync(definition, extension);
-        report.Messages.ShouldNotContain(static message => string.Equals(message.Code, Code, StringComparison.Ordinal));
+        report.Valid.ShouldBeTrue(string.Join(" ", report.Messages.Select(static message => message.Message)));
+        report.Messages.Where(static message => string.Equals(message.Code, Code, StringComparison.Ordinal))
+            .ShouldAllBe(static message => message.Severity == ValidationSeverity.Warning);
 
         var log = new RecordingLoggers();
         _ = Compiler(log, extension).Compile(definition);
@@ -145,6 +148,42 @@ public sealed class LoopCriterionModeTests
         var warning = log.Warnings.ShouldHaveSingleItem();
         warning.ShouldContain("'exeucte'", Case.Sensitive);
         warning.ShouldContain("'review'", Case.Sensitive);
+    }
+
+    [Fact]
+    public async Task A_misspelled_name_with_an_extension_that_sets_no_modes_is_accepted_with_a_warning()
+    {
+        var extension = new DelegateAgentExtension("noop", static _ => { }, null);
+        var definition = Definition(new HarnessSettings(), "plan", "exeucte") with { ExtensionNames = ["noop"] };
+
+        var report = await ValidateAsync(definition, extension);
+
+        report.Valid.ShouldBeTrue(string.Join(" ", report.Messages.Select(static message => message.Message)));
+        var finding = report.Messages.Where(static message => string.Equals(message.Code, Code, StringComparison.Ordinal))
+            .ShouldHaveSingleItem();
+        finding.Severity.ShouldBe(ValidationSeverity.Warning);
+        finding.Path.ShouldBe("harness.loop.criteria[0].modes[1]");
+        finding.Message.ShouldContain("'exeucte'", Case.Sensitive);
+
+        // The compiled agent knows its modes, so its warning names them.
+        var log = new RecordingLoggers();
+        _ = Compiler(log, extension).Compile(definition);
+        log.Warnings.ShouldHaveSingleItem().ShouldContain("'plan', 'execute'", Case.Sensitive);
+    }
+
+    [Fact]
+    public void A_null_mode_that_an_extension_adds_fails_as_a_compilation_error()
+    {
+        var extension = new DelegateAgentExtension(
+            "modes",
+            static context => context.HarnessAgentOptions!.AgentModeProviderOptions = new AgentModeProviderOptions
+            {
+                Modes = [null!],
+            },
+            null);
+        var definition = Definition(new HarnessSettings(), "plan") with { ExtensionNames = ["modes"] };
+
+        Should.Throw<TraconCompilationException>(() => Compiler(new RecordingLoggers(), extension).Compile(definition));
     }
 
     [Fact]

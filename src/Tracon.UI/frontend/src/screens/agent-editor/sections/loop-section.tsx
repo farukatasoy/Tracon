@@ -401,9 +401,12 @@ function CriterionRow({
         )}
 
         {builtIn === 'todoCompletion' && (criterion.modes ?? []).length > 0 && (
-          <p className="text-sm text-subtle">
-            {t('agentEditor.loop.modesKept', { modes: (criterion.modes ?? []).join(', ') })}
-          </p>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-subtle">
+            <p>{t('agentEditor.loop.modesKept', { modes: (criterion.modes ?? []).join(', ') })}</p>
+            <Button testId={`loop-criterion-clear-modes-${index}`} onClick={() => onChange({ ...criterion, modes: [] })}>
+              {t('agentEditor.loop.clearModes')}
+            </Button>
+          </div>
         )}
       </div>
       </Surface>

@@ -52,6 +52,18 @@ internal sealed partial class AgentDefinitionValidator
             });
         }
 
+        // A definition that names extensions and no modes is not refused for a name: an extension may set it.
+        if (definition.Harness.Modes is null && LoopEvaluatorRegistry.DeclaredModeNames(definition) is null)
+        {
+            messages.AddRange(LoopEvaluatorRegistry.FindUncheckedModes(loop).Select(static problem => new ValidationMessage
+            {
+                Severity = ValidationSeverity.Warning,
+                Code = problem.Code,
+                Message = problem.Message,
+                Path = problem.Path,
+            }));
+        }
+
         // A mode name does not stop the judge and reviewer checks; a structural problem does.
         if (problems.Count > 0)
         {

@@ -100,8 +100,12 @@ public sealed record LoopCriterion
     /// Names are matched with exact case. Saving a definition that names a mode the agent does not have, or any
     /// mode while <c>HarnessSettings.DisableAgentModeProvider</c> is set, is refused with the code
     /// <c>loop_criterion_mode_unknown</c>. A definition that is already stored, or written in code, still
-    /// compiles and logs a warning. Modes that an agent extension sets on the framework's options are checked
-    /// only when the agent is compiled.
+    /// compiles and logs a warning.
+    /// </para>
+    /// <para>
+    /// An agent extension may set the modes of a definition that names none. Such a definition is not refused at
+    /// save: the validation report warns for a name other than <c>plan</c> and <c>execute</c>, and the compiled
+    /// agent logs a warning for a name that is not one of its modes.
     /// </para>
     /// </remarks>
     public IReadOnlyList<string> Modes { get => field ?? []; init; }

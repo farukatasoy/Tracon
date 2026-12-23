@@ -75,9 +75,12 @@ to apply the criterion in every mode. The names are those of the definition's
 case. A save with another name, or with any name while
 `disableAgentModeProvider` is on, is refused with `400` and the code
 `loop_criterion_mode_unknown`. A definition that is already stored, or written in
-code, still compiles and logs a warning. Modes that an
-[agent extension](/guides/any-maf-feature/) sets on the framework's options are
-checked only when the agent is compiled.
+code, still compiles and logs a warning.
+
+An [agent extension](/guides/any-maf-feature/) can set the modes of a definition
+that names none. Such a definition is not refused: `POST /api/agents/validate`
+reports a warning for a name other than `plan` and `execute`, and the compiled
+agent logs a warning for a name that is not one of its modes.
 
 A criterion whose logic is code is registered in code and referenced by name,
 the same boundary tools and eval checks live behind:
@@ -280,7 +283,7 @@ returns `400` with every message:
 | `loop_outcome_invalid` | `harness.loop.onExhausted` or `.onCriterionError` | The value is not a `LoopOutcome` member |
 | `loop_criterion_kind_missing` | `harness.loop.criteria[i].kind` | The kind is empty |
 | `loop_criterion_unknown` | `harness.loop.criteria[i].kind` | The kind is neither built in nor registered |
-| `loop_criterion_mode_unknown` | `harness.loop.criteria[i].modes[j]` | A `todoCompletion` names a mode the agent does not have |
+| `loop_criterion_mode_unknown` | `harness.loop.criteria[i].modes[j]` | A `todoCompletion` names a mode the agent does not have; a **warning** when an extension may set the modes |
 | `loop_marker_missing` | `harness.loop.criteria[i].marker` | A `completionMarker` has no marker |
 | `loop_judge_criteria_missing` | `harness.loop.criteria[i].judgeCriteria`, or `.judgeCriteria[j]` for a blank entry | An `aiJudge` has no criterion, or one of its criteria is blank |
 | `loop_judge_unconfigured` | `harness.loop.criteria[i].kind` | An `aiJudge` on a host with no judge model |

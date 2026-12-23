@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -8,8 +10,8 @@ using FakeModelProvider = Tracon.Testing.FakeModelProvider;
 namespace Tracon.AspNetCore.FunctionalTests;
 
 /// <summary>
-/// A <c>DescribeTool</c> declaration that no tool of the agent's extensions matches is reported once, after the
-/// first completed run of the compiled agent. A declaration is matched by name, so a misspelled one leaves the
+/// A <c>DescribeTool</c> declaration that no tool of the agent's extensions matches is reported once per compiled
+/// agent, after its first completed run. A declaration is matched by name, so a misspelled one leaves the
 /// real tool with the defaults: an external effect and no approval.
 /// </summary>
 public sealed partial class ExtensionToolGovernanceTests
@@ -200,6 +202,35 @@ public sealed partial class ExtensionToolGovernanceTests
         await Task.WhenAll(RunAsync(host), RunAsync(host));
 
         UnmatchedWarnings(host).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task A_run_with_parameter_values_compiles_the_agent_again_and_warns_on_every_run()
+    {
+        var probe = new Probe("cancel_order");
+
+        await using var host = await StartAsync(
+            new FakeModelProvider(ProviderName).EchoesUserMessage(),
+            context =>
+            {
+                AddContextProvider(context, new ToolProvider(probe.Tool));
+                context.DescribeTool(Misspelled, new ExtensionToolOptions());
+            },
+            definition: Definition() with
+            {
+                Instructions = "Write in a {{tone}} tone.",
+                Parameters = [new AgentParameter { Name = "tone", Kind = AgentParameterKind.Text, Required = true }],
+            });
+
+        foreach (var tone in new[] { "formal", "casual", "plain" })
+        {
+            using var response = await host.Client.PostAsJsonAsync(
+                RunUri,
+                new AgentRunRequest { Message = "go", Parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["tone"] = tone } });
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        }
+
+        UnmatchedWarnings(host).Count.ShouldBe(3);
     }
 
     [Fact]

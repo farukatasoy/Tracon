@@ -404,6 +404,37 @@ describe('AgentEditorScreen loop and retry', () => {
       });
     });
 
+    it('clears the modes of a todo criterion, the one edit the form offers for them', async () => {
+      // A save is refused for a mode name the agent does not have, and the form cannot retype the names.
+      const validate = captureValidate();
+
+      restoreFetch = installApiMock([
+        ...baseOverrides(),
+        fixture('GET', 'api/loop-criteria', catalog),
+        withLoop({
+          criteria: [
+            { kind: 'todoCompletion', marker: null, judgeCriteria: [], judgeInstructions: null, modes: ['exeucte', 'plan'] },
+          ],
+        }),
+        validate.route,
+      ]);
+
+      const user = userEvent.setup();
+
+      renderScreen(<AgentEditorScreen name="support" />);
+
+      await user.click(await screen.findByRole('button', { name: 'Clear modes' }));
+
+      expect(screen.queryByRole('button', { name: 'Clear modes' })).toBeNull();
+      await user.click(screen.getByTestId('agent-validate'));
+
+      await waitFor(() => {
+        expect(validate.sent()).toMatchObject({
+          harness: { loop: { criteria: [{ kind: 'todoCompletion', modes: [] }] } },
+        });
+      });
+    });
+
     it('drops blank judge criteria lines once the field is left', async () => {
       const validate = captureValidate();
 

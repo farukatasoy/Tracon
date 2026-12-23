@@ -159,7 +159,8 @@ public sealed partial class AgentDefinitionCompiler
         IReadOnlyList<string> modes = options.DisableAgentModeProvider
             ? []
             : options.AgentModeProviderOptions?.Modes is { } configured
-                ? [.. configured.Select(static mode => mode.Name)]
+                // An extension's list can hold a null; the framework refuses it when the agent is built.
+                ? [.. configured.Select(static mode => mode?.Name).OfType<string>()]
                 : LoopEvaluatorRegistry.FrameworkModeNames;
 
         var problems = LoopEvaluatorRegistry.FindUnknownModes(loop, modes);

@@ -323,10 +323,12 @@ request. A provider that wraps its tool in an
 
 A declaration is matched by the exact tool name, so a misspelled name leaves your tool
 with the defaults and no approval. After the first completed run of a compiled agent,
-Tracon logs one warning for the declarations that no tool of the agent's extensions
-matched in that run. The warning names the extension, the declared name, and the tools
-of your extensions that the run offered. A tool that only some runs offer can cause the
-warning once; its declaration still applies when the tool is offered.
+Tracon logs one warning, once per compilation, for the declarations that no tool of the
+agent's extensions matched in that run. The warning names the extension, the declared
+name, and the tools of your extensions that the run offered. An agent that is compiled
+for every run, such as a run with [parameter values](/concepts/agents/#parameters) or a
+run of a tenant with its own provider key, logs it on every run. A tool that only some
+runs offer can cause the warning; its declaration still applies when the tool is offered.
 
 Some tools stay as they are:
 

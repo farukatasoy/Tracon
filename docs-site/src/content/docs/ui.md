@@ -734,7 +734,8 @@ where the console leaves a field out: the API keeps a map that a save does not s
   control for provider-specific `ProviderSettings`, static `McpResourceUris`, a Knowledge
   vector binding, the search limit of conversation memory, or a `todoCompletion`
   criterion's `modes`. It keeps them as they are; change them through code or the
-  management HTTP API.
+  management HTTP API. The one thing it can do with `modes` is clear them all, which
+  applies the criterion in every mode.
 - The seed field takes a whole number from -9007199254740991 to 9007199254740991, the range a
   browser number holds exactly. A larger seed is refused in the form, never rounded and sent.
   The API stores a 64-bit seed, so a stored seed beyond the range is read rounded: the field
