@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 
 namespace Tracon;
 
@@ -29,13 +30,17 @@ internal static class AgentFileMemoryPaths
     /// Answers whether a name can be addressed as one directory from outside a run.
     /// </summary>
     /// <param name="agentName">The name as it came in.</param>
+    /// <param name="storeKeepsNames">
+    /// <see langword="true"/> for the SQL file stores, which keep a path as written; see <see cref="SharesDirectory"/>.
+    /// </param>
     /// <returns><see langword="true"/> when the name is one segment below the tenant.</returns>
     /// <remarks>
     /// <para>
-    /// Refused: the directory of every session workspace (any letter case, as the in-memory store folds it), a
+    /// Refused: the directory of every session workspace under any letter case or Unicode form (<see cref="Fold"/>), a
     /// <c>/</c> or a <c>\</c> and the escaped <c>/</c> a route value keeps, a <c>.</c> or <c>..</c> segment, a
     /// control character, a trailing blank (the SQL store trims the end of a directory, which would reach the name
-    /// without it), and a name longer than a stored path can be.
+    /// without it), a trailing <c>.</c> on a store that may drop it (a Windows disk does), and a name longer than a
+    /// stored path can be.
     /// </para>
     /// <para>
     /// A leading blank is part of the name: the tenant comes first in the path, so no store trims it. A reserved name
@@ -45,11 +50,12 @@ internal static class AgentFileMemoryPaths
     /// Whether the directory also holds another agent's files is a second question: <see cref="SharesDirectory"/>.
     /// </para>
     /// </remarks>
-    internal static bool IsAgentName([NotNullWhen(true)] string? agentName)
+    internal static bool IsAgentName([NotNullWhen(true)] string? agentName, bool storeKeepsNames)
     {
         if (string.IsNullOrWhiteSpace(agentName)
             || agentName.Length >= SessionWorkspacePaths.MaxPathLength
             || char.IsWhiteSpace(agentName[^1])
+            || (!storeKeepsNames && agentName[^1] == '.')
             || agentName.IndexOfAny(['/', '\\']) >= 0
             || agentName.Contains("%2F", StringComparison.OrdinalIgnoreCase)
             || agentName.Any(char.IsControl))
@@ -59,8 +65,10 @@ internal static class AgentFileMemoryPaths
 
         var unpadded = agentName.TrimStart();
 
+        // Folded for every store: a disk that ignores case or form would open the workspaces under such a spelling, and
+        // no agent with file memory can be named like it.
         return unpadded is not ("." or "..")
-            && !unpadded.StartsWith(SessionWorkspacePaths.RootName, StringComparison.OrdinalIgnoreCase);
+            && !Fold(unpadded).StartsWith(SessionWorkspacePaths.RootName, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -71,8 +79,8 @@ internal static class AgentFileMemoryPaths
     /// <param name="otherName">The name of an agent of the same tenant.</param>
     /// <param name="storeKeepsNames">
     /// <see langword="true"/> for the SQL file stores, which keep a path as written and compare it case-sensitively. Any
-    /// other store is taken to fold letter case, to read <c>\</c> as <c>/</c> and to drop empty segments, as the
-    /// Microsoft Agent Framework's in-memory and file system stores do.
+    /// other store is taken to fold letter case and Unicode form (<see cref="Fold"/>), to read <c>\</c> as <c>/</c> and
+    /// to drop empty segments, as the Microsoft Agent Framework's in-memory and file system stores can.
     /// </param>
     /// <returns>
     /// <see langword="true"/> when another agent's files can lie in the directory; <see langword="false"/> for the same
@@ -90,10 +98,61 @@ internal static class AgentFileMemoryPaths
             return otherName.StartsWith(agentName + "/", StringComparison.Ordinal);
         }
 
-        var written = string.Join('/', otherName.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries));
+        var requested = Fold(agentName);
+        var written = Fold(string.Join('/', otherName.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)));
 
-        return written.Equals(agentName, StringComparison.OrdinalIgnoreCase)
-            || written.StartsWith(agentName + "/", StringComparison.OrdinalIgnoreCase);
+        return written.Equals(requested, StringComparison.Ordinal)
+            || written.StartsWith(requested + "/", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Folds a name for a comparison with a disk that ignores letter case and Unicode form: compatibility decomposition
+    /// and letter case, with the letters that fold into two letters or into an ASCII letter mapped by hand.
+    /// </summary>
+    /// <param name="name">The name.</param>
+    /// <returns>The folded name.</returns>
+    /// <remarks>
+    /// At least as wide as what such a disk joins, so a false match only refuses a name. With invariant globalization the
+    /// runtime decomposes nothing and keeps the long s, so the letters mapped by hand are what is left of it; a store's
+    /// own listing of the name is the other check.
+    /// </remarks>
+    internal static string Fold(string name)
+    {
+        var cased = Decompose(name).ToUpperInvariant().ToLowerInvariant();
+        var folded = new StringBuilder(cased.Length);
+
+        foreach (var letter in cased)
+        {
+            folded.Append(letter switch
+            {
+                '\u00DF' or '\u1E9E' => "ss",
+                '\u017F' => "s",
+                '\u212A' => "k",
+                '\u0130' => "i\u0307",
+                '\uFB00' => "ff",
+                '\uFB01' => "fi",
+                '\uFB02' => "fl",
+                '\uFB03' => "ffi",
+                '\uFB04' => "ffl",
+                '\uFB05' or '\uFB06' => "st",
+                _ => null,
+            } ?? letter.ToString());
+        }
+
+        return Decompose(folded.ToString());
+    }
+
+    private static string Decompose(string name)
+    {
+        try
+        {
+            return name.Normalize(NormalizationForm.FormKD);
+        }
+        catch (ArgumentException)
+        {
+            // A lone surrogate is not text; no disk keeps such a name in another form.
+            return name;
+        }
     }
 
     /// <summary>

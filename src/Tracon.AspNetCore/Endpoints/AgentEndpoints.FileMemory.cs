@@ -30,7 +30,8 @@ namespace Tracon;
 /// </para>
 /// <para>
 /// A directory that can hold another agent's files too is refused with <c>409</c> by all three: the memory of an agent
-/// named below this one, and on a store that folds letter case the memory of a name that differs only in case.
+/// named below this one, and on a store that is not a SQL one the memory of a name that differs only in letter case or
+/// Unicode form. Such a store is also reached only under the exact name it lists.
 /// </para>
 /// </remarks>
 internal static partial class AgentEndpoints
@@ -62,10 +63,13 @@ internal static partial class AgentEndpoints
                 "'take' is clamped to the 1..500 range rather than rejected; 'totalFiles' and 'totalBytes' are of the whole " +
                 "directory. The content of a file is read from the file endpoint. A name that is not one path segment answers " +
                 "400: a '/', a '\\', '%2F' or a control character, a trailing space, '.', '..', or a name that starts with " +
-                "the reserved '~workspace'. A directory that can hold another agent's files too answers 409 and nothing is " +
-                "read: an agent of this tenant whose name is this one followed by '/' and more, and, with a file store that " +
-                "is not one of the SQL stores, one whose name differs only in letter case or reaches the directory through " +
-                "'\\' or an extra '/'. The answer names that agent. When the agents cannot be read, the answer is 503 and " +
+                "the reserved '~workspace' in any letter case or Unicode form. A file store that is not one of the SQL " +
+                "stores can open one directory under several spellings, so it is reached only under the exact name it " +
+                "lists; any other spelling answers as a name with no files, and a trailing '.' answers 400. A directory that " +
+                "can hold another agent's files too answers 409 and nothing is read: an agent of this tenant whose name is " +
+                "this one followed by '/' and more, and, with such a store, one whose name differs only in letter case or " +
+                "Unicode form, or reaches the directory through '\\' or an extra '/'. The answer names that agent. When " +
+                "the agents cannot be read, the answer is 503 and " +
                 "nothing is read. When the size of a file written before sizes were kept cannot be read because its content " +
                 "is protected and its key is missing, the answer is 500 'File memory could not be read'; the erasure still " +
                 "works.")
@@ -133,13 +137,14 @@ internal static partial class AgentEndpoints
         [FromServices] ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
-        if (!AgentFileMemoryPaths.IsAgentName(name))
+        var tree = FileMemoryTree(httpContext);
+
+        if (!AgentFileMemoryPaths.IsAgentName(name, KeepsNames(tree)))
         {
             return InvalidFileMemoryAgent();
         }
 
         var tenantId = tenants.TenantId;
-        var tree = FileMemoryTree(httpContext);
 
         if (await RefuseSharedDirectoryAsync(name, tree, httpContext, loggerFactory, cancellationToken).ConfigureAwait(false) is { } refused)
         {
@@ -150,9 +155,9 @@ internal static partial class AgentEndpoints
 
         try
         {
-            items = await tree
-                .ListAsync(tenantId, AgentFileMemoryPaths.Root(tenantId, name), cancellationToken)
-                .ConfigureAwait(false);
+            items = await HoldsDirectoryAsync(tree, tenantId, name, cancellationToken).ConfigureAwait(false)
+                ? await tree.ListAsync(tenantId, AgentFileMemoryPaths.Root(tenantId, name), cancellationToken).ConfigureAwait(false)
+                : [];
         }
         catch (TraconException exception)
         {
@@ -183,7 +188,9 @@ internal static partial class AgentEndpoints
         [FromServices] ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
-        if (!AgentFileMemoryPaths.IsAgentName(name))
+        var tree = FileMemoryTree(httpContext);
+
+        if (!AgentFileMemoryPaths.IsAgentName(name, KeepsNames(tree)))
         {
             return InvalidFileMemoryAgent();
         }
@@ -199,8 +206,6 @@ internal static partial class AgentEndpoints
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
-        var tree = FileMemoryTree(httpContext);
-
         if (await RefuseSharedDirectoryAsync(name, tree, httpContext, loggerFactory, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
@@ -211,7 +216,9 @@ internal static partial class AgentEndpoints
         try
         {
             // Read here, in the handler, not when the result is written: a target tenant's scope is open only in the handler.
-            content = await tree.ReadFileAsync(tenantId, stored, cancellationToken).ConfigureAwait(false);
+            content = await HoldsDirectoryAsync(tree, tenantId, name, cancellationToken).ConfigureAwait(false)
+                ? await tree.ReadFileAsync(tenantId, stored, cancellationToken).ConfigureAwait(false)
+                : null;
         }
         catch (TraconException exception)
         {
@@ -246,22 +253,25 @@ internal static partial class AgentEndpoints
         [FromServices] TimeProvider? timeProvider,
         CancellationToken cancellationToken)
     {
-        if (!AgentFileMemoryPaths.IsAgentName(name))
+        var tree = FileMemoryTree(httpContext);
+
+        if (!AgentFileMemoryPaths.IsAgentName(name, KeepsNames(tree)))
         {
             return InvalidFileMemoryAgent();
         }
 
         var tenantId = tenants.TenantId;
         var root = AgentFileMemoryPaths.Root(tenantId, name);
-        var tree = FileMemoryTree(httpContext);
 
         if (await RefuseSharedDirectoryAsync(name, tree, httpContext, loggerFactory, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
 
+        var held = await HoldsDirectoryAsync(tree, tenantId, name, cancellationToken).ConfigureAwait(false);
+
         // A count reads no content, so the erasure works when the key of protected content is missing.
-        var files = await tree.CountAsync(tenantId, root, cancellationToken).ConfigureAwait(false);
+        var files = held ? await tree.CountAsync(tenantId, root, cancellationToken).ConfigureAwait(false) : 0;
 
         // 🚨 Before the delete, and fail-closed: a file memory erased with no record of who erased it is worse than one
         // that stays because the trail is down.
@@ -280,7 +290,7 @@ internal static partial class AgentEndpoints
             cancellationToken).ConfigureAwait(false);
 
         // The entry is written: the delete runs to its end even when the caller gives up now.
-        var deleted = await tree.DeleteAsync(tenantId, root, CancellationToken.None).ConfigureAwait(false);
+        var deleted = held ? await tree.DeleteAsync(tenantId, root, CancellationToken.None).ConfigureAwait(false) : 0;
 
         return TypedResults.Ok(new AgentFileMemoryEraseResult { DeletedFiles = deleted });
     }
@@ -317,9 +327,7 @@ internal static partial class AgentEndpoints
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
-        // A walk of the store file by file means a store that is not one of the SQL ones.
-        var storeKeepsNames = tree is not GenericAgentFileTree;
-        var other = agents.FirstOrDefault(candidate => AgentFileMemoryPaths.SharesDirectory(name, candidate, storeKeepsNames));
+        var other = agents.FirstOrDefault(candidate => AgentFileMemoryPaths.SharesDirectory(name, candidate, KeepsNames(tree)));
 
         return other is null
             ? null
@@ -356,6 +364,21 @@ internal static partial class AgentEndpoints
 
         return names;
     }
+
+    /// <summary>
+    /// Answers whether the store keeps a path as written: the SQL file stores do; any other store is walked file by file.
+    /// </summary>
+    private static bool KeepsNames(IAgentFileTree tree) => tree is not GenericAgentFileTree;
+
+    /// <summary>
+    /// Answers whether the store holds the agent's directory under exactly this name. A store that may open a directory
+    /// under another spelling is asked what it lists; when it does not list this one, the agent has no file memory and
+    /// the store is not read or deleted.
+    /// </summary>
+    private static ValueTask<bool> HoldsDirectoryAsync(IAgentFileTree tree, string tenantId, string name, CancellationToken cancellationToken)
+        => tree is GenericAgentFileTree walk
+            ? walk.ListsDirectoryAsync(tenantId, name, cancellationToken)
+            : ValueTask.FromResult(true);
 
     /// <summary>Gets the directory operations of the host's agent file store.</summary>
     /// <remarks>

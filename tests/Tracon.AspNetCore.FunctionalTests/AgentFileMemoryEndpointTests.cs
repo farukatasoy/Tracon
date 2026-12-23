@@ -352,6 +352,9 @@ public sealed class AgentFileMemoryEndpointTests
     [InlineData("~workspace")]
     [InlineData("~WORKSPACE")]
     [InlineData("~workspace-backup")]
+    [InlineData("~wor%E2%84%AAspace")] // a Kelvin sign for the k
+    [InlineData("~work%C5%BFpace")] // a long s
+    [InlineData("%EF%BD%9Eworkspace")] // a full width tilde
     [InlineData("a%2Fb")]
     [InlineData("a%5Cb")]
     [InlineData("acme%20")]
@@ -468,6 +471,105 @@ public sealed class AgentFileMemoryEndpointTests
 
         (await EraseAsync(host, "noter")).ShouldBe(paths.Count);
         (await ListAsync(host, "noter")).GetProperty("totalFiles").GetInt32().ShouldBe(0);
+    }
+
+    // ---- A store that can reach a directory through several spellings ---------------------------------------------
+
+    /// <summary>
+    /// The framework's file system store over a disk that ignores letter case and Unicode form (macOS) reaches one
+    /// directory under many names. The endpoints reach it only under the name the store lists. On a case-sensitive disk
+    /// the names are different directories, and the answers are the same.
+    /// </summary>
+    [Fact]
+    public async Task A_file_system_store_is_reached_only_under_the_names_it_keeps()
+    {
+        var root = Directory.CreateTempSubdirectory("tracon-file-memory").FullName;
+
+        try
+        {
+            await using var host = await TraconTestHost.StartAsync(
+                configureServices: services => services.AddSingleton<AgentFileStore>(new FileSystemAgentFileStore(root)));
+            var workspace = SessionWorkspacePaths.AgentRoot(Tenant, "session-1", Agent);
+
+            await SeedAsync(host, "stra\u00DFe", "notes.md", "the other's");
+            await SeedAsync(host, "cafe\u0301", "notes.md", "decomposed");
+            await SeedPathAsync(host, Agent, workspace + "/draft.md", "a draft");
+
+            foreach (var spelling in new[] { "STRASSE", "caf\u00E9" })
+            {
+                (await ListAsync(host, spelling)).GetProperty("totalFiles").GetInt32().ShouldBe(0, spelling);
+                (await ReadAsync(host, File(spelling, "notes.md"))).Status.ShouldBe(HttpStatusCode.NotFound, spelling);
+                (await EraseAsync(host, spelling)).ShouldBe(0, spelling);
+            }
+
+            foreach (var spelling in new[] { "~wor\u212Aspace", "~work\u017Fpace" })
+            {
+                (await ReadAsync(host, Memory(spelling))).Status.ShouldBe(HttpStatusCode.BadRequest, spelling);
+                (await ReadAsync(host, File(spelling, "notes.md"))).Status.ShouldBe(HttpStatusCode.BadRequest, spelling);
+
+                using var erase = await host.Client.DeleteAsync(Memory(spelling));
+                erase.StatusCode.ShouldBe(HttpStatusCode.BadRequest, spelling);
+            }
+
+            (await CountAsync(Tree(host), Tenant + "/stra\u00DFe")).ShouldBe(1);
+            (await CountAsync(Tree(host), Tenant + "/cafe\u0301")).ShouldBe(1);
+            (await CountAsync(Tree(host), workspace)).ShouldBe(1);
+
+            // Under the name it keeps, the directory is listed, read and erased as before.
+            Files(await ListAsync(host, "stra\u00DFe")).ShouldBe([("notes.md", 11L)]);
+            (await ReadAsync(host, File("stra\u00DFe", "notes.md"))).Body.ShouldBe("the other's");
+            (await EraseAsync(host, "stra\u00DFe")).ShouldBe(1);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_trailing_dot_is_refused_on_a_store_that_may_drop_it(bool sqlite)
+    {
+        await using var memory = await MemoryHost.StartAsync(sqlite);
+        var host = memory.Host;
+
+        await SeedAsync(host, Agent, "notes.md", "kept");
+
+        if (!sqlite)
+        {
+            (await ReadAsync(host, Memory("acme."))).Status.ShouldBe(HttpStatusCode.BadRequest);
+            using var erase = await host.Client.DeleteAsync(Memory("acme."));
+            erase.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+        else
+        {
+            // A SQL store keeps the dot: the name is another directory, with no files.
+            (await ListAsync(host, "acme.")).GetProperty("totalFiles").GetInt32().ShouldBe(0);
+            (await EraseAsync(host, "acme.")).ShouldBe(0);
+        }
+
+        (await CountAsync(Tree(host), Tenant + "/" + Agent)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_tenant_a_store_reads_as_another_one_reaches_none_of_its_files()
+    {
+        // A store that drops a trailing dot, as a Windows disk does: 'tenant-a.' would open tenant-a's directory.
+        await using var host = await TraconTestHost.StartAsync(
+            static builder => builder.UseTenancy(static options =>
+            {
+                options.Enabled = true;
+                options.AllowHeaderResolution = true;
+            }),
+            configureServices: static services => services.AddSingleton<AgentFileStore>(new DotDroppingStore()));
+        await SeedAsync(host, Agent, "notes.md", "memory of tenant a", tenant: "tenant-a");
+
+        (await ListAsync(host, Agent, tenant: "tenant-a.")).GetProperty("totalFiles").GetInt32().ShouldBe(0);
+        (await ReadAsync(host, File(Agent, "notes.md"), tenant: "tenant-a.")).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await EraseAsync(host, Agent, tenant: "tenant-a.")).ShouldBe(0);
+
+        (await ListAsync(host, Agent, tenant: "tenant-a")).GetProperty("totalFiles").GetInt32().ShouldBe(1);
     }
 
     // ---- A directory that can hold another agent's files ----------------------------------------------------------
@@ -1057,6 +1159,40 @@ public sealed class AgentFileMemoryEndpointTests
 
         public ValueTask<AuditChainVerification> VerifyChainAsync(AuditChainQuery query, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
+    }
+
+    /// <summary>A file store that drops the dots at the end of each segment of a path, as a Windows disk does.</summary>
+    private sealed class DotDroppingStore : AgentFileStore
+    {
+        private readonly InMemoryAgentFileStore _inner = new();
+
+        public override Task<bool> DeleteAsync(string path, CancellationToken cancellationToken = default)
+            => _inner.DeleteAsync(Drop(path), cancellationToken);
+
+        public override Task WriteAsync(string path, string content, CancellationToken cancellationToken = default)
+            => _inner.WriteAsync(Drop(path), content, cancellationToken);
+
+        public override Task<string?> ReadAsync(string path, CancellationToken cancellationToken = default)
+            => _inner.ReadAsync(Drop(path), cancellationToken);
+
+        public override Task<bool> FileExistsAsync(string path, CancellationToken cancellationToken = default)
+            => _inner.FileExistsAsync(Drop(path), cancellationToken);
+
+        public override Task<IReadOnlyList<FileStoreEntry>> ListChildrenAsync(string directory, CancellationToken cancellationToken = default)
+            => _inner.ListChildrenAsync(Drop(directory), cancellationToken);
+
+        public override Task<IReadOnlyList<FileSearchResult>> SearchAsync(
+            string directory,
+            string regexPattern,
+            string? globPattern = null,
+            bool recursive = false,
+            CancellationToken cancellationToken = default)
+            => _inner.SearchAsync(Drop(directory), regexPattern, globPattern, recursive, cancellationToken);
+
+        public override Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default)
+            => _inner.CreateDirectoryAsync(Drop(path), cancellationToken);
+
+        private static string Drop(string path) => string.Join('/', path.Split('/').Select(static segment => segment.TrimEnd('.')));
     }
 
     /// <summary>An application's own file store: the in-memory one, whose n-th delete fails once.</summary>

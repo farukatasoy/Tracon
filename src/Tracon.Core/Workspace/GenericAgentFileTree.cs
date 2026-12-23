@@ -79,6 +79,26 @@ internal sealed class GenericAgentFileTree(AgentFileStore store) : IAgentFileTre
         return deleted;
     }
 
+    /// <summary>
+    /// Answers whether the store lists a directory of the tenant under exactly this tenant and this name.
+    /// </summary>
+    /// <param name="tenantId">The tenant, as the tenant context gives it.</param>
+    /// <param name="name">The directory below the tenant.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when both names are listed exactly as given.</returns>
+    /// <remarks>
+    /// A disk can open one directory under several spellings (letter case, Unicode form, a trailing dot). The names it
+    /// lists are the ones it keeps, so a spelling it does not list is one nobody wrote.
+    /// </remarks>
+    internal async ValueTask<bool> ListsDirectoryAsync(string tenantId, string name, CancellationToken cancellationToken)
+        => await ListsAsync(string.Empty, tenantId, cancellationToken).ConfigureAwait(false)
+            && await ListsAsync(tenantId, name, cancellationToken).ConfigureAwait(false);
+
+    private async Task<bool> ListsAsync(string parent, string directory, CancellationToken cancellationToken)
+        => (await store.ListChildrenAsync(parent, cancellationToken).ConfigureAwait(false))
+            .Any(entry => string.Equals(entry.Type, "directory", StringComparison.Ordinal)
+                          && string.Equals(entry.Name, directory, StringComparison.Ordinal));
+
     /// <summary>Lists the path of every file below a directory, relative to <paramref name="root"/>.</summary>
     private async Task<List<string>> ListFilesAsync(string root, string below, CancellationToken cancellationToken)
     {

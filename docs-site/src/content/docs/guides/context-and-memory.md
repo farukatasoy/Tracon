@@ -304,10 +304,11 @@ MCP resource URIs in code.
 The file memory is one directory of the file store, `{tenant}/{agent}/`. It carries no user.
 Every session and user of a plain agent reads the same files, so what one user told the agent
 can reach another user. A [harness](/concepts/agents/) agent gives each session a folder of its
-own inside the directory, so its sessions do not read each other's memory files. No deletion of
-a session, a data subject or an agent reaches the directory, and neither does retention. Text
-search reads the whole directory, so the files your application puts there for search belong to
-it too, and so do the folders of every session.
+own inside the directory, so its memory tools do not read another session's files. With
+[text search](#search-files-before-each-turn-or-on-demand) on, a search reads the whole
+directory and can return a file of another session. No deletion of a session, a data subject or
+an agent reaches the directory, and neither does retention. The files your application puts
+there for search belong to it too.
 
 An administrator lists, reads and erases the directory over HTTP. The three endpoints need the
 `Admin` policy, and an API key needs the `AgentsAdmin` scope:
@@ -339,11 +340,16 @@ curl -X DELETE 'http://localhost:5081/tracon/api/agents/support/file-memory'
 - A directory that can hold another agent's files answers `409` on all three endpoints, and
   nothing is read or deleted. That is so for an agent whose name is this one followed by `/`
   (one defined in code, such as `support/v2` under `support`), and, with a file store other than
-  the SQL ones, for a name that differs only in letter case or reaches the directory through
-  `\`. The answer names that agent: rename or delete it, or handle the files in your file store.
+  the SQL ones, for a name that differs only in letter case or Unicode form, or reaches the
+  directory through `\`. The answer names that agent: rename or delete it, or handle the files
+  in your file store.
+- A file store other than the SQL ones can open one directory under several spellings, as a disk
+  that ignores letter case or Unicode form does. So it is reached only under the exact name it
+  lists, and any other spelling answers as a name with no files.
 - The endpoints answer `400` for a name that holds `/`, `\` or `%2F`, ends with a space, or
-  starts with `~workspace`. To remove the file memory of such an agent, delete its
-  `{tenant}/{agent}/` directory in your file store yourself.
+  starts with `~workspace` in any letter case or Unicode form; with such a store, also for a name
+  that ends with `.`. To remove the file memory of such an agent, delete its `{tenant}/{agent}/`
+  directory in your file store yourself.
 - When the server cannot read every agent, it answers `503` and reads and deletes nothing.
 - With [content protection](/concepts/governance/#content-protection) on and the key missing,
   the erasure still works, and a read answers `500`.
