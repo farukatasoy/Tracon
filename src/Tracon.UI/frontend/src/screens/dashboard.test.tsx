@@ -265,6 +265,8 @@ describe('DashboardScreen missing costs', () => {
     renderScreen(<DashboardScreen meta={testMeta} />);
 
     const button = await screen.findByRole('button', { name: 'Fill in missing costs' });
+    // The hint says which unpriced run the button cannot help with.
+    expect(screen.getByText(/spent on another model cannot be priced here/)).toBeTruthy();
     await waitFor(() => expect(state.ranged).toBe(1));
     const before = { ranged: state.ranged, unranged: state.unranged };
     // Both clicks land while the first request is still unanswered.

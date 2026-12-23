@@ -52,7 +52,8 @@ export function jobTargetPath(handlerKey: string, targetName: string): string | 
 }
 
 /**
- * The way to do a job's work again: `null` when the job did not fail, or when no screen can start it again.
+ * The way to do a job's work again: `null` when the job did not fail, when no worker ever attempted it, or when no
+ * screen can start it again.
  *
  * A job a schedule queued points at the schedule, whatever its key: a host's own handler can be scheduled too.
  */
@@ -60,7 +61,9 @@ export function jobRetry(job: JobRecord, items: readonly JobItemRecord[]): JobRe
   const failed =
     job.status === 'Failed' || job.status === 'Cancelled' || (job.status === 'Completed' && job.failedItems > 0);
 
-  if (!failed) {
+  // A job canceled before any worker took it failed at nothing, and the screens have nothing for it: a queued run that
+  // never started has no recorded input to replay.
+  if (!failed || job.attempt === 0) {
     return null;
   }
 
@@ -75,16 +78,19 @@ export function jobRetry(job: JobRecord, items: readonly JobItemRecord[]): JobRe
     case 'replay':
     case 'resume':
       return { kind: again, to: `runs/${encodeURIComponent(job.id)}` };
-    // An item's run is what gets replayed or resumed; without one there is nothing to open.
+    // A failed item's run is what gets replayed or resumed; without one there is nothing to open.
     case 'replayItem':
     case 'resumeItem':
-      return items.some((item) => item.runId != null) ? { kind: again } : null;
+      return items.some((item) => item.status === 'Failed' && item.runId != null) ? { kind: again } : null;
     case 'evalRun': {
       const suite = suiteNameOf(job.payload);
 
       return suite === null ? null : { kind: again, to: `evals/${encodeURIComponent(suite)}` };
     }
+    // Only a failed job left a delivery that can be sent again: a canceled one leaves it pending, and the history
+    // offers nothing for a pending delivery.
     case 'redeliver':
+      return job.status === 'Failed' ? { kind: again, to: jobTargetPath(job.handlerKey, job.targetName) ?? 'settings' } : null;
     case 'retention':
       return { kind: again, to: jobTargetPath(job.handlerKey, job.targetName) ?? 'settings' };
     default:

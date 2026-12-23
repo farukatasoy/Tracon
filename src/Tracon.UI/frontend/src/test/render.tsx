@@ -5,7 +5,7 @@ import { LocaleProvider } from '../lib/i18n';
 import { createQueryClient } from '../lib/query-client';
 import { RouterProvider } from '../lib/router';
 
-function createTestQueryClient(): QueryClient {
+export function createTestQueryClient(): QueryClient {
   return createQueryClient({
     defaultOptions: {
       // A retried failed query would leave a screen stuck on its loading
@@ -17,23 +17,30 @@ function createTestQueryClient(): QueryClient {
   });
 }
 
-function Providers({ children }: { children: ReactNode }): ReactElement {
-  return (
-    <QueryClientProvider client={createTestQueryClient()}>
-      <LocaleProvider>
-        <RouterProvider>{children}</RouterProvider>
-      </LocaleProvider>
-    </QueryClientProvider>
-  );
+function providers(queryClient?: QueryClient): (props: { children: ReactNode }) => ReactElement {
+  return function Providers({ children }) {
+    return (
+      <QueryClientProvider client={queryClient ?? createTestQueryClient()}>
+        <LocaleProvider>
+          <RouterProvider>{children}</RouterProvider>
+        </LocaleProvider>
+      </QueryClientProvider>
+    );
+  };
 }
 
 /**
  * Renders a screen (or section) component with the same providers `app.tsx`
  * wraps it in at runtime — query client, locale, router — minus `AccessGate`
- * and `Layout`, which a screen-level test has no reason to exercise.
+ * and `Layout`, which a screen-level test has no reason to exercise. Pass a
+ * `queryClient` to read what the screen's queries answered: a screen that draws
+ * nothing for an answer has no other sign that it has read it.
  */
-export function renderScreen(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
-  return render(ui, { wrapper: Providers, ...options });
+export function renderScreen(
+  ui: ReactElement,
+  { queryClient, ...options }: Omit<RenderOptions, 'wrapper'> & { queryClient?: QueryClient } = {},
+) {
+  return render(ui, { wrapper: providers(queryClient), ...options });
 }
 
 export * from '@testing-library/react';

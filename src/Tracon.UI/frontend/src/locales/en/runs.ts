@@ -269,7 +269,7 @@ export const enRuns = {
   "dashboard.awaitingRuns_other": '{n} runs await input',
   "dashboard.configurePricing": 'Configure pricing',
   "dashboard.recalculate": 'Fill in missing costs',
-  "dashboard.recalculateHint": 'Prices only the runs without a price. A known cost never changes.',
+  "dashboard.recalculateHint": 'Prices only the runs without a price. A known cost never changes. A run that also spent on another model cannot be priced here: it counts as left unchanged and stays in the alert.',
   "dashboard.recalculated": 'Checked {considered} · priced {updated} · still unknown {unknown} · left unchanged {skipped}',
   "dashboard.errorBreakdown": 'Error breakdown',
   "dashboard.noErrorsInWindow": 'No failed run in this window.',

@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixture, installApiMock, type FixtureRoute } from '../test/api-fixtures';
-import { renderScreen, screen, waitFor, within } from '../test/render';
+import { act, createTestQueryClient, renderScreen, screen, waitFor, within } from '../test/render';
 import { SessionDetailScreen } from './session-detail';
 import { setToken } from '../lib/auth';
 
@@ -459,25 +459,19 @@ describe('SessionDetailScreen voice tab', () => {
   });
 
   it('draws no voice tab when the session has no voice connection', async () => {
-    let asked = 0;
     restoreFetch = installApiMock([
       fixture('GET', 'api/sessions/:sessionId', session([])),
       fixture('GET', 'api/runs', []),
-      {
-        method: 'GET',
-        pattern: 'api/voice/sessions',
-        handler: () => {
-          asked += 1;
-
-          return [];
-        },
-      },
+      fixture('GET', 'api/voice/sessions', []),
     ]);
+    const queryClient = createTestQueryClient();
 
-    renderScreen(<SessionDetailScreen id={sessionId} />);
+    renderScreen(<SessionDetailScreen id={sessionId} />, { queryClient });
 
     await screen.findByRole('tab', { name: 'Chat history' });
-    await waitFor(() => expect(asked).toBe(1));
+    // The empty list is read and drawn before anything is asserted about it.
+    await waitFor(() => expect(queryClient.getQueryState(['session', sessionId, 'voice', 0])?.status).toBe('success'));
+    await act(() => new Promise<void>((done) => setTimeout(done, 0)));
     expect(screen.queryByRole('tab', { name: 'Voice' })).toBeNull();
   });
 

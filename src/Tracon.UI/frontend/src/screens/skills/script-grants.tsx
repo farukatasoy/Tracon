@@ -195,7 +195,6 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
 
   const reviewed = review.data;
   const summary = reviewed === undefined ? undefined : summarize(reviewed);
-  const failedGrant = grant.variables;
 
   const grantReviewed = (target: Review): void => {
     // The page may have been open a while: the clock is read again at the moment of the click.
@@ -233,13 +232,16 @@ export function ScriptGrantsPanel({ meta }: { meta: Meta }): ReactNode {
         <div className="flex flex-col gap-2 p-4">
           {review.isError && <ErrorNote error={review.error} onRetry={() => review.mutate()} />}
           {grant.isError && (
+            /* The retry is a new click on Grant: it sends what the form shows now and reads the clock again, never the
+               values of the failed attempt, which may have had no expiry. */
             <ErrorNote
               error={grant.error}
               onRetry={
-                failedGrant === undefined ||
+                reviewed === undefined ||
+                summary?.missingScript === true ||
                 (grant.error instanceof TraconError && grant.error.status === 409)
                   ? undefined
-                  : () => grant.mutate(failedGrant)
+                  : () => grantReviewed(reviewed)
               }
             />
           )}

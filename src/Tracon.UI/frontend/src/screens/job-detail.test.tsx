@@ -71,6 +71,22 @@ describe('JobDetailScreen', () => {
     expect(screen.queryByTestId('job-retry')).toBeNull();
   });
 
+  it('sends only an administrator to the schedule: the jobs screen lists schedules for no one else', async () => {
+    restoreFetch = installApiMock([
+      fixture('GET', 'api/jobs/:id', detail({ handlerKey: 'tracon.agent-run', targetName: 'support', scheduleId: 's-1' })),
+    ]);
+
+    const view = renderScreen(<JobDetailScreen id="job-1" meta={operator} />);
+
+    expect(await screen.findByRole('link', { name: 'support' })).toBeTruthy();
+    expect(screen.queryByTestId('job-retry')).toBeNull();
+    view.unmount();
+
+    renderScreen(<JobDetailScreen id="job-1" meta={testMeta} />);
+
+    expect((await screen.findByRole('link', { name: 'Trigger its schedule' })).getAttribute('href')).toContain('jobs');
+  });
+
   it('shows an operator where to replay a failed agent run, and a reader nothing', async () => {
     restoreFetch = installApiMock([
       fixture('GET', 'api/jobs/:id', detail({ handlerKey: 'tracon.agent-run', targetName: 'support' })),

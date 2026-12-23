@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TraconError, client, unwrap } from '../lib/api';
 import { count, latencyText, relativeTime } from '../lib/format';
-import { useT, type MessageKey } from '../lib/i18n';
+import { usePlural, useT, type MessageKey } from '../lib/i18n';
 import { Link } from '../lib/router';
 import type { ModelProviderHealthStatus } from '@tracon/client';
 import type { ModelProviderDescriptor, ModelProviderHealth, VoiceHealth } from '../lib/server-types';
@@ -62,6 +62,7 @@ function HealthBadge({ health }: { health: ModelProviderHealth | undefined }): R
  */
 function VoiceHealthLine(): ReactNode {
   const t = useT();
+  const plural = usePlural();
   const voice = useQuery({
     queryKey: ['voice-health'],
     queryFn: () => unwrap(client.GET('/api/voice/health')) as Promise<VoiceHealth>,
@@ -91,7 +92,7 @@ function VoiceHealthLine(): ReactNode {
           {t(health.isHealthy ? 'models.status.healthy' : 'models.status.unhealthy')}
         </Badge>
         {health.voiceCount != null && (
-          <span className="text-muted">{t('models.voice.voices', { count: count(health.voiceCount) })}</span>
+          <span className="text-muted">{plural('models.voice.voices', health.voiceCount)}</span>
         )}
         <span className="text-muted">
           {t('models.checkedAt', { when: relativeTime(health.checkedAt), latency: latencyText(health.latency) })}

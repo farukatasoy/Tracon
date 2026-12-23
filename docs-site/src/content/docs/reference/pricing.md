@@ -173,7 +173,8 @@ returns four numbers for the tenant:
 | `runsSkipped` | Runs left as they were: already priced, or with tokens another model spent |
 
 A run that already has a known cost is never priced again, even when the price list changed
-since.
+since. A run that spent on more than one model is not priced by this call even when it has no
+price: it counts in `runsSkipped`, and the dashboard alert still counts it as unpriced.
 
 ## Read next
 

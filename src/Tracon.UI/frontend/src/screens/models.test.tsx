@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixture, installApiMock } from '../test/api-fixtures';
-import { renderScreen, screen, waitFor } from '../test/render';
+import { act, createTestQueryClient, renderScreen, screen, waitFor } from '../test/render';
 import { ModelsScreen } from './models';
 
 const health = {
@@ -30,6 +30,16 @@ describe('ModelsScreen voice provider', () => {
     expect(line.textContent).toContain('35ms');
   });
 
+  it('counts one voice in the singular', async () => {
+    restoreFetch = installApiMock([fixture('GET', 'api/voice/health', { ...health, voiceCount: 1 })]);
+
+    renderScreen(<ModelsScreen />);
+
+    const line = await screen.findByTestId('voice-health');
+    expect(line.textContent).toContain('1 voice');
+    expect(line.textContent).not.toContain('1 voices');
+  });
+
   it('shows why the voice provider is unreachable', async () => {
     restoreFetch = installApiMock([
       fixture('GET', 'api/voice/health', { ...health, isHealthy: false, voiceCount: null, detail: 'The provider rejected the key.' }),
@@ -43,25 +53,18 @@ describe('ModelsScreen voice provider', () => {
   });
 
   it('draws nothing when no voice provider is configured', async () => {
-    let asked = 0;
     restoreFetch = installApiMock([
       fixture('GET', 'api/models', []),
-      {
-        method: 'GET',
-        pattern: 'api/voice/health',
-        status: 501,
-        handler: () => {
-          asked += 1;
-
-          return { title: 'Voice is not configured' };
-        },
-      },
+      fixture('GET', 'api/voice/health', { title: 'Voice is not configured' }, 501),
     ]);
+    const queryClient = createTestQueryClient();
 
-    renderScreen(<ModelsScreen />);
+    renderScreen(<ModelsScreen />, { queryClient });
 
     await screen.findByText('No provider is registered');
-    await waitFor(() => expect(asked).toBe(1));
+    // The 501 is read and drawn (that is, not drawn) before anything is asserted about it.
+    await waitFor(() => expect(queryClient.getQueryState(['voice-health'])?.status).toBe('error'));
+    await act(() => new Promise<void>((done) => setTimeout(done, 0)));
     expect(screen.queryByTestId('voice-health')).toBeNull();
     expect(screen.queryByText(/Voice is not configured/)).toBeNull();
   });

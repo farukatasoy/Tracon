@@ -1,5 +1,6 @@
-using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Tracon.Ui.E2ETests.Infrastructure;
@@ -80,17 +81,34 @@ public sealed class JobTests(BrowserFixture browsers)
     /// delivery history, where the failed delivery can be sent again.
     /// </summary>
     [Fact]
-    public async Task A_cancelled_webhook_job_leads_to_the_subscription_and_its_failed_delivery()
+    public async Task A_failed_webhook_job_leads_to_the_subscription_and_its_failed_delivery()
     {
         IServiceProvider? services = null;
-        await using var host = await UiHost.StartAsync(configureApp: app => services = app.Services);
+        await using var host = await UiHost.StartAsync(
+            configureServices: static collection =>
+            {
+                collection.Configure<TraconWebhookOptions>(static options =>
+                {
+                    options.AllowInsecureHttp = true;
+
+                    // One entry is one attempt: the first failure is final, and nothing waits for a retry.
+                    options.RetryDelays.Clear();
+                    options.RetryDelays.Add(TimeSpan.FromMinutes(1));
+                });
+                collection.Configure<TraconSchedulingOptions>(static options => options.PollInterval = TimeSpan.FromMilliseconds(50));
+            },
+            configureApp: app =>
+            {
+                services = app.Services;
+                app.MapPost("/receiver", static () => Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
+            });
         var webhooks = services!.GetRequiredService<IWebhookStore>();
         var subscription = await webhooks.SaveSubscriptionAsync(new WebhookSubscription
         {
             Id = Guid.NewGuid(),
             TenantId = "default",
             Name = "order-service",
-            Url = "https://example.com/hooks/tracon",
+            Url = $"{host.BaseAddress}/receiver",
             Events = ["run.failed"],
             Enabled = true,
             CreatedAt = DateTimeOffset.UtcNow,
@@ -116,32 +134,30 @@ public sealed class JobTests(BrowserFixture browsers)
             RecordedAt = DateTimeOffset.UtcNow,
         });
 
-        // The job of the delivery, due far ahead so no worker takes it, then cancelled: it has ended without success.
+        // Sending it again queues a real delivery job; the receiver refuses it, so the job ends as failed.
+        using var api = new HttpClient { BaseAddress = new Uri(host.UiAddress + "/") };
+        using var redelivery = await api.PostAsync($"api/webhooks/order-service/deliveries/{delivery.Id}/redeliver", content: null);
+        redelivery.EnsureSuccessStatusCode();
         var jobs = services!.GetRequiredService<IJobStore>();
-        var job = await jobs.EnqueueAsync(
-            new JobRecord
+        JobRecord? job = null;
+        await WaitUntil.TrueAsync(
+            async () =>
             {
-                Id = TraconId.NewId(),
-                TenantId = "default",
-                HandlerKey = JobHandlerKeys.WebhookDelivery,
-                TargetName = "order-service",
-                Status = JobStatus.Pending,
-                Payload = JsonSerializer.SerializeToElement(new { deliveryId = delivery.Id }),
-                ScheduledFor = DateTimeOffset.UtcNow.AddDays(1),
-                CreatedAt = DateTimeOffset.UtcNow,
+                var queued = await jobs.QueryAsync(new JobQuery { TenantId = "default", HandlerKey = JobHandlerKeys.WebhookDelivery });
+                job = queued.FirstOrDefault(candidate => candidate.Status == JobStatus.Failed);
+                return job is not null;
             },
-            []);
-        (await jobs.CancelAsync("default", job.Id)).ShouldBeTrue();
+            "the delivery job to fail");
 
         await using var session = await Session.OpenAsync(browsers, host);
-        await session.Page.GotoAsync($"{host.UiAddress}/jobs/{job.Id}");
+        await session.Page.GotoAsync($"{host.UiAddress}/jobs/{job!.Id}");
         await Expect(session.Page.GetByRole(AriaRole.Link, new() { Name = "order-service", Exact = true })).ToBeVisibleAsync();
 
         await session.Page.GetByRole(AriaRole.Link, new() { Name = "Redeliver from the webhook", Exact = true }).ClickAsync();
 
         await Expect(session.Page).ToHaveURLAsync($"{host.UiAddress}/settings?webhook=order-service");
         var row = session.Page.GetByTestId("webhook-row");
-        await Expect(row.GetByTestId("webhook-delivery-error")).ToHaveTextAsync("HTTP 503");
+        await Expect(row.GetByTestId("webhook-delivery-error")).ToContainTextAsync("503");
         await Expect(row.GetByTestId("webhook-redeliver")).ToBeInViewportAsync();
     }
 }

@@ -27,8 +27,8 @@ function job(overrides: Partial<JobRecord>): JobRecord {
   } as JobRecord;
 }
 
-function items(runId: string | null): JobItemRecord[] {
-  return [{ id: 'i', jobId: '0199-job', seq: 1, input: 'x', status: 'Failed', runId }] as unknown as JobItemRecord[];
+function items(runId: string | null, status = 'Failed'): JobItemRecord[] {
+  return [{ id: 'i', jobId: '0199-job', seq: 1, input: 'x', status, runId }] as unknown as JobItemRecord[];
 }
 
 /** Whether the console has a screen for an address: the query string is not part of the route. */
@@ -95,5 +95,36 @@ describe('job targets', () => {
     expect(jobRetry(job({ handlerKey: 'tracon.agent-batch' }), items(null))).toBeNull();
     expect(jobRetry(job({ handlerKey: 'tracon.eval', payload: [] }), items(null))).toBeNull();
     expect(jobRetry(job({ handlerKey: 'tracon.eval', payload: { suiteName: 3 } }), items(null))).toBeNull();
+  });
+});
+
+describe('a way that does not exist is not named', () => {
+  it('says nothing about a job no worker ever attempted', () => {
+    // A queued run canceled before a worker took it has no recorded input, a canceled delivery job leaves its
+    // delivery pending, and neither screen then offers anything.
+    for (const overrides of [
+      { handlerKey: 'tracon.agent-run' },
+      { handlerKey: 'tracon.workflow-run' },
+      { handlerKey: 'tracon.webhook-delivery' },
+      { handlerKey: 'tracon.retention' },
+      { handlerKey: 'tracon.eval', payload: { suiteName: 'smoke' } },
+      { handlerKey: 'tracon.agent-run', scheduleId: 'schedule-1' },
+    ]) {
+      expect(jobRetry(job({ ...overrides, status: 'Cancelled', attempt: 0 }), items(RUN_ITEM))).toBeNull();
+    }
+  });
+
+  it('offers redeliver only for a delivery job that failed: a canceled one leaves its delivery pending', () => {
+    expect(jobRetry(job({ handlerKey: 'tracon.webhook-delivery', status: 'Cancelled', attempt: 2 }), items(null))).toBeNull();
+    expect(jobRetry(job({ handlerKey: 'tracon.webhook-delivery', status: 'Completed', failedItems: 1 }), items(null))).toBeNull();
+    expect(jobRetry(job({ handlerKey: 'tracon.webhook-delivery', status: 'Failed' }), items(null))).not.toBeNull();
+  });
+
+  it('points at an item run only when an item that ran failed', () => {
+    const batch = job({ handlerKey: 'tracon.agent-batch', status: 'Cancelled', attempt: 1 });
+
+    expect(jobRetry(batch, items(RUN_ITEM, 'Completed'))).toBeNull();
+    expect(jobRetry(batch, items(null, 'Failed'))).toBeNull();
+    expect(jobRetry(batch, items(RUN_ITEM, 'Failed'))).toEqual({ kind: 'replayItem' });
   });
 });

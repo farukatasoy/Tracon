@@ -37,9 +37,15 @@ function ItemStatusBadge({ status }: { status: JobItemStatus }): ReactNode {
   }
 }
 
-/** Whether the caller's role reaches the action the note points at; redeliver and retention need an administrator. */
+/**
+ * The ways that need an administrator: schedules are listed only for one (triggering takes an operator, but no other
+ * role sees the list), and so are webhook deliveries and retention.
+ */
+const ADMINISTRATOR_ONLY: ReadonlySet<JobRetry['kind']> = new Set(['schedule', 'redeliver', 'retention']);
+
+/** Whether the caller's role reaches the action the note points at. */
 function reaches(meta: Meta, retry: JobRetry): boolean {
-  return retry.kind === 'redeliver' || retry.kind === 'retention' ? meta.roles.canAdminister : meta.roles.canOperate;
+  return ADMINISTRATOR_ONLY.has(retry.kind) ? meta.roles.canAdminister : meta.roles.canOperate;
 }
 
 const RETRY_LABEL: Record<JobRetry['kind'], MessageKey> = {

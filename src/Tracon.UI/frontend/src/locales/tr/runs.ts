@@ -274,7 +274,7 @@ export const trRuns: Pick<Messages, keyof typeof enRuns> = {
   "dashboard.awaitingRuns_other": '{n} çalıştırma girdi bekliyor',
   "dashboard.configurePricing": 'Fiyatlandırmayı ayarla',
   "dashboard.recalculate": 'Eksik maliyetleri doldur',
-  "dashboard.recalculateHint": 'Yalnız fiyatı olmayan çalıştırmaları fiyatlandırır. Bilinen bir maliyet değişmez.',
+  "dashboard.recalculateHint": 'Yalnız fiyatı olmayan çalıştırmaları fiyatlandırır. Bilinen bir maliyet değişmez. Başka bir modelde de harcama yapan çalıştırma burada fiyatlandırılamaz: değişmeyen sayılır ve uyarıda kalır.',
   "dashboard.recalculated": 'Bakılan {considered} · fiyatlanan {updated} · hâlâ bilinmeyen {unknown} · değişmeyen {skipped}',
   "dashboard.errorBreakdown": 'Hata dağılımı',
   "dashboard.noErrorsInWindow": 'Bu aralıkta başarısız çalıştırma yok.',

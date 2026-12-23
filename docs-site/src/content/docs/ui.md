@@ -90,7 +90,8 @@ separately rather than silently written as zero.
 When runs finished without a price, the alerts offer an administrator **Fill in missing
 costs**. It prices those runs at the rates configured now and reports how many it checked,
 priced, still could not price and left unchanged. A run that already has a cost
-[keeps it](/reference/pricing/#price-runs-that-have-no-price).
+[keeps it](/reference/pricing/#price-runs-that-have-no-price). A run without a price that
+also spent on another model is left unchanged too, and the alert keeps counting it.
 
 The **error breakdown** leads to the runs behind each number. An error class opens the run
 list filtered to the failed runs of that class in the same window, child runs included, and
@@ -386,10 +387,12 @@ runs the job, so it is also the most useful thing to filter the queue by.
 
 A job's target links to the screen that shows it: the agent, the workflow, the webhook
 subscription or the retention panel. A job under a handler key of your own shows its target
-as text. A finished job is never put back in the queue, so a failed or canceled job says
-where to do its work again: **Trigger** on its schedule, **Replay** or **Resume** on its
-run, **Redeliver** on its webhook, the eval suite, or retention in Settings. The note shows
-to a role that can do it.
+as text. A finished job is never put back in the queue, so a failed or canceled job that a
+worker had attempted says where to do its work again: **Trigger** on its schedule,
+**Replay** or **Resume** on its run, **Redeliver** on its webhook (a failed delivery job
+only), the eval suite, or retention in Settings. The note shows only to a role that can get
+there: an operator for a replay, a resume or an eval run, and an administrator for a
+schedule, a webhook or retention.
 
 Schedules live on the same screen. A schedule is a cron expression, a handler key,
 and the payload to run; leaving the expression empty makes it manual-only, which is
