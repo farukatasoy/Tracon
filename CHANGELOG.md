@@ -74,6 +74,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   What to do:
   - **Breaking: write the model as `Tracon:Images:Providers:{name}:Model` and delete the old key.**
 
+- **A migration that fails with an error that closes the connection reports the database's reason.** The host or `tracon migrate` reported `Connection is not open`, or a failed rollback, instead: after a fatal PostgreSQL error, a SQL Server error of severity 20, or the internal error PostgreSQL 12 raises for a knowledge vector column over 2000 dimensions. A data subject erasure that fails on such a connection keeps its own error too.
+  What to do:
+  - Nothing.
+
 - **`AzureOpenAIProviderOptions.MaxRetries` (`Tracon:Providers:AzureOpenAI:MaxRetries`) sets how often the client sends a failed call again, from `0` to `10`.** Left out, the client's own three apply. It works like the option of the OpenAI provider. Google needs none: its client sends a failed call once.
   What to do:
   - Nothing unless you want another count.

@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using Npgsql;
@@ -120,16 +121,29 @@ internal sealed class PostgresDialect : SqlDialect
             cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The lock belongs to the session. A connection that is no longer open has none, and the failure that closed it
+    /// must reach the caller instead of the failure to release.
+    /// </remarks>
     public override async ValueTask ReleaseMigrationLockAsync(
         DbConnection connection,
         int commandTimeout,
         CancellationToken cancellationToken)
-        => await ExecuteLockAsync(
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        if (connection.State != ConnectionState.Open)
+        {
+            return;
+        }
+
+        await ExecuteLockAsync(
             connection,
             "SELECT pg_advisory_unlock(@key);",
             _advisoryLockKey,
             commandTimeout,
             cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public override string? DescribeDatabaseError(Exception exception)

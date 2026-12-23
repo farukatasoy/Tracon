@@ -194,6 +194,13 @@ internal sealed class SqlServerDialect : SqlDialect
     {
         ArgumentNullException.ThrowIfNull(connection);
 
+        // The lock belongs to the session. A connection that is no longer open has none, and the failure that closed it
+        // must reach the caller instead of the failure to release.
+        if (connection.State != ConnectionState.Open)
+        {
+            return;
+        }
+
         var command = connection.CreateCommand();
         command.CommandText = "sys.sp_releaseapplock";
         command.CommandType = CommandType.StoredProcedure;

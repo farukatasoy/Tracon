@@ -66,6 +66,36 @@ public sealed class DataSubjectStoreTests(PostgresFixture fixture) : IAsyncLifet
     }
 
     [Fact]
+    public async Task A_failed_erase_keeps_its_error_when_the_session_is_gone()
+    {
+        // The rollback after the failure runs on a session the server has already ended, so it fails too. The caller must
+        // still see why the erasure failed.
+        var runId = await SeedRunAsync("tenant-a");
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await _context.DataSubjects.EraseAsync(
+            "tenant-a",
+            Scope(runIds: [runId]),
+            async (_, cancellationToken) =>
+            {
+                var session = await _context.ScalarAsync<int>($"""
+                    SELECT pid FROM pg_stat_activity
+                    WHERE state = 'idle in transaction' AND query LIKE '%{_context.SchemaName}.%';
+                    """);
+                (await _context.ScalarAsync<bool>($"SELECT pg_terminate_backend({session});")).ShouldBeTrue();
+
+                // Ending a session is asynchronous; the rollback must find it gone.
+                await WaitUntil.TrueAsync(
+                    async () => await _context.ScalarAsync<long>($"SELECT count(*) FROM pg_stat_activity WHERE pid = {session};") == 0,
+                    cancellationToken: cancellationToken);
+
+                throw new InvalidOperationException("the audit write failed");
+            }));
+
+        failure.Message.ShouldBe("the audit write failed");
+        (await RunExistsAsync(runId)).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Erase_cascades_from_run_to_run_inputs()
     {
         var runId = await SeedRunAsync("tenant-a");

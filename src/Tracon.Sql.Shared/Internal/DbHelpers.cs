@@ -24,6 +24,26 @@ namespace Tracon;
 /// </remarks>
 internal static class DbHelpers
 {
+    /// <summary>Rolls a transaction back while a failure is already on its way to the caller.</summary>
+    /// <param name="transaction">The transaction to roll back.</param>
+    /// <returns>A task that completes when the rollback was tried.</returns>
+    /// <remarks>
+    /// A database or its driver can end the session with the failure (a fatal error, a server shutdown, an
+    /// internal error), and the rollback then fails as well. That second error must not replace the first one;
+    /// the server rolls an ended session back by itself.
+    /// </remarks>
+    public static async ValueTask RollbackAfterFailureAsync(DbTransaction transaction)
+    {
+        try
+        {
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is DbException or InvalidOperationException)
+        {
+            // The caller is already failing with the error that matters.
+        }
+    }
+
     /// <summary>Runs the command and returns the number of affected rows.</summary>
     /// <param name="command">The command to run. It is disposed when the call ends.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

@@ -349,6 +349,44 @@ public sealed class MigrationRunnerTests(SqlServerFixture fixture)
     }
 
     [Fact]
+    public async Task A_migration_that_ends_the_session_fails_with_the_database_reason()
+    {
+        // A severity of 20 ends the session, as a server shutdown or an internal error does. The rollback and the lock
+        // release that follow must not replace the reason.
+        var name = "end_session_" + Guid.NewGuid().ToString("N");
+
+        await using (var server = new SqlConnection(fixture.ConnectionString))
+        {
+            await server.OpenAsync(TestContext.Current.CancellationToken);
+            await using var create = server.CreateCommand();
+            create.CommandText = $"CREATE DATABASE [{name}];";
+            await create.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        var connectionString = new SqlConnectionStringBuilder(fixture.ConnectionString) { InitialCatalog = name, Pooling = false }.ConnectionString;
+
+        await using var context = SqlServerTestContext.Create(connectionString, SqlServerTestContext.NewSchemaName());
+        await context.ExecuteAsync("""
+            CREATE TRIGGER end_session ON DATABASE FOR CREATE_INDEX AS
+                RAISERROR (N'the session ends here', 20, 1) WITH LOG;
+            """);
+
+        var exception = await Should.ThrowAsync<TraconException>(
+            async () => await context.Migrations.ApplyAsync(TestContext.Current.CancellationToken));
+
+        exception.Message.ShouldContain("could not be applied");
+        exception.Message.ShouldContain("the session ends here");
+
+        // SqlClient 8.0 drops a faulted task of its own when the session ends under a command. The fault is the driver's,
+        // so this test claims it from the run's unobserved-task guard.
+        UnobservedTaskGuard.ForceCollection();
+        UnobservedTaskGuard.Take(static fault =>
+            fault is InvalidOperationException && string.Equals(fault.Message, "Invalid operation. The connection is closed.", StringComparison.Ordinal));
+
+        // The database is not dropped, as the other tests that make one leave theirs: the container goes with the run.
+    }
+
+    [Fact]
     public void Migration_runner_cannot_be_constructed_with_an_invalid_schema()
     {
         var exception = Should.Throw<TraconException>(() =>

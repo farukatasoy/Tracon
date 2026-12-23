@@ -187,6 +187,28 @@ public sealed class MigrateCommandTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task A_migration_that_ends_the_session_fails_with_the_database_reason()
+    {
+        // Npgsql closes the connection on a fatal error, and on some internal errors too (the vector index refusal above is
+        // one on the oldest server images). The rollback and the lock release that follow must not replace the reason.
+        await using var database = await CliDatabase.CreateAsync(fixture);
+        await database.ExecuteAsync("""
+            CREATE FUNCTION public.end_session() RETURNS event_trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                PERFORM pg_terminate_backend(pg_backend_pid());
+            END $$;
+            CREATE EVENT TRIGGER end_session ON ddl_command_start WHEN TAG IN ('CREATE INDEX') EXECUTE PROCEDURE public.end_session();
+            """);
+
+        var result = await CliRunner.RunAsync(["migrate", .. database.Arguments]);
+
+        result.ExitCode.ShouldBe(2, result.Combined);
+        result.StandardError.ShouldContain("Migration failed:");
+        result.StandardError.ShouldContain("0001_initial");
+        result.StandardError.ShouldContain("57P01");
+    }
+
+    [Fact]
     public async Task State_check_reads_the_rows_of_the_schema_it_is_given()
     {
         // Two installations in one database: the default schema holds a row this build cannot read, "acme" holds two it can.

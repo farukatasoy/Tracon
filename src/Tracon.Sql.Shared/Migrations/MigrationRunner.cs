@@ -617,7 +617,7 @@ internal sealed class MigrationRunner : ISqlPersistenceDiagnostics, IMigrationAp
                 }
                 catch (DbException ex) when (_context.Dialect.DescribeDatabaseError(ex) is { } description)
                 {
-                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    await DbHelpers.RollbackAfterFailureAsync(transaction).ConfigureAwait(false);
 
                     throw new TraconException(
                         $"Migration '{migration.Name}' could not be applied: {description}.",

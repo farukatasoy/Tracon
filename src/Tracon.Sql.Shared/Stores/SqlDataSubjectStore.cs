@@ -230,7 +230,7 @@ internal sealed class SqlDataSubjectStore : IDataSubjectStore
                 }
                 catch
                 {
-                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    await DbHelpers.RollbackAfterFailureAsync(transaction).ConfigureAwait(false);
 
                     throw;
                 }
