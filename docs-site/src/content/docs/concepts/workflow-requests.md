@@ -188,7 +188,8 @@ request expects, or the time limit above already closed the run. See
 ## Answering from a sink
 
 An `IRunEventSink` hears a waiting workflow run's `RunAwaitingInput` event after the run is
-`AwaitingInput` in the store and after its requests are pending and in this list. A host that
+`AwaitingInput` in the store, after its requests are pending and in this list, and after their
+`workflow.request.pending` [webhook deliveries](/concepts/webhooks/#delivery) are recorded. A host that
 answers on that event does not have to poll: it can list the requests and queue an answer from the
 sink, or from a task the sink starts (the sink is on the run's hot path, so keep the sink call short).
 
@@ -228,9 +229,13 @@ public sealed class AnswerOnRequest(IServiceScopeFactory scopes) : IRunEventSink
 }
 ```
 
-The payload is `null` when the requests could not be read and when
-`Tracon:RunRecording:RecordToolPayloads` is off; the pending list still has them. Read the requests
-under the event's own tenant: a run of another tenant is not found.
+The payload holds ids only, so it is written with `Tracon:RunRecording:RecordToolPayloads` off too.
+(The same event of an agent run that waits for an approval or an input names tools, so it follows the
+option.) The payload is `null` when the requests could not be read; the pending list still has them.
+Read the requests under the event's own tenant: a run of another tenant is not found.
+
+`RecordToolPayloads` does not keep what a request asks out of the run record. The `WorkflowRequest`
+event of the run carries the prompt or data, with the option off as well.
 
 ## Read next
 

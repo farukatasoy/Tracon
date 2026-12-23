@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **A workflow run says when the answer of one of its agent steps is cut off or filtered.** A step whose model stopped at its output token limit or its context window, or whose text the provider's content filter stopped, said so in the step's own run only: the workflow completed, and nothing in its run or its stream said that an answer was incomplete. The workflow run now writes a `Custom` event of type `tracon.workflow.step-incomplete` (`RunEventCustomTypes.WorkflowStepIncomplete`) with `executorId` and `reason` (`output_limit`, `context_window` or `content_filter`), for the agents of a pattern and for the agent steps of a node list or a graph built in code. The workflow stream sends it as an `event` frame, and the console names the step on the run's transcript. The workflow does not fail because of it.
+  What to do:
+  - Nothing. A client that reads the first `Custom` event of a workflow run as its own must select by `customType`.
+
+- **`workflow.request.pending` is recorded before an event sink hears that the run waits.** The webhook was published after the sinks, so a sink that answered at once could start the run of the answer before the notice of the request was queued. The delivery is now recorded after the request is pending and before the first sink hears `RunAwaitingInput`. The order in which HTTP deliveries reach a receiver is still not promised, and a client that polls the waiting requests can answer before the webhook arrives.
+  What to do:
+  - Nothing.
+
+- **The `run.awaiting-input` event of a waiting workflow names its requests with `RecordToolPayloads` off.** Its payload was `null` with the option off, so a client that follows the stream could not name the request to answer. It holds `requestId` and `portId` only. The same event of an agent run that waits for an approval or an input is `null` as before.
+  What to do:
+  - Nothing. The option does not keep what a workflow request asks out of the store: the `WorkflowRequest` event carries the prompt or data, as before.
+
 - **Breaking: a content guard that cannot inspect content fails the run as `content_guard_failed`, not as a model provider failure.** When a guard's service answered with an error or did not answer, the run was recorded as a failure of the model provider (`ProviderError` with the Azure guard), and when the failing inspection was of a tool result or of the answer, the model fallback chain tried the next link and could return its answer as a success. Such a failure is now `TraconContentGuardException` with error type `content_guard_failed` and the new class `ContentGuardFailed`: no fallback link is tried and the circuit breaker does not count it, a non-streaming run and the `/v1` endpoints answer `503` instead of `502`, and the job queue and a workflow node retry treat it as transient. The text of a third-party guard's exception is left out of the run record, the response, the span and the log, because it can quote the content; `InnerException` names its type and keeps its stack trace, and is not the object the guard threw. In a live voice session, text a guard cannot read is now not spoken and the delegated run keeps its own end; a failed inspection there could record the run `Canceled`. `Tracon.Azure.ContentSafety` gets `Audience` for the Microsoft Entra token scope of a sovereign cloud.
   What to do:
   - **Breaking: if you alert on `ProviderError` or `502` to notice a moderation outage, alert on `ContentGuardFailed`, `content_guard_failed` or `503`.**

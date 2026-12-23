@@ -190,8 +190,9 @@ internal sealed partial class WorkflowRunner
 
         var closingPayload = AwaitingPayload(awaiting);
 
-        // 🚨 The inbox rows are written after the row is AwaitingInput and before any sink hears the end: a sink that
-        // answers the request at once (lists it, queues the answer) must find the run waiting and its request open.
+        // 🚨 The inbox rows and the request webhooks are written after the row is AwaitingInput and before any sink hears
+        // the end: a sink that answers the request at once (lists it, queues the answer) must find the run waiting and its
+        // request open, and the notice of the request must be queued before the answer it can cause.
         var closingEvent = await writer.CompleteAsync(
             status,
             usage: null,
@@ -201,8 +202,9 @@ internal sealed partial class WorkflowRunner
             modelId: null,
             modelProvider: null,
             closingEventPayload: closingPayload,
+            closingPayloadHoldsIdsOnly: true,
             beforeClosingSinkDispatch: awaiting.Count > 0
-                ? () => RecordRequestsAsync(execution, scope, awaiting, requestTimeout)
+                ? () => RecordAndAnnounceRequestsAsync(execution, scope, writer, awaiting, requestTimeout)
                 : null,
             cancellationToken: CancellationToken.None).ConfigureAwait(false)
 
@@ -216,7 +218,7 @@ internal sealed partial class WorkflowRunner
                 await RecordQuotaAsync(execution, scope, nonTokenCost, CancellationToken.None).ConfigureAwait(false);
             }
 
-            await PublishWebhooksAsync(execution, scope, status, error, startedAt, nonTokenCost, awaiting).ConfigureAwait(false);
+            await PublishRunWebhookAsync(execution, scope, status, error, startedAt, nonTokenCost).ConfigureAwait(false);
         }
 
         // 🚨 The checkpoints of a run awaiting a human are NEVER deleted: the

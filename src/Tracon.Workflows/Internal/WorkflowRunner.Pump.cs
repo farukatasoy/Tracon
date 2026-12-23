@@ -97,6 +97,9 @@ internal sealed partial class WorkflowRunner
 
             var delivered = new HashSet<string>(StringComparer.Ordinal);
 
+            // The finish reason of every streamed step of the super step in progress (see WorkflowStepReasons).
+            var stepReasons = new WorkflowStepReasons();
+
             // The failure an executor event reports is logged
             // ONCE, under one ref, and the same ref names it on the event and
             // on the run row - MAF can report one exception as an executor
@@ -318,6 +321,8 @@ internal sealed partial class WorkflowRunner
                             failureText = SafeErrorText.ForPersistence(loggedFailure.Value.Exception, loggedFailure.Value.CorrelationId);
                         }
 
+                        stepReasons.Observe(workflowEvent);
+
                         var asked = await DescribeApprovalAsync(workflowEvent, linked.Token).ConfigureAwait(false);
                         var mapping = WorkflowEventMapper.Map(
                             workflowEvent, failureText, recording.MaxPayloadLength, asked.Presentation, asked.AgentName);
@@ -344,26 +349,37 @@ internal sealed partial class WorkflowRunner
                             continue;
                         }
 
-                        RunEvent? appended = null;
+                        // A super step that ends, or a graph that fails, ends every step in it: the notices of the cut
+                        // ones go first, inside their super step.
+                        IReadOnlyList<RunEventDraft> notices = workflowEvent is SuperStepCompletedEvent or WorkflowErrorEvent
+                            ? stepReasons.TakeNotices()
+                            : [];
 
-                        try
+                        var written = new List<RunEvent>(notices.Count + 1);
+                        var stopped = false;
+
+                        foreach (var next in notices.Append(draft))
                         {
-                            // The reserved path only for the event no recognized type
-                            // covers: the public AppendAsync refuses a `tracon.` type.
-                            appended = mapping.IsKnown
-                                ? await writer.AppendAsync(draft, linked.Token).ConfigureAwait(false)
-                                : await writer.AppendReservedAsync(draft, linked.Token).ConfigureAwait(false);
-                        }
-                        // The deadline or the caller can stop the run between
-                        // reading this event and writing it. That is the run stopping, as at
-                        // a step boundary above, not an error for the caller to catch: the
-                        // exception used to leave the stream, which ended without its closing
-                        // event (measured on CI, the run timeout test, one run in hundreds).
-                        catch (OperationCanceledException) when (linked.IsCancellationRequested)
-                        {
+                            // 🚨 Repeated in every loop that awaits (TRC0501): a sink called by the append must see the
+                            // run's scope, and the consumer's context came back with the last yield.
+                            TraconRunContext.SetCurrent(scope);
+
+                            // The reserved path for a draft of a `tracon.` type, which the public AppendAsync refuses.
+                            if (await AppendUnlessStoppedAsync(writer, next, next.Type == RunEventType.Custom, linked).ConfigureAwait(false) is not { } appended)
+                            {
+                                stopped = true;
+                                break;
+                            }
+
+                            written.Add(appended);
                         }
 
-                        if (appended is null)
+                        foreach (var runEvent in written)
+                        {
+                            yield return PumpedEvent.FromEvent(runEvent);
+                        }
+
+                        if (stopped)
                         {
                             await CancelAsync(run, linked.Token).ConfigureAwait(false);
 
@@ -371,8 +387,6 @@ internal sealed partial class WorkflowRunner
 
                             yield break;
                         }
-
-                        yield return PumpedEvent.FromEvent(appended);
 
                         // 🚨 A graph-level error FAILS the run. Measured
                         // When it was only written to the event
@@ -440,6 +454,21 @@ internal sealed partial class WorkflowRunner
                 reopened = true;
             }
 
+            // A stream can end without closing its last super step (a halt, a reopened stream the guard ended).
+            foreach (var notice in stepReasons.TakeNotices())
+            {
+                TraconRunContext.SetCurrent(scope);
+
+                if (await AppendUnlessStoppedAsync(writer, notice, reserved: true, linked).ConfigureAwait(false) is not { } appendedNotice)
+                {
+                    yield return PumpedEvent.FromCancellation();
+
+                    yield break;
+                }
+
+                yield return PumpedEvent.FromEvent(appendedNotice);
+            }
+
             // When a request is still pending, execution is not half-done, it
             // is SUSPENDED: its state has been written to a checkpoint and it
             // resumes from exactly here once a human answer arrives. Counting
@@ -458,6 +487,35 @@ internal sealed partial class WorkflowRunner
                                   "Enable checkpoint writing on the server.",
                     });
             }
+        }
+    }
+
+    /// <summary>Writes a draft of a pumped event.</summary>
+    /// <param name="writer">The run's writer.</param>
+    /// <param name="draft">The draft.</param>
+    /// <param name="reserved">Whether the draft carries a <c>tracon.</c> type, which only the writer's own path accepts.</param>
+    /// <param name="linked">The run's cancellation.</param>
+    /// <returns>The event as written; <see langword="null"/> when the run was stopped while it was being written.</returns>
+    /// <remarks>
+    /// The deadline or the caller can stop the run between reading an event and writing it. That is the run stopping, as at
+    /// a step boundary, not an error for the caller to catch: the exception used to leave the stream, which ended without
+    /// its closing event (measured on CI, the run timeout test, one run in hundreds).
+    /// </remarks>
+    private static async ValueTask<RunEvent?> AppendUnlessStoppedAsync(
+        RunEventWriter writer,
+        RunEventDraft draft,
+        bool reserved,
+        CancellationTokenSource linked)
+    {
+        try
+        {
+            return reserved
+                ? await writer.AppendReservedAsync(draft, linked.Token).ConfigureAwait(false)
+                : await writer.AppendAsync(draft, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            return null;
         }
     }
 

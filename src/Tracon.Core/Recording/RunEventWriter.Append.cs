@@ -73,8 +73,9 @@ public sealed partial class RunEventWriter
         if (ReferenceEquals(DispatchingWriter.Value, this))
         {
             throw new InvalidOperationException(
-                "An IRunEventSink cannot append to the run whose event it is handling: the run's events are " +
-                "written one at a time, and this append would wait for the event the sink is still handling.");
+                "Nothing a run calls while it writes an event (an IRunEventSink, the live stream, what it records at its " +
+                "end) can append to that run: its events are written one at a time, and this append would wait for the " +
+                "event that call is still handling.");
         }
 
         // The caller's token, so a cancelled caller stops waiting just as its store
@@ -299,11 +300,16 @@ public sealed partial class RunEventWriter
             // iteration separator, and finds the iteration that holds the answer, from
             // that payload alone.
             //
+            // The closing event of a waiting workflow names its requests by id and port, never their content, and is
+            // marked so by the runner (RunEventDraft.PayloadHoldsIdsOnly). The same event type also closes an agent run
+            // that waits, whose payload names tools: the exemption is the mark, never the type.
+            //
             // A reserved type is exempt only when it is named in
             // KeepsPayloadWithPayloadsOff. The two content notices carry
             // provider text and workflow data, which are observability
             // details, so they follow the option.
             Payload = _options.RecordToolPayloads ||
+                      (draft.Type == RunEventType.RunAwaitingInput && draft.PayloadHoldsIdsOnly) ||
                       draft.Type == RunEventType.WorkflowRequest ||
                       draft.Type == RunEventType.WorkflowResponseApplied ||
                       draft.Type == RunEventType.LoopIterationCompleted ||
@@ -323,7 +329,8 @@ public sealed partial class RunEventWriter
     /// output filter notice (the provider, never the answer), the
     /// tool input decline notice (server, tool and a reason code, never a field), the client call
     /// withheld notice (the call and the tool, never the arguments), the
-    /// context notice (counts of messages by source, never a message) and the
+    /// context notice (counts of messages by source, never a message), the workflow's
+    /// incomplete-step notice (a step and a reason code, never the answer) and the
     /// tool progress report (numbers only: <see cref="AppendToolProgressAsync"/> leaves
     /// the server's message out with the option off). A new reserved type is NOT exempt
     /// until it is named here. The citation event is not: its title and snippet come
@@ -337,7 +344,8 @@ public sealed partial class RunEventWriter
             or RunEventCustomTypes.ClientCallWithheld
             or RunEventCustomTypes.Context
             or RunEventCustomTypes.RunInjected
-            or RunEventCustomTypes.ToolProgress;
+            or RunEventCustomTypes.ToolProgress
+            or RunEventCustomTypes.WorkflowStepIncomplete;
 
     /// <summary>Fans the event out to every registered, not-yet-failed sink.</summary>
     private async ValueTask DispatchToSinksAsync(RunEvent runEvent, CancellationToken cancellationToken)

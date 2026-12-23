@@ -449,4 +449,10 @@ internal sealed record OutputTruncatedEventPayload
 
     /// <summary>The conversation and the answer filled the model's context window.</summary>
     public const string ContextWindowCause = "context_window";
+
+    /// <summary>
+    /// The provider's content filter stopped the model. A workflow's incomplete-step notice names it; an agent run
+    /// writes a filter notice of its own type instead.
+    /// </summary>
+    public const string ContentFilterReason = "content_filter";
 }

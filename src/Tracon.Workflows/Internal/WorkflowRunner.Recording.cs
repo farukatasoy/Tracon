@@ -116,33 +116,41 @@ internal sealed partial class WorkflowRunner
     }
 
     /// <summary>
-    /// Publishes the workflow root's webhooks: <c>run.completed</c> or
-    /// <c>run.failed</c> when the run ends, and one
-    /// <c>workflow.request.pending</c> per request the run waits on.
+    /// What a run that closes waiting on requests writes before any sink hears its end: the inbox rows, then one
+    /// <c>workflow.request.pending</c> webhook per request.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The agent steps are child runs and publish nothing (only a root does).
-    /// The run summary carries the tree's tokens and cost: the workflow row has
-    /// none of its own.
-    /// </para>
-    /// <para>
-    /// The request event carries the ids only, never the prompt: the payload is
-    /// a summary that is also stored with the delivery; a receiver reads the
-    /// request from <c>GET /api/workflows/runs/{id}/requests</c>. A failure here
-    /// is logged and never fails the run (observability must not break
-    /// functionality).
-    /// </para>
-    /// </remarks>
-    // Before this a workflow produced no run.* event at all, and the
-    // documented workflow.request.pending was never sent.
-    private async ValueTask PublishWebhooksAsync(
+    private async ValueTask RecordAndAnnounceRequestsAsync(
         WorkflowExecution execution,
         AgentRunScope scope,
-        RunStatus status,
-        RunError? error,
-        long startedAt,
-        RunNonTokenCost? nonTokenCost,
+        RunEventWriter writer,
+        IReadOnlyList<(WorkflowPendingRequest Request, long Sequence)> awaiting,
+        TimeSpan? requestTimeout)
+    {
+        await RecordRequestsAsync(execution, scope, awaiting, requestTimeout).ConfigureAwait(false);
+
+        // A run another party closed first is not waiting any more: its end is theirs to announce.
+        if (!writer.ClosingRefused)
+        {
+            await PublishRequestWebhooksAsync(execution, scope, awaiting).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Publishes one <c>workflow.request.pending</c> per request a run that just closed waits on.</summary>
+    /// <remarks>
+    /// <para>
+    /// Called while the run closes, after the run row and its inbox rows are written and before any sink hears the end:
+    /// a sink can answer a request at once, and the notice of the request must already be queued then. What that orders is
+    /// the delivery record; the HTTP delivery is a job of its own and is not ordered against anything.
+    /// </para>
+    /// <para>
+    /// The event carries the ids only, never the prompt: the payload is a summary that is also stored with the delivery;
+    /// a receiver reads the request from <c>GET /api/workflows/runs/{id}/requests</c>. A failure here is logged and never
+    /// fails the run (observability must not break functionality).
+    /// </para>
+    /// </remarks>
+    private async ValueTask PublishRequestWebhooksAsync(
+        WorkflowExecution execution,
+        AgentRunScope scope,
         IReadOnlyList<(WorkflowPendingRequest Request, long Sequence)> awaiting)
     {
         if (_services.WebhookPublisher is null)
@@ -154,34 +162,60 @@ internal sealed partial class WorkflowRunner
 
         try
         {
-            if (status == RunStatus.AwaitingInput)
+            foreach (var (request, _) in awaiting)
             {
-                foreach (var (request, _) in awaiting)
-                {
-                    await _services.WebhookPublisher.PublishAsync(
-                        tenantId,
-                        WebhookEvents.WorkflowRequestPending,
-                        new WebhookEventPayload
+                await _services.WebhookPublisher.PublishAsync(
+                    tenantId,
+                    WebhookEvents.WorkflowRequestPending,
+                    new WebhookEventPayload
+                    {
+                        OccurredAt = _services.TimeProvider.GetUtcNow(),
+                        Approval = new WebhookApprovalSummary
                         {
-                            OccurredAt = _services.TimeProvider.GetUtcNow(),
-                            Approval = new WebhookApprovalSummary
-                            {
-                                RequestId = request.RequestId,
-                                RunId = execution.RunId.ToString(),
-                                WorkflowName = execution.WorkflowName,
-                            },
+                            RequestId = request.RequestId,
+                            RunId = execution.RunId.ToString(),
+                            WorkflowName = execution.WorkflowName,
                         },
-                        CancellationToken.None).ConfigureAwait(false);
-                }
-
-                return;
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
             }
+        }
+        catch (Exception exception) when (OperationCancellation.IsFailure(exception, CancellationToken.None))
+        {
+            _logger.LogWarning(exception, "The webhooks of workflow run {RunId} could not be published.", execution.RunId);
+        }
+    }
 
-            if (WorkflowRunWebhooks.EventFor(status) is not { } eventType)
-            {
-                return;
-            }
+    /// <summary>
+    /// Publishes the workflow root's <c>run.completed</c> or <c>run.failed</c> webhook; a run that waits or was
+    /// cancelled publishes none.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The agent steps are child runs and publish nothing (only a root does). The run summary carries the tree's tokens
+    /// and cost: the workflow row has none of its own. It is published after the run has closed and its share of the
+    /// quota is written. A failure here is logged and never fails the run.
+    /// </para>
+    /// </remarks>
+    // Before this a workflow produced no run.* event at all, and the
+    // documented workflow.request.pending was never sent.
+    private async ValueTask PublishRunWebhookAsync(
+        WorkflowExecution execution,
+        AgentRunScope scope,
+        RunStatus status,
+        RunError? error,
+        long startedAt,
+        RunNonTokenCost? nonTokenCost)
+    {
+        if (_services.WebhookPublisher is null || WorkflowRunWebhooks.EventFor(status) is not { } eventType)
+        {
+            return;
+        }
 
+        var tenantId = scope.TenantId ?? _services.TenantContext.TenantId;
+
+        try
+        {
             var record = await _services.RunStore.GetRunAsync(execution.RunId, CancellationToken.None).ConfigureAwait(false);
 
             await _services.WebhookPublisher.PublishAsync(

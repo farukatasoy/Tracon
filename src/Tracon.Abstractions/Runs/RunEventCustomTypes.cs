@@ -344,6 +344,40 @@ public static partial class RunEventCustomTypes
     public const string RunInjected = ReservedPrefix + "run.injected";
 
     /// <summary>
+    /// The <see cref="RunEventType.Custom"/> type of the event a workflow run writes when the answer of one of its agent
+    /// steps is incomplete: the model stopped at its output token limit or its context window, or the provider's content
+    /// filter stopped it after it wrote text.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The step's own run writes <see cref="OutputTruncated"/> or <see cref="OutputFiltered"/>; this event says the same in
+    /// the run of the workflow, where a consumer that follows only the workflow reads it. It does not fail the workflow, and
+    /// the workflow's output can still be complete: a later step may rewrite what the cut step said. A cut or filtered answer
+    /// that fails the step's run (a structured response, or a filtered answer with no content) fails the workflow instead,
+    /// and no event of this type is written for that step.
+    /// </para>
+    /// <para>
+    /// The manager of a Magentic workflow is not a step: the framework asks it for its plan and its final answer itself and
+    /// keeps the text only, so a cut final answer is reported in the manager's own run and not here. A workflow run that is
+    /// cancelled, or stopped by its time limit, before the super step of a step ends may not write that step's event.
+    /// </para>
+    /// <para>
+    /// The payload is a JSON object with <c>executorId</c> and <c>reason</c>: <c>output_limit</c>, <c>context_window</c> or
+    /// <c>content_filter</c>. <c>executorId</c> names the step the way the workflow's other events do: the node's name for an
+    /// agent step of a chain or of a graph built in code, the framework's executor id for the agent of a pattern.
+    /// <c>ToolName</c> carries the same value, as a workflow's <see cref="RunEventType.MessageDelta"/> events do. The payload
+    /// never carries the answer text, so it is written with <c>RecordToolPayloads</c> off, and the event is written with
+    /// <c>RecordMessageDeltas</c> off too.
+    /// </para>
+    /// <para>
+    /// One event for each step answer that ended that way. The reason that counts is the last one the answer reported: an
+    /// earlier turn of the step's tool loop does not count. A step that runs again (a loop in the graph, a turn of a group
+    /// chat) is a step again. The stream of a workflow run sends it as an <c>event</c> frame, like every recorded event.
+    /// </para>
+    /// </remarks>
+    public const string WorkflowStepIncomplete = ReservedPrefix + "workflow.step-incomplete";
+
+    /// <summary>
     /// Checks whether <paramref name="customType"/> is a valid custom event
     /// type: 1-128 characters, lowercase ASCII letters, digits, <c>.</c>,
     /// <c>_</c>, or <c>-</c>, starting with a letter or digit.

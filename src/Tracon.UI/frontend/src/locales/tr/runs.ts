@@ -294,6 +294,7 @@ export const trRuns: Pick<Messages, keyof typeof enRuns> = {
   "transcript.noticeFiltered": 'Content filter durdurdu',
   "transcript.noticeQuota": 'Kota eşiği aşıldı',
   "transcript.noticeContent": 'Model içeriği',
+  "transcript.noticeStep": 'Workflow adımı {step}',
   "transcript.progress": 'Tool ilerlemesi',
   "waterfall.spans_one": '{n} span',
   "waterfall.spans_other": '{n} span',

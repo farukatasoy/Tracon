@@ -919,6 +919,16 @@ function addSignal(state: TranscriptState, event: Signal): void {
       break;
     }
 
+    case SIGNAL.stepIncomplete: {
+      const reason = payload?.['reason'];
+      const notice = reason === 'content_filter' ? 'filtered' : reason === 'context_window' ? 'contextWindow' : 'truncated';
+
+      // The same three answer notices; the payload's `executorId` is what says a step, not the run, was cut.
+      state.items.push({ kind: 'notice', id, notice, summary, payload });
+
+      break;
+    }
+
     default:
       break;
   }

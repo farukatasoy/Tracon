@@ -289,6 +289,7 @@ export const enRuns = {
   "transcript.noticeFiltered": 'Stopped by the content filter',
   "transcript.noticeQuota": 'Quota threshold crossed',
   "transcript.noticeContent": 'Model content',
+  "transcript.noticeStep": 'Workflow step {step}',
   "transcript.progress": 'Tool progress',
   "waterfall.spans_one": '{n} span',
   "waterfall.spans_other": '{n} spans',

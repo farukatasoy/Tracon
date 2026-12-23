@@ -1,6 +1,7 @@
 /**
  * The run's own records that become cards in a transcript: citations, hosted
- * content, the context breakdown, tool progress and the three answer notices.
+ * content, the context breakdown, tool progress, the three answer notices and a
+ * workflow step whose answer is incomplete.
  *
  * One reader for both paths: `foldRunEvents` reads them from
  * `GET /api/runs/{id}/events`, and the playground reads the very same events from
@@ -14,7 +15,13 @@ export const SIGNAL = {
   truncated: 'tracon.output.truncated',
   filtered: 'tracon.output.filtered',
   quota: 'tracon.quota.threshold',
+  stepIncomplete: 'tracon.workflow.step-incomplete',
 } as const;
+
+/** The step a workflow executor id names: a pattern's agent carries a generated id after its name. */
+export function stepName(executorId: string): string {
+  return executorId.replace(/_[0-9a-f]{32}$/, '');
+}
 
 /** What one source of messages added to the model's first request. */
 export interface ContextSource {

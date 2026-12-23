@@ -232,7 +232,9 @@ Two consequences are worth stating plainly. A provider-side safety filter is
 `tracon.output.filtered` event when it already has text. The same holds for the output limit:
 report `ChatFinishReason.Length`, and Tracon raises
 `TraconOutputTruncatedException` for a structured request or records a
-`tracon.output.truncated` event for plain text. Throwing instead leaves the decision to
+`tracon.output.truncated` event for plain text. In a workflow, the workflow run also
+[names the step](/concepts/run-errors/#a-cut-or-filtered-step-of-a-workflow) whose answer
+ended either way. Throwing instead leaves the decision to
 your exception: one with no readable HTTP status counts against the provider's
 circuit as a connection failure does, so a healthy provider can look like it is
 failing. And a `TraconException` thrown

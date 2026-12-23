@@ -403,6 +403,7 @@ custom type can never collide with your own. Tracon writes these:
 [Content and events the run has no type for](#content-and-events-the-run-has-no-type-for)),
 `tracon.citation` and `tracon.context` (see [Citations and message sources](#citations-and-message-sources)),
 `tracon.tool.progress` (see [Tool progress](#tool-progress)),
+`tracon.workflow.step-incomplete` (see [A cut or filtered step of a workflow](/concepts/run-errors/#a-cut-or-filtered-step-of-a-workflow)),
 `tracon.tool.input.declined` (a [server's request for input](/concepts/tools/#a-server-asks-the-user-for-input)
 that Tracon answered with `decline`), `tracon.agui.tools.ignored` (tools an
 [AG-UI front end](/guides/ag-ui/#front-end-tools) declared that the agent does not carry) and
@@ -449,8 +450,8 @@ Both types follow `RecordToolPayloads`: with it off the event and its `Text` sta
 payload is `null`. A `tracon.content` event of a hosted call also names the call in
 `toolCallId`, also with payloads off, and the live stream of an agent run sends it as it is
 recorded (see [What a live stream shows while the run goes on](#what-a-live-stream-shows-while-the-run-goes-on)).
-A workflow run only ever writes `tracon.workflow.event`, and
-its stream (`POST /api/workflows/{name}/run`) sends it as an `event` frame like every
+Of these two types, a workflow run writes only `tracon.workflow.event`.
+Its stream (`POST /api/workflows/{name}/run`) sends it as an `event` frame like every
 other recorded event.
 
 ### Citations and message sources
@@ -724,8 +725,8 @@ given. Every other event is in the store when its sink call is made.
 **When a sink hears the end, the row says it ended.** The closing event (`RunCompleted`, `RunFailed`,
 `RunAwaitingInput`) reaches the sinks after the run's final state is written: `IRunStore.GetRunAsync` inside the
 sink returns the final `status`, `error` and `cancelRequestedAt`. For a workflow run that waits, its requests are
-pending and in the inbox by then, so a sink can answer one at once (see
-[answering from a sink](/concepts/workflow-requests/#answering-from-a-sink)). Only a store that failed breaks
+pending and in the inbox by then, and their [webhook](/concepts/webhooks/#delivery) deliveries are recorded, so a sink can
+answer one at once (see [answering from a sink](/concepts/workflow-requests/#answering-from-a-sink)). Only a store that failed breaks
 this: the sinks are told the end anyway, and the row says what the store kept.
 
 ## Errors are classified

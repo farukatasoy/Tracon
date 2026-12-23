@@ -165,7 +165,7 @@ is the list.
 
 | Capability | Enable it | Storage and execution model |
 |---|---|---|
-| Multi-agent workflows | `Tracon.Workflows`, `UseWorkflows()`, and `AddWorkflow()` | Compiled graphs execute MAF workflow nodes and record a root run; a stored workflow keeps a version history that can be compared and rolled back, a step can pin a version of a stored agent, and a `Handoff` workflow names who may hand off to whom (`Handoffs`) with a per-run limit (`MaxHandoffs`, error type `handoff_limit_exceeded`) |
+| Multi-agent workflows | `Tracon.Workflows`, `UseWorkflows()`, and `AddWorkflow()` | Compiled graphs execute MAF workflow nodes and record a root run; a stored workflow keeps a version history that can be compared and rolled back, a step can pin a version of a stored agent, and a `Handoff` workflow names who may hand off to whom (`Handoffs`) with a per-run limit (`MaxHandoffs`, error type `handoff_limit_exceeded`); a step whose answer is cut off or filtered is named on the workflow run (`tracon.workflow.step-incomplete`) |
 | Tenant run cap | `MaxConcurrentRunsPerTenant`, `MaxLeasedPerTenant` | One tenant cannot take every workflow slot of a process or the front of the job queue: its run over the limit waits `Queued` for a tenant slot and holds no shared one, and a worker leases queued workflow jobs of a tenant under the limit first; across processes the count is read, not locked. Your own handlers get the same fairness in the queue from `Tracon:Scheduling:TenantCaps` (one entry for each set of handler keys with its own `MaxLeasedPerTenant`; soft, off by default; counted apart from the workflow cap, and the key sets must not overlap) |
 | Durable checkpoints | Workflow options and a SQL store | A workflow can resume after a restart instead of starting again; the resume compiles the definition version the run recorded, so an edit made while it waits changes nothing for it |
 | Human input | Workflow request and response endpoints, `WorkflowResponseMode` | A waiting workflow resumes from its checkpoint as a new execution step; an agent's tool call that needs approval is a request of the form `ToolApproval` (approve or refuse it, give a reason, optionally save a rule), where a pattern hosts the agent; every answer that starts a run is audited first, and a `SingleAnswer` workflow takes one answer per request (a repeat follows the first run, a different answer gets `409`), and an administrator can release an answer whose run failed or was erased; a request past its time limit takes no answer; `GET /api/workflows/requests` lists the tenant's waiting requests, and a `RequestTimeout` closes a run nobody answered (`run.failed`) so retention can release what it kept |
@@ -3708,6 +3708,36 @@ carry. No event, and no frame, is written while run recording is off
 (`Tracon:RunRecording:Enabled`). On `/v1/responses` the same answer is `incomplete`
 with the reason `content_filter` (see [OpenAI-compatible API](/guides/openai-api/)).
 
+### A cut or filtered step of a workflow
+
+An agent step of a workflow is a run of its own, and that run writes the event above. The run of the workflow says it too,
+so a client that follows only the workflow learns that the answer of a step is incomplete. It writes a `Custom` run event
+of type `tracon.workflow.step-incomplete` with this payload:
+
+```json
+{ "executorId": "review", "reason": "output_limit" }
+```
+
+| `reason` | What happened to the answer of the step |
+|---|---|
+| `output_limit` | The model stopped at its output token limit |
+| `context_window` | The model's context window was full |
+| `content_filter` | The provider's content filter stopped the model after it wrote text |
+
+- **The workflow does not fail.** Its output can still be complete, because a later step can rewrite what the cut step said.
+- **A step that fails writes no such event.** A cut structured response, or a filtered answer with nothing in it, fails the
+  run of the step and the workflow with it.
+- **One event for each step answer that ended that way.** The last reason of the answer counts, so an earlier turn of the
+  step's tool loop does not. A step that runs again (a loop in the graph, a turn of a group chat) is a new step answer.
+- **`executorId` names the step** as the workflow's other events do. For an agent node of a `Sequential` node list and for a
+  `GetWorkflowAgentStep` step it is the node's name. For the agent of a pattern it is the framework's executor id, which
+  carries a generated suffix, so do not compare it with the agent name for equality.
+- **It carries no answer text.** It is written with `RecordToolPayloads` and `RecordMessageDeltas` off.
+
+The workflow's stream sends it as an `event` frame, like every recorded event. Two cases are not covered. The manager of a
+`Magentic` workflow is not a step, so its cut final answer is reported in the manager's own run only. And a workflow run
+that is cancelled, or stopped by its time limit, before the super step of a step ends may not write the event of that step.
+
 ### A content guard that cannot inspect
 
 A [content guard](/concepts/governance/#content-guards) fails closed. When its service answers
@@ -4239,6 +4269,7 @@ custom type can never collide with your own. Tracon writes these:
 [Content and events the run has no type for](#content-and-events-the-run-has-no-type-for)),
 `tracon.citation` and `tracon.context` (see [Citations and message sources](#citations-and-message-sources)),
 `tracon.tool.progress` (see [Tool progress](#tool-progress)),
+`tracon.workflow.step-incomplete` (see [A cut or filtered step of a workflow](/concepts/run-errors/#a-cut-or-filtered-step-of-a-workflow)),
 `tracon.tool.input.declined` (a [server's request for input](/concepts/tools/#a-server-asks-the-user-for-input)
 that Tracon answered with `decline`), `tracon.agui.tools.ignored` (tools an
 [AG-UI front end](/guides/ag-ui/#front-end-tools) declared that the agent does not carry) and
@@ -4285,8 +4316,8 @@ Both types follow `RecordToolPayloads`: with it off the event and its `Text` sta
 payload is `null`. A `tracon.content` event of a hosted call also names the call in
 `toolCallId`, also with payloads off, and the live stream of an agent run sends it as it is
 recorded (see [What a live stream shows while the run goes on](#what-a-live-stream-shows-while-the-run-goes-on)).
-A workflow run only ever writes `tracon.workflow.event`, and
-its stream (`POST /api/workflows/{name}/run`) sends it as an `event` frame like every
+Of these two types, a workflow run writes only `tracon.workflow.event`.
+Its stream (`POST /api/workflows/{name}/run`) sends it as an `event` frame like every
 other recorded event.
 
 ### Citations and message sources
@@ -4560,8 +4591,8 @@ given. Every other event is in the store when its sink call is made.
 **When a sink hears the end, the row says it ended.** The closing event (`RunCompleted`, `RunFailed`,
 `RunAwaitingInput`) reaches the sinks after the run's final state is written: `IRunStore.GetRunAsync` inside the
 sink returns the final `status`, `error` and `cancelRequestedAt`. For a workflow run that waits, its requests are
-pending and in the inbox by then, so a sink can answer one at once (see
-[answering from a sink](/concepts/workflow-requests/#answering-from-a-sink)). Only a store that failed breaks
+pending and in the inbox by then, and their [webhook](/concepts/webhooks/#delivery) deliveries are recorded, so a sink can
+answer one at once (see [answering from a sink](/concepts/workflow-requests/#answering-from-a-sink)). Only a store that failed breaks
 this: the sinks are told the end anyway, and the row says what the store kept.
 
 ## Errors are classified
@@ -6359,6 +6390,24 @@ keeps its earlier status. A retry of the job that finds the entry already `Deliv
 stops between the send and the record can send the same event twice, so deduplicate
 on the `X-Tracon-Delivery` header, which carries the delivery id.
 
+The delivery of `workflow.request.pending` is recorded before any
+[run event sink](/concepts/runs/#observing-events-beyond-the-store) hears that the run waits,
+so it is queued before an answer that a sink gives. A delivery that cannot be recorded is
+logged, and the run goes on. This orders the record only. The order in which HTTP deliveries
+reach your receiver is not promised. A client that polls the
+[list of waiting requests](/concepts/workflow-requests/) can also answer a request before its
+webhook arrives.
+
+```mermaid
+flowchart LR
+    accTitle: What happens before a run event sink hears that a workflow run waits
+    accDescr: The run is stored as awaiting input, its requests become pending, and one workflow.request.pending delivery is queued for each request. Only then do the run event sinks hear that the run waits. The job queue sends each delivery to your receiver later, on its own schedule.
+    WAIT["run is stored as<br/>AwaitingInput"] --> REQ["its requests<br/>are pending"]
+    REQ --> QUEUE["a delivery is queued<br/>for each request"]
+    QUEUE --> SINK["sinks hear<br/>RunAwaitingInput"]
+    QUEUE -.->|"later, from the job queue"| RECV["your receiver"]
+```
+
 A subscription is disabled after `Tracon:Webhooks:DisableAfterConsecutiveFailures`
 consecutive failed deliveries (20 by default); a success sets the count back to zero.
 Saving the subscription also sets it back to zero, so fix the address and turn it on again
@@ -7470,7 +7519,8 @@ request expects, or the time limit above already closed the run. See
 ## Answering from a sink
 
 An `IRunEventSink` hears a waiting workflow run's `RunAwaitingInput` event after the run is
-`AwaitingInput` in the store and after its requests are pending and in this list. A host that
+`AwaitingInput` in the store, after its requests are pending and in this list, and after their
+`workflow.request.pending` [webhook deliveries](/concepts/webhooks/#delivery) are recorded. A host that
 answers on that event does not have to poll: it can list the requests and queue an answer from the
 sink, or from a task the sink starts (the sink is on the run's hot path, so keep the sink call short).
 
@@ -7510,9 +7560,13 @@ public sealed class AnswerOnRequest(IServiceScopeFactory scopes) : IRunEventSink
 }
 ```
 
-The payload is `null` when the requests could not be read and when
-`Tracon:RunRecording:RecordToolPayloads` is off; the pending list still has them. Read the requests
-under the event's own tenant: a run of another tenant is not found.
+The payload holds ids only, so it is written with `Tracon:RunRecording:RecordToolPayloads` off too.
+(The same event of an agent run that waits for an approval or an input names tools, so it follows the
+option.) The payload is `null` when the requests could not be read; the pending list still has them.
+Read the requests under the event's own tenant: a run of another tenant is not found.
+
+`RecordToolPayloads` does not keep what a request asks out of the run record. The `WorkflowRequest`
+event of the run carries the prompt or data, with the option off as well.
 
 ## Read next
 
@@ -7579,6 +7633,10 @@ the provider never answered. Match the wait-limit type with
 rejects the step's call ends the step's run and the workflow's run with `upstream_error` and the status; with
 `Tracon:Observability:RecordProviderErrorText` on, both error messages also end with what the provider said
 (see [Read why a provider refused a call](/concepts/run-errors/#read-why-a-provider-refused-a-call)).
+
+A step whose answer is only incomplete (cut at the output limit or the context window, or stopped by a content filter
+after it wrote text) does not fail the run. The workflow run names the step in a `tracon.workflow.step-incomplete` event
+([A cut or filtered step of a workflow](/concepts/run-errors/#a-cut-or-filtered-step-of-a-workflow)).
 
 A tool that asks for approval is not a refusal where the pattern hosts the agent: the
 workflow waits for a person ([A tool that asks for approval](#a-tool-that-asks-for-approval)).
@@ -21972,7 +22030,7 @@ run inspection:
 | `RunRecording.Enabled` | `true` | When false, no run event is written |
 | `RecordMessageDeltas` | `true` | Turning it off reduces write volume for streaming runs |
 | `WriteDeltasBehind` | `true` | The stream does not wait for the store once for each chunk: chunks queue and are written in groups. A process that dies loses the chunks still queued (about one round trip of text, at most 1,024 chunks), and the store keeps the start of the reply. `false` writes each chunk before the stream continues. See [Streamed text is written behind the stream](/concepts/runs/#streamed-text-is-written-behind-the-stream) |
-| `RecordToolPayloads` | `true` | Tool arguments and results can contain personal or secret data |
+| `RecordToolPayloads` | `true` | Tool arguments and results can contain personal or secret data. Payloads that a client acts on are written with it off too. One of them, a workflow's `WorkflowRequest` event, carries the prompt or data of the request |
 | `RecordCitationUrls` | `false` | A citation event writes the scheme and host of its source; `true` writes the whole address, which can hold a signed credential. User information is never written |
 | `RecordReasoningDeltas` | `false` | Off unlike the other flags: reasoning output can run far longer than the answer and can restate input the answer never shows |
 | `MaxPayloadLength` | 8,192 characters | Valid range is 0 through 1,048,576; `0` means no truncation |
@@ -24028,7 +24086,9 @@ Two consequences are worth stating plainly. A provider-side safety filter is
 `tracon.output.filtered` event when it already has text. The same holds for the output limit:
 report `ChatFinishReason.Length`, and Tracon raises
 `TraconOutputTruncatedException` for a structured request or records a
-`tracon.output.truncated` event for plain text. Throwing instead leaves the decision to
+`tracon.output.truncated` event for plain text. In a workflow, the workflow run also
+[names the step](/concepts/run-errors/#a-cut-or-filtered-step-of-a-workflow) whose answer
+ended either way. Throwing instead leaves the decision to
 your exception: one with no readable HTTP status counts against the provider's
 circuit as a connection failure does, so a healthy provider can look like it is
 failing. And a `TraconException` thrown
@@ -30997,6 +31057,10 @@ No other custom event reaches this stream; a tool's own `Custom` event stays on
 needs no change. If the run store cannot be read at that point, the stream still
 ends with `done`, without the notices, and the server logs a warning; the run's
 events keep them.
+
+A workflow stream has no `custom` frames: it sends each recorded event as an `event`
+frame. That includes `tracon.workflow.step-incomplete`, which a workflow run writes when
+[a step's answer is cut off or filtered](/concepts/run-errors/#a-cut-or-filtered-step-of-a-workflow).
 
 An agent with a [loop](/concepts/agent-loops/) streams every
 iteration, so the `update` frames carry the drafts and the feedback as well as the
@@ -41774,7 +41838,8 @@ The transcript, in the playground and on a recorded run, also shows what the run
 - **Progress.** A running MCP tool shows its server's last report on the tool card, as a bar when the server gave a
   total.
 - **Notices.** An answer cut off at the output limit or the context window, one a content filter stopped, and a
-  crossed quota threshold show as badges.
+  crossed quota threshold show as badges. On the recorded run of a workflow, the badge of a
+  [cut or filtered step](/concepts/run-errors/#a-cut-or-filtered-step-of-a-workflow) also names the step.
 
 With `RunRecording:RecordToolPayloads` off, a recorded citation or hosted call keeps its summary and says that the
 payload is not recorded.

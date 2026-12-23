@@ -74,6 +74,46 @@ public sealed class RunEventSinkClosingOrderTests
     }
 
     [Fact]
+    public async Task What_belongs_to_the_end_cannot_append_to_the_run_and_does_not_hang_it()
+    {
+        var store = new InMemoryRunStore();
+        var sink = new ReadingSink(store);
+        var writer = NewWriter(store, sink);
+        Exception? refused = null;
+
+        await writer.StartAsync(Start(writer), "hello");
+
+        // The hook runs under the append gate: without the refusal this append waits for the call that is making it.
+        await writer.CompleteAsync(
+            RunStatus.AwaitingInput,
+            beforeClosingSinkDispatch: async () =>
+            {
+                refused = await Should.ThrowAsync<InvalidOperationException>(
+                    async () => await writer.AppendAsync(new RunEventDraft(RunEventType.MessageDelta) { Text = "late" }));
+            }).AsTask().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        refused.ShouldNotBeNull();
+        sink.Closing.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_closing_payload_is_written_with_tool_payloads_off_only_when_it_holds_ids_only(bool idsOnly)
+    {
+        const string Payload = "[{\"requestId\":\"r1\",\"portId\":\"p\"}]";
+        var store = new InMemoryRunStore();
+        var writer = new RunEventWriter(
+            store, new TraconRunRecordingOptions { RecordToolPayloads = false }, NullLogger.Instance, TraconId.NewId(), metrics: null);
+
+        await writer.StartAsync(Start(writer), "hello");
+        var closing = await writer.CompleteAsync(
+            RunStatus.AwaitingInput, closingEventPayload: Payload, closingPayloadHoldsIdsOnly: idsOnly);
+
+        closing.ShouldNotBeNull().Payload.ShouldBe(idsOnly ? Payload : null);
+    }
+
+    [Fact]
     public async Task A_store_that_refuses_the_closing_write_does_not_cost_the_sinks_the_end()
     {
         var inner = new InMemoryRunStore();

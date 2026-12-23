@@ -321,7 +321,11 @@ public sealed class TraconRunRecordingOptions
     /// <summary>Gets or sets whether tool arguments and results are recorded.</summary>
     /// <remarks>
     /// Tool arguments can contain personal data. A data-retention policy can
-    /// disable this flag.
+    /// disable this flag. It empties the <c>Payload</c> of the run events, with the
+    /// exceptions <see cref="RunEventType"/> lists: payloads a client acts on. One of
+    /// them, <see cref="RunEventType.WorkflowRequest"/>, carries what the request asks
+    /// (its prompt or data), so turning this off does not keep that content out of the
+    /// store.
     /// </remarks>
     public bool RecordToolPayloads { get; set; } = true;
 

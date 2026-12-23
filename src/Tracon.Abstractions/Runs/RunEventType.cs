@@ -22,10 +22,13 @@ namespace Tracon;
 /// With it off the event still appears in the stream and <c>Text</c> still
 /// carries its summary, but <c>Payload</c> is <see langword="null"/> — so a
 /// payload described below is what the field holds when it is written, not a
-/// promise that it is always there. Four exceptions always carry theirs,
+/// promise that it is always there. Five exceptions always carry theirs,
 /// because there the payload is the function rather than an observability
 /// detail: <see cref="WorkflowRequest"/>, which is the only place a pending
-/// human request can be read from, <see cref="WorkflowResponseApplied"/>, which
+/// human request can be read from, <see cref="RunAwaitingInput"/> of a waiting
+/// <em>workflow</em>, whose payload names its requests by id and port and nothing
+/// they ask (the same event of an agent run that waits for an approval or an input
+/// follows the option, because it names tools), <see cref="WorkflowResponseApplied"/>, which
 /// is the only link from an answer's run back to the run it answered,
 /// <see cref="LoopIterationCompleted"/>, whose payload is counters, flags and criterion kinds (never
 /// the feedback text) and is what a client reads to tell which iteration just ended and whether another
@@ -33,9 +36,10 @@ namespace Tracon;
 /// <see cref="Custom"/> of the reserved notice types <c>RunEventCustomTypes.QuotaThreshold</c>,
 /// <c>RunEventCustomTypes.OutputTruncated</c>, <c>RunEventCustomTypes.OutputFiltered</c>,
 /// <c>RunEventCustomTypes.ToolInputDeclined</c>, <c>RunEventCustomTypes.ClientCallWithheld</c>,
-/// <c>RunEventCustomTypes.Context</c>, <c>RunEventCustomTypes.RunInjected</c> and
+/// <c>RunEventCustomTypes.Context</c>, <c>RunEventCustomTypes.RunInjected</c>,
+/// <c>RunEventCustomTypes.WorkflowStepIncomplete</c> and
 /// <c>RunEventCustomTypes.ToolProgress</c>, whose payload names what happened (the dedup key a client acts
-/// on, the provider, a reason code, a count of messages by source, the numbers of a progress report) and
+/// on, the provider, a reason code, a count of messages by source, the step of a workflow, the numbers of a progress report) and
 /// never carries a tool's input or output, the answer text, or a server's free text. A consumer's OWN
 /// <see cref="Custom"/> event is not exempt, and neither are the other reserved types
 /// (<c>RunEventCustomTypes.Content</c>, <c>RunEventCustomTypes.Citation</c>,
@@ -172,7 +176,9 @@ public enum RunEventType
     /// <c>Payload</c> is a JSON array that names them, one entry per request the run waits
     /// on: <c>requestId</c> and <c>portId</c>. It never carries the request's prompt or data;
     /// those are read from the <see cref="WorkflowRequest"/> event or the run's pending
-    /// request list. <c>Payload</c> is <see langword="null"/> when the requests could not be
+    /// request list. It is written with <c>TraconRunRecordingOptions.RecordToolPayloads</c>
+    /// off too, so a client that follows the stream can name the request it must answer.
+    /// <c>Payload</c> is <see langword="null"/> when the requests could not be
     /// read; the same requests are then read from the run's pending request list. For a root run closing with
     /// <see cref="RunStatus.AwaitingApproval"/>, <c>Payload</c> is a JSON array, one
     /// entry per pending tool call: <c>requestId</c>, <c>toolName</c>, and — when a

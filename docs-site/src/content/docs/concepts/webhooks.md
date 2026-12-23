@@ -82,6 +82,24 @@ keeps its earlier status. A retry of the job that finds the entry already `Deliv
 stops between the send and the record can send the same event twice, so deduplicate
 on the `X-Tracon-Delivery` header, which carries the delivery id.
 
+The delivery of `workflow.request.pending` is recorded before any
+[run event sink](/concepts/runs/#observing-events-beyond-the-store) hears that the run waits,
+so it is queued before an answer that a sink gives. A delivery that cannot be recorded is
+logged, and the run goes on. This orders the record only. The order in which HTTP deliveries
+reach your receiver is not promised. A client that polls the
+[list of waiting requests](/concepts/workflow-requests/) can also answer a request before its
+webhook arrives.
+
+```mermaid
+flowchart LR
+    accTitle: What happens before a run event sink hears that a workflow run waits
+    accDescr: The run is stored as awaiting input, its requests become pending, and one workflow.request.pending delivery is queued for each request. Only then do the run event sinks hear that the run waits. The job queue sends each delivery to your receiver later, on its own schedule.
+    WAIT["run is stored as<br/>AwaitingInput"] --> REQ["its requests<br/>are pending"]
+    REQ --> QUEUE["a delivery is queued<br/>for each request"]
+    QUEUE --> SINK["sinks hear<br/>RunAwaitingInput"]
+    QUEUE -.->|"later, from the job queue"| RECV["your receiver"]
+```
+
 A subscription is disabled after `Tracon:Webhooks:DisableAfterConsecutiveFailures`
 consecutive failed deliveries (20 by default); a success sets the count back to zero.
 Saving the subscription also sets it back to zero, so fix the address and turn it on again

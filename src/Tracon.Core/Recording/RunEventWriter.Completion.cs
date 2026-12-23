@@ -31,6 +31,11 @@ public sealed partial class RunEventWriter
     /// <see cref="RunStatus.AwaitingInput"/> or <see cref="RunStatus.AwaitingApproval"/>.
     /// Ignored for every other status. See <see cref="RunEventType.RunAwaitingInput"/>.
     /// </param>
+    /// <param name="closingPayloadHoldsIdsOnly">
+    /// Whether <paramref name="closingEventPayload"/> holds identifiers only, never content, so it is written with
+    /// <c>RecordToolPayloads</c> off. Only the workflow runner's list of the requests it waits on says so: an agent run's
+    /// pending approvals name tools and what a presenter resolved from their arguments, which the option keeps out.
+    /// </param>
     /// <param name="beforeClosingSinkDispatch">
     /// Runs after the closing event and the closing state of the row are in the store and before the sinks hear the end:
     /// the records that belong to the end (the inbox rows of a waiting workflow) are written here, so a sink that reads
@@ -60,6 +65,7 @@ public sealed partial class RunEventWriter
         string? modelId = null,
         string? modelProvider = null,
         string? closingEventPayload = null,
+        bool closingPayloadHoldsIdsOnly = false,
         Func<ValueTask>? beforeClosingSinkDispatch = null,
         CancellationToken cancellationToken = default)
     {
@@ -82,7 +88,11 @@ public sealed partial class RunEventWriter
             // fell to the default branch below, which announced every
             // approval-required run as canceled.
             RunStatus.AwaitingInput or RunStatus.AwaitingApproval
-                => new RunEventDraft(RunEventType.RunAwaitingInput) { Payload = closingEventPayload },
+                => new RunEventDraft(RunEventType.RunAwaitingInput)
+                {
+                    Payload = closingEventPayload,
+                    PayloadHoldsIdsOnly = closingPayloadHoldsIdsOnly,
+                },
 
             // A stop nobody asked for names itself (the run's deadline, the job's time limit, the host stopping); a stop
             // the caller asked for carries no error and keeps the fixed sentence.
@@ -203,6 +213,10 @@ public sealed partial class RunEventWriter
 
                 if (beforeSinks is not null)
                 {
+                    // What is written here runs under the append gate, and it calls seams a consumer replaces (the webhook
+                    // publisher): an append from inside one would wait for this very call, so it fails instead.
+                    DispatchingWriter.Value = this;
+
                     try
                     {
                         await beforeSinks().ConfigureAwait(false);

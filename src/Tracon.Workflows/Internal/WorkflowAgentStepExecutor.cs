@@ -31,20 +31,31 @@ namespace Tracon;
 /// loop agent's every iteration out of reach of the rule that a caller reading the answer gets the
 /// final iteration only.
 /// </para>
+/// <para>
+/// Because nothing is streamed, the step raises <see cref="WorkflowStepIncompleteEvent"/> itself for an answer that was
+/// cut off or filtered; a streamed step is read from its updates.
+/// </para>
 /// </remarks>
 internal sealed class WorkflowAgentStepExecutor : FunctionExecutor<List<ChatMessage>, List<ChatMessage>>
 {
     public WorkflowAgentStepExecutor(string id, AIAgent agent)
-        : base(id, (messages, _, cancellationToken) => RunAsync(agent, messages, cancellationToken))
+        : base(id, (messages, context, cancellationToken) => RunAsync(id, agent, messages, context, cancellationToken))
     {
     }
 
     private static async ValueTask<List<ChatMessage>> RunAsync(
+        string id,
         AIAgent agent,
         List<ChatMessage> messages,
+        IWorkflowContext context,
         CancellationToken cancellationToken)
     {
         var response = await agent.RunAsync(messages, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        if (response.FinishReason is { } reason && FinishReasonDetectingChatClient.IsIncomplete(reason))
+        {
+            await context.AddEventAsync(new WorkflowStepIncompleteEvent(id, reason), cancellationToken).ConfigureAwait(false);
+        }
 
         return [.. response.Messages];
     }

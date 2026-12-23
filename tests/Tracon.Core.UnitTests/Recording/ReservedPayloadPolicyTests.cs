@@ -18,6 +18,7 @@ public sealed class ReservedPayloadPolicyTests
     [InlineData(RunEventCustomTypes.OutputFiltered)]
     [InlineData(RunEventCustomTypes.Context)]
     [InlineData(RunEventCustomTypes.ToolProgress)]
+    [InlineData(RunEventCustomTypes.WorkflowStepIncomplete)]
     public async Task A_notice_whose_payload_is_the_function_keeps_it_with_payloads_off(string customType)
     {
         var writer = await CreateStartedWriterAsync(recordToolPayloads: false);

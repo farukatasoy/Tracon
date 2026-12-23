@@ -3,7 +3,7 @@ import { count, prettyJson } from '../lib/format';
 import { usePlural, useT, type MessageKey } from '../lib/i18n';
 import { safeUrl } from '../lib/safe-url';
 import type { ContextSource, HostedTool, ToolProgress } from '../lib/signals';
-import { finite, text } from '../lib/signals';
+import { finite, stepName, text } from '../lib/signals';
 import type { TranscriptItem } from '../lib/transcript';
 import { Badge, CodeBlock, cx, Surface } from './ui';
 import { CheckIcon } from './icons';
@@ -134,7 +134,8 @@ const NOTICE_LABEL = {
 export function Notice({ item }: { item: Extract<TranscriptItem, { kind: 'notice' }> }): ReactNode {
   const t = useT();
   const error = item.notice === 'content' && item.payload?.['type'] === 'error';
-  const detail = noticeDetail(item);
+  const step = text(item.payload?.['executorId']);
+  const detail = step === null ? noticeDetail(item) : t('transcript.noticeStep', { step: stepName(step) });
 
   return (
     <div data-testid="transcript-notice" data-notice={item.notice} className="flex flex-wrap items-center gap-2 text-sm">

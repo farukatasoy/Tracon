@@ -227,6 +227,36 @@ carry. No event, and no frame, is written while run recording is off
 (`Tracon:RunRecording:Enabled`). On `/v1/responses` the same answer is `incomplete`
 with the reason `content_filter` (see [OpenAI-compatible API](/guides/openai-api/)).
 
+### A cut or filtered step of a workflow
+
+An agent step of a workflow is a run of its own, and that run writes the event above. The run of the workflow says it too,
+so a client that follows only the workflow learns that the answer of a step is incomplete. It writes a `Custom` run event
+of type `tracon.workflow.step-incomplete` with this payload:
+
+```json
+{ "executorId": "review", "reason": "output_limit" }
+```
+
+| `reason` | What happened to the answer of the step |
+|---|---|
+| `output_limit` | The model stopped at its output token limit |
+| `context_window` | The model's context window was full |
+| `content_filter` | The provider's content filter stopped the model after it wrote text |
+
+- **The workflow does not fail.** Its output can still be complete, because a later step can rewrite what the cut step said.
+- **A step that fails writes no such event.** A cut structured response, or a filtered answer with nothing in it, fails the
+  run of the step and the workflow with it.
+- **One event for each step answer that ended that way.** The last reason of the answer counts, so an earlier turn of the
+  step's tool loop does not. A step that runs again (a loop in the graph, a turn of a group chat) is a new step answer.
+- **`executorId` names the step** as the workflow's other events do. For an agent node of a `Sequential` node list and for a
+  `GetWorkflowAgentStep` step it is the node's name. For the agent of a pattern it is the framework's executor id, which
+  carries a generated suffix, so do not compare it with the agent name for equality.
+- **It carries no answer text.** It is written with `RecordToolPayloads` and `RecordMessageDeltas` off.
+
+The workflow's stream sends it as an `event` frame, like every recorded event. Two cases are not covered. The manager of a
+`Magentic` workflow is not a step, so its cut final answer is reported in the manager's own run only. And a workflow run
+that is cancelled, or stopped by its time limit, before the super step of a step ends may not write the event of that step.
+
 ### A content guard that cannot inspect
 
 A [content guard](/concepts/governance/#content-guards) fails closed. When its service answers

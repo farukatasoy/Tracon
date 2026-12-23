@@ -207,7 +207,8 @@ The transcript, in the playground and on a recorded run, also shows what the run
 - **Progress.** A running MCP tool shows its server's last report on the tool card, as a bar when the server gave a
   total.
 - **Notices.** An answer cut off at the output limit or the context window, one a content filter stopped, and a
-  crossed quota threshold show as badges.
+  crossed quota threshold show as badges. On the recorded run of a workflow, the badge of a
+  [cut or filtered step](/concepts/run-errors/#a-cut-or-filtered-step-of-a-workflow) also names the step.
 
 With `RunRecording:RecordToolPayloads` off, a recorded citation or hosted call keeps its summary and says that the
 payload is not recorded.

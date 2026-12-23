@@ -56,7 +56,10 @@ internal sealed class WorkflowResponseHarness
     /// Whether a queued job continues a run its process stopped (one continuation allowed).
     /// </param>
     /// <param name="configureTracon">More Tracon configuration.</param>
-    /// <param name="configureServices">More service registrations, made after Tracon's own.</param>
+    /// <param name="configureServices">
+    /// More service registrations, made before Tracon's own, so they win where Tracon registers with <c>TryAdd</c>. To wrap
+    /// a service Tracon registers, use <paramref name="configureTracon"/> and its <c>Services</c>.
+    /// </param>
     /// <returns>The host.</returns>
     public Task<TraconTestHost> StartAsync(
         bool runWorker = true,

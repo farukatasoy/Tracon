@@ -59,6 +59,10 @@ rejects the step's call ends the step's run and the workflow's run with `upstrea
 `Tracon:Observability:RecordProviderErrorText` on, both error messages also end with what the provider said
 (see [Read why a provider refused a call](/concepts/run-errors/#read-why-a-provider-refused-a-call)).
 
+A step whose answer is only incomplete (cut at the output limit or the context window, or stopped by a content filter
+after it wrote text) does not fail the run. The workflow run names the step in a `tracon.workflow.step-incomplete` event
+([A cut or filtered step of a workflow](/concepts/run-errors/#a-cut-or-filtered-step-of-a-workflow)).
+
 A tool that asks for approval is not a refusal where the pattern hosts the agent: the
 workflow waits for a person ([A tool that asks for approval](#a-tool-that-asks-for-approval)).
 It is a refusal for an agent node of a `Sequential` node list, for `GetWorkflowAgentStep` and for

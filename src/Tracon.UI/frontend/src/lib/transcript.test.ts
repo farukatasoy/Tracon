@@ -834,4 +834,20 @@ describe('run signals', () => {
       'content',
     ]);
   });
+
+  it('turns a cut workflow step into the notice of its reason', () => {
+    const state = foldRunEvents(
+      ['output_limit', 'context_window', 'content_filter'].map((reason, index) =>
+        signal('tracon.workflow.step-incomplete', index + 1, {
+          payload: JSON.stringify({ executorId: `writer_${'a'.repeat(32)}`, reason }),
+        }),
+      ),
+    );
+
+    expect(state.items.map((item) => (item.kind === 'notice' ? item.notice : item.kind))).toEqual([
+      'truncated',
+      'contextWindow',
+      'filtered',
+    ]);
+  });
 });

@@ -6796,3 +6796,4 @@ Tracon.TraconContentGuardException.TraconContentGuardException() -> void
 Tracon.TraconContentGuardException.TraconContentGuardException(string! message) -> void
 Tracon.TraconContentGuardException.TraconContentGuardException(string! message, System.Exception! innerException) -> void
 override Tracon.TraconContentGuardException.ErrorType.get -> string!
+const Tracon.RunEventCustomTypes.WorkflowStepIncomplete = "tracon.workflow.step-incomplete" -> string!

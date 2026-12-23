@@ -113,10 +113,40 @@ internal static class WorkflowEventMapper
                 Text = DescribeOutput(output),
             },
 
+            // A step that asked its agent for the whole answer says so itself; a streamed step is read from its
+            // updates (WorkflowStepReasons).
+            WorkflowStepIncompleteEvent incomplete => DescribeIncompleteStep(incomplete.ExecutorId, incomplete.Reason),
+
             // An event Tracon has no type for is RECORDED, not dropped. A code
             // workflow can raise its own WorkflowEvent, and a later MAF can add a type;
             // either way the run record must show it happened.
             _ => new WorkflowEventMapping(DescribeUnrecognized(workflowEvent, maxPayloadLength), IsKnown: false),
+        };
+    }
+
+    /// <summary>
+    /// Describes a step whose answer is incomplete as a reserved
+    /// <see cref="RunEventCustomTypes.WorkflowStepIncomplete"/> draft: the step and a reason code, never the answer.
+    /// </summary>
+    /// <param name="executorId">The step.</param>
+    /// <param name="reason">A finish reason <see cref="FinishReasonDetectingChatClient.IsIncomplete"/> accepts.</param>
+    /// <returns>The draft to append with the writer's reserved path.</returns>
+    public static RunEventDraft DescribeIncompleteStep(string executorId, ChatFinishReason reason)
+    {
+        var code = FinishReasonDetectingChatClient.IsContentFilter(reason) ? OutputTruncatedEventPayload.ContentFilterReason
+            : reason == TraconFinishReasons.ContextWindowExceeded ? OutputTruncatedEventPayload.ContextWindowCause
+            : OutputTruncatedEventPayload.OutputLimitCause;
+
+        return new RunEventDraft(RunEventType.Custom)
+        {
+            CustomType = RunEventCustomTypes.WorkflowStepIncomplete,
+            ToolName = executorId,
+            Text = "A workflow step's answer is incomplete.",
+            Payload = ContentEventPayload.Build(writer =>
+            {
+                ContentEventPayload.WriteString(writer, "executorId", executorId);
+                ContentEventPayload.WriteString(writer, "reason", code);
+            }),
         };
     }
 
@@ -184,7 +214,10 @@ internal static class WorkflowEventMapper
         return DescribeData(output.Data);
     }
 
-    private static string? ResolveExecutorId(AgentResponseUpdateEvent update)
+    /// <summary>Gets the executor that streamed an update; <see langword="null"/> when none is named.</summary>
+    /// <param name="update">The update event.</param>
+    /// <returns>The executor id.</returns>
+    public static string? ResolveExecutorId(AgentResponseUpdateEvent update)
     {
         if (!string.IsNullOrWhiteSpace(update.ExecutorId))
         {

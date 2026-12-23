@@ -618,6 +618,16 @@ public readonly record struct RunEventDraft(RunEventType Type)
     public string? Payload { get; init; }
 
     /// <summary>
+    /// Gets whether <see cref="Payload"/> holds identifiers only, never content, so it is written with
+    /// <c>RecordToolPayloads</c> off. <see langword="false"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// <c>internal</c>: only the run recorder knows what a payload holds. A consumer appending its own event cannot mark
+    /// it.
+    /// </remarks>
+    internal bool PayloadHoldsIdsOnly { get; init; }
+
+    /// <summary>
     /// Gets the time to stamp on the event instead of the time it is appended. <see langword="null"/>, the default,
     /// stamps the writer's clock.
     /// </summary>
